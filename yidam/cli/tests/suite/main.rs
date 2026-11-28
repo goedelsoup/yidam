@@ -64,6 +64,9 @@ mod gather;
 mod git_hygiene;
 mod git_spawns;
 mod homebrew_formula;
+// The push decodes the index it sends, and the fixture writes one with arrow.
+#[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
+mod index_push;
 mod index_verify;
 mod init_corpus;
 mod install_channels;

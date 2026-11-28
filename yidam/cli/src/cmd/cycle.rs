@@ -1045,5 +1045,120 @@ pub(crate) fn render_brief(report: &CycleReport, now: &Round, budget: usize) -> 
     out
 }
 
+/// `yidam cycle`'s arguments (#1629).
+///
+/// What a round asks for beyond the report, `--budget`'s default with it, was assembled in the
+/// binary. It is `CycleArgs::rounds` now, so a unit test can hold it.
+#[derive(clap::Args, Debug)]
+pub struct CycleArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Exit nonzero when anything is owed or blocked. For a cron or CI job that wants a
+    /// signal off the whole loop rather than off one of its halves.
+    #[arg(long)]
+    strict: bool,
+    /// Record this round under `.yidam/loop/<branch>.json`, after any comparison. Local
+    /// state, never committed: the directory ignores itself.
+    #[arg(long)]
+    record: bool,
+    /// Report what arrived and what left since the round last recorded on this branch.
+    /// With no record, says so — that is not the same as nothing having moved.
+    #[arg(long)]
+    since_last: bool,
+    /// A short text rendering cut to `--budget` tokens, to open a session with. Includes
+    /// the delta whenever a round is recorded.
+    #[arg(long)]
+    brief: bool,
+    /// The brief's ceiling, in `pack`'s tokens (one per four bytes).
+    #[arg(long, requires = "brief", value_name = "TOKENS")]
+    budget: Option<usize>,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl CycleArgs {
+    /// What this round asks of `cycle` beyond the report. Reads no corpus.
+    ///
+    /// `--budget` is only a brief's ceiling, and clap refuses it without `--brief`; it is
+    /// ignored without one all the same, so that is this function's rule and not the parser's.
+    pub(crate) fn rounds(&self) -> RoundOpts {
+        RoundOpts {
+            since_last: self.since_last,
+            record: self.record,
+            brief: self.brief.then(|| self.budget.unwrap_or(BRIEF_BUDGET)),
+        }
+    }
+
+    /// Run `yidam cycle` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        let rounds = self.rounds();
+        cycle(self.root.as_deref(), self.strict, rounds, self.format.value)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::{CycleArgs, BRIEF_BUDGET};
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: CycleArgs,
+    }
+
+    fn parse(argv: &[&str]) -> CycleArgs {
+        Harness::try_parse_from(std::iter::once("cycle").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn no_flag_asks_for_no_round() {
+        let r = parse(&[]).rounds();
+        assert!(!r.since_last && !r.record, "{r:?}");
+        assert_eq!(r.brief, None);
+    }
+
+    #[test]
+    fn each_round_flag_sets_its_own_field() {
+        let r = parse(&["--since-last"]).rounds();
+        assert!(r.since_last && !r.record, "{r:?}");
+        let r = parse(&["--record"]).rounds();
+        assert!(r.record && !r.since_last, "{r:?}");
+    }
+
+    #[test]
+    fn a_brief_takes_the_default_budget_unless_one_is_given() {
+        assert_eq!(parse(&["--brief"]).rounds().brief, Some(BRIEF_BUDGET));
+        assert_eq!(
+            parse(&["--brief", "--budget", "120"]).rounds().brief,
+            Some(120)
+        );
+    }
+
+    #[test]
+    fn a_budget_without_a_brief_asks_for_no_brief() {
+        // A combination clap refuses, set directly: the rule is the decision's, not clap's.
+        let mut args = parse(&[]);
+        args.budget = Some(120);
+        assert_eq!(args.rounds().brief, None);
+    }
+
+    #[test]
+    fn clap_refuses_a_budget_without_a_brief() {
+        let err = Harness::try_parse_from(["cycle", "--budget", "120"])
+            .err()
+            .unwrap_or_else(|| panic!("`--budget` without `--brief` must be refused"));
+        assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+
+    #[test]
+    fn strict_is_read_off_its_own_flag() {
+        assert!(parse(&["--strict"]).strict);
+        assert!(!parse(&["--record", "--since-last"]).strict);
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -162,9 +162,6 @@ pub fn index_build(root: Option<&std::path::Path>, _model: Option<String>) -> an
         root.display()
     )
 }
-#[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
-#[doc(hidden)]
-pub use cmd::index_push;
 /// Every REGEN generator `yidam regen` runs. Public so `help.rs` — which lives in the binary,
 /// a separate compilation unit — can assert that each one carries the write marker.
 #[doc(hidden)]
@@ -194,21 +191,21 @@ pub use cmd::TEMPLATE_MARKERS;
 pub use cmd::{
     agents_index, backfill, bench, bundle, bundle_status, catalog_audit, catalog_extract,
     catalog_reconcile, check_diff, citation_label_not_cited, citation_range_stated_twice, clone,
-    cohort, collect_line_citations, corpus_index, count, crates_index, cycle, dead_line_citation,
-    decisions_log, diff_corpus, dispatch, doctor, due, embed, estimate, gates, gather, graph, hook,
+    cohort, collect_line_citations, corpus_index, count, crates_index, dead_line_citation,
+    decisions_log, diff_corpus, dispatch, doctor, due, estimate, gates, gather, graph, hook,
     index_status, index_verify, init, label_range, label_symbols, neighbors, open_questions,
     overlay, pack, packages_index, parse_bench_goals, phases, propose, relocate, rename, replay,
     retrieve, routes, run_capability, run_cluster, run_derive, run_kuten, run_model, run_phase,
     run_policy, run_practice, run_score, run_source, run_vault, samudaya_audit, sangha, schema,
     signal, skills_index, slid_line_citation, status, unverified_line_citation, vault_status,
     vocabulary, BenchGoal, BenchGoalSet, CatalogFetchArgs, ClusterCommand, CohortOptions,
-    CycleRounds, DeriveCommand, DispatchOptions, EmbedOptions, ExportArgs, ExportOptions,
-    ExtractOptions, FormatArg, GatherOptions, GraphCheckArgs, HookEvent, KutenCommand,
-    LineCitation, LineFragment, LintArgs, LintCheck, LintViolation, LogArgs, MigrateArgs,
-    ModelCommand, PhaseCommand, PolicyCommand, PreludeNorm, ProposeOptions, QueryArgs,
+    CycleArgs, DeriveCommand, DispatchOptions, EmbedArgs, ExportArgs, ExportOptions,
+    ExtractOptions, FormatArg, GatherOptions, GraphCheckArgs, HookEvent, IndexPushArgs,
+    KutenCommand, LineCitation, LineFragment, LintArgs, LintCheck, LintViolation, LogArgs,
+    MigrateArgs, ModelCommand, PhaseCommand, PolicyCommand, PreludeNorm, ProposeOptions, QueryArgs,
     ReconcileOptions, RecordArgs, RegenArgs, Relocation, RetrieveOptions, RootArg, RunOptions,
-    ServeArgs, SourceCommand, VaultArgs, VaultCommand, ACT_KINDS, BRIEF_BUDGET, COMMIT_KINDS,
-    CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
+    ServeArgs, SourceCommand, VaultArgs, VaultCommand, ACT_KINDS, COMMIT_KINDS, CYCLE_SOURCES,
+    DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
 };
 
 /// The `kind` a samudaya seed file declares, or `None` where it declares none.

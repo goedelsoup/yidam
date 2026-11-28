@@ -679,6 +679,79 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
     Ok(())
 }
 
+/// `yidam embed`'s arguments (#1629).
+///
+/// The flag reads in the negative and the option in the positive; the turn between them was
+/// in the binary. It is `EmbedArgs::options` now, so a unit test can hold it.
+#[derive(clap::Args, Debug)]
+pub struct EmbedArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Do not embed `.yidam/catalog/` — corpus nodes only.
+    ///
+    /// The catalog is walked by default: in a real derived corpus it was 51.3% of the
+    /// indexable text against the corpus's 41.9%, and leaving it out was a scope decision
+    /// nobody had made on purpose.
+    #[arg(long)]
+    no_catalog: bool,
+    /// Compose every record, write nothing, and report the metadata footprint a push would
+    /// carry — against the 40 KB per-vector and 2 KB filterable ceilings.
+    #[arg(long)]
+    dry_run: bool,
+}
+
+impl EmbedArgs {
+    /// What `embed` reads and whether it writes. Reads no corpus.
+    pub(crate) fn options(&self) -> EmbedOptions {
+        EmbedOptions {
+            catalog: !self.no_catalog,
+            dry_run: self.dry_run,
+        }
+    }
+
+    /// Run `yidam embed` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        let options = self.options();
+        embed(self.root.as_deref(), options)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::EmbedArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: EmbedArgs,
+    }
+
+    fn parse(argv: &[&str]) -> EmbedArgs {
+        Harness::try_parse_from(std::iter::once("embed").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn no_flag_walks_the_catalog_and_writes() {
+        let o = parse(&[]).options();
+        assert!(o.catalog && !o.dry_run, "{o:?}");
+    }
+
+    #[test]
+    fn no_catalog_turns_the_catalog_off_and_nothing_else() {
+        let o = parse(&["--no-catalog"]).options();
+        assert!(!o.catalog && !o.dry_run, "{o:?}");
+    }
+
+    #[test]
+    fn dry_run_writes_nothing_and_keeps_the_catalog() {
+        let o = parse(&["--dry-run"]).options();
+        assert!(o.catalog && o.dry_run, "{o:?}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

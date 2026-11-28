@@ -75,7 +75,7 @@ Introduce a `[features]` table in `yidam/cli/Cargo.toml` and move the heavy depe
 
 Three placements are load-bearing and worth stating explicitly:
 
-- **`embed` is a report, not an index step.** `yidam embed` ([`main.rs:638-639`](../../yidam/cli/src/main.rs#L638-L639): *"Extract embedding text from corpus instances to .yidam/embeddings/ … Embed {"*) extracts embedding
+- **`embed` is a report, not an index step.** `yidam embed` ([`main.rs:614-615`](../../yidam/cli/src/main.rs#L614-L615): *"Extract embedding text from corpus instances to .yidam/embeddings/ … Embed(yidam::EmbedArgs)"*) extracts embedding
   *text* to `.yidam/embeddings/`; it imports nothing heavy. Only `index-build` vectorizes
   (via `fastembed`). So `embed` stays in `reports` and only the LanceDB build crosses into
   `index`.
@@ -135,7 +135,7 @@ So absent capabilities announce themselves and name the fix, instead of disappea
 
 **Confine `tokio` to `index`.** `main` was `#[tokio::main]` when this was written
 (`main.rs:132-133` at `7a6a9875`, the commit that added this RFC; since `96afd0ad` it is a
-plain function, [`main.rs:1127-1134`](../../yidam/cli/src/main.rs#L1127-L1134): *"fn main() { … if let Err(e) = run() {"*),
+plain function, [`main.rs:1077-1084`](../../yidam/cli/src/main.rs#L1077-L1084): *"fn main() { … if let Err(e) = run() {"*),
 but the only async commands were `index-build` (`cmd/index_build.rs:44`) and the `tonpa` subtree
 (`cmd/tonpa/mod.rs:44`, network fetch via `reqwest`, `cmd/tonpa/install.rs:13`). Under
 `reports` there is no runtime and no async work. Make `main` a plain `fn main() -> Result<()>`

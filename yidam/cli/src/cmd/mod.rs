@@ -48,6 +48,8 @@ pub(crate) mod dispatch;
 pub(crate) mod gather;
 #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
 mod index_push;
+// Ungated: every build parses `index-push`, and the one without the push refuses it.
+mod index_push_args;
 pub(crate) mod kuten;
 pub(crate) mod lint;
 mod log;
@@ -116,13 +118,13 @@ pub use cohort::{cohort, Norm as PreludeNorm, Options as CohortOptions, NORMS as
 pub use corpus::args::GraphCheckArgs;
 pub use corpus::{corpus_index, open_questions};
 pub use count::count;
-pub use cycle::{cycle, RoundOpts as CycleRounds, BRIEF_BUDGET, CYCLE_SOURCES};
+pub use cycle::{CycleArgs, CYCLE_SOURCES};
 pub use decisions::decisions_log;
 pub use derive::{run as run_derive, DeriveCommand};
 pub use diff::diff_corpus;
 pub use doctor::doctor;
 pub use due::{due, ACT_KINDS};
-pub use embed::{embed, EmbedOptions};
+pub use embed::EmbedArgs;
 pub use estimate::estimate;
 pub use export::{ExportArgs, ExportOptions};
 pub use gates::gates;
@@ -130,8 +132,7 @@ pub use graph::{graph, neighbors};
 pub use hook::{hook, HookEvent};
 #[cfg(feature = "vector-read")]
 pub use index_build::index_build;
-#[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
-pub use index_push::index_push;
+pub use index_push_args::IndexPushArgs;
 pub use index_verify::index_verify;
 pub use init::{init, DEFAULT_CLASSES};
 pub use kuten::{run as run_kuten, KutenCommand};

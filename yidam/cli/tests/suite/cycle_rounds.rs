@@ -121,6 +121,33 @@ fn a_budget_needs_a_brief() {
     assert!(text.len() / 4 <= 100, "{} tokens:\n{text}", text.len() / 4);
 }
 
+/// `--strict` reaches the exit code (#1629). The fixture's lone node is an orphan, so the
+/// round is blocked: the same corpus exits zero without the flag and nonzero with it, which
+/// is the only difference a dropped `--strict` would leave.
+#[test]
+fn strict_exits_nonzero_on_a_blocked_round_that_otherwise_exits_zero() {
+    let tmp = repo();
+    let plain = cycle(tmp.path(), &[]);
+    assert!(
+        plain.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plain.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&plain.stdout).contains("blocked    yidam graph-check"),
+        "the fixture has to be blocked for `--strict` to have anything to say:\n{}",
+        String::from_utf8_lossy(&plain.stdout)
+    );
+
+    let strict = cycle(tmp.path(), &["--strict"]);
+    assert_eq!(
+        strict.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&strict.stderr)
+    );
+}
+
 /// `yidam hook --root` reads the corpus it names. `root_flag.rs` cannot hold this: a hook is
 /// silent and exits zero on a directory holding no corpus, which is the one answer that test
 /// tells a dropped flag by. So the proof is the write: run from a directory that is not a

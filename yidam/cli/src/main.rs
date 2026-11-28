@@ -358,31 +358,7 @@ enum Command {
     /// exits nonzero, for a scheduled job that wants a signal. `yidam doctor` answers what is
     /// wrong and `yidam lint` is the gate. Offline, and it writes nothing but `--record`'s
     /// round record, which is local, gitignored state under `.yidam/loop/`.
-    Cycle {
-        #[command(flatten)]
-        root: RootArg,
-        /// Exit nonzero when anything is owed or blocked. For a cron or CI job that wants a
-        /// signal off the whole loop rather than off one of its halves.
-        #[arg(long)]
-        strict: bool,
-        /// Record this round under `.yidam/loop/<branch>.json`, after any comparison. Local
-        /// state, never committed: the directory ignores itself.
-        #[arg(long)]
-        record: bool,
-        /// Report what arrived and what left since the round last recorded on this branch.
-        /// With no record, says so — that is not the same as nothing having moved.
-        #[arg(long)]
-        since_last: bool,
-        /// A short text rendering cut to `--budget` tokens, to open a session with. Includes
-        /// the delta whenever a round is recorded.
-        #[arg(long)]
-        brief: bool,
-        /// The brief's ceiling, in `pack`'s tokens (one per four bytes).
-        #[arg(long, requires = "brief", value_name = "TOKENS")]
-        budget: Option<usize>,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Cycle(yidam::CycleArgs),
     /// Run one of the loop's Claude Code hooks: `session-start` or `stop`.
     ///
     /// Installed into `.claude/settings.json` by the scaffold and by `yidam migrate`, and not
@@ -636,21 +612,7 @@ enum Command {
     /// Export the domain model in the specified format
     Export(yidam::ExportArgs),
     /// Extract embedding text from corpus instances to .yidam/embeddings/
-    Embed {
-        #[command(flatten)]
-        root: RootArg,
-        /// Do not embed `.yidam/catalog/` — corpus nodes only.
-        ///
-        /// The catalog is walked by default: in a real derived corpus it was 51.3% of the
-        /// indexable text against the corpus's 41.9%, and leaving it out was a scope
-        /// decision nobody had made on purpose.
-        #[arg(long)]
-        no_catalog: bool,
-        /// Compose every record, write nothing, and report the metadata footprint a push
-        /// would carry — against the 40 KB per-vector and 2 KB filterable ceilings.
-        #[arg(long)]
-        dry_run: bool,
-    },
+    Embed(yidam::EmbedArgs),
     /// Build the vector index from embeddings, as Arrow IPC every reader decodes
     #[command(name = "index-build")]
     IndexBuild {
@@ -676,19 +638,7 @@ enum Command {
     /// Never touches a record that is not this corpus's — the embedding contract, or another
     /// corpus sharing the index.
     #[command(name = "index-push")]
-    IndexPush {
-        #[command(flatten)]
-        root: RootArg,
-        /// Report what would be written and deleted, print the canonical request, send nothing
-        #[arg(long)]
-        dry_run: bool,
-        /// Create the vector index if it does not exist yet
-        ///
-        /// Its dimension, distance metric and non-filterable metadata keys are fixed at
-        /// creation and cannot be changed afterwards, so this is deliberately not the default.
-        #[arg(long)]
-        create: bool,
-    },
+    IndexPush(yidam::IndexPushArgs),
     /// Write the smallest runnable corpus into the current repository
     ///
     /// A class per `--class`, an example node in each, and a catalog entry — five files
@@ -1245,24 +1195,7 @@ fn run() -> Result<()> {
             strict,
             format,
         } => yidam::due(root.as_deref(), strict, format.value),
-        Command::Cycle {
-            root,
-            strict,
-            record,
-            since_last,
-            brief,
-            budget,
-            format,
-        } => yidam::cycle(
-            root.as_deref(),
-            strict,
-            yidam::CycleRounds {
-                since_last,
-                record,
-                brief: brief.then(|| budget.unwrap_or(yidam::BRIEF_BUDGET)),
-            },
-            format.value,
-        ),
+        Command::Cycle(args) => args.run(),
         Command::Hook { root, event } => yidam::hook(root.as_deref(), event),
         Command::Regen(args) => args.run(),
         Command::Cohort {
@@ -1406,37 +1339,9 @@ fn run() -> Result<()> {
         } => yidam::check_diff(root.as_deref(), range, format.value),
         Command::Bundle { root } => yidam::bundle(root.as_deref()),
         Command::Export(args) => args.run(),
-        Command::Embed {
-            root,
-            no_catalog,
-            dry_run,
-        } => yidam::embed(
-            root.as_deref(),
-            yidam::EmbedOptions {
-                catalog: !no_catalog,
-                dry_run,
-            },
-        ),
+        Command::Embed(args) => args.run(),
         Command::IndexBuild { root, model } => yidam::index_build(root.as_deref(), model),
-        Command::IndexPush {
-            root,
-            dry_run,
-            create,
-        } => {
-            #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
-            {
-                yidam::index_push(root.as_deref(), dry_run, create)
-            }
-            #[cfg(not(all(feature = "vector-read", feature = "s3-vectors")))]
-            {
-                let _ = (root, dry_run, create);
-                anyhow::bail!(
-                    "`index-push` needs the `vector-read` feature to decode the index it \
-                     pushes — reinstall with `cargo install yidam --locked --features \
-                     vector-read`."
-                )
-            }
-        }
+        Command::IndexPush(args) => args.run(),
         Command::Init { class } => yidam::init(&class),
         Command::Clone { target } => yidam::clone(&target),
         Command::Overlay {
