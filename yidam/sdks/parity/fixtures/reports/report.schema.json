@@ -4383,6 +4383,44 @@
             ],
             "description": "The scheme `[search]` answers in, or null when the pack declares no search."
           },
+          "licence": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "name",
+              "id",
+              "url",
+              "attribution"
+            ],
+            "description": "`[licence]`: the terms the publisher states for everything the pack reads, and the statement it asks a reuser to include (#1682). Null when the pack states none, which says nothing about the terms: they are then on each record. Informational: nothing reads it to decide what may be pushed or published. NOT required: a CLI released before this field emits a report without it.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "The licence's name as the publisher writes it."
+              },
+              "id": {
+                "type": "string",
+                "description": "Its SPDX identifier, such as `OGL-UK-3.0`."
+              },
+              "url": {
+                "type": "string",
+                "description": "Where the licence's text is published."
+              },
+              "attribution": {
+                "type": "string",
+                "description": "The statement a reuser is asked to include, verbatim."
+              },
+              "exclusions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What the licence does not cover, in the publisher's words. Absent when it names nothing."
+              }
+            }
+          },
           "needs": {
             "type": "object",
             "description": "What the pack's `[transport]` asks of the environment, and whether the environment has it. Never a value.",

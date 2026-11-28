@@ -8,7 +8,7 @@ It also says how to ask that publisher politely, and how to read its answers.
 One pack serves every corpus that pins it, so nobody writes a connector twice.
 [RFC-0048](rfcs/0048-source-packs.md) gives the reasoning.
 
-The template ships five packs in `yidam/sources/`. A corpus can also write its own, or pin one another corpus wrote.
+The template ships six packs in `yidam/sources/`. A corpus can also write its own, or pin one another corpus wrote.
 
 | Pack | Schemes | Reads |
 |---|---|---|
@@ -17,6 +17,7 @@ The template ships five packs in `yidam/sources/`. A corpus can also write its o
 | `courts` | `courtlistener`, `caselaw` | CourtListener clusters, opinions and dockets, the Caselaw Access Project's static volumes |
 | `socrata` | `socrata`, `socrata-rows`, `arcgis` | Socrata datasets on any portal, ArcGIS feature layers |
 | `us-federal` | `ecfr`, `govinfo`, `govinfo-pdf`, `uscode`, `fec`, `fec-filing`, `bls`, `census`, `census-api`, `eia`, `irs`, `irs-990`, `nces`, `ncei` | CFR sections by date, GovInfo packages, US Code titles, FEC committees and filings, BLS series, Census files and queries, and EIA, IRS, NCES and NCEI files |
+| `legislation-uk` | `legislation`, `legislation-at` | UK Acts and statutory instruments from legislation.gov.uk, latest or as at a date, whole or by section |
 
 One `doi:` reaches the full text when Europe PMC holds it open access.
 The DOI's describe names a `europepmc:` location for the same DOI.
@@ -47,6 +48,14 @@ A `uscode:` title, such as `uscode:42`, is pinned to the current release point's
 `BLS_API_KEY` is optional. A `census:` file under www2.census.gov needs no key.
 `eia:`, `irs:`, `nces:` and `ncei:` each name a file by its path, and need no key.
 An `irs-990:` names a year and one index or zip, such as `irs-990:2025/index_2025.csv`.
+
+A `legislation:` identifier is an Act or instrument in its latest revised text, such as `legislation:ukpga/2018/12/section/1`.
+A `legislation-at:` identifier is the same text as it stood on a date, such as `legislation-at:ukpga/2018/12/section/1@2019-01-01`.
+`@enacted` and `@made` name the text as first passed or made.
+Prefer the dated form for a quote, because the latest text moves with each amendment.
+EU-derived types such as `eur` are refused, and Acts cited by regnal year are not addressed.
+`legislation-uk` requires `YIDAM_CONTACT`, and waits five seconds between requests, as legislation.gov.uk asks.
+Its text is Crown copyright under the Open Government Licence v3.0, which its `[licence]` table states.
 
 ## Name a source by identifier
 
@@ -267,6 +276,23 @@ Fetch it by hand, and record the export as a `kind: file` location.
 | `ttl_days` | The `ttl_days` a new entry from this pack starts with. |
 
 `source add` writes `ttl_days` into the draft entry it commits.
+
+### `[licence]`
+
+An optional table for the publisher's terms, as the publisher states them.
+
+| Key | Value |
+|---|---|
+| `name` | The licence's name, such as `Open Government Licence v3.0`. |
+| `id` | Its SPDX identifier, such as `OGL-UK-3.0`. |
+| `url` | Where the publisher states the licence. |
+| `attribution` | The statement a reuser includes. |
+| `exclusions` | Optional. What the licence does not cover, one item each. |
+
+`source list` shows the table under the pack, and `--format json` gives it as `licence`.
+A pack without the table shows no licence, and its `licence` is `null`.
+A key outside these five fails the manifest, naming the pack and the key.
+The table is for a reader, and nothing reads it to decide what may leave this machine.
 
 ### When no template reaches the file
 

@@ -183,6 +183,57 @@ fn list_names_each_need_and_whether_it_is_met_and_never_a_value() {
     assert!(text.said.contains("CROSSREF_TOKEN is set"), "{}", text.said);
 }
 
+/// A `[licence]` table, as `legislation-uk` writes one (#1682).
+const LICENCE: &str = r#"
+[licence]
+name        = "Open Government Licence v3.0"
+id          = "OGL-UK-3.0"
+url         = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0."
+exclusions  = ["personal data"]
+"#;
+
+#[test]
+fn list_shows_a_packs_licence_and_its_attribution() {
+    let dir = corpus(&format!("{GOOD}{LICENCE}"));
+    let report = json(dir.path(), &["list"], &[]);
+    let l = &report["source_packs"][0]["licence"];
+    assert_eq!(l["name"], "Open Government Licence v3.0");
+    assert_eq!(l["id"], "OGL-UK-3.0");
+    assert_eq!(
+        l["url"],
+        "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+    );
+    assert_eq!(
+        l["attribution"],
+        "Contains public sector information licensed under the Open Government Licence v3.0."
+    );
+    assert_eq!(l["exclusions"][0], "personal data");
+    let text = yidam(dir.path(), &["list"], &[]);
+    assert_eq!(text.code, 0, "{}", text.said);
+    assert!(text.said.contains("OGL-UK-3.0"), "{}", text.said);
+    assert!(
+        text.said
+            .contains("attribution    Contains public sector information licensed"),
+        "{}",
+        text.said
+    );
+    assert!(
+        text.said.contains("not covered    personal data"),
+        "{}",
+        text.said
+    );
+}
+
+/// A pack that states no licence still loads, and says nothing rather than guessing.
+#[test]
+fn list_reports_no_licence_for_a_pack_that_states_none() {
+    let dir = corpus(GOOD);
+    let report = json(dir.path(), &["list"], &[]);
+    assert!(report["source_packs"][0]["licence"].is_null(), "{report}");
+    assert!(!yidam(dir.path(), &["list"], &[]).said.contains("licence"));
+}
+
 #[test]
 fn list_with_no_packs_says_so() {
     let dir = tempfile::tempdir().unwrap();
@@ -537,9 +588,13 @@ fn every_emitted_field_is_declared_in_the_schema() {
     .unwrap();
     // `blocked` reaches `needs.blocked` in the list. `add` refuses a blocked pack's
     // identifiers, so it runs over the same pack unblocked.
-    let blocked = corpus(&GOOD.replace(
-        "[transport]\n",
-        "[transport]\nblocked      = \"terms forbid automated access\"\n",
+    // `[licence]` reaches `licence` and each of its fields.
+    let blocked = corpus(&format!(
+        "{}{LICENCE}",
+        GOOD.replace(
+            "[transport]\n",
+            "[transport]\nblocked      = \"terms forbid automated access\"\n",
+        )
     ));
     let dir = corpus(GOOD);
     let reports = [
