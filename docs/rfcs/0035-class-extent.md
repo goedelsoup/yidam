@@ -1,6 +1,7 @@
 # RFC-0035 — What a class is meant to span, and what a hole in it is worth (`coverage:`)
 
 - **Status:** Draft
+- **Surface:** `check coverage-hole`, `check coverage-key-unread`
 - **Track:** I30
 - **Relates to:**
   - RFC-0028 (§5 reserved `kind: coverage` against this and scheduled nothing; this RFC argues the class-contract half and still schedules nothing)

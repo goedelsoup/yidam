@@ -1,6 +1,7 @@
 # RFC-0042 — A calculator whose purity is a closed scope and a typecheck, not a norm
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `check calculator-script`, `check calculator-scope`, `check calculator-type`, `path yidam/cli/tests/gates/gluon_arm.rs`
 - **Track:** I31
 - **Relates to:**
   - RFC-0026 (the manifest and the executor this adds a second arm to, and whose shell contract stays the documented first one)

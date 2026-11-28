@@ -1,6 +1,7 @@
 # RFC-0061 — An open claim may declare itself unanswerable, and the questions clock stops counting it
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `path yidam/cli/tests/suite/unanswerable.rs`
 - **Track:** I44
 - **Relates to:**
   - #1506 (a corpus set `questions_after = 400` to quiet the clock; the evidence this answers),

@@ -1,6 +1,7 @@
 # RFC-0044 — A declared value set
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `path yidam/sdks/parity/fixtures/compile_class_schema/every-declared-type.toml`
 - **Track:** G12
 - **Relates to:**
   - RFC-0040 (the numeric type, whose `unit:` is the precedent for a fact about the column declared beside `type:` and carried through unchanged on every other type)

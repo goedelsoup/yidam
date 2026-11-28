@@ -1,6 +1,7 @@
 # RFC-0049 — The ontology is the schema a pipeline loads, and the semantic layer reads (warehouse contract and the `textql` export)
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `export warehouse`, `export textql`
 - **Track:** I36
 - **Relates to:**
   - RFC-0018 (the ontology as the bound on a typed traversal, which this extends to the bound on a table)
