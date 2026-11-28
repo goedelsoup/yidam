@@ -21,7 +21,7 @@
 //!
 //! # What [`check`] holds a pack to
 //!
-//! It runs offline and reads nothing outside the repository. It checks five things:
+//! It runs offline and reads nothing outside the repository. It checks:
 //!
 //! - the manifest parses
 //! - patterns compile
