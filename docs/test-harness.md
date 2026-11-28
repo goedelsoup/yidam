@@ -1,14 +1,25 @@
-# Test harness and multi-agent architecture
+# Test harness
 
-Three agents participate in every bootstrap test run:
+The harness tests the yidam bootstrap and compares runs across model versions. It is
+experimental and not a gate (#946). The committed results hold one scenario, one model and one
+run, which is too little to detect a regression. CI runs the harness crate's own unit tests
+and never runs the model evaluation. Treat a result as a sample, not as evidence that the
+bootstrap is unchanged.
+
+Two agents take part in a run today:
 
 | Agent | Role | Model |
 |-------|------|-------|
 | **Bootstrap** | The thing under test — runs the bootstrap skill | Varies (test matrix dimension) |
-| **Domain owner** | Simulates a human answering ontology questions | Fixed (Haiku — cheap, credible) |
-| **Judge** | Reads repo state and scores against rubric | Fixed (Opus — stable scorer) |
+| **Judge** | Reads repo state and scores it against the rubric | Fixed (Opus — stable scorer) |
 
-The domain owner is intentionally constrained: seed concept hints are anchors, not definitions.
+A third agent, a domain owner that answers the bootstrap's ontology questions, is a design
+that is not built. The harness inlines the scenario into the bootstrap's prompt instead, so the
+bootstrap has nobody to interrogate and the Q1 clarifying-question criterion cannot be
+measured. The judge runs only when scoring is requested.
+
+The full description lives in
+[`yidam/tests/HARNESS.md`](https://github.com/goedelsoup/yidam/blob/main/yidam/tests/HARNESS.md).
 
 ## Scenario schema
 
