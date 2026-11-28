@@ -1,0 +1,11 @@
+class: concept
+label: Traversal
+description: Reaching a node by following its links.
+properties:
+  observations:
+    - label: breadth-first reaches every node at depth one first
+      standing: verified
+      source: traversal-survey
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

@@ -1,0 +1,9 @@
+class: concept
+label: Concept
+description: A unit of understanding in the foundational-field-misspelled conformance case.
+bfo_type: generically dependent continuant
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

@@ -239,6 +239,13 @@ The table names what each case is for. The check ids in each `expected.json` are
 the gate, not by hand, so the RFC does not restate them. A case is added without touching
 any other case.
 
+**Every error-severity check has a case or a reason (#1676).** A case named for a check is
+the case for that check, and it records the check at error. A check that one commit on `main`
+cannot fire is listed in the gate with its reason. Those checks need an elector branch, a
+second commit, the vault cache or another build. The gate reads its roster from the binary's
+own `lint --commits` report. So a new error-severity check fails the gate until it has a
+case or a reason.
+
 ### 4. The MCP contract and the vocabulary ship in the same asset
 
 `mcp/` is a copy of `yidam/sdks/parity/mcp/`, which is already versioned and gated by

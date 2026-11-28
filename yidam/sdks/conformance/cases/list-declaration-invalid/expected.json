@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "list-declaration-invalid",
+      "node": ".yidam/corpus/concept.ont.yml",
+      "severity": "error"
+    }
+  ]
+}

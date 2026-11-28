@@ -1,0 +1,12 @@
+class: concept
+label: Concept
+description: A unit of understanding in the property-type conformance case.
+properties:
+  - name: rank
+    type: number
+    description: Where the concept sits in a reading order.
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

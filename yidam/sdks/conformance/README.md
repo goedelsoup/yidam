@@ -27,6 +27,10 @@ directory, with the report schema, the MCP contract and a manifest, into
 A message, a rationale and a `detail` are not part of a case and may change in any release.
 A validator that implements a subset of the checks filters `lint` by `check`.
 
+A case named for a check is the case for that check, and records it at error. Every
+error-severity check has one, except the few one commit on `main` cannot fire. Those are
+listed in `tests/suite/conformance_cases.rs`, each with its reason.
+
 ## Changing a case
 
 Every generated file here is rewritten by `UPDATE_GOLDENS=1` on the gate that holds it.

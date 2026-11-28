@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "table-shape",
+      "node": "sources/traversal-steps.tsv",
+      "severity": "error"
+    }
+  ]
+}

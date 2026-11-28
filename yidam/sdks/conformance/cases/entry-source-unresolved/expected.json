@@ -1,0 +1,19 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "entry-source-unresolved",
+      "node": ".yidam/corpus/concept/traversal.yml",
+      "severity": "error"
+    },
+    {
+      "check": "verified-unsourced",
+      "node": ".yidam/corpus/concept/traversal.yml",
+      "severity": "warn"
+    }
+  ]
+}

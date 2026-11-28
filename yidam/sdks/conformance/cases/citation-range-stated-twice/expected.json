@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "citation-range-stated-twice",
+      "node": "docs/reading.md:3",
+      "severity": "error"
+    }
+  ]
+}

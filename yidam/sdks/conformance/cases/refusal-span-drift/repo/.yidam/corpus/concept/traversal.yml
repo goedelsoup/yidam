@@ -1,0 +1,13 @@
+class: concept
+label: Traversal
+description: |
+  Reaching a node by following its links.
+
+  [inference] The links do not say the walk
+  is bounded.
+refuses:
+  - span: The links do not say the walk ends.
+    inference: the walk is bounded
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

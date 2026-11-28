@@ -1,0 +1,19 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "catalog-artifact-malformed",
+      "node": ".yidam/catalog/traversal-survey.md",
+      "severity": "error"
+    },
+    {
+      "check": "catalog-uncited",
+      "node": ".yidam/catalog/traversal-survey.md",
+      "severity": "info"
+    }
+  ]
+}

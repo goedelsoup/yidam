@@ -1,0 +1,3 @@
+class: term
+label: Edge
+description: A directed relationship between two nodes.

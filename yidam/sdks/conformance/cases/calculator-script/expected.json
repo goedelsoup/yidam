@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "calculator-script",
+      "node": ".yidam/capabilities/traversal-depth.glu",
+      "severity": "error"
+    }
+  ]
+}

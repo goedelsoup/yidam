@@ -1,0 +1,18 @@
+class: concept
+label: Concept
+description: A unit of understanding in the interval-overlap conformance case.
+properties:
+  - name: began
+    type: date
+    description: When the concept entered use.
+  - name: ended
+    type: date
+    description: When the concept left use.
+interval:
+  start: began
+  end: ended
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

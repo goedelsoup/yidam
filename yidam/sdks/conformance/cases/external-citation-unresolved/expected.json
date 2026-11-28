@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "external-citation-unresolved",
+      "node": ".yidam/corpus/concept/retrieval.yml",
+      "severity": "error"
+    }
+  ]
+}

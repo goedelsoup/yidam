@@ -1,0 +1,8 @@
+class: concept
+label: Traversal
+description: >-
+  Reaching a node by following its links [verified]. Whether the walk
+  is bounded is [open].
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

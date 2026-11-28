@@ -1,0 +1,10 @@
+class: concept
+label: Traversal
+description: Reaching a node by following its links.
+properties:
+  anchors:
+    of: traversal-survey
+    span: a node is reached by following its links
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

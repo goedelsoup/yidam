@@ -1,0 +1,19 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "claim-property-undeclared",
+      "node": ".yidam/corpus/concept/retrieval.yml",
+      "severity": "info"
+    },
+    {
+      "check": "local-citation-unresolved",
+      "node": ".yidam/corpus/concept/retrieval.yml",
+      "severity": "error"
+    }
+  ]
+}
