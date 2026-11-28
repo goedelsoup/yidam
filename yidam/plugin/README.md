@@ -14,8 +14,9 @@ the surface RFC-0005 froze: sixteen read tools over the corpus, two more at the 
 that a corpus has to ask for, a capability block that declares its holes at connect time, and
 an `absence` field on every empty answer saying which kind of nothing it is.
 
-**Eight skills**, in [`skills/`](skills/) — one per decision the corpus constrains, two for
-the decision of what to do next, and one for the project that is not a corpus yet:
+**Eleven skills**, in [`skills/`](skills/) — one per decision the corpus constrains, two for
+the decision of what to do next, one for the project that is not a corpus yet, and three for
+work only the CLI does:
 
 | Skill | Fires before | Calls |
 |---|---|---|
@@ -27,6 +28,9 @@ the decision of what to do next, and one for the project that is not a corpus ye
 | `linking-a-node` | a link between nodes | `licensed_edges` |
 | `citing-a-dependency` | a `cites:` into a dependency | `check_citation` |
 | `reading-a-corpus` | answering from the corpus | `retrieve`, `get_node`, `query`, … |
+| `upgrading-a-corpus` | a re-vendor or a migration | nothing — runs `yidam migrate` and the vendor task |
+| `resolving-in-a-sangha` | settling a disagreement between electors | nothing — git and `yidam sangha` |
+| `storing-an-artifact` | bytes too large or too licensed for git | nothing — runs `yidam vault` |
 
 Four of those tools exist for exactly this reason. The commit vocabulary, the evidence tags
 and the licensed edges are documented in the prelude, and an agent that has to hold that
@@ -41,6 +45,10 @@ a rule arguable. A second copy of a closed vocabulary is a second thing to hold 
 [`yidam/cli/tests/suite/claude_plugin.rs`](../cli/tests/suite/claude_plugin.rs) fails if a skill writes a
 name the frozen contract does not define — or if a tool exists that no skill says when to
 reach for.
+
+The last three call no tool because the server has no act for them: an upgrade rewrites the
+corpus, a resolution is a loop of git commits, and a vault writes to a store. Each says when to
+reach for the CLI and the few traps, and links the page that holds the reasoning.
 
 `bootstrap.md`, the prelude's only skill, does not travel. It is an agent prompt for an
 **empty** repository, and this plugin installs into one that already exists.
