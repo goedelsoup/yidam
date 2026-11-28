@@ -80,17 +80,132 @@ fn parse_resource(uri: &str) -> Option<Resource> {
         // right outcome by the wrong route; the day one becomes a resource, the authority slot
         // is where to look.
         Some(_) => None,
-        None => match (r.kind, r.segments().len()) {
-            (Kind::Node, 2) => Some(Resource::Thing(r)),
-            (Kind::Node, 1) => Some(Resource::Collection(r.path)),
-            (Kind::Skill | Kind::Decision, 1) => Some(Resource::Thing(r)),
-            _ => None,
-        },
+        // Which shapes are served is `SHAPES`' to say, and nothing here says it again: a shape
+        // read here and missing from `resources/templates/list` would need a second list.
+        None => {
+            let shape = Shape::serving(r.kind, r.segments().len())?;
+            Some(if shape.names_a_set() {
+                Resource::Collection(r.path)
+            } else {
+                Resource::Thing(r)
+            })
+        }
     }
 }
 
+/// One parameterised URI shape this surface serves.
+///
+/// **One table, three readers (#1677).** [`parse_resource`] accepts a URI only when a row here
+/// has its kind and its number of path segments, [`list`] spells each URI from a row's `head`,
+/// and [`templates`] describes every row. `resources/templates/list` answered `[]` until then,
+/// while `resources/read` took four shapes with a variable in them; a table written beside the
+/// reader would have been a second statement of which four.
+///
+/// `yidam://graph/summary` is not a row. It has no variable, so it is a resource and not a
+/// template, and [`list`] names it outright.
+struct Shape {
+    /// The kind the grammar reads this shape's URIs as.
+    kind: Kind,
+    /// RFC-0005's frozen spelling of everything before the path.
+    head: &'static str,
+    /// One variable per path segment, under the names RFC-0005 writes them with. How many
+    /// there are is the arity [`parse_resource`] accepts.
+    vars: &'static [&'static str],
+    name: &'static str,
+    description: &'static str,
+}
+
+const CLASS: Shape = Shape {
+    kind: Kind::Node,
+    head: "yidam://corpus/",
+    vars: &["class"],
+    name: "class",
+    description: "Every instance of one class, one line each: label, id and description.",
+};
+const NODE: Shape = Shape {
+    kind: Kind::Node,
+    head: "yidam://corpus/",
+    vars: &["class", "name"],
+    name: "node",
+    description: "One node, as the source of its file. Its id is `<class>/<name>`.",
+};
+const SKILL: Shape = Shape {
+    kind: Kind::Skill,
+    head: "yidam://skills/",
+    vars: &["name"],
+    name: "skill",
+    description: "One skill, as the text of its file. `name` is the file name without its \
+                  extension.",
+};
+const DECISION: Shape = Shape {
+    kind: Kind::Decision,
+    head: "yidam://decisions/",
+    vars: &["name"],
+    name: "decision",
+    description: "One decision record, as the text of its file. `name` is the file name \
+                  without its extension.",
+};
+
+/// Every shape there is. A `Shape` left out of it is one [`parse_resource`] refuses.
+const SHAPES: [&Shape; 4] = [&CLASS, &NODE, &SKILL, &DECISION];
+
+impl Shape {
+    /// The row a parsed reference of this kind and this many path segments is served by.
+    fn serving(kind: Kind, arity: usize) -> Option<&'static Self> {
+        SHAPES
+            .into_iter()
+            .find(|s| s.kind == kind && s.vars.len() == arity)
+    }
+
+    /// A path shorter than its kind's names no one thing, so it names every thing under it:
+    /// `yidam://corpus/<class>` is a node path without its name (#779).
+    fn names_a_set(&self) -> bool {
+        self.vars.len() < self.kind.path_arity()
+    }
+
+    /// The URI of one resource of this shape. `path` is what the reader hands back as the
+    /// reference's path: a class, a node id, or a name.
+    fn uri(&self, path: &str) -> String {
+        format!("{}{path}", self.head)
+    }
+
+    /// The shape as an RFC 6570 URI template, one `{variable}` to a path segment.
+    ///
+    /// **A value is compared as written.** RFC 6570 has a client percent-encode whatever a
+    /// `{variable}` holds outside `A-Z a-z 0-9 - . _ ~`, and this reader decodes nothing. A
+    /// slug holds none of those, so every conforming name expands to a URI that is read. A
+    /// name holding one is listed raw by [`list`], as it was before there were templates, and
+    /// is reached from there.
+    fn uri_template(&self) -> String {
+        let vars: Vec<String> = self.vars.iter().map(|v| format!("{{{v}}}")).collect();
+        format!("{}{}", self.head, vars.join("/"))
+    }
+}
+
+/// What every resource on this surface is served as, node source included.
+const TEXT: &str = "text/plain";
+
 fn text_contents(uri: &str, text: String) -> Value {
-    json!({"contents": [{"uri": uri, "mimeType": "text/plain", "text": text}]})
+    json!({"contents": [{"uri": uri, "mimeType": TEXT, "text": text}]})
+}
+
+/// `resources/templates/list`: every row of [`SHAPES`] as an MCP resource template.
+///
+/// It reads no state. Which shapes exist is a fact about this server; which values fill them
+/// is a fact about the corpus, and `resources/list` is where that is answered.
+pub(crate) fn templates() -> Value {
+    let templates: Vec<Value> = SHAPES
+        .into_iter()
+        .map(|shape| {
+            json!({
+                "uriTemplate": shape.uri_template(),
+                "name": shape.name,
+                "description": shape.description,
+                "mimeType": TEXT,
+            })
+        })
+        .collect();
+    json!({"resourceTemplates": templates})
 }
 
 /// True when the node counts as an open question, by any of the three arms the frozen
@@ -124,37 +239,37 @@ pub(crate) fn list(state: &ServerState) -> Value {
         "uri": "yidam://graph/summary",
         "name": "graph summary",
         "description": "Class list, node count, and open-question count",
-        "mimeType": "text/plain"
+        "mimeType": TEXT
     })];
 
     for (class, count) in classes(state) {
         resources.push(json!({
-            "uri": format!("yidam://corpus/{class}"),
+            "uri": CLASS.uri(&class),
             "name": class,
             "description": format!("All {count} instance(s) of class {class:?}"),
-            "mimeType": "text/plain"
+            "mimeType": TEXT
         }));
     }
     for node in &state.nodes {
         resources.push(json!({
-            "uri": format!("yidam://corpus/{}", node.id),
+            "uri": NODE.uri(&node.id),
             "name": node.label,
             "description": node.description,
-            "mimeType": "text/plain"
+            "mimeType": TEXT
         }));
     }
     for (name, _) in &state.skills {
         resources.push(json!({
-            "uri": format!("yidam://skills/{name}"),
+            "uri": SKILL.uri(name),
             "name": name,
-            "mimeType": "text/plain"
+            "mimeType": TEXT
         }));
     }
     for (name, _) in &state.decisions {
         resources.push(json!({
-            "uri": format!("yidam://decisions/{name}"),
+            "uri": DECISION.uri(name),
             "name": name,
-            "mimeType": "text/plain"
+            "mimeType": TEXT
         }));
     }
 
@@ -350,6 +465,176 @@ mod tests {
         for uri in &uris {
             assert!(read(&state, uri).is_ok(), "listed but unreadable: {uri}");
         }
+    }
+
+    /// What `method` answers over the dispatch a client reaches, not the function behind it.
+    fn served(state: &mut ServerState, method: &str, params: Value) -> Result<Value, RpcError> {
+        super::super::handle(state, method, &params)
+    }
+
+    fn strings(listing: &Value, array: &str, key: &str) -> Vec<String> {
+        listing[array]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry[key].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// The values under which `template` expands to `uri`, or `None` when it cannot.
+    ///
+    /// Segment by segment: a literal has to be equal, and a `{variable}` takes one whole
+    /// non-empty segment, which is all a level 1 expression can produce.
+    fn bind(template: &str, uri: &str) -> Option<BTreeMap<String, String>> {
+        let (shape, given): (Vec<&str>, Vec<&str>) =
+            (template.split('/').collect(), uri.split('/').collect());
+        if shape.len() != given.len() {
+            return None;
+        }
+        let mut values = BTreeMap::new();
+        for (part, value) in shape.iter().zip(&given) {
+            match part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
+                Some(var) if !value.is_empty() => {
+                    values.insert(var.to_string(), value.to_string());
+                }
+                Some(_) => return None,
+                None if part == value => {}
+                None => return None,
+            }
+        }
+        Some(values)
+    }
+
+    /// RFC 6570 simple string expansion, as a client performs it: each `{variable}` becomes its
+    /// value with every byte outside the unreserved set percent-encoded.
+    fn expand(template: &str, values: &BTreeMap<String, String>) -> String {
+        let mut out = template.to_string();
+        for (var, value) in values {
+            let encoded: String = value
+                .bytes()
+                .map(|b| match b {
+                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                        (b as char).to_string()
+                    }
+                    other => format!("%{other:02X}"),
+                })
+                .collect();
+            out = out.replace(&format!("{{{var}}}"), &encoded);
+        }
+        out
+    }
+
+    /// The four parameterised shapes of RFC-0005's five URIs, and nothing else (#1677).
+    ///
+    /// Each is filled with the values of a URI the listing offers, so the value is one the
+    /// corpus holds, and what comes out is read through the same dispatch a client uses.
+    #[test]
+    fn every_template_the_server_lists_expands_to_a_resource_it_reads() {
+        let mut state = test_state();
+        let listed = served(&mut state, "resources/templates/list", json!({})).unwrap();
+        let templates = strings(&listed, "resourceTemplates", "uriTemplate");
+        assert_eq!(
+            templates,
+            [
+                "yidam://corpus/{class}",
+                "yidam://corpus/{class}/{name}",
+                "yidam://skills/{name}",
+                "yidam://decisions/{name}",
+            ]
+        );
+        let offered = strings(
+            &served(&mut state, "resources/list", json!({})).unwrap(),
+            "resources",
+            "uri",
+        );
+
+        for entry in listed["resourceTemplates"].as_array().unwrap() {
+            let template = entry["uriTemplate"].as_str().unwrap();
+            for key in ["name", "description", "mimeType"] {
+                assert!(
+                    entry[key].as_str().is_some_and(|s| !s.is_empty()),
+                    "{template} states no {key}: {entry}"
+                );
+            }
+            let real: Vec<_> = offered.iter().filter_map(|u| bind(template, u)).collect();
+            assert!(
+                !real.is_empty(),
+                "the fixture holds no value to fill {template} with, so it went untested"
+            );
+            for values in real {
+                let uri = expand(template, &values);
+                let read = served(&mut state, "resources/read", json!({"uri": uri}))
+                    .unwrap_or_else(|e| panic!("{template} expands to {uri}: {}", e.message));
+                assert_eq!(read["contents"][0]["uri"], uri.as_str());
+                assert_eq!(
+                    read["contents"][0]["mimeType"], entry["mimeType"],
+                    "{template} promises one type and {uri} is served as another"
+                );
+            }
+        }
+    }
+
+    /// The other direction: a URI the listing offers is one template filled in, or has no
+    /// variable in it. A listed shape with no template is the gap `[]` used to be.
+    #[test]
+    fn every_uri_the_listing_offers_is_fixed_or_one_template_filled_in() {
+        let state = test_state();
+        let templates = strings(&templates(), "resourceTemplates", "uriTemplate");
+        let mut fixed = Vec::new();
+        for uri in strings(&list(&state), "resources", "uri") {
+            let fits: Vec<&String> = templates
+                .iter()
+                .filter(|t| bind(t, &uri).is_some())
+                .collect();
+            match fits.as_slice() {
+                [] => fixed.push(uri),
+                [_one] => {}
+                several => panic!("{uri} is an expansion of each of {several:?}"),
+            }
+        }
+        assert_eq!(fixed, ["yidam://graph/summary"]);
+    }
+
+    /// The reader takes its shapes from the table the templates are written from, and this
+    /// holds it to that: every spelling of every kind, at every arity near a real one.
+    ///
+    /// Several spellings reach one shape — `yidam://corpus/skill/x` is the skill `x` — so what
+    /// is compared is the kind and arity the reader settled on, not the string.
+    #[test]
+    fn the_reader_accepts_no_shape_the_templates_leave_out() {
+        let templates = strings(&templates(), "resourceTemplates", "uriTemplate");
+        let heads = [
+            "corpus",
+            "skills",
+            "decisions",
+            "corpus/node",
+            "corpus/crate",
+            "corpus/catalog",
+            "corpus/skill",
+            "corpus/decision",
+            "corpus/issue",
+        ];
+        let mut accepted = 0;
+        for head in heads {
+            for path in ["a", "a/b", "a/b/c"] {
+                let uri = format!("yidam://{head}/{path}");
+                let (kind, arity) = match parse_resource(&uri) {
+                    Some(Resource::Thing(r)) => (r.kind, r.segments().len()),
+                    Some(Resource::Collection(class)) => (Kind::Node, class.split('/').count()),
+                    Some(Resource::Report(_)) => panic!("{uri} is no report"),
+                    None => continue,
+                };
+                accepted += 1;
+                let shape = Shape::serving(kind, arity)
+                    .unwrap_or_else(|| panic!("{uri} is read, and no shape says so"));
+                assert!(
+                    templates.contains(&shape.uri_template()),
+                    "{uri} is read as {}, which no template describes",
+                    shape.uri_template()
+                );
+            }
+        }
+        assert!(accepted >= 4, "the sweep reached {accepted} readable URIs");
     }
 
     /// The five frozen URIs, each landing in the case that serves it.
