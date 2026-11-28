@@ -9,10 +9,11 @@
 //! file. Nor does deleting a node. So the drift is silent, it is in the direction of "the
 //! benchmark got worse", and nothing else would catch it.
 //!
-//! The flat arm itself is not exercised here. It needs a vector index, which needs
-//! `--features index` and a model download, and PR CI runs neither. What *is* exercised is
-//! the refusal — the light build must decline to publish a number rather than benchmark
-//! against keyword search.
+//! The flat arm over a vector index is not exercised here. It needs `--features index` and
+//! a model download, and PR CI runs neither. What *is* exercised is the refusal — without
+//! `--keyword`, a corpus with no index must decline to publish a number rather than
+//! benchmark against keyword search — and `--keyword`, which measures keyword search on
+//! purpose and says so in the report.
 
 use crate::common;
 
@@ -136,9 +137,8 @@ fn every_anchored_query_ends_on_the_class_its_answer_belongs_to() {
     );
 }
 
-/// A benchmark that quietly measured keyword search would report a number about nothing.
-#[test]
-fn bench_refuses_when_the_flat_arm_would_be_keyword_search() {
+/// The example's tracked files in a scratch repository: no index, and no remote one declared.
+fn staged_example() -> tempfile::TempDir {
     let root = repo_root();
     let dir = tempfile::tempdir().unwrap();
     for tracked in tracked_under(&root, EXAMPLE) {
@@ -155,12 +155,23 @@ fn bench_refuses_when_the_flat_arm_would_be_keyword_search() {
     ] {
         common::git::git(dir.path(), &args);
     }
+    dir
+}
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+fn bench(dir: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_yidam"))
         .arg("bench")
-        .current_dir(dir.path())
+        .args(args)
+        .current_dir(dir)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+/// A benchmark that quietly measured keyword search would report a number about nothing.
+#[test]
+fn bench_refuses_when_the_flat_arm_would_be_keyword_search() {
+    let dir = staged_example();
+    let out = bench(dir.path(), &[]);
 
     // Refused in every build: the copy above is tracked files only, so it has no index and
     // declares no remote one, and both `vector-read` and the build without it read that as
@@ -179,5 +190,62 @@ fn bench_refuses_when_the_flat_arm_would_be_keyword_search() {
     assert!(
         !String::from_utf8_lossy(&out.stdout).contains("mean precision"),
         "a refusal must not also print a score"
+    );
+    assert!(
+        stderr.contains("--keyword"),
+        "the refusal must name the flag that measures keyword search on purpose: {stderr}"
+    );
+}
+
+/// `--keyword` is the measurement the refusal above declines to take by accident (#1672).
+///
+/// The same staged corpus, with no index and no model, now runs: every arm that resolves
+/// text goes through keyword search, and the report says so in its own field.
+#[test]
+fn bench_keyword_measures_the_keyword_arm_on_a_corpus_with_no_index() {
+    let dir = staged_example();
+    let out = bench(dir.path(), &["--keyword", "--format", "json"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "bench --keyword refused a corpus it exists to measure: {stderr}"
+    );
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    assert_eq!(
+        json["retrieval"], "keyword",
+        "the report must say which arm it measured"
+    );
+    let goals = json["goals"].as_array().expect("goals");
+    assert!(!goals.is_empty(), "no goals measured");
+    let ran = goals.iter().filter(|g| g["flat"]["ran"] == true).count();
+    assert!(
+        ran > 0,
+        "no flat arm ran, so nothing was measured against `expect`: {json}"
+    );
+    assert!(
+        json["summary"]["flat_mean_recall"].is_number(),
+        "a measurement with no score: {}",
+        json["summary"]
+    );
+
+    let text = bench(dir.path(), &["--keyword"]);
+    assert!(text.status.success());
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        text.starts_with("retrieval: keyword search (--keyword), not the index\n"),
+        "the text report must open by naming the arm:\n{text}"
+    );
+}
+
+/// `--scaling` holds the only recorded baseline; a keyword run must not be read against it.
+#[test]
+fn bench_keyword_refuses_scaling() {
+    let dir = staged_example();
+    let out = bench(dir.path(), &["--keyword", "--scaling"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "--keyword --scaling ran: {stderr}");
+    assert!(
+        stderr.contains("--scaling") && stderr.contains("separately"),
+        "the refusal must say why: {stderr}"
     );
 }
