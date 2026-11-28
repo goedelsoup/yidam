@@ -1,0 +1,47 @@
+{
+  "corpus_dir": ".yidam/corpus",
+  "nodes": [
+    {
+      "node": "concept/tailwater.yml",
+      "class": "concept",
+      "label": "Tailwater",
+      "description": "Water downstream of a structure.",
+      "links": [
+        {"target": "../concept/low-flow.yml", "relationship": "relates-to", "resolved": "concept/low-flow.yml", "exists": true},
+        {"target": "../concept.ont.yml", "relationship": "instance-of", "resolved": "concept.ont.yml", "exists": true}
+      ]
+    },
+    {
+      "node": "concept/low-flow.yml",
+      "class": "concept",
+      "label": "Low flow",
+      "description": "A discharge regime.",
+      "links": [
+        {"target": "../gauge/ohio-river.yml", "relationship": "measured-by", "resolved": "gauge/ohio-river.yml", "exists": true}
+      ]
+    },
+    {
+      "node": "gauge/ohio-river.yml",
+      "class": "gauge",
+      "label": "Ohio River gauge",
+      "description": "A stage gauge.",
+      "links": []
+    }
+  ],
+  "classes": [
+    {
+      "class": "concept",
+      "label": "Concept",
+      "description": "A unit of understanding.",
+      "properties": [],
+      "edges": [
+        {"relationship": "relates-to", "target": "concept", "direction": "out", "description": "A bare association."},
+        {"relationship": "measured-by", "target": "gauge", "direction": "out", "description": "A gauge measures this."},
+        {"relationship": "observed-by", "target": "gauge", "direction": "in", "description": "Authored on the gauge."},
+        {"relationship": "derived-from", "target": "gauge", "direction": "out", "description": "Read off an instrument."},
+        {"relationship": "derived-from", "target": "concept", "direction": "out", "description": "Inferred from another concept."}
+      ]
+    },
+    {"class": "gauge", "label": "Gauge", "description": "An instrument.", "properties": [], "edges": []}
+  ]
+}

@@ -1,0 +1,12 @@
+function = "link_completion"
+description = "a relationship no class declares offers what the corpus already targets with it"
+
+[input]
+kind = "target"
+from = "concept/low-flow.yml"
+relationship = "instance-of"
+
+[expected]
+labels = ["../concept.ont.yml"]
+ranks = [1]
+details = ["in use"]

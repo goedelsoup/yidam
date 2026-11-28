@@ -4,7 +4,7 @@ Three of them, and the split is deliberate.
 
 | | |
 |---|---|
-| **`yidam serve --lsp`** | The language server. Diagnostics, definition, references, hover, and rename — everything that is a *judgement*, computed by the same functions `yidam lint` runs. Any LSP-capable editor. |
+| **`yidam serve --lsp`** | The language server. Diagnostics, definition, references, hover, rename, and link completion — everything that is a *judgement*, computed by the same functions `yidam lint` runs. Any LSP-capable editor. |
 | [**`vscode/`**](vscode/) | The VS Code extension. The views, the claim decoration, the SCM commit box, the task wiring, the guards — everything that is VS Code-shaped and has no LSP equivalent. |
 | [**`web/`**](web/) | `@goedelsoup/yidam-edit` — an Astro application served over loopback by `npx`. The one surface that needs no configured editor to reach, for a reader who has a corpus and a terminal. |
 
@@ -35,6 +35,9 @@ cargo install --path yidam/cli --features vector-read   # + semantic `retrieve`
   F2 on a node, every inbound `target:` rewritten, the file moved, all in one
   `WorkspaceEdit` the *client* applies — which is what keeps undo working. Refused outright,
   as an LSP error rather than an empty edit, if anything would dangle.
+- **Completion** where a link is being written: relationships on a `relationship:` line,
+  nodes on a `target:` line. Declared edges rank first. The line is read from the buffer; the
+  candidates come from the graph `yidam graph --format json` reports, as of the last save.
 
 Severity follows RFC-0016's table, and **baseline membership outranks check severity in both
 directions**: inherited debt is a Hint however severe the check is, because `yidam lint` does
@@ -45,6 +48,10 @@ diagnostic without a subprocess per keystroke. Both copies read
 `yidam/sdks/parity/fixtures/diagnostic_severity/` rather than restating the table, which is
 what keeps the editor's verdict and the gate's from drifting apart while each stays
 internally consistent.
+
+Completion is the same arrangement. The extension ranks the list in `vscode/src/graph.ts`, the
+server in `lsp.rs`, and both read `yidam/sdks/parity/fixtures/link_completion/`. So Neovim and
+Helix get the list VS Code shows.
 
 ### Neovim
 

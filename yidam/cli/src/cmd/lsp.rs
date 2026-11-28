@@ -400,6 +400,9 @@ impl Server {
             "textDocument/references" => {
                 reply(out, id.unwrap_or(Value::Null), self.references(params));
             }
+            "textDocument/completion" => {
+                reply(out, id.unwrap_or(Value::Null), self.completion(params));
+            }
             "textDocument/prepareRename" => {
                 reply(out, id.unwrap_or(Value::Null), self.prepare_rename(params));
             }
@@ -440,6 +443,8 @@ impl Server {
                 "referencesProvider": true,
                 "hoverProvider": true,
                 "renameProvider": {"prepareProvider": true},
+                // The extension's three, so a list opens where it opens there.
+                "completionProvider": {"triggerCharacters": [" ", "/", "."]},
                 // What this server does beyond the standard, declared where the standard
                 // says to declare it, so a client can read it rather than guess from a
                 // version number.
@@ -672,6 +677,391 @@ impl Server {
 
         Ok(json!({"documentChanges": document_changes}))
     }
+
+    /// A relationship where one is being written, a node where a target is.
+    ///
+    /// The extension's `corpusCompletion`, over LSP. The candidates come from the graph
+    /// report the extension asks `yidam graph --format json` for, built here in process by
+    /// the same [`graph_data`]; the line, and the relationship a target is written under,
+    /// come from the buffer. Anywhere else the answer is an empty list, not an error.
+    fn completion(&mut self, params: &Value) -> Value {
+        let (uri, line, character) = Self::position(params);
+        let Some(id) = self.node_id(&uri) else {
+            return json!([]);
+        };
+        let text = self.text_of(&uri);
+        let lines: Vec<&str> = text.lines().collect();
+        let Some(line_text) = lines.get(line).copied() else {
+            return json!([]);
+        };
+        let key = if after_key(line_text, "relationship").is_some() {
+            "relationship"
+        } else if after_key(line_text, "target").is_some() {
+            "target"
+        } else {
+            return json!([]);
+        };
+        let under = (key == "target").then(|| relationship_near(&lines, line));
+
+        let graph = self.graph();
+        let candidates = match &under {
+            None => {
+                let class = graph
+                    .nodes
+                    .iter()
+                    .find(|n| n.node == id)
+                    .map_or("", |n| n.class.as_str());
+                relationship_candidates(graph, class)
+            }
+            Some(relationship) => target_candidates(graph, &id, relationship),
+        };
+
+        // Replace whatever is already typed after the key, so a partial path does not end
+        // up concatenated with the completion. The extension's arithmetic, in UTF-16 units
+        // as LSP counts them, including `vscode.Range`'s habit of ordering its two ends.
+        let written = scalar_at(line_text, character, key);
+        let key_end = line_text
+            .find(':')
+            .map_or(0, |b| units(&line_text[..b]) + 1);
+        let start = written
+            .as_ref()
+            .map_or((key_end + 1).min(units(line_text)), |w| w.1);
+        let end = character.max(written.as_ref().map_or(0, |w| w.2));
+        let range = json!({
+            "start": {"line": line, "character": start.min(end)},
+            "end": {"line": line, "character": start.max(end)},
+        });
+        // LSP's numbering: EnumMember for a relationship, File for a target.
+        let kind = if under.is_none() { 20 } else { 17 };
+
+        let items: Vec<Value> = sorted(candidates)
+            .into_iter()
+            .map(|(c, sort_text)| {
+                let mut item = json!({
+                    "label": c.label,
+                    "kind": kind,
+                    "detail": c.detail,
+                    "sortText": sort_text,
+                    "textEdit": {"range": range, "newText": c.label},
+                });
+                if !c.documentation.is_empty() {
+                    item["documentation"] = json!({"kind": "markdown", "value": c.documentation});
+                }
+                item
+            })
+            .collect();
+        Value::Array(items)
+    }
+}
+
+// ── completion ───────────────────────────────────────────────────────────────
+//
+// A transcription of `yidam/editors/vscode/src/graph.ts`, which ranks the same list for the
+// extension. Both read `yidam/sdks/parity/fixtures/link_completion/`, so the two answer one
+// question. Neither decides a verdict: a wrong list fails by not helping, and `lint` still
+// says which edges are broken.
+
+/// One offer. `rank` 0 sorts first: declared beats observed beats everything.
+struct Candidate {
+    label: String,
+    detail: String,
+    documentation: String,
+    rank: u8,
+}
+
+/// Length in UTF-16 code units, which is what an LSP `character` counts.
+fn units(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// The byte just past `key:` when the key is in key position — indentation, then at most one
+/// list dash — or none. `graph.ts`'s `^\s*(?:-\s*)?key:`.
+fn after_key(line: &str, key: &str) -> Option<usize> {
+    let indented = line.trim_start();
+    let rest = indented.strip_prefix('-').map_or(indented, str::trim_start);
+    rest.strip_prefix(key)?.strip_prefix(':')?;
+    Some(line.len() - rest.len() + key.len() + 1)
+}
+
+/// `scalarAt`: the value of `key:` on this line, if the cursor is inside it, with its range
+/// in UTF-16 units. Quotes and a trailing comment are not part of it.
+fn scalar_at(line: &str, character: usize, key: &str) -> Option<(String, usize, usize)> {
+    let after = after_key(line, key)?;
+    let rest = &line[after..];
+    let value = rest.trim_start();
+    let start = after + (rest.len() - value.len());
+    let value = value.find(" #").map_or(value, |h| &value[..h]).trim_end();
+    if value.is_empty() {
+        return None;
+    }
+    let quoted = (value.starts_with('"') && value.ends_with('"'))
+        || (value.starts_with('\'') && value.ends_with('\''));
+    let value = match quoted {
+        true if value.len() < 2 => return None,
+        true => &value[1..value.len() - 1],
+        false => value,
+    };
+    let from = units(&line[..start]) + usize::from(quoted);
+    let to = from + units(value);
+    (from..=to)
+        .contains(&character)
+        .then(|| (value.to_string(), from, to))
+}
+
+/// `relationshipNear`: the relationship on the nearest `relationship:` line of this link
+/// entry, looking up at most seven lines, and stopping at a new entry rather than borrowing
+/// the previous link's.
+fn relationship_near(lines: &[&str], line: usize) -> String {
+    for i in (line.saturating_sub(7)..=line).rev() {
+        let Some(text) = lines.get(i) else { continue };
+        if let Some(after) = after_key(text, "relationship") {
+            let word = text[after..]
+                .trim_start()
+                .split(char::is_whitespace)
+                .next()
+                .unwrap_or("");
+            if !word.is_empty() {
+                let word = word.strip_prefix(['"', '\'']).unwrap_or(word);
+                return word.strip_suffix(['"', '\'']).unwrap_or(word).to_string();
+            }
+        }
+        if i < line && opens_entry(text) {
+            break;
+        }
+    }
+    String::new()
+}
+
+/// `^\s*-\s*\w+:` — a list entry that already has a key.
+fn opens_entry(text: &str) -> bool {
+    let Some(rest) = text.trim_start().strip_prefix('-') else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let word = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .count();
+    word > 0 && rest[word..].starts_with(':')
+}
+
+/// `relativeFrom`: `gauge/g.yml` seen from `concept/tailwater.yml` → `../gauge/g.yml`.
+fn relative_from(node_id: &str, target_id: &str) -> String {
+    let from: Vec<&str> = node_id.split('/').collect();
+    let from = &from[..from.len() - 1];
+    let to: Vec<&str> = target_id.split('/').collect();
+    let mut i = 0;
+    while i < from.len() && i + 1 < to.len() && from[i] == to[i] {
+        i += 1;
+    }
+    let down = to[i..].join("/");
+    match "../".repeat(from.len() - i) + &down {
+        both if both.is_empty() => down,
+        both => both,
+    }
+}
+
+/// `String.prototype.localeCompare`, near enough for the labels a corpus has: case folded
+/// first and lower case before upper on a tie, and `_` ahead of the other punctuation, as
+/// the root collation puts it. Labels outside ASCII may order differently from the
+/// extension.
+fn collate(a: &str, b: &str) -> std::cmp::Ordering {
+    let fold = |s: &str| -> String {
+        s.chars()
+            .map(|c| if c == '_' { '\u{1}' } else { c })
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let swap = |s: &str| -> String {
+        s.chars()
+            .map(|c| match c.is_ascii_uppercase() {
+                true => c.to_ascii_lowercase(),
+                false => c.to_ascii_uppercase(),
+            })
+            .collect()
+    };
+    fold(a).cmp(&fold(b)).then_with(|| swap(a).cmp(&swap(b)))
+}
+
+/// `sorted`: by rank, then label, each with the `sortText` that keeps a client to that order.
+fn sorted(mut cs: Vec<Candidate>) -> Vec<(Candidate, String)> {
+    cs.sort_by(|a, b| {
+        a.rank
+            .cmp(&b.rank)
+            .then_with(|| collate(&a.label, &b.label))
+    });
+    cs.into_iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let key = format!("{}{i:04}", c.rank);
+            (c, key)
+        })
+        .collect()
+}
+
+/// `declaredOut`: what the class declares it authors. An `in` edge is written on the other
+/// side.
+fn declared_out<'g>(
+    graph: &'g GraphReport,
+    class: &str,
+    relationship: Option<&str>,
+) -> Vec<&'g super::graph::OntEdge> {
+    graph
+        .classes
+        .iter()
+        .find(|c| c.class == class)
+        .map(|c| {
+            c.edges
+                .iter()
+                .filter(|e| e.direction != "in")
+                .filter(|e| relationship.is_none_or(|r| e.relationship == r))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `relationshipCandidates`: out-edges the class declares, one offer per relationship however
+/// many classes it is declared against, then the relationships its instances already use.
+fn relationship_candidates(graph: &GraphReport, class: &str) -> Vec<Candidate> {
+    let mut grouped: Vec<(&str, Vec<&super::graph::OntEdge>)> = vec![];
+    for e in declared_out(graph, class, None) {
+        match grouped.iter_mut().find(|(r, _)| *r == e.relationship) {
+            Some((_, edges)) => edges.push(e),
+            None => grouped.push((&e.relationship, vec![e])),
+        }
+    }
+    let mut out: Vec<Candidate> = grouped
+        .iter()
+        .map(|(relationship, edges)| {
+            let targets: Vec<&str> = edges
+                .iter()
+                .map(|e| e.target.as_str())
+                .filter(|t| !t.is_empty())
+                .collect();
+            let documentation: Vec<String> = edges
+                .iter()
+                .map(|e| match edges.len() > 1 && !e.target.is_empty() {
+                    true => format!("**{}** — {}", e.target, e.description),
+                    false => e.description.clone(),
+                })
+                .filter(|d| !d.is_empty())
+                .collect();
+            Candidate {
+                label: relationship.to_string(),
+                detail: match targets.is_empty() {
+                    true => "declared".to_string(),
+                    false => format!("→ {}", targets.join(" | ")),
+                },
+                documentation: documentation.join("\n\n"),
+                rank: 0,
+            }
+        })
+        .collect();
+
+    let named: HashSet<String> = out.iter().map(|c| c.label.clone()).collect();
+    let mut in_use: Vec<(&str, usize)> = vec![];
+    for n in graph.nodes.iter().filter(|n| n.class == class) {
+        for l in &n.links {
+            if l.relationship.is_empty() || named.contains(&l.relationship) {
+                continue;
+            }
+            match in_use.iter_mut().find(|(r, _)| *r == l.relationship) {
+                Some((_, count)) => *count += 1,
+                None => in_use.push((&l.relationship, 1)),
+            }
+        }
+    }
+    for (relationship, count) in in_use {
+        out.push(Candidate {
+            label: relationship.to_string(),
+            detail: format!("in use — {count}×"),
+            documentation: format!(
+                "Used by {count} `{class}` node(s) and not declared in `{class}.ont.yml`. \
+                 Nothing gates relationships against the ontology, so this is offered rather \
+                 than hidden — but it is worth knowing the ontology does not describe it."
+            ),
+            rank: 1,
+        });
+    }
+    out
+}
+
+/// `targetCandidates`: what an edge under `relationship` may point at, as a path from the
+/// editing node. Declared destinations, then what the corpus already does with the
+/// relationship, then — only when both are silent — everything.
+fn target_candidates(graph: &GraphReport, from_id: &str, relationship: &str) -> Vec<Candidate> {
+    let node = |id: &str| graph.nodes.iter().find(|n| n.node == id);
+    let class = node(from_id).map_or("", |n| n.class.as_str());
+    let declared = declared_out(graph, class, Some(relationship));
+
+    let mut candidates: std::collections::BTreeMap<String, Candidate> = Default::default();
+    let mut offer = |id: &str, detail: String, documentation: String, rank: u8| {
+        if id == from_id || candidates.get(id).is_some_and(|c| c.rank <= rank) {
+            return;
+        }
+        let label = relative_from(from_id, id);
+        candidates.insert(
+            id.to_string(),
+            Candidate {
+                label,
+                detail,
+                documentation,
+                rank,
+            },
+        );
+    };
+    let named = |n: &super::graph::GraphNode| match n.label.is_empty() {
+        true => n.node.clone(),
+        false => n.label.clone(),
+    };
+
+    for edge in &declared {
+        if edge.target.is_empty() {
+            continue;
+        }
+        for n in graph.nodes.iter().filter(|n| n.class == edge.target) {
+            let detail = format!("{} · {}", named(n), edge.target);
+            offer(&n.node, detail, edge.description.clone(), 0);
+        }
+    }
+
+    for n in graph.nodes.iter().filter(|n| n.class == class) {
+        for l in &n.links {
+            if l.relationship != relationship || l.resolved.is_empty() {
+                continue;
+            }
+            match node(&l.resolved) {
+                Some(target) => {
+                    for sibling in graph.nodes.iter().filter(|s| s.class == target.class) {
+                        let detail = format!("{} · {}", named(sibling), target.class);
+                        offer(&sibling.node, detail, String::new(), 1);
+                    }
+                }
+                None => offer(
+                    &l.resolved,
+                    "in use".to_string(),
+                    format!("Targeted by {} under the same relationship.", n.node),
+                    1,
+                ),
+            }
+        }
+    }
+
+    let mut out: Vec<Candidate> = candidates.into_values().collect();
+    if out.is_empty() && declared.is_empty() {
+        out = graph
+            .nodes
+            .iter()
+            .filter(|n| n.node != from_id)
+            .map(|n| Candidate {
+                label: relative_from(from_id, &n.node),
+                detail: format!("{} · {}", named(n), n.class),
+                documentation: String::new(),
+                rank: 2,
+            })
+            .collect();
+    }
+    out
 }
 
 /// Serve LSP over stdio until the client says `exit`.
@@ -1453,5 +1843,223 @@ mod tests {
             out.iter().find(|m| m["id"] == 11).unwrap()["result"],
             Value::Null
         );
+    }
+
+    // ── completion ───────────────────────────────────────────────────────────
+
+    /// A corpus whose ontology has something to say: two declared out-edges, one `in` edge
+    /// that is written on the other side, and one relationship in use that nobody declares.
+    fn completion_fixture() -> (TempDir, PathBuf) {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().to_path_buf();
+        let corpus = root.join(".yidam/corpus");
+        std::fs::create_dir_all(corpus.join("concept")).unwrap();
+        std::fs::create_dir_all(corpus.join("gauge")).unwrap();
+        std::fs::write(
+            corpus.join("concept.ont.yml"),
+            "class: concept\nlabel: Concept\ndescription: A unit of understanding.\nedges:\n  - relationship: relates-to\n    target: concept\n    direction: out\n    description: A bare association.\n  - relationship: measured-by\n    target: gauge\n    direction: out\n    description: A gauge measures this.\n  - relationship: observed-by\n    target: gauge\n    direction: in\n    description: Authored on the gauge.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            corpus.join("gauge.ont.yml"),
+            "class: gauge\nlabel: Gauge\ndescription: An instrument.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            corpus.join("concept/a.yml"),
+            "class: concept\nlabel: A\ndescription: The first.\nlinks:\n  - relationship: relates-to\n    target: ../concept/b.yml\n",
+        )
+        .unwrap();
+        std::fs::write(
+            corpus.join("concept/b.yml"),
+            "class: concept\nlabel: B\ndescription: The second.\nlinks:\n  - relationship: mentions\n    target: ../gauge/g.yml\n",
+        )
+        .unwrap();
+        std::fs::write(
+            corpus.join("gauge/g.yml"),
+            "class: gauge\nlabel: G\ndescription: A gauge.\n",
+        )
+        .unwrap();
+        (tmp, root)
+    }
+
+    /// Open `id` with `text` and ask for completion at `line`:`character`; the reply's result.
+    fn complete(root: &Path, id: &str, text: &str, line: usize, character: usize) -> Value {
+        let out = exchange(
+            root,
+            vec![
+                open(root, id, text),
+                json!({
+                    "jsonrpc": "2.0", "id": 12, "method": "textDocument/completion",
+                    "params": {
+                        "textDocument": {"uri": uri(root, id)},
+                        "position": {"line": line, "character": character},
+                    },
+                }),
+            ],
+        );
+        out.iter().find(|m| m["id"] == 12).unwrap()["result"].clone()
+    }
+
+    fn labels(result: &Value) -> Vec<String> {
+        result
+            .as_array()
+            .unwrap_or_else(|| panic!("a list, not {result}"))
+            .iter()
+            .map(|i| i["label"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    fn on_disk(root: &Path, id: &str) -> String {
+        std::fs::read_to_string(root.join(".yidam/corpus").join(id)).unwrap()
+    }
+
+    /// The extension's three trigger characters: a space after the key, and the two a path
+    /// is typed with.
+    #[test]
+    fn completion_is_declared() {
+        let (_t, root) = fixture();
+        let out = exchange(
+            &root,
+            vec![json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})],
+        );
+        assert_eq!(
+            out[0]["result"]["capabilities"]["completionProvider"]["triggerCharacters"],
+            json!([" ", "/", "."])
+        );
+    }
+
+    /// On a `relationship:` line: the class's declared out-edges first, then the one its
+    /// instances use undeclared. `observed-by` is declared `in`, so it is written elsewhere.
+    #[test]
+    fn a_relationship_position_offers_the_ontologys_relationships() {
+        let (_t, root) = completion_fixture();
+        // `    relationship: relates-to`, the cursor inside the value.
+        let result = complete(
+            &root,
+            "concept/a.yml",
+            &on_disk(&root, "concept/a.yml"),
+            4,
+            20,
+        );
+        assert_eq!(labels(&result), ["measured-by", "relates-to", "mentions"]);
+        let items = result.as_array().unwrap();
+        assert_eq!(items[0]["kind"], 20, "EnumMember");
+        assert_eq!(items[0]["detail"], "→ gauge");
+        assert_eq!(items[2]["detail"], "in use — 1×");
+        let sort: Vec<&str> = items
+            .iter()
+            .map(|i| i["sortText"].as_str().unwrap())
+            .collect();
+        assert_eq!(sort, ["00000", "00001", "10002"], "licensed edges first");
+        // What is typed is replaced, not appended to.
+        assert_eq!(
+            items[1]["textEdit"],
+            json!({
+                "range": {"start": {"line": 4, "character": 18}, "end": {"line": 4, "character": 28}},
+                "newText": "relates-to",
+            })
+        );
+    }
+
+    /// On a `target:` line: nodes of the class the relationship above it declares, as paths
+    /// from the editing node, never the node itself.
+    #[test]
+    fn a_target_position_offers_nodes() {
+        let (_t, root) = completion_fixture();
+        // `    target: ../concept/b.yml`, under `relates-to`.
+        let result = complete(
+            &root,
+            "concept/a.yml",
+            &on_disk(&root, "concept/a.yml"),
+            5,
+            14,
+        );
+        assert_eq!(labels(&result), ["b.yml"]);
+        let item = &result[0];
+        assert_eq!(item["kind"], 17, "File");
+        assert_eq!(item["detail"], "B · concept");
+        assert_eq!(
+            item["textEdit"]["range"],
+            json!({"start": {"line": 5, "character": 12}, "end": {"line": 5, "character": 28}})
+        );
+    }
+
+    /// Anywhere else is an empty list — not `null`, and not an error a client reports.
+    #[test]
+    fn a_position_that_is_neither_offers_nothing() {
+        let (_t, root) = completion_fixture();
+        let text = on_disk(&root, "concept/a.yml");
+        for (line, character) in [(1, 8), (3, 3), (40, 0)] {
+            let result = complete(&root, "concept/a.yml", &text, line, character);
+            assert_eq!(result, json!([]), "line {line}");
+        }
+    }
+
+    /// The line and the relationship it sits under are read from the buffer, so an edge typed
+    /// but not saved completes. On disk, line 7 does not exist.
+    #[test]
+    fn completion_reads_the_unsaved_buffer() {
+        let (_t, root) = completion_fixture();
+        let saved = on_disk(&root, "concept/a.yml");
+        let typed = format!("{saved}  - relationship: measured-by\n    target: \n");
+        let result = complete(&root, "concept/a.yml", &typed, 7, 12);
+        assert_eq!(labels(&result), ["../gauge/g.yml"]);
+        assert_eq!(result[0]["detail"], "G · gauge");
+        assert_eq!(on_disk(&root, "concept/a.yml"), saved);
+    }
+
+    /// The ranking, read from the files `graph.test.ts` reads, so the server and the
+    /// extension cannot each be right about a different list.
+    #[test]
+    fn the_completion_ranking_is_the_shared_fixture() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../sdks/parity/fixtures/link_completion");
+        let graph: GraphReport =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("graph.json")).unwrap())
+                .unwrap();
+        let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()))
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+            .collect();
+        cases.sort();
+        assert!(!cases.is_empty(), "no fixtures in {}", dir.display());
+
+        for path in &cases {
+            let fx: toml::Value = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy();
+            let input = &fx["input"];
+            let candidates = match input["kind"].as_str().unwrap() {
+                "relationship" => relationship_candidates(&graph, input["class"].as_str().unwrap()),
+                "target" => target_candidates(
+                    &graph,
+                    input["from"].as_str().unwrap(),
+                    input["relationship"].as_str().unwrap(),
+                ),
+                other => panic!("{name}: no completion kind {other}"),
+            };
+            let got = sorted(candidates);
+            let strings = |key: &str| -> Vec<String> {
+                fx["expected"][key]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_str().unwrap().to_string())
+                    .collect()
+            };
+            let ranks: Vec<u8> = fx["expected"]["ranks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_integer().unwrap() as u8)
+                .collect();
+            let labels: Vec<String> = got.iter().map(|(c, _)| c.label.clone()).collect();
+            assert_eq!(labels, strings("labels"), "{name}");
+            let got_ranks: Vec<u8> = got.iter().map(|(c, _)| c.rank).collect();
+            assert_eq!(got_ranks, ranks, "{name}");
+            let details: Vec<String> = got.iter().map(|(c, _)| c.detail.clone()).collect();
+            assert_eq!(details, strings("details"), "{name}");
+        }
     }
 }

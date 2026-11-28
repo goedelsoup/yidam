@@ -1,0 +1,12 @@
+function = "link_completion"
+description = "a relationship declared against two classes offers the instances of both"
+
+[input]
+kind = "target"
+from = "concept/tailwater.yml"
+relationship = "derived-from"
+
+[expected]
+labels = ["../gauge/ohio-river.yml", "low-flow.yml"]
+ranks = [0, 0]
+details = ["Ohio River gauge · gauge", "Low flow · concept"]
