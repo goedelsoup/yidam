@@ -1238,6 +1238,28 @@ mod tests {
         }
     }
 
+    /// #1765: the finite filter in `numeric_value` is what makes `"nan"` and `"inf"` prose here.
+    /// Without it they parse, and the report would say "unquote it" — an instruction that
+    /// leaves a number-typed field holding a value no schema reads as a number.
+    #[test]
+    fn a_number_field_holding_the_text_nan_or_inf_is_not_told_to_unquote_it() {
+        let classes = vec![class_from(
+            "reach",
+            "properties:\n  - name: length_km\n    type: number\n",
+        )];
+        for v in ["nan", "NaN", "inf", "-Infinity", "1e999"] {
+            let nodes = vec![node(
+                ".yidam/corpus/reach/alpha.yml",
+                &format!("class: reach\nproperties:\n  length_km: \"{v}\"\nlinks: []\n"),
+            )];
+            let c = property_type(&nodes, &classes, &NONE);
+            assert_eq!(c.violations.len(), 1, "{v}: {c:#?}");
+            let detail = &c.violations[0].detail;
+            assert!(detail.contains("is not a number"), "{v}: {detail}");
+            assert!(!detail.contains("unquote"), "{v}: {detail}");
+        }
+    }
+
     /// **A quotation names its document** (RFC-0046). Text in a `quotation` field is the
     /// `type: text` anchors of hb-96 again: words that read like a quotation with nothing to
     /// hold them against. The shape is this check's; the bytes are `quotation-span-drift`'s.
