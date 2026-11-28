@@ -547,12 +547,21 @@ fail.
 > is the labelled form working as #706 intended. A coordinate-only citation would have slid
 > onto whatever four lines took their place and stayed green.
 
-Exit **2** is not available and must not be borrowed. Its sites are `main.rs:1616`, inside the
-clap pre-dispatch arm for "ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument"
-([`main.rs:1126-1145`](../../yidam/cli/src/main.rs#L1126-L1145)), and the bare-`yidam` fallback
-at `main.rs:1632` — both reached *before* `match cli.command`, so no command body can produce
-it — and
-`tests/suite/binary_pin.rs:140` pins it as the unrecognized-subcommand code. Returning an ordinary
+Exit **2** is not available and must not be borrowed. `run` exits 2 at three sites, all reached
+*before* `match command`, so no command body can produce it:
+
+- the clap pre-dispatch arm for an unrecognized subcommand or argument
+  ([`main.rs:1145-1160`](../../yidam/cli/src/main.rs#L1145-L1160): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+- the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
+  error it prints to stderr, and a bare `yidam` is one of them
+  ([`main.rs:1162`](../../yidam/cli/src/main.rs#L1162): *"Err(e) => e.exit()"*);
+- the fallback for a parse that carries no subcommand
+  ([`main.rs:1171-1176`](../../yidam/cli/src/main.rs#L1171-L1176): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+
+`an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
+unrecognized-subcommand code
+([`binary_pin.rs:137`](../../yidam/cli/tests/suite/binary_pin.rs#L137): *"assert_eq!(code, Some(2)"*).
+Returning an ordinary
 `Err` from a command body exits 1 with `Error: {:?}` prose and no envelope at all, which would
 make every rejection this section specifies invisible to a JSON consumer.
 
@@ -689,8 +698,8 @@ matter of plumbing:
 | What a query at a commit needs | What `replay` does |
 |---|---|
 | that commit's ontology | `is_instance` excludes `.ont.yml` outright ([`history.rs:41-62`](../../yidam/cli/src/cmd/lint/history.rs#L41-L62)) |
-| declared properties, types, targets, `edge_policy` | `blob_expectation` deserializes **one** field from a class blob — `direction` — into a three-valued `Expectation` ([`history.rs:237-279`](../../yidam/cli/src/cmd/lint/history.rs#L237-L279): *"pub enum Expectation"*) |
-| relationship names on edges | `targets_of` drops them: `.filter_map(\|l\| l.target.as_ref())` ([`history.rs:82`](../../yidam/cli/src/cmd/lint/history.rs#L82)) |
+| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:439-441`](../../yidam/cli/src/cmd/lint/history.rs#L439-L441): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
+| relationship names on edges | `targets_of` drops them ([`history.rs:80`](../../yidam/cli/src/cmd/lint/history.rs#L80): *".filter_map(\|l\| l.target.as_ref())"*) |
 | a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](../../yidam/cli/src/cmd/lint/history.rs#L120-L130)) — genesis to HEAD, always |
 
 `replay` is the right *shape* and the wrong function. `--at` needs its own reconstruction:
