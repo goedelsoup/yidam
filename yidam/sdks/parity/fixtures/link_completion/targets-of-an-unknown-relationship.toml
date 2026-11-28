@@ -1,0 +1,12 @@
+function = "link_completion"
+description = "a relationship nobody declares or uses offers the whole corpus but the editing node, last"
+
+[input]
+kind = "target"
+from = "concept/tailwater.yml"
+relationship = "invented-just-now"
+
+[expected]
+labels = ["../gauge/ohio-river.yml", "low-flow.yml"]
+ranks = [2, 2]
+details = ["Ohio River gauge · gauge", "Low flow · concept"]

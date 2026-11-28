@@ -1,0 +1,11 @@
+function = "link_completion"
+description = "a relationship being written: the class's declared out-edges first, one offer each, then what its instances use undeclared; an in edge is not offered"
+
+[input]
+kind = "relationship"
+class = "concept"
+
+[expected]
+labels = ["derived-from", "measured-by", "relates-to", "instance-of"]
+ranks = [0, 0, 0, 1]
+details = ["→ gauge | concept", "→ gauge", "→ concept", "in use — 1×"]

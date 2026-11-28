@@ -9,7 +9,11 @@
  */
 
 import assert from 'node:assert/strict'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { test } from 'node:test'
+
+import { parse } from 'smol-toml'
 
 import {
   hoverFor,
@@ -310,6 +314,46 @@ test('a relationship nobody has used offers the whole corpus', () => {
   const cs = targetCandidates(GRAPH, 'concept/tailwater.yml', 'invented-just-now')
   assert.equal(cs.length, GRAPH.nodes.length - 1, 'everything but itself')
   assert.ok(cs.every((c) => c.rank === 2))
+})
+
+// `yidam serve --lsp` answers completion with a Rust transcription of the two functions
+// above, so Neovim and Helix get the list this extension shows. Both read these files —
+// `the_completion_ranking_is_the_shared_fixture` in `yidam/cli/src/cmd/lsp.rs` is the other
+// runner — so neither side is pinned only by its own expectations.
+const COMPLETION_FIXTURES = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname),
+  '../../../sdks/parity/fixtures/link_completion',
+)
+
+interface CompletionCase {
+  description: string
+  input: { kind: 'relationship' | 'target'; class?: string; from?: string; relationship?: string }
+  expected: { labels: string[]; ranks: number[]; details: string[] }
+}
+
+test('the completion ranking is the shared fixture, not a second opinion about it', () => {
+  const graph = JSON.parse(
+    fs.readFileSync(path.join(COMPLETION_FIXTURES, 'graph.json'), 'utf8'),
+  ) as GraphReport
+  const names = fs
+    .readdirSync(COMPLETION_FIXTURES)
+    .filter((f) => f.endsWith('.toml'))
+    .sort()
+  assert.ok(names.length > 0, `no fixtures in ${COMPLETION_FIXTURES}`)
+  for (const name of names) {
+    const fx = parse(
+      fs.readFileSync(path.join(COMPLETION_FIXTURES, name), 'utf8'),
+    ) as unknown as CompletionCase
+    const cs = sorted(
+      fx.input.kind === 'relationship'
+        ? relationshipCandidates(graph, fx.input.class!)
+        : targetCandidates(graph, fx.input.from!, fx.input.relationship!),
+    )
+    const why = `${name}: ${fx.description}`
+    assert.deepEqual(cs.map((c) => c.label), fx.expected.labels, why)
+    assert.deepEqual(cs.map((c) => c.rank), fx.expected.ranks, why)
+    assert.deepEqual(cs.map((c) => c.detail), fx.expected.details, why)
+  }
 })
 
 // ── new node ────────────────────────────────────────────────────────────────

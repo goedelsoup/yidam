@@ -4,7 +4,7 @@ Three surfaces, and the split is deliberate.
 
 | | |
 |---|---|
-| **`yidam serve --lsp`** | The language server. Diagnostics, definition, references, hover, rename — everything that is a *judgement*, computed by the same functions `yidam lint` runs. Any LSP-capable editor. |
+| **`yidam serve --lsp`** | The language server. Diagnostics, definition, references, hover, rename, link completion — everything that is a *judgement*, computed by the same functions `yidam lint` runs. Any LSP-capable editor. |
 | **The VS Code extension** | The views, claim decoration, the SCM commit box, task wiring — everything that is VS Code-shaped and has no LSP equivalent. |
 | **`npx @goedelsoup/yidam-edit`** | A local web editor. The same verdicts in a browser, for a reader who has a corpus and a terminal and no configured editor. |
 
@@ -41,6 +41,9 @@ has it. `--features vector-read` adds nothing to the LSP.
   what keeps undo working. The moved node gains a `moved-from:` line, so its ages carry. A move between classes
   re-relativizes the node's own `target:` links. Refused outright, as an LSP error rather than an empty edit, if
   anything would dangle.
+- **Completion** where a link is being written. A `relationship:` line offers relationships, and
+  a `target:` line offers nodes. Declared edges rank first, as in the VS Code extension. The line
+  is read from the buffer. The candidates come from the graph as of the last save.
 
 ### Severity, and the rule that outranks it
 
