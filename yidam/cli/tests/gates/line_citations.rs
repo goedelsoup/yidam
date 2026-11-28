@@ -1,14 +1,12 @@
 //! This repository's own line citations, held to the checks built for them (#563).
 //!
-//! `docs/` cites the repository by line number well over a hundred times, and until this
-//! file existed nothing read a single one: `broken-prose-link` resolves the file and
+//! `docs/` cites the repository by line number. `broken-prose-link` resolves the file and
 //! drops the fragment, the docs site build checks pages and not anchors, and `yidam lint`
-//! walks a corpus — which the template repository is not. Twelve constitution citations
-//! rotted at once inside that gap, and one of them ended up citing a blank line.
+//! walks a corpus, which the template repository is not. This file reads each citation.
 //!
-//! So the gate lives here, in the suite that already holds this repository's prose to its
+//! The gate lives here, in the suite that already holds this repository's prose to its
 //! own claims (`walkthrough_transcripts`, `docs_site`). Four of the five checks are
-//! asserted empty, and the fifth is counted:
+//! asserted empty, and the fifth is listed:
 //!
 //! - **dead**: every cited range exists and holds text;
 //! - **slid**: every citation written in the quoting house style still quotes what the
@@ -18,37 +16,31 @@
 //! - **stated twice**: where the label names the range as well as the fragment, the two
 //!   copies agree.
 //!
-//! The remaining one — a citation with neither anchor — is Info by design and is still not
-//! asserted empty, because the remedy is a judgement about the document. Its **members** are
-//! gated instead, listed in `tests/goldens/unanchored-line-citations.txt` (#899, #932). It
-//! is by far the largest group: 109 of this repository's 229 line citations, checked for
-//! existence and nothing else. 176 carry no quote and 67 of those
-//! are held by their label instead, which is the whole of what the documents themselves
-//! make decidable; 105 of the remaining 109 label a line number, and a line number that
-//! agrees with itself anchors nothing.
+//! The remaining one — a citation with neither anchor — is Info by design and is not asserted
+//! empty, because the remedy is a judgement about the document. Its **members** are gated
+//! instead, listed in `tests/goldens/unanchored-line-citations.txt` (#899, #932), and
+//! `the_unanchored_population_does_not_grow` holds that list exact in both directions. Its
+//! citations are checked for existence and nothing else, and the list is the count: no
+//! number here restates it. A citation held by its label is not on the list, and a label
+//! that gives a line number anchors nothing, since a line number that agrees with itself
+//! says nothing about the passage.
 //!
-//! Six of the 53 that do carry a quote set it off under the citation instead of writing it
-//! in quotation marks — three in a fenced block (#758), three in a blockquote (#899) — and
-//! every one of them was counted in the paragraph above until somebody measured the
-//! population. A blank line ends the paragraph a quote is looked for in, so for as long as
-//! the extractor read only inline quotes, the two most explicit ways of writing a quote
-//! down were the two forms nothing checked. Both were found the same way and both were
-//! found holding rot: three of the four fenced ones had slid (#723, #758, #760), and two of
-//! the three blockquoted ones had, one of them by 255 lines onto unrelated code.
+//! A quote can be set off under the citation, in a fenced block or in a blockquote, instead
+//! of being written in quotation marks, and the extractor reads both. A blank line ends the
+//! paragraph a quote is looked for in, so each form is read as its own shape.
 //!
 //! When this goes red after an innocent edit, the edit moved a cited passage: re-point
 //! the citation at the passage's new lines. **The finding names them** when the passage
 //! is still in the file and in one place, so the repair is a transcription rather than a
-//! search (#622). That friction is the feature — it is the moment the twelve rotted
-//! through, made visible.
+//! search (#622). That friction is the feature: it makes the moment a cited
+//! passage moves visible.
 //!
 //! The transcription is the part a machine can do, so `UPDATE_GOLDENS=1` does it (#1633):
 //! before any test here reads the docs, every citation whose passage is in exactly one
 //! place, and exactly as wide as the citation, has the digits of its `#L` fragment — and of
 //! its label, where the label restates the range — rewritten in place. Everything else is
 //! left as written and fails below as it always did: an ambiguous or vanished passage, a
-//! citation wider than what it quotes, a label that already disagrees. 90 of 234 edits to
-//! RFC-0018 and RFC-0030 had changed nothing else.
+//! citation wider than what it quotes, a label that already disagrees.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
