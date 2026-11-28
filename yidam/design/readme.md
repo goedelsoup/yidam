@@ -100,7 +100,7 @@ Four families, each carrying meaning:
 - **DM Sans** — UI labels, controls, navigation, metadata. Clean and neutral. Use at 11–16px.
 - **IBM Plex Mono** — node paths, branch refs, commit hashes, code. Precise and technical. Use at 11–14px.
 
-> ⚠ **Font substitution notice:** All four families are served from Google Fonts CDN. If offline use or exact brand fidelity is required, replace `tokens/fonts.css` with `@font-face` declarations pointing to licensed font files.
+> **Fonts are vendored.** All four families ship as woff2 files under `tokens/fonts/`, from Fontsource 5.3.0, in the latin and latin-ext subsets. `tokens/fonts.css` declares one `@font-face` per file, so nothing that loads the system requests a font host. Each family is under the SIL Open Font License 1.1, and its `LICENSE` sits beside its files and must travel with them. DM Sans is the static cut, without the optical-size axis. To add a weight, vendor its two subset files and add their rules.
 
 ### Spacing
 
@@ -197,7 +197,12 @@ tokens/                 ← design tokens
   shadows.css
   motion.css
   semantic.css
-  fonts.css
+  fonts.css             ← @font-face rules for the files below
+  fonts/                ← vendored woff2, one directory per family, each with its LICENSE
+    cormorant-garamond/
+    spectral/
+    dm-sans/
+    ibm-plex-mono/
 assets/                 ← generated; run `mise run mark-generate`, never hand-edit
   logo.svg              ← full lockup (mark + wordmark)
   logo-dark.svg         ← the same, for a dark ground
