@@ -14,6 +14,7 @@
 //! `classify_commit` rather than trusting the call sites: **a run authors operational commits
 //! directly, and every epistemic commit it produces goes to a proposal branch.**
 
+pub(crate) mod args;
 pub(crate) mod audit;
 mod extract;
 mod fetch;

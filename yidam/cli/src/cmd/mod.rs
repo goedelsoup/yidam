@@ -105,14 +105,16 @@ pub use bench::{
 };
 pub use build::{crates_index, packages_index};
 pub use bundle::bundle;
+pub use catalog::args::CatalogFetchArgs;
 pub use catalog::{
-    catalog_audit, extract as catalog_extract, fetch as catalog_fetch, parse_binding,
-    reconcile as catalog_reconcile, ExtractOptions, FetchOptions, ReconcileOptions,
+    catalog_audit, extract as catalog_extract, reconcile as catalog_reconcile, ExtractOptions,
+    ReconcileOptions,
 };
 pub use check_diff::check_diff;
 pub use clone::{clone, NOT_INHERITED, TEMPLATE_MARKERS};
 pub use cohort::{cohort, Norm as PreludeNorm, Options as CohortOptions, NORMS as PRELUDE_NORMS};
-pub use corpus::{corpus_index, graph_check, open_questions};
+pub use corpus::args::GraphCheckArgs;
+pub use corpus::{corpus_index, open_questions};
 pub use count::count;
 pub use cycle::{cycle, RoundOpts as CycleRounds, BRIEF_BUDGET, CYCLE_SOURCES};
 pub use decisions::decisions_log;
@@ -122,9 +124,7 @@ pub use doctor::doctor;
 pub use due::{due, ACT_KINDS};
 pub use embed::{embed, EmbedOptions};
 pub use estimate::estimate;
-pub use export::{
-    export, list_formats, run_export, ExportArgs, ExportFormat, ExportOptions, RdfFormat,
-};
+pub use export::{ExportArgs, ExportOptions};
 pub use gates::gates;
 pub use graph::{graph, neighbors};
 pub use hook::{hook, HookEvent};
@@ -135,11 +135,12 @@ pub use index_push::index_push;
 pub use index_verify::index_verify;
 pub use init::{init, DEFAULT_CLASSES};
 pub use kuten::{run as run_kuten, KutenCommand};
+pub use lint::args::LintArgs;
 pub use lint::{
     citation_label_not_cited, citation_range_stated_twice, collect_line_citations,
-    dead_line_citation, label_range, label_symbols, lint, relocate, slid_line_citation,
-    unverified_line_citation, Check as LintCheck, LineCitation, LineFragment,
-    Options as LintOptions, Relocation, Violation as LintViolation, LINT_SEVERITIES,
+    dead_line_citation, label_range, label_symbols, relocate, slid_line_citation,
+    unverified_line_citation, Check as LintCheck, LineCitation, LineFragment, Relocation,
+    Violation as LintViolation, LINT_SEVERITIES,
 };
 pub use lsp::serve_lsp;
 pub use routes::routes;
@@ -148,25 +149,23 @@ pub use cluster::builtin::BUILTINS as CLUSTER_BUILTINS;
 pub use cluster::{run as run_cluster, ClusterCommand, VaultArgs};
 pub use dispatch::{dispatch, Options as DispatchOptions};
 pub use gather::{gather, Options as GatherOptions};
-pub use log::{log, Filter as LogFilter};
+pub use log::LogArgs;
 pub use overlay::overlay;
 pub use pack::pack;
 pub use phase::{run as run_phase, PhaseCommand};
 pub use phases::phases;
 pub use practice::run as run_practice;
 pub use propose::{propose, Options as ProposeOptions};
-pub use query::paths::paths as query_paths;
-pub use query::query;
-pub use regen::Mode as RegenMode;
-pub use regen::{regen, RegenArgs};
+pub use query::{query, QueryArgs};
+pub use regen::RegenArgs;
 // For `help.rs`'s guard that every generator carries the write marker — see
 // `regen::generator_names`.
 pub use regen::generator_names as regen_generator_names;
 // `doctor` asks the same question `regen --check` asks, through the same generator list.
-pub use migrate::{migrate, Operation as MigrateOperation};
+pub use migrate::MigrateArgs;
 pub use model::{run as run_model, ModelCommand};
 pub use policy::{run as run_policy, PolicyCommand};
-pub use record::{fold::fold as record_fold, record};
+pub use record::RecordArgs;
 pub(crate) use regen::{fold_for, refresh_quietly, stale_blocks, unclaimed_blocks};
 pub use registry::{agents_index, skills_index};
 pub use rename::rename;
@@ -177,9 +176,7 @@ pub use samudaya_audit::{samudaya_audit, VALID_KINDS as SAMUDAYA_KINDS};
 pub use sangha::sangha;
 pub use schema::{all as schema_all, class_schemas, render as schema_render, schema};
 pub use score::score as run_score;
-#[cfg(feature = "serve-http")]
-pub use serve::serve_mcp_http;
-pub use serve::{serve_mcp, ServeArgs};
+pub use serve::ServeArgs;
 pub use signal::signal;
 pub use source::{run as run_source, SourceCommand};
 pub use status::{index_status, status};

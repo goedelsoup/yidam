@@ -166,8 +166,6 @@ pub use cmd::regen_generator_names;
 #[cfg(feature = "tonpa")]
 #[doc(hidden)]
 pub use cmd::tonpa;
-#[doc(hidden)]
-pub use cmd::RegenMode;
 /// The steps every cluster workflow runs ahead of the manifest's. Public so the suite that
 /// drives a workflow's pods derives the steps it runs from the set the binary runs, rather
 /// than from a list of names that stops covering a fourth built-in without going red.
@@ -189,32 +187,23 @@ pub use cmd::TEMPLATE_MARKERS;
 #[doc(hidden)]
 pub use cmd::{
     agents_index, backfill, bench, bundle, bundle_status, catalog_audit, catalog_extract,
-    catalog_fetch, catalog_reconcile, check_diff, citation_label_not_cited,
-    citation_range_stated_twice, clone, cohort, collect_line_citations, corpus_index, count,
-    crates_index, cycle, dead_line_citation, decisions_log, diff_corpus, dispatch, doctor, due,
-    embed, estimate, export, gates, gather, graph, graph_check, hook, index_status, index_verify,
-    init, label_range, label_symbols, lint, list_formats, log, migrate, neighbors, open_questions,
-    overlay, pack, packages_index, parse_bench_goals, parse_binding, phases, propose, query,
-    query_paths, record, record_fold, regen, relocate, rename, replay, retrieve, routes,
-    run_capability, run_cluster, run_derive, run_export, run_kuten, run_model, run_phase,
+    catalog_reconcile, check_diff, citation_label_not_cited, citation_range_stated_twice, clone,
+    cohort, collect_line_citations, corpus_index, count, crates_index, cycle, dead_line_citation,
+    decisions_log, diff_corpus, dispatch, doctor, due, embed, estimate, gates, gather, graph, hook,
+    index_status, index_verify, init, label_range, label_symbols, neighbors, open_questions,
+    overlay, pack, packages_index, parse_bench_goals, phases, propose, relocate, rename, replay,
+    retrieve, routes, run_capability, run_cluster, run_derive, run_kuten, run_model, run_phase,
     run_policy, run_practice, run_score, run_source, run_vault, samudaya_audit, sangha, schema,
-    serve_lsp, serve_mcp, signal, skills_index, slid_line_citation, status,
-    unverified_line_citation, vault_status, vocabulary, BenchGoal, BenchGoalSet, ClusterCommand,
-    CohortOptions, CycleRounds, DeriveCommand, DispatchOptions, EmbedOptions, ExportArgs,
-    ExportFormat, ExportOptions, ExtractOptions, FetchOptions, FormatArg, GatherOptions, HookEvent,
-    KutenCommand, LineCitation, LineFragment, LintCheck, LintOptions, LintViolation, LogFilter,
-    MigrateOperation, ModelCommand, PhaseCommand, PolicyCommand, PreludeNorm, ProposeOptions,
-    RdfFormat, ReconcileOptions, RegenArgs, Relocation, RetrieveOptions, RootArg, RunOptions,
+    signal, skills_index, slid_line_citation, status, unverified_line_citation, vault_status,
+    vocabulary, BenchGoal, BenchGoalSet, CatalogFetchArgs, ClusterCommand, CohortOptions,
+    CycleRounds, DeriveCommand, DispatchOptions, EmbedOptions, ExportArgs, ExportOptions,
+    ExtractOptions, FormatArg, GatherOptions, GraphCheckArgs, HookEvent, KutenCommand,
+    LineCitation, LineFragment, LintArgs, LintCheck, LintViolation, LogArgs, MigrateArgs,
+    ModelCommand, PhaseCommand, PolicyCommand, PreludeNorm, ProposeOptions, QueryArgs,
+    ReconcileOptions, RecordArgs, RegenArgs, Relocation, RetrieveOptions, RootArg, RunOptions,
     ServeArgs, SourceCommand, VaultArgs, VaultCommand, ACT_KINDS, BRIEF_BUDGET, COMMIT_KINDS,
     CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
 };
-
-/// The remote transport (#423). Gated because the feature is what pulls the server, and
-/// `--no-default-features --features reports` has no business linking one — see the note on
-/// `serve-http` in Cargo.toml for why it is nonetheless in the default set.
-#[cfg(feature = "serve-http")]
-#[doc(hidden)]
-pub use cmd::serve_mcp_http;
 
 /// The `kind` a samudaya seed file declares, or `None` where it declares none.
 ///
@@ -250,12 +239,6 @@ pub fn core_schemas_rendered() -> anyhow::Result<Vec<(&'static str, String)>> {
         .collect()
 }
 
-#[doc(hidden)]
-pub use cmd::query::paths::DEFAULT_LIMIT as QUERY_PATHS_DEFAULT_LIMIT;
-#[doc(hidden)]
-pub use cmd::query::paths::DEFAULT_MAX_HOPS as QUERY_PATHS_DEFAULT_MAX_HOPS;
-#[doc(hidden)]
-pub use cmd::query::Scope as QueryScope;
 #[doc(hidden)]
 pub use cmd::query::DEFAULT_ANCHOR_K as QUERY_DEFAULT_ANCHOR_K;
 #[doc(hidden)]

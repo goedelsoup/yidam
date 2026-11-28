@@ -203,7 +203,7 @@ that compound:
    `nodes_with_issues: Vec<NodeIssues>`, and a `NodeIssues` names a file. A hole has no file —
    the absence of one is the entire finding. It would have to go in the report's one class-level
    list, `classes_without_instances`
-   ([`classes_without_instances`](../../yidam/cli/src/cmd/corpus.rs#L233)), which is documented as *reported,
+   ([`classes_without_instances`](../../yidam/cli/src/cmd/corpus.rs#L235)), which is documented as *reported,
    never gated* and therefore could never express `policy: closed`.
 2. **`graph-check` has no severity model.** It is a boolean gate plus that single ungated
    escape hatch. #578's third scope decision — *"a hole is a finding, not an error; severity

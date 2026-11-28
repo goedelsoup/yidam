@@ -5,6 +5,7 @@
 //! Conflating the two is what produces a gate that is either permanently red or
 //! permanently ignored; see [`baseline`].
 
+pub(crate) mod args;
 pub(crate) mod articles;
 pub(crate) mod asks;
 pub(crate) mod attest;

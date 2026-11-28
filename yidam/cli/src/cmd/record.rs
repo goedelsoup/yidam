@@ -547,6 +547,77 @@ pub fn record(root: Option<&Path>, format: Format) -> Result<()> {
     })
 }
 
+/// `yidam record`'s arguments (#1629).
+///
+/// Whether the invocation folds or only reports was an `if` in the binary. It is
+/// [`RecordArgs::act`] now, so a unit test can hold it.
+#[derive(clap::Args, Debug)]
+pub struct RecordArgs {
+    /// Commit the file's new lines into `.yidam/consumption.json` as a `refresh:` commit
+    #[arg(long)]
+    fold: bool,
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+/// What `yidam record`'s flags ask for, decided before anything is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Act {
+    /// Read the record and report on it. Writes nothing.
+    Report,
+    /// `--fold`: commit the record's new lines, then report on both ([`fold::fold`]).
+    Fold,
+}
+
+impl RecordArgs {
+    /// The act these flags select. Reads nothing.
+    pub(crate) fn act(&self) -> Act {
+        if self.fold {
+            Act::Fold
+        } else {
+            Act::Report
+        }
+    }
+
+    /// Run `yidam record` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        match self.act() {
+            Act::Fold => fold::fold(self.root.as_deref(), self.format.value),
+            Act::Report => record(self.root.as_deref(), self.format.value),
+        }
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::{Act, RecordArgs};
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: RecordArgs,
+    }
+
+    fn parse(argv: &[&str]) -> RecordArgs {
+        Harness::try_parse_from(std::iter::once("record").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn no_flag_only_reports() {
+        assert_eq!(parse(&[]).act(), Act::Report);
+    }
+
+    #[test]
+    fn fold_folds() {
+        assert_eq!(parse(&["--fold"]).act(), Act::Fold);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

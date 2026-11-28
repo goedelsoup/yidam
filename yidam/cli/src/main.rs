@@ -183,35 +183,7 @@ enum Command {
     /// `kind: file` locations need no network. `url` and `url_template` need the
     /// `catalog-fetch` feature, which is in the default build.
     #[command(name = "catalog-fetch")]
-    CatalogFetch {
-        /// One entry, by file stem or `name:`. Absent means every entry with an address.
-        entry: Option<String>,
-        /// One location, by its index in that entry's own `location:` list — the same index
-        /// an artifact record's `from:` carries.
-        #[arg(long)]
-        location: Option<usize>,
-        /// Fill a `url_template` slot: `--bind site=09380000`. Repeatable.
-        ///
-        /// Every slot must be bound. A template fetched with a slot still in it would
-        /// retrieve whatever the server makes of a literal `{site}`, and that would be
-        /// committed as something this corpus obtained.
-        #[arg(long, value_name = "NAME=VALUE")]
-        bind: Vec<String>,
-        /// Resolve every address and report what would be fetched. Writes nothing.
-        #[arg(long)]
-        dry_run: bool,
-        /// Look each identifier up in the Wayback Machine, where its source pack says
-        /// `archive = "wayback"`, and add the capture nearest its bytes' `retrieved:` date as a
-        /// `wayback:` location. `--archive=url` looks each `kind: url` location up as well.
-        ///
-        /// A read of the availability API: it never asks the archive to capture anything.
-        /// Needs an enabled pack declaring the `wayback` scheme.
-        #[arg(long, value_name = "url", num_args = 0..=1, require_equals = true,
-              value_parser = ["url"])]
-        archive: Option<Option<String>>,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    CatalogFetch(yidam::CatalogFetchArgs),
     /// Take the readings each catalog artifact still lacks: a PDF's text, or a pack's extract.
     ///
     /// Reads the artifact from the local vault cache, files the reading there under its own
@@ -452,15 +424,7 @@ enum Command {
     /// `references` is the one that migrates data rather than the ontology over it, and it
     /// belongs here for the same reason: one mechanical rewrite across hundreds of files,
     /// under one commit subject, with a record of what it refused.
-    Migrate {
-        #[command(subcommand)]
-        operation: MigrateCommand,
-        /// Print the plan and change nothing
-        #[arg(long)]
-        dry_run: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Migrate(yidam::MigrateArgs),
     /// Measure the committed goal set: anchored traversal against flat retrieval
     Bench {
         #[command(flatten)]
@@ -510,57 +474,7 @@ enum Command {
     ///
     /// `--paths FROM TO` prints the typed paths that connect two nodes instead, each one a
     /// query that has been run and returns TO.
-    Query {
-        #[command(flatten)]
-        root: RootArg,
-        /// The query. Whitespace around a hop is required: `-rel->` and `<-rel-` are single
-        /// tokens, which is what makes a hyphenated relationship unambiguous
-        #[arg(required_unless_present = "paths")]
-        query: Option<String>,
-        /// Print the typed paths between two nodes, fewest hops first, as runnable queries.
-        /// Nodes are written `class/name`, as `query` prints them
-        #[arg(long, num_args = 2, value_names = ["FROM", "TO"],
-              conflicts_with_all = ["query", "select", "anchor_k", "at", "between", "across",
-                                    "dependency"])]
-        paths: Option<Vec<String>>,
-        /// With `--paths`: the most hops a path may take [default: 4]
-        // `conflicts_with` and not only `requires`: clap waives a required argument that
-        // conflicts with one present, and `--paths` conflicts with the query, so `requires`
-        // alone let `query reach --max-hops 3` through with the flag ignored.
-        #[arg(long, requires = "paths", conflicts_with = "query")]
-        max_hops: Option<usize>,
-        /// Fields to project, comma-separated: node, class, label, description, body, or
-        /// `properties.<name>`
-        #[arg(long)]
-        select: Option<String>,
-        /// Maximum results shown. The count reported is always the full one — a limit
-        /// bounds the projection, not the traversal. With `--paths`, the paths shown
-        /// [default: 50, or 5 with --paths]
-        #[arg(long)]
-        limit: Option<usize>,
-        /// How many entry nodes a `class~"…"` anchor opens on. An anchor is a starting
-        /// point, not an answer — widening it walks from every entry
-        #[arg(long, default_value_t = yidam::QUERY_DEFAULT_ANCHOR_K)]
-        anchor_k: usize,
-        /// Answer as of a commit — a sha, tag, or `HEAD~5`. Reconstructed from git objects;
-        /// the working tree is never touched
-        #[arg(long, value_name = "REF", conflicts_with = "between")]
-        at: Option<String>,
-        /// Answer at every commit in `a..b` that touched the corpus, as a series. Git's own
-        /// range meaning: `a` itself is excluded
-        #[arg(long, value_name = "A..B")]
-        between: Option<String>,
-        /// Query installed dependencies as well. Every result says whose corpus it came
-        /// from, and no hop crosses a corpus boundary
-        #[arg(long, conflicts_with_all = ["at", "between"])]
-        across: bool,
-        /// Answer from a pinned path dependency at its locked commit: `--root <path> --at
-        /// <rev>`, both read from .yidam/tonpa.toml and the lock
-        #[arg(long, value_name = "NAME", conflicts_with_all = ["dir", "at", "between", "across"])]
-        dependency: Option<String>,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Query(yidam::QueryArgs),
     /// Build a context pack for one goal — a query's full answer, filled to a token budget,
     /// with an account of what did not fit
     Pack {
@@ -663,16 +577,7 @@ enum Command {
     ///
     /// Read-only. Exits nonzero when the graph does not hold together.
     #[command(name = "graph-check")]
-    GraphCheck {
-        #[command(flatten)]
-        root: RootArg,
-        /// Check the tree the next commit would hold — the index — not the working tree.
-        /// Needs a commit at HEAD.
-        #[arg(long)]
-        staged: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    GraphCheck(yidam::GraphCheckArgs),
     /// List the decision records in `.yidam/decisions/`, newest first.
     ///
     /// **Not read-only**, though it was documented as such until #831: it is a generator like
@@ -818,20 +723,7 @@ enum Command {
         since: Option<String>,
     },
     /// Show commit history classified as testimony or pipeline work
-    Log {
-        #[command(flatten)]
-        root: RootArg,
-        /// Show only epistemic commits — the testimony
-        #[arg(long, conflicts_with = "operational")]
-        epistemic: bool,
-        /// Show only operational commits — the pipeline
-        #[arg(long)]
-        operational: bool,
-        /// Git range, e.g. `main..HEAD`, `HEAD~20`. Defaults to the current ref's history.
-        range: Option<String>,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Log(yidam::LogArgs),
     /// Open, run and settle a phase — the unit of bounded inquiry
     ///
     /// `prelude/PHASES.md` has specified a phase as a branch, a declared input state, a body
@@ -885,36 +777,7 @@ enum Command {
     /// Serve the domain computer over a stdio protocol
     Serve(yidam::ServeArgs),
     /// Run corpus quality checks against the baseline ratchet
-    Lint {
-        #[command(flatten)]
-        root: RootArg,
-        /// Report findings but always exit 0
-        #[arg(long)]
-        warn: bool,
-        /// Print each check's rationale alongside its findings
-        #[arg(long)]
-        explain: bool,
-        /// Also check the git log against the commit vocabulary in GRAPH.md
-        #[arg(long)]
-        commits: bool,
-        /// Restrict --commits to a revision range (e.g. main..HEAD)
-        #[arg(long, value_name = "RANGE", requires = "commits")]
-        range: Option<String>,
-        /// Rewrite .yidam/lint-baseline.yml from this run instead of gating on it
-        #[arg(long)]
-        bless: bool,
-        /// Write .yidam/lint-baseline.yml only if it does not exist, then exit.
-        /// Safe to run unconditionally — this is the adoption path, called by
-        /// `mise run yidam-vendor-update`
-        #[arg(long, conflicts_with = "bless")]
-        init_baseline: bool,
-        /// Check the tree the next commit would hold — the index — not the working tree.
-        /// Needs a commit at HEAD.
-        #[arg(long, conflicts_with_all = ["commits", "bless", "init_baseline"])]
-        staged: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Lint(yidam::LintArgs),
     /// Emit JSON Schema for the corpus shapes into .yidam/schemas/
     Schema {
         #[command(flatten)]
@@ -1114,15 +977,7 @@ enum Command {
     /// The file is gitignored. `--fold` counts its new lines into `.yidam/consumption.json` and
     /// commits that as one `refresh:` commit on the current branch. The report then reads both.
     /// The file is never truncated, so a line a server appends during the fold is kept.
-    Record {
-        /// Commit the file's new lines into `.yidam/consumption.json` as a `refresh:` commit
-        #[arg(long)]
-        fold: bool,
-        #[command(flatten)]
-        root: RootArg,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Record(yidam::RecordArgs),
     /// Report the sangha: electors, positions, and settled resolutions
     Sangha {
         #[command(flatten)]
@@ -1250,168 +1105,6 @@ enum Command {
     },
 }
 
-/// The ontology migrations, each naming exactly what it changes.
-///
-/// Subcommands rather than flags on one command: the four take different arguments and
-/// mean different things, and a single `--operation` with four optional operands would let
-/// a caller ask for a retype while naming a relationship.
-#[derive(Subcommand)]
-enum MigrateCommand {
-    /// Rename a class: its definition, its directory, and every edge that named it
-    Class {
-        /// The class as it is now, e.g. `gage`
-        old: String,
-        /// What it becomes, e.g. `station`
-        new: String,
-    },
-    /// Rename a declared property on a class and on every instance carrying it
-    Property {
-        /// The class that declares it
-        class: String,
-        /// The property as it is now
-        old: String,
-        /// What it becomes
-        new: String,
-    },
-    /// Change a declared property's type; requotes an instance value where only the quoting differs, refuses the rest
-    Retype {
-        /// The class that declares it
-        class: String,
-        /// The property to retype
-        property: String,
-        /// The new type — `string`, `text`, `date`, `number`, `ref`, `claim`, `quotation`,
-        /// `list`, or one this corpus coined
-        new_type: String,
-    },
-    /// Rename one value of a declared `values:` set, on the declaration and on every instance holding it
-    Value {
-        /// The class that declares it
-        class: String,
-        /// The property whose `values:` list holds it
-        property: String,
-        /// The value as it is now
-        from: String,
-        /// What it becomes
-        to: String,
-    },
-    /// Lift every reference written inside an evidence tag into the node's `references:` field
-    ///
-    /// A detail reading `[verified — #362]` names an issue that no consumer can follow. This
-    /// writes `issue/362` to the node and, where the detail was the reference and nothing else,
-    /// collapses the tag to `[verified]`. Where the reference sits inside a sentence the
-    /// sentence is left exactly as written. Idempotent; run it with `--dry-run` first.
-    References,
-    /// Lift every paragraph an earlier `propose` spliced into prose into a `yidam:` record
-    ///
-    /// Before #712 a finding was an English sentence appended to `description:`, identified on
-    /// the way back out by grepping for its own opening words. It is a record now. This is the
-    /// one-time lift of the paragraphs a released binary already wrote: the check and the
-    /// finding's words become a record under the node's own key, and the paragraph goes.
-    ///
-    /// A paragraph an author has reworded past recognition is left exactly as written — it is
-    /// their prose now, and this will not guess where the tool's sentence ended. Idempotent;
-    /// run it with `--dry-run` first.
-    Findings,
-    /// Put the `yidam routes` block into `AGENTS.md`, in place of its whole-file reading list
-    ///
-    /// A derivation made before RFC-0039 has no markers for `yidam routes` to write between,
-    /// so `yidam regen` leaves its reading list as genesis installed it. This replaces the
-    /// bullet list under *Before taking substantive action* with the block, once, and touches
-    /// no other line. A list holding a line that links no vendored prelude file is refused,
-    /// with the block printed to paste. Idempotent; run it with `--dry-run` first.
-    Routes,
-    /// Mark the part of `ci.yml` and `CLAUDE.md` that a re-vendor updates
-    ///
-    /// Genesis installs both files once, and a derivation made before #1054 has no markers, so
-    /// `mise run yidam-vendor-update` reaches neither and a gate added upstream never reaches
-    /// its CI. This wraps the `privacy` and `corpus` jobs, and the template's `CLAUDE.md`
-    /// sections, in the regions the re-vendor rewrites. A workflow with neither job gets an
-    /// empty region the re-vendor fills. It also adds the loop's two `yidam hook` entries to
-    /// `.claude/settings.json`, creating it if absent, and refuses a file that declares its own
-    /// `hooks`. Idempotent; run it with `--dry-run` first.
-    Scaffold,
-    /// Rewrite every catalog location of kind `doi` or `pmc` as `kind: identifier`
-    ///
-    /// RFC-0048 gave the catalog one kind for every identifier scheme. `kind: doi, value: X`
-    /// becomes `kind: identifier, value: doi:X`, and `pmc` likewise. A value that is a URL, or a
-    /// location written as a flow mapping, is reported and left as written. Idempotent; run it
-    /// with `--dry-run` first.
-    Locations,
-    /// Pin every catalog read of code that its entry dates in prose, as `commit:` and `repo:`
-    ///
-    /// RFC-0051 gave a `file` location a `commit` to be read at. For each one without it, the
-    /// last "read at <commit>" or "read again at <commit>" in the entry's body is written as
-    /// `commit:`, in full, if it resolves here, or as `commit:` and `repo:` if it resolves in
-    /// exactly one `path` dependency, and only if `value` exists at it. The prose is left as
-    /// written. An entry that dates nothing, or a commit that resolves nowhere, is listed with
-    /// the reason. Idempotent; run it with `--dry-run` first.
-    Pins,
-    /// Delete every catalog entry's `used-by:` list; the citations are the record
-    ///
-    /// RFC-0053 stopped storing what cites an entry: `yidam catalog-audit` reports it from the
-    /// citations. This deletes each `used-by:` block, `used-by: []` included, and edits no other
-    /// file. A name the list claimed that carries no citation to the entry is listed, and kept
-    /// in the migration record, so the author can add the link if the file should cite it.
-    /// Idempotent; run it with `--dry-run` first.
-    UsedBy,
-    /// Point a declared relationship at a different class, at both ends
-    Edge {
-        /// The class that declares it
-        class: String,
-        /// The relationship to re-target
-        relationship: String,
-        /// The class it should target instead
-        new_target: String,
-    },
-}
-
-impl From<MigrateCommand> for yidam::MigrateOperation {
-    fn from(c: MigrateCommand) -> Self {
-        match c {
-            MigrateCommand::Class { old, new } => Self::ClassRename { old, new },
-            MigrateCommand::Property { class, old, new } => {
-                Self::PropertyRename { class, old, new }
-            }
-            MigrateCommand::Retype {
-                class,
-                property,
-                new_type,
-            } => Self::PropertyRetype {
-                class,
-                property,
-                new_type,
-            },
-            MigrateCommand::Value {
-                class,
-                property,
-                from,
-                to,
-            } => Self::ValueRename {
-                class,
-                property,
-                from,
-                to,
-            },
-            MigrateCommand::References => Self::References,
-            MigrateCommand::Findings => Self::Findings,
-            MigrateCommand::Routes => Self::Routes,
-            MigrateCommand::Scaffold => Self::Scaffold,
-            MigrateCommand::Locations => Self::Locations,
-            MigrateCommand::Pins => Self::Pins,
-            MigrateCommand::UsedBy => Self::UsedBy,
-            MigrateCommand::Edge {
-                class,
-                relationship,
-                new_target,
-            } => Self::EdgeRetarget {
-                class,
-                relationship,
-                new_target,
-            },
-        }
-    }
-}
-
 /// Run `tonpa`, the one async command, on the crate's runtime. Only compiled when that
 /// feature is on.
 #[cfg(feature = "tonpa")]
@@ -1510,28 +1203,7 @@ fn run() -> Result<()> {
         Command::CatalogAudit { root, format } => {
             yidam::catalog_audit(root.as_deref(), format.value)
         }
-        Command::CatalogFetch {
-            entry,
-            location,
-            bind,
-            dry_run,
-            archive,
-            format,
-        } => {
-            let bind = bind
-                .iter()
-                .map(|b| yidam::parse_binding(b))
-                .collect::<Result<Vec<_>>>()?;
-            yidam::catalog_fetch(&yidam::FetchOptions {
-                entry,
-                location,
-                bind,
-                dry_run,
-                archive: archive.is_some(),
-                archive_urls: archive.flatten().is_some(),
-                format: format.value,
-            })
-        }
+        Command::CatalogFetch(args) => args.run(),
         Command::CatalogExtract {
             entry,
             dry_run,
@@ -1658,51 +1330,7 @@ fn run() -> Result<()> {
             scaling,
             format,
         } => yidam::bench(root.as_deref(), budget, scaling, format.value),
-        Command::Query {
-            root,
-            paths: Some(ends),
-            max_hops,
-            limit,
-            format,
-            ..
-        } => yidam::query_paths(
-            root.as_deref(),
-            &ends[0],
-            &ends[1],
-            max_hops.unwrap_or(yidam::QUERY_PATHS_DEFAULT_MAX_HOPS),
-            limit.unwrap_or(yidam::QUERY_PATHS_DEFAULT_LIMIT),
-            format.value,
-        ),
-        Command::Query {
-            root,
-            query,
-            select,
-            limit,
-            anchor_k,
-            at,
-            between,
-            across,
-            dependency,
-            format,
-            ..
-        } => yidam::query(
-            root.as_deref(),
-            // Clap requires the query unless `--paths` is present, and that arm is above.
-            &query.unwrap_or_default(),
-            select,
-            limit.unwrap_or(yidam::QUERY_DEFAULT_LIMIT),
-            anchor_k,
-            // Clap has already refused every combination of the three; this is where that
-            // becomes a fact the rest of the command can rely on rather than a convention.
-            match (at, between, across, dependency) {
-                (Some(rev), ..) => yidam::QueryScope::At(rev),
-                (_, Some(range), ..) => yidam::QueryScope::Between(range),
-                (_, _, true, _) => yidam::QueryScope::Across,
-                (.., Some(name)) => yidam::QueryScope::Dependency(name),
-                _ => yidam::QueryScope::Now,
-            },
-            format.value,
-        ),
+        Command::Query(args) => args.run(),
         Command::Retrieve {
             root,
             query,
@@ -1759,14 +1387,7 @@ fn run() -> Result<()> {
             depth,
             format,
         } => yidam::neighbors(root.as_deref(), &node, depth, format.value),
-        Command::GraphCheck { root, staged, .. } if staged => {
-            yidam::staged::rerun(root.as_deref(), std::env::args_os().skip(1).collect())
-        }
-        Command::GraphCheck {
-            root,
-            format,
-            staged: _,
-        } => yidam::graph_check(root.as_deref(), format.value),
+        Command::GraphCheck(args) => args.run(),
         Command::DecisionsLog { root } => yidam::decisions_log(root.as_deref()),
         Command::Diff {
             root,
@@ -1819,23 +1440,7 @@ fn run() -> Result<()> {
             backfill_ref,
         } => yidam::overlay(&target, backfill, backfill_ref.as_deref()),
         Command::Backfill { since } => yidam::backfill(since.as_deref()),
-        Command::Log {
-            root,
-            epistemic,
-            operational,
-            range,
-            format,
-        } => {
-            // Neither flag is the documented default: both kinds, each tagged. See
-            // `cmd::log::Filter::All` for why testimony is a discoverable flag rather
-            // than a silent default.
-            let filter = match (epistemic, operational) {
-                (true, _) => yidam::LogFilter::Epistemic,
-                (_, true) => yidam::LogFilter::Operational,
-                _ => yidam::LogFilter::All,
-            };
-            yidam::log(root.as_deref(), range, filter, format.value)
-        }
+        Command::Log(args) => args.run(),
         Command::Phase { sub } => yidam::run_phase(sub),
         Command::Cluster { sub } => yidam::run_cluster(sub),
         Command::Phases { root, format } => yidam::phases(root.as_deref(), format.value),
@@ -1845,49 +1450,15 @@ fn run() -> Result<()> {
             format,
         } => yidam::replay(root.as_deref(), format, every),
         Command::Serve(args) => args.run(),
-        Command::Lint { root, staged, .. } if staged => {
-            yidam::staged::rerun(root.as_deref(), std::env::args_os().skip(1).collect())
-        }
-        Command::Lint {
-            root,
-            warn,
-            explain,
-            commits,
-            range,
-            bless,
-            init_baseline,
-            format,
-            staged: _,
-        } => yidam::lint(
-            root.as_deref(),
-            yidam::LintOptions {
-                warn_only: warn,
-                explain,
-                commits,
-                range,
-                bless,
-                init_baseline,
-                format: format.value,
-            },
-        ),
-        Command::Migrate {
-            operation,
-            dry_run,
-            format,
-        } => yidam::migrate(operation.into(), dry_run, format.value),
+        Command::Lint(args) => args.run(),
+        Command::Migrate(args) => args.run(),
         Command::Schema {
             root,
             settings,
             force,
         } => yidam::schema(root.as_deref(), settings, force),
         Command::SamudayaAudit { root } => yidam::samudaya_audit(root.as_deref()),
-        Command::Record { fold, root, format } => {
-            if fold {
-                yidam::record_fold(root.as_deref(), format.value)
-            } else {
-                yidam::record(root.as_deref(), format.value)
-            }
-        }
+        Command::Record(args) => args.run(),
         Command::Sangha { root, format } => yidam::sangha(root.as_deref(), format.value),
         Command::Vocabulary {
             root,

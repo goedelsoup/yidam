@@ -180,6 +180,92 @@ pub fn log(
     crate::report::finish(&root, format, report, |r| println!("{}", render_text(r)))
 }
 
+/// `yidam log`'s arguments (#1629).
+///
+/// Which of the two flags wins was a match in the binary. It is [`LogArgs::filter`] now, so a
+/// unit test can hold it.
+#[derive(clap::Args, Debug)]
+pub struct LogArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Show only epistemic commits — the testimony
+    #[arg(long, conflicts_with = "operational")]
+    epistemic: bool,
+    /// Show only operational commits — the pipeline
+    #[arg(long)]
+    operational: bool,
+    /// Git range, e.g. `main..HEAD`, `HEAD~20`. Defaults to the current ref's history.
+    range: Option<String>,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl LogArgs {
+    /// Which commits to show. Reads no repository.
+    ///
+    /// Neither flag is the documented default: both kinds, each tagged. See [`Filter::All`]
+    /// for why testimony is a discoverable flag rather than a silent default. Clap refuses
+    /// the two together; `--epistemic` is checked first all the same, so the order is this
+    /// function's and not an accident of the parser.
+    pub(crate) fn filter(&self) -> Filter {
+        match (self.epistemic, self.operational) {
+            (true, _) => Filter::Epistemic,
+            (_, true) => Filter::Operational,
+            _ => Filter::All,
+        }
+    }
+
+    /// Run `yidam log` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        let filter = self.filter();
+        log(self.root.as_deref(), self.range, filter, self.format.value)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::{Filter, LogArgs};
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: LogArgs,
+    }
+
+    fn parse(argv: &[&str]) -> LogArgs {
+        Harness::try_parse_from(std::iter::once("log").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn no_flag_shows_both_kinds() {
+        assert_eq!(parse(&[]).filter(), Filter::All);
+        assert_eq!(parse(&["main..HEAD"]).filter(), Filter::All);
+    }
+
+    #[test]
+    fn each_flag_selects_its_kind() {
+        assert_eq!(parse(&["--epistemic"]).filter(), Filter::Epistemic);
+        assert_eq!(parse(&["--operational"]).filter(), Filter::Operational);
+    }
+
+    #[test]
+    fn epistemic_outranks_operational() {
+        // A combination clap refuses, set directly: the order is the decision's, not clap's.
+        let mut args = parse(&["--epistemic"]);
+        args.operational = true;
+        assert_eq!(args.filter(), Filter::Epistemic);
+    }
+
+    #[test]
+    fn the_range_is_passed_through() {
+        assert_eq!(parse(&["HEAD~20"]).range.as_deref(), Some("HEAD~20"));
+        assert_eq!(parse(&[]).range, None);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
