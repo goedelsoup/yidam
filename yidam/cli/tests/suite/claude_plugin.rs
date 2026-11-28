@@ -174,8 +174,10 @@ fn contract_vocabulary() -> BTreeSet<String> {
                 }
             }
         }
+        // The keys a result carries. They are `outputSchema.required` since contract 0.39.0
+        // (#1677); before that the same list was `response.required`.
         if let Some(req) = tool
-            .pointer("/response/required")
+            .pointer("/outputSchema/required")
             .and_then(|r| r.as_array())
         {
             names.extend(req.iter().filter_map(|r| r.as_str()).map(str::to_string));
