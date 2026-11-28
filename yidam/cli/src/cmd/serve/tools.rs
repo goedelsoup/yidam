@@ -166,6 +166,10 @@ pub(crate) fn list(state: &ServerState) -> Value {
                 "name": t["name"],
                 "description": t["description"],
                 "inputSchema": t["inputSchema"],
+                // The shape `structuredContent` takes on a result (contract 0.38.0, #1677).
+                // Copied from the contract like `inputSchema`, so the schema a client checks
+                // against is the one the conformance run checks every case against.
+                "outputSchema": t["outputSchema"],
             })
         })
         .collect();
@@ -396,7 +400,12 @@ fn wrap(outcome: Result<Value, String>) -> Value {
     match outcome {
         Ok(result) => {
             let text = serde_json::to_string_pretty(&result).unwrap_or_default();
-            json!({"content": [{"type": "text", "text": text}]})
+            // The same value twice: as text, which every client reads, and as
+            // `structuredContent`, which a 2025-06-18 client checks against the tool's
+            // `outputSchema` (contract 0.38.0, #1677). Sent on every revision, because nothing
+            // here varies by protocol version and an older client ignores a key it does not
+            // know. The text block stays for that older client.
+            json!({"content": [{"type": "text", "text": text}], "structuredContent": result})
         }
         Err(message) => {
             json!({"content": [{"type": "text", "text": message}], "isError": true})
@@ -1821,6 +1830,52 @@ mod tests {
             "tool {name} errored: {result}"
         );
         serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    }
+
+    // ── structured results (contract 0.38.0, #1677) ───────────────────────────
+
+    /// A result carries `structuredContent`, and it is the value the text block renders.
+    ///
+    /// Two renderings of one answer, so a client reading either reads the same thing.
+    #[test]
+    fn a_result_carries_structured_content_equal_to_its_text() {
+        let mut state = test_state();
+        let result = call(&mut state, "list_nodes", &json!({}));
+        let text: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(result["structuredContent"].is_object(), "{result}");
+        assert_eq!(result["structuredContent"], text);
+    }
+
+    /// An error carries none. `outputSchema` describes a result, and a refusal is not one.
+    #[test]
+    fn an_error_carries_no_structured_content() {
+        let mut state = test_state();
+        let result = call(&mut state, "get_node", &json!({"id": "no/such-node"}));
+        assert_eq!(result["isError"], true, "{result}");
+        assert!(result.get("structuredContent").is_none(), "{result}");
+    }
+
+    /// Every listed tool advertises the contract's `outputSchema`, and it is an object schema.
+    ///
+    /// The 2025-06-18 revision requires `type: object` at the root of an output schema.
+    #[test]
+    fn every_listed_tool_advertises_its_contract_output_schema() {
+        let state = test_state();
+        let listed = list(&state);
+        let tools = listed["tools"].as_array().unwrap();
+        assert!(!tools.is_empty());
+        for tool in tools {
+            let name = tool["name"].as_str().unwrap();
+            let frozen = contract()["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == name)
+                .unwrap();
+            assert_eq!(tool["outputSchema"]["type"], "object", "{name}");
+            assert_eq!(tool["outputSchema"], frozen["outputSchema"], "{name}");
+        }
     }
 
     // ── the keyword arm's ranking ──────────────────────────────────────────────

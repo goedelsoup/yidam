@@ -472,7 +472,7 @@ fn the_digest_moves_when_any_part_of_the_contract_does() {
                     "tier": "core",
                     "description": "The second name for `retrieve` the contract forbids.",
                     "inputSchema": {"type": "object", "properties": {}},
-                    "response": {"required": ["results"]}
+                    "outputSchema": {"type": "object", "required": ["results"]}
                 }));
             }),
         ),
@@ -487,9 +487,9 @@ fn the_digest_moves_when_any_part_of_the_contract_does() {
         (
             "a required response key dropped",
             Box::new(|d: &mut Value| {
-                d["tools"][0]["response"]["required"]
+                d["tools"][0]["outputSchema"]["required"]
                     .as_array_mut()
-                    .expect("retrieve's response names required keys")
+                    .expect("retrieve's output schema names required keys")
                     .pop();
             }),
         ),

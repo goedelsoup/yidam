@@ -2,7 +2,7 @@
 
 One tool and resource surface, three servers. This directory is what they conform to.
 
-`tools.json` is the frozen list — names, tiers, and input schemas. It is the **only** place
+`tools.json` is the frozen list — names, tiers, input schemas, and output schemas. It is the **only** place
 the list lives: the Rust E2E test reads it rather than restating it, and any other server's
 harness does the same. Before this, the Rust list was frozen in a test, the TypeScript list
 in a README, and a third implementation had drifted so far that **one tool name was shared
@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {},
   "yidam": {
-    "contract": "0.37.0",
+    "contract": "0.38.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",

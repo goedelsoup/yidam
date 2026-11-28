@@ -742,7 +742,7 @@ only where you look for it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.37.0",
+{"contract": "0.38.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
@@ -767,6 +767,12 @@ working git repository behind it. The key is null rather than absent. A client n
 own. `remote` is the one `[index.remote]` declares. It is null when no index was found. No path
 is in the contract, because a path on the server's machine is no repair a client can make.
 `retrieve` carries the same key, null whenever `degraded` is true.
+
+**Every tool lists an `outputSchema`, and every result carries `structuredContent`** (contract
+0.38.0). These are fields of MCP revision 2025-06-18. The schema is the one `tools.json` freezes.
+`structuredContent` is the same value the text block renders, as JSON. The server sends both on
+every revision. A client on 2024-11-05 ignores them and reads the text, as it did before. An
+error carries no `structuredContent`, because the schema describes a result.
 
 `phases` and `sangha` are false and will stay false for this server. Both read live `ma/*` and
 `rigpa/*` refs. This one reads a built model on disk. `ontology` follows the corpus. A repository
