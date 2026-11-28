@@ -2008,7 +2008,7 @@ the reliable answer, because two of the nine are feature-gated:
 | Format | Produces | Needs |
 |---|---|---|
 | `bundle` | `.yidam/bundle.yiz` — corpus, ontology, skills, decisions, index | default |
-| `web` | Feeds for the browser shell. `--webllm-model` names the chat panel's model | default |
+| `web` | Feeds for the browser shell. `--webllm-model` names the chat panel's model. A graph view beside search draws every node, filtered by class and by standing | default |
 | `graphml` | GraphML for graph tools | default |
 | `llms` | A flattened corpus for a context window, on stdout unless `--out` names a file. `--token-budget` | default |
 | `rdf` | Turtle and JSON-LD. `--rdf-format` picks one | `export-graph` |
