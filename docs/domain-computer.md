@@ -108,7 +108,8 @@ its runtime — must degrade to keyword search, not embed with different setting
 
 `yidam export --format web [--out <dir>] [--webllm-model <id>]` produces a static,
 offline-capable browser agent (default output: `.yidam/web/`): `index.html`, assets, a
-`web.config.json` pinning model IDs and CDN URLs, and the `.yiz` bundle itself. Serve the
+`web.config.json` pinning model IDs and CDN URLs, and the `.yiz` bundle itself. The assets
+include the design system's fonts, so those CDN URLs are the page's only remote loads. Serve the
 directory (auto-loads the bundle) or open `index.html` directly and drop the bundle onto
 the page. Query embedding follows `embed.config.json` (transformers.js, matching dtype);
 retrieval is in-memory cosine over the bundled Arrow index, degrading to keyword search —

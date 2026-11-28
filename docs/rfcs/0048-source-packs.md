@@ -24,6 +24,8 @@
   reaching more than one host must scope every one. Decision 14.
 - **Amended 2026-11-26 (#1608):** §7's `us-federal` 0.2 reads EIA, IRS, NCES and NCEI files by
   path, and USGS waits. Decision 15.
+- **Amended 2026-11-28 (#1682):** a pack may state its publisher's licence in `[licence]`, and
+  §7 gains `legislation-uk`. Decision 16.
 
 ## Summary
 
@@ -498,6 +500,11 @@ no entry names `api.eia.gov`:
 Each is a template over a path, as `census` is. **USGS waits.** One repository cites it, across
 five services that share no shape. A filing inside a 990 zip waits too, as census granules do.
 
+#1682 ships `legislation-uk` 0.1.0, the first pack outside the United States. `legislation`
+reads an Act or instrument in its latest revised text, and `legislation-at` reads it at a date.
+EU-derived types are refused. Its `[licence]` table states the Open Government Licence v3.0
+(decision 16).
+
 ### 8. Two read-only MCP tools
 
 The measured workflow is an agent adding sources: 267 one-entry commits, each co-authored by
@@ -618,6 +625,11 @@ Settled in review on 2026-10-01. These were this RFC's open questions.
     `irs-990`, `nces` and `ncei` each template a path on one host. The agencies' APIs were the
     alternative; no derived entry names one. USGS waits until a second corpus cites it. Settled
     in #1608 (§7).
+16. **A pack may state its publisher's licence, for a reader.** An optional `[licence]` table
+    gives name, SPDX id, URL, attribution and exclusions, and `source list` shows it. It does not
+    set `redistributable`. A licence field on each entry was the alternative; every entry from
+    one publisher would repeat it. `legislation-uk` is the first pack to state one. Settled in
+    #1682 (§3, §7).
 
 ## Open questions
 

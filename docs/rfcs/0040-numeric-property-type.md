@@ -1,6 +1,7 @@
 # RFC-0040 — A numeric property type
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `path yidam/sdks/parity/mcp/cases/query/an-ordering-on-a-number-is-numeric-not-lexical.json`
 - **Track:** G10
 - **Relates to:**
   - RFC-0018 (the query surface, whose ordering operators were deferred over the absence of exactly this type and then shipped `date`-only — this RFC is the "one condition in `check_pred`" its open question said would have to change)

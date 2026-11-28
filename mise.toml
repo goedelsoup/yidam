@@ -191,7 +191,7 @@ functions="parse_instance classify_commit is_recognized_verb parse_markers updat
 # Fixture families that are NOT parity functions. Each is read by a runner that is not an
 # SDK suite, and each has a section in parity/README.md naming those runners — which the
 # loop below checks, so this list cannot quietly diverge from the document explaining it.
-exceptions="reports embed_config diagnostic_severity"
+exceptions="reports embed_config diagnostic_severity link_completion"
 
 # Every function has a fixture.
 for fn in $functions; do

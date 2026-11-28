@@ -1,0 +1,12 @@
+function = "link_completion"
+description = "the node being edited is never offered as its own target"
+
+[input]
+kind = "target"
+from = "concept/tailwater.yml"
+relationship = "relates-to"
+
+[expected]
+labels = ["low-flow.yml"]
+ranks = [0]
+details = ["Low flow · concept"]

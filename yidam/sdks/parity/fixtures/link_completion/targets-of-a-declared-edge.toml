@@ -1,0 +1,12 @@
+function = "link_completion"
+description = "a target under a declared relationship: instances of the declared class, as a path from the editing node"
+
+[input]
+kind = "target"
+from = "concept/tailwater.yml"
+relationship = "measured-by"
+
+[expected]
+labels = ["../gauge/ohio-river.yml"]
+ranks = [0]
+details = ["Ohio River gauge · gauge"]

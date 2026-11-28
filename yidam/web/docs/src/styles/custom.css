@@ -13,10 +13,10 @@
    ─────────────────────────────────────────────────────────────────────── */
 
 /* The design system itself. Relative, resolved by Vite at build time — the docs site
-   is bundled, so this costs no request. `_ds_manifest.json` decides the order inside. */
+   is bundled, so this costs no request. `_ds_manifest.json` decides the order inside.
+   Its fonts are vendored under design/tokens/fonts/, and Vite copies the woff2 files
+   into the build, so the site asks no font host for anything (#1680). */
 @import "../../../../design/tokens.css";
-
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500;1,600&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300;1,9..40,400&family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=Spectral:ital,wght@0,300;0,400;0,500;1,300;1,400;1,500&display=swap');
 
 /* ── Font stacks ──────────────────────────────────────────────────────── */
 :root {

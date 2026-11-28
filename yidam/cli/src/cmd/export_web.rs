@@ -19,6 +19,13 @@ const MAIN_CSS: &str = include_str!("../../assets/web/main.css");
 /// is the constraint that produced a hand-copied subset before #465, and ten drifted values
 /// with it.
 const DESIGN_TOKENS: &str = include_str!(concat!(env!("OUT_DIR"), "/design-tokens.css"));
+/// The design system's vendored fonts and their OFL licences, as `(path, bytes)` with the
+/// path relative to `yidam/design/tokens/`, listed by `build.rs` from the directory.
+///
+/// `tokens/fonts.css` names each file by a relative `url()`, and the bundle carrying it is
+/// written as `assets/main.css`, so these are written under `assets/` at the same paths
+/// (#1680). Without them the page would render in the fallback faces, silently.
+const DESIGN_FONTS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/design-fonts.rs"));
 
 /// Render the static web agent site: relative paths and their contents.
 ///
@@ -30,7 +37,8 @@ const DESIGN_TOKENS: &str = include_str!(concat!(env!("OUT_DIR"), "/design-token
 /// web.config.json       { bundle_path, domain, embed_config, webllm, cdn }
 /// bundle.yiz            the same bytes `export --format bundle` produces
 /// assets/main.js        retrieval + UI logic (vanilla ES module)
-/// assets/main.css       design-system token subset
+/// assets/main.css       the design system, then the page's own styles
+/// assets/fonts/…        the four font families as woff2, each with its LICENSE
 /// ```
 ///
 /// transformers.js, apache-arrow, and WebLLM are loaded from the CDN URLs
@@ -69,7 +77,7 @@ pub(crate) fn render_web(
     let index_html = INDEX_HTML.replace("__WEB_CONFIG_JSON__", &config_json);
     let bundle = render_bundle(model)?;
 
-    Ok(vec![
+    let mut files = vec![
         ("index.html".to_string(), index_html.into_bytes()),
         ("web.config.json".to_string(), config_json.into_bytes()),
         ("bundle.yiz".to_string(), bundle),
@@ -81,7 +89,13 @@ pub(crate) fn render_web(
             "assets/main.css".to_string(),
             format!("{DESIGN_TOKENS}\n{MAIN_CSS}").into_bytes(),
         ),
-    ])
+    ];
+    files.extend(
+        DESIGN_FONTS
+            .iter()
+            .map(|(rel, bytes)| (format!("assets/{rel}"), bytes.to_vec())),
+    );
+    Ok(files)
 }
 
 #[cfg(test)]
@@ -132,18 +146,100 @@ mod tests {
     }
 
     #[test]
-    fn renders_all_five_files() {
+    fn renders_the_five_page_files_then_the_fonts() {
         let files = render_web(&indexed_model(), None).unwrap();
         let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
-            names,
-            vec![
+            names[..5],
+            [
                 "index.html",
                 "web.config.json",
                 "bundle.yiz",
                 "assets/main.js",
                 "assets/main.css"
             ]
+        );
+        let fonts = &names[5..];
+        assert!(
+            fonts.iter().all(|n| n.starts_with("assets/fonts/")),
+            "only fonts follow the page's own files: {fonts:?}"
+        );
+        assert_eq!(fonts.iter().filter(|n| n.ends_with(".woff2")).count(), 44);
+        assert_eq!(fonts.iter().filter(|n| n.ends_with("/LICENSE")).count(), 4);
+    }
+
+    /// Every `url()` the stylesheet names is a file the export writes, and every brand
+    /// family has a face (#1680).
+    ///
+    /// `tokens/fonts.css` names its woff2 files by relative path, and the page resolves them
+    /// against `assets/`. A name that is not written fails without a sound: the browser
+    /// falls back to Georgia or the system sans, and the page still looks finished. So each
+    /// target is looked up among the written files and checked to be a woff2.
+    ///
+    /// The families are read from `typography.css`'s stacks rather than listed here: the
+    /// first family of each `--font-*` stack is the brand face, and it needs a rule.
+    #[test]
+    fn every_font_the_stylesheet_names_is_written_beside_it() {
+        let files = render_web(&indexed_model(), None).unwrap();
+        let css = std::str::from_utf8(file(&files, "assets/main.css")).unwrap();
+        let mut rules = String::new();
+        let mut rest = css;
+        while let Some(open) = rest.find("/*") {
+            rules.push_str(&rest[..open]);
+            rest = rest[open + 2..]
+                .split_once("*/")
+                .map_or("", |(_, after)| after);
+        }
+        rules.push_str(rest);
+
+        let mut named = 0;
+        for (at, _) in rules.match_indices("url(") {
+            let target = rules[at + 4..]
+                .trim_start_matches([' ', '\'', '"'])
+                .split(['\'', '"', ')'])
+                .next()
+                .unwrap();
+            let bytes = file(&files, &format!("assets/{target}"));
+            assert!(
+                bytes.starts_with(b"wOF2"),
+                "assets/{target} is written but is not a woff2 file"
+            );
+            named += 1;
+        }
+        assert_eq!(
+            named, 44,
+            "the stylesheet names {named} font file(s), not 44"
+        );
+
+        let typography = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/design/tokens/typography.css"
+        ))
+        .unwrap();
+        let mut families = 0;
+        for line in typography.lines() {
+            let Some(stack) = line.trim().strip_prefix("--font-") else {
+                continue;
+            };
+            let Some((_, value)) = stack.split_once(':') else {
+                continue;
+            };
+            let family = value
+                .trim()
+                .split(',')
+                .next()
+                .unwrap()
+                .trim_matches(['\'', '"', ' ']);
+            assert!(
+                rules.contains(&format!("font-family: '{family}';")),
+                "typography.css puts `{family}` first in a stack and assets/main.css has no \
+                 @font-face for it, so the page renders it in a fallback face"
+            );
+            families += 1;
+        }
+        assert_eq!(
+            families, 4,
+            "typography.css declares {families} font stack(s), not 4"
         );
     }
 
@@ -204,11 +300,12 @@ mod tests {
 
     /// The stylesheet asks the network for nothing (#1680).
     ///
-    /// `yidam/design/tokens/fonts.css` is an `@import` from Google Fonts, and the design
+    /// `yidam/design/tokens/fonts.css` was an `@import` from Google Fonts, and the design
     /// bundle used to carry it into every exported page as its first rule: a request to a
     /// third party, made on open, that no config names and no consent covers — from a page
-    /// whose one stylesheet is one file so that it works offline. `build.rs` drops it, and
-    /// this is the half that reads what a reader's browser is actually handed.
+    /// whose one stylesheet is one file so that it works offline. The fonts are vendored now
+    /// and `build.rs` drops any `@import`; this is the half that reads what a reader's
+    /// browser is actually handed.
     ///
     /// Comments are skipped, since the design files name `@import` in prose. The tokens are
     /// asserted present first, because an empty stylesheet imports nothing either.

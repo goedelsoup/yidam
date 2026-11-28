@@ -1,6 +1,7 @@
 # RFC-0038 — A rule is separable from the essay that justifies it
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `path yidam/prelude/guidelines/agent-conduct.evidence.md`, `path yidam/cli/tests/gates/prelude_rules_and_evidence.rs`
 - **Track:** G8
 - **Relates to:**
   - RFC-0036 (an yidam-level change — `.yidam/.vendor/` is read-only downstream, so the form fixed here is one every derivation inherits and none can adapt)

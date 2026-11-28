@@ -47,6 +47,11 @@
 //! `items` is one candidate, and `id` and `title` are paths below it. Its fixtures are its own,
 //! keyed by query, since a query is not an identifier any scheme could claim.
 //!
+//! `[licence]` is the terms the publisher states for what every scheme in the pack reads, and
+//! the words a reader is asked to credit it with (#1682). It is optional: most packs read from
+//! publishers whose terms differ from one record to the next, and those terms belong on the
+//! record. It is read and shown, and grants nothing: see [`Defaults`].
+//!
 //! `[vendored]` is written by `yidam-vendor-update` onto the copy it makes, and never by an
 //! author. It records the pin the copy satisfied and where it came from.
 
@@ -68,6 +73,8 @@ pub struct Manifest {
     pub fixtures: BTreeMap<String, String>,
     #[serde(default)]
     pub search: Option<Search>,
+    #[serde(default)]
+    pub licence: Option<Licence>,
     #[serde(default)]
     pub vendored: Option<Vendored>,
 }
@@ -560,6 +567,27 @@ pub struct Search {
     pub fixtures: BTreeMap<String, String>,
 }
 
+/// The publisher's terms for everything the pack reads, as the publisher states them (#1682).
+///
+/// Shown by `source list` beside the pack's name and version, so a reader learns the terms
+/// before citing. It is not `redistributable` under another name: nothing reads it to decide
+/// what may be pushed or published.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Licence {
+    /// The licence's name as the publisher writes it: `Open Government Licence v3.0`.
+    pub name: String,
+    /// An SPDX identifier, or the SPDX list's form for one it lacks: `OGL-UK-3.0`.
+    pub id: String,
+    /// Where the licence's text is published.
+    pub url: String,
+    /// The statement a reader who reuses the material is asked to include, verbatim.
+    pub attribution: String,
+    /// What the licence does not cover, in the publisher's words. Empty when it names nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclusions: Vec<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Vendored {
@@ -701,8 +729,8 @@ ttl_days = 365
         assert!(err.to_string().contains("min_intreval"), "{err}");
     }
 
-    /// A pack cannot set a licence (#1339). A pack written to RFC-0048's first example still
-    /// carries the key, and it fails to load rather than seeming to grant anything.
+    /// A pack cannot grant redistribution (#1339). A pack written to RFC-0048's first example
+    /// still carries the key, and it fails to load rather than seeming to grant anything.
     #[test]
     fn a_pack_cannot_default_redistributable() {
         let err = toml::from_str::<Manifest>(
@@ -710,6 +738,60 @@ ttl_days = 365
         )
         .unwrap_err();
         assert!(err.to_string().contains("redistributable"), "{err}");
+    }
+
+    const HEAD: &str = "[pack]\nname = \"a\"\nversion = \"0.1.0\"\n";
+
+    /// `[licence]` as `legislation-uk` writes it (#1682): every field is read as written.
+    #[test]
+    fn a_licence_table_parses_with_every_field() {
+        let m: Manifest = toml::from_str(&format!(
+            "{HEAD}[licence]\nname = \"Open Government Licence v3.0\"\nid = \"OGL-UK-3.0\"\n\
+             url = \"https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/\"\n\
+             attribution = \"Contains public sector information.\"\n\
+             exclusions = [\"personal data\", \"logos\"]\n"
+        ))
+        .unwrap();
+        let l = m.licence.expect("the table is read");
+        assert_eq!(l.name, "Open Government Licence v3.0");
+        assert_eq!(l.id, "OGL-UK-3.0");
+        assert!(l.url.ends_with("/version/3/"), "{}", l.url);
+        assert_eq!(l.attribution, "Contains public sector information.");
+        assert_eq!(l.exclusions, ["personal data", "logos"]);
+    }
+
+    /// Every pack written before #1682 states no licence, and still loads.
+    #[test]
+    fn a_manifest_without_a_licence_loads() {
+        let m: Manifest = toml::from_str(HEAD).unwrap();
+        assert!(m.licence.is_none());
+    }
+
+    #[test]
+    fn exclusions_are_optional_and_an_unknown_licence_key_is_refused() {
+        let base = format!(
+            "{HEAD}[licence]\nname = \"n\"\nid = \"i\"\nurl = \"https://e.org/\"\nattribution = \"a\"\n"
+        );
+        let m: Manifest = toml::from_str(&base).unwrap();
+        assert!(m.licence.unwrap().exclusions.is_empty());
+        let err =
+            toml::from_str::<Manifest>(&format!("{base}redistributable = true\n")).unwrap_err();
+        assert!(err.to_string().contains("redistributable"), "{err}");
+    }
+
+    /// A malformed table is refused by the key that is wrong, not read as no licence.
+    #[test]
+    fn a_licence_whose_attribution_is_not_a_string_is_refused_by_key() {
+        let err = toml::from_str::<Manifest>(&format!(
+            "{HEAD}[licence]\nname = \"n\"\nid = \"i\"\nurl = \"https://e.org/\"\nattribution = 3\n"
+        ))
+        .unwrap_err();
+        assert!(err.to_string().contains("attribution"), "{err}");
+        let err = toml::from_str::<Manifest>(&format!(
+            "{HEAD}[licence]\nname = \"n\"\nid = \"i\"\nurl = \"https://e.org/\"\n"
+        ))
+        .unwrap_err();
+        assert!(err.to_string().contains("attribution"), "{err}");
     }
 
     fn auth(toml_src: &str) -> Auth {

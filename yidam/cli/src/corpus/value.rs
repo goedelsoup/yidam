@@ -370,3 +370,42 @@ pub fn compare_dates(left: &str, right: &str) -> Option<std::cmp::Ordering> {
     let shared = left.len().min(right.len());
     Some(left[..shared].cmp(&right[..shared]))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #1765: the finite filter is the only thing between a `number` and the spellings Rust's
+    /// `f64` parser reads as non-quantities — `inf`, `infinity` and `nan` in any case and with
+    /// either sign, and an overflowing literal, which it reads as infinity.
+    #[test]
+    fn a_number_is_finite_and_text_the_parser_reads_as_infinity_or_nan_is_not_one() {
+        for s in [
+            "inf",
+            "-inf",
+            "+inf",
+            "Inf",
+            "INF",
+            "infinity",
+            "-infinity",
+            "+Infinity",
+            "INFINITY",
+            "Infinity",
+            "nan",
+            "NaN",
+            "NAN",
+            "-nan",
+            "+NaN",
+            "1e999",
+            "-1e999",
+            "1E999",
+            " inf ",
+        ] {
+            assert_eq!(numeric_value(s), None, "{s:?} is not a quantity");
+        }
+        assert_eq!(numeric_value(" 7 "), Some(7.0));
+        assert_eq!(numeric_value("7.0"), Some(7.0));
+        assert_eq!(numeric_value("-3"), Some(-3.0));
+        assert_eq!(numeric_value("1e3"), Some(1000.0));
+    }
+}

@@ -1,6 +1,7 @@
 # RFC-0050 — A list property type
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `check list-declaration-invalid`, `check entry-source-unresolved`
 - **Track:** G14
 - **Relates to:**
   - RFC-0040 and RFC-0046 (the precedent for a new declared type: one arm in `property_type_violation`, one in each SDK's schema compiler, one parity fixture)

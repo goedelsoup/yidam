@@ -294,9 +294,10 @@ rewritten in one transaction, refused outright if any edge would dangle. That cl
 the docs warn about three times and currently guard zero times.
 
 And it is how Neovim and Helix get all of this for free — users the codebase already names in
-[`editor_settings`](../../yidam/cli/src/cmd/schema.rs#L871-L876). The VS Code extension becomes
-a thin LSP client plus the views, decorations, and SCM integration that are genuinely
-VS Code-shaped.
+[`editor_settings`](../../yidam/cli/src/cmd/schema.rs#L871-L876). The VS Code extension did not
+become a thin LSP client. It keeps its own providers beside the views, decorations, and SCM
+integration that are genuinely VS Code-shaped. The server answers the same requests for every
+other editor, completion included, and the two ranking copies read one shared fixture.
 
 ### Where it lives, and how it is tested
 

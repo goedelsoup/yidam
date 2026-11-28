@@ -2491,6 +2491,31 @@ export interface YidamReportEnvelope {
      */
     search: string | null;
     /**
+     * `[licence]`: the terms the publisher states for everything the pack reads, and the statement it asks a reuser to include (#1682). Null when the pack states none, which says nothing about the terms: they are then on each record. Informational: nothing reads it to decide what may be pushed or published. NOT required: a CLI released before this field emits a report without it.
+     */
+    licence?: {
+      /**
+       * The licence's name as the publisher writes it.
+       */
+      name: string;
+      /**
+       * Its SPDX identifier, such as `OGL-UK-3.0`.
+       */
+      id: string;
+      /**
+       * Where the licence's text is published.
+       */
+      url: string;
+      /**
+       * The statement a reuser is asked to include, verbatim.
+       */
+      attribution: string;
+      /**
+       * What the licence does not cover, in the publisher's words. Absent when it names nothing.
+       */
+      exclusions?: string[];
+    } | null;
+    /**
      * What the pack's `[transport]` asks of the environment, and whether the environment has it. Never a value.
      */
     needs: {

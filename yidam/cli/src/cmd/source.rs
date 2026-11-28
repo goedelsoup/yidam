@@ -230,6 +230,9 @@ struct Listed {
     schemes: Vec<ListedScheme>,
     /// The scheme `[search]` answers in, when the pack declares one.
     search: Option<String>,
+    /// `[licence]`: the publisher's terms for what the pack reads, and the words to credit it
+    /// with. `None` when the pack states none, which says nothing about the terms.
+    licence: Option<manifest::Licence>,
     needs: Needs,
     /// Whether this environment meets every need, so a request to the publisher would be made.
     ready: bool,
@@ -273,6 +276,7 @@ fn list(root: &Path, format: Format) -> Result<()> {
                         })
                         .collect(),
                     search: m.search.as_ref().map(|s| s.scheme.clone()),
+                    licence: m.licence.clone(),
                     ready: needs.satisfied(),
                     needs,
                 }
@@ -319,6 +323,13 @@ fn render_list(r: &ListReport) {
         }
         if let Some(s) = &p.search {
             println!("  search         answers `{s}:` identifiers");
+        }
+        if let Some(l) = &p.licence {
+            println!("  licence        {} ({}) — {}", l.name, l.id, l.url);
+            println!("  attribution    {}", l.attribution);
+            for x in &l.exclusions {
+                println!("  not covered    {x}");
+            }
         }
         let n = &p.needs;
         println!(

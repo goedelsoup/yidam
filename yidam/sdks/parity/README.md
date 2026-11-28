@@ -391,6 +391,27 @@ Runners: the `the_severity_table_is_the_shared_fixture` test in `yidam/cli/src/c
 `yidam/editors/vscode/test/diagnostics.test.ts`. Both read these files rather than restating
 the table; `mise run parity` does not run them, because neither is an SDK.
 
+## The link_completion fixtures
+
+`fixtures/link_completion/` is not part of the parity surface either. It pins the ranking of
+the completion list offered where a link is being written: which relationships a class is
+offered, which nodes a target is offered, and in what order.
+
+That list is an affordance, not a verdict, and two editors compute it:
+
+| | |
+|---|---|
+| `relationshipCandidates`, `targetCandidates`, `sorted` | `yidam/editors/vscode/src/graph.ts` |
+| `relationship_candidates`, `target_candidates`, `sorted` | `yidam/cli/src/cmd/lsp.rs` |
+
+The second exists so that Neovim and Helix get the list VS Code shows (#1670). `graph.json` is a
+graph report in the shape `yidam graph --format json` emits, and each `.toml` case names one
+question asked of it with the labels, ranks and details both sides must answer.
+
+Runners: the `the_completion_ranking_is_the_shared_fixture` test in `yidam/cli/src/cmd/lsp.rs`,
+and `the completion ranking is the shared fixture` in `yidam/editors/vscode/test/graph.test.ts`.
+`mise run parity` does not run them, because neither is an SDK.
+
 ## The embed_config fixtures
 
 `fixtures/embed_config/` is not part of the parity surface above. It holds the **embedding

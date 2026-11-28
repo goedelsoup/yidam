@@ -134,15 +134,22 @@ A link may name lines in a file this repository owns:
 "the words the passage says" ([`checks.rs:12-19`](../checks.rs#L12-L19))
 ```
 
-Three rules hold, and `cargo test --test line_citations` gates all three.
+Three rules hold, and this gates all three:
+
+```
+cargo test --manifest-path yidam/cli/Cargo.toml --test gates -- line_citations::
+```
 
 **Quote the passage.** The quoted words go immediately beside the link. Put them before it in
 quotation marks, after it behind a colon, or above it in a blockquote the link attributes.
 Nothing may sit between the quote and the link but punctuation.
 
-**A quoteless citation is weaker than it looks.** Only its existence can be checked. It still
-resolves after sliding onto the wrong lines, and 119 of this repository's 149 citations are in
-that state. Add a quote where the target is prose.
+**A quoteless citation is weaker than it looks.** Without a symbol in its label, only its
+existence can be checked, and it still resolves after sliding onto the wrong lines. A label that
+names a symbol rather than restating the line numbers is checked: the cited lines must still say
+that symbol. A citation with neither a quote nor a symbol is listed in
+`yidam/cli/tests/goldens/unanchored-line-citations.txt`, and the gate holds that list exact.
+Add a quote where the target is prose, and label the symbol where it is code.
 
 **State the range twice.** The label says `checks.rs:12-19` and the fragment says `#L12-L19`. The
 two are compared, so a repair must edit both.

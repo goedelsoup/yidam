@@ -214,12 +214,15 @@ test('the spacing and radius tokens match the design system', () => {
 })
 
 /**
- * The brand font layer is an `@import` from the Google Fonts CDN, so an offline surface
- * cannot use it. This pins the reason rather than leaving it to a comment.
+ * The brand font layer is vendored: `fonts.css` is `@font-face` rules over local woff2 files,
+ * with no `@import` and no remote URL. The panel still uses the editor's font, because its
+ * CSP, resource roots and `.vsix` allowlist do not admit the files yet. This pins both.
  */
-test('the font token layer is CDN-bound, which is why this page uses the editor’s font', () => {
+test('the font token layer is vendored, and this page still uses the editor’s font', () => {
   const fonts = fs.readFileSync(path.join(REPO, 'yidam/design/tokens/fonts.css'), 'utf8')
-  assert.match(fonts, /@import url\('https:\/\/fonts\.googleapis\.com/)
+  const rules = fonts.replace(/\/\*[\s\S]*?\*\//g, '')
+  assert.doesNotMatch(rules, /@import|https?:|url\(\s*['"]?\/\//)
+  assert.match(rules, /@font-face\s*\{[^}]*url\('fonts\/[^']+\.woff2'\)/)
   assert.match(render(report([]), 'N'), /--vscode-font-family/)
 })
 

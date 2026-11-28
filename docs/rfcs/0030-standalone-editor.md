@@ -1,6 +1,7 @@
 # RFC-0030 — The surface is beside the binary, and earns a version (`yidam-edit`)
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `path yidam/editors/web/package.json`
 - **Track:** I25
 - **Relates to:**
   - RFC-0016 (the editor surface this is the third client of, and whose boundary it inherits — no longer unbreakable, and therefore guarded)
@@ -470,13 +471,13 @@ being built:
   [`Overlay::unsaved_instances`](../../yidam/cli/src/corpus/overlay.rs#L57) adds the buffers
   the walker would have accepted, and the server declares it —
   `experimental.yidam.unsavedInstances` in the `initialize` result
-  ([`lsp.rs:452`](../../yidam/cli/src/cmd/lsp.rs#L452): *"unsavedInstances": true*) — so a bridge on an older binary can say
+  ([`lsp.rs:457`](../../yidam/cli/src/cmd/lsp.rs#L457): *"unsavedInstances": true*) — so a bridge on an older binary can say
   *saved nodes only* rather than show a clean verdict it did not earn.
 - **The barrier is an unknown request.** `publishDiagnostics` is a notification, and a clean
   buffer publishes nothing new, so a page cannot tell *clean* from *not judged yet*. The server
   answers any request it does not know with `null`, and does so **after** the publishes a
   preceding change produced —
-  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L959)
+  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1349)
   pins the order. The bridge sends `$/yidam/barrier` after every `didChange` and treats the
   reply as the verdict's edge
   ([`overlay.ts:396`](../../yidam/editors/web/src/lib/overlay.ts#L396)). No protocol extension,

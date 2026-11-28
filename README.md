@@ -121,7 +121,7 @@ arrives (see [samudaya/README.md](samudaya/README.md)).
 ### The editor surface
 
 Two of them, and the split is deliberate. `yidam serve --lsp` is the language server —
-diagnostics, definition, references, hover, and rename, computed by the same functions
+diagnostics, definition, references, hover, rename, and link completion, computed by the same functions
 `yidam lint` runs, for any LSP-capable editor. It is in the light default build, so the binary
 you just installed already serves it. The other is a VS Code extension: five views over the
 corpus, verdicts as diagnostics, claim decoration, and the inherited mise tasks as editor

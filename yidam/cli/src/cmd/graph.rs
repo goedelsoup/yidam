@@ -118,7 +118,7 @@ pub struct OntEdge {
     pub description: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 pub struct GraphClass {
     pub class: String,
     pub label: String,
@@ -127,7 +127,7 @@ pub struct GraphClass {
     pub edges: Vec<OntEdge>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 pub struct GraphLink {
     /// Exactly as written, so a consumer can find it in the file.
     pub target: String,
@@ -142,7 +142,7 @@ pub struct GraphLink {
     pub exists: bool,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 pub struct GraphNode {
     /// Corpus-relative, as `corpus-index` reports it.
     pub node: String,
@@ -152,7 +152,7 @@ pub struct GraphNode {
     pub links: Vec<GraphLink>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 pub struct GraphReport {
     /// Repository-relative corpus root, so a consumer building a path does not have to
     /// know that it is `.yidam/corpus`.

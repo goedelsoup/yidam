@@ -502,32 +502,7 @@ fn one_change_at_the_source_reaches_every_surface() {
 #[test]
 fn every_themed_token_is_also_declared_by_the_default_theme() {
     let css = css_code_only(&read(&format!("{DESIGN}/tokens/semantic.css")));
-
-    // Blocks, by their selector. A brace-depth scan rather than a regex: the values contain
-    // parentheses and commas, and a line-based split would lose a nested `oklch(…)`.
-    let mut blocks: Vec<(String, String)> = Vec::new();
-    let mut rest = css.as_str();
-    while let Some(open) = rest.find('{') {
-        let selector = rest[..open].trim().rsplit('}').next().unwrap_or("").trim();
-        let mut depth = 0usize;
-        let mut end = None;
-        for (i, c) in rest[open..].char_indices() {
-            match c {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = Some(open + i);
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let Some(close) = end else { break };
-        blocks.push((selector.to_string(), rest[open + 1..close].to_string()));
-        rest = &rest[close + 1..];
-    }
+    let blocks = css_blocks(&css);
 
     let names = |body: &str| -> BTreeSet<String> {
         body.lines()
@@ -571,5 +546,239 @@ fn every_themed_token_is_also_declared_by_the_default_theme() {
          theme. The component referencing it renders unstyled and nothing goes red:\n{}\n\n\
          Declare it at :root with the default's value, then override it per theme.",
         orphans.join("\n")
+    );
+}
+
+/// Top-level blocks of comment-stripped CSS, by selector, bodies unparsed.
+///
+/// A brace-depth scan rather than a regex: the values contain parentheses and commas, and a
+/// line-based split would lose a nested `oklch(…)`. An `@media` block comes back whole, so
+/// calling this again on its body yields the rules inside it.
+fn css_blocks(css: &str) -> Vec<(String, String)> {
+    let mut blocks: Vec<(String, String)> = Vec::new();
+    let mut rest = css;
+    while let Some(open) = rest.find('{') {
+        let selector = rest[..open].trim().rsplit('}').next().unwrap_or("").trim();
+        let mut depth = 0usize;
+        let mut end = None;
+        for (i, c) in rest[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(open + i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = end else { break };
+        blocks.push((selector.to_string(), rest[open + 1..close].to_string()));
+        rest = &rest[close + 1..];
+    }
+    blocks
+}
+
+/// The body of the one block with this selector, or a panic naming the file.
+fn block<'a>(blocks: &'a [(String, String)], selector: &str, file: &str) -> &'a str {
+    let found: Vec<&'a (String, String)> =
+        blocks.iter().filter(|(sel, _)| sel == selector).collect();
+    assert_eq!(
+        found.len(),
+        1,
+        "{file} has {} blocks whose selector is `{selector}`; expected exactly one",
+        found.len()
+    );
+    &found[0].1
+}
+
+/// A block's declarations, in order, whitespace collapsed — custom properties and plain
+/// ones alike, so a `color-scheme` dropped from one copy is a difference.
+fn declaration_list(body: &str) -> Vec<String> {
+    body.split(';')
+        .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|d| !d.is_empty())
+        .collect()
+}
+
+/// Whether a token's value is a colour, following `var()` through the source.
+fn is_colour(value: &str, source: &BTreeMap<String, String>) -> bool {
+    let mut value = value.trim().to_string();
+    for _ in 0..10 {
+        if value.starts_with('#')
+            || value.starts_with("oklch(")
+            || value.starts_with("rgb")
+            || value == "transparent"
+        {
+            return true;
+        }
+        let Some(name) = value
+            .strip_prefix("var(")
+            .and_then(|v| v.strip_suffix(')'))
+            .map(str::trim)
+        else {
+            return false;
+        };
+        match source.get(name) {
+            Some(next) => value = next.clone(),
+            None => return false,
+        }
+    }
+    false
+}
+
+/// The dark set is one set, written twice, and it re-colours every colour role (#1683).
+///
+/// It has to be written twice. `@media (prefers-color-scheme: dark)` follows the reader's
+/// system; `[data-theme="dark"]` is how a page that has its own toggle — Starlight's docs
+/// site sets the attribute on `<html>` — asks for it regardless. CSS has no way to say "this
+/// block, under either condition" without nesting the selector inside the media query, which
+/// would make the forced copy depend on the reader's system after all. So two copies, and two
+/// copies drift, which is what this file exists to prevent: the first difference between them
+/// is a page that looks one way when the reader's machine is dark and another when the site's
+/// toggle is, and nobody looks at both.
+///
+/// The coverage half is the dark mirror of the theme check above. A colour role the dark set
+/// does not name keeps its light value on a dark ground — the token resolves, so nothing is
+/// unstyled, and the failure is near-black text on near-black. That is the shape a new token
+/// added to `:root` takes if nobody remembers this block exists.
+#[test]
+fn the_dark_set_is_spelled_identically_twice_and_recolours_every_role() {
+    let source = source_tokens();
+    for file in ["semantic.css", "borders.css"] {
+        let rel = format!("{DESIGN}/tokens/{file}");
+        let css = css_code_only(&read(&rel));
+        let blocks = css_blocks(&css);
+
+        let media = block(&blocks, "@media (prefers-color-scheme: dark)", &rel);
+        let inner = css_blocks(media);
+        let followed = declaration_list(block(&inner, ":root:not([data-theme])", &rel));
+        let forced = declaration_list(block(&blocks, "[data-theme=\"dark\"]", &rel));
+        assert_eq!(
+            followed, forced,
+            "{rel}: the dark set under `prefers-color-scheme` and the one under \
+             `[data-theme=\"dark\"]` differ. They are one set spelled twice; edit both."
+        );
+
+        let dark: BTreeMap<String, String> = declarations(&format!("{}\n", forced.join(";\n")));
+        let root = declarations(block(&blocks, ":root", &rel));
+        let colour_roles: Vec<&String> = root
+            .iter()
+            .filter(|(_, v)| is_colour(v, &source))
+            .map(|(k, _)| k)
+            .collect();
+        assert!(
+            colour_roles.len() >= 5,
+            "{rel}: only {} colour-valued tokens at :root; the scan has lost the file",
+            colour_roles.len()
+        );
+        let uncovered: Vec<&&String> = colour_roles
+            .iter()
+            .filter(|k| !dark.contains_key(k.as_str()))
+            .collect();
+        assert!(
+            uncovered.is_empty(),
+            "{rel}: these colour roles have no dark value, so a dark page keeps their light \
+             one on a dark ground: {uncovered:?}"
+        );
+
+        let dangling: Vec<String> = dark
+            .values()
+            .flat_map(|v| references(v).collect::<Vec<_>>())
+            .filter(|n| !source.contains_key(n))
+            .collect();
+        assert!(
+            dangling.is_empty(),
+            "{rel}: the dark set references tokens the source does not declare: {dangling:?}"
+        );
+    }
+}
+
+/// Under `prefers-reduced-motion: reduce`, every duration is zero (#1683).
+///
+/// The durations are the only lever. The compound `--transition-*` tokens are spelled from
+/// them, and every component transition asks for one of the two, so zeroing the durations
+/// stills the system without editing a component. A duration this block forgets is motion
+/// the reader asked not to see, and a new duration added at `:root` is exactly that until
+/// somebody remembers this block — so the set is derived from `:root`, not listed.
+#[test]
+fn reduced_motion_zeroes_every_duration() {
+    let rel = format!("{DESIGN}/tokens/motion.css");
+    let css = css_code_only(&read(&rel));
+    let blocks = css_blocks(&css);
+    let durations: BTreeSet<String> = declarations(block(&blocks, ":root", &rel))
+        .into_keys()
+        .filter(|k| k.starts_with("--duration-"))
+        .collect();
+    assert!(
+        durations.len() >= 3,
+        "only {} durations at :root in {rel}; the scan has lost the file",
+        durations.len()
+    );
+
+    let media = block(&blocks, "@media (prefers-reduced-motion: reduce)", &rel);
+    let reduced = declarations(block(&css_blocks(media), ":root", &rel));
+    let mut wrong = Vec::new();
+    for d in &durations {
+        match reduced.get(d) {
+            None => wrong.push(format!("  {d} is not reset")),
+            Some(v) if !matches!(v.as_str(), "0" | "0ms" | "0s") => {
+                wrong.push(format!("  {d} is reset to {v}, not zero"));
+            }
+            Some(_) => {}
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{rel}: under prefers-reduced-motion every duration must be zero:\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// No component spells a duration by hand (#1683).
+///
+/// The reduced-motion block can only reach a duration that asks for a token. `Tag` spelled
+/// `background 120ms` — the value of `--duration-fast`, typed out — and so it kept animating
+/// for a reader who had asked it not to. This is the hex rule for time.
+#[test]
+fn no_component_spells_a_duration() {
+    let mut found = Vec::new();
+    for (rel, text) in system_surfaces() {
+        for (n, line) in css_code_only(&text).lines().enumerate() {
+            let lower = line.to_ascii_lowercase();
+            if !(lower.contains("transition") || lower.contains("animation")) {
+                continue;
+            }
+            let bytes = lower.as_bytes();
+            for (i, b) in bytes.iter().enumerate() {
+                let starts_number =
+                    b.is_ascii_digit() && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric());
+                if !starts_number {
+                    continue;
+                }
+                let tail: String = lower[i..]
+                    .chars()
+                    .skip_while(|c| c.is_ascii_digit() || *c == '.')
+                    .take(3)
+                    .collect();
+                let unit = tail.starts_with("ms") || tail.starts_with('s');
+                let unit_ends = !tail
+                    .trim_start_matches("ms")
+                    .trim_start_matches('s')
+                    .starts_with(|c: char| c.is_ascii_alphanumeric());
+                if unit && unit_ends {
+                    found.push(format!("  {rel}:{}: {}", n + 1, line.trim()));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "these spell a duration instead of asking for `--duration-*` or `--transition-*`, so \
+         `prefers-reduced-motion` cannot reach them:\n{}",
+        found.join("\n")
     );
 }

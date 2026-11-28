@@ -1,6 +1,7 @@
 # RFC-0034 — A claim resting on a node beside it (`cites:` without a package)
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `check local-citation-unresolved`, `check local-citation-span-drift`, `check local-citation-tag-drift`, `check local-citation-untagged`
 - **Track:** I29
 - **Relates to:**
   - RFC-0019 (which made `cites:` a field and a citation into a *dependency* checkable; this is the other half of the same join, and it reuses that module's span comparison rather than writing a second one)
