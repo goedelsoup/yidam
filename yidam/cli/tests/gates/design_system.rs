@@ -442,3 +442,99 @@ fn component_group_members(group: &str) -> BTreeSet<String> {
     );
     out
 }
+
+/// `Dialog` is a modal dialog to assistive technology and to a keyboard (#1683).
+///
+/// It was a `div` over a `div`: a screen reader announced nothing on open, Escape did
+/// nothing, Tab walked out of it into the page underneath, and closing it dropped focus on
+/// `<body>`. Each of those is one line in the component, and each is a line a refactor can
+/// drop without anything going red — so each is named here.
+///
+/// This is a textual gate, and that is all it is. The design system has no component test
+/// harness and adding one would be a new dependency, so nothing here *runs* the dialog: a
+/// trap whose wrap-around is wrong in the browser passes this test. What it does catch is
+/// the semantics or a handler being deleted outright, which is how they were lost in the
+/// first place — they were never written.
+#[test]
+fn the_dialog_is_a_modal_dialog() {
+    let rel = format!("{DESIGN}/components/feedback/Dialog.jsx");
+    let text = read(&rel);
+    // Comments out, so the explanation of a behaviour cannot stand in for it.
+    let mut code = String::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("/*") {
+        code.push_str(&rest[..at]);
+        rest = rest[at..]
+            .find("*/")
+            .map_or("", |end| &rest[at + end + 2..]);
+    }
+    code.push_str(rest);
+    let code: String = code
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let required = [
+        ("role=\"dialog\"", "the panel is not announced as a dialog"),
+        (
+            "aria-modal=\"true\"",
+            "the page behind is not marked inert to assistive technology",
+        ),
+        (
+            "aria-labelledby={titleId}",
+            "the dialog has no accessible name",
+        ),
+        (
+            "<h2 id={titleId}",
+            "the name points at nothing: the title carries no id",
+        ),
+        ("aria-describedby={bodyId}", "the dialog has no description"),
+        (
+            "<div id={bodyId}",
+            "the description points at nothing: the body carries no id",
+        ),
+        (
+            "aria-label=\"Close\"",
+            "the close button is an unlabelled icon",
+        ),
+        ("'Escape'", "Escape does not close it"),
+        (
+            "closeRef.current?.()",
+            "Escape is handled and calls nothing",
+        ),
+        ("'Tab'", "Tab is not trapped"),
+        ("e.shiftKey", "Shift+Tab is not trapped"),
+        (
+            "last.focus()",
+            "Shift+Tab off the first control does not wrap to the last",
+        ),
+        (
+            "first.focus()",
+            "Tab off the last control does not wrap to the first",
+        ),
+        (
+            "?? node)?.focus()",
+            "focus does not move into the dialog on open",
+        ),
+        ("document.activeElement", "the opener is not remembered"),
+        (
+            "opener.focus()",
+            "focus is not returned to the opener on close",
+        ),
+        (
+            "removeEventListener('keydown'",
+            "the key handler outlives the dialog",
+        ),
+    ];
+    let missing: Vec<String> = required
+        .iter()
+        .filter(|(needle, _)| !code.contains(needle))
+        .map(|(needle, why)| format!("  `{needle}` is gone: {why}"))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "{rel} has lost part of its dialog semantics:\n{}",
+        missing.join("\n")
+    );
+}

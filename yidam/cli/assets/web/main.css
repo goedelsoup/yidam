@@ -21,7 +21,7 @@ body {
   font-family: var(--font-ui); font-size: 14px; display: flex; flex-direction: column;
 }
 ::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-thumb { background: var(--ink-200); border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: var(--border-ui); border-radius: 3px; }
 
 /* ── header / status bar ─────────────────────────────────────────── */
 header {
@@ -71,7 +71,7 @@ header .spacer { flex: 1; }
   border-bottom: 1px solid var(--border-subtle); font-size: 13px;
 }
 .load-stage .progress { font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary); }
-.load-stage.done .progress { color: var(--verified-fg); }
+.load-stage.done .progress { color: var(--status-verified-fg); }
 
 /* ── state 3: search ─────────────────────────────────────────────── */
 #search { display: none; }
@@ -93,7 +93,7 @@ header .spacer { flex: 1; }
 .result-card:hover { border-color: var(--border-ui-strong); }
 .result-card .top { display: flex; align-items: baseline; gap: 10px; }
 .result-card .label { font-family: var(--font-display); font-size: 16px; flex: 1; }
-.result-card .score { font-family: var(--font-mono); font-size: 11px; color: var(--gold-700); }
+.result-card .score { font-family: var(--font-mono); font-size: 11px; color: var(--text-accent); }
 .result-card .desc { color: var(--text-secondary); font-size: 13px; margin-top: 5px; line-height: 1.5; }
 .result-card .meta { display: flex; gap: 10px; margin-top: 8px; align-items: center; }
 .result-card .links { font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary); }
@@ -102,11 +102,11 @@ header .spacer { flex: 1; }
   display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px;
   background: var(--surface-overlay); border: 1px solid var(--border-ui); color: var(--text-secondary);
 }
-.badge.open { background: var(--open-bg); color: var(--open-fg); border-color: var(--open-border); }
+.badge.open { background: var(--status-open-bg); color: var(--status-open-fg); border-color: var(--status-open-border); }
 .marker { font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; border-radius: 4px; }
-.marker.verified { background: var(--verified-bg); color: var(--verified-fg); border: 1px solid var(--verified-border); }
-.marker.inference { background: var(--inference-bg); color: var(--inference-fg); border: 1px solid var(--inference-border); }
-.marker.open { background: var(--open-bg); color: var(--open-fg); border: 1px solid var(--open-border); }
+.marker.verified { background: var(--status-verified-bg); color: var(--status-verified-fg); border: 1px solid var(--status-verified-border); }
+.marker.inference { background: var(--status-inference-bg); color: var(--status-inference-fg); border: 1px solid var(--status-inference-border); }
+.marker.open { background: var(--status-open-bg); color: var(--status-open-fg); border: 1px solid var(--status-open-border); }
 
 /* ── state 4: node detail ────────────────────────────────────────── */
 #panel .tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 16px; }
@@ -114,7 +114,7 @@ header .spacer { flex: 1; }
   background: none; border: none; padding: 6px 0 10px; font: inherit; font-size: 13px;
   color: var(--text-tertiary); cursor: pointer; border-bottom: 2px solid transparent;
 }
-#panel .tabs button.active { color: var(--text-primary); border-bottom-color: var(--gold-500); }
+#panel .tabs button.active { color: var(--text-primary); border-bottom-color: var(--action-bg); }
 .crumb { font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary); }
 #detail h2 { font-family: var(--font-display); font-size: 24px; font-weight: 400; margin: 10px 0 8px; line-height: 1.2; }
 #detail .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -127,7 +127,7 @@ header .spacer { flex: 1; }
 }
 #minimap { width: 100%; }
 #minimap text { font-family: var(--font-ui); font-size: 10px; fill: var(--text-secondary); cursor: pointer; }
-#minimap .edge { stroke: var(--gold-500); stroke-width: 1.1; opacity: .6; }
+#minimap .edge { stroke: var(--action-bg); stroke-width: 1.1; opacity: .6; }
 
 /* ── states 5/6: chat ────────────────────────────────────────────── */
 #chat .consent, #chat .no-webgpu {
@@ -140,7 +140,7 @@ button.primary {
   font-size: 13px; padding: 8px 16px; border-radius: var(--radius-md); cursor: pointer; margin-top: 12px;
 }
 button.ghost {
-  background: transparent; color: var(--ink-700); border: 1px solid var(--ink-200); font: inherit;
+  background: transparent; color: var(--action-ghost-fg); border: 1px solid var(--action-ghost-border); font: inherit;
   font-size: 13px; padding: 7px 14px; border-radius: var(--radius-md); cursor: pointer;
 }
 #thread { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
@@ -149,7 +149,7 @@ button.ghost {
 .sources { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .source-chip {
   font-size: 11px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
-  background: var(--gold-50); border: 1px solid var(--border-ui); color: var(--text-secondary);
+  background: var(--surface-accent); border: 1px solid var(--border-ui); color: var(--text-secondary);
 }
 #chat-input { width: 100%; height: 38px; padding: 0 12px; font: inherit; font-size: 13px;
   border: 1px solid var(--border-ui); border-radius: var(--radius-md); outline: none; }
@@ -158,6 +158,6 @@ button.ghost {
 
 .hidden { display: none !important; }
 .error-banner {
-  background: var(--open-bg); border: 1px solid var(--open-border); color: var(--open-fg);
+  background: var(--status-open-bg); border: 1px solid var(--status-open-border); color: var(--status-open-fg);
   border-radius: var(--radius-md); padding: 10px 14px; font-size: 13px; margin-top: 16px;
 }

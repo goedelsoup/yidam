@@ -29,7 +29,7 @@ export function Tag({ children, onRemove, variant = 'default', disabled = false 
             width: '14px', height: '14px', padding: 0, margin: 0,
             background: hovered ? 'var(--ink-200)' : 'transparent',
             border: 'none', borderRadius: '50%', cursor: 'pointer',
-            color: 'currentColor', transition: 'background 120ms',
+            color: 'currentColor', transition: 'background var(--duration-fast)',
             flexShrink: 0,
           }}
           aria-label="Remove"
