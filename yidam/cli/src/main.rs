@@ -437,6 +437,10 @@ enum Command {
         /// excluded by argument
         #[arg(long)]
         scaling: bool,
+        /// Measure keyword search: every arm runs on it, index or not, and needs no model.
+        /// Reports scores and never fails on them; not comparable with a run without it
+        #[arg(long)]
+        keyword: bool,
         #[command(flatten)]
         format: FormatArg,
     },
@@ -1328,8 +1332,9 @@ fn run() -> Result<()> {
             root,
             budget,
             scaling,
+            keyword,
             format,
-        } => yidam::bench(root.as_deref(), budget, scaling, format.value),
+        } => yidam::bench(root.as_deref(), budget, scaling, keyword, format.value),
         Command::Query(args) => args.run(),
         Command::Retrieve {
             root,
