@@ -146,10 +146,6 @@ pub fn is_local(cite: &ExternalCitation) -> bool {
 /// that writes `.yml` anyway is resolved too; see [`key_of`].
 pub type Corpus = BTreeMap<String, String>;
 
-/// The prefix every node's repository-relative path carries — `paths::yidam_corpus_dir`'s, as a
-/// string, because a [`Node`] carries `rel` and not the root it was stripped against.
-const CORPUS_PREFIX: &str = ".yidam/corpus/";
-
 /// Every node in this corpus, keyed as a citation would name it.
 ///
 /// Keyed off the **prefix**, not off the last occurrence of `corpus/`: a corpus is free to have
@@ -160,9 +156,8 @@ pub fn corpus(nodes: &[Node]) -> Corpus {
     nodes
         .iter()
         .filter_map(|n| {
-            let rel = crate::paths::slash_str(&n.rel);
-            let tail = rel.strip_prefix(CORPUS_PREFIX)?;
-            Some((tail.strip_suffix(".yml")?.to_string(), n.text.clone()))
+            let key = crate::corpus::NodeId::of_rel(&crate::paths::slash_str(&n.rel))?;
+            Some((key.into_string(), n.text.clone()))
         })
         .collect()
 }

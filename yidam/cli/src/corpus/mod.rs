@@ -19,6 +19,7 @@
 pub(crate) mod class;
 pub(crate) mod decision;
 pub(crate) mod edges;
+pub(crate) mod id;
 pub(crate) mod load;
 pub(crate) mod node;
 pub(crate) mod overlay;
@@ -35,6 +36,7 @@ pub(crate) mod value;
 pub(crate) use class::*;
 pub(crate) use decision::*;
 pub(crate) use edges::*;
+pub(crate) use id::*;
 pub(crate) use load::*;
 pub(crate) use node::*;
 pub(crate) use overlay::*;

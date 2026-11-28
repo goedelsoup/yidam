@@ -221,13 +221,10 @@ pub struct Computed {
     pub summary: Vec<Signal>,
 }
 
-/// `.yidam/corpus/<class>/<name>.yml` as `<class>/<name>`.
+/// `.yidam/corpus/<class>/<name>.yml` as `<class>/<name>`, by [`crate::corpus::NodeId::written`]:
+/// a path missing the prefix or the suffix keeps what is left, rather than a wrong id.
 fn id_of(rel: &str) -> String {
-    // Each fallback is to the value that reached *that* step, not to the argument. Chaining
-    // both onto `rel` throws the prefix away again whenever the suffix does not match, which
-    // is a wrong id rather than an error — the one failure shape the module note is about.
-    let rel = rel.strip_prefix(".yidam/corpus/").unwrap_or(rel);
-    rel.strip_suffix(".yml").unwrap_or(rel).to_string()
+    crate::corpus::NodeId::written(rel).into_string()
 }
 
 /// A property key as the instance wrote it.
