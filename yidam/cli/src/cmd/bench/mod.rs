@@ -36,6 +36,19 @@
 //! surface the flag. `yidam query` degrades and says so; a measurement refuses. The test is
 //! on the retrieval state rather than on the compiled feature, because a full build with no
 //! index built is in exactly the same position.
+//!
+//! # `--keyword`: the keyword arm, measured on purpose
+//!
+//! The refusal stops a keyword number passing for a retrieval one. It also left keyword search
+//! with no number at all, so fusing it into `retrieve` (#1672) was a preference. `--keyword`
+//! is the measurement: every arm that resolves text runs on keyword search, index or not, and
+//! needs no model. The report says `retrieval: keyword` and the text says it on its first
+//! line, so the number cannot be read as the index's.
+//!
+//! It is a measurement and not a gate: it exits zero whatever it scores. No baseline is
+//! written for this run, and `--scaling`'s is the only one there is, so the two flags refuse
+//! each other. Comparing the arms stays a manual run, with and without the flag, on an
+//! indexed corpus.
 
 pub mod scaling;
 
@@ -416,10 +429,27 @@ pub struct Summary {
     pub anchored_mean_recall: Option<f64>,
 }
 
+/// Which retrieval answered every arm that resolves text.
+///
+/// One field for the run rather than one per arm, because one state answers them all: the flat
+/// arm's `retrieve` and the anchored arm's entry read the same [`ServerState`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RetrievalArm {
+    /// The index `retrieve` reads: fused with keyword search when it is local (#1672), the
+    /// vector ranking alone when it is remote. The only arm a run without `--keyword` accepts.
+    Index,
+    /// Keyword search alone, forced by `--keyword`.
+    Keyword,
+}
+
 #[derive(Debug, serde::Serialize)]
 pub struct BenchReport {
     /// The goal set's own name for the corpus it was written against.
     pub goal_set: String,
+    /// Which retrieval was measured. `keyword` only under `--keyword`, and never comparable
+    /// with an `index` run's numbers.
+    pub retrieval: RetrievalArm,
     /// `regression-guard` — what a single-corpus run is worth. Never `evidence`.
     pub standing: &'static str,
     pub standing_reason: String,
@@ -584,12 +614,17 @@ fn corpus_shape(state: &ServerState) -> CorpusShape {
 
 /// Why a run over this corpus is a regression guard, said in the report rather than only in
 /// the goal set's header — the two must not be able to disagree.
-fn standing_reason(shape: &CorpusShape) -> String {
-    let base = "a single-corpus run is a regression guard, not evidence: it catches the \
-                traversal path getting more expensive between commits and cannot separate the \
-                arms on cost. Evidence comes from `bench --scaling` over generated corpora.";
+fn standing_reason(shape: &CorpusShape, retrieval: RetrievalArm) -> String {
+    let lead = match retrieval {
+        RetrievalArm::Index => String::new(),
+        RetrievalArm::Keyword => format!("{KEYWORD_MEASURED} "),
+    };
+    let base = lead
+        + "a single-corpus run is a regression guard, not evidence: it catches the \
+           traversal path getting more expensive between commits and cannot separate the \
+           arms on cost. Evidence comes from `bench --scaling` over generated corpora.";
     match shape.ceiling_reaches_claim {
-        true => base.to_string(),
+        true => base,
         false => format!(
             "{base} This corpus additionally cannot show the claimed effect at all: its \
              class-narrowing ceiling is {:.1}x ({} nodes / {} in `{}`, the smallest class), \
@@ -599,6 +634,12 @@ fn standing_reason(shape: &CorpusShape) -> String {
         ),
     }
 }
+
+/// What a `--keyword` report says before anything else.
+const KEYWORD_MEASURED: &str = "Retrieval was forced to keyword search by `--keyword`, so \
+     every arm that resolves text ran on BM25 whether or not an index exists. These numbers \
+     measure keyword search, not the index, and are not comparable with a run without the \
+     flag.";
 
 fn mean(values: &[f64]) -> Option<f64> {
     match values.is_empty() {
@@ -628,7 +669,11 @@ fn summarize(goals: &[GoalReport]) -> Summary {
     }
 }
 
-pub fn run(root: &std::path::Path, budget: usize) -> Result<BenchReport> {
+/// Score the goal set over this corpus.
+///
+/// `keyword` forces keyword search for every arm. Without it a degraded corpus is refused, as
+/// the module doc argues.
+pub fn run(root: &std::path::Path, budget: usize, keyword: bool) -> Result<BenchReport> {
     let goals_path = yidam_bench_dir(root).join(GOALS_FILE);
     if !goals_path.is_file() {
         bail!(
@@ -640,13 +685,25 @@ pub fn run(root: &std::path::Path, budget: usize) -> Result<BenchReport> {
     let set = parse_goals(&std::fs::read_to_string(&goals_path)?)?;
 
     let mut state = ServerState::load(root)?;
-    if let Some(reason) = state.retrieval.degraded_reason() {
-        bail!(
-            "the flat arm would be keyword search ({reason}), and beating keyword search \
-             proves nothing about retrieval. Build the index and run a binary that can read \
-             it: `yidam embed && yidam index-build`, with `--features vector-read`."
-        );
-    }
+    let retrieval = match keyword {
+        // Replaces whatever was loaded, so an indexed corpus answers exactly as one with no
+        // index does, and no model is ever asked to load.
+        true => {
+            state.retrieval = crate::retrieval::Retrieval::NoIndex;
+            RetrievalArm::Keyword
+        }
+        false => {
+            if let Some(reason) = state.retrieval.degraded_reason() {
+                bail!(
+                    "the flat arm would be keyword search ({reason}), and beating keyword \
+                     search proves nothing about retrieval. Build the index and run a binary \
+                     that can read it: `yidam embed && yidam index-build`, with `--features \
+                     vector-read`. To measure keyword search itself, pass `--keyword`."
+                );
+            }
+            RetrievalArm::Index
+        }
+    };
 
     let shape = corpus_shape(&state);
     let (all_ids, chars) = corpus_text(&state);
@@ -697,8 +754,9 @@ pub fn run(root: &std::path::Path, budget: usize) -> Result<BenchReport> {
     let summary = summarize(&goals);
     Ok(BenchReport {
         goal_set: set.corpus.clone(),
+        retrieval,
         standing: "regression-guard",
-        standing_reason: standing_reason(&shape),
+        standing_reason: standing_reason(&shape, retrieval),
         budget,
         corpus: shape,
         goals,
@@ -756,7 +814,13 @@ fn render_arm(arm: &ArmReport) -> String {
 
 pub fn render(report: &BenchReport) -> String {
     let c = &report.corpus;
-    let mut out = format!(
+    // First, and on its own line, so a pasted head of the output still carries it.
+    let mut out = match report.retrieval {
+        RetrievalArm::Index => String::new(),
+        RetrievalArm::Keyword => "retrieval: keyword search (--keyword), not the index\n".into(),
+    };
+    let _ = write!(
+        out,
         "{} node(s) across {} class(es) — class-narrowing ceiling {:.1}x \
          (smallest class `{}`, {} node(s))\nbudget k={}\n\n{}\n\n",
         c.nodes,
@@ -790,8 +854,12 @@ pub fn render(report: &BenchReport) -> String {
     }
     let s = &report.summary;
     let _ = write!(out,
-        "\n{} goal(s) compared, {} reported only{}\n  flat       mean precision {}  mean recall {}\n  full-scan  mean precision {}  mean recall {}\n  anchored   mean precision {}  mean recall {}\n",
+        "\n{} goal(s) compared{}, {} reported only{}\n  flat       mean precision {}  mean recall {}\n  full-scan  mean precision {}  mean recall {}\n  anchored   mean precision {}  mean recall {}\n",
         s.compared,
+        match report.retrieval {
+            RetrievalArm::Index => "",
+            RetrievalArm::Keyword => " over keyword search",
+        },
         s.reported_only,
         // Absent from the line when no goal carries it, so a pre-registered goal set reads
         // exactly as it did before the field existed — the shape every committed goal set
@@ -815,8 +883,18 @@ pub fn bench(
     root: Option<&std::path::Path>,
     budget: usize,
     scaling: bool,
+    keyword: bool,
     format: crate::report::Format,
 ) -> Result<()> {
+    // Refused rather than ignored: `--scaling` has no retrieval arm to force, and its numbers
+    // are the one baseline `bench` has, which a keyword run must not be read against.
+    if scaling && keyword {
+        bail!(
+            "`--keyword` and `--scaling` measure different things: `--scaling` has no \
+             retrieval arm, and its numbers are the baseline `bench_baseline.rs` holds. Run \
+             them separately."
+        );
+    }
     if scaling {
         let report = scaling::run()?;
         if format.is_json() {
@@ -826,7 +904,7 @@ pub fn bench(
         return Ok(());
     }
     let root = crate::paths::resolve_root(root)?;
-    let report = run(&root, budget)?;
+    let report = run(&root, budget, keyword)?;
     crate::report::finish(&root, format, report, |r| println!("{}", render(r)))
 }
 
@@ -1069,7 +1147,7 @@ goals:
             narrowing_ceiling: 4.0,
             ceiling_reaches_claim: false,
         };
-        let reason = standing_reason(&shape);
+        let reason = standing_reason(&shape, RetrievalArm::Index);
         assert!(reason.contains("regression guard"), "{reason}");
         assert!(reason.contains("4.0x"), "{reason}");
         assert!(reason.contains("unreachable arithmetic"), "{reason}");
@@ -1087,7 +1165,7 @@ goals:
             narrowing_ceiling: 102.0,
             ceiling_reaches_claim: true,
         };
-        let reason = standing_reason(&shape);
+        let reason = standing_reason(&shape, RetrievalArm::Index);
         assert!(reason.contains("regression guard"), "{reason}");
         assert!(!reason.contains("unreachable"), "{reason}");
     }
@@ -1166,8 +1244,9 @@ goals:
         };
         BenchReport {
             goal_set: "test".to_string(),
+            retrieval: RetrievalArm::Index,
             standing: "regression-guard",
-            standing_reason: standing_reason(&shape),
+            standing_reason: standing_reason(&shape, RetrievalArm::Index),
             budget: 5,
             summary: summarize(&goals),
             corpus: shape,
@@ -1183,6 +1262,33 @@ goals:
         assert!(text.contains("regression guard"), "{text}");
         assert!(text.contains("budget k=5"), "{text}");
         assert!(text.contains("not run"), "{text}");
+    }
+
+    /// A keyword number must not be readable as the index's, in either format.
+    #[test]
+    fn a_keyword_run_says_so_first_and_in_the_summary() {
+        let mut report = bench_report(vec![goal_report("one", true, Some(1.0))]);
+        report.retrieval = RetrievalArm::Keyword;
+        report.standing_reason = standing_reason(&report.corpus, RetrievalArm::Keyword);
+        let text = render(&report);
+        assert!(
+            text.starts_with("retrieval: keyword search (--keyword), not the index\n"),
+            "{text}"
+        );
+        assert!(text.contains("compared over keyword search,"), "{text}");
+        assert!(text.contains("not comparable with a run without"), "{text}");
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["retrieval"], "keyword");
+    }
+
+    /// The default run reads as it did before `--keyword` existed.
+    #[test]
+    fn an_index_run_carries_no_keyword_wording() {
+        let report = bench_report(vec![goal_report("one", true, Some(1.0))]);
+        let text = render(&report);
+        assert!(!text.contains("keyword"), "{text}");
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["retrieval"], "index");
     }
 
     // ── provenance ────────────────────────────────────────────────────────────

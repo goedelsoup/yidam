@@ -417,6 +417,15 @@ A single page is recorded as it arrived.
 Without `paginate`, `catalog-fetch` refuses an answer with `exceededTransferLimit: true`.
 The refusal is a finding on the entry, and nothing is recorded.
 
+### `[search]`
+
+An optional table that gives `source search` an endpoint. Its keys are in [Source packs](cli-reference.md#source-packs).
+`source check` refuses a `[search]` whose `scheme` this pack does not declare, or whose `template` is not `http(s)`.
+It refuses a `template` with no `{query}` slot, or with a slot other than `{query}` and `{limit}`.
+It refuses an empty `items` or `id`.
+Each `fixtures` file must be a path inside `fixtures/` and must exist.
+It must yield a candidate, and yield only identifiers the scheme's pattern admits.
+
 ### `[fixtures]`
 
 Map each identifier to a recorded response under `fixtures/`:
@@ -568,25 +577,29 @@ yidam source check --format json
 It verifies that:
 
 - each `pack.toml` parses, with no unknown key
-- the name matches its directory, and the version is `MAJOR.MINOR.PATCH`
+- the name matches its directory, the directory is a pack name, and the version is `MAJOR.MINOR.PATCH`
 - `entry.md` exists
+- the pack declares at least one scheme
 - each pattern is anchored and compiles
 - each `resolve` is one form, `http(s)`, and every slot is bound
 - each `match` is anchored and compiles, and no address carries a `#`
 - each `type` is a catalog type
 - each transform path is `transforms/<name>.glu` and exists
-- each `then` names a declared scheme and reads `describe.<key>`
+- each `then` names a declared scheme and reads `describe.<key>` from a scheme that declares a `describe`
 - `min_interval` and every `auth` entry are well formed
 - every fixture is claimed by a scheme, matches its pattern, and exists
 - every recorded listing or catalog picks a name that resolves
 - each `pin` binds from `mutable`, writes `{pin}`, and its scheme's pattern has a `pin` group
 - every recorded pin read answers a value that pins a resolving identifier
 - each `paginate` names query parameters, an array path, and how to know the last page
+- a `[search]` holds to the rules under [`[search]`](#search)
 - no two enabled packs declare one scheme
 - every vendored pack has its pin, and every pin has its satisfying copy
 
 With `source-transforms`, it also admits each transform and runs it over its scheme's fixtures.
 Each `then` key must be yielded for at least one fixture.
+
+This list names the kinds of thing the check refuses, not each message. The check is the rule.
 
 The JSON report has `passed`, `packs` and `pack_findings`. Read `passed` rather than counting errors.
 Each finding has `severity`, `pack`, `path` and `message`. Any `error` fails the check.

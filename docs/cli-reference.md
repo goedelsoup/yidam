@@ -2072,11 +2072,16 @@ gitignored, so a fresh clone or CI runner does not have it.
 
 | Command | What it does |
 |---|---|
-| `bench` | The committed goal set: anchored traversal against flat retrieval. `--budget`, `--scaling` |
+| `bench` | The committed goal set: anchored traversal against flat retrieval. `--budget`, `--scaling`, `--keyword` |
 
 `--scaling` measures the arms that are functions of N, over generated corpora rather than this
 repository's own. It needs no index. The flat arm is constant in N, and is excluded by argument
 rather than by omission.
+
+Without an index, `bench` refuses to run. `--keyword` runs every arm on keyword search instead,
+index or not, with no model. The report says `retrieval: keyword`, and the run never fails on
+its scores. Comparing keyword search with the index stays a manual run on an indexed corpus:
+run `bench` with and without `--keyword`.
 
 ## Deriving and maintaining a repository
 

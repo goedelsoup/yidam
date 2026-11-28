@@ -671,7 +671,8 @@ pub(crate) fn terms(query: &str) -> Vec<String> {
 ///
 /// **Not a knob, for the reason BM25's two are not.** Fusing by rank needs no weight between
 /// the arms, and that is why it was chosen: a weight would be tuned against a goal set, and
-/// `bench` refuses to run one over the keyword arm. What is left is this constant, which only
+/// `bench` scores one arm per run, so a weight between two has nothing in one run to be read
+/// against. What is left is this constant, which only
 /// flattens how much the head of each ordering counts against its tail. Sixty is the value
 /// Cormack, Clarke and Büttcher reported as robust across collections, and nothing here can
 /// measure a better one.
@@ -706,8 +707,8 @@ pub(crate) fn fuse(orderings: &[Vec<String>]) -> Vec<(String, f32)> {
 ///
 /// Not configurable, and that is a decision rather than an omission. Tuning `k1` and `b`
 /// means tuning against a graded goal set, and the one goal set this repository has is
-/// `bench`'s — which refuses to run at all when the flat arm would be keyword search. A knob
-/// with no way to measure a turn of it is a knob that gets turned by taste.
+/// `bench`'s, which scores keyword search only under `--keyword` and over one small corpus. A
+/// turn of either would be fitted to that corpus's goals, and read back as a finding.
 const BM25_K1: f32 = 1.2;
 const BM25_B: f32 = 0.75;
 

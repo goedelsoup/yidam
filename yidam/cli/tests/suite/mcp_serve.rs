@@ -229,6 +229,34 @@ fn mcp_server_end_to_end() {
         .unwrap()
         .contains("label: Knowledge graph"));
 
+    // Resource templates (#1677): the four shapes with a variable in them, and each one this
+    // corpus can fill read back over the wire. It holds no skill and no decision, so those
+    // two are filled in the unit tests beside the reader, which has a state that does.
+    let listed = client.request("resources/templates/list", json!({}));
+    let templates: Vec<&str> = listed["resourceTemplates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["uriTemplate"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        templates,
+        [
+            "yidam://corpus/{class}",
+            "yidam://corpus/{class}/{name}",
+            "yidam://skills/{name}",
+            "yidam://decisions/{name}",
+        ]
+    );
+    for template in &templates[..2] {
+        let uri = template
+            .replace("{class}", "concept")
+            .replace("{name}", "knowledge-graph");
+        assert!(uris.contains(&uri.as_str()), "{uri} is not listed");
+        let read = client.request("resources/read", json!({"uri": uri}));
+        assert_eq!(read["contents"][0]["uri"], uri.as_str());
+    }
+
     // The tool list, the tool dispatch and every case in `cases/` moved to
     // `every_corpus_the_contract_ships_answers_its_own_cases`, which runs them against each
     // corpus the contract ships rather than against this one. They were never about the
