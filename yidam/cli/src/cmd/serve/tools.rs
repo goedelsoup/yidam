@@ -645,6 +645,10 @@ fn retrieve_answer(state: &ServerState, args: &Value) -> Result<Value, String> {
         let admitted = std::cell::Cell::new(0usize);
         #[cfg_attr(not(feature = "s3-vectors"), allow(unused_mut))]
         let mut spanned = false;
+        // Whether this answer fuses the keyword arm in. Only the local index does: a remote
+        // one spans corpora whose nodes this process never loaded, so there is no keyword
+        // arm over the same candidates to fuse with, and it answers by its own cut.
+        let mut fused = false;
         let searched = match &state.retrieval {
             Retrieval::Vector(index) => {
                 if bound.is_some() && !index.properties_indexed {
@@ -656,10 +660,15 @@ fn retrieve_answer(state: &ServerState, args: &Value) -> Result<Value, String> {
                         false,
                     ));
                 }
+                // Uncut, because the fusion below needs the whole ordering: a node this arm
+                // ranks just past `k` is exactly the one an exact-token match can lift into
+                // it (#1672). The scan scores every admitted row whatever `k` is, so this
+                // costs a sort, not a search.
+                fused = true;
                 Some(crate::retrieval::vector::search(
                     index,
                     query,
-                    k,
+                    usize::MAX,
                     &filter,
                     |hit| match &bound {
                         Some(bound) => {
@@ -748,7 +757,21 @@ fn retrieve_answer(state: &ServerState, args: &Value) -> Result<Value, String> {
                     ))
                 }
             };
-            let results: Vec<Value> = hits.iter().map(|r| vector_result(state, r)).collect();
+            // An index that admitted no row keeps the answer it always gave — empty, with the
+            // class diagnosis below — rather than fusing into a keyword answer that would hide
+            // a stale or partial index behind results.
+            let results: Vec<Value> = if fused && !hits.is_empty() {
+                fused_results(
+                    state,
+                    query,
+                    k,
+                    class_filter,
+                    bound.as_ref().map(|b| (b, where_text.unwrap_or_default())),
+                    &hits,
+                )
+            } else {
+                hits.iter().map(|r| vector_result(state, r)).collect()
+            };
             let absent = results.is_empty().then(|| match where_text {
                 // The class half admitted rows and the predicate refused every one: a fact
                 // about the values, reported as one. With nothing admitted at all the
@@ -899,16 +922,26 @@ fn body(
     })
 }
 
-/// Fallback when no vector index exists: case-insensitive term matching over label,
-/// description, and body, ranked by BM25 over the candidates scanned.
-fn keyword_retrieve(
-    state: &ServerState,
+/// The keyword arm's ordering, before any cut.
+///
+/// Every candidate the class half and the `where` admitted, BM25-scored, best first. Split
+/// out of [`keyword_retrieve`] so the fused answer reads the keyword arm through the same
+/// function the degraded one does — one candidate set, one scorer, one tie-break (#1672).
+struct KeywordRanking<'s> {
+    /// Every node some term matched, best first and uncut.
+    scored: Vec<(&'s super::Node, f32)>,
+    /// How many candidates the scorer was asked about, matched or not.
+    candidates: usize,
+    /// How many nodes the `where` was asked of — `predicate-unsatisfied`'s denominator.
+    evaluated: usize,
+}
+
+fn keyword_ranking<'s>(
+    state: &'s ServerState,
     query: &str,
-    k: usize,
     class_filter: Option<&str>,
     bound: Option<(&super::bound::Bound, &str)>,
-    reason: Option<&'static str>,
-) -> Value {
+) -> KeywordRanking<'s> {
     // Local nodes first, then every installed dependency's. Retrieval is the one surface a
     // dependency is allowed on: an agent asking "what is known about X" should be told when
     // the answer lives in a corpus this repository merely cites, not have it withheld — and
@@ -960,59 +993,150 @@ fn keyword_retrieve(
         b.1.total_cmp(&a.1)
             .then_with(|| a.0.qualified_id().cmp(&b.0.qualified_id()))
     });
-    scored.truncate(k);
+    KeywordRanking {
+        scored,
+        candidates: candidates.len(),
+        evaluated,
+    }
+}
 
-    let results: Vec<Value> = scored
+/// One row of the keyword arm's answer, rendered, at whichever score the caller ranked it by.
+fn keyword_row(n: &super::Node, score: f32) -> Value {
+    json!({
+        "id": n.qualified_id(),
+        "path": match &n.origin {
+            Some(pkg) => format!(".yidam/tonpa/{pkg}/corpus/{}.yml", n.id),
+            None => format!(".yidam/corpus/{}.yml", n.id),
+        },
+        // Always present, and null for this repository's own nodes rather than absent:
+        // a consumer testing for the key must not have to distinguish "local" from "an
+        // older server that never said".
+        "origin": n.origin,
+        // Always null on this path, and it is an answer rather than a filler. Keyword
+        // search reads the nodes this process loaded — this repository's and its
+        // installed dependencies' — and a corpus that merely shares a vector index is
+        // neither. Only `vector_result` can say otherwise.
+        "corpus": Value::Null,
+        "class": n.class,
+        "label": n.label,
+        "text": n.description,
+        // Zero, and an answer: keyword search scores the whole node, so the passage it
+        // returns is the node's first and only one. Present on both arms, as `truncated`
+        // is, so a client testing the key never meets an arm that lacks it.
+        "passage": 0,
+        "score": score,
+        // Always false on this path, and it is an answer rather than a filler. Keyword
+        // search reads nodes out of the model this process loaded, so its `text` is the
+        // node's own `description` and there is no ceiling anywhere between the file and
+        // this line. Only a remote index can cut a row; see `vector_result`.
+        "truncated": false,
+    })
+}
+
+/// Fallback when no vector index exists: case-insensitive term matching over label,
+/// description, and body, ranked by BM25 over the candidates scanned.
+fn keyword_retrieve(
+    state: &ServerState,
+    query: &str,
+    k: usize,
+    class_filter: Option<&str>,
+    bound: Option<(&super::bound::Bound, &str)>,
+    reason: Option<&'static str>,
+) -> Value {
+    let ranking = keyword_ranking(state, query, class_filter, bound);
+    let results: Vec<Value> = ranking
+        .scored
         .iter()
-        .map(|(n, score)| {
-            json!({
-                "id": n.qualified_id(),
-                "path": match &n.origin {
-                    Some(pkg) => format!(".yidam/tonpa/{pkg}/corpus/{}.yml", n.id),
-                    None => format!(".yidam/corpus/{}.yml", n.id),
-                },
-                // Always present, and null for this repository's own nodes rather than absent:
-                // a consumer testing for the key must not have to distinguish "local" from "an
-                // older server that never said".
-                "origin": n.origin,
-                // Always null on this path, and it is an answer rather than a filler. Keyword
-                // search reads the nodes this process loaded — this repository's and its
-                // installed dependencies' — and a corpus that merely shares a vector index is
-                // neither. Only `vector_result` can say otherwise.
-                "corpus": Value::Null,
-                "class": n.class,
-                "label": n.label,
-                "text": n.description,
-                // Zero, and an answer: keyword search scores the whole node, so the passage it
-                // returns is the node's first and only one. Present on both arms, as `truncated`
-                // is, so a client testing the key never meets an arm that lacks it.
-                "passage": 0,
-                "score": score,
-                // Always false on this path, and it is an answer rather than a filler. Keyword
-                // search reads nodes out of the model this process loaded, so its `text` is the
-                // node's own `description` and there is no ceiling anywhere between the file and
-                // this line. Only a remote index can cut a row; see `vector_result`.
-                "truncated": false,
-            })
-        })
+        .take(k)
+        .map(|(n, score)| keyword_row(n, *score))
         .collect();
 
     let absent = results.is_empty().then(|| match bound {
         // The predicate was asked of every candidate the class half admitted and refused
         // them all. See the vector arm: a fact about the values, reported as one.
-        Some((_, text)) if evaluated > 0 && candidates.is_empty() => {
-            super::absence::predicate_unsatisfied(text, evaluated).to_json()
+        Some((_, text)) if ranking.evaluated > 0 && ranking.candidates == 0 => {
+            super::absence::predicate_unsatisfied(text, ranking.evaluated).to_json()
         }
         // The predicate admitted candidates and the words matched none of them. The count
         // is the candidates', not the class's: those are the nodes that were searched.
-        Some(_) if !candidates.is_empty() && !crate::retrieval::terms(query).is_empty() => {
-            super::absence::no_term_match(candidates.len()).to_json()
+        Some(_) if ranking.candidates > 0 && !crate::retrieval::terms(query).is_empty() => {
+            super::absence::no_term_match(ranking.candidates).to_json()
         }
         _ => super::absence::diagnose(state, query, class_filter, false).to_json(),
     });
     // Never `across`: this path reads nodes out of memory, and a corpus sharing a vector
     // index has none here to read.
     body(reason, results, None, absent, false)
+}
+
+/// The local index's hits and the keyword arm's, fused by reciprocal rank and cut to `k`
+/// (#1672).
+///
+/// **Why both.** An embedding ranks by what a passage is about, and ranks an exact token — a
+/// statute number, a gauge id, `7Q10` — by what the model guesses it means. BM25 has the
+/// opposite blind spot. Either alone loses the other's hits; fusing by rank keeps both without
+/// a weight between them, which is what [`crate::retrieval::RRF_K`] explains.
+///
+/// `hits` is the vector arm uncut — every admitted row, one per node — and the keyword arm is
+/// read uncut here, so neither ordering is truncated before the other can vote. A vector row
+/// and a keyword node are one candidate when the row's path resolves to that node, which is
+/// the resolution `vector_result` names its `id` by. A row resolving to nothing keeps its path
+/// as its key and can only be ranked by the vector arm.
+///
+/// Each row renders as its own arm renders it, with the fused score in `score`: a row the
+/// index returned is the passage that scored, and a node only the keyword arm found — an
+/// installed dependency's, say, which no local index holds — is the keyword row, `origin`
+/// and all.
+///
+/// Ungated for the reason `vector_result` is: the light build is the one a pull request
+/// compiles, and this is where the fused answer's shape is decided.
+#[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
+fn fused_results(
+    state: &ServerState,
+    query: &str,
+    k: usize,
+    class_filter: Option<&str>,
+    bound: Option<(&super::bound::Bound, &str)>,
+    hits: &[crate::retrieval::Hit],
+) -> Vec<Value> {
+    let ranking = keyword_ranking(state, query, class_filter, bound);
+
+    let mut by_key_hit: std::collections::BTreeMap<String, &crate::retrieval::Hit> =
+        std::collections::BTreeMap::new();
+    let vector_order: Vec<String> = hits
+        .iter()
+        .map(|h| {
+            let key = find_node(state, &h.path)
+                .map(|n| n.qualified_id())
+                .unwrap_or_else(|| h.path.clone());
+            by_key_hit.entry(key.clone()).or_insert(h);
+            key
+        })
+        .collect();
+    let mut by_key_node: std::collections::BTreeMap<String, &super::Node> =
+        std::collections::BTreeMap::new();
+    let keyword_order: Vec<String> = ranking
+        .scored
+        .iter()
+        .map(|(n, _)| {
+            let key = n.qualified_id();
+            by_key_node.entry(key.clone()).or_insert(*n);
+            key
+        })
+        .collect();
+
+    crate::retrieval::fuse(&[vector_order, keyword_order])
+        .into_iter()
+        .take(k)
+        .filter_map(|(key, score)| match by_key_hit.get(&key) {
+            Some(hit) => {
+                let mut row = vector_result(state, hit);
+                row["score"] = json!(score);
+                Some(row)
+            }
+            None => by_key_node.get(&key).map(|n| keyword_row(n, score)),
+        })
+        .collect()
 }
 
 /// A typed path over the graph — #263's half of hybrid anchoring that an agent can reach.
@@ -1900,6 +2024,142 @@ mod tests {
             ],
             "alphabetical order would put `a-long-review` first: {result:#}"
         );
+    }
+
+    /// Four nodes, one of them the only one naming an exact token, `7Q10`.
+    fn exact_token_nodes() -> Vec<super::super::Node> {
+        vec![
+            node(
+                "concept/a-drought",
+                "Drought",
+                "Drought on regulated rivers and how low water is managed.",
+            ),
+            node(
+                "concept/b-baseflow",
+                "Baseflow",
+                "The groundwater share of a river's flow in dry weather.",
+            ),
+            node(
+                "concept/c-design-flow",
+                "Design flow",
+                "The 7Q10 statistic: lowest seven-day mean flow expected once a decade.",
+            ),
+            node(
+                "concept/d-reservoir",
+                "Reservoir release",
+                "Releases from storage that keep a river above its permitted minimum.",
+            ),
+        ]
+    }
+
+    /// A vector hit for a fixture node, at the path a local index records it under.
+    fn node_hit(id: &str, score: f32) -> crate::retrieval::Hit {
+        crate::retrieval::Hit {
+            score,
+            ..hit(&format!(".yidam/corpus/{id}.yml"), None)
+        }
+    }
+
+    /// The case #1672 was filed for: an exact token the embedding ranks last is ranked first.
+    ///
+    /// The vector arm is hand-built — no test here can embed a query — and puts the only node
+    /// that says `7Q10` at the bottom, which is what a model does with a token it has no
+    /// meaning for. The keyword arm finds it alone. Fused, it leads, and the cut at `k` keeps
+    /// the vector arm's best beside it rather than dropping either arm's.
+    #[test]
+    fn an_exact_token_the_vector_arm_ranks_last_is_first_after_fusion() {
+        let mut state = test_state();
+        state.nodes = exact_token_nodes();
+        state.dep_nodes = vec![];
+        let hits = vec![
+            node_hit("concept/a-drought", 0.9),
+            node_hit("concept/b-baseflow", 0.8),
+            node_hit("concept/d-reservoir", 0.7),
+            node_hit("concept/c-design-flow", 0.1),
+        ];
+
+        let rows = fused_results(&state, "7Q10?", 2, None, None, &hits);
+        let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(
+            ids,
+            vec!["concept/c-design-flow", "concept/a-drought"],
+            "the vector order alone would cut `c-design-flow` at k=2: {rows:#?}"
+        );
+        // The row the index returned renders as the index's row, at the fused score.
+        let expected =
+            1.0 / (crate::retrieval::RRF_K + 4.0) + 1.0 / (crate::retrieval::RRF_K + 1.0);
+        let score = rows[0]["score"].as_f64().unwrap() as f32;
+        assert!((score - expected).abs() < 1e-6, "{rows:#?}");
+        assert_eq!(rows[0]["text"], "some text", "{rows:#?}");
+        assert!(rows[0].get("origin").is_none(), "{rows:#?}");
+    }
+
+    /// A node only the keyword arm can see — an installed dependency's, which no local index
+    /// holds — joins the fused answer as the keyword row, saying whose it is.
+    #[test]
+    fn a_keyword_only_node_joins_the_fused_answer_as_its_own_row() {
+        let mut state = test_state();
+        state.nodes = exact_token_nodes();
+        state.nodes.retain(|n| n.id != "concept/c-design-flow");
+        let mut dep = node(
+            "concept/c-design-flow",
+            "Design flow",
+            "The 7Q10 statistic: lowest seven-day mean flow expected once a decade.",
+        );
+        dep.origin = Some("hydrology".to_string());
+        state.dep_nodes = vec![dep];
+        let hits = vec![
+            node_hit("concept/a-drought", 0.9),
+            node_hit("concept/b-baseflow", 0.8),
+        ];
+
+        let rows = fused_results(&state, "7q10", 3, None, None, &hits);
+        assert_eq!(rows.len(), 3, "{rows:#?}");
+        let dep = rows
+            .iter()
+            .find(|r| r["origin"] == "hydrology")
+            .unwrap_or_else(|| panic!("the dependency's node is in the answer: {rows:#?}"));
+        assert_eq!(
+            dep["text"],
+            "The 7Q10 statistic: lowest seven-day mean flow expected once a decade."
+        );
+        assert_eq!(dep["corpus"], Value::Null, "{rows:#?}");
+    }
+
+    /// Without an index, and with one whose model could not load, the answer is the keyword
+    /// arm's alone — the same rows in the same order, at BM25 scores. Fusion is for the case
+    /// where both arms answered, and neither of these is it.
+    #[test]
+    fn the_no_index_and_model_unavailable_answers_are_unfused() {
+        let mut state = test_state();
+        state.nodes = exact_token_nodes();
+        state.dep_nodes = vec![];
+
+        let no_index = call_ok(
+            &mut state,
+            "retrieve",
+            json!({"query": "river flow", "k": 4}),
+        );
+        let unavailable = keyword_retrieve(
+            &state,
+            "river flow",
+            4,
+            None,
+            None,
+            Some(crate::retrieval::MODEL_UNAVAILABLE),
+        );
+        assert_eq!(no_index["results"], unavailable["results"]);
+        assert_eq!(unavailable["degraded_reason"], "model_unavailable");
+
+        let ranking = keyword_ranking(&state, "river flow", None, None);
+        let bm25: Vec<f32> = ranking.scored.iter().map(|(_, s)| *s).collect();
+        let scores: Vec<f32> = no_index["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["score"].as_f64().unwrap() as f32)
+            .collect();
+        assert_eq!(scores, bm25, "a degraded score is BM25's, not a fused one");
     }
 
     /// A node with a `label`, a `description` and a body, in the shape the keyword arm scans.

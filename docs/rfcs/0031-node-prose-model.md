@@ -199,7 +199,7 @@ amendment.)*
 > deliberately not the SDK's `extract_claims`, which is a line-oriented parser for the markdown
 > node model and reads `class: gage` as a claim over a YAML instance.
 >
-> — [`tools.rs:1383-1385`](../../yidam/cli/src/cmd/serve/tools.rs#L1383-L1385)
+> — [`tools.rs:1507-1509`](../../yidam/cli/src/cmd/serve/tools.rs#L1507-L1509)
 
 and the VS Code extension declines to parse corpus YAML rather than become "a second
 implementation of `parse_node`" ([`graph.ts:97-100`](../../yidam/editors/vscode/src/graph.ts#L97-L100)),

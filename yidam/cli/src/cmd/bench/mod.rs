@@ -29,8 +29,9 @@
 //!
 //! # Why it refuses instead of degrading
 //!
-//! `retrieve` has two bodies. With `--features index` it is vector cosine top-*k*; without,
-//! it falls through to keyword matching and reports `degraded: true`. **Beating keyword
+//! `retrieve` has two bodies. With a local vector index it fuses cosine and keyword rankings
+//! by reciprocal rank (#1672); without one, it is keyword matching alone and reports
+//! `degraded: true`. **Beating keyword
 //! search proves nothing about RAG**, and a bench summary printing a token count would not
 //! surface the flag. `yidam query` degrades and says so; a measurement refuses. The test is
 //! on the retrieval state rather than on the compiled feature, because a full build with no
