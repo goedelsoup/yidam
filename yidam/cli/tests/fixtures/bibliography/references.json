@@ -1,0 +1,37 @@
+[
+  {
+    "id": "okafor2019",
+    "type": "article-journal",
+    "title": "Retinal Signals in Östersund Fish",
+    "author": [
+      { "family": "Okafor", "given": "Adaeze" },
+      { "family": "Lind", "given": "Tove" }
+    ],
+    "container-title": "Journal of Invented Results",
+    "issued": { "date-parts": [[2019, 7]] },
+    "DOI": "10.5555/inv.2019.014"
+  },
+  {
+    "id": "lind2021",
+    "type": "report",
+    "title": "A Report on Nothing in Particular",
+    "author": [{ "family": "Lind", "given": "Tove" }],
+    "publisher": "Institute of Made-up Studies",
+    "issued": { "date-parts": [[2021, 3]] },
+    "URL": "https://example.org/reports/lind-2021"
+  },
+  {
+    "id": "pereira2020",
+    "type": "dataset",
+    "title": "Counts of Imaginary Birds",
+    "author": [{ "family": "Pereira", "given": "Ana" }],
+    "issued": { "date-parts": [[2020]] },
+    "DOI": "10.5555/DATA.7",
+    "URL": "https://doi.org/10.5555/DATA.7"
+  },
+  {
+    "id": "field-notes",
+    "type": "document",
+    "title": "Field Notes"
+  }
+]

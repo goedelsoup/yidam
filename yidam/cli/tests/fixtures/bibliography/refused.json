@@ -1,0 +1,10 @@
+[
+  { "id": "kept", "type": "article-journal", "title": "Kept", "issued": { "date-parts": [[2018]] }, "DOI": "10.5555/kept.1" },
+  { "id": "dup", "type": "article-journal", "title": "First of Two" },
+  { "id": "dup", "type": "article-journal", "title": "Second of Two" },
+  { "id": "device", "type": "patent", "title": "A Device" },
+  { "id": "empty", "type": "document", "issued": { "date-parts": [[2001]] } },
+  { "id": "badoi", "type": "article-journal", "title": "Not a DOI", "DOI": "not-a-doi" },
+  { "id": "twin-a", "type": "article-journal", "title": "One Twin", "DOI": "10.5555/twin.1" },
+  { "id": "twin-b", "type": "article-journal", "title": "The Other Twin", "DOI": "10.5555/TWIN.1" }
+]

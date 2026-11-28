@@ -538,6 +538,12 @@ const NO_REPORT: &[(&str, &str)] = &[
          to end in `source_add.rs`, which asserts the envelope and each draft's fields",
     ),
     (
+        "source import",
+        "writes a `catalog:` commit onto a proposal branch of the repository it reads, and \
+         this fixture holds no bibliography. `source_import.rs` runs it over invented BibTeX \
+         and CSL-JSON files and holds every emitted path to this schema",
+    ),
+    (
         "export",
         "its `--format` names the export format (bundle, rdf, …), not the report contract",
     ),
@@ -2535,6 +2541,11 @@ const UNREACHED: &[(&str, &str)] = &[
     (
         "drafts",
         "`source add` is on NO_REPORT: it commits, and needs a pack this fixture does not hold",
+    ),
+    (
+        "import",
+        "`source import` is on NO_REPORT: it commits, and needs a bibliography this fixture \
+         does not hold",
     ),
     (
         "blessed",

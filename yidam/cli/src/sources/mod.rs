@@ -36,6 +36,8 @@
 //! The last needs the gluon engine, which is behind `source-transforms`. A build without it
 //! says so once per pack that declares a transform, as an info finding, and checks the rest.
 
+pub(crate) mod bibliography;
+pub(crate) mod bibtex;
 pub mod draft;
 pub mod lookup;
 pub mod manifest;

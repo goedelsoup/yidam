@@ -44,12 +44,13 @@ fn json(root: &Path, args: &[&str], env: &[(&str, &str)]) -> serde_json::Value {
     serde_json::from_str(&r.said).unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.said))
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     common::git::out_at(dir, args, common::git::FIXTURE_DATE)
 }
 
-/// A committed corpus holding one pack, `scholarly`, with `manifest`.
-fn corpus(manifest: &str) -> tempfile::TempDir {
+/// A committed corpus holding one pack, `scholarly`, with `manifest`. `source_import`
+/// drafts over the same corpus.
+pub(super) fn corpus(manifest: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::create_dir_all(root.join(".yidam/decisions")).unwrap();
@@ -71,7 +72,7 @@ fn corpus(manifest: &str) -> tempfile::TempDir {
     dir
 }
 
-const GOOD: &str = r#"[pack]
+pub(super) const GOOD: &str = r#"[pack]
 name        = "scholarly"
 version     = "0.1.2"
 description = "Papers, by DOI and PMCID."

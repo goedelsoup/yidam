@@ -1376,6 +1376,7 @@ knowledge claim, only the time to re-fetch.
 | `source list` | Print each enabled pack, its schemes, and what its transport needs: `YIDAM_CONTACT` and any auth variables, each marked set or not. Never prints a value |
 | `source search <pack> <query>` | Ask the pack's `[search]` endpoint and print the identifiers it answers with. `--limit` caps them; `--offline` answers from the pack's fixtures. Writes nothing |
 | `source add <scheme:id>…` * | Resolve each identifier through its pack and commit a draft catalog entry, `obtained: false`, as `catalog:`. `--fetch` then runs `catalog-fetch` on it; `--offline` answers from fixtures; `--dry-run` writes nothing |
+| `source import <file>` * | Draft a catalog entry per record of a BibTeX or CSL-JSON file, and commit them as one `catalog:` on a `propose/import/…` branch. The checkout is not touched. `--from` names the format; `--dry-run` writes nothing; `--force` replaces an earlier import's branch. Exits nonzero if a record was refused |
 
 ### Following an address
 
@@ -1619,6 +1620,19 @@ build runs transforms, `describe` fills the title, type, date and description. T
 template of eight prompts. `source add` never writes a node and never writes
 `obtained: true`. It refuses an identifier the catalog already holds. If one identifier fails,
 it writes nothing.
+
+`source import` reads a bibliography: BibTeX, or CSL-JSON as a reference manager exports it.
+Each record becomes a draft entry named by its key, `obtained: false`. A DOI is resolved
+through the enabled pack that declares `doi`, which gives the entry that pack's `ttl_days`. A
+URL is a `kind: url` location. No publisher is asked, so the title, date and description come
+from the record. The entries go on one `catalog:` commit on a branch named
+`propose/import/<file>/<HEAD>`. Review it, then merge it.
+
+Each refused record is named, with its reason. A record is refused when it has no key, or no title, DOI or URL.
+It is refused when its type maps to no catalog type, or its key or DOI is on another record.
+It is also refused when the catalog already holds its entry or its DOI. The rest are still
+drafted, and the exit is nonzero. A file that does not parse writes nothing, and a BibTeX
+error names its line. Run again at the same `HEAD`, the import changes nothing.
 
 `source search` and `source add` ask a publisher the way `catalog-fetch` does, under the
 pack's `[transport]`, described below. A pack missing its contact or a credential is not
