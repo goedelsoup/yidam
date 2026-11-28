@@ -1,0 +1,4 @@
+class: term
+label: Term
+description: A word the edge-target-class conformance case defines, which ends a path.
+outgoing: optional

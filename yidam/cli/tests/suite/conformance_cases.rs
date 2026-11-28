@@ -15,6 +15,7 @@
 //! `stage.toml` rather than restated here, because it ships in the asset and a consumer's
 //! runner stages from the same file.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -84,14 +85,21 @@ fn stage(case: &str) -> tempfile::TempDir {
 }
 
 fn report(root: &Path, command: &str) -> Value {
+    report_with(root, &[command])
+}
+
+/// `yidam <args> --format json`, parsed.
+fn report_with(root: &Path, args: &[&str]) -> Value {
     let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
         .current_dir(root)
-        .args([command, "--format", "json"])
+        .args(args)
+        .args(["--format", "json"])
         .output()
         .unwrap();
     serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
         panic!(
-            "`yidam {command} --format json` printed no JSON ({e}).\nstderr:\n{}",
+            "`yidam {} --format json` printed no JSON ({e}).\nstderr:\n{}",
+            args.join(" "),
             String::from_utf8_lossy(&out.stderr)
         )
     })
@@ -252,6 +260,177 @@ fn each_case_still_shows_what_it_was_added_for() {
             .iter()
             .any(|f| f["check"].as_str().unwrap().starts_with("claim-")),
         "bare, bracketed and qualified standings are all readable"
+    );
+}
+
+/// The error-severity checks no case can show, each with the reason (#1676).
+///
+/// A case is a tree of files committed once on one branch, per `stage.toml`. A check that
+/// needs more than that cannot fire in one, and its reason says what more it needs. Every
+/// other error-severity check has a case, which [`every_error_check_has_a_case_or_a_reason`]
+/// holds: a check on neither side fails it, and so does a check listed here that a case shows.
+const NOT_FILE_DECIDABLE: &[(&str, &str)] = &[
+    (
+        "calculator-scope",
+        "decided only by a build with `calculators-gluon`, so one expected.json cannot hold for both builds",
+    ),
+    (
+        "calculator-type",
+        "decided only by a build with `calculators-gluon`, so one expected.json cannot hold for both builds",
+    ),
+    (
+        "catalog-pin-ambiguous",
+        "needs two commits sharing an abbreviated prefix, and a case is one commit",
+    ),
+    (
+        "domain-article-edited",
+        "needs a constitution that differs from the genesis commit, and a case's one commit is its genesis",
+    ),
+    (
+        "elector-baseline-unmet",
+        "reads the history of a `ma/*` branch, and a case stages only `main`",
+    ),
+    (
+        "elector-commitment-vanished",
+        "reads a commitments file across a `ma/*` branch's commits, and a case stages only `main`",
+    ),
+    (
+        "elector-commitments-malformed",
+        "reads the commitments file at a `ma/*` branch tip, and a case stages only `main`",
+    ),
+    (
+        "elector-signature-unverified",
+        "verifies a signed `ma/*` branch tip against a bound key, and a case stages only `main`, unsigned",
+    ),
+    (
+        "quotation-span-drift",
+        "compares a span with artifact bytes in this machine's vault cache, which is outside the repository",
+    ),
+    (
+        "resolution-scope-unheld",
+        "compares a resolution with the `ma/*` branch tips it names, and a case stages only `main`",
+    ),
+];
+
+/// Every `expected.json`, by case name.
+fn recorded() -> Vec<(String, Value)> {
+    cases()
+        .into_iter()
+        .map(|case| {
+            let path = conformance()
+                .join("cases")
+                .join(&case)
+                .join("expected.json");
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap())
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            (case, v)
+        })
+        .collect()
+}
+
+/// The checks a recorded result shows at error.
+fn errors_in(v: &Value) -> BTreeSet<String> {
+    v["lint"]
+        .as_array()
+        .expect("expected.json lint")
+        .iter()
+        .filter(|f| f["severity"] == "error")
+        .map(|f| f["check"].as_str().expect("check").to_string())
+        .collect()
+}
+
+/// Every error-severity check this binary asks has a case, or a reason in
+/// [`NOT_FILE_DECIDABLE`], and not both (#1676).
+///
+/// The roster is the binary's own report: `lint --commits` reports every check it asks, each
+/// with its declared severity, passing or not. So a new error-severity check fails here until
+/// it has a case or a reason, and nothing restates the registry. Which checks exist at all is
+/// read from the checks golden, which the registry writes, because a check this build does not
+/// compile is absent from its report and is still a check.
+#[test]
+fn every_error_check_has_a_case_or_a_reason() {
+    let staged = stage("minimal");
+    let lint = report_with(staged.path(), &["lint", "--commits"]);
+    let declared: BTreeMap<String, String> = lint["checks"]
+        .as_array()
+        .expect("lint checks")
+        .iter()
+        .map(|c| {
+            (
+                c["id"].as_str().expect("check id").to_string(),
+                c["severity"].as_str().expect("check severity").to_string(),
+            )
+        })
+        .collect();
+    let error_checks: BTreeSet<&str> = declared
+        .iter()
+        .filter(|(_, severity)| *severity == "error")
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert!(
+        !error_checks.is_empty(),
+        "the binary reported no error-severity check; the roster is not being read"
+    );
+
+    let golden = common::repo_root().join("yidam/sdks/parity/fixtures/reports/checks.json");
+    let golden: Value =
+        serde_json::from_str(&std::fs::read_to_string(&golden).expect("checks.json"))
+            .expect("checks.json parses");
+    let exists: BTreeSet<&str> = golden
+        .as_array()
+        .expect("checks.json is a list")
+        .iter()
+        .map(|c| c["id"].as_str().expect("checks.json id"))
+        .collect();
+
+    let recorded = recorded();
+    let covered: BTreeSet<String> = recorded.iter().flat_map(|(_, v)| errors_in(v)).collect();
+    let listed: BTreeSet<&str> = NOT_FILE_DECIDABLE.iter().map(|(id, _)| *id).collect();
+
+    let mut problems = Vec::new();
+    if listed.len() != NOT_FILE_DECIDABLE.len() {
+        problems.push("NOT_FILE_DECIDABLE names a check twice".to_string());
+    }
+    for id in &error_checks {
+        if !covered.contains(*id) && !listed.contains(id) {
+            problems.push(format!(
+                "`{id}` is error-severity, no case records it at error, and NOT_FILE_DECIDABLE \
+                 gives no reason. Add `cases/{id}/` or a reason no case can show it"
+            ));
+        }
+    }
+    for (id, _) in NOT_FILE_DECIDABLE {
+        if covered.contains(*id) {
+            problems.push(format!(
+                "`{id}` is in NOT_FILE_DECIDABLE and a case records it at error. Drop the entry"
+            ));
+        }
+        if !exists.contains(id) {
+            problems.push(format!(
+                "`{id}` is in NOT_FILE_DECIDABLE and the registry has no such check. Drop the entry"
+            ));
+        }
+        match declared.get(*id) {
+            Some(severity) if severity != "error" => problems.push(format!(
+                "`{id}` is in NOT_FILE_DECIDABLE and is declared `{severity}`. The list holds \
+                 error-severity checks only"
+            )),
+            // Asked by this build at error, or not compiled into it at all.
+            _ => {}
+        }
+    }
+    // A case named for a check is the case for it, so it must keep showing it.
+    for (case, v) in &recorded {
+        if error_checks.contains(case.as_str()) && !errors_in(v).contains(case) {
+            problems.push(format!(
+                "cases/{case} is named for an error-severity check and does not record it at error"
+            ));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "\nconformance coverage of error-severity checks:\n  {}\n",
+        problems.join("\n  ")
     );
 }
 

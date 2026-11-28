@@ -1,0 +1,9 @@
+class: concept
+label: Concept
+description: A unit of understanding in the unimplemented-class conformance case.
+implemented_by: Concept
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

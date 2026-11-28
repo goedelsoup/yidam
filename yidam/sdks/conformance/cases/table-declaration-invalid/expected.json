@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "table-declaration-invalid",
+      "node": ".yidam/catalog/traversal-steps.md",
+      "severity": "error"
+    }
+  ]
+}

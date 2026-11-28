@@ -1,0 +1,16 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [
+      ".yidam/corpus/term/edge.yml"
+    ],
+    "passed": false
+  },
+  "lint": [
+    {
+      "check": "edge-target-class",
+      "node": ".yidam/corpus/concept/traversal.yml",
+      "severity": "error"
+    }
+  ]
+}

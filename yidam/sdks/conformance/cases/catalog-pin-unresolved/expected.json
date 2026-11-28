@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "catalog-pin-unresolved",
+      "node": ".yidam/catalog/traversal-notes.md",
+      "severity": "error"
+    }
+  ]
+}

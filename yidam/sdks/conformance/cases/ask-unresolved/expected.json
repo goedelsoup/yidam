@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "ask-unresolved",
+      "node": ".yidam/asks/upstream/traversal-order.md",
+      "severity": "error"
+    }
+  ]
+}

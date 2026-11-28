@@ -1,0 +1,16 @@
+class: concept
+label: Concept
+description: A unit of understanding in the list-declaration-invalid conformance case.
+properties:
+  - name: aliases
+    type: list
+    items: string
+    fields:
+      - name: alias
+        type: string
+    description: Other names the concept goes by, declared as both scalars and records.
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

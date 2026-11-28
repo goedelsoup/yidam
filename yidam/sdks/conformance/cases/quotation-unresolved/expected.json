@@ -1,0 +1,19 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "quotation-unresolved",
+      "node": ".yidam/corpus/concept/retrieval.yml",
+      "severity": "error"
+    },
+    {
+      "check": "quotation-unresolved",
+      "node": ".yidam/corpus/concept/traversal.yml",
+      "severity": "error"
+    }
+  ]
+}

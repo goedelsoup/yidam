@@ -1,0 +1,29 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "resolution-deliberation-unrecorded",
+      "node": ".yidam/sangha/resolutions/traversal-order.md",
+      "severity": "warn"
+    },
+    {
+      "check": "resolution-elector-unregistered",
+      "node": ".yidam/sangha/resolutions/traversal-order.md",
+      "severity": "error"
+    },
+    {
+      "check": "resolution-executor-unrecorded",
+      "node": ".yidam/sangha/resolutions/traversal-order.md",
+      "severity": "warn"
+    },
+    {
+      "check": "resolution-scope-unverifiable",
+      "node": ".yidam/sangha/resolutions/traversal-order.md",
+      "severity": "warn"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+class: concept
+label: Concept
+description: A unit of understanding in the quotation-unresolved conformance case.
+properties:
+  - name: anchors
+    type: quotation
+    description: The words in a catalogued document this concept rests on.
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "name-not-a-slug",
+      "node": ".yidam/corpus/concept/Graph Traversal.yml",
+      "severity": "error"
+    }
+  ]
+}

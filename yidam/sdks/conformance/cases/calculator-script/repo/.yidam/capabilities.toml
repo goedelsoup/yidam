@@ -1,0 +1,6 @@
+[capability.traversal-depth]
+kind   = "calculator"
+run    = { gluon = ".yidam/capabilities/traversal-depth.glu" }
+reads  = [".yidam/corpus/**", ".yidam/capabilities/**"]
+writes = [".yidam/computed/**"]
+verb   = "compute"
