@@ -1143,6 +1143,7 @@ pub fn render(report: &QueryReport) -> String {
 /// an `#[allow(clippy::too_many_arguments)]` that was suppressing the lint which had noticed
 /// exactly that. Clap refuses the combinations at the boundary; nothing below clap did, and
 /// `query(.., Some(rev), Some(range), ..)` silently answered about the range.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scope {
     /// The working tree.
     Now,
@@ -1253,6 +1254,322 @@ fn series(
     crate::report::gate(root, format, report, !rejected, |r| {
         println!("{}", render_series(r))
     })
+}
+
+/// `yidam query`'s arguments (#1629).
+///
+/// Two commands share this variant: a query, and `--paths FROM TO`. Which one runs, each
+/// one's defaults, and the one [`Scope`] the four scope flags make were a pair of match arms
+/// in the binary. They are [`QueryArgs::plan`] now, so a unit test can hold them.
+#[derive(clap::Args, Debug)]
+pub struct QueryArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// The query. Whitespace around a hop is required: `-rel->` and `<-rel-` are single
+    /// tokens, which is what makes a hyphenated relationship unambiguous
+    #[arg(required_unless_present = "paths")]
+    query: Option<String>,
+    /// Print the typed paths between two nodes, fewest hops first, as runnable queries.
+    /// Nodes are written `class/name`, as `query` prints them
+    #[arg(long, num_args = 2, value_names = ["FROM", "TO"],
+          conflicts_with_all = ["query", "select", "anchor_k", "at", "between", "across",
+                                "dependency"])]
+    paths: Option<Vec<String>>,
+    /// With `--paths`: the most hops a path may take [default: 4]
+    // `conflicts_with` and not only `requires`: clap waives a required argument that
+    // conflicts with one present, and `--paths` conflicts with the query, so `requires`
+    // alone let `query reach --max-hops 3` through with the flag ignored.
+    #[arg(long, requires = "paths", conflicts_with = "query")]
+    max_hops: Option<usize>,
+    /// Fields to project, comma-separated: node, class, label, description, body, or
+    /// `properties.<name>`
+    #[arg(long)]
+    select: Option<String>,
+    /// Maximum results shown. The count reported is always the full one — a limit
+    /// bounds the projection, not the traversal. With `--paths`, the paths shown
+    /// [default: 50, or 5 with --paths]
+    #[arg(long)]
+    limit: Option<usize>,
+    /// How many entry nodes a `class~"…"` anchor opens on. An anchor is a starting
+    /// point, not an answer — widening it walks from every entry
+    #[arg(long, default_value_t = DEFAULT_ANCHOR_K)]
+    anchor_k: usize,
+    /// Answer as of a commit — a sha, tag, or `HEAD~5`. Reconstructed from git objects;
+    /// the working tree is never touched
+    #[arg(long, value_name = "REF", conflicts_with = "between")]
+    at: Option<String>,
+    /// Answer at every commit in `a..b` that touched the corpus, as a series. Git's own
+    /// range meaning: `a` itself is excluded
+    #[arg(long, value_name = "A..B")]
+    between: Option<String>,
+    /// Query installed dependencies as well. Every result says whose corpus it came
+    /// from, and no hop crosses a corpus boundary
+    #[arg(long, conflicts_with_all = ["at", "between"])]
+    across: bool,
+    /// Answer from a pinned path dependency at its locked commit: `--root <path> --at
+    /// <rev>`, both read from .yidam/tonpa.toml and the lock
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["dir", "at", "between", "across"])]
+    dependency: Option<String>,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+/// What `yidam query`'s flags ask for, decided before anything is read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Plan {
+    /// `--paths FROM TO`: the typed paths between two nodes ([`paths::paths`]).
+    Paths {
+        from: String,
+        to: String,
+        max_hops: usize,
+        limit: usize,
+    },
+    /// A query, over one scope ([`query`]).
+    Query {
+        text: String,
+        select: Option<String>,
+        limit: usize,
+        anchor_k: usize,
+        scope: Scope,
+    },
+}
+
+impl QueryArgs {
+    /// The plan these flags select. Reads no corpus.
+    ///
+    /// `--paths` is decided first, whatever else is set, and each plan takes its own default
+    /// limit. Clap gives `--paths` exactly two values; any other count is refused here
+    /// rather than indexed.
+    pub(crate) fn plan(&self) -> Result<Plan> {
+        if let Some(ends) = self.paths.as_deref() {
+            let [from, to] = ends else {
+                anyhow::bail!(
+                    "`--paths` takes two nodes, FROM and TO, and was given {}",
+                    ends.len()
+                );
+            };
+            return Ok(Plan::Paths {
+                from: from.clone(),
+                to: to.clone(),
+                max_hops: self.max_hops.unwrap_or(paths::DEFAULT_MAX_HOPS),
+                limit: self.limit.unwrap_or(paths::DEFAULT_LIMIT),
+            });
+        }
+        Ok(Plan::Query {
+            // Clap requires the query unless `--paths` is present, and that plan is above.
+            text: self.query.clone().unwrap_or_default(),
+            select: self.select.clone(),
+            limit: self.limit.unwrap_or(DEFAULT_LIMIT),
+            anchor_k: self.anchor_k,
+            scope: self.scope(),
+        })
+    }
+
+    /// The one corpus the scope flags name.
+    ///
+    /// Clap has already refused every combination of the four; this is where that becomes a
+    /// fact the rest of the command can rely on rather than a convention. A caller that
+    /// skipped clap gets `--at`, then `--between`, then `--across`, then `--dependency`.
+    fn scope(&self) -> Scope {
+        match (&self.at, &self.between, self.across, &self.dependency) {
+            (Some(rev), ..) => Scope::At(rev.clone()),
+            (_, Some(range), ..) => Scope::Between(range.clone()),
+            (_, _, true, _) => Scope::Across,
+            (.., Some(name)) => Scope::Dependency(name.clone()),
+            _ => Scope::Now,
+        }
+    }
+
+    /// Run `yidam query` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        let root = self.root.as_deref();
+        match self.plan()? {
+            Plan::Paths {
+                from,
+                to,
+                max_hops,
+                limit,
+            } => paths::paths(root, &from, &to, max_hops, limit, self.format.value),
+            Plan::Query {
+                text,
+                select,
+                limit,
+                anchor_k,
+                scope,
+            } => query(
+                root,
+                &text,
+                select,
+                limit,
+                anchor_k,
+                scope,
+                self.format.value,
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::{Plan, QueryArgs, Scope};
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: QueryArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<QueryArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("query").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    fn plan(argv: &[&str]) -> Plan {
+        try_parse(argv).unwrap().plan().unwrap()
+    }
+
+    fn scope(argv: &[&str]) -> Scope {
+        match plan(argv) {
+            Plan::Query { scope, .. } => scope,
+            other => panic!("{argv:?} planned {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_query_takes_its_own_defaults() {
+        assert_eq!(
+            plan(&["reach"]),
+            Plan::Query {
+                text: "reach".into(),
+                select: None,
+                limit: 50,
+                anchor_k: 1,
+                scope: Scope::Now,
+            }
+        );
+    }
+
+    #[test]
+    fn a_query_passes_its_flags_through() {
+        assert_eq!(
+            plan(&[
+                "reach",
+                "--select",
+                "node,label",
+                "--limit",
+                "7",
+                "--anchor-k",
+                "3"
+            ]),
+            Plan::Query {
+                text: "reach".into(),
+                select: Some("node,label".into()),
+                limit: 7,
+                anchor_k: 3,
+                scope: Scope::Now,
+            }
+        );
+    }
+
+    #[test]
+    fn paths_takes_its_own_defaults() {
+        assert_eq!(
+            plan(&["--paths", "reach/a", "gage/b"]),
+            Plan::Paths {
+                from: "reach/a".into(),
+                to: "gage/b".into(),
+                max_hops: 4,
+                limit: 5,
+            }
+        );
+    }
+
+    #[test]
+    fn paths_passes_its_flags_through() {
+        assert_eq!(
+            plan(&[
+                "--paths",
+                "reach/a",
+                "gage/b",
+                "--max-hops",
+                "2",
+                "--limit",
+                "9"
+            ]),
+            Plan::Paths {
+                from: "reach/a".into(),
+                to: "gage/b".into(),
+                max_hops: 2,
+                limit: 9,
+            }
+        );
+    }
+
+    #[test]
+    fn paths_is_decided_before_the_query() {
+        // A combination clap refuses, set directly: the order is the decision's, not clap's.
+        let mut args = try_parse(&["--paths", "reach/a", "gage/b"]).unwrap();
+        args.query = Some("reach".into());
+        args.across = true;
+        assert!(matches!(args.plan().unwrap(), Plan::Paths { .. }));
+    }
+
+    #[test]
+    fn paths_with_other_than_two_nodes_is_refused_by_its_whole_text() {
+        let mut args = try_parse(&["--paths", "reach/a", "gage/b"]).unwrap();
+        args.paths = Some(vec!["reach/a".into()]);
+        assert_eq!(
+            args.plan().unwrap_err().to_string(),
+            "`--paths` takes two nodes, FROM and TO, and was given 1"
+        );
+    }
+
+    #[test]
+    fn each_scope_flag_selects_its_scope() {
+        assert_eq!(scope(&["reach"]), Scope::Now);
+        assert_eq!(
+            scope(&["reach", "--at", "HEAD~5"]),
+            Scope::At("HEAD~5".into())
+        );
+        assert_eq!(
+            scope(&["reach", "--between", "a..b"]),
+            Scope::Between("a..b".into())
+        );
+        assert_eq!(scope(&["reach", "--across"]), Scope::Across);
+        assert_eq!(
+            scope(&["reach", "--dependency", "upstream"]),
+            Scope::Dependency("upstream".into())
+        );
+    }
+
+    #[test]
+    fn the_scope_flags_rank_at_between_across_dependency() {
+        // Combinations clap refuses, set directly: the order is the decision's, not clap's.
+        let mut args = try_parse(&["reach"]).unwrap();
+        args.at = Some("r".into());
+        args.between = Some("a..b".into());
+        args.across = true;
+        args.dependency = Some("d".into());
+        assert_eq!(args.scope(), Scope::At("r".into()));
+        args.at = None;
+        assert_eq!(args.scope(), Scope::Between("a..b".into()));
+        args.between = None;
+        assert_eq!(args.scope(), Scope::Across);
+        args.across = false;
+        assert_eq!(args.scope(), Scope::Dependency("d".into()));
+    }
+
+    /// The flag conflicts the variant declares, held here because the plan relies on them.
+    #[test]
+    fn clap_refuses_what_the_plan_does_not_decide() {
+        assert!(try_parse(&[]).is_err(), "a query or --paths is required");
+        assert!(try_parse(&["reach", "--max-hops", "3"]).is_err());
+        assert!(try_parse(&["--paths", "a/x", "b/y", "reach"]).is_err());
+        assert!(try_parse(&["reach", "--at", "r", "--between", "a..b"]).is_err());
+        assert!(try_parse(&["reach", "--across", "--at", "r"]).is_err());
+        assert!(try_parse(&["reach", "--dependency", "d", "--root", "."]).is_err());
+    }
 }
 
 #[cfg(test)]

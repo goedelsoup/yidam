@@ -5,6 +5,8 @@ use std::path::Path;
 use crate::corpus::Corpus;
 use crate::regen::update_file_regen;
 
+pub(crate) mod args;
+
 /// A path as a markdown link target: `/`-separated on every platform.
 ///
 /// `Path::display` emits the host separator. This table is committed and then compared

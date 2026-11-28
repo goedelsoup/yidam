@@ -2240,6 +2240,196 @@ pub fn migrate(op: Operation, dry_run: bool, format: crate::report::Format) -> R
     })
 }
 
+/// The ontology migrations, each naming exactly what it changes.
+///
+/// Subcommands rather than flags on one command: the four take different arguments and
+/// mean different things, and a single `--operation` with four optional operands would let
+/// a caller ask for a retype while naming a relationship.
+#[derive(clap::Subcommand, Debug, Clone, PartialEq, Eq)]
+pub enum MigrateCommand {
+    /// Rename a class: its definition, its directory, and every edge that named it
+    Class {
+        /// The class as it is now, e.g. `gage`
+        old: String,
+        /// What it becomes, e.g. `station`
+        new: String,
+    },
+    /// Rename a declared property on a class and on every instance carrying it
+    Property {
+        /// The class that declares it
+        class: String,
+        /// The property as it is now
+        old: String,
+        /// What it becomes
+        new: String,
+    },
+    /// Change a declared property's type; requotes an instance value where only the quoting differs, refuses the rest
+    Retype {
+        /// The class that declares it
+        class: String,
+        /// The property to retype
+        property: String,
+        /// The new type — `string`, `text`, `date`, `number`, `ref`, `claim`, `quotation`,
+        /// `list`, or one this corpus coined
+        new_type: String,
+    },
+    /// Rename one value of a declared `values:` set, on the declaration and on every instance holding it
+    Value {
+        /// The class that declares it
+        class: String,
+        /// The property whose `values:` list holds it
+        property: String,
+        /// The value as it is now
+        from: String,
+        /// What it becomes
+        to: String,
+    },
+    /// Lift every reference written inside an evidence tag into the node's `references:` field
+    ///
+    /// A detail reading `[verified — #362]` names an issue that no consumer can follow. This
+    /// writes `issue/362` to the node and, where the detail was the reference and nothing else,
+    /// collapses the tag to `[verified]`. Where the reference sits inside a sentence the
+    /// sentence is left exactly as written. Idempotent; run it with `--dry-run` first.
+    References,
+    /// Lift every paragraph an earlier `propose` spliced into prose into a `yidam:` record
+    ///
+    /// Before #712 a finding was an English sentence appended to `description:`, identified on
+    /// the way back out by grepping for its own opening words. It is a record now. This is the
+    /// one-time lift of the paragraphs a released binary already wrote: the check and the
+    /// finding's words become a record under the node's own key, and the paragraph goes.
+    ///
+    /// A paragraph an author has reworded past recognition is left exactly as written — it is
+    /// their prose now, and this will not guess where the tool's sentence ended. Idempotent;
+    /// run it with `--dry-run` first.
+    Findings,
+    /// Put the `yidam routes` block into `AGENTS.md`, in place of its whole-file reading list
+    ///
+    /// A derivation made before RFC-0039 has no markers for `yidam routes` to write between,
+    /// so `yidam regen` leaves its reading list as genesis installed it. This replaces the
+    /// bullet list under *Before taking substantive action* with the block, once, and touches
+    /// no other line. A list holding a line that links no vendored prelude file is refused,
+    /// with the block printed to paste. Idempotent; run it with `--dry-run` first.
+    Routes,
+    /// Mark the part of `ci.yml` and `CLAUDE.md` that a re-vendor updates
+    ///
+    /// Genesis installs both files once, and a derivation made before #1054 has no markers, so
+    /// `mise run yidam-vendor-update` reaches neither and a gate added upstream never reaches
+    /// its CI. This wraps the `privacy` and `corpus` jobs, and the template's `CLAUDE.md`
+    /// sections, in the regions the re-vendor rewrites. A workflow with neither job gets an
+    /// empty region the re-vendor fills. It also adds the loop's two `yidam hook` entries to
+    /// `.claude/settings.json`, creating it if absent, and refuses a file that declares its own
+    /// `hooks`. Idempotent; run it with `--dry-run` first.
+    Scaffold,
+    /// Rewrite every catalog location of kind `doi` or `pmc` as `kind: identifier`
+    ///
+    /// RFC-0048 gave the catalog one kind for every identifier scheme. `kind: doi, value: X`
+    /// becomes `kind: identifier, value: doi:X`, and `pmc` likewise. A value that is a URL, or a
+    /// location written as a flow mapping, is reported and left as written. Idempotent; run it
+    /// with `--dry-run` first.
+    Locations,
+    /// Pin every catalog read of code that its entry dates in prose, as `commit:` and `repo:`
+    ///
+    /// RFC-0051 gave a `file` location a `commit` to be read at. For each one without it, the
+    /// last "read at <commit>" or "read again at <commit>" in the entry's body is written as
+    /// `commit:`, in full, if it resolves here, or as `commit:` and `repo:` if it resolves in
+    /// exactly one `path` dependency, and only if `value` exists at it. The prose is left as
+    /// written. An entry that dates nothing, or a commit that resolves nowhere, is listed with
+    /// the reason. Idempotent; run it with `--dry-run` first.
+    Pins,
+    /// Delete every catalog entry's `used-by:` list; the citations are the record
+    ///
+    /// RFC-0053 stopped storing what cites an entry: `yidam catalog-audit` reports it from the
+    /// citations. This deletes each `used-by:` block, `used-by: []` included, and edits no other
+    /// file. A name the list claimed that carries no citation to the entry is listed, and kept
+    /// in the migration record, so the author can add the link if the file should cite it.
+    /// Idempotent; run it with `--dry-run` first.
+    UsedBy,
+    /// Point a declared relationship at a different class, at both ends
+    Edge {
+        /// The class that declares it
+        class: String,
+        /// The relationship to re-target
+        relationship: String,
+        /// The class it should target instead
+        new_target: String,
+    },
+}
+
+impl From<MigrateCommand> for Operation {
+    fn from(c: MigrateCommand) -> Self {
+        match c {
+            MigrateCommand::Class { old, new } => Self::ClassRename { old, new },
+            MigrateCommand::Property { class, old, new } => {
+                Self::PropertyRename { class, old, new }
+            }
+            MigrateCommand::Retype {
+                class,
+                property,
+                new_type,
+            } => Self::PropertyRetype {
+                class,
+                property,
+                new_type,
+            },
+            MigrateCommand::Value {
+                class,
+                property,
+                from,
+                to,
+            } => Self::ValueRename {
+                class,
+                property,
+                from,
+                to,
+            },
+            MigrateCommand::References => Self::References,
+            MigrateCommand::Findings => Self::Findings,
+            MigrateCommand::Routes => Self::Routes,
+            MigrateCommand::Scaffold => Self::Scaffold,
+            MigrateCommand::Locations => Self::Locations,
+            MigrateCommand::Pins => Self::Pins,
+            MigrateCommand::UsedBy => Self::UsedBy,
+            MigrateCommand::Edge {
+                class,
+                relationship,
+                new_target,
+            } => Self::EdgeRetarget {
+                class,
+                relationship,
+                new_target,
+            },
+        }
+    }
+}
+
+/// `yidam migrate`'s arguments (#1629).
+///
+/// The subcommands, the mapping from each onto an [`Operation`], and the two flags every
+/// migration shares were declared in the binary. They are one file with the migrations now,
+/// so [`MigrateArgs::operation`] is a function a unit test can call.
+#[derive(clap::Args, Debug)]
+pub struct MigrateArgs {
+    #[command(subcommand)]
+    operation: MigrateCommand,
+    /// Print the plan and change nothing
+    #[arg(long)]
+    dry_run: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl MigrateArgs {
+    /// The migration the subcommand names. Reads nothing.
+    pub(crate) fn operation(&self) -> Operation {
+        self.operation.clone().into()
+    }
+
+    /// Run `yidam migrate` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        migrate(self.operation(), self.dry_run, self.format.value)
+    }
+}
+
 /// The ending a file gives a line it did not have: its first line's, `"\n"` for a file with none.
 ///
 /// The writers that add or move lines use this with [`super::rename::split_lines`], so an
@@ -2266,6 +2456,110 @@ pub(crate) fn settle_ends(lines: &mut [(String, &'static str)], eol: &'static st
         } else {
             *e = "";
         }
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::{MigrateArgs, Operation};
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: MigrateArgs,
+    }
+
+    fn parse(argv: &[&str]) -> MigrateArgs {
+        Harness::try_parse_from(std::iter::once("migrate").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    fn op(argv: &[&str]) -> Operation {
+        parse(argv).operation()
+    }
+
+    fn s(v: &str) -> String {
+        v.to_string()
+    }
+
+    #[test]
+    fn each_subcommand_with_operands_names_its_operation() {
+        assert_eq!(
+            op(&["class", "gage", "station"]),
+            Operation::ClassRename {
+                old: s("gage"),
+                new: s("station"),
+            }
+        );
+        assert_eq!(
+            op(&["property", "gage", "site", "station"]),
+            Operation::PropertyRename {
+                class: s("gage"),
+                old: s("site"),
+                new: s("station"),
+            }
+        );
+        assert_eq!(
+            op(&["retype", "gage", "began", "date"]),
+            Operation::PropertyRetype {
+                class: s("gage"),
+                property: s("began"),
+                new_type: s("date"),
+            }
+        );
+        assert_eq!(
+            op(&["value", "gage", "status", "live", "active"]),
+            Operation::ValueRename {
+                class: s("gage"),
+                property: s("status"),
+                from: s("live"),
+                to: s("active"),
+            }
+        );
+        assert_eq!(
+            op(&["edge", "gage", "measures", "reach"]),
+            Operation::EdgeRetarget {
+                class: s("gage"),
+                relationship: s("measures"),
+                new_target: s("reach"),
+            }
+        );
+    }
+
+    #[test]
+    fn each_subcommand_without_operands_names_its_operation() {
+        for (word, want) in [
+            ("references", Operation::References),
+            ("findings", Operation::Findings),
+            ("routes", Operation::Routes),
+            ("scaffold", Operation::Scaffold),
+            ("locations", Operation::Locations),
+            ("pins", Operation::Pins),
+            ("used-by", Operation::UsedBy),
+        ] {
+            assert_eq!(op(&[word]), want, "{word}");
+        }
+    }
+
+    #[test]
+    fn dry_run_is_off_unless_asked_and_read_before_the_subcommand() {
+        assert!(!parse(&["routes"]).dry_run);
+        assert!(parse(&["--dry-run", "routes"]).dry_run);
+        assert!(parse(&["--format", "json", "routes"])
+            .format
+            .value
+            .is_json());
+    }
+
+    #[test]
+    fn a_migration_must_be_named() {
+        assert!(
+            Harness::try_parse_from(["migrate"]).is_err(),
+            "no subcommand is refused"
+        );
+        assert!(Harness::try_parse_from(["migrate", "class", "gage"]).is_err());
     }
 }
 
