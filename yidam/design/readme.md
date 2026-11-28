@@ -92,6 +92,46 @@ Tokens that change per theme: `--surface-accent`, `--surface-base` (kal only), `
 - Inference: warm amber
 - Open: slate blue
 
+### Dark
+
+The dark set re-colours every semantic and border-alias token; no token is renamed, so a component that spends the semantic tokens needs no edit. It applies two ways:
+
+- **Following the reader.** Under `@media (prefers-color-scheme: dark)`, on a page whose `<html>` carries no `data-theme`.
+- **Forced.** `data-theme="dark"` on `<html>` or any containing element, whatever the reader's system says. `data-theme="light"` on `<html>` keeps the light set. Starlight sets one of the two on the docs site, so its toggle drives the docs pages.
+
+The named accent themes (`sid`, `tara`, `kal`, `manny`) are light themes. On `<html>`, choosing one opts out of the dark set rather than combining with it. Light is not a block of its own, so `data-theme="light"` or a named theme on a sub-tree inside a dark page does not restore the light set there; only `data-theme="dark"` works on a sub-tree.
+
+The set is written twice in `tokens/semantic.css` and `tokens/borders.css`, once per route. `cli/tests/gates/design_tokens.rs` fails if the two copies differ or if a colour token at `:root` has no dark value.
+
+A component that pairs a raw primitive (`--ink-100`, `--gold-50`) with a semantic token does not follow the set, because primitives do not change. Pair semantic tokens with semantic tokens.
+
+Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `--surface-base`, `--surface-raised` and `--surface-overlay` where a row names "surfaces"):
+
+| Foreground | Background | Needs | Dark |
+|---|---|---|---|
+| `--text-primary` | surfaces | 4.5 | 12.96 |
+| `--text-secondary` | surfaces | 4.5 | 9.35 |
+| `--text-tertiary` | surfaces | 4.5 | 6.75 |
+| `--text-accent` | surfaces | 4.5 | 8.18 |
+| `--text-link` | surfaces | 4.5 | 6.20 |
+| `--text-link-hover` | surfaces | 4.5 | 8.89 |
+| `--danger-text` | surfaces | 4.5 | 5.98 |
+| `--action-ghost-fg` | surfaces, ghost hover and active | 4.5 | 6.97 |
+| `--text-accent` | `--surface-accent` | 4.5 | 9.34 |
+| `--text-inverse` | `--surface-inverse` | 4.5 | 16.14 |
+| `--action-fg` | `--action-bg`, hover, active | 4.5 | 4.75 |
+| `--danger-fg` | `--danger-bg`, hover, active | 4.5 | 5.34 |
+| `--status-*-fg` | `--status-*-bg` | 4.5 | 8.77 |
+| `--run-*-fg` | `--run-*-bg`, base, raised | 4.5 | 6.75 |
+| `--run-*-fill` | `--surface-raised` | 3.0 | 3.39 |
+| `--phase-*-fg` | `--phase-*-bg` | 4.5 | 11.22 |
+| `--border-focus` | base, raised | 3.0 | 7.83 |
+| `--border-strong`, `--border-ui-strong` | base, raised | 3.0 | 3.61 |
+
+`--text-disabled` is exempt from the contrast minimum and measures 1.93 to 2.60.
+
+**Reduced motion.** Under `@media (prefers-reduced-motion: reduce)`, `tokens/motion.css` sets every `--duration-*` to `0ms`. The `--transition-*` tokens are built from them, so they collapse too. A component stops animating only if it asks for a token; a hand-written `120ms` keeps moving. `design_tokens.rs` fails on a duration spelled in a component.
+
 ### Typography
 
 Four families, each carrying meaning:
