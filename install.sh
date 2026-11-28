@@ -4,7 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh
 #
 # Downloads the light default build for this platform from
-# the latest `cli/v*` release, verifies its checksum, and installs it. No Rust
+# the latest `cli/v*` release, verifies its checksum, and installs it. On Linux with
+# glibc 2.35 to 2.38 it is the keyword build instead, which leaves `vector-read` out. No Rust
 # toolchain, no ML runtime — that belongs to `--features full`, which
 # is a source build.
 #
@@ -36,6 +37,49 @@ case "$os-$arch" in
   Linux-aarch64|Linux-arm64)   target=aarch64-unknown-linux-gnu ;;
   *) fail "no prebuilt binary for $os-$arch — build from source: cargo install --git https://github.com/$REPO --locked yidam" ;;
 esac
+
+# ── which build of it, on Linux? ─────────────────────────────────────────────
+#
+# A glibc binary runs on the glibc it was linked against or newer, never older. The default
+# Linux build needs glibc 2.39, because ONNX Runtime's prebuilt does (release.yml says why).
+# A second build of each Linux target leaves `vector-read` out and is linked on ubuntu-22.04,
+# so it runs from glibc 2.35. Below that nothing prebuilt runs, and a refusal naming the floor
+# beats a binary that installs cleanly and then fails to load (#1674).
+#
+# `getconf GNU_LIBC_VERSION` answers on glibc; `ldd --version` is the fallback. A host where
+# neither names glibc (musl, for one) is not judged here and gets the default build, as before.
+glibc_version() {
+  v=$(getconf GNU_LIBC_VERSION 2>/dev/null) || v=""
+  case "$v" in
+    glibc\ *) printf '%s\n' "${v#glibc }"; return 0 ;;
+  esac
+  v=$(ldd --version 2>&1 | head -n 1) || v=""
+  case "$v" in
+    *GLIBC*|*"GNU libc"*) printf '%s\n' "${v##* }" ;;
+  esac
+}
+
+variant=""
+if [ "$os" = Linux ]; then
+  glibc=$(glibc_version)
+  case "$glibc" in *.*) ;; *) glibc="" ;; esac
+  major="${glibc%%.*}"
+  minor="${glibc#*.}"
+  minor="${minor%%.*}"
+  case "$major.$minor" in
+    *[!0-9.]*|.*|*.) ;;   # not a version this can compare: leave the choice as it was
+    *)
+      if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 35 ]; }; then
+        fail "this machine has glibc $glibc, and the oldest prebuilt Linux binary needs glibc 2.35.
+       Build from source without \`vector-read\` instead; the command is under
+       \"Check which build you have\" in https://github.com/$REPO/blob/main/docs/installation.md"
+      fi
+      if [ "$major" -eq 2 ] && [ "$minor" -lt 39 ]; then
+        variant=keyword
+      fi
+      ;;
+  esac
+fi
 
 # ── which release? ───────────────────────────────────────────────────────────
 #
@@ -106,16 +150,27 @@ case "$tag" in
 esac
 version="${tag#cli/v}"
 
-name="yidam-$version-$target"
+name="yidam-$version-$target${variant:+-$variant}"
 url="https://github.com/$REPO/releases/download/$tag/$name.tar.gz"
 
-printf 'yidam %s (%s)\n' "$version" "$target"
+printf 'yidam %s (%s%s)\n' "$version" "$target" "${variant:+, $variant}"
+if [ -n "$variant" ]; then
+  printf 'glibc %s is older than the 2.39 the default Linux build needs, so this is the build without vector-read. Retrieval is then keyword-only.\n' "$glibc"
+fi
 
 # Created above when the tag was resolved through the API; a `YIDAM_VERSION` run skips
 # that branch and arrives here with none.
 [ -n "${tmp:-}" ] || { tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; }
 
-curl -fsSL "$url" -o "$tmp/$name.tar.gz" || fail "download failed: $url"
+if ! curl -fsSL "$url" -o "$tmp/$name.tar.gz"; then
+  # Releases cut before #1674 carry no keyword build, so a pinned YIDAM_VERSION can miss it.
+  if [ -n "$variant" ]; then
+    fail "download failed: $url
+       $tag may predate the keyword build. Install a newer release, or build from source
+       without \`vector-read\`: see https://github.com/$REPO/blob/main/docs/installation.md"
+  fi
+  fail "download failed: $url"
+fi
 
 # ── verify before installing ─────────────────────────────────────────────────
 #

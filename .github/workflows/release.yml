@@ -38,6 +38,12 @@
 # symbols (`__isoc23_strtol`) and GCC 14's libstdc++ (`__cxa_call_terminate`), so they do not
 # link on ubuntu-22.04 — the first PR to build them found that. The ubuntu-24.04 note below
 # is the consequence.
+#
+# So the Linux targets are built twice (#1674). The default set, on ubuntu-24.04, is the
+# artifact every channel serves. The same target less `vector-read`, on ubuntu-22.04, is a
+# second asset named `…-<target>-keyword` for glibc 2.35 to 2.38. Nobody has to choose
+# between the two: `install.sh` reads the host's glibc and picks, and the tap, binstall, mise
+# and `[yidam-build]` name the default asset exactly and never see the other.
 
 name: Release
 
@@ -58,7 +64,7 @@ jobs:
   # Each job carries a `timeout-minutes` (#1740): about twice its slowest successful run up to
   # November 2026, never under 10, and more where a cold cache or a release is at stake.
   build:
-    name: build (${{ matrix.target }})
+    name: build (${{ matrix.target }}${{ matrix.variant && format(', {0}', matrix.variant) || '' }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -93,8 +99,9 @@ jobs:
           # default build. Its prebuilts need glibc 2.38 and GCC 14's libstdc++,
           # so the floor is now 24.04: glibc 2.39, which clears Debian 13 and
           # Ubuntu 24.04 and no longer clears Debian 12, Ubuntu 22.04 or RHEL 9.
-          # Those install from source. Pinned rather than `ubuntu-latest`,
-          # because the floor is the runner image and nothing else declares it.
+          # Those get the keyword rows at the end of this matrix. Pinned rather
+          # than `ubuntu-latest`, because the floor is the runner image and
+          # nothing else declares it.
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-24.04
           - target: aarch64-unknown-linux-gnu
@@ -108,6 +115,28 @@ jobs:
             linker: aarch64-linux-gnu-gcc
             cc: aarch64-linux-gnu-gcc
             apt: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+          # ── the keyword build: ubuntu-22.04, without `vector-read` (#1674) ──
+          #
+          # The two Linux targets again, less the one feature whose prebuilt
+          # needs glibc 2.38. What is left links nothing prebuilt: the only C is
+          # ring's, compiled here by the runner's own toolchain. So the floor
+          # falls back to this image's glibc, 2.35, which clears Debian 12,
+          # Ubuntu 22.04 and RHEL 9. `variant` names the asset and drops the
+          # feature; the Build step reads it. Last in the matrix, so a test that
+          # reads "the aarch64 row" still finds the default one first.
+          #
+          # aarch64 is cross-compiled on x86_64, as the default row is. No
+          # `g++-aarch64-linux-gnu`: it was there for ONNX Runtime's libstdc++,
+          # which this build does not link.
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            variant: keyword
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04
+            variant: keyword
+            linker: aarch64-linux-gnu-gcc
+            cc: aarch64-linux-gnu-gcc
+            apt: gcc-aarch64-linux-gnu
 
     steps:
       - uses: actions/checkout@v7
@@ -127,13 +156,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: yidam/cli
-          key: ${{ matrix.target }}
+          # The keyword row compiles a different feature set for the same target, so it
+          # keeps a cache of its own. The default rows' keys are unchanged.
+          key: ${{ matrix.target }}${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
 
       # --locked: the release must be built from the committed Cargo.lock, or the
       # artifact is not the thing the pinned commit describes.
       #
       # No --features: the default IS the light set. Spelling it would be a
       # second place for that set to be defined, and the two would drift.
+      #
+      # The keyword row is the one exception, and it still spells nothing: it
+      # reads the default set out of Cargo.toml and drops `vector-read`. A
+      # default that stops containing `vector-read` fails here, because then
+      # the keyword build would be the full one under a misleading name.
       #
       # CC_* is what cc-rs reads when it builds ring's vendored C for a target
       # that is not the host. cc-rs does guess `<target>-gcc` on its own, but a
@@ -144,16 +180,37 @@ jobs:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: ${{ matrix.linker }}
           CC_aarch64_unknown_linux_gnu: ${{ matrix.cc }}
         run: |
+          set -eu
+          set --
+          if [ "${{ matrix.variant }}" = keyword ]; then
+            features=$(cargo metadata --locked --no-deps --format-version 1 \
+                         --manifest-path yidam/cli/Cargo.toml \
+              | jq -r '.packages[] | select(.name == "yidam") | .features.default
+                       | if index("vector-read") then . - ["vector-read"] | join(",")
+                         else error("the default set no longer holds vector-read") end')
+            [ -n "$features" ] || { echo "the keyword feature set came out empty" >&2; exit 1; }
+            echo "keyword build: --no-default-features --features $features"
+            set -- --no-default-features --features "$features"
+          fi
           cargo build --release --locked \
             --manifest-path yidam/cli/Cargo.toml \
-            --target ${{ matrix.target }}
+            --target ${{ matrix.target }} "$@"
 
       # The binary must be able to say what it is before it is published. This is
       # the check that a cross-compiled artifact is at least the right shape, and
-      # for the two native targets it is a real smoke test.
+      # for the two native targets it is a real smoke test. The x86_64 keyword
+      # row is native too, and it also checks that `vector-read` is really out.
       - name: Say what was built
         if: matrix.target == 'aarch64-apple-darwin' || matrix.target == 'x86_64-unknown-linux-gnu'
-        run: yidam/cli/target/${{ matrix.target }}/release/yidam --version
+        run: |
+          set -eu
+          out=$(yidam/cli/target/${{ matrix.target }}/release/yidam --version)
+          printf '%s\n' "$out"
+          if [ "${{ matrix.variant }}" = keyword ]; then
+            case "$out" in
+              *vector-read*) echo "the keyword build still carries vector-read" >&2; exit 1 ;;
+            esac
+          fi
 
       # Asset naming is a contract, not a convenience. `yidam-build` resolves a
       # pinned commit to a tag with `git ls-remote --tags` and then has only
@@ -171,7 +228,10 @@ jobs:
             cli/v*) version="${GITHUB_REF_NAME#cli/v}" ;;
             *)      version="dev" ;;
           esac
-          name="yidam-${version}-${{ matrix.target }}"
+          # The keyword build appends its variant, so every name the other
+          # channels derive from (tag, platform) still means the default build.
+          variant="${{ matrix.variant }}"
+          name="yidam-${version}-${{ matrix.target }}${variant:+-$variant}"
           staging="$(mktemp -d)/$name"
           mkdir -p "$staging"
           cp "yidam/cli/target/${{ matrix.target }}/release/yidam" "$staging/"

@@ -21,6 +21,11 @@ Resolves the newest `cli/v*` release for your platform, downloads the tarball **
 is present it refuses the install rather than trusting an unverified download — that is a
 deliberate failure, not a fallback. It warns if the install directory is not on your `PATH`.
 
+On Linux it also reads your glibc version. With glibc 2.39 or newer you get the default build.
+With glibc 2.35 to 2.38 you get the keyword build, which leaves `vector-read` out, and the
+script says so. Below 2.35 it refuses and names the floor. A host whose C library is not glibc
+is not checked, and gets the default build.
+
 | Variable | Effect |
 |---|---|
 | `YIDAM_BIN_DIR` | Install somewhere other than `~/.local/bin` |
@@ -134,7 +139,8 @@ yidam <version> (<commit>) [reports vector-read index export-graph tonpa serve-h
 Three facts, and the third is the one that matters: the version, the commit it was built from,
 and **the features compiled into it**. The version and commit are redacted; yours are whatever
 you installed. The feature list is not an example. It is the default set, which is what every
-released artifact carries. A command that is absent from a build is absent because
+released artifact carries except the Linux keyword build. That one lists everything but
+`vector-read`. A command that is absent from a build is absent because
 of that list, so it is printed on every `--version` rather than left to be discovered when a
 subcommand reports `unrecognized subcommand`.
 
@@ -145,7 +151,8 @@ ahead on `PATH`, and how stale the vendored prelude is.
 ## Check which build you have
 
 The binary is partitioned by cargo feature so the common case stays cheap to install. Released
-artifacts — the script, the tap, binstall — carry the **default** set.
+artifacts — the script, the tap, binstall — carry the **default** set. The one exception is the
+Linux keyword build, below.
 
 | Feature | Adds | Build cost |
 |---|---|---|
@@ -188,9 +195,19 @@ one: `ort` publishes none for **Intel macOS**, so there yidam loads `libonnxrunt
 point `ORT_DYLIB_PATH` at one. Every command that does not embed runs without it. Whether you
 have semantic retrieval is on `yidam --version` and in `yidam doctor`.
 
-**The Linux release binaries need glibc 2.39 or newer.** ONNX Runtime's prebuilt requires it.
-That covers Debian 13 and Ubuntu 24.04. Debian 12, Ubuntu 22.04 and RHEL 9 are older. On those,
-install from source with the command below, which leaves the runtime out.
+**The default Linux release binaries need glibc 2.39 or newer.** ONNX Runtime's prebuilt
+requires it. That covers Debian 13 and Ubuntu 24.04. Debian 12, Ubuntu 22.04 and RHEL 9 are
+older. For those, each release also carries a **keyword build** of both Linux targets, named
+`yidam-<version>-<target>-keyword.tar.gz`. It needs glibc 2.35, and the install script picks it
+for you. It is the default set without `vector-read`, so it lacks three things:
+
+- `index-build` and `index-push` are not in it.
+- `retrieve` over MCP is keyword-only, from a local index or a vector bucket alike, and says so.
+- A query's vector anchor falls back to keyword matching in the same way.
+
+Everything else in the default set is there. Homebrew, mise and binstall still fetch the default
+build, so on those systems use the install script. Below glibc 2.35, build from source with the
+first command below.
 
 **`tonpa` is a default even though it costs an HTTP stack**, because it is the only feature
 whose absence broke an instruction rather than removing a capability. Without it

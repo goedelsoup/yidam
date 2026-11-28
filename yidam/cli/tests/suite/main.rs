@@ -67,6 +67,7 @@ mod homebrew_formula;
 mod index_verify;
 mod init_corpus;
 mod install_channels;
+mod install_glibc;
 mod kuten_cluster;
 mod library_surface;
 mod mcp_act_tier;
