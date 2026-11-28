@@ -434,6 +434,14 @@ tools = { "github:obi1kenobi/cargo-semver-checks" = "v0.50.0" }
 # late: a published version cannot be replaced, only yanked.
 run = "cargo +stable semver-checks check-release --manifest-path yidam/sdks/rust/Cargo.toml"
 
+# The CLI crate's documentation, built (#1792). Nothing built it, so rustdoc crashed on one
+# intra-doc link in `prose.rs` and nobody saw. It checks that the build finishes, not that it
+# is clean: rustdoc has warnings in this tree (links to private items among them) and this
+# task does not deny them. `--no-deps` documents this crate only.
+[tasks.doc]
+description = "Build the CLI crate's documentation with rustdoc; warnings do not fail it."
+run = "cargo doc --no-deps --locked --manifest-path yidam/cli/Cargo.toml"
+
 [tasks.supply-chain]
 description = "The whole supply-chain gate: advisories, licences, unused deps."
 # `semver-check` is deliberately not here. It needs a different toolchain and a network
@@ -1394,6 +1402,7 @@ depends = [
   "sh-lint",
   "design-lint",
   "supply-chain",
+  "doc",
   "bench-scaling",
   "check-features",
   "test-features-without-vector-read",
