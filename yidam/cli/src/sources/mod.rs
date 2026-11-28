@@ -21,20 +21,35 @@
 //!
 //! # What [`check`] holds a pack to
 //!
-//! It runs offline and reads nothing outside the repository. It checks:
+//! It runs offline and reads nothing outside the repository. [`check`], `check_pack` and the
+//! helpers they call refuse these kinds of thing. Each kind is a group of rules, and the
+//! functions are the rule; this is the outline:
 //!
-//! - the manifest parses
-//! - patterns compile
-//! - templates bind
-//! - fixtures are claimed by a scheme
-//! - every vendored pack is the one its pin asked for
-//! - a `[search]` names a scheme of its own, binds only `{query}` and `{limit}`, and every
-//!   one of its fixtures answers with candidates that scheme's pattern admits (#1316)
-//! - every transform is admitted by the closed prelude, runs over each of its scheme's
+//! - the manifest: it parses; the `[pack]` name is the directory's name, which is itself a pack
+//!   name; the version is `MAJOR.MINOR.PATCH`; `entry.md` exists; an authored pack carries no
+//!   `[vendored]` and a vendored one has it
+//! - each scheme: the pack declares at least one; its name is a scheme name other than `http` or
+//!   `https`; its `type` is a catalog type; its pattern is anchored with `^…$` and compiles; its
+//!   `resolve` is well formed and its templates bind (`check_resolve`); its `[pin]` read
+//!   (`check_pin_read`) and `paginate` (`check_paginate`) are well formed; `describe` and
+//!   `extract` are `transforms/<name>.glu` paths to files that exist; each `then` names a scheme
+//!   the pack declares and reads `describe.<field>` from a scheme that has a `describe`
+//! - `[transport]`: `min_interval` is `<n>ms` or `<n>s`, each `auth` entry is one of its two
+//!   forms, and each auth `host` is one a pack address reaches (`check_auth_hosts`)
+//! - fixtures: each is claimed by a scheme, exists, and matches its pattern, and every file
+//!   under `fixtures/` is named by one
+//! - `[search]`: it names a scheme of its own, binds only `{query}` and `{limit}`, and every one
+//!   of its fixtures answers with candidates that scheme's pattern admits (#1316)
+//! - transforms: each is admitted by the closed prelude, runs over each of its scheme's
 //!   fixtures, and yields every identifier a `then.from` reads from it (#1318)
+//! - across packs: no scheme is declared by two enabled packs, and every vendored pack is the
+//!   one its pin asked for (`check_pins`)
 //!
-//! The last needs the gluon engine, which is behind `source-transforms`. A build without it
-//! says so once per pack that declares a transform, as an info finding, and checks the rest.
+//! `docs/source-packs.md` ("Check a pack") writes the pack format for an author.
+//!
+//! The transform check needs the gluon engine, which is behind `source-transforms`. A build
+//! without it says so once per pack that declares a transform, as an info finding, and checks
+//! the rest.
 
 pub mod draft;
 pub mod lookup;
