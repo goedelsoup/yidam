@@ -474,8 +474,8 @@ impl Signals {
 
     /// The signals about one node, by its repository-relative path. Empty where there are none.
     pub fn for_node(&self, rel: &str) -> BTreeMap<String, Value> {
-        node_id(rel)
-            .and_then(|id| self.by_reference.get(id))
+        crate::corpus::NodeId::of_rel(rel)
+            .and_then(|id| self.by_reference.get(id.as_str()))
             .cloned()
             .unwrap_or_default()
     }
@@ -559,18 +559,11 @@ pub(crate) fn node_reference(reference: &str) -> Option<String> {
 
 /// The repository-relative file a node reference names.
 ///
-/// The inverse of [`node_id`], and the two are a pair on purpose: `<class>/<name>` and
-/// `.yidam/corpus/<class>/<name>.yml` are one fact in two spellings, and every other module in
-/// this CLI holds one or the other. Spelling the conversion once here is what keeps a third
-/// reading of it from appearing in a consumer.
+/// The inverse of [`crate::corpus::NodeId::of_rel`], and the two are a pair on purpose:
+/// `<class>/<name>` and `.yidam/corpus/<class>/<name>.yml` are one fact in two spellings, and
+/// every other module in this CLI holds one or the other.
 fn node_file(reference: &str) -> String {
     format!(".yidam/corpus/{reference}.yml")
-}
-
-/// The node reference a repository-relative corpus file is written as, or `None` for a path that
-/// is not one.
-pub(crate) fn node_id(rel: &str) -> Option<&str> {
-    rel.strip_prefix(".yidam/corpus/")?.strip_suffix(".yml")
 }
 
 /// A YAML scalar as a JSON one, or `None` for a sequence or a mapping.
@@ -737,8 +730,9 @@ signals:
         let reference = node_reference("gage/canyon-outlet").expect("a node reference");
         let file = node_file(&reference);
         assert_eq!(file, ".yidam/corpus/gage/canyon-outlet.yml");
-        assert_eq!(node_id(&file), Some("gage/canyon-outlet"));
-        assert_eq!(node_id("docs/cli-reference.md"), None);
+        let id = |rel: &str| crate::corpus::NodeId::of_rel(rel).map(|id| id.into_string());
+        assert_eq!(id(&file).as_deref(), Some("gage/canyon-outlet"));
+        assert_eq!(id("docs/cli-reference.md"), None);
     }
 
     /// A signal lands on a node in *this* corpus's embedding, and a foreign name has none.

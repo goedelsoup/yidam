@@ -613,7 +613,7 @@ pub fn corpus_nodes(model: &DomainModel) -> Vec<NodeView> {
             let content = crate::regen::strip_markers(&content).into_owned();
             let (parsed, _malformed): (crate::parse::CorpusInstance, _) =
                 crate::corpus::parse_or_default(&content);
-            let name = file_stem(&inst.filename);
+            let id = crate::corpus::NodeId::in_class(&inst.class, &inst.filename);
             let links = parsed
                 .links
                 .unwrap_or_default()
@@ -628,7 +628,7 @@ pub fn corpus_nodes(model: &DomainModel) -> Vec<NodeView> {
                 })
                 .collect();
             NodeView {
-                id: format!("{}/{}", inst.class, name),
+                id: id.into_string(),
                 class: inst.class.clone(),
                 label: parsed.label.unwrap_or_default(),
                 description: parsed.description.unwrap_or_default(),
@@ -719,7 +719,7 @@ pub fn dependency_nodes(root: &Path, package: &str) -> Vec<NodeView> {
             let content = crate::regen::strip_markers(&content).into_owned();
             let (parsed, _malformed): (crate::parse::CorpusInstance, _) =
                 crate::corpus::parse_or_default(&content);
-            let name = file_stem(&f.file_name().to_string_lossy());
+            let id = crate::corpus::NodeId::in_class(&class, &f.file_name().to_string_lossy());
             let links = parsed
                 .links
                 .unwrap_or_default()
@@ -734,7 +734,7 @@ pub fn dependency_nodes(root: &Path, package: &str) -> Vec<NodeView> {
                 })
                 .collect();
             out.push(NodeView {
-                id: format!("{class}/{name}"),
+                id: id.into_string(),
                 class: class.clone(),
                 label: parsed.label.unwrap_or_default(),
                 description: parsed.description.unwrap_or_default(),

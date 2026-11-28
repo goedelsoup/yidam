@@ -13,7 +13,7 @@ use crate::corpus::value::{
     declared_value_violation, iso_date_parts, numeric_value, property_type_violation,
 };
 use crate::corpus::{Class, ClassProperty};
-use crate::model::{file_stem, resolve_link_target, DomainModel};
+use crate::model::{resolve_link_target, DomainModel};
 use crate::parse::CorpusInstance;
 
 /// The columns a staged row carries: every contract column but the two the `MERGE` writes.
@@ -169,7 +169,7 @@ pub(crate) fn rows<'a>(
             continue;
         }
         nodes.push(Node {
-            id: format!("{}/{}", inst.class, file_stem(&inst.filename)),
+            id: crate::corpus::NodeId::in_class(&inst.class, &inst.filename).into_string(),
             class: inst.class.clone(),
             rel,
             parsed,

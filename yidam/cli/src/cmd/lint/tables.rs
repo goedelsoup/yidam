@@ -155,9 +155,10 @@ pub(crate) fn checks(tables: &[Table], nodes: &[Node]) -> Checks {
     let mut invalid = Vec::new();
     let mut shape = Vec::new();
     let mut refs = Vec::new();
-    let held: HashSet<&str> = nodes
+    let held: HashSet<String> = nodes
         .iter()
-        .filter_map(|n| crate::computed::node_id(&n.rel))
+        .filter_map(|n| crate::corpus::NodeId::of_rel(&n.rel))
+        .map(crate::corpus::NodeId::into_string)
         .collect();
     for t in tables {
         match t {

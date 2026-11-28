@@ -318,11 +318,12 @@ pub fn block(root: Option<&Path>) -> Result<()> {
     for b in &blocks {
         let node_file = crate::regen::is_node_file(&b.file);
         let own = if node_file {
-            crate::computed::node_id(&b.file)
+            crate::corpus::NodeId::of_rel(&b.file)
         } else {
             None
         };
         let body = parse(&b.argument).and_then(|citation| {
+            let own = own.as_ref().map(crate::corpus::NodeId::as_str);
             let body = resolve(&resolved, &signals, &citation, own)?;
             match unsafe_in_yaml(&body) {
                 Some(why) if node_file => Err(format!("`{body}` cannot be written here: {why}")),
