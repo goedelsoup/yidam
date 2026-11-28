@@ -515,3 +515,41 @@ fn a_staged_run_sweeps_an_exited_runs_files_and_not_a_running_ones() {
     assert!(others.exists(), "pid 1's file was swept");
     assert!(!exited.exists(), "an exited run's file was left");
 }
+
+/// `lint --staged --root <dir>`, run from outside `<dir>`, lints what is staged in `<dir>`.
+///
+/// The process stands in a directory that is no repository, so a `--staged` that dropped the
+/// flag has no tree to read and refuses with no report, and a refusal exits 1 as a failed gate
+/// does, so the exit code cannot tell the two apart. What only the right root produces is a JSON
+/// envelope on stdout that names `<dir>` as its root and carries the staged break. The break is
+/// staged and gone from the working tree, so the index is what was read.
+#[test]
+fn a_staged_lint_reads_the_index_of_the_root_it_is_given() {
+    let tmp = clean();
+    let root = tmp.path();
+    std::fs::write(root.join(BREAK), BROKEN).unwrap();
+    git(root, &["add", BREAK]);
+    std::fs::remove_file(root.join(BREAK)).unwrap();
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    let root_arg = root.display().to_string();
+    let r = run(
+        elsewhere.path(),
+        &["lint", "--staged", "--root", &root_arg, "--format", "json"],
+    );
+    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
+    let v: serde_json::Value =
+        serde_json::from_str(&r.stdout).unwrap_or_else(|e| panic!("{e}: {}{}", r.stdout, r.stderr));
+    assert_eq!(
+        v["root"].as_str().map(Path::new),
+        Some(root),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    assert!(
+        r.stdout.contains("extra"),
+        "the staged break is not reported: {}",
+        r.stdout
+    );
+}

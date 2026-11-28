@@ -543,3 +543,90 @@ fn yidam_root_names_the_corpus_and_the_flag_wins() {
         "an empty `YIDAM_ROOT` is unset, so nothing here can have read the corpus: {both:.400}"
     );
 }
+
+/// `yidam log <range>` lists the commits of the range and no others.
+///
+/// The range is an argument to `log` and is carried to the function that reads history by one
+/// line of its dispatch. A line that dropped it would still print a plausible report, over
+/// `HEAD`, so the assertion is on which commits the report names and on the range it echoes.
+#[test]
+fn log_lists_the_commits_of_the_range_it_is_given_and_no_others() {
+    let example = common::Example::materialize("streamflow");
+    let corpus = example.path();
+    for subject in ["revise: the first of two", "revise: the second of two"] {
+        common::git::git_at(
+            &corpus,
+            &["commit", "-q", "--allow-empty", "-m", subject],
+            common::git::FIXTURE_DATE,
+        );
+    }
+    let all = common::git::out(&corpus, &["rev-list", "HEAD"])
+        .lines()
+        .count();
+    assert!(
+        all > 2,
+        "the range must leave commits out, or this proves nothing"
+    );
+    let newest = common::git::out(&corpus, &["rev-parse", "HEAD"]);
+
+    let (stdout, stderr, code) = example.run(&["log", "HEAD~1..HEAD", "--format", "json"]);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("stdout is not a JSON report ({e}): {stdout:.400}"));
+    assert_eq!(report["range"], "HEAD~1..HEAD", "{stdout:.400}");
+    let hashes: Vec<&str> = report["entries"]
+        .as_array()
+        .expect("log entries")
+        .iter()
+        .map(|e| e["hash"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        hashes,
+        [newest.as_str()],
+        "`log HEAD~1..HEAD` must list the one commit in the range and not the other {all}"
+    );
+}
+
+/// `yidam record --fold --root <dir>`, run from outside `<dir>`, folds the record of `<dir>`.
+///
+/// The process stands in a directory that is not a repository, so a `--fold` that dropped the
+/// flag has nothing to fall back on but a refusal; what only the right root can produce is the
+/// `refresh:` commit in the corpus named and the count of the lines its record holds.
+#[test]
+fn record_fold_folds_the_record_of_the_corpus_named_by_root() {
+    let example = common::Example::materialize("streamflow");
+    let corpus = example.path();
+    let call = |n: u64| {
+        format!(
+            r#"{{"at":{n},"commit":"abc1234","tool":"retrieve","args_digest":"sha256:{n}","outcome":"ok","results":0,"node_ids":[],"degraded":true,"rejected":false,"ms":1}}"#
+        ) + "\n"
+    };
+    let record = corpus.join(".yidam/record/calls.jsonl");
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::fs::write(&record, call(1) + &call(2)).unwrap();
+    let before = common::git::out(&corpus, &["rev-parse", "HEAD"]);
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_yidam"))
+        .current_dir(elsewhere.path())
+        .env_remove("YIDAM_ROOT")
+        .args(["record", "--fold", "--root"])
+        .arg(&corpus)
+        .args(["--format", "json"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("running `yidam record --fold`");
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let both = format!("{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{both:.400}");
+
+    let report: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("stdout is not a JSON report ({e}): {both:.400}"));
+    assert_eq!(report["fold"]["calls"], 2, "{both:.400}");
+    assert_eq!(
+        common::git::out(&corpus, &["log", "-1", "--format=%s"]),
+        "refresh: fold 2 calls from the consumption record",
+        "the fold must land as a commit in the corpus named"
+    );
+    assert_ne!(common::git::out(&corpus, &["rev-parse", "HEAD"]), before);
+}
