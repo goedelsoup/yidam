@@ -268,7 +268,9 @@ The CLI's five channels are one artifact reached five ways, and only the first i
 `.github/workflows/release.yml` cross-compiles the light `reports` build for four targets and
 publishes them as release assets. `install.sh`, the Homebrew formula, mise's `github:` backend
 and `cargo binstall` all download *those* assets — the tap's formula is rendered from their
-checksums by the same workflow (`render-formula.sh`), never maintained by hand. crates.io
+checksums by the same workflow (`render-formula.sh`), never maintained by hand. The two Linux
+targets also get a `-keyword` asset without `vector-read`, for glibc 2.35 to 2.38 (#1674). Only
+`install.sh` ever picks it. crates.io
 carries the source, which is what makes `cargo install` and `cargo binstall` both work.
 
 **mise is where one release list holding four layers becomes a caller's problem.** Its

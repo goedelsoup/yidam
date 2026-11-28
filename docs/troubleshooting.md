@@ -257,9 +257,12 @@ predates #655. Older builds read the check's declared severity rather than the f
 
 ## `version GLIBC_2.39 not found` on Linux
 
-The release binary needs glibc 2.39 or newer, for its ONNX Runtime. Debian 12 and Ubuntu 22.04
-are older. Install from source without `vector-read` instead. [Installation](installation.md)
-has the command. Retrieval is then keyword-only.
+The default release binary needs glibc 2.39 or newer, for its ONNX Runtime. Debian 12, Ubuntu
+22.04 and RHEL 9 are older. Re-run the install script: from glibc 2.35 it fetches the keyword
+build, which leaves `vector-read` out. Retrieval is then keyword-only, and `index-build` is
+absent. Homebrew, mise and binstall fetch only the default build. Below glibc 2.35, build from
+source without `vector-read`. [Installation](installation.md#check-which-build-you-have) has the
+command.
 
 ## `serve --mcp` returns `degraded`
 
