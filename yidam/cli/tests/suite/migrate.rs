@@ -629,6 +629,25 @@ fn a_dry_run_prints_the_plan_and_changes_nothing() {
     );
 }
 
+#[test]
+fn a_dry_run_prints_json_when_json_is_asked_for() {
+    let c = Corpus::new();
+    let (ok, out) = c.run(&[
+        "migrate",
+        "--dry-run",
+        "--format",
+        "json",
+        "class",
+        "gage",
+        "station",
+    ]);
+    assert!(ok, "{out}");
+    let report: serde_json::Value = serde_json::from_str(&out)
+        .unwrap_or_else(|e| panic!("`--format json` did not print JSON ({e}): {out:.400}"));
+    assert!(report.is_object(), "{out:.400}");
+    assert!(!c.dirty(), "a dry run wrote to the tree");
+}
+
 /// The mechanical half of the event, kept because a migration is otherwise a wave of edits
 /// under one subject with nothing saying which operation produced them.
 #[test]

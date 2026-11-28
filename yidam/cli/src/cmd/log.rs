@@ -264,6 +264,23 @@ mod args_tests {
         assert_eq!(parse(&["HEAD~20"]).range.as_deref(), Some("HEAD~20"));
         assert_eq!(parse(&[]).range, None);
     }
+
+    #[test]
+    fn clap_refuses_both_kinds_at_once() {
+        for argv in [
+            ["--epistemic", "--operational"],
+            ["--operational", "--epistemic"],
+        ] {
+            let err = Harness::try_parse_from(std::iter::once("log").chain(argv))
+                .err()
+                .unwrap_or_else(|| panic!("{argv:?} must be refused"));
+            assert_eq!(
+                err.kind(),
+                clap::error::ErrorKind::ArgumentConflict,
+                "{argv:?}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
