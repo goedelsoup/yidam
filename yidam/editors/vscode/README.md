@@ -434,9 +434,9 @@ deviations, both stated:
 
 - **Colour is the reader's theme.** The design system has no dark mode outside the claim
   triad, and a light card inside a dark editor is worse than one that is not brand-coloured.
-- **Fonts are the editor's.** `yidam/design/tokens/fonts.css` is an `@import` from the Google
-  Fonts CDN, so the brand font layer is unusable on a surface required to be offline. A test
-  pins that reason rather than leaving it in a comment.
+- **Fonts are the editor's.** The brand fonts are vendored under `yidam/design/tokens/fonts/`,
+  but the panel does not load them yet: its CSP, resource roots and package allowlist do not
+  admit the files. A test pins that rather than leaving it in a comment.
 
 ## Three guards
 

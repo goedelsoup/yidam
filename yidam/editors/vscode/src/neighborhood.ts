@@ -23,9 +23,9 @@
  * mode outside the claim triad added for the decoration work, and a webview that rendered a
  * light card inside a dark editor would be worse than one that is not brand-coloured.
  *
- * **Fonts are the editor's**, because `yidam/design/tokens/fonts.css` is an `@import` from
- * the Google Fonts CDN and RFC-0016 requires this surface to be fully offline. The brand
- * font layer is unusable here until the files are vendored.
+ * **Fonts are the editor's.** The brand fonts are vendored as woff2 under
+ * `yidam/design/tokens/fonts/`, but this panel does not load them yet: its CSP, its
+ * resource roots and the `.vsix` allowlist would each have to admit the files first.
  *
  * No `vscode` import.
  */
