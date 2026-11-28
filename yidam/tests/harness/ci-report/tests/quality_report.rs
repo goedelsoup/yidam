@@ -6,8 +6,8 @@
 //! tests against. That is why every other report here is goldened, and it is the reason
 //! RFC-0025 asks for this one.
 //!
-//! Run with `UPDATE_GOLDENS=1` to rewrite the expected file after an intended change. The
-//! diff is the review.
+//! Run with `UPDATE_GOLDENS=1` to rewrite the expected file after an intended change; it is
+//! refused where `CI` is set. The diff is the review.
 //!
 //! # Where the golden lives
 //!
@@ -19,6 +19,14 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+// The one golden helper the CLI's tests use (#1634), compiled in here rather than copied: it
+// holds the rule (`UPDATE_GOLDENS` is refused where `CI` is set, an unchanged golden is not
+// rewritten, a drift prints a line diff) and is tested once, in the CLI's `golden_helper`
+// gate. It uses only `std`. This is a separate cargo workspace, so a second copy would be a
+// second rule; that gate also holds that this is the only reader of the variable here.
+#[path = "../../../../cli/tests/common/golden.rs"]
+mod golden;
 
 fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -149,25 +157,7 @@ fn assert_golden(name: &str, mut value: serde_json::Value) {
     let mut text = serde_json::to_string_pretty(&value).expect("serializes");
     text.push('\n');
 
-    let path = goldens().join(name);
-    if std::env::var("UPDATE_GOLDENS").is_ok() {
-        std::fs::create_dir_all(goldens()).expect("goldens dir");
-        std::fs::write(&path, &text).expect("write golden");
-        return;
-    }
-    let expected = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        panic!(
-            "{} is unreadable ({e}). Run with UPDATE_GOLDENS=1 to create it.",
-            path.display()
-        )
-    });
-    assert_eq!(
-        text,
-        expected,
-        "{} has moved. If the change is intended, re-run with UPDATE_GOLDENS=1 and review \
-         the diff.",
-        path.display()
-    );
+    golden::assert(&goldens().join(name), &text);
 }
 
 /// Every fixture is tracked in git, not merely present on disk.

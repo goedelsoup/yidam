@@ -14,9 +14,11 @@
 //! - **The retired names are refused, not ignored.** `UPDATE_TRANSCRIPTS=1` or
 //!   `YIDAM_BLESS=1` set by habit would otherwise do nothing and look like a passing run.
 //!
-//! The file is one source compiled into three targets: the `gates` and `suite` test binaries
-//! reach it through `common` (which both include by `#[path]`), and the library's unit tests
-//! through a `#[cfg(test)]` `#[path]` module in `src/lib.rs`. A shared crate would have been a
+//! The file is one source compiled into four targets: the `gates` and `suite` test binaries
+//! reach it through `common` (which both include by `#[path]`), the library's unit tests
+//! through a `#[cfg(test)]` `#[path]` module in `src/lib.rs`, and the ci-report crate's
+//! `quality_report` test in the harness workspace by `#[path]`, because that workspace cannot
+//! depend on the CLI's test tree (#1766). A shared crate would have been a
 //! new dependency for two hundred lines. A `#[cfg(test)]` module in the library alone is
 //! invisible to the test binaries, which link the library built without `cfg(test)`, and a
 //! `#[doc(hidden)]` public one would ship a test helper in every build of the crate.
