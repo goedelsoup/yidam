@@ -15,6 +15,12 @@ model evaluation never runs there. There is also no domain owner agent yet (step
 Q1 cannot be measured. Treat a result here as a sample, not as evidence the bootstrap is
 unchanged. The harness becomes a gate when it runs on a schedule over more than one scenario.
 
+Four more scenario scripts once sat in `yidam/tests/fixtures/` (`manufacturing-technology`,
+`ohio-geology`, `ohio-statutory-law`, `watershed-management`), each a `SCRIPT.md` and a
+`GOAL.md`. They were input for the domain owner step, which was never built, and nothing read
+them. They were removed in #1668. They remain in git history at commit `cae3be7a` for whoever
+builds that step.
+
 Everything in `yidam/tests/` is held out from the worktree the bootstrap agent runs in, and
 `the_scoring_layer_does_not_reach_the_worktree` asserts it over the real tree. That sentence
 above was true only as an intention until protocol 0.2.0: `prepare_worktree` copied the whole
