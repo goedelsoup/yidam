@@ -39,11 +39,18 @@
         <div id="load-error" class="error-banner hidden"></div>
       </div>
 
-      <!-- state 3 -->
+      <!-- state 3: search, or the whole corpus drawn as a graph -->
       <div id="search">
-        <input id="query" type="search" placeholder="Search the corpus…" autocomplete="off">
-        <div id="overview"></div>
-        <div id="results"></div>
+        <div class="tabs" id="views">
+          <button id="view-search" class="active">search</button>
+          <button id="view-graph">graph</button>
+        </div>
+        <div id="search-view">
+          <input id="query" type="search" placeholder="Search the corpus…" autocomplete="off">
+          <div id="overview"></div>
+          <div id="results"></div>
+        </div>
+        <div id="graph" class="hidden"></div>
       </div>
 
     </div>

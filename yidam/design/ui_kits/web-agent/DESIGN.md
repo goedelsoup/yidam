@@ -122,13 +122,16 @@ capability is not a failure state. No disabled inputs, no greyed ghosts.
 
 ### 7 · Graph view
 
-Full-screen overlay (ghost button "graph" in the header). Force-directed
-layout of the whole corpus: nodes colored by class (cycling ink/gold/rigpa/ma
-family hues), edges as 1px gold at 40% opacity, arrowheads only at hover.
-Class filter chips top-left; click a node → detail panel over the graph.
-Escape closes. At >2K nodes, render labels only at hover. This state is
-optional in the first implementation — the exporter may ship without it, but
-the header button must then be absent entirely (never present-but-broken).
+A "graph" tab beside "search" in state 3, which widens the column. It draws
+the whole corpus as hand-written SVG, with no library. The layout is
+deterministic: class clusters on a circle, then a bounded force pass. Edges are
+one gold path at 45% opacity, undirected. A node's shape and fill carry its
+standing (circle verified, diamond inference, square open, hollow triangle
+untagged), so standing never rests on colour alone. Two checkbox fieldsets
+filter by class and by standing; a filtered-out node hides its links. A node
+left without links goes in a dashed "isolated" band below the rest. Each node
+is focusable, named, and opens the detail panel on click, Enter or Space.
+Above 150 visible nodes, labels show only in each node's title.
 
 ## Component inventory
 

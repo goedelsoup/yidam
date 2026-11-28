@@ -76,4 +76,5 @@ mod template_pin;
 mod test_binaries;
 mod toolchain_pins;
 mod versioning_layers;
+mod web_export_graph;
 mod withheld_pointers;

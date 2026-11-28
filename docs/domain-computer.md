@@ -114,7 +114,11 @@ the page. Query embedding follows `embed.config.json` (transformers.js, matching
 retrieval is in-memory cosine over the bundled Arrow index, degrading to keyword search —
 labeled, never silent — when no index exists. When WebGPU is available, a chat panel
 offers RAG-grounded generation via WebLLM after explicit download consent; without WebGPU
-the panel states the limitation plainly. The UI contract lives in
+the panel states the limitation plainly. A graph view beside search draws every node
+and link in the bundle. It filters by class and by standing, and a node opens its detail
+view. Standing is drawn by shape as well as colour. A node left without links is drawn in a
+band below the rest. The layout is deterministic, so one bundle draws one picture. The UI
+contract lives in
 `yidam/design/ui_kits/web-agent/DESIGN.md`.
 
 ## Ontology interchange
