@@ -721,6 +721,202 @@ fn push(
     }
 }
 
+// ── pull: decide, then fetch, then say (#1643) ───────────────────────────────
+//
+// The same three steps as a push. A **plan** says which artifacts each store is asked for and
+// which reach no store; it reads nothing but the configuration and what the corpus names. A
+// **walk** is the only code that opens a store, reads or writes the cache, or writes the
+// working tree, and it returns what it did as a value. **Rendering** prints that value, each
+// step as the walk takes it, and then the summary.
+
+/// What a catalog pull will ask for, settled before the cache is read or a store is opened.
+struct PullPlan<'a> {
+    /// Every artifact the plan counted, fetched or not: the summary's denominator.
+    total: usize,
+    /// One section per vault that has artifacts routed to it, in name order.
+    vaults: Vec<VaultPull<'a>>,
+    /// The artifacts that reach no store, each under the heading that says why.
+    aside: Aside,
+}
+
+/// One vault's share of a catalog pull.
+struct VaultPull<'a> {
+    name: &'a str,
+    cfg: &'a vault::VaultConfig,
+    /// What the corpus routes to this vault, in catalog order.
+    artifacts: Vec<vault::Named>,
+}
+
+/// Group a plan by the vault each artifact is fetched from.
+fn plan_pull<'a>(vaults: &'a Vaults, planned: Vec<Routed>) -> PullPlan<'a> {
+    let total = planned.len();
+    let (mut by_vault, aside) = group(planned);
+    // `vaults.iter()` is in name order, as `by_vault` is, and every key of `by_vault` is a
+    // name `vaults.route` returned, so walking the declared vaults visits every section.
+    let mut sections = Vec::new();
+    for (name, cfg) in vaults.iter() {
+        let Some(artifacts) = by_vault.remove(name) else {
+            continue;
+        };
+        sections.push(VaultPull {
+            name,
+            cfg,
+            artifacts,
+        });
+    }
+    PullPlan {
+        total,
+        vaults: sections,
+        aside,
+    }
+}
+
+/// One thing a catalog pull walk did, in the order it did it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PullStep {
+    /// Reaches no store, under the heading that says why. Settled in the plan.
+    Aside(&'static str, String),
+    /// Already in this machine's cache, so nothing is asked of a store for it.
+    Held(vault::Named),
+    /// Not in the vault it routes to.
+    Absent { vault: String, a: vault::Named },
+    /// Fetched from this vault, verified, and filed in the cache.
+    Fetched { vault: String, a: vault::Named },
+}
+
+/// What a catalog pull walk did.
+#[derive(Debug, Default)]
+struct PullOutcome {
+    steps: Vec<PullStep>,
+    /// The error that ended the walk early, if one did.
+    stopped: Option<anyhow::Error>,
+}
+
+impl PullOutcome {
+    fn count(&self, which: impl Fn(&PullStep) -> bool) -> usize {
+        self.steps.iter().filter(|s| which(s)).count()
+    }
+
+    fn fetched(&self) -> usize {
+        self.count(|s| matches!(s, PullStep::Fetched { .. }))
+    }
+
+    fn held(&self) -> usize {
+        self.count(|s| matches!(s, PullStep::Held(_)))
+    }
+
+    /// Kept aside by the plan, or not in the store it routes to.
+    fn unavailable(&self) -> usize {
+        self.count(|s| matches!(s, PullStep::Aside(..) | PullStep::Absent { .. }))
+    }
+}
+
+/// Fetch one artifact into the cache, refusing bytes that are not the digest asked for.
+///
+/// Verified before it may count as present, for the reason `get` gives: a store that hands
+/// back the wrong bytes is what content addressing exists to catch, and catching it later
+/// means a corrupt artifact was already readable. `wrong` says what a mismatch means to the
+/// command that asked, given the digest that was received.
+fn fetch_into(
+    store: &dyn vault::Store,
+    cache: &Cache,
+    hash: &ContentHash,
+    wrong: impl FnOnce(&ContentHash) -> anyhow::Error,
+) -> Result<()> {
+    let staged = cache.path_of(hash).with_extension("incoming");
+    store.get(hash, &staged)?;
+    let found = ContentHash::of_file(&staged)?;
+    if found != *hash {
+        let _ = std::fs::remove_file(&staged);
+        return Err(wrong(&found));
+    }
+    cache.put_file(&staged, hash)?;
+    let _ = std::fs::remove_file(&staged);
+    Ok(())
+}
+
+/// Fetch what the cache lacks, vault by vault, opening a store only where something is
+/// outstanding.
+///
+/// The cache is read for a whole section before its store is opened, so a vault whose every
+/// artifact is cached is never opened, and its credentials are never asked for. A failure ends
+/// the walk where it happened: what was fetched before it is in the cache, and nothing after it
+/// is asked about.
+fn fetch_pull(
+    plan: &PullPlan<'_>,
+    transport: &dyn Transport,
+    cache: &Cache,
+    emit: &mut dyn FnMut(&PullStep),
+) -> PullOutcome {
+    let mut log = Log::new(emit);
+    for (heading, line) in &plan.aside {
+        log.push(PullStep::Aside(heading, line.clone()));
+    }
+    let walked = (|| -> Result<()> {
+        for v in &plan.vaults {
+            let (held, outstanding): (Vec<_>, Vec<_>) =
+                v.artifacts.iter().partition(|a| cache.contains(&a.hash));
+            for a in held {
+                log.push(PullStep::Held(a.clone()));
+            }
+            if outstanding.is_empty() {
+                continue;
+            }
+            let store = transport.open(v.name, v.cfg)?;
+            for a in outstanding {
+                if !store.has(&a.hash)? {
+                    log.push(PullStep::Absent {
+                        vault: v.name.to_string(),
+                        a: a.clone(),
+                    });
+                    continue;
+                }
+                fetch_into(store.as_ref(), cache, &a.hash, |found| {
+                    anyhow::anyhow!(
+                        "vault `{}` returned bytes that are not {} for {}.\n  \
+                         received {found}\n  Nothing was cached.",
+                        v.name,
+                        a.hash,
+                        a.rel
+                    )
+                })?;
+                log.push(PullStep::Fetched {
+                    vault: v.name.to_string(),
+                    a: a.clone(),
+                });
+            }
+        }
+        Ok(())
+    })();
+    PullOutcome {
+        steps: log.steps,
+        stopped: walked.err(),
+    }
+}
+
+fn render_pull_step(step: &PullStep) {
+    match step {
+        PullStep::Aside(heading, line) => eprintln!("{heading}: {line}"),
+        PullStep::Held(_) => {}
+        PullStep::Absent { vault, a } => eprintln!("{} is not in `{vault}` ({})", a.hash, a.rel),
+        PullStep::Fetched { vault, a } => {
+            println!("fetched {} from `{vault}` ({})", a.hash, a.rel);
+        }
+    }
+}
+
+/// The lines after a walk that finished: a blank line, then the counts.
+fn pull_summary(plan: &PullPlan<'_>, outcome: &PullOutcome, only: Option<&str>) -> String {
+    format!(
+        "\n{} {}; {} fetched; {} already cached; {} unavailable\n",
+        plan.total,
+        scope(only),
+        outcome.fetched(),
+        outcome.held(),
+        outcome.unavailable()
+    )
+}
+
 fn pull(at: Option<&Path>, only: Option<&str>) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
@@ -734,62 +930,15 @@ fn pull(at: Option<&Path>, only: Option<&str>) -> Result<()> {
         println!("Nothing to pull.");
         return Ok(());
     }
-    let total = planned.len();
-    let (by_vault, aside) = group(planned);
-
-    let (mut fetched, mut held) = (0usize, 0usize);
-    let mut absent = aside.len();
-    for (heading, line) in &aside {
-        eprintln!("{heading}: {line}");
+    let plan = plan_pull(&vaults, planned);
+    let mut outcome = fetch_pull(&plan, &Stores, &cache, &mut render_pull_step);
+    // An aborted pull prints no summary, where an aborted push prints how far it got. The
+    // walk's record would let it; the output is kept as it was.
+    if let Some(e) = outcome.stopped.take() {
+        return Err(e);
     }
-    for (name, artifacts) in &by_vault {
-        let outstanding: Vec<&vault::Named> = artifacts
-            .iter()
-            .filter(|a| !cache.contains(&a.hash))
-            .collect();
-        held += artifacts.len() - outstanding.len();
-        if outstanding.is_empty() {
-            continue;
-        }
-        #[expect(
-            clippy::expect_used,
-            reason = "`name` is a key of `by_vault`, which `group` fills only from `Dest::Vault` names that `vaults.route` returned, so it is declared"
-        )]
-        let cfg = vaults.get(name).expect("routed to a declared vault");
-        let store = vault::open(name, cfg)?;
-        for a in outstanding {
-            if !store.has(&a.hash)? {
-                absent += 1;
-                eprintln!("{} is not in `{name}` ({})", a.hash, a.rel);
-                continue;
-            }
-            let staged = cache.path_of(&a.hash).with_extension("incoming");
-            store.get(&a.hash, &staged)?;
-            // Verified before it may count as present, for the reason `get` gives: a store
-            // that hands back the wrong bytes is what content addressing exists to catch, and
-            // catching it later means a corrupt artifact was already readable.
-            let found = ContentHash::of_file(&staged)?;
-            if found != a.hash {
-                let _ = std::fs::remove_file(&staged);
-                bail!(
-                    "vault `{name}` returned bytes that are not {} for {}.\n  \
-                     received {found}\n  Nothing was cached.",
-                    a.hash,
-                    a.rel
-                );
-            }
-            cache.put_file(&staged, &a.hash)?;
-            let _ = std::fs::remove_file(&staged);
-            println!("fetched {} from `{name}` ({})", a.hash, a.rel);
-            fetched += 1;
-        }
-    }
-    println!();
-    println!(
-        "{total} {}; {fetched} fetched; {held} already cached; {absent} unavailable",
-        scope(only)
-    );
-    crate::report::verdict(absent == 0)
+    print!("{}", pull_summary(&plan, &outcome, only));
+    crate::report::verdict(outcome.unavailable() == 0)
 }
 
 fn status(at: Option<&Path>, remote: bool, only: Option<&str>) -> Result<()> {
@@ -2115,102 +2264,242 @@ fn render_derived_step(step: &DerivedStep) {
     }
 }
 
+/// What a derived pull will do with one artifact it was asked for, settled from the lock and
+/// the configuration before the cache is read or a store is opened.
+#[derive(Debug)]
+enum DerivedPullItem<'a> {
+    /// The lock records no such artifact. The lock's path, as it is printed.
+    Unrecorded { d: vault::Derived, lock: String },
+    /// Recorded in this vault, which `--vault` leaves out (#1751).
+    Elsewhere(vault::Derived, String),
+    /// The lock cannot be acted on for this artifact: it names a vault the configuration does
+    /// not declare, or a digest that is not one. Raised only when the walk reaches it, so what
+    /// was asked for ahead of it is still fetched and unpacked.
+    Stop(anyhow::Error),
+    /// To be fetched, if the cache lacks it, from the vault the lock records, and unpacked.
+    Fetch {
+        d: vault::Derived,
+        hash: ContentHash,
+        vault: String,
+        cfg: &'a vault::VaultConfig,
+    },
+}
+
+/// Read each derived artifact's record from the lock.
+///
+/// **The lock decides where to look, not the routing.** A `holds` edit made after the push
+/// would otherwise send this to the wrong store, which is a mutable ref wearing a lock file's
+/// clothes. The checks are made in the order a pull has always made them, so an artifact that
+/// fails two says the same one.
+fn plan_pull_derived<'a>(
+    root: &Path,
+    vaults: &'a Vaults,
+    lock: &vault::DerivedLock,
+    picked: &[vault::Derived],
+    only: Option<&str>,
+) -> Vec<DerivedPullItem<'a>> {
+    let mut items = Vec::new();
+    for &d in picked {
+        let Some(entry) = lock.get(d) else {
+            items.push(DerivedPullItem::Unrecorded {
+                d,
+                lock: vault::lock_path(root).display().to_string(),
+            });
+            continue;
+        };
+        let Some(cfg) = vaults.get(&entry.vault) else {
+            items.push(DerivedPullItem::Stop(anyhow::anyhow!(
+                "{} records the {} in vault `{}`, which `.yidam/config.toml` does not declare \
+                 ({}).\n  \
+                 The lock names the store the bytes were actually put in; re-push if the \
+                 store has genuinely moved.",
+                vault::lock_path(root).display(),
+                d.kind(),
+                entry.vault,
+                describe_declared(vaults)
+            )));
+            continue;
+        };
+        // Said, not skipped: a pull that printed nothing read as one with nothing to do
+        // (#1751). Not counted missing, so the exit code stays 0, as on the push.
+        if only.is_some_and(|o| o != entry.vault) {
+            items.push(DerivedPullItem::Elsewhere(d, entry.vault.clone()));
+            continue;
+        }
+        items.push(match ContentHash::parse(&entry.sha256) {
+            Err(e) => DerivedPullItem::Stop(e),
+            Ok(hash) => DerivedPullItem::Fetch {
+                d,
+                hash,
+                vault: entry.vault.clone(),
+                cfg,
+            },
+        });
+    }
+    items
+}
+
+/// One thing a derived pull walk did, in the order it did it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DerivedPullStep {
+    Unrecorded {
+        d: vault::Derived,
+        lock: String,
+    },
+    Elsewhere(vault::Derived, String),
+    /// Not in the vault the lock records, and where that store is.
+    Absent {
+        d: vault::Derived,
+        hash: ContentHash,
+        vault: String,
+        store: String,
+    },
+    /// Verified in the cache and unpacked into the working tree, at this repository-relative
+    /// path.
+    Unpacked {
+        d: vault::Derived,
+        hash: ContentHash,
+        path: String,
+    },
+}
+
+/// What a derived pull walk did.
+#[derive(Debug, Default)]
+struct DerivedPullOutcome {
+    steps: Vec<DerivedPullStep>,
+    /// The error that ended the walk early, if one did.
+    stopped: Option<anyhow::Error>,
+}
+
+impl DerivedPullOutcome {
+    /// Asked for and not unpacked: unrecorded, or not in its store. An artifact `--vault`
+    /// leaves out is not missing.
+    fn missing(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s,
+                    DerivedPullStep::Unrecorded { .. } | DerivedPullStep::Absent { .. }
+                )
+            })
+            .count()
+    }
+}
+
+/// Fetch what the cache lacks, verify it, and unpack it into the working tree.
+///
+/// The walk ends at the first failure, a [`DerivedPullItem::Stop`] included. What it unpacked
+/// before then stays unpacked; nothing behind it is reported, so an aborted pull does not say
+/// about the artifacts behind the failure what a finished one would.
+fn fetch_derived(
+    root: &Path,
+    plan: Vec<DerivedPullItem<'_>>,
+    transport: &dyn Transport,
+    cache: &Cache,
+    emit: &mut dyn FnMut(&DerivedPullStep),
+) -> DerivedPullOutcome {
+    let mut log = Log::new(emit);
+    let walked = (|| -> Result<()> {
+        for item in plan {
+            let (d, hash, name, cfg) = match item {
+                DerivedPullItem::Unrecorded { d, lock } => {
+                    log.push(DerivedPullStep::Unrecorded { d, lock });
+                    continue;
+                }
+                DerivedPullItem::Elsewhere(d, name) => {
+                    log.push(DerivedPullStep::Elsewhere(d, name));
+                    continue;
+                }
+                DerivedPullItem::Stop(e) => return Err(e),
+                DerivedPullItem::Fetch {
+                    d,
+                    hash,
+                    vault,
+                    cfg,
+                } => (d, hash, vault, cfg),
+            };
+
+            if !cache.contains(&hash) {
+                let store = transport.open(&name, cfg)?;
+                if !store.has(&hash)? {
+                    log.push(DerivedPullStep::Absent {
+                        d,
+                        hash,
+                        vault: name,
+                        store: store.describe(),
+                    });
+                    continue;
+                }
+                fetch_into(store.as_ref(), cache, &hash, |found| {
+                    anyhow::anyhow!(
+                        "vault `{name}` returned bytes that are not {hash} for the {}.\n  \
+                         received {found}\n  Nothing was cached and nothing was unpacked.",
+                        d.kind()
+                    )
+                })?;
+            }
+
+            // Verified before it is allowed anywhere near the working tree. A cached artifact
+            // is re-hashed rather than trusted, because the local copy is the one that can be
+            // wrong in a way nothing else would notice.
+            if !matches!(cache.verify(&hash)?, Verdict::Intact) {
+                bail!(
+                    "the cached {} does not hash to {hash}. Delete it and pull again.",
+                    d.kind()
+                );
+            }
+            vault::unpack_from(root, d, &cache.path_of(&hash))?;
+            let dest = d.path(root);
+            let path = dest
+                .strip_prefix(root)
+                .unwrap_or(&dest)
+                .display()
+                .to_string();
+            log.push(DerivedPullStep::Unpacked { d, hash, path });
+        }
+        Ok(())
+    })();
+    DerivedPullOutcome {
+        steps: log.steps,
+        stopped: walked.err(),
+    }
+}
+
+fn render_derived_pull_step(step: &DerivedPullStep) {
+    match step {
+        DerivedPullStep::Unrecorded { d, lock } => eprintln!(
+            "{lock} names no {} — `yidam vault push --{}` on a machine that has one records \
+             it.",
+            d.kind(),
+            d.kind()
+        ),
+        DerivedPullStep::Elsewhere(d, name) => eprintln!(
+            "{}: recorded in `{name}`, which `--vault` leaves out; nothing to fetch",
+            d.kind()
+        ),
+        DerivedPullStep::Absent {
+            d,
+            hash,
+            vault,
+            store,
+        } => eprintln!("{} {hash} is not in `{vault}` ({store})", d.kind()),
+        DerivedPullStep::Unpacked { d, hash, path } => println!("{} {hash} → {path}", d.kind()),
+    }
+}
+
 fn pull_derived(at: Option<&Path>, picked: &[vault::Derived], only: Option<&str>) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
     let vaults = configured(&root)?;
     let cache = cache()?;
     let lock = vault::load_lock(&root)?;
-    let mut missing = 0usize;
-
-    for &d in picked {
-        let Some(entry) = lock.get(d) else {
-            eprintln!(
-                "{} names no {} — `yidam vault push --{}` on a machine that has one \
-                 records it.",
-                vault::lock_path(&root).display(),
-                d.kind(),
-                d.kind()
-            );
-            missing += 1;
-            continue;
-        };
-        // **The lock decides where to look, not the routing.** A `holds` edit made after the
-        // push would otherwise send this to the wrong store, which is a mutable ref wearing a
-        // lock file's clothes.
-        let Some(cfg) = vaults.get(&entry.vault) else {
-            bail!(
-                "{} records the {} in vault `{}`, which `.yidam/config.toml` does not declare \
-                 ({}).\n  \
-                 The lock names the store the bytes were actually put in; re-push if the \
-                 store has genuinely moved.",
-                vault::lock_path(&root).display(),
-                d.kind(),
-                entry.vault,
-                describe_declared(&vaults)
-            );
-        };
-        if only.is_some_and(|o| o != entry.vault) {
-            // Said, not skipped: a pull that printed nothing read as one with nothing to do
-            // (#1751). Not counted missing, so the exit code stays 0, as on the push.
-            eprintln!(
-                "{}: recorded in `{}`, which `--vault` leaves out; nothing to fetch",
-                d.kind(),
-                entry.vault
-            );
-            continue;
-        }
-        let hash = ContentHash::parse(&entry.sha256)?;
-
-        if !cache.contains(&hash) {
-            let store = vault::open(&entry.vault, cfg)?;
-            if !store.has(&hash)? {
-                eprintln!(
-                    "{} {hash} is not in `{}` ({})",
-                    d.kind(),
-                    entry.vault,
-                    store.describe()
-                );
-                missing += 1;
-                continue;
-            }
-            let staged = cache.path_of(&hash).with_extension("incoming");
-            store.get(&hash, &staged)?;
-            let found = ContentHash::of_file(&staged)?;
-            if found != hash {
-                let _ = std::fs::remove_file(&staged);
-                bail!(
-                    "vault `{}` returned bytes that are not {hash} for the {}.\n  \
-                     received {found}\n  Nothing was cached and nothing was unpacked.",
-                    entry.vault,
-                    d.kind()
-                );
-            }
-            cache.put_file(&staged, &hash)?;
-            let _ = std::fs::remove_file(&staged);
-        }
-
-        // Verified before it is allowed anywhere near the working tree. A cached artifact
-        // is re-hashed rather than trusted, because the local copy is the one that can be
-        // wrong in a way nothing else would notice.
-        if !matches!(cache.verify(&hash)?, Verdict::Intact) {
-            bail!(
-                "the cached {} does not hash to {hash}. Delete it and pull again.",
-                d.kind()
-            );
-        }
-        vault::unpack_from(&root, d, &cache.path_of(&hash))?;
-        println!(
-            "{} {hash} → {}",
-            d.kind(),
-            d.path(&root)
-                .strip_prefix(&root)
-                .unwrap_or(&d.path(&root))
-                .display()
-        );
+    let plan = plan_pull_derived(&root, &vaults, &lock, picked, only);
+    let mut outcome = fetch_derived(&root, plan, &Stores, &cache, &mut render_derived_pull_step);
+    if let Some(e) = outcome.stopped.take() {
+        return Err(e);
     }
-
-    crate::report::verdict(missing == 0)
+    crate::report::verdict(outcome.missing() == 0)
 }
 
 /// A byte count a person can read, from a number rather than a path.
@@ -2261,8 +2550,10 @@ mod tests {
     struct Fake {
         calls: Rc<RefCell<Vec<String>>>,
         held: Rc<RefCell<BTreeSet<ContentHash>>>,
-        /// A `put` of this digest fails, as a store that is down would.
+        /// A `put` or a `get` of this digest fails, as a store that is down would.
         refuse: Option<ContentHash>,
+        /// What a `get` hands back for each digest, which need not be the bytes it names.
+        bytes: Rc<RefCell<BTreeMap<ContentHash, Vec<u8>>>>,
     }
 
     impl Fake {
@@ -2272,6 +2563,12 @@ mod tests {
 
         fn log(&self, call: String) {
             self.calls.borrow_mut().push(call);
+        }
+
+        /// Hold `body` under `hash`, whether or not it is what `hash` names.
+        fn hold(&self, hash: &ContentHash, body: &[u8]) {
+            self.held.borrow_mut().insert(hash.clone());
+            self.bytes.borrow_mut().insert(hash.clone(), body.to_vec());
         }
     }
 
@@ -2301,8 +2598,18 @@ mod tests {
             Ok(self.fake.held.borrow().contains(hash))
         }
 
-        fn get(&self, _hash: &ContentHash, _dest: &Path) -> Result<()> {
-            bail!("a push never reads from a store")
+        fn get(&self, hash: &ContentHash, dest: &Path) -> Result<()> {
+            self.fake
+                .log(format!("get {} {}", self.name, &hash.as_str()[..8]));
+            if self.fake.refuse.as_ref() == Some(hash) {
+                bail!("the store is down");
+            }
+            let Some(body) = self.fake.bytes.borrow().get(hash).cloned() else {
+                bail!("fake://{} does not hold {hash}", self.name);
+            };
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            std::fs::write(dest, body).unwrap();
+            Ok(())
         }
 
         fn put(&self, hash: &ContentHash, src: &Path) -> Result<()> {
@@ -2809,5 +3116,615 @@ mod tests {
 
         assert!(outcome.stopped.is_some());
         assert_eq!(outcome.steps, the_settled_steps());
+    }
+
+    // ── pull through a fake transport (#1643) ────────────────────────────────
+
+    fn h8(hash: &ContentHash) -> &str {
+        &hash.as_str()[..8]
+    }
+
+    fn two_vaults() -> Vaults {
+        vaults(&[
+            ("default", "anyone", &["catalog"]),
+            ("sources", "the sangha", &["index"]),
+        ])
+    }
+
+    #[test]
+    fn a_pull_plan_groups_by_vault_and_keeps_what_reaches_no_store_aside() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let v = two_vaults();
+        let mut planned = vec![
+            named(&cache, tmp.path(), "b-sangha", Some("sources"), false),
+            named(&cache, tmp.path(), "a-first", None, false),
+            named(&cache, tmp.path(), "kept", Some("none"), false),
+            named(&cache, tmp.path(), "a-second", None, true),
+        ];
+        let mut stranded = named(&cache, tmp.path(), "stranded", None, false);
+        stranded.dest = Dest::Nowhere("no vault holds it".to_string());
+        planned.push(stranded);
+        let plan = plan_pull(&v, planned);
+
+        assert_eq!(plan.total, 5);
+        let names: Vec<_> = plan.vaults.iter().map(|s| s.name).collect();
+        assert_eq!(names, ["default", "sources"]);
+        let rels: Vec<_> = plan.vaults[0]
+            .artifacts
+            .iter()
+            .map(|a| a.rel.as_str())
+            .collect();
+        assert_eq!(
+            rels,
+            [".yidam/catalog/a-first.md", ".yidam/catalog/a-second.md"],
+            "catalog order, and the cache is not consulted"
+        );
+        assert_eq!(plan.vaults[1].artifacts.len(), 1);
+        let headings: Vec<_> = plan.aside.iter().map(|(h, _)| *h).collect();
+        assert_eq!(headings, [KEPT_LOCAL, NO_ROUTE]);
+        assert!(plan.aside[1].1.contains("— no vault holds it ("));
+    }
+
+    #[test]
+    fn a_pull_opens_no_store_for_a_vault_whose_every_artifact_is_cached() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let v = two_vaults();
+        let planned = vec![
+            named(&cache, tmp.path(), "held-a", None, true),
+            named(&cache, tmp.path(), "held-b", Some("sources"), true),
+        ];
+        let plan = plan_pull(&v, planned);
+        let fake = Fake::default();
+        let outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
+
+        assert!(outcome.stopped.is_none());
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+        assert_eq!(
+            pull_summary(&plan, &outcome, None),
+            "\n2 named by the corpus; 0 fetched; 2 already cached; 0 unavailable\n"
+        );
+    }
+
+    #[test]
+    fn a_pull_fetches_what_the_cache_lacks_and_counts_what_reaches_no_one() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let v = two_vaults();
+        let planned = vec![
+            named(&cache, tmp.path(), "held", None, true),
+            named(&cache, tmp.path(), "wanted", None, false),
+            named(&cache, tmp.path(), "gone", None, false),
+            named(&cache, tmp.path(), "kept", Some("none"), false),
+        ];
+        let (wanted, gone) = (planned[1].a.hash.clone(), planned[2].a.hash.clone());
+        let fake = Fake::default();
+        fake.hold(&wanted, b"wanted");
+        let plan = plan_pull(&v, planned);
+        let mut seen = Vec::new();
+        let outcome = fetch_pull(&plan, &fake, &cache, &mut |s: &PullStep| {
+            seen.push(s.clone())
+        });
+
+        assert!(outcome.stopped.is_none());
+        assert_eq!(seen, outcome.steps, "every step is rendered as it is taken");
+        assert!(
+            matches!(
+                &outcome.steps[..],
+                [
+                    PullStep::Aside(KEPT_LOCAL, _),
+                    PullStep::Held(_),
+                    PullStep::Fetched { vault: f, .. },
+                    PullStep::Absent { vault: g, .. },
+                ] if f == "default" && g == "default"
+            ),
+            "{:?}",
+            outcome.steps
+        );
+        assert_eq!(
+            fake.calls(),
+            [
+                "open default".to_string(),
+                format!("has default {}", h8(&wanted)),
+                format!("get default {}", h8(&wanted)),
+                format!("has default {}", h8(&gone)),
+            ]
+        );
+        assert!(cache.contains(&wanted) && !cache.contains(&gone));
+        let staged = files_under(cache.root());
+        assert!(
+            staged
+                .iter()
+                .all(|p| p.extension() != Some("incoming".as_ref())),
+            "{staged:?}"
+        );
+        assert_eq!(
+            pull_summary(&plan, &outcome, None),
+            "\n4 named by the corpus; 1 fetched; 1 already cached; 2 unavailable\n"
+        );
+        assert_eq!(
+            pull_summary(&plan, &outcome, Some("default")),
+            "\n4 routed to `default`; 1 fetched; 1 already cached; 2 unavailable\n"
+        );
+    }
+
+    #[test]
+    fn a_pull_refuses_bytes_that_are_not_the_digest_and_caches_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let planned = vec![named(&cache, tmp.path(), "asked-for", None, false)];
+        let hash = planned[0].a.hash.clone();
+        let fake = Fake::default();
+        fake.hold(&hash, b"other bytes");
+        let v = two_vaults();
+        let plan = plan_pull(&v, planned);
+        let outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
+
+        let e = outcome.stopped.expect("the walk stops");
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "vault `default` returned bytes that are not {hash} for \
+                 .yidam/catalog/asked-for.md.\n  received {}\n  Nothing was cached.",
+                ContentHash::of_bytes(b"other bytes")
+            )
+        );
+        assert!(outcome.steps.is_empty(), "{:?}", outcome.steps);
+        assert!(!cache.contains(&hash));
+        assert!(
+            files_under(cache.root()).is_empty(),
+            "nothing is left staged"
+        );
+    }
+
+    #[test]
+    fn an_aborted_pull_keeps_what_it_fetched_and_says_what_the_plan_set_aside() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let v = two_vaults();
+        let planned = vec![
+            named(&cache, tmp.path(), "a-lands", None, false),
+            named(&cache, tmp.path(), "b-fails", None, false),
+            named(&cache, tmp.path(), "c-after", None, false),
+            named(&cache, tmp.path(), "d-later-vault", Some("sources"), false),
+            named(&cache, tmp.path(), "kept", Some("none"), false),
+        ];
+        let hashes: Vec<_> = planned.iter().map(|r| r.a.hash.clone()).collect();
+        let healthy = Fake::default();
+        for (r, h) in planned.iter().zip(&hashes) {
+            let body = r.a.rel.trim_start_matches(".yidam/catalog/");
+            healthy.hold(h, body.trim_end_matches(".md").as_bytes());
+        }
+        let failing = Fake {
+            refuse: Some(hashes[1].clone()),
+            ..healthy.clone()
+        };
+        let plan = plan_pull(&v, planned);
+        let outcome = fetch_pull(&plan, &failing, &cache, &mut quiet);
+
+        assert!(outcome.stopped.is_some());
+        assert!(
+            matches!(
+                &outcome.steps[..],
+                [PullStep::Aside(KEPT_LOCAL, _), PullStep::Fetched { a, .. }] if a.hash == hashes[0]
+            ),
+            "{:?}",
+            outcome.steps
+        );
+        assert!(cache.contains(&hashes[0]) && !cache.contains(&hashes[1]));
+        let calls = failing.calls();
+        for h in &hashes[2..4] {
+            assert!(
+                calls.iter().all(|c| !c.ends_with(h8(h))),
+                "nothing is asked about {h} after the failure: {calls:?}"
+            );
+        }
+        assert!(calls.iter().all(|c| c != "open sources"), "{calls:?}");
+
+        // What the plan set aside is said whether or not the walk finished, as a walk that
+        // finishes says it.
+        let cache2 = Cache::at(tmp.path().join("cache2"));
+        let finished = fetch_pull(&plan, &Fake::default(), &cache2, &mut quiet);
+        let aside = |steps: &[PullStep]| -> Vec<PullStep> {
+            steps
+                .iter()
+                .filter(|s| matches!(s, PullStep::Aside(..)))
+                .cloned()
+                .collect()
+        };
+        assert_eq!(aside(&outcome.steps), aside(&finished.steps));
+        assert_eq!(aside(&outcome.steps).len(), 1);
+    }
+
+    /// A repository with a catalog entry naming each `(body, vault)`, and its cache.
+    fn cataloged(tmp: &Path, entries: &[(&str, &str)]) -> PathBuf {
+        let root = tmp.join("repo");
+        let catalog = root.join(".yidam").join("catalog");
+        std::fs::create_dir_all(&catalog).unwrap();
+        for (body, vault) in entries {
+            let hash = ContentHash::of_bytes(body.as_bytes());
+            std::fs::write(
+                catalog.join(format!("{body}.md")),
+                format!(
+                    "---\nname: {body}\ndescription: A source.\ntype: paper\nartifacts:\n  \
+                     - sha256: {hash}\n    vault: {vault}\n---\n\nBody.\n"
+                ),
+            )
+            .unwrap();
+        }
+        root
+    }
+
+    /// **`--vault` narrows by destination, and a flag that excludes everything plans nothing
+    /// (#1731).** The plan is empty, so there is nothing to walk and no store to open; `pull`
+    /// says `Nothing to pull.` for it.
+    #[test]
+    fn a_pull_vault_flag_that_excludes_every_artifact_plans_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = cataloged(tmp.path(), &[("only-in-sources", "sources")]);
+        let cache = Cache::at(tmp.path().join("cache"));
+        let v = two_vaults();
+
+        let planned = plan(&root, &v, None, Some("default")).unwrap();
+        assert!(planned.is_empty());
+        let pulled = plan_pull(&v, planned);
+        assert_eq!(
+            (pulled.total, pulled.vaults.len(), pulled.aside.len()),
+            (0, 0, 0)
+        );
+        let fake = Fake::default();
+        let outcome = fetch_pull(&pulled, &fake, &cache, &mut quiet);
+        assert!(outcome.steps.is_empty() && outcome.stopped.is_none());
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+
+        let routed = plan(&root, &v, None, Some("sources")).unwrap();
+        assert_eq!(plan_pull(&v, routed).total, 1);
+        let err = plan(&root, &v, None, Some("archive")).err().unwrap();
+        assert!(
+            err.to_string().starts_with(
+                "`--vault archive` names no declared vault (declared: `default`, `sources`)."
+            ),
+            "{err}"
+        );
+    }
+
+    // ── derived pull ─────────────────────────────────────────────────────────
+
+    fn recorded(hash: &str, vault: &str) -> vault::Entry {
+        vault::Entry {
+            sha256: hash.to_string(),
+            bytes: 1,
+            vault: vault.to_string(),
+            model: None,
+        }
+    }
+
+    /// An empty repository, its cache, and the two vaults.
+    fn pulling(tmp: &Path) -> (PathBuf, Cache, Vaults) {
+        let root = tmp.join("repo");
+        std::fs::create_dir_all(root.join(".yidam")).unwrap();
+        let cache = Cache::at(tmp.join("cache"));
+        std::fs::create_dir_all(cache.root()).unwrap();
+        (root, cache, two_vaults())
+    }
+
+    fn bundle_at(root: &Path) -> PathBuf {
+        vault::Derived::Bundle.path(root)
+    }
+
+    #[test]
+    fn a_derived_pull_plan_reads_the_lock_not_the_routing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (root, _, _) = pulling(tmp.path());
+        // The routing would send an index to `default`; the lock says it went to `sources`.
+        let v = vaults(&[
+            ("default", "anyone", &["catalog", "index"]),
+            ("sources", "the sangha", &["bundle"]),
+        ]);
+        let index = ContentHash::of_bytes(b"an index");
+        let mut lock = vault::DerivedLock::default();
+        lock.set(vault::Derived::Index, recorded(index.as_str(), "sources"));
+        lock.set(
+            vault::Derived::Bundle,
+            recorded(ContentHash::of_bytes(b"b").as_str(), "archive"),
+        );
+        let picked = [
+            vault::Derived::Index,
+            vault::Derived::Embeddings,
+            vault::Derived::Bundle,
+        ];
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, None);
+
+        let lock_shown = vault::lock_path(&root).display().to_string();
+        assert!(
+            matches!(
+                &plan[..],
+                [
+                    DerivedPullItem::Fetch { d: vault::Derived::Index, hash, vault, .. },
+                    DerivedPullItem::Unrecorded { d: vault::Derived::Embeddings, lock },
+                    DerivedPullItem::Stop(_),
+                ] if *hash == index && vault == "sources" && *lock == lock_shown
+            ),
+            "{plan:?}"
+        );
+        let DerivedPullItem::Stop(e) = &plan[2] else {
+            unreachable!()
+        };
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "{lock_shown} records the bundle in vault `archive`, which `.yidam/config.toml` \
+                 does not declare (declared: `default`, `sources`).\n  The lock names the store \
+                 the bytes were actually put in; re-push if the store has genuinely moved."
+            )
+        );
+    }
+
+    #[test]
+    fn a_derived_pull_plan_says_what_the_vault_flag_leaves_out_before_reading_its_digest() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (root, _, v) = pulling(tmp.path());
+        let index = ContentHash::of_bytes(b"an index");
+        let mut lock = vault::DerivedLock::default();
+        lock.set(vault::Derived::Index, recorded(index.as_str(), "sources"));
+        lock.set(vault::Derived::Bundle, recorded("not-a-digest", "default"));
+        let picked = [vault::Derived::Index, vault::Derived::Bundle];
+
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, Some("default"));
+        assert!(
+            matches!(
+                &plan[..],
+                [
+                    DerivedPullItem::Elsewhere(vault::Derived::Index, s),
+                    DerivedPullItem::Stop(e),
+                ] if s == "sources" && e.to_string().starts_with("not a sha256")
+            ),
+            "{plan:?}"
+        );
+        // The malformed digest is in the vault `--vault` leaves out, so it is never read.
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, Some("sources"));
+        assert!(
+            matches!(
+                &plan[..],
+                [
+                    DerivedPullItem::Fetch { d: vault::Derived::Index, .. },
+                    DerivedPullItem::Elsewhere(vault::Derived::Bundle, s),
+                ] if s == "default"
+            ),
+            "{plan:?}"
+        );
+    }
+
+    /// **A `--vault` that excludes every artifact says so for each, and touches nothing
+    /// (#1751).** The name is not checked against the declared vaults: `archive` is declared
+    /// nowhere, and the pull exits 0. Kept as it is; the catalog pull refuses such a name.
+    #[test]
+    fn a_derived_pull_vault_flag_that_excludes_everything_opens_nothing_and_misses_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (root, cache, v) = pulling(tmp.path());
+        let mut lock = vault::DerivedLock::default();
+        let bundle = ContentHash::of_bytes(b"a bundle");
+        lock.set(vault::Derived::Bundle, recorded(bundle.as_str(), "default"));
+        lock.set(vault::Derived::Index, recorded(bundle.as_str(), "sources"));
+        let picked = [vault::Derived::Index, vault::Derived::Bundle];
+        let fake = Fake::default();
+        fake.hold(&bundle, b"a bundle");
+
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, Some("archive"));
+        let outcome = fetch_derived(&root, plan, &fake, &cache, &mut quiet);
+
+        assert!(outcome.stopped.is_none());
+        assert_eq!(
+            outcome.steps,
+            [
+                DerivedPullStep::Elsewhere(vault::Derived::Index, "sources".to_string()),
+                DerivedPullStep::Elsewhere(vault::Derived::Bundle, "default".to_string()),
+            ]
+        );
+        assert_eq!(outcome.missing(), 0);
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+        assert!(files_under(cache.root()).is_empty());
+        assert!(!bundle_at(&root).exists());
+    }
+
+    #[test]
+    fn a_derived_pull_fetches_verifies_and_unpacks_and_a_rerun_asks_no_store() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (root, cache, v) = pulling(tmp.path());
+        let hash = ContentHash::of_bytes(b"a bundle");
+        let mut lock = vault::DerivedLock::default();
+        lock.set(vault::Derived::Bundle, recorded(hash.as_str(), "default"));
+        let fake = Fake::default();
+        fake.hold(&hash, b"a bundle");
+        let picked = [vault::Derived::Bundle];
+
+        let mut seen = Vec::new();
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, None);
+        let outcome = fetch_derived(&root, plan, &fake, &cache, &mut |s: &DerivedPullStep| {
+            seen.push(s.clone())
+        });
+
+        assert!(outcome.stopped.is_none());
+        assert_eq!(seen, outcome.steps, "every step is rendered as it is taken");
+        let unpacked = DerivedPullStep::Unpacked {
+            d: vault::Derived::Bundle,
+            hash: hash.clone(),
+            path: ".yidam/bundle.yiz".to_string(),
+        };
+        assert_eq!(outcome.steps, [unpacked.clone()]);
+        assert_eq!(outcome.missing(), 0);
+        assert_eq!(std::fs::read(bundle_at(&root)).unwrap(), b"a bundle");
+        assert!(cache.contains(&hash));
+        let asked = [
+            "open default".to_string(),
+            format!("has default {}", h8(&hash)),
+            format!("get default {}", h8(&hash)),
+        ];
+        assert_eq!(fake.calls(), asked);
+
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, None);
+        let again = fetch_derived(&root, plan, &fake, &cache, &mut quiet);
+        assert_eq!(again.steps, [unpacked]);
+        assert_eq!(fake.calls(), asked, "a cached artifact asks no store");
+    }
+
+    #[test]
+    fn a_derived_pull_counts_the_unrecorded_and_what_its_store_lacks_as_missing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (root, cache, v) = pulling(tmp.path());
+        let hash = ContentHash::of_bytes(b"a bundle");
+        let mut lock = vault::DerivedLock::default();
+        lock.set(vault::Derived::Bundle, recorded(hash.as_str(), "default"));
+        let fake = Fake::default();
+        let picked = [vault::Derived::Embeddings, vault::Derived::Bundle];
+
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, None);
+        let outcome = fetch_derived(&root, plan, &fake, &cache, &mut quiet);
+
+        assert!(outcome.stopped.is_none());
+        assert_eq!(
+            outcome.steps,
+            [
+                DerivedPullStep::Unrecorded {
+                    d: vault::Derived::Embeddings,
+                    lock: vault::lock_path(&root).display().to_string(),
+                },
+                DerivedPullStep::Absent {
+                    d: vault::Derived::Bundle,
+                    hash: hash.clone(),
+                    vault: "default".to_string(),
+                    store: "fake://default".to_string(),
+                },
+            ]
+        );
+        assert_eq!(outcome.missing(), 2);
+        assert!(!cache.contains(&hash) && !bundle_at(&root).exists());
+    }
+
+    #[test]
+    fn a_derived_pull_refuses_wrong_bytes_and_unpacks_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (root, cache, v) = pulling(tmp.path());
+        let hash = ContentHash::of_bytes(b"a bundle");
+        let mut lock = vault::DerivedLock::default();
+        lock.set(vault::Derived::Bundle, recorded(hash.as_str(), "default"));
+        let fake = Fake::default();
+        fake.hold(&hash, b"other bytes");
+
+        let plan = plan_pull_derived(&root, &v, &lock, &[vault::Derived::Bundle], None);
+        let outcome = fetch_derived(&root, plan, &fake, &cache, &mut quiet);
+
+        let e = outcome.stopped.expect("the walk stops");
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "vault `default` returned bytes that are not {hash} for the bundle.\n  \
+                 received {}\n  Nothing was cached and nothing was unpacked.",
+                ContentHash::of_bytes(b"other bytes")
+            )
+        );
+        assert!(outcome.steps.is_empty());
+        assert!(
+            files_under(cache.root()).is_empty(),
+            "nothing is left staged"
+        );
+        assert!(!bundle_at(&root).exists());
+    }
+
+    #[test]
+    fn a_derived_pull_rehashes_a_cached_artifact_before_unpacking_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (root, cache, v) = pulling(tmp.path());
+        let hash = ContentHash::of_bytes(b"a bundle");
+        let src = tmp.path().join("src");
+        std::fs::write(&src, b"a bundle").unwrap();
+        let cached = cache.put_file(&src, &hash).unwrap();
+        std::fs::remove_file(&cached).unwrap();
+        std::fs::write(&cached, b"rotted").unwrap();
+        let mut lock = vault::DerivedLock::default();
+        lock.set(vault::Derived::Bundle, recorded(hash.as_str(), "default"));
+        let fake = Fake::default();
+
+        let plan = plan_pull_derived(&root, &v, &lock, &[vault::Derived::Bundle], None);
+        let outcome = fetch_derived(&root, plan, &fake, &cache, &mut quiet);
+
+        let e = outcome.stopped.expect("the walk stops");
+        assert_eq!(
+            e.to_string(),
+            format!("the cached bundle does not hash to {hash}. Delete it and pull again.")
+        );
+        assert!(fake.calls().is_empty(), "a cached artifact asks no store");
+        assert!(!bundle_at(&root).exists());
+    }
+
+    #[test]
+    fn a_derived_pull_stops_at_an_unusable_record_after_unpacking_what_came_before() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (root, cache, v) = pulling(tmp.path());
+        let hash = ContentHash::of_bytes(b"a bundle");
+        let mut lock = vault::DerivedLock::default();
+        lock.set(vault::Derived::Bundle, recorded(hash.as_str(), "default"));
+        lock.set(
+            vault::Derived::Embeddings,
+            recorded(hash.as_str(), "archive"),
+        );
+        let fake = Fake::default();
+        fake.hold(&hash, b"a bundle");
+        let picked = [vault::Derived::Bundle, vault::Derived::Embeddings];
+
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, None);
+        let outcome = fetch_derived(&root, plan, &fake, &cache, &mut quiet);
+
+        let e = outcome.stopped.expect("the walk stops");
+        assert!(e.to_string().contains("in vault `archive`"), "{e}");
+        assert!(matches!(
+            &outcome.steps[..],
+            [DerivedPullStep::Unpacked {
+                d: vault::Derived::Bundle,
+                ..
+            }]
+        ));
+        assert_eq!(std::fs::read(bundle_at(&root)).unwrap(), b"a bundle");
+    }
+
+    /// **An aborted derived pull says nothing about the artifacts behind the failure**, where a
+    /// finished one says each is unrecorded or left out — the #1734 class, which the derived
+    /// push no longer has. Kept as it is: the output of `vault pull` does not change here.
+    #[test]
+    fn an_aborted_derived_pull_reports_nothing_behind_the_failure() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (root, cache, v) = pulling(tmp.path());
+        let hash = ContentHash::of_bytes(b"a bundle");
+        let mut lock = vault::DerivedLock::default();
+        lock.set(vault::Derived::Bundle, recorded(hash.as_str(), "default"));
+        let picked = [vault::Derived::Bundle, vault::Derived::Embeddings];
+        let healthy = Fake::default();
+        healthy.hold(&hash, b"a bundle");
+        let failing = Fake {
+            refuse: Some(hash.clone()),
+            ..Fake::default()
+        };
+        failing.hold(&hash, b"a bundle");
+
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, None);
+        let aborted = fetch_derived(&root, plan, &failing, &cache, &mut quiet);
+        assert!(aborted.stopped.is_some());
+        assert!(aborted.steps.is_empty(), "{:?}", aborted.steps);
+        assert!(!cache.contains(&hash) && !bundle_at(&root).exists());
+
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, None);
+        let finished = fetch_derived(&root, plan, &healthy, &cache, &mut quiet);
+        assert!(finished.stopped.is_none());
+        assert!(matches!(
+            &finished.steps[..],
+            [
+                DerivedPullStep::Unpacked { .. },
+                DerivedPullStep::Unrecorded {
+                    d: vault::Derived::Embeddings,
+                    ..
+                },
+            ]
+        ));
     }
 }
