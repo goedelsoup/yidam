@@ -547,12 +547,21 @@ fail.
 > is the labelled form working as #706 intended. A coordinate-only citation would have slid
 > onto whatever four lines took their place and stayed green.
 
-Exit **2** is not available and must not be borrowed. Its sites are `main.rs:1616`, inside the
-clap pre-dispatch arm for "ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument"
-([`main.rs:1126-1145`](../../yidam/cli/src/main.rs#L1126-L1145)), and the bare-`yidam` fallback
-at `main.rs:1632` — both reached *before* `match cli.command`, so no command body can produce
-it — and
-`tests/suite/binary_pin.rs:140` pins it as the unrecognized-subcommand code. Returning an ordinary
+Exit **2** is not available and must not be borrowed. `run` exits 2 at three sites, all reached
+*before* `match command`, so no command body can produce it:
+
+- the clap pre-dispatch arm for an unrecognized subcommand or argument
+  ([`main.rs:1145-1160`](../../yidam/cli/src/main.rs#L1145-L1160): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+- the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
+  error it prints to stderr, and a bare `yidam` is one of them
+  ([`main.rs:1162`](../../yidam/cli/src/main.rs#L1162): *"Err(e) => e.exit()"*);
+- the fallback for a parse that carries no subcommand
+  ([`main.rs:1171-1176`](../../yidam/cli/src/main.rs#L1171-L1176): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+
+`an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
+unrecognized-subcommand code
+([`binary_pin.rs:137`](../../yidam/cli/tests/suite/binary_pin.rs#L137): *"assert_eq!(code, Some(2)"*).
+Returning an ordinary
 `Err` from a command body exits 1 with `Error: {:?}` prose and no envelope at all, which would
 make every rejection this section specifies invisible to a JSON consumer.
 
