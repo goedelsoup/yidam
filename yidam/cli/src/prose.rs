@@ -53,7 +53,7 @@ use crate::parse::CorpusInstance;
 /// The prose keys every node carries whatever anything declares.
 ///
 /// Re-exported rather than restated: the reading half of this module is
-/// [`yidam_core::prose`], and a second `"description"` here is a second thing to change.
+/// `yidam_core::prose`, and a second `"description"` here is a second thing to change.
 pub use yidam_core::prose::ALWAYS;
 
 /// Which top-level keys hold prose, per class.
