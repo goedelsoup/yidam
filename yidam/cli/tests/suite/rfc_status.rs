@@ -44,6 +44,17 @@
 //! to move to `Implemented` with three quarters of the surface still open. An entry may now be
 //! `group sub` as well as a bare name, and the subcommand half is asked of the group's own
 //! `--help`, so an RFC that lands across several PRs keeps its true status until the last one.
+//!
+//! ## And a surface that is not a command (#1678)
+//!
+//! Most RFCs here specify no command at all: they add a lint check, a format, a guideline file
+//! or a parity fixture, so the Commands line could not hold them. #1678 found six of them
+//! reading `Draft` with what they specify shipped, and the checks above could not fire for any
+//! of them. A `- **Surface:**` line now names the rest of what an RFC specifies as `<kind>
+//! <name>` entries, and each kind is asked of one record the tree already keeps: a check id of
+//! the lint catalog golden, a tool of `mcp-contract.json`, an export format of `yidam export
+//! --help`, a path of the working tree. A `Draft` RFC may declare nothing that exists, on either
+//! line, and an `Implemented` one nothing that does not.
 
 use crate::common;
 
@@ -458,7 +469,8 @@ fn an_rfc_whose_commands_all_ship_is_not_draft_or_accepted() {
 ///
 /// The other direction, and the cheaper mistake: a status moved ahead of the build, or a command
 /// renamed out from under a document that claims to have landed it. `tonpa` is excluded because
-/// a `--no-default-features` build legitimately does not have it.
+/// a `--no-default-features` build legitimately does not have it. Every `- **Surface:**` entry is
+/// held to the same rule, and none of them is exempt.
 #[test]
 fn an_implemented_rfc_declares_no_command_the_binary_lacks() {
     let declaring = rfcs_declaring_commands();
@@ -478,12 +490,222 @@ fn an_implemented_rfc_declares_no_command_the_binary_lacks() {
         }
     }
 
+    // The same direction over the Surface line (#1678): a check, tool, format or path an
+    // `Implemented` RFC names is one the tree has.
+    let shipped = Shipped::read();
+    for (number, (path, entries)) in rfcs_declaring_surfaces() {
+        if header_status(&read(&path)) != "Implemented" {
+            continue;
+        }
+        let missing: Vec<&String> = entries
+            .iter()
+            .filter(|e| shipped.has(e) == Some(false))
+            .collect();
+        if !missing.is_empty() {
+            overclaimed.push(format!("RFC-{number}: {missing:?}"));
+        }
+    }
+
     assert!(
         overclaimed.is_empty(),
-        "these RFCs read `Implemented` and declare commands this binary does not offer:\n  \
-         {}\nEither the command was renamed and the header still names the old spelling, or the \
+        "these RFCs read `Implemented` and declare a command or surface the tree does not \
+         have:\n  {}\nEither it was renamed and the header still names the old spelling, or the \
          status moved before the build did.",
         overclaimed.join("\n  ")
+    );
+}
+
+/// The kinds a `- **Surface:**` entry may be, each read from one record the tree keeps.
+const SURFACE_KINDS: [&str; 4] = ["check", "tool", "export", "path"];
+
+/// The entries an RFC's `- **Surface:**` header line declares, or `None` where it has none.
+///
+/// Parsed as the Commands line is: comma-separated, backticks optional, nothing else on the
+/// line. Each entry is `<kind> <name>`; a malformed one is kept, so that
+/// `every_declared_surface_is_a_known_kind` can reject it instead of this reader dropping it.
+fn declared_surfaces(text: &str) -> Option<Vec<String>> {
+    let value = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("- **Surface:**"))?;
+    Some(
+        value
+            .split(',')
+            .map(|c| c.trim().trim_matches('`').trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect(),
+    )
+}
+
+/// Every RFC that declares a Surface line, keyed by number.
+fn rfcs_declaring_surfaces() -> BTreeMap<String, (PathBuf, Vec<String>)> {
+    discover_rfc_files()
+        .into_iter()
+        .filter_map(|(number, path)| {
+            let entries = declared_surfaces(&read(&path))?;
+            Some((number, (path, entries)))
+        })
+        .collect()
+}
+
+/// What the tree ships, for each Surface kind but `path`, which is asked of the disk.
+struct Shipped {
+    checks: BTreeSet<String>,
+    tools: BTreeSet<String>,
+    exports: BTreeSet<String>,
+}
+
+impl Shipped {
+    /// The check ids of the lint catalog golden, the contract's tool names, and the formats
+    /// `yidam export --help` lists. Each is the record the binary's own surface is checked
+    /// against elsewhere, so an RFC's claim is read from the same copy a release is.
+    fn read() -> Self {
+        let json = |rel: &str| -> serde_json::Value {
+            let path = repo_root().join(rel);
+            serde_json::from_str(&read(&path))
+                .unwrap_or_else(|e| panic!("{} is not JSON ({e})", path.display()))
+        };
+        let checks = json("yidam/sdks/parity/fixtures/reports/checks.json")
+            .as_array()
+            .expect("checks.json is an array")
+            .iter()
+            .filter_map(|c| c["id"].as_str().map(str::to_string))
+            .collect();
+        let tools = json("yidam/cli/mcp-contract.json")["tools"]
+            .as_array()
+            .expect("mcp-contract.json has a `tools` array")
+            .iter()
+            .filter_map(|t| t["name"].as_str().map(str::to_string))
+            .collect();
+        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+            .args(["export", "--help"])
+            .output()
+            .unwrap_or_else(|e| panic!("running `yidam export --help` ({e})"));
+        let help = String::from_utf8(out.stdout).expect("--help is utf-8");
+        let exports = help
+            .split_once("Possible values:\n")
+            .map(|(_, rows)| {
+                rows.lines()
+                    .take_while(|l| !l.trim().is_empty())
+                    .filter_map(|l| l.trim().strip_prefix("- "))
+                    .filter_map(|l| l.split([':', ' ']).next())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            checks,
+            tools,
+            exports,
+        }
+    }
+
+    /// Whether the tree has this entry, or `None` where the entry is not `<known kind> <name>`.
+    fn has(&self, entry: &str) -> Option<bool> {
+        let (kind, name) = entry.split_once(' ')?;
+        if name.is_empty() || name.contains(' ') {
+            return None;
+        }
+        match kind {
+            "check" => Some(self.checks.contains(name)),
+            "tool" => Some(self.tools.contains(name)),
+            "export" => Some(self.exports.contains(name)),
+            "path" if !name.starts_with('/') && !name.split('/').any(|s| s == "..") => {
+                Some(repo_root().join(name).exists())
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Every Surface entry is `<kind> <name>` with a kind this file can ask, and each reader sees a
+/// population.
+///
+/// The floor under the two checks that read the line, which pass vacuously on an empty set. A
+/// reader that stopped matching its record, or a line that grew a trailing clause, would
+/// otherwise take the gate out of service without a failure.
+#[test]
+fn every_declared_surface_is_a_known_kind() {
+    let declaring = rfcs_declaring_surfaces();
+    assert!(
+        declaring.len() >= 10,
+        "only {} RFC(s) declare a `- **Surface:**` line — thirteen did when #1678 landed, and \
+         this dropping is the parser breaking rather than the directory shrinking that far",
+        declaring.len()
+    );
+
+    let shipped = Shipped::read();
+    for (record, set, floor) in [
+        ("checks.json", &shipped.checks, 50),
+        ("mcp-contract.json", &shipped.tools, 10),
+        ("`yidam export --help`", &shipped.exports, 5),
+    ] {
+        assert!(
+            set.len() >= floor,
+            "{record} read as {} name(s), under the floor of {floor}; the reader in \
+             `Shipped::read` has stopped matching it",
+            set.len()
+        );
+    }
+
+    let mut malformed = Vec::new();
+    for (number, (_, entries)) in &declaring {
+        assert!(
+            !entries.is_empty(),
+            "RFC-{number}'s `- **Surface:**` line names nothing. Remove the line, or name the \
+             surface it specifies."
+        );
+        for entry in entries {
+            if shipped.has(entry).is_none() {
+                malformed.push(format!("RFC-{number}: `{entry}`"));
+            }
+        }
+    }
+    assert!(
+        malformed.is_empty(),
+        "these entries on a `- **Surface:**` line are not `<kind> <name>`:\n  {}\nThe kind is \
+         one of {SURFACE_KINDS:?}, the name has no spaces, and a path is relative to the \
+         repository root. A clause explaining them belongs in the RFC's body.",
+        malformed.join("\n  ")
+    );
+}
+
+/// A `Draft` RFC declares nothing that already exists, on either header line.
+///
+/// The half #1678 needed. `Draft` says the design is under review; a check, tool, format, path
+/// or command it specifies being in the tree says it was built, and the status is then the
+/// stale copy. Any entry and not every, unlike the `Accepted` rule above: an RFC partway built is
+/// `Accepted`, and a `Draft` has not reached that.
+#[test]
+fn a_draft_rfc_declares_nothing_that_exists() {
+    let shipped = Shipped::read();
+    let declaring = rfcs_declaring_commands();
+    let built = built_surface(&declaring);
+    let mut lagging = Vec::new();
+
+    for (number, path) in discover_rfc_files() {
+        let text = read(&path);
+        if header_status(&text) != "Draft" {
+            continue;
+        }
+        let commands = declared_commands(&text).unwrap_or_default();
+        let surfaces = declared_surfaces(&text).unwrap_or_default();
+        let present: Vec<&String> = commands
+            .iter()
+            .filter(|c| built.contains(*c))
+            .chain(surfaces.iter().filter(|e| shipped.has(e) == Some(true)))
+            .collect();
+        if !present.is_empty() {
+            lagging.push(format!("RFC-{number}: {present:?}"));
+        }
+    }
+
+    assert!(
+        lagging.is_empty(),
+        "{} RFC(s) read `Draft` and declare something the tree already has:\n  {}\nThe status is \
+         the stale copy — move it to `Accepted` where part is built or `Implemented` where all \
+         of it is, in the header and in docs/rfcs/README.md's index row.",
+        lagging.len(),
+        lagging.join("\n  ")
     );
 }
 

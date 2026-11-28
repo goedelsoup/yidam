@@ -1,6 +1,7 @@
 # RFC-0031 — A node's prose is not one field, and a finding is not a sentence
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `path yidam/sdks/rust/src/prose.rs`, `path yidam/cli/src/prose.rs`
 - **Track:** I26
 - **Relates to:**
   - RFC-0002 (which chose the YAML instance as the canonical graph, and whose bridge was never built)

@@ -9,10 +9,13 @@
 
 ## Summary
 
-`VERSIONING.md` promises a `claudesync` tool that reads a derived repo's `.yidam.toml`, reports
-drift against origin tags, and applies forward upgrades. No such tool exists, and nothing in the
-CLI reads `.yidam.toml` at all. The version pin — the one mechanism that was supposed to make
-drift *visible* — is enforced by nothing. This RFC specifies `yidam sync` (with a CI-gating
+When this RFC was written, `VERSIONING.md` promised a `claudesync` tool that read a derived
+repo's `.yidam.toml`, reported drift against origin tags, and applied forward upgrades. No such
+tool existed, and nothing in the CLI read `.yidam.toml` at all. The version pin — the one
+mechanism that was supposed to make drift *visible* — was enforced by nothing. The reader half
+has since been built: `clone` and `overlay` write the file (`yidam/cli/src/provenance.rs`), and
+`yidam/cli/src/upstream.rs` and more than a dozen other files under `yidam/cli/src/` read it. The
+commands below are still unbuilt. This RFC specifies `yidam sync` (with a CI-gating
 `yidam check-drift`), a real `.yidam.toml` reader, per-layer drift semantics, and exit codes. It
 standardizes the `cli`/`cli_ref` fields BOSC invented into the documented schema, and — crucially
 — composes with RFC-0001 and RFC-0003 so that drift for a *re-implementing* consumer is measured
@@ -21,23 +24,27 @@ is exactly current and its behavior already diverges.
 
 ## Problem
 
-**The tool was documented and never built.** `VERSIONING.md:28-47` prints the `.yidam.toml`
-schema and states: "`claudesync sync` reads `.yidam.toml` and reports drift against the origin
+This section records the tree as it stood when the RFC was written. The `claudesync` lines have
+since left `VERSIONING.md`, and the `.yidam.toml` reader and writer named in the summary have been
+built; the `sync`, `check-drift` and `upgrade` commands have not.
+
+**The tool was documented and never built.** `VERSIONING.md:28-47` printed the `.yidam.toml`
+schema and stated: "`claudesync sync` reads `.yidam.toml` and reports drift against the origin
 tags" (`VERSIONING.md:37`), and "`claudesync upgrade --template 0.2.0` fetches the target release
-and applies forward changes" (`VERSIONING.md:38`); the bootstrap layer repeats the promise at
-`VERSIONING.md:108-111`. The string `claudesync` occurs in the repository *only* on those three
-lines. There is no `claudesync` binary, no `sync` subcommand, and no `.yidam.toml` reader anywhere
-under `yidam/cli/src/`.
+and applies forward changes" (`VERSIONING.md:38`); the bootstrap layer repeated the promise at
+`VERSIONING.md:108-111`. The string `claudesync` occurred in the repository *only* on those three
+lines. There was no `claudesync` binary, no `sync` subcommand, and no `.yidam.toml` reader
+anywhere under `yidam/cli/src/`.
 
-**The only config the CLI reads is a different file.** `config.rs:16-24` loads
-`.yidam/config.toml` into `YidamConfig`, whose sole field is `[index] model`
+**The only config the CLI read was a different file.** `config.rs:16-24` loaded
+`.yidam/config.toml` into `YidamConfig`, whose sole field was `[index] model`
 (`config.rs:11-14`) — the *runtime* config (which embedding model to use), not the *provenance*
-pin. The root `.yidam.toml` that records what upstream you inherited is parsed by nobody.
+pin. The root `.yidam.toml` that records what upstream you inherited was parsed by nobody.
 
-**The pin file isn't even scaffolded.** The bootstrap command that stands up a derived repo
-(`overlay.rs:30-104`) copies `yidam/`, `BOOTSTRAP.md`, `sadhana/`, `samudaya/`, and
-`mise.yidam.toml` (`overlay.rs:90-96`) — but never writes a `.yidam.toml`. The pin file is thus
-neither generated nor read by upstream. Every derived repo hand-authors it, which is how the
+**The pin file wasn't even scaffolded.** The bootstrap command that stands up a derived repo
+(`overlay.rs:30-104`) copied `yidam/`, `BOOTSTRAP.md`, `sadhana/`, `samudaya/`, and
+`mise.yidam.toml` (`overlay.rs:90-96`) — but never wrote a `.yidam.toml`. The pin file was thus
+neither generated nor read by upstream. Every derived repo hand-authored it, which is how the
 schema fragmented: BOSC added two fields (`cli`, `cli_ref`) that appear in no yidam document.
 
 **BOSC makes the stakes concrete.** BOSC does not vendor the yidam tree or build the Rust CLI; it

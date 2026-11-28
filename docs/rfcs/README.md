@@ -60,27 +60,27 @@ re-deriving it.
 | [0027](0027-openai-profile.md) | I22 | A profile is a projection, not a second contract — the `openai` profile | Draft |
 | [0028](0028-kuten-layer.md) | I23 | The form a practice takes — the kuten layer | Implemented |
 | [0029](0029-write-tier.md) | I24 | A write is a capability a server declares, not a transport it happens to have — the MCP write tier | Accepted |
-| [0030](0030-standalone-editor.md) | I25 | The surface is beside the binary, and earns a version (`yidam-edit`) | Draft |
-| [0031](0031-node-prose-model.md) | I26 | A node's prose is not one field, and a finding is not a sentence — the node prose model | Draft |
-| [0032](0032-reference-grammar.md) | I27 | One name for a thing, and one parser that reads it — the reference grammar | Draft |
+| [0030](0030-standalone-editor.md) | I25 | The surface is beside the binary, and earns a version (`yidam-edit`) | Implemented |
+| [0031](0031-node-prose-model.md) | I26 | A node's prose is not one field, and a finding is not a sentence — the node prose model | Implemented |
+| [0032](0032-reference-grammar.md) | I27 | One name for a thing, and one parser that reads it — the reference grammar | Accepted |
 | [0033](0033-remote-vector-index.md) | I28 | A vector index a corpus is queried out of, not one it carries | Implemented |
-| [0034](0034-local-citation.md) | I29 | A claim resting on a node beside it (`cites:` without a package) | Draft |
+| [0034](0034-local-citation.md) | I29 | A claim resting on a node beside it (`cites:` without a package) | Implemented |
 | [0035](0035-class-extent.md) | I30 | What a class is meant to span, and what a hole in it is worth (`coverage:`) | Draft |
 | [0036](0036-yidam-level-change.md) | G6 | An yidam-level change, and the two shapes a derivation's report takes | Accepted |
 | [0037](0037-open-question-marker.md) | G7 | An open question is a node; `[open]` is a claim's standing | Accepted |
-| [0038](0038-rules-and-evidence.md) | G8 | A rule is separable from the essay that justifies it | Draft |
+| [0038](0038-rules-and-evidence.md) | G8 | A rule is separable from the essay that justifies it | Implemented |
 | [0039](0039-occasion-scoped-read.md) | G9 | A read is scoped to the occasion, not to the repository | Implemented |
-| [0040](0040-numeric-property-type.md) | G10 | A numeric property type | Draft |
-| [0041](0041-typed-property-columns.md) | G11 | Typed property columns, and a predicate on a ranked answer (`retrieve --where`) | Draft |
-| [0042](0042-typed-calculator-arm.md) | I31 | A calculator whose purity is a closed scope and a typecheck, not a norm — a typed, effect-tracked arm on the capability manifest | Draft |
+| [0040](0040-numeric-property-type.md) | G10 | A numeric property type | Implemented |
+| [0041](0041-typed-property-columns.md) | G11 | Typed property columns, and a predicate on a ranked answer (`retrieve --where`) | Implemented |
+| [0042](0042-typed-calculator-arm.md) | I31 | A calculator whose purity is a closed scope and a typecheck, not a norm — a typed, effect-tracked arm on the capability manifest | Implemented |
 | [0043](0043-inline-regen-and-count.md) | I32 | A figure published twice, computed once — an inline REGEN block and the `count` generator | Implemented |
-| [0044](0044-declared-value-set.md) | G12 | A declared value set | Draft |
+| [0044](0044-declared-value-set.md) | G12 | A declared value set | Implemented |
 | [0045](0045-derivation-check.md) | I33 | A refusal is declared, and a derivation is checked against it (`refuses:` and `yidam derive check`) | Implemented |
 | [0046](0046-quotation-property-type.md) | G13 | A quotation property type | Implemented |
 | [0047](0047-sealed-domain-articles.md) | I34 | A domain article is sealed by the genesis commit | Implemented |
 | [0048](0048-source-packs.md) | I35 | A source is named by what it is, and fetched by something the corpus did not write (source packs) | Implemented |
-| [0049](0049-warehouse-contract.md) | I36 | The ontology is the schema a pipeline loads, and the semantic layer reads (warehouse contract and the `textql` export) | Draft |
-| [0050](0050-list-property-type.md) | G14 | A list property type — scalar items, and records that carry their own standing | Draft |
+| [0049](0049-warehouse-contract.md) | I36 | The ontology is the schema a pipeline loads, and the semantic layer reads (warehouse contract and the `textql` export) | Implemented |
+| [0050](0050-list-property-type.md) | G14 | A list property type — scalar items, and records that carry their own standing | Implemented |
 | [0051](0051-code-artifact-pin.md) | I37 | A read of code names the commit it was read at, and the repository that commit is in (the code-artifact pin) | Implemented |
 | [0052](0052-receipt-revalidation.md) | I38 | A re-run that reproduces its outputs is recorded, not committed (receipt re-validation) | Implemented |
 | [0053](0053-derived-used-by.md) | I38 | `used-by` is derived from the citations, not stored beside them | Implemented |
@@ -91,7 +91,7 @@ re-deriving it.
 | [0058](0058-signal-citations.md) | I41 | A signal quoted in prose is a block that `regen` refreshes | Implemented |
 | [0059](0059-dataset-tables.md) | I42 | A table is a catalog entry that declares its columns | Implemented |
 | [0060](0060-embed-passages.md) | I43 | A node is embedded as passages, and scored by its best one | Implemented |
-| [0061](0061-unanswerable-open-claims.md) | I44 | An open claim may declare itself unanswerable, and the questions clock stops counting it | Draft |
+| [0061](0061-unanswerable-open-claims.md) | I44 | An open claim may declare itself unanswerable, and the questions clock stops counting it | Implemented |
 | [0062](0062-kuten-reads-the-corpus-register.md) | I45 | `kuten check` reads the corpus register, and no second profile ships | Implemented |
 | [0063](0063-tonpa-pins-an-export.md) | I46 | tonpa pins a dependency's export, and `derive check` reads it at that pin | Implemented |
 | [0064](0064-a-projected-corpus.md) | I47 | A projected corpus declares its producer and its id, and yidam stops assuming it was authored | Implemented |
@@ -147,6 +147,33 @@ and `source add`. Had its line said only `source`, the RFC would have had to rea
 on the day `check` shipped alone (#1329). An RFC that lands across several PRs keeps its true
 status this way until the last subcommand is built.
 
+## The Surface line
+
+Most RFCs specify no command. They add a lint check, an export format, an MCP tool, a guideline
+file or a parity fixture, and a status lagging behind any of those is the same stale copy (#1678
+found six). So an RFC names what else it specifies on a second header line:
+
+```markdown
+- **Surface:** `check local-citation-unresolved`, `export warehouse`, `path yidam/cli/src/prose.rs`
+```
+
+Each entry is `<kind> <name>`, comma-separated, and nothing else on the line. `rfc_status.rs`
+asks each kind of one record: `check` of the lint catalog golden
+(`yidam/sdks/parity/fixtures/reports/checks.json`), `tool` of `yidam/cli/mcp-contract.json`,
+`export` of the formats `yidam export --help` lists, and `path` of the working tree, relative to
+the repository root. Two rules hold over the Commands and Surface lines together:
+
+- A `Draft` RFC declares nothing that exists. One entry in the tree means the design was built,
+  in part or in whole, and the status moves to `Accepted` or `Implemented`.
+- An `Implemented` RFC declares nothing that does not exist. A renamed check or a moved file
+  fails it until the line follows.
+
+An `Accepted` RFC may name surface that all exists, because the line names what can be named.
+RFC-0032's check and parser ship and its §4.2 locator does not, and no entry could name a
+locator before it is built. The status is the place to record that, and the body says which part
+is open. An RFC whose unbuilt surface can be named should name it: RFC-0035's two checks are the
+example, and the day one of them ships, `Draft` stops passing.
+
 ## RFC template
 
 Every RFC in this directory follows this shape:
@@ -156,6 +183,7 @@ Every RFC in this directory follows this shape:
 
 - **Status:** Draft
 - **Commands:** `<name>`, `<name>`  — only where this RFC specifies commands; see above
+- **Surface:** `<kind> <name>`, `<kind> <name>`  — only where this RFC specifies a check, tool, export or path; see above
 - **Track:** I<n>
 - **Relates to:**
   - RFC-000Y (what this takes from it, in a clause)

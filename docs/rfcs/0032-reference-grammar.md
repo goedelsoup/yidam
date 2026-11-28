@@ -1,6 +1,7 @@
 # RFC-0032 — One name for a thing, and one parser that reads it
 
-- **Status:** Draft
+- **Status:** Accepted
+- **Surface:** `check reference-not-in-the-grammar`, `path yidam/sdks/parity/fixtures/parse_reference`
 - **Track:** I27
 - **Relates to:**
   - RFC-0005 (which declared the `yidam://` scheme normative for MCP resources; §4.1 amends that section rather than contradicting it)

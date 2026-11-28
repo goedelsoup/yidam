@@ -1,6 +1,7 @@
 # RFC-0030 — The surface is beside the binary, and earns a version (`yidam-edit`)
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `path yidam/editors/web/package.json`
 - **Track:** I25
 - **Relates to:**
   - RFC-0016 (the editor surface this is the third client of, and whose boundary it inherits — no longer unbreakable, and therefore guarded)

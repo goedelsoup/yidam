@@ -1,6 +1,7 @@
 # RFC-0041 — Typed property columns, and a predicate on a ranked answer
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `path yidam/sdks/parity/mcp/cases/retrieve/where-the-canonical-interval.json`
 - **Track:** G11
 - **Relates to:**
   - RFC-0018 (the query surface, whose filter grammar this RFC reuses verbatim rather than restating — `where` is the text inside a step's `[...]`)
