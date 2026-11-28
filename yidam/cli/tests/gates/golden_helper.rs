@@ -1,8 +1,9 @@
 //! The golden helper's rule, and the claim that it is the only one (#1634).
 //!
-//! `common::golden` is one file compiled into three targets, so its rule is tested once,
-//! here, against an environment passed in: setting `UPDATE_GOLDENS` or `CI` in a test would
-//! change what every other test running beside it in this process decides.
+//! `common::golden` is one file compiled into four targets (the harness's ci-report test is
+//! the fourth, #1766), so its rule is tested once, here, against an environment passed in:
+//! setting `UPDATE_GOLDENS` or `CI` in a test would change what every other test running
+//! beside it in this process decides.
 //!
 //! The last two tests hold what the helper cannot hold by existing: that nothing else in this
 //! crate reads the variable, and that the retired names are written nowhere a person would
@@ -142,21 +143,30 @@ fn a_long_diff_is_cut_and_counted() {
     assert!(shown.contains("more diff lines"), "{shown}");
 }
 
-/// Every reading of the variable in this crate goes through `golden::updating`, so the rule
-/// above is the rule everywhere. A site reading the environment itself would rewrite under
-/// CI, or ignore a retired name, without anything here noticing.
+/// Every reading of the variable in this crate, and in the harness workspace, goes through
+/// `golden::updating`, so the rule above is the rule everywhere. A site reading the
+/// environment itself would rewrite under CI, or ignore a retired name, without anything here
+/// noticing. The harness is a separate cargo workspace, so it is walked by path (#1766); its
+/// one golden compiles the helper in rather than copying it, which is held here too.
 #[test]
 fn nothing_else_in_the_crate_reads_the_variable() {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let helper = Path::new("tests/common/golden.rs");
     let quoted = format!("\"{VARIABLE}\"");
+    let harness = crate_dir.join("../tests/harness");
     let mut readers = Vec::new();
-    for dir in ["src", "tests"] {
-        for entry in repo_walk(&crate_dir.join(dir)) {
+    let mut scanned = 0usize;
+    for dir in [
+        crate_dir.join("src"),
+        crate_dir.join("tests"),
+        harness.clone(),
+    ] {
+        for entry in repo_walk(&dir) {
             let path = entry.path();
             if path.extension().is_none_or(|e| e != "rs") {
                 continue;
             }
+            scanned += 1;
             let rel = path.strip_prefix(crate_dir).unwrap_or(path);
             let text = std::fs::read_to_string(path).unwrap_or_default();
             if rel != helper && text.contains(&quoted) {
@@ -168,6 +178,17 @@ fn nothing_else_in_the_crate_reads_the_variable() {
         readers.is_empty(),
         "{readers:?} spell {quoted} as a string, so they read it without `golden::updating` \
          and its refusals. Call `crate::common::golden::updating()` (or `assert`/`check`)."
+    );
+    assert!(
+        scanned > 100,
+        "only {scanned} Rust files read; the walk is looking at the wrong tree"
+    );
+
+    let report = std::fs::read_to_string(harness.join("ci-report/tests/quality_report.rs"))
+        .expect("the ci-report golden test");
+    assert!(
+        report.contains("cli/tests/common/golden.rs") && report.contains("golden::assert("),
+        "the ci-report golden test no longer compiles the one helper and compares through it"
     );
 }
 
