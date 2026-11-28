@@ -160,6 +160,32 @@ fn a_misspelt_key_fails_the_manifest() {
     assert_refused(dir.path(), "min_intreval");
 }
 
+/// A `[licence]` whose `attribution` is not a string fails the manifest, and the finding
+/// names the pack and the key (#1682). It is not read as a pack that states no licence.
+#[test]
+fn a_malformed_licence_fails_the_manifest_by_pack_and_key() {
+    let dir = corpus();
+    pack(
+        &dir.path().join(".yidam/sources/scholarly"),
+        &format!(
+            "{GOOD}\n[licence]\nname = \"n\"\nid = \"OGL-UK-3.0\"\nurl = \"https://e.org/\"\nattribution = 3\n"
+        ),
+    );
+    let (code, said, report) = check(dir.path());
+    assert_ne!(code, 0, "refused nothing:\n{said}");
+    let found = report["pack_findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["severity"] == "error")
+        .unwrap_or_else(|| panic!("no error:\n{said}"));
+    assert_eq!(found["pack"], "scholarly", "{said}");
+    assert!(
+        found["message"].as_str().unwrap().contains("attribution"),
+        "{said}"
+    );
+}
+
 #[test]
 fn each_scheme_rule_is_held() {
     for (from, to, needle) in [

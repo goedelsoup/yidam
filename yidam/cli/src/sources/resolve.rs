@@ -570,6 +570,8 @@ pub const TEMPLATE_SCHEMES: &[(&str, &str)] = &[
     ("ia-file", "archive"),
     ("irs", "us-federal"),
     ("irs-990", "us-federal"),
+    ("legislation", "legislation-uk"),
+    ("legislation-at", "legislation-uk"),
     ("ncei", "us-federal"),
     ("nces", "us-federal"),
     ("pmc", "scholarly"),
@@ -767,6 +769,69 @@ resolve = { template = "https://web.archive.org/web/{ts}id_/{url}" }
                 table["scheme"][scheme]["type"].as_str(),
                 Some("dataset"),
                 "{scheme}"
+            );
+        }
+    }
+
+    /// The shipped `legislation-uk` pack (#1682): latest and dated, whole and by section, each
+    /// to legislation.gov.uk's own `data.xml`. An EU-derived type, a regnal-year Act, an
+    /// instrument's regulation, and a version on the undated scheme are not identifiers here.
+    #[test]
+    fn the_shipped_legislation_uk_pack_resolves_uk_types_and_refuses_eu_ones() {
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../sources/legislation-uk/pack.toml"),
+        )
+        .unwrap();
+        let e = Enabled::from_packs(&[pack("legislation-uk", Origin::Vendored, &src)]);
+        let url = |id: &str| e.resolve(id).map(|r| r.url);
+        for (id, want) in [
+            (
+                "legislation:ukpga/2018/12/section/1",
+                "https://www.legislation.gov.uk/ukpga/2018/12/section/1/data.xml",
+            ),
+            (
+                "legislation:ukpga/2018/12",
+                "https://www.legislation.gov.uk/ukpga/2018/12/data.xml",
+            ),
+            (
+                "legislation:asp/2010/13/section/26A",
+                "https://www.legislation.gov.uk/asp/2010/13/section/26A/data.xml",
+            ),
+            (
+                "legislation:uksi/2019/419",
+                "https://www.legislation.gov.uk/uksi/2019/419/data.xml",
+            ),
+            (
+                "legislation-at:ukpga/2018/12/section/1@2019-01-01",
+                "https://www.legislation.gov.uk/ukpga/2018/12/section/1/2019-01-01/data.xml",
+            ),
+            (
+                "legislation-at:anaw/2016/1@enacted",
+                "https://www.legislation.gov.uk/anaw/2016/1/enacted/data.xml",
+            ),
+            (
+                "legislation-at:nisr/2020/1@made",
+                "https://www.legislation.gov.uk/nisr/2020/1/made/data.xml",
+            ),
+        ] {
+            assert_eq!(url(id).unwrap(), want, "{id}");
+        }
+        for refused in [
+            "legislation:eur/2016/679",
+            "legislation:eut/2016/679",
+            "legislation-at:eur/2016/679@2020-12-31",
+            "legislation:ukpga/Vict/63/10",
+            "legislation:uksi/2019/419/regulation/2",
+            "legislation:ukpga/2018/12@2019-01-01",
+            "legislation-at:ukpga/2018/12",
+            "legislation-at:ukpga/2018/12@latest",
+            "legislation:ukpga/2018/12/section/1/../../x",
+        ] {
+            assert!(
+                matches!(url(refused), Err(Refusal::Malformed { .. })),
+                "{refused}: {:?}",
+                url(refused).map_err(|r| format!("{r:?}"))
             );
         }
     }

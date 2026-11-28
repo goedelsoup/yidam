@@ -51,9 +51,16 @@ fn range(manifest: &str) -> String {
 }
 
 #[test]
-fn the_template_ships_scholarly_archive_courts_socrata_and_us_federal() {
+fn the_template_ships_scholarly_archive_courts_socrata_us_federal_and_legislation_uk() {
     let names: Vec<String> = shipped().into_iter().map(|(n, _)| n).collect();
-    for want in ["archive", "courts", "scholarly", "socrata", "us-federal"] {
+    for want in [
+        "archive",
+        "courts",
+        "legislation-uk",
+        "scholarly",
+        "socrata",
+        "us-federal",
+    ] {
         assert!(names.iter().any(|n| n == want), "{names:?}");
     }
 }
