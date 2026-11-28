@@ -102,6 +102,17 @@ The draft is `obtained: false`, with the pack's `entry.md` as its body.
 `--fetch` then runs `catalog-fetch` on it, as a second commit.
 Neither command writes a node.
 
+A bibliography you already keep can be drafted in one step:
+
+```sh
+yidam source import references.bib
+```
+
+`source import` reads BibTeX or CSL-JSON, and asks no publisher.
+Each record's DOI is resolved through the pack that declares `doi`.
+The drafts go on a `propose/import/…` branch, and each refused record is named.
+[The CLI reference](cli-reference.md#source-packs) says what it refuses.
+
 ## Use a pack another corpus wrote
 
 Pin each pack under `prelude_sources` in `.yidam/decisions/proposals.yml`:

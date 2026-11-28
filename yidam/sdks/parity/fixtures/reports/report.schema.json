@@ -4735,6 +4735,152 @@
           }
         }
       }
+    },
+    "import": {
+      "type": "object",
+      "description": "`source import` only. What a BibTeX or CSL-JSON file made: one draft catalog entry per record that could be drafted, and each record that could not, with why. Every entry is on one `catalog:` commit on a proposal branch; the checkout is not touched. The exit is nonzero when any record is refused.",
+      "required": [
+        "file",
+        "from",
+        "records",
+        "entries",
+        "refused",
+        "branch",
+        "commit",
+        "unchanged"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "The file, as the command line named it."
+        },
+        "from": {
+          "type": "string",
+          "enum": [
+            "bibtex",
+            "csl-json"
+          ],
+          "description": "`--from`, or what the file's extension, then its first character, says it is."
+        },
+        "records": {
+          "type": "integer",
+          "description": "How many records the file holds: `entries` and `refused` together."
+        },
+        "entries": {
+          "type": "array",
+          "description": "One row per record drafted, in the file's order.",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "entry",
+              "path",
+              "type",
+              "identifier",
+              "pack",
+              "url"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "The record's key, as the file spells it."
+              },
+              "entry": {
+                "type": "string",
+                "description": "The entry's file stem and `name:`: the key, as a slug."
+              },
+              "path": {
+                "type": "string",
+                "description": "`.yidam/catalog/<entry>.md`."
+              },
+              "type": {
+                "type": "string",
+                "description": "The catalog type the record's type maps to."
+              },
+              "identifier": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The `doi:` identifier, a `kind: identifier` location. Null when the record has no DOI."
+              },
+              "pack": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The pack whose scheme resolved the identifier. Null when there is none, or no enabled pack declares `doi`."
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The record's URL, a `kind: url` location. Null when it has none, or it is the DOI's own address."
+              }
+            }
+          }
+        },
+        "refused": {
+          "type": "array",
+          "description": "One row per record not written, in the file's order.",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "line",
+              "reason"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "line": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The line the record starts on. Null for CSL-JSON."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why: no key, no title, DOI or URL, an unmapped type, a key or DOI on two records, a DOI its scheme refuses, or an entry already in the catalog."
+              }
+            }
+          }
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`propose/import/<file stem>/<short HEAD>`: where the entries are, or would be under `--dry-run`. Null when no record was drafted."
+        },
+        "commit": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The `catalog:` commit this run wrote. Null under `--dry-run`, when nothing was drafted, and when the branch already held these entries.",
+          "required": [
+            "sha",
+            "subject"
+          ],
+          "properties": {
+            "sha": {
+              "type": "string"
+            },
+            "subject": {
+              "type": "string",
+              "description": "`catalog: <n> entries from <file name>`."
+            }
+          }
+        },
+        "unchanged": {
+          "type": "boolean",
+          "description": "The branch already held exactly these entries, so nothing moved."
+        }
+      }
     }
   }
 }

@@ -2684,6 +2684,88 @@ export interface YidamReportEnvelope {
      */
     unfollowed: string[];
   }[];
+  /**
+   * `source import` only. What a BibTeX or CSL-JSON file made: one draft catalog entry per record that could be drafted, and each record that could not, with why. Every entry is on one `catalog:` commit on a proposal branch; the checkout is not touched. The exit is nonzero when any record is refused.
+   */
+  import?: {
+    /**
+     * The file, as the command line named it.
+     */
+    file: string;
+    /**
+     * `--from`, or what the file's extension, then its first character, says it is.
+     */
+    from: "bibtex" | "csl-json";
+    /**
+     * How many records the file holds: `entries` and `refused` together.
+     */
+    records: number;
+    /**
+     * One row per record drafted, in the file's order.
+     */
+    entries: {
+      /**
+       * The record's key, as the file spells it.
+       */
+      key: string;
+      /**
+       * The entry's file stem and `name:`: the key, as a slug.
+       */
+      entry: string;
+      /**
+       * `.yidam/catalog/<entry>.md`.
+       */
+      path: string;
+      /**
+       * The catalog type the record's type maps to.
+       */
+      type: string;
+      /**
+       * The `doi:` identifier, a `kind: identifier` location. Null when the record has no DOI.
+       */
+      identifier: string | null;
+      /**
+       * The pack whose scheme resolved the identifier. Null when there is none, or no enabled pack declares `doi`.
+       */
+      pack: string | null;
+      /**
+       * The record's URL, a `kind: url` location. Null when it has none, or it is the DOI's own address.
+       */
+      url: string | null;
+    }[];
+    /**
+     * One row per record not written, in the file's order.
+     */
+    refused: {
+      key: string;
+      /**
+       * The line the record starts on. Null for CSL-JSON.
+       */
+      line: number | null;
+      /**
+       * Why: no key, no title, DOI or URL, an unmapped type, a key or DOI on two records, a DOI its scheme refuses, or an entry already in the catalog.
+       */
+      reason: string;
+    }[];
+    /**
+     * `propose/import/<file stem>/<short HEAD>`: where the entries are, or would be under `--dry-run`. Null when no record was drafted.
+     */
+    branch: string | null;
+    /**
+     * The `catalog:` commit this run wrote. Null under `--dry-run`, when nothing was drafted, and when the branch already held these entries.
+     */
+    commit: {
+      sha: string;
+      /**
+       * `catalog: <n> entries from <file name>`.
+       */
+      subject: string;
+    } | null;
+    /**
+     * The branch already held exactly these entries, so nothing moved.
+     */
+    unchanged: boolean;
+  };
 }
 export interface ALintCheck {
   id: CheckId;

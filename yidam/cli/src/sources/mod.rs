@@ -51,6 +51,8 @@
 //! without it says so once per pack that declares a transform, as an info finding, and checks
 //! the rest.
 
+pub(crate) mod bibliography;
+pub(crate) mod bibtex;
 pub mod draft;
 pub mod lookup;
 pub mod manifest;

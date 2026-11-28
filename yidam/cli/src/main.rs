@@ -1026,8 +1026,8 @@ enum Command {
     /// A pack names a family of sources by identifier — `doi:…`, `pmc:…` — and says how each
     /// resolves to an address. A corpus writes its own in `.yidam/sources/` and vendors others
     /// by pinning them in `prelude_sources`. `check` holds both to the pack format offline, and
-    /// is the CI gate for a pack the corpus wrote. `list` and `search` write nothing; `add`
-    /// writes a draft catalog entry, `obtained: false`, as a `catalog:` commit.
+    /// is the CI gate for a pack the corpus wrote. `list` and `search` write nothing; `add` and
+    /// `import` write draft catalog entries, `obtained: false`, as `catalog:` commits.
     Source {
         #[command(flatten)]
         root: RootArg,

@@ -157,7 +157,8 @@ impl Draft {
             .map(|(_, v)| v.as_str())
     }
 
-    fn settled(mut self) -> Self {
+    /// The draft with [`Self::unfilled`] read off its fields.
+    pub(crate) fn settled(mut self) -> Self {
         self.unfilled = DRAFT_FIELDS
             .iter()
             .zip([&self.name, &self.kind, &self.date, &self.description])

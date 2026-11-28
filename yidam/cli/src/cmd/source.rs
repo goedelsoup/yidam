@@ -1,7 +1,7 @@
 //! `yidam source` — the source packs a corpus resolves identifiers through (RFC-0048 §4).
 //!
-//! Four subcommands over one [`crate::sources::load`]: `check` (#1315), and `list`, `search`
-//! and `add` (#1316).
+//! Five subcommands over one [`crate::sources::load`]: `check` (#1315), `list`, `search` and
+//! `add` (#1316), and `import` (#1675).
 //!
 //! # `check` is offline, and is the gate for an authored pack
 //!
@@ -18,6 +18,14 @@
 //! node and never writes `obtained: true`. Saying a source was read stays a person's commit, or
 //! a `catalog-fetch` that recorded the bytes, which `--fetch` runs as a second commit.
 //!
+//! # `import` writes onto a proposal branch, not the checkout
+//!
+//! `import` reads a BibTeX or CSL-JSON file and drafts an entry per record, as `add` would
+//! draft one per identifier. A bibliography is tens or hundreds of sources at once, so the
+//! entries land as one `catalog:` commit on `propose/import/<file>/<head>`, built in a
+//! temporary index. The checkout is not touched, and the branch is reviewed and merged like
+//! any proposal. It asks no publisher: what a record says is what the entry says.
+//!
 //! # `--offline`
 //!
 //! `search` and `add` ask a publisher, and both take `--offline`, which answers from the pack's
@@ -26,7 +34,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
@@ -34,13 +42,15 @@ use serde::Serialize;
 
 use crate::cmd::catalog::location::{self, Context as Asking};
 use crate::cmd::catalog::{self, transport};
-use crate::cmd::operational::{Commit, Writer};
+use crate::cmd::operational::{Commit, Detached, Writer};
+use crate::cmd::propose::write;
 use crate::report::Format;
-use crate::sources::draft::{self, Answered, Asker, Needs, Resolved};
+use crate::sources::bibliography::{self, Record};
+use crate::sources::draft::{self, Answered, Asker, Located, Needs, Resolved};
 use crate::sources::manifest::{self, Manifest};
-use crate::sources::resolve::{self, Enabled};
+use crate::sources::resolve::{self, Enabled, Refusal};
 use crate::sources::search::{self, Candidate};
-use crate::sources::transform;
+use crate::sources::transform::{self, Draft};
 use crate::sources::{self, Origin, Pack, Severity};
 
 #[derive(Debug, Subcommand)]
@@ -103,6 +113,27 @@ pub enum SourceCommand {
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
     },
+    /// Draft a catalog entry per record of a BibTeX or CSL-JSON file, on a proposal branch
+    ///
+    /// Each record becomes `.yidam/catalog/<key>.md`, written `obtained: false`. A DOI is a
+    /// `doi:` identifier and a URL is a location. A record that cannot be drafted is refused
+    /// by its key with the reason, and the run exits nonzero. Nothing is fetched. The entries
+    /// land as one `catalog:` commit on `propose/import/<file>/<head>`.
+    Import {
+        /// A `.bib` file, or a CSL-JSON `.json` file.
+        file: PathBuf,
+        /// The file's format, when its extension does not say.
+        #[arg(long, value_enum)]
+        from: Option<bibliography::Format>,
+        /// Replace the proposal branch when it already holds a different import.
+        #[arg(long, conflicts_with = "dry_run")]
+        force: bool,
+        /// Read and draft every record, and report; write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
 }
 
 pub fn run(root: Option<&Path>, sub: SourceCommand) -> Result<()> {
@@ -125,6 +156,13 @@ pub fn run(root: Option<&Path>, sub: SourceCommand) -> Result<()> {
             dry_run,
             format,
         } => add(&root, &identifiers, fetch, offline, dry_run, format),
+        SourceCommand::Import {
+            file,
+            from,
+            force,
+            dry_run,
+            format,
+        } => import(&root, &file, from, force, dry_run, format),
     }
 }
 
@@ -756,6 +794,17 @@ pub(crate) fn slug_for(r: &Resolved) -> String {
         .as_deref()
         .filter(|n| !n.trim().is_empty())
         .unwrap_or(&r.identifier);
+    let out = slug(from);
+    if out.is_empty() {
+        "source".into()
+    } else {
+        out
+    }
+}
+
+/// `from` lowercased, each run of anything but ASCII letters and digits one `-`, and cut to
+/// sixty characters at a word boundary. Empty when `from` holds no letter or digit.
+fn slug(from: &str) -> String {
     let mut out = String::new();
     for c in from.chars() {
         if c.is_ascii_alphanumeric() {
@@ -770,11 +819,7 @@ pub(crate) fn slug_for(r: &Resolved) -> String {
         let cut = out[..60].rfind('-').unwrap_or(60);
         out.truncate(cut);
     }
-    if out.is_empty() {
-        "source".into()
-    } else {
-        out
-    }
+    out
 }
 
 /// `base`, or `base-2`, `base-3`… — the first that is neither on disk nor taken by this run.
@@ -819,7 +864,10 @@ pub(crate) fn frontmatter(entry: &str, r: &Resolved) -> String {
     if let Some(ttl) = r.ttl_days {
         let _ = writeln!(out, "ttl_days: {ttl}");
     }
-    out.push_str("location:\n");
+    // An imported record with neither a DOI nor a URL has nowhere to be found yet.
+    if !r.locations.is_empty() {
+        out.push_str("location:\n");
+    }
     for l in &r.locations {
         out.push_str("  - kind: identifier\n");
         let _ = writeln!(out, "    value: {}", scalar(&l.identifier));
@@ -908,5 +956,491 @@ fn render_add(r: &AddReport, dry_run: bool, fetch: bool) {
     if fetch {
         println!();
         print!("{}", catalog::render_fetched(&r.fetched, false));
+    }
+}
+
+// ── import ───────────────────────────────────────────────────────────────────────────────
+
+#[derive(Serialize)]
+struct ImportReport {
+    import: Imported,
+}
+
+/// What `source import` made of a bibliography.
+#[derive(Serialize)]
+struct Imported {
+    /// The file, as it was named on the command line.
+    file: String,
+    from: bibliography::Format,
+    /// How many records the file holds: `entries` and `refused` together.
+    records: usize,
+    entries: Vec<ImportedEntry>,
+    refused: Vec<RefusedRecord>,
+    /// The proposal branch the entries are on, or would be on under `--dry-run`. Null when
+    /// no record could be drafted.
+    branch: Option<String>,
+    /// The `catalog:` commit this run wrote. Null on `--dry-run`, when nothing was drafted,
+    /// and when the branch already held these entries.
+    commit: Option<Commit>,
+    /// The branch already held exactly these entries, so nothing moved.
+    unchanged: bool,
+}
+
+#[derive(Serialize)]
+struct ImportedEntry {
+    /// The record's key, as the file spells it.
+    key: String,
+    /// The entry's file stem and `name:`: the key, as a slug.
+    entry: String,
+    path: String,
+    #[serde(rename = "type")]
+    kind: String,
+    /// The `doi:` identifier, when the record has a DOI.
+    identifier: Option<String>,
+    /// The pack whose scheme resolved the identifier. Null when no enabled pack declares it,
+    /// and the identifier is written as it is.
+    pack: Option<String>,
+    url: Option<String>,
+}
+
+#[derive(Serialize)]
+struct RefusedRecord {
+    key: String,
+    /// The line the record starts on. BibTeX only.
+    line: Option<usize>,
+    reason: String,
+}
+
+/// Answers nothing: `import` drafts from the file, and asks no publisher.
+struct Unasked;
+
+impl Asker for Unasked {
+    fn answered(&self) -> Answered {
+        Answered::Fixture
+    }
+    fn ask(&mut self, _: &Pack, _: &Manifest, _: &str, _: &str) -> Result<Vec<u8>, String> {
+        Err("`source import` drafts from the file, and asks no publisher".into())
+    }
+}
+
+/// A record that will be written, with what it is written from.
+struct Planned {
+    key: String,
+    entry: String,
+    resolved: Resolved,
+    url: Option<String>,
+}
+
+/// What every record is checked against: the packs, the catalog, and the rest of the file.
+struct Checking<'a> {
+    root: &'a Path,
+    packs: &'a [Pack],
+    enabled: Enabled,
+    /// [`catalogued`], lowercased: a DOI is the same DOI in either case.
+    held: HashMap<String, String>,
+    records: &'a [Record],
+    by_entry: HashMap<String, Vec<usize>>,
+    by_doi: HashMap<String, Vec<usize>>,
+    from: bibliography::Format,
+}
+
+fn import(
+    root: &Path,
+    file: &Path,
+    from: Option<bibliography::Format>,
+    force: bool,
+    dry_run: bool,
+    format: Format,
+) -> Result<()> {
+    let text =
+        std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    let from = from.unwrap_or_else(|| bibliography::Format::detect(file, &text));
+    let records = bibliography::read(from, &text)
+        .map_err(|e| anyhow::anyhow!("{}: {e}. Nothing was written.", file.display()))?;
+
+    let packs = sources::load(root)?;
+    let enabled = Enabled::from_packs(&packs);
+    let held = catalogued(&crate::paths::yidam_catalog_dir(root), &enabled)
+        .into_iter()
+        .map(|(k, v)| (k.to_lowercase(), v))
+        .collect();
+    // A key or a DOI on two records makes each of them a guess, so every one is refused.
+    let mut by_entry: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut by_doi: HashMap<String, Vec<usize>> = HashMap::new();
+    for (n, r) in records.iter().enumerate() {
+        by_entry.entry(slug(&r.key)).or_default().push(n);
+        if let Some(d) = &r.doi {
+            by_doi.entry(d.to_lowercase()).or_default().push(n);
+        }
+    }
+    let checking = Checking {
+        root,
+        packs: &packs,
+        enabled,
+        held,
+        records: &records,
+        by_entry,
+        by_doi,
+        from,
+    };
+
+    let mut planned = Vec::new();
+    let mut refused = Vec::new();
+    for r in &records {
+        match checking.plan(r) {
+            Ok(p) => planned.push(p),
+            Err(reason) => refused.push(RefusedRecord {
+                key: r.key.clone(),
+                line: r.line,
+                reason,
+            }),
+        }
+    }
+
+    let mut report = Imported {
+        file: file.display().to_string(),
+        from,
+        records: records.len(),
+        entries: planned.iter().map(entry_of).collect(),
+        refused,
+        branch: None,
+        commit: None,
+        unchanged: false,
+    };
+    if !planned.is_empty() {
+        let (full, short) = write::head(root)?;
+        let stem = slug(&file.file_stem().unwrap_or_default().to_string_lossy());
+        let branch = format!(
+            "propose/import/{}/{short}",
+            if stem.is_empty() {
+                "bibliography"
+            } else {
+                &stem
+            }
+        );
+        if !dry_run {
+            let name = file.file_name().map_or_else(
+                || file.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            let landing = Landing {
+                head: &full,
+                branch: &branch,
+                name: &name,
+                from,
+                force,
+            };
+            let landed = land(root, &landing, &planned, &report.refused)?;
+            report.unchanged = landed.is_none();
+            report.commit = landed;
+        }
+        report.branch = Some(branch);
+    }
+    let passed = report.refused.is_empty();
+    crate::report::gate(root, format, ImportReport { import: report }, passed, |r| {
+        render_import(&r.import, dry_run);
+    })
+}
+
+fn entry_of(p: &Planned) -> ImportedEntry {
+    let r = &p.resolved;
+    ImportedEntry {
+        key: p.key.clone(),
+        entry: p.entry.clone(),
+        path: format!(".yidam/catalog/{}.md", p.entry),
+        kind: r.draft.kind.clone().unwrap_or_default(),
+        identifier: r.locations.first().map(|l| l.identifier.clone()),
+        pack: (!r.pack.is_empty()).then(|| r.pack.clone()),
+        url: p.url.clone(),
+    }
+}
+
+impl Checking<'_> {
+    /// The records `ns` names, by key and line, for a refusal to point at.
+    fn named(&self, ns: &[usize]) -> String {
+        ns.iter()
+            .map(|n| {
+                let o = &self.records[*n];
+                match o.line {
+                    Some(l) => format!("`{}` (line {l})", o.key),
+                    None => format!("`{}`", o.key),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// Whether `r` can be drafted, and what from. `Err` is why it is refused, in words a
+    /// person correcting the file can act on.
+    fn plan(&self, r: &Record) -> Result<Planned, String> {
+        if r.key.trim().is_empty() {
+            return Err("it has no key, so nothing names its entry".into());
+        }
+        let entry = slug(&r.key);
+        if entry.is_empty() {
+            return Err(format!(
+                "its key `{}` holds no letter or digit to name an entry by",
+                r.key
+            ));
+        }
+        let same = &self.by_entry[&entry];
+        if same.len() > 1 {
+            return Err(format!(
+                "its key names the entry `{entry}`, as {} records' keys do: {}",
+                same.len(),
+                self.named(same)
+            ));
+        }
+        let Some(kind) = bibliography::catalog_type(self.from, &r.kind) else {
+            return Err(format!(
+                "`{}` is not a type the importer maps to a catalog type; it maps {}",
+                r.kind,
+                bibliography::known_types(self.from)
+                    .iter()
+                    .map(|(k, _)| *k)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        };
+        if r.title.is_none() && r.doi.is_none() && r.url.is_none() {
+            return Err("it has no title, no DOI and no URL, so nothing names the source".into());
+        }
+        let rel = format!(".yidam/catalog/{entry}.md");
+        if self.root.join(&rel).exists() {
+            return Err(format!("{rel} is already in the catalog"));
+        }
+        let draft = Draft {
+            name: r.title.clone(),
+            kind: Some(kind.to_string()),
+            date: r.date.clone(),
+            description: Some(bibliography::description(r)),
+            ..Draft::default()
+        }
+        .settled();
+        // The address the DOI resolves to is not a second location.
+        let url = r
+            .url
+            .clone()
+            .filter(|u| r.doi.as_deref() != Some(bibliography::normalize_doi(u).as_str()));
+        let planned = |resolved| Planned {
+            key: r.key.clone(),
+            entry: entry.clone(),
+            resolved,
+            url: url.clone(),
+        };
+        let Some(doi) = &r.doi else {
+            return Ok(planned(unresolved(
+                url.clone().unwrap_or_else(|| r.key.clone()),
+                Vec::new(),
+                draft,
+            )));
+        };
+        let same = &self.by_doi[&doi.to_lowercase()];
+        if same.len() > 1 {
+            return Err(format!(
+                "its DOI `{doi}` is on {} records: {}",
+                same.len(),
+                self.named(same)
+            ));
+        }
+        let id = format!("doi:{doi}");
+        if let Some(at) = self.held.get(&self.enabled.source_of(&id).to_lowercase()) {
+            return Err(format!(
+                "`{id}` is already catalogued in {at}; a second entry for one source would \
+                 split what is said about it"
+            ));
+        }
+        let resolved = match self.enabled.resolve(&id) {
+            // A corpus without the scholarly pack still records the DOI, as it did before
+            // packs, and a fetch passes over it.
+            Err(Refusal::NoPack { .. }) => {
+                let located = Located {
+                    identifier: id.clone(),
+                    url: String::new(),
+                    via: None,
+                    read_off: None,
+                };
+                unresolved(id, vec![located], draft)
+            }
+            Err(refusal) => return Err(refusal.message(&id)),
+            Ok(_) => {
+                let mut resolved = draft::resolve(self.root, self.packs, &id, &mut Unasked)?;
+                // Nothing was asked, so no describe named a further identifier to follow.
+                resolved.locations.truncate(1);
+                resolved.unfollowed.clear();
+                resolved.answered = None;
+                resolved.draft = draft;
+                resolved
+            }
+        };
+        Ok(planned(resolved))
+    }
+}
+
+/// A record no pack resolves: its own fields, and the template every entry starts from.
+fn unresolved(identifier: String, locations: Vec<Located>, draft: Draft) -> Resolved {
+    Resolved {
+        identifier,
+        pack: String::new(),
+        locations,
+        draft,
+        ttl_days: None,
+        answered: None,
+        unfollowed: Vec::new(),
+        body: draft::ENTRY_TEMPLATE.to_string(),
+    }
+}
+
+/// An imported entry: [`frontmatter`] and [`body`], with the record's URL as a location.
+fn import_text(entry: &str, r: &Resolved, url: Option<&str>) -> String {
+    let mut fm = frontmatter(entry, r);
+    if let Some(u) = url {
+        if r.locations.is_empty() {
+            fm.push_str("location:\n");
+        }
+        fm.push_str("  - kind: url\n");
+        let _ = writeln!(fm, "    value: {}", scalar(u));
+        fm.push_str("    description: the address the bibliography gives\n");
+    }
+    format!("---\n{fm}---\n\n{}", body(r))
+}
+
+fn tree_of(root: &Path, rev: &str) -> Option<String> {
+    write::git(root, None, &["rev-parse", &format!("{rev}^{{tree}}")], None).ok()
+}
+
+/// Where an import's commit goes, and what it is called.
+struct Landing<'a> {
+    /// The full sha the commit is built on.
+    head: &'a str,
+    branch: &'a str,
+    /// The file's name, for the subject.
+    name: &'a str,
+    from: bibliography::Format,
+    force: bool,
+}
+
+/// Write the entries as one `catalog:` commit built on `HEAD` in a temporary index, and move
+/// the branch to it. `None` when the branch already holds exactly these entries.
+///
+/// The checkout is not touched. A branch holding something else is refused unless `--force`,
+/// for the reason `propose` refuses: it may be somebody's review in progress.
+fn land(
+    root: &Path,
+    to: &Landing,
+    planned: &[Planned],
+    refused: &[RefusedRecord],
+) -> Result<Option<Commit>> {
+    write::require_committed_corpus(root)?;
+    let files: Vec<(String, String)> = planned
+        .iter()
+        .map(|p| {
+            (
+                format!(".yidam/catalog/{}.md", p.entry),
+                import_text(&p.entry, &p.resolved, p.url.as_deref()),
+            )
+        })
+        .collect();
+    let n = planned.len();
+    let subject = format!(
+        "catalog: {n} entr{} from {}",
+        if n == 1 { "y" } else { "ies" },
+        to.name
+    );
+    let mut body = format!(
+        "Draft entries from a {} bibliography, each written `obtained: false`: nothing has \
+         been read, and no publisher was asked.\n\n",
+        match to.from {
+            bibliography::Format::Bibtex => "BibTeX",
+            bibliography::Format::CslJson => "CSL-JSON",
+        }
+    );
+    for p in planned {
+        let at = p
+            .resolved
+            .locations
+            .first()
+            .map(|l| l.identifier.as_str())
+            .or(p.url.as_deref())
+            .unwrap_or("no location");
+        let _ = writeln!(body, "- {} ({at})", p.entry);
+    }
+    if !refused.is_empty() {
+        let _ = writeln!(body, "\nRefused, and not written:");
+        for r in refused {
+            let _ = writeln!(body, "- {}: {}", r.key, r.reason);
+        }
+    }
+
+    let mut writer = Writer::Detached(Detached::new(root, to.head)?);
+    let commit = writer.commit(root, catalog::WHO, &subject, &body, &files)?;
+    let tip = match &writer {
+        Writer::Detached(d) => d.tip().to_string(),
+        Writer::WorkingTree => to.head.to_string(),
+    };
+    let branch = to.branch;
+    let existing = tree_of(root, &format!("refs/heads/{branch}"));
+    if existing.is_some() && existing == tree_of(root, &tip) {
+        return Ok(None);
+    }
+    if existing.is_some() && !to.force {
+        bail!(
+            "{branch} already exists and holds a different import: the file changed, or the \
+             branch was edited.\n  Review it with `git log --reverse HEAD..{branch}`, delete \
+             it, or re-run with --force to replace it. Nothing was written."
+        );
+    }
+    write::require_room(root, branch)?;
+    write::git(
+        root,
+        None,
+        &["update-ref", &format!("refs/heads/{branch}"), &tip],
+        None,
+    )?;
+    Ok(commit)
+}
+
+fn render_import(r: &Imported, dry_run: bool) {
+    let verb = if dry_run { "would write" } else { "drafted" };
+    println!(
+        "{}: {} record{}, {} drafted, {} refused.",
+        r.file,
+        r.records,
+        if r.records == 1 { "" } else { "s" },
+        r.entries.len(),
+        r.refused.len()
+    );
+    for e in &r.entries {
+        let at = e
+            .identifier
+            .as_deref()
+            .or(e.url.as_deref())
+            .unwrap_or("no location");
+        println!("  {verb} {}  {at}", e.path);
+    }
+    if !r.refused.is_empty() {
+        println!();
+        println!("Refused, and not written:");
+        for f in &r.refused {
+            match f.line {
+                Some(l) => println!("  {} (line {l}): {}", f.key, f.reason),
+                None => println!("  {}: {}", f.key, f.reason),
+            }
+        }
+    }
+    let Some(branch) = &r.branch else {
+        return;
+    };
+    println!();
+    if dry_run {
+        println!("Would commit them on {branch}. Nothing was written.");
+    } else if r.unchanged {
+        println!("{branch} already holds these entries; nothing was written.");
+    } else {
+        if let Some(c) = &r.commit {
+            println!("{} {} on {branch}", &c.sha[..c.sha.len().min(7)], c.subject);
+        }
+        println!("  review: git log --reverse -p HEAD..{branch}");
+        println!("  accept: git merge {branch}");
     }
 }
