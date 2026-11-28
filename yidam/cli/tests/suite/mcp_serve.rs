@@ -168,7 +168,15 @@ impl McpClient {
             result["isError"].as_bool() != Some(true),
             "tool {name} errored: {result}"
         );
-        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+        let text: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        // Every call in this file is also a check of `structuredContent` (contract 0.39.0):
+        // the value a 2025-06-18 client reads is the value the text block renders.
+        assert_eq!(
+            result["structuredContent"], text,
+            "{name}: structuredContent is not the text block's value"
+        );
+        text
     }
 }
 
@@ -508,6 +516,18 @@ fn every_corpus_the_contract_ships_answers_its_own_cases() {
             expected_tool_names(&capabilities),
             "{corpus}: {names:?}"
         );
+        // And each listed tool carries the contract's `outputSchema` verbatim (contract
+        // 0.39.0). A server that listed a schema of its own would be checked by every client
+        // against something no case ever ran against.
+        for listed in tools["tools"].as_array().unwrap() {
+            let name = listed["name"].as_str().unwrap();
+            assert_eq!(
+                listed["outputSchema"],
+                output_schema(name),
+                "{corpus}: `{name}` lists an outputSchema other than the contract's"
+            );
+        }
+        let validators = output_validators();
 
         // Every tool this server LISTS must answer a call. The two halves are independent:
         // `tools/list` is derived from the contract and `tools/call` is a hand-written match,
@@ -572,7 +592,81 @@ fn every_corpus_the_contract_ships_answers_its_own_cases() {
             let tool = case["tool"].as_str().unwrap();
             let response = client.tool_json(tool, case["call"].clone());
             check_case(case, &response);
+            // Every case is also a check of the tool's `outputSchema` (#1677). A 2025-06-18
+            // client validates `structuredContent` against it and refuses a result that does
+            // not conform, so a schema stricter than the server is a tool that stops working.
+            let errors: Vec<String> = validators[tool]
+                .iter_errors(&response)
+                .map(|e| format!("{} at {}", e, e.instance_path()))
+                .collect();
+            assert!(
+                errors.is_empty(),
+                "{corpus}: `{tool}` answered {} outside its outputSchema:\n{}",
+                case["call"],
+                errors.join("\n")
+            );
         }
+    }
+}
+
+/// Every tool's frozen `outputSchema`, by name.
+fn output_schema(name: &str) -> Value {
+    contract()["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == name)
+        .map(|t| t["outputSchema"].clone())
+        .unwrap_or(Value::Null)
+}
+
+/// One compiled validator per tool, from the contract's `outputSchema`.
+fn output_validators() -> BTreeMap<String, jsonschema::Validator> {
+    contract()["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            let name = t["name"].as_str().unwrap().to_string();
+            let validator = jsonschema::validator_for(&t["outputSchema"])
+                .unwrap_or_else(|e| panic!("`{name}`'s outputSchema does not compile: {e}"));
+            (name, validator)
+        })
+        .collect()
+}
+
+/// Every tool freezes an output schema, and it is one a 2025-06-18 client accepts (#1677).
+///
+/// The revision requires `type: object` at the root. `required` must name only keys the
+/// schema describes, or a reader of the contract cannot tell what a required key holds. And
+/// `response` carries prose only: the required keys moved into the schema at 0.39.0, and a
+/// second list beside it would be a second freeze.
+#[test]
+fn every_tool_freezes_an_output_schema() {
+    for tool in contract()["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        let schema = &tool["outputSchema"];
+        assert_eq!(
+            schema["type"], "object",
+            "`{name}` has no outputSchema whose root is an object"
+        );
+        jsonschema::validator_for(schema)
+            .unwrap_or_else(|e| panic!("`{name}`'s outputSchema does not compile: {e}"));
+        let required = schema["required"]
+            .as_array()
+            .unwrap_or_else(|| panic!("`{name}`'s outputSchema names no required keys"));
+        assert!(!required.is_empty(), "`{name}` requires no response key");
+        for key in required {
+            let key = key.as_str().unwrap();
+            assert!(
+                schema["properties"].get(key).is_some(),
+                "`{name}` requires `{key}` and its outputSchema does not describe it"
+            );
+        }
+        assert!(
+            tool["response"].get("required").is_none(),
+            "`{name}` lists its required keys in `response` as well as in its outputSchema"
+        );
     }
 }
 
