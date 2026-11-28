@@ -974,7 +974,7 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
                 .ok_or_else(|| RpcError::invalid_params("missing uri"))?;
             resources::read(state, uri)
         }
-        "resources/templates/list" => Ok(json!({"resourceTemplates": []})),
+        "resources/templates/list" => Ok(resources::templates()),
         "prompts/list" => Ok(json!({"prompts": []})),
         "tools/list" => Ok(tools::list(state)),
         "tools/call" => {

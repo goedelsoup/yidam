@@ -668,6 +668,12 @@ Those five URIs are read by RFC-0032's grammar, not by a second parser. Three of
 references. `yidam://corpus/<class>` names a set and `yidam://graph/summary` a computed view;
 neither is a thing with identity. The server names those two exceptions where it serves them.
 
+Four of the five take a value. `resources/templates/list` returns those four as RFC 6570
+templates: `yidam://corpus/{class}`, `yidam://corpus/{class}/{name}`, `yidam://skills/{name}` and
+`yidam://decisions/{name}`. `yidam://graph/summary` takes none, so `resources/list` names it and
+no template does. A template adds no URI. Each is a shape `resources/read` already took. The
+server reads a filled-in value as written and decodes no percent-escape.
+
 A URI naming another corpus — `yidam://<corpus>/<kind>/<path>` — is **refused**, not served from
 this one. The server answers for the repository it was started in.
 
