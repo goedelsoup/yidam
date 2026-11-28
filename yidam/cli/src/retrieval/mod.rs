@@ -650,12 +650,56 @@ fn indexed_commit(idx: &crate::model::IndexData) -> Option<String> {
 }
 
 /// A query's terms, lowercased. Whitespace-split — no stemming, no stop list.
+///
+/// **Each term loses the punctuation at its ends, and only there** (#1672). A question is
+/// typed with its question mark, and `discharge?` searched for as a substring finds no node
+/// that says `discharge`. Inner punctuation stays: `low-flow`, `7q10` and `1.2` are the
+/// tokens a reader meant. This adds no token boundary — [`Bm25::score`] still matches the
+/// trimmed term as a substring, so `graph` still finds `graphs`. A term that was all
+/// punctuation is no term, which is what `query-no-terms` reports.
 pub(crate) fn terms(query: &str) -> Vec<String> {
     query
         .to_lowercase()
         .split_whitespace()
+        .map(|t| t.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|t| !t.is_empty())
         .map(str::to_string)
         .collect()
+}
+
+/// Reciprocal rank fusion's constant, at the value the paper that introduced it used.
+///
+/// **Not a knob, for the reason BM25's two are not.** Fusing by rank needs no weight between
+/// the arms, and that is why it was chosen: a weight would be tuned against a goal set, and
+/// `bench` refuses to run one over the keyword arm. What is left is this constant, which only
+/// flattens how much the head of each ordering counts against its tail. Sixty is the value
+/// Cormack, Clarke and Büttcher reported as robust across collections, and nothing here can
+/// measure a better one.
+pub(crate) const RRF_K: f32 = 60.0;
+
+/// Fuse best-first orderings into one by reciprocal rank (#1672).
+///
+/// Each key scores `1 / (RRF_K + rank)` in every ordering that holds it, rank counted from 1,
+/// and the scores are summed. A key absent from an ordering gains nothing from it. Only the
+/// rank is read, so a cosine and a BM25 score never have to share a scale.
+///
+/// A key repeated within one ordering counts at its first rank. The answer is best first,
+/// and ties break on the key so every run returns the same order.
+pub(crate) fn fuse(orderings: &[Vec<String>]) -> Vec<(String, f32)> {
+    let mut fused: std::collections::BTreeMap<&str, f32> = std::collections::BTreeMap::new();
+    for ordering in orderings {
+        let mut seen = std::collections::BTreeSet::new();
+        let firsts = ordering.iter().filter(|key| seen.insert(key.as_str()));
+        for (rank, key) in firsts.enumerate() {
+            *fused.entry(key.as_str()).or_default() += 1.0 / (RRF_K + rank as f32 + 1.0);
+        }
+    }
+    let mut ranked: Vec<(String, f32)> = fused
+        .into_iter()
+        .map(|(key, score)| (key.to_string(), score))
+        .collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    ranked
 }
 
 /// BM25's two free parameters, at the values the retrieval literature settled on.
@@ -945,6 +989,53 @@ mod tests {
             ranked("hydropeaking dam", DOCS),
             vec!["z-short-note", "a-long-review", "b-dam-history"],
         );
+    }
+
+    /// A question mark is not part of the word asked about (#1672).
+    ///
+    /// Before the trim, `discharge?` was searched as a substring and matched no document,
+    /// because none says `discharge?`. Inner punctuation is kept, so a hyphenated or decimal
+    /// token stays the token it was.
+    #[test]
+    fn a_term_loses_its_end_punctuation_and_keeps_its_inner() {
+        assert_eq!(
+            terms("Discharge? (1957), \"low-flow\" 1.2 -- ?!"),
+            vec!["discharge", "1957", "low-flow", "1.2"],
+        );
+        assert!(
+            terms("?? ...").is_empty(),
+            "a term of punctuation is no term"
+        );
+        assert_eq!(ranked("discharge?", DOCS), ranked("discharge", DOCS));
+        assert!(
+            !ranked("discharge?", DOCS).is_empty(),
+            "the fixture says `discharge`, so the question must find it"
+        );
+    }
+
+    /// Rank fusion sums `1 / (RRF_K + rank)` over the orderings that hold a key.
+    ///
+    /// The exact-token case is the one that matters: a key one arm ranks last and the other
+    /// ranks first beats every key only the first arm holds, however high it ranks them.
+    #[test]
+    fn a_key_both_orderings_hold_outranks_one_only_the_first_ranks_high() {
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+        let fused = fuse(&[s(&["a", "b", "c", "exact"]), s(&["exact"])]);
+        let keys: Vec<&str> = fused.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, vec!["exact", "a", "b", "c"]);
+        let expected = 1.0 / (RRF_K + 4.0) + 1.0 / (RRF_K + 1.0);
+        assert!((fused[0].1 - expected).abs() < 1e-7, "{fused:?}");
+        assert!((fused[1].1 - 1.0 / (RRF_K + 1.0)).abs() < 1e-7, "{fused:?}");
+    }
+
+    /// A repeated key counts once, at its first rank, and equal scores break on the key.
+    #[test]
+    fn fusion_counts_a_key_once_per_ordering_and_breaks_ties_on_the_key() {
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+        let fused = fuse(&[s(&["y", "x", "y"]), s(&["x", "y"])]);
+        let keys: Vec<&str> = fused.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, vec!["x", "y"], "both score 1/61 + 1/62: {fused:?}");
+        assert_eq!(fused[0].1, fused[1].1);
     }
 
     /// A rare term is worth more than a common one, which is the other half.

@@ -26,7 +26,7 @@ installing something stale. See [installation](installation.md#mise).
 
 The `vector-read` feature is in the default set. What it adds is not the server but the
 *quality of one tool*. With it,
-`retrieve` is semantic search over a vector index. Without it, `retrieve` falls back to
+`retrieve` fuses semantic search over a vector index with keyword search. Without it, `retrieve` falls back to
 keyword search and says so on every call. `get_node`, `neighbors`, `list_nodes`,
 `open_questions` and every resource are identical in both builds.
 
@@ -742,7 +742,7 @@ only where you look for it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.37.0",
+{"contract": "0.38.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

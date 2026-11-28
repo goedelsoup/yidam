@@ -569,7 +569,8 @@ enough to write one. It is the same call `serve --mcp` answers, dispatched by to
 it prints is what an agent sees.
 
 Without a vector index it degrades to keyword search and says so. That arm ranks by BM25 over
-the nodes it scanned. With one it ranks by cosine similarity.
+the nodes it scanned. With a local index it ranks by both and fuses the two by rank. So a node
+naming an exact token the model has no meaning for still ranks near the top.
 
 `--where` keeps only the rows whose declared `date` or `number` properties satisfy a predicate.
 The predicate is the text inside a `query` step's `[...]`. It is the same grammar, the same
