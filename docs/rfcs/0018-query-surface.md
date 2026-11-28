@@ -569,7 +569,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. It
 carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L1115-L1122)) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L1123-L1130): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. The exit code did not move; the call to `exit` did.
 
@@ -697,7 +697,7 @@ matter of plumbing:
 
 | What a query at a commit needs | What `replay` does |
 |---|---|
-| that commit's ontology | `is_instance` excludes `.ont.yml` outright ([`history.rs:41-62`](../../yidam/cli/src/cmd/lint/history.rs#L41-L62)) |
+| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch parses each class file `is_class` admits into a `Class` held per stem, dropped when the file is deleted ([`history.rs:408-420`](../../yidam/cli/src/cmd/lint/history.rs#L408-L420): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
 | declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:439-441`](../../yidam/cli/src/cmd/lint/history.rs#L439-L441): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
 | relationship names on edges | `targets_of` drops them ([`history.rs:80`](../../yidam/cli/src/cmd/lint/history.rs#L80): *".filter_map(\|l\| l.target.as_ref())"*) |
 | a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](../../yidam/cli/src/cmd/lint/history.rs#L120-L130)) — genesis to HEAD, always |

@@ -8,7 +8,7 @@
 //!
 //! | What a query at a commit needs | What `replay` does |
 //! |---|---|
-//! | that commit's ontology | [`is_instance`] excludes `.ont.yml` outright |
+//! | that commit's ontology | kept, not handed on: [`is_instance`] leaves `.ont.yml` out of the nodes, and each class file [`is_class`] admits is parsed into a `Class` held per stem |
 //! | declared properties, types, targets, `edge_policy` | parses each class blob whole, through [`Class::parse`](crate::corpus::Class::parse), and hands a frame only the source classes, the claim fields, and [`expectations_of`]'s three-valued answer per class, read from `edges` alone |
 //! | relationship names on edges | `targets_of` drops them: `.filter_map(\|l\| l.target.as_ref())` |
 //! | a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one |

@@ -75,7 +75,7 @@ Introduce a `[features]` table in `yidam/cli/Cargo.toml` and move the heavy depe
 
 Three placements are load-bearing and worth stating explicitly:
 
-- **`embed` is a report, not an index step.** `yidam embed` (`main.rs:170`) extracts embedding
+- **`embed` is a report, not an index step.** `yidam embed` ([`main.rs:634-635`](../../yidam/cli/src/main.rs#L634-L635): *"Extract embedding text from corpus instances to .yidam/embeddings/ … Embed {"*) extracts embedding
   *text* to `.yidam/embeddings/`; it imports nothing heavy. Only `index-build` vectorizes
   (via `fastembed`). So `embed` stays in `reports` and only the LanceDB build crosses into
   `index`.
@@ -133,8 +133,10 @@ So absent capabilities announce themselves and name the fix, instead of disappea
 `export --list` (`cmd/export.rs:66-79`) is amended to mark each format `compiled` /
 `needs --features export-sqlite` so `--list` tells the truth about *this* build.
 
-**Confine `tokio` to `index`.** `main` is `#[tokio::main]` today (`main.rs:132-133`), but the
-only async commands are `index-build` (`cmd/index_build.rs:44`) and the `tonpa` subtree
+**Confine `tokio` to `index`.** `main` was `#[tokio::main]` when this was written
+(`main.rs:132-133` at `7a6a9875`, the commit that added this RFC; since `96afd0ad` it is a
+plain function, [`main.rs:1123-1130`](../../yidam/cli/src/main.rs#L1123-L1130): *"fn main() { … if let Err(e) = run() {"*),
+but the only async commands were `index-build` (`cmd/index_build.rs:44`) and the `tonpa` subtree
 (`cmd/tonpa/mod.rs:44`, network fetch via `reqwest`, `cmd/tonpa/install.rs:13`). Under
 `reports` there is no runtime and no async work. Make `main` a plain `fn main() -> Result<()>`
 and have the `index`-gated arms build a `tokio::runtime::Runtime` locally and `block_on` the
