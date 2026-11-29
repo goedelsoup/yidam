@@ -449,7 +449,7 @@ fn ask(
     let mut answers = Vec::new();
     for id in &outcome.matched {
         let Some(node) = by_id.get(id) else { continue };
-        let node_ref = id.strip_suffix(".yml").unwrap_or(id).to_string();
+        let node_ref = crate::corpus::NodeId::written(id).into_string();
         let keys = key.map(|k| exec::node_scalars(node, k)).unwrap_or_default();
         let mut quoted = false;
         for value in exec::node_scalars(node, answer) {

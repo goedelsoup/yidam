@@ -71,7 +71,6 @@ use super::model::{Check, CheckSpec, Severity, Violation};
 use crate::cmd::sangha::Resolution;
 use crate::corpus::resolve_target;
 
-const CORPUS: &str = ".yidam/corpus";
 const RESOLUTIONS: &str = ".yidam/sangha/resolutions";
 const POSITIONS: &str = ".yidam/sangha/positions";
 
@@ -289,11 +288,14 @@ pub(crate) fn unverifiable(audits: &[ScopeAudit]) -> Check {
 
 // ── reading the repository ────────────────────────────────────────────────────
 
-/// `.yidam/corpus/person/mick.yml` → `person/mick`.
+/// `.yidam/corpus/person/mick.yml` → `person/mick`, by [`crate::corpus::NodeId::written`].
+///
+/// Tolerant rather than strict because a link target is resolved before it is known to name a
+/// node: a target that lands outside the corpus keeps its path, and so cannot be mistaken for
+/// a node's id. The rule this replaced stripped `.yidam/corpus` without its `/` and then any
+/// leading `/`, so `.yidam/corpusx/a.yml` and `/x/a.yml` both read as node ids (#1637).
 fn node_id(path: &str) -> String {
-    let rest = path.strip_prefix(CORPUS).unwrap_or(path);
-    let rest = rest.strip_prefix('/').unwrap_or(rest);
-    rest.strip_suffix(".yml").unwrap_or(rest).to_string()
+    crate::corpus::NodeId::written(path).into_string()
 }
 
 /// The edges a node declares, as `(relationship, target node id)`.
@@ -964,6 +966,17 @@ mod tests {
     fn a_node_id_is_its_path_under_the_corpus() {
         assert_eq!(node_id(".yidam/corpus/person/mick.yml"), "person/mick");
         assert_eq!(node_id(".yidam/corpus/person/sub/x.yml"), "person/sub/x");
+    }
+
+    /// A path outside the corpus keeps its spelling, so it cannot collide with a node's id.
+    #[test]
+    fn a_path_outside_the_corpus_is_not_a_node_id() {
+        assert_eq!(
+            node_id(".yidam/corpusx/person/mick.yml"),
+            ".yidam/corpusx/person/mick"
+        );
+        assert_eq!(node_id("/person/mick.yml"), "/person/mick");
+        assert_eq!(node_id(".yidam/catalog/c.md"), ".yidam/catalog/c.md");
     }
 
     /// Resolved against the declaring file's directory, exactly as the replay and the orphan

@@ -165,7 +165,7 @@ fn rejected(text: &str, report: query::QueryReport) -> PackReport {
 /// about the corpus in the one place a reader would never check.
 fn view(node: &Node, id: &str) -> NodeView {
     NodeView {
-        id: id.trim_end_matches(".yml").to_string(),
+        id: crate::corpus::NodeId::written(id).into_string(),
         class: class_of(node),
         label: node.inst.label.clone().unwrap_or_default(),
         description: node.inst.description.clone().unwrap_or_default(),
