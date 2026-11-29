@@ -191,7 +191,8 @@ enum Dest {
 type ByVault = BTreeMap<String, Vec<vault::Named>>;
 
 /// Artifacts that reach no store, each under a heading saying why not. A `vault: none` one
-/// carries its digest, so a pull can ask the cache it is routed to whether it is there (#1782).
+/// carries its digest, so a pull or a status can ask the cache it is routed to whether it is
+/// there (#1782, #1822).
 type Aside = Vec<(&'static str, String, Option<ContentHash>)>;
 
 /// One artifact with its destination settled.
@@ -987,8 +988,8 @@ fn status(at: Option<&Path>, remote: bool, only: Option<&str>) -> Result<()> {
     let mut mismatched = 0usize;
     // Cache first, and re-hashed rather than trusted: the local answer is the one that can be
     // wrong in a way nothing else would notice.
-    let mut local = |a: &vault::Named| -> Result<&'static str> {
-        Ok(match cache.verify(&a.hash)? {
+    let mut local = |hash: &ContentHash| -> Result<&'static str> {
+        Ok(match cache.verify(hash)? {
             Verdict::Intact => "cached",
             Verdict::Absent => "-",
             Verdict::Corrupt { .. } => {
@@ -1010,7 +1011,7 @@ fn status(at: Option<&Path>, remote: bool, only: Option<&str>) -> Result<()> {
             false => None,
         };
         for a in artifacts {
-            let here = local(a)?;
+            let here = local(&a.hash)?;
             let there = match &store {
                 None => String::new(),
                 Some(s) => match s.has(&a.hash)? {
@@ -1024,14 +1025,22 @@ fn status(at: Option<&Path>, remote: bool, only: Option<&str>) -> Result<()> {
     }
 
     if !aside.is_empty() {
-        let mut by_heading: BTreeMap<&str, Vec<&String>> = BTreeMap::new();
-        for (heading, line, _) in &aside {
-            by_heading.entry(heading).or_default().push(line);
+        let mut by_heading: BTreeMap<&str, Vec<(&String, Option<&ContentHash>)>> = BTreeMap::new();
+        for (heading, line, kept) in &aside {
+            by_heading
+                .entry(heading)
+                .or_default()
+                .push((line, kept.as_ref()));
         }
         for (heading, lines) in by_heading {
             println!("{heading}");
-            for l in lines {
-                println!("  {l}");
+            for (l, kept) in lines {
+                // A `vault: none` artifact's only copy is the cache, so it is asked as a routed
+                // row is (#1822). One with no route at all has nothing to ask.
+                match kept {
+                    Some(h) => println!("  {:<8}  {l}", local(h)?),
+                    None => println!("  {l}"),
+                }
             }
             println!();
         }
