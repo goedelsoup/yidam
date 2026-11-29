@@ -92,6 +92,7 @@ mod regen_check;
 mod release_script;
 mod repo_detection;
 mod report_goldens;
+mod retrieval_args;
 mod retrieve_cli;
 mod rfc_status;
 mod root_flag;

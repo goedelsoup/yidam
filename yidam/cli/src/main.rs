@@ -127,30 +127,7 @@ enum Command {
     },
     /// Check an embedding provider against an index's reproducibility contract
     #[command(name = "index-verify")]
-    IndexVerify {
-        #[command(flatten)]
-        root: RootArg,
-        /// Index directory (default: `.yidam/index`)
-        #[arg(long)]
-        index: Option<PathBuf>,
-        /// Command that embeds the probe: reads it on stdin, writes a JSON array of
-        /// floats on stdout
-        #[arg(long, value_name = "CMD")]
-        provider: Option<String>,
-        /// Name this runtime, so a `known_delta` declared for it can apply
-        #[arg(long, value_name = "NAME")]
-        runtime: Option<String>,
-        /// Read the contract from the vector index `[index.remote]` declares, not from a
-        /// directory
-        ///
-        /// A remote index carries the same `embed.config.json` as the metadata of a reserved
-        /// record. Everything downstream — the verdict, the tolerance, `--provider` — is
-        /// unchanged.
-        #[arg(long, conflicts_with = "index")]
-        remote: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    IndexVerify(yidam::IndexVerifyArgs),
     /// Report whether the vector index is present, and how stale it is against the corpus.
     ///
     /// Writes the `<!-- REGEN: yidam index-status -->` block in the repository's README.
@@ -402,54 +379,13 @@ enum Command {
     /// under one commit subject, with a record of what it refused.
     Migrate(yidam::MigrateArgs),
     /// Measure the committed goal set: anchored traversal against flat retrieval
-    Bench {
-        #[command(flatten)]
-        root: RootArg,
-        /// The flat arm's budget — `retrieve`'s `k`, defaulting to the 5 `serve --mcp` uses
-        #[arg(long, default_value_t = 5)]
-        budget: usize,
-        /// Measure the arms that are functions of N over generated corpora, rather than
-        /// this repository's corpus. Needs no index: the flat arm is constant in N and is
-        /// excluded by argument
-        #[arg(long)]
-        scaling: bool,
-        /// Measure keyword search: every arm runs on it, index or not, and needs no model.
-        /// Reports scores and never fails on them; not comparable with a run without it
-        #[arg(long)]
-        keyword: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Bench(yidam::BenchArgs),
     /// Semantic search over corpus nodes — the retrieval `serve --mcp` performs, in a shell
     ///
     /// Degrades to keyword search, saying why, when there is no index or this build cannot
     /// read one. `--corpora` reaches the other corpora sharing the vector index
     /// `[index.remote]` names; every result says which corpus it came from.
-    Retrieve {
-        #[command(flatten)]
-        root: RootArg,
-        /// What to search for, in words
-        query: String,
-        /// Number of results
-        #[arg(long, default_value_t = 5)]
-        k: usize,
-        /// Restrict results to one class. A class this corpus does not declare is rejected
-        /// rather than searched
-        #[arg(long)]
-        class: Option<String>,
-        /// Also search these corpora, by a name `[index.remote.corpora]` declares or by a
-        /// genesis hash. Only a shared remote index can answer one; `yidam index-push
-        /// --dry-run` lists the corpora an index holds
-        #[arg(long, value_delimiter = ',', value_name = "NAME")]
-        corpora: Vec<String>,
-        /// Keep only rows whose declared date or number properties satisfy a predicate, in
-        /// `query`'s filter grammar: `began<=1893,ended>?1893`. Rejected as `query` would
-        /// reject it, and only answerable over an index built with typed property columns
-        #[arg(long = "where", value_name = "PREDICATES")]
-        r#where: Option<String>,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Retrieve(yidam::RetrieveArgs),
     /// Execute a typed path over the resolved graph — `reach -measured-by-> gage`
     ///
     /// `--paths FROM TO` prints the typed paths that connect two nodes instead, each one a
@@ -457,47 +393,10 @@ enum Command {
     Query(yidam::QueryArgs),
     /// Build a context pack for one goal — a query's full answer, filled to a token budget,
     /// with an account of what did not fit
-    Pack {
-        #[command(flatten)]
-        root: RootArg,
-        /// The query naming the goal, in `yidam query`'s language — including a similarity
-        /// anchor, e.g. `concept~"hydropeaking" <-exhibits- reach`
-        query: String,
-        /// Approximate token budget (1 token ≈ 4 chars). Unbudgeted by default: a default
-        /// budget would silently truncate the first pack anybody builds
-        #[arg(long)]
-        budget: Option<usize>,
-        /// How many entry nodes a `class~"…"` anchor opens on
-        #[arg(long, default_value_t = yidam::QUERY_DEFAULT_ANCHOR_K)]
-        anchor_k: usize,
-        /// Output format. `text` prints the pack itself, which is the artefact; `json` wraps
-        /// it in the report contract (RFC-0016) beside the receipt
-        #[arg(long, value_enum, default_value_t = yidam::Format::Text)]
-        format: yidam::Format,
-    },
+    Pack(yidam::PackArgs),
     /// Quote what a query would cost before running it — nodes matched, and what each
     /// projection would run to in characters and approximate tokens
-    Estimate {
-        #[command(flatten)]
-        root: RootArg,
-        /// The query to price, in `yidam query`'s language
-        query: String,
-        /// A projection to price beside the standard three, comma-separated
-        #[arg(long)]
-        select: Option<String>,
-        /// The `--limit` the quoted call would carry. Projections are priced at it; a pack
-        /// has no limit and is priced whole
-        #[arg(long, default_value_t = yidam::QUERY_DEFAULT_LIMIT)]
-        limit: usize,
-        /// Token budget to price against. Each row is marked `fits` or `over budget`
-        #[arg(long)]
-        budget: Option<usize>,
-        /// How many entry nodes a `class~"…"` anchor opens on
-        #[arg(long, default_value_t = yidam::QUERY_DEFAULT_ANCHOR_K)]
-        anchor_k: usize,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Estimate(yidam::EstimateArgs),
     /// Count what a query matches, and keep that number in prose current — `count district`
     ///
     /// A figure worth publishing twice — in the graph, where it is computed, and in a
@@ -1150,21 +1049,7 @@ fn run() -> Result<()> {
             yidam::open_questions(root.as_deref(), format.value)
         }
         Command::CorpusIndex { root, format } => yidam::corpus_index(root.as_deref(), format.value),
-        Command::IndexVerify {
-            root,
-            index,
-            provider,
-            runtime,
-            remote,
-            format,
-        } => yidam::index_verify(
-            root.as_deref(),
-            index,
-            provider,
-            runtime,
-            remote,
-            format.value,
-        ),
+        Command::IndexVerify(args) => args.run(),
         Command::IndexStatus { root, format } => yidam::index_status(root.as_deref(), format.value),
         Command::CatalogAudit { root, format } => {
             yidam::catalog_audit(root.as_deref(), format.value)
@@ -1273,57 +1158,11 @@ fn run() -> Result<()> {
             dry_run,
             format,
         } => yidam::rename(&old, &new, dry_run, format.value),
-        Command::Bench {
-            root,
-            budget,
-            scaling,
-            keyword,
-            format,
-        } => yidam::bench(root.as_deref(), budget, scaling, keyword, format.value),
+        Command::Bench(args) => args.run(),
         Command::Query(args) => args.run(),
-        Command::Retrieve {
-            root,
-            query,
-            k,
-            class,
-            corpora,
-            r#where,
-            format,
-        } => yidam::retrieve(
-            root.as_deref(),
-            &query,
-            yidam::RetrieveOptions {
-                k,
-                class,
-                corpora,
-                r#where,
-                format: format.value,
-            },
-        ),
-        Command::Pack {
-            root,
-            query,
-            budget,
-            anchor_k,
-            format,
-        } => yidam::pack(root.as_deref(), &query, budget, anchor_k, format),
-        Command::Estimate {
-            root,
-            query,
-            select,
-            limit,
-            budget,
-            anchor_k,
-            format,
-        } => yidam::estimate(
-            root.as_deref(),
-            &query,
-            select,
-            limit,
-            budget,
-            anchor_k,
-            format.value,
-        ),
+        Command::Retrieve(args) => args.run(),
+        Command::Pack(args) => args.run(),
+        Command::Estimate(args) => args.run(),
         Command::Count {
             root,
             query,
