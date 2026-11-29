@@ -2766,6 +2766,116 @@ export interface YidamReportEnvelope {
      */
     unchanged: boolean;
   };
+  /**
+   * `import notes` only. What a folder of Markdown notes made: one draft node of `class` per note that could be drafted, an `untyped-wikilink` edge per link that resolved, each link that resolved to nothing, and each note that could not be drafted, with why. Every node is on one `migrate:` commit on a proposal branch; the checkout is not touched. The exit is nonzero when any note is refused.
+   */
+  notes?: {
+    /**
+     * The folder, as the command line named it.
+     */
+    dir: string;
+    /**
+     * `--class`: the class every node is drafted as.
+     */
+    class: string;
+    /**
+     * The relationship every edge is written with. No ontology declares it, so `lint` names each edge as one to type.
+     */
+    relationship: "untyped-wikilink";
+    /**
+     * How many `.md` notes the folder holds, at any depth: `nodes` and `refused` together.
+     */
+    found: number;
+    /**
+     * One row per note drafted, in path order.
+     */
+    nodes: {
+      /**
+       * The note, relative to the folder.
+       */
+      note: string;
+      /**
+       * The node's file stem: the note's file stem, as a slug.
+       */
+      node: string;
+      /**
+       * `.yidam/corpus/<class>/<node>.yml`.
+       */
+      path: string;
+      /**
+       * The node's `label:`: the note's file stem, as written.
+       */
+      label: string;
+      /**
+       * Each edge's target, as the node's `links:` writes it, in the order the note first links it.
+       */
+      edges: string[];
+      /**
+       * The keys of the note's frontmatter. Frontmatter is not carried into the node, so this is what the node leaves behind.
+       */
+      frontmatter: string[];
+    }[];
+    /**
+     * One row per note not written, in path order.
+     */
+    refused: {
+      /**
+       * The note, relative to the folder.
+       */
+      note: string;
+      /**
+       * The note's line the reason is about. Null when the reason is about its name or its bytes.
+       */
+      line: number | null;
+      /**
+       * Why: a name with no letter or digit, a name two notes or an existing node share, frontmatter that does not parse, an embed, an evidence tag, a link that names more than one node, or text that is not UTF-8.
+       */
+      reason: string;
+    }[];
+    /**
+     * One row per link that names no note in the import and no node. Its text stays in the body, and it gives no edge.
+     */
+    dangling: {
+      /**
+       * The note, relative to the folder.
+       */
+      note: string;
+      /**
+       * The note's line the link is on.
+       */
+      line: number;
+      /**
+       * The link's target, as the note wrote it.
+       */
+      link: string;
+      /**
+       * Why it resolved to nothing: no such note or node, or a note this import refused.
+       */
+      reason: string;
+    }[];
+    /**
+     * Files under the folder that are not `.md`, relative to it. Not read. A file or folder whose name starts with `.` is not listed.
+     */
+    skipped: string[];
+    /**
+     * `propose/import/<folder name>/<short HEAD>`: where the nodes are, or would be under `--dry-run`. Null when no note was drafted.
+     */
+    branch: string | null;
+    /**
+     * The `migrate:` commit this run wrote. Null under `--dry-run`, when nothing was drafted, and when the branch already held these nodes.
+     */
+    commit: {
+      sha: string;
+      /**
+       * `migrate: <n> notes from <folder name> as draft <class> nodes`.
+       */
+      subject: string;
+    } | null;
+    /**
+     * The branch already held exactly these nodes, so nothing moved.
+     */
+    unchanged: boolean;
+  };
 }
 export interface ALintCheck {
   id: CheckId;

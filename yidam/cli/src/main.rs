@@ -975,6 +975,18 @@ enum Command {
         #[command(subcommand)]
         sub: yidam::PolicyCommand,
     },
+    /// Draft corpus nodes from material outside the corpus, on a proposal branch (#1675)
+    ///
+    /// `notes` reads a folder of Markdown notes and drafts a node of one class per note, and
+    /// an edge per `[[wikilink]]` that names another note or an existing node. Every edge is
+    /// `untyped-wikilink`, for `lint` to name, and no claim is tagged. The nodes land as one
+    /// `migrate:` commit on `propose/import/<folder>/<head>`; the checkout is not touched.
+    Import {
+        #[command(flatten)]
+        root: RootArg,
+        #[command(subcommand)]
+        sub: yidam::ImportCommand,
+    },
     /// Find and add sources through the packs this repository resolves identifiers with (RFC-0048)
     ///
     /// A pack names a family of sources by identifier — `doi:…`, `pmc:…` — and says how each
@@ -1383,6 +1395,7 @@ fn run() -> Result<()> {
         Command::Vault { root, sub } => yidam::run_vault(sub, root.as_deref()),
         Command::Policy { root, sub } => yidam::run_policy(root.as_deref(), sub),
         Command::Model { root, sub } => yidam::run_model(root.as_deref(), sub),
+        Command::Import { root, sub } => yidam::run_import(root.as_deref(), sub),
         Command::Source { root, sub } => yidam::run_source(root.as_deref(), sub),
         Command::Derive { root, sub } => yidam::run_derive(root.as_deref(), sub),
         Command::Kuten { root, sub } => yidam::run_kuten(root.as_deref(), sub),

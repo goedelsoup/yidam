@@ -4881,6 +4881,187 @@
           "description": "The branch already held exactly these entries, so nothing moved."
         }
       }
+    },
+    "notes": {
+      "type": "object",
+      "description": "`import notes` only. What a folder of Markdown notes made: one draft node of `class` per note that could be drafted, an `untyped-wikilink` edge per link that resolved, each link that resolved to nothing, and each note that could not be drafted, with why. Every node is on one `migrate:` commit on a proposal branch; the checkout is not touched. The exit is nonzero when any note is refused.",
+      "required": [
+        "dir",
+        "class",
+        "relationship",
+        "found",
+        "nodes",
+        "refused",
+        "dangling",
+        "skipped",
+        "branch",
+        "commit",
+        "unchanged"
+      ],
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "The folder, as the command line named it."
+        },
+        "class": {
+          "type": "string",
+          "description": "`--class`: the class every node is drafted as."
+        },
+        "relationship": {
+          "type": "string",
+          "const": "untyped-wikilink",
+          "description": "The relationship every edge is written with. No ontology declares it, so `lint` names each edge as one to type."
+        },
+        "found": {
+          "type": "integer",
+          "description": "How many `.md` notes the folder holds, at any depth: `nodes` and `refused` together."
+        },
+        "nodes": {
+          "type": "array",
+          "description": "One row per note drafted, in path order.",
+          "items": {
+            "type": "object",
+            "required": [
+              "note",
+              "node",
+              "path",
+              "label",
+              "edges",
+              "frontmatter"
+            ],
+            "properties": {
+              "note": {
+                "type": "string",
+                "description": "The note, relative to the folder."
+              },
+              "node": {
+                "type": "string",
+                "description": "The node's file stem: the note's file stem, as a slug."
+              },
+              "path": {
+                "type": "string",
+                "description": "`.yidam/corpus/<class>/<node>.yml`."
+              },
+              "label": {
+                "type": "string",
+                "description": "The node's `label:`: the note's file stem, as written."
+              },
+              "edges": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Each edge's target, as the node's `links:` writes it, in the order the note first links it."
+              },
+              "frontmatter": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The keys of the note's frontmatter. Frontmatter is not carried into the node, so this is what the node leaves behind."
+              }
+            }
+          }
+        },
+        "refused": {
+          "type": "array",
+          "description": "One row per note not written, in path order.",
+          "items": {
+            "type": "object",
+            "required": [
+              "note",
+              "line",
+              "reason"
+            ],
+            "properties": {
+              "note": {
+                "type": "string",
+                "description": "The note, relative to the folder."
+              },
+              "line": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The note's line the reason is about. Null when the reason is about its name or its bytes."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why: a name with no letter or digit, a name two notes or an existing node share, frontmatter that does not parse, an embed, an evidence tag, a link that names more than one node, or text that is not UTF-8."
+              }
+            }
+          }
+        },
+        "dangling": {
+          "type": "array",
+          "description": "One row per link that names no note in the import and no node. Its text stays in the body, and it gives no edge.",
+          "items": {
+            "type": "object",
+            "required": [
+              "note",
+              "line",
+              "link",
+              "reason"
+            ],
+            "properties": {
+              "note": {
+                "type": "string",
+                "description": "The note, relative to the folder."
+              },
+              "line": {
+                "type": "integer",
+                "description": "The note's line the link is on."
+              },
+              "link": {
+                "type": "string",
+                "description": "The link's target, as the note wrote it."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it resolved to nothing: no such note or node, or a note this import refused."
+              }
+            }
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files under the folder that are not `.md`, relative to it. Not read. A file or folder whose name starts with `.` is not listed."
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`propose/import/<folder name>/<short HEAD>`: where the nodes are, or would be under `--dry-run`. Null when no note was drafted."
+        },
+        "commit": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The `migrate:` commit this run wrote. Null under `--dry-run`, when nothing was drafted, and when the branch already held these nodes.",
+          "required": [
+            "sha",
+            "subject"
+          ],
+          "properties": {
+            "sha": {
+              "type": "string"
+            },
+            "subject": {
+              "type": "string",
+              "description": "`migrate: <n> notes from <folder name> as draft <class> nodes`."
+            }
+          }
+        },
+        "unchanged": {
+          "type": "boolean",
+          "description": "The branch already held exactly these nodes, so nothing moved."
+        }
+      }
     }
   }
 }

@@ -544,6 +544,12 @@ const NO_REPORT: &[(&str, &str)] = &[
          and CSL-JSON files and holds every emitted path to this schema",
     ),
     (
+        "import notes",
+        "writes a `migrate:` commit onto a proposal branch of the repository it reads, and \
+         this fixture holds no folder of notes. `notes_import.rs` runs it over an invented \
+         vault and holds every emitted path to this schema",
+    ),
+    (
         "export",
         "its `--format` names the export format (bundle, rdf, …), not the report contract",
     ),
@@ -2545,6 +2551,11 @@ const UNREACHED: &[(&str, &str)] = &[
     (
         "import",
         "`source import` is on NO_REPORT: it commits, and needs a bibliography this fixture \
+         does not hold",
+    ),
+    (
+        "notes",
+        "`import notes` is on NO_REPORT: it commits, and needs a folder of notes this fixture \
          does not hold",
     ),
     (
