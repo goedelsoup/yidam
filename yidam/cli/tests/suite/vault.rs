@@ -2377,6 +2377,113 @@ fn gc_sweeps_stale_temporaries_and_leaves_live_ones_alone() {
     assert_eq!(after, expected, "{said}");
 }
 
+/// Puts a directory's permissions back when it goes out of scope, so a failed assertion still
+/// lets the temporary directory be removed.
+#[cfg(unix)]
+struct Writable(PathBuf);
+
+#[cfg(unix)]
+impl Drop for Writable {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+/// **A file `gc` cannot remove fails the run and is named (#1865).** An unreferenced artifact
+/// and a stale temporary sit in a shard that is read-only; another of each sit where they can
+/// be removed. The run says which two stayed, counts them, exits nonzero, and still removes
+/// the other two: one failure does not stop the sweep.
+#[cfg(unix)]
+#[test]
+fn gc_exits_nonzero_and_names_each_file_it_could_not_remove() {
+    use std::os::unix::fs::PermissionsExt;
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let cache = tmp.path().join("cache");
+    let stuck = cached(
+        tmp.path(),
+        &cache,
+        b"an orphan in a shard that cannot change",
+    );
+    let freed = cached(tmp.path(), &cache, b"an orphan in a shard that can");
+    let (stuck_shard, freed_shard) = (&stuck[..2], &freed[..2]);
+    assert_ne!(stuck_shard, freed_shard, "the two orphans need two shards");
+
+    // A process that has exited: its pid names nothing running any more.
+    let mut child = yidam()
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("running yidam");
+    let dead = child.id();
+    child.wait().unwrap();
+
+    let stuck_part = format!("sha256/{stuck_shard}/.{stuck}.{dead}.part");
+    let freed_part = format!("sha256/{freed_shard}/.{freed}.{dead}.part");
+    write(&cache.join(&stuck_part), b"partial");
+    write(&cache.join(&freed_part), b"partial");
+
+    let shard = cache.join("sha256").join(stuck_shard);
+    let _restore = Writable(shard.clone());
+    std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o555)).unwrap();
+    // As root a read-only directory stops nothing, and there is nothing to assert.
+    if std::fs::File::create(shard.join("probe")).is_ok() {
+        return;
+    }
+
+    let r = run(tmp.path(), &cache, &["vault", "gc", "--yes"]);
+    std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let said = r.failed().said();
+    let err = r.stderr.trim_end();
+    assert_eq!(
+        err.lines()
+            .filter(|l| l.starts_with("could not remove "))
+            .count(),
+        2,
+        "{said}"
+    );
+    assert!(
+        err.lines()
+            .any(|l| l.starts_with(&format!("could not remove {stuck}: "))),
+        "names the artifact that stayed: {said}"
+    );
+    assert!(
+        err.lines()
+            .any(|l| l.starts_with(&format!("could not remove {stuck_part}: "))),
+        "names the temporary that stayed: {said}"
+    );
+    assert!(err.ends_with("Error: 2 could not be removed."), "{said}");
+    let mut left = cache_files(&cache);
+    left.sort();
+    let mut expected = vec![format!("sha256/{stuck_shard}/{stuck}"), stuck_part];
+    expected.sort();
+    assert_eq!(left, expected, "the other two are gone: {said}");
+}
+
+/// **A run that removed one artifact and found no temporary says only that (#1865).** The
+/// size line is printed, the dry run's "Nothing was deleted" is not, and neither is a line
+/// about interrupted writes there were none of.
+#[test]
+fn gc_with_one_orphan_and_no_temporary_prints_only_the_artifact_line() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let cache = tmp.path().join("cache");
+    let orphan = cached(tmp.path(), &cache, b"nothing names this");
+
+    let said = run(tmp.path(), &cache, &["vault", "gc", "--yes"])
+        .ok()
+        .said();
+    assert!(said.contains("Removed 1 artifact(s)"), "{said}");
+    assert!(!said.contains("Nothing was deleted."), "{said}");
+    assert!(!said.contains("interrupted write(s)"), "{said}");
+    assert_eq!(
+        cache_files(&cache),
+        Vec::<String>::new(),
+        "{orphan}: {said}"
+    );
+}
+
 /// A content address is useless for opening. `materialize` gives it a name and an extension.
 #[test]
 fn materialize_gives_a_cached_artifact_a_name_a_person_can_open() {
