@@ -973,7 +973,12 @@ fn status(at: Option<&Path>, remote: bool, only: Option<&str>) -> Result<()> {
     }
     let planned = plan(&root, &vaults, None, only)?;
     if planned.is_empty() {
-        println!("The corpus names no artifacts.");
+        // A narrowed plan is empty when nothing routes to that vault, which says nothing about
+        // whether the corpus names any artifact at all (#1823).
+        match only {
+            Some(_) => println!("No artifact the corpus names is {}.", scope(only)),
+            None => println!("The corpus names no artifacts."),
+        }
         return Ok(());
     }
     let total = planned.len();
