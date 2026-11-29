@@ -2461,6 +2461,82 @@ fn gc_exits_nonzero_and_names_each_file_it_could_not_remove() {
     assert_eq!(left, expected, "the other two are gone: {said}");
 }
 
+/// **A run in which every removal failed does not print a summary that reads as success
+/// (#1864).** Two unreferenced artifacts in two read-only shards, and a stale temporary in
+/// the first only: stdout says how many could not be removed on each count line (two
+/// artifacts, one temporary, so a swap of the two counts fails) and never a bare
+/// `Removed 0`, and the run still exits nonzero.
+#[cfg(unix)]
+#[test]
+fn gc_in_which_every_removal_failed_says_so_on_stdout() {
+    use std::os::unix::fs::PermissionsExt;
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let cache = tmp.path().join("cache");
+    let stuck = cached(
+        tmp.path(),
+        &cache,
+        b"an orphan in a shard that cannot change",
+    );
+    let also = cached(
+        tmp.path(),
+        &cache,
+        b"another orphan in a shard that cannot change",
+    );
+    let (stuck_shard, also_shard) = (&stuck[..2], &also[..2]);
+    assert_ne!(stuck_shard, also_shard, "the two orphans need two shards");
+
+    let mut child = yidam()
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("running yidam");
+    let dead = child.id();
+    child.wait().unwrap();
+    // One temporary, in one of the two shards: the counts must differ.
+    write(
+        &cache.join(format!("sha256/{stuck_shard}/.{stuck}.{dead}.part")),
+        b"partial",
+    );
+
+    let shards = [
+        cache.join("sha256").join(stuck_shard),
+        cache.join("sha256").join(also_shard),
+    ];
+    let _restore = shards.clone().map(Writable);
+    for shard in &shards {
+        std::fs::set_permissions(shard, std::fs::Permissions::from_mode(0o555)).unwrap();
+    }
+    // As root a read-only directory stops nothing, and there is nothing to assert.
+    if std::fs::File::create(shards[0].join("probe")).is_ok() {
+        return;
+    }
+
+    let r = run(tmp.path(), &cache, &["vault", "gc", "--yes"]);
+    for shard in &shards {
+        std::fs::set_permissions(shard, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let said = r.failed().said();
+    assert!(
+        r.stdout
+            .lines()
+            .any(|l| l == "Removed 0 artifact(s), 0 bytes; 2 could not be removed."),
+        "{said}"
+    );
+    assert!(
+        r.stdout
+            .lines()
+            .any(|l| l == "Removed 0 interrupted write(s), 0 bytes; 1 could not be removed."),
+        "{said}"
+    );
+    assert!(
+        !r.stdout
+            .lines()
+            .any(|l| l.starts_with("Removed ") && l.ends_with("bytes.")),
+        "no count line that reads as a clean one: {said}"
+    );
+}
+
 /// **A run that removed one artifact and found no temporary says only that (#1865).** The
 /// size line is printed, the dry run's "Nothing was deleted" is not, and neither is a line
 /// about interrupted writes there were none of.
