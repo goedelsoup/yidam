@@ -255,3 +255,27 @@ pub fn findings(
 
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::governing;
+
+    #[test]
+    fn a_span_across_two_claims_of_different_standings_takes_the_weaker() {
+        // A claim's text is its sentence with the tag taken out, so a span that covers both
+        // sentences has the first tag in the middle of it.
+        let strong_first = "class: reach\nlabel: Tailwater\ndescription: |\n  \
+                            The gauge sits at the riffle. [verified] Discharge below the dam \
+                            tracks the release schedule. [inference]\n";
+        let span = "The gauge sits at the riffle. [verified] Discharge below the dam \
+                    tracks the release schedule.";
+        assert_eq!(governing(strong_first, span, &[]), Some("inference"));
+
+        let weak_first = "class: reach\nlabel: Tailwater\ndescription: |\n  \
+                          Discharge below the dam tracks the release schedule. [inference] \
+                          The gauge sits at the riffle. [verified]\n";
+        let span = "Discharge below the dam tracks the release schedule. [inference] \
+                    The gauge sits at the riffle.";
+        assert_eq!(governing(weak_first, span, &[]), Some("inference"));
+    }
+}

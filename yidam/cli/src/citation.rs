@@ -33,3 +33,20 @@ pub(crate) fn truncate(span: &str) -> String {
         false => flat,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::truncate;
+
+    #[test]
+    fn a_span_of_exactly_sixty_characters_comes_back_whole() {
+        let span = "a".repeat(60);
+        assert_eq!(truncate(&span), span);
+    }
+
+    #[test]
+    fn a_span_of_sixty_one_characters_is_cut_to_its_first_sixty_and_an_ellipsis() {
+        let span = format!("{}b", "a".repeat(60));
+        assert_eq!(truncate(&span), format!("{}…", "a".repeat(60)));
+    }
+}
