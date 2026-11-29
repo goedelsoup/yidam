@@ -37,6 +37,7 @@ mod gates;
 pub(crate) mod graph;
 // `vector-read`, the same build that reads an index: building one writes `corpus.arrow` from
 // a batch already in memory, and needs the model and the encoder and nothing else (#1287).
+pub(crate) mod import;
 #[cfg(feature = "vector-read")]
 pub(crate) mod index_build;
 mod index_verify;
@@ -163,6 +164,7 @@ pub use regen::RegenArgs;
 // `regen::generator_names`.
 pub use regen::generator_names as regen_generator_names;
 // `doctor` asks the same question `regen --check` asks, through the same generator list.
+pub use import::{run as run_import, ImportCommand};
 pub use migrate::MigrateArgs;
 pub use model::{run as run_model, ModelCommand};
 pub use policy::{run as run_policy, PolicyCommand};

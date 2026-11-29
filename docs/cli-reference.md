@@ -2091,6 +2091,7 @@ run `bench` with and without `--keyword`.
 | `clone <target>` * | Copy the template into a new directory and `git init` it. Target must not exist |
 | `overlay <target>` * | Add yidam infrastructure to an existing git repo. `--backfill`, `--backfill-ref` |
 | `backfill` * | Write a decision record for each epistemic commit in history. `--since` |
+| `import notes <dir>` * | Draft a node of `--class` per Markdown note in a folder, on a `propose/import/…` branch. The checkout is not touched. `--dry-run` writes nothing; `--force` replaces an earlier import's branch. Exits nonzero if a note was refused |
 | `tonpa <sub>` * | Manage bundle dependencies in `.yidam/tonpa/`. **Needs `tonpa`** (a default) |
 
 `init` is the one of these that runs anywhere. `clone` and `overlay` copy the template out of
@@ -2130,6 +2131,37 @@ directory when it cannot read a tracked set.
 
 `backfill`'s classification is **heuristic** — it reads leading verbs. It does not extract
 corpus nodes, and the records it writes are a starting point for a person, not testimony.
+
+### `import notes`
+
+`import notes <dir> --class <class>` reads a folder of Markdown notes, such as an Obsidian
+vault. Each note becomes a draft node of the one class. The class must exist, or the run
+stops and lists the classes there are.
+
+A node is named by its note's file stem, as a slug. Its `label:` is the stem as written. Its
+`description:` is the note's body. Folders inside `<dir>` name nothing. Files that are not
+`.md` are listed as skipped. Names that start with `.` are passed over.
+
+Frontmatter is not carried into the node. The report lists its keys for each note. No claim
+is tagged, and a note whose prose already carries an evidence tag is refused.
+
+Each link is left in the body as its text: `[[T]]` as `T`, and `[[T|shown]]` as `shown`.
+`[[T#heading]]` keeps the heading. A link inside code is not read. A link to another note in
+the import, or to an existing node, also becomes an edge. Every edge has the relationship
+`untyped-wikilink`. No ontology declares it, so `lint` names each edge as one to type. A class
+with no `edges:`, or with `edge_policy: characteristic`, would hide them. Such a class is
+refused for a run that would write an edge.
+
+A link that names nothing is reported with its note and line. It gives no edge, and the note
+is still drafted. No stub node is written for it.
+
+A note is refused, with its reason, rather than given a guessed name. That happens when two
+notes share a name, or the class already has a node of that name. It also happens when a
+stem has no letter or digit. An embed, `![[T]]`, is refused by line. So is a link that names
+nodes in two classes. The rest are still drafted, and the exit is nonzero.
+
+The nodes go on one `migrate:` commit on `propose/import/<dir>/<HEAD>`. Review it, type the
+edges `lint` names, and merge it. Run again at the same `HEAD`, the import changes nothing.
 
 ### `tonpa` subcommands
 

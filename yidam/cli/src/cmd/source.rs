@@ -42,7 +42,7 @@ use serde::Serialize;
 
 use crate::cmd::catalog::location::{self, Context as Asking};
 use crate::cmd::catalog::{self, transport};
-use crate::cmd::operational::{Commit, Detached, Writer};
+use crate::cmd::operational::{Commit, Writer};
 use crate::cmd::propose::write;
 use crate::report::Format;
 use crate::sources::bibliography::{self, Record};
@@ -804,7 +804,9 @@ pub(crate) fn slug_for(r: &Resolved) -> String {
 
 /// `from` lowercased, each run of anything but ASCII letters and digits one `-`, and cut to
 /// sixty characters at a word boundary. Empty when `from` holds no letter or digit.
-fn slug(from: &str) -> String {
+///
+/// `pub(crate)` for `import notes`, which names a node after its note by the same rule.
+pub(crate) fn slug(from: &str) -> String {
     let mut out = String::new();
     for c in from.chars() {
         if c.is_ascii_alphanumeric() {
@@ -1305,10 +1307,6 @@ fn import_text(entry: &str, r: &Resolved, url: Option<&str>) -> String {
     format!("---\n{fm}---\n\n{}", body(r))
 }
 
-fn tree_of(root: &Path, rev: &str) -> Option<String> {
-    write::git(root, None, &["rev-parse", &format!("{rev}^{{tree}}")], None).ok()
-}
-
 /// Where an import's commit goes, and what it is called.
 struct Landing<'a> {
     /// The full sha the commit is built on.
@@ -1320,18 +1318,14 @@ struct Landing<'a> {
     force: bool,
 }
 
-/// Write the entries as one `catalog:` commit built on `HEAD` in a temporary index, and move
-/// the branch to it. `None` when the branch already holds exactly these entries.
-///
-/// The checkout is not touched. A branch holding something else is refused unless `--force`,
-/// for the reason `propose` refuses: it may be somebody's review in progress.
+/// Write the entries as one `catalog:` commit on the proposal branch, through
+/// [`crate::cmd::import::land`]. `None` when the branch already holds exactly these entries.
 fn land(
     root: &Path,
     to: &Landing,
     planned: &[Planned],
     refused: &[RefusedRecord],
 ) -> Result<Option<Commit>> {
-    write::require_committed_corpus(root)?;
     let files: Vec<(String, String)> = planned
         .iter()
         .map(|p| {
@@ -1372,32 +1366,12 @@ fn land(
         }
     }
 
-    let mut writer = Writer::Detached(Detached::new(root, to.head)?);
-    let commit = writer.commit(root, catalog::WHO, &subject, &body, &files)?;
-    let tip = match &writer {
-        Writer::Detached(d) => d.tip().to_string(),
-        Writer::WorkingTree => to.head.to_string(),
+    let proposal = crate::cmd::import::Proposal {
+        head: to.head,
+        branch: to.branch,
+        force: to.force,
     };
-    let branch = to.branch;
-    let existing = tree_of(root, &format!("refs/heads/{branch}"));
-    if existing.is_some() && existing == tree_of(root, &tip) {
-        return Ok(None);
-    }
-    if existing.is_some() && !to.force {
-        bail!(
-            "{branch} already exists and holds a different import: the file changed, or the \
-             branch was edited.\n  Review it with `git log --reverse HEAD..{branch}`, delete \
-             it, or re-run with --force to replace it. Nothing was written."
-        );
-    }
-    write::require_room(root, branch)?;
-    write::git(
-        root,
-        None,
-        &["update-ref", &format!("refs/heads/{branch}"), &tip],
-        None,
-    )?;
-    Ok(commit)
+    crate::cmd::import::land(root, &proposal, catalog::WHO, &subject, &body, &files)
 }
 
 fn render_import(r: &Imported, dry_run: bool) {

@@ -267,5 +267,6 @@ anyone remembering.
 | What the gates actually check | [quality-rubric.md](quality-rubric.md) |
 | Connecting an agent over MCP | [mcp-server.md](mcp-server.md) |
 | Drafting catalog entries from a bibliography you keep | [source-packs.md](source-packs.md#find-and-add-a-source) |
+| Drafting nodes from a folder of linked Markdown notes | [cli-reference.md](cli-reference.md#import-notes) |
 | Depending on someone else's corpus | [sharing-derivations.md](sharing-derivations.md) |
 | Working with more than one elector | [sangha-resolution-flow.md](sangha-resolution-flow.md) |

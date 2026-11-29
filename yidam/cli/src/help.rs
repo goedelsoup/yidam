@@ -334,6 +334,9 @@ pub const GROUPS: &[Group] = &[
             w("clone").short(),
             w("overlay"),
             w("backfill"),
+            // `import` beside `backfill`: both bring what a repository already had into its
+            // corpus, and both write it where a person reviews it before it is merged (#1675).
+            w("import"),
             w("tonpa"),
         ],
     },

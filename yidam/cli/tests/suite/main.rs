@@ -77,6 +77,7 @@ mod mcp_act_tier;
 mod mcp_serve;
 mod mcpb_bundle;
 mod migrate;
+mod notes_import;
 mod object_coupling;
 mod phase_record;
 mod policy;
