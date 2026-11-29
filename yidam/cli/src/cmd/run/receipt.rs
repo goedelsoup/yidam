@@ -384,13 +384,9 @@ pub struct LandedInput {
     pub commit: Option<String>,
 }
 
-/// The digest every field above is written in.
-pub fn sha256(bytes: &[u8]) -> String {
-    use sha2::Digest;
-    let mut h = sha2::Sha256::new();
-    h.update(bytes);
-    hex::encode(h.finalize())
-}
+/// The digest every field above is written in. It is [`crate::deps::sha256_hex`], the one a
+/// lock's hash and a table's input digest are written in, so the two cannot drift (#1867).
+pub use crate::deps::sha256_hex as sha256;
 
 #[cfg(test)]
 mod tests {
@@ -691,25 +687,25 @@ mod tests {
         assert_eq!(Receipt::path("low-flow"), ".yidam/runs/low-flow.yml");
     }
 
-    /// `table::input_digest` hashes with [`crate::deps::sha256_hex`], below the command layer,
-    /// and a receipt's `input_state` is held to that digest beside ones written by [`sha256`]
-    /// (#1635). The two are separate functions, so this holds them to one digest: lowercase hex
-    /// SHA-256, the empty input and a multi-block one included.
+    /// A receipt's fields are compared against digests an earlier binary wrote, and
+    /// `table::input_digest` writes `input_state` through [`crate::deps::sha256_hex`] (#1635).
+    /// [`sha256`] re-exports that function (#1867), so comparing the two would prove nothing.
+    /// This pins the name a receipt is written through to the published vectors instead, so a
+    /// body written here again, or the re-export pointed at another function, fails it only if
+    /// it writes a different digest. Nothing holds that the name stays a re-export.
     #[test]
-    fn the_receipt_digest_is_the_one_deps_writes() {
-        let long = "x".repeat(1000);
-        for bytes in [
-            &b""[..],
-            b"abc",
-            b"\xff\xfe\x00",
-            "manifest\nwrites\n".as_bytes(),
-            long.as_bytes(),
-        ] {
-            assert_eq!(sha256(bytes), crate::deps::sha256_hex(bytes), "{bytes:?}");
-        }
+    fn the_receipt_digest_matches_the_published_vectors() {
         assert_eq!(
             sha256(b""),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            sha256("x".repeat(1000).as_bytes()),
+            "44f8354494a5ba03ba1792a8d3e9c534c47a9181980fde7a3f44b06ef2ae7c7f"
         );
     }
 }

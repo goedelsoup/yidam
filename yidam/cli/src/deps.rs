@@ -325,11 +325,11 @@ pub fn unreadable_manifests(root: &Path) -> Vec<(String, String)> {
     out
 }
 
+/// Lowercase hex SHA-256 of bytes in memory, the crate's one such digest (#1867). A lock's
+/// hash, a receipt's fields and a vault key are all written in it, so a change moves them all.
 pub fn sha256_hex(data: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    let mut h = Sha256::new();
-    h.update(data);
-    hex::encode(h.finalize())
+    hex::encode(Sha256::digest(data))
 }
 
 /// The content identity of a corpus tree, for a pinned path dependency (#1466).
@@ -1033,5 +1033,25 @@ mod tests {
         assert!(e.contains(&path.display().to_string()), "{e}");
         assert!(e.contains("line 6, column "), "{e}");
         assert!(!e.contains('\n'), "{e}");
+    }
+
+    /// [`sha256_hex`] is the digest every lock hash, receipt field and vault key is written in
+    /// (#1867), and each of those is compared against a value an earlier binary wrote. So it
+    /// is pinned to the published vectors, not to its own output: the empty input, `abc`, and
+    /// a 1000-byte input that spans several 64-byte blocks.
+    #[test]
+    fn the_one_digest_matches_the_published_vectors() {
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            sha256_hex("x".repeat(1000).as_bytes()),
+            "44f8354494a5ba03ba1792a8d3e9c534c47a9181980fde7a3f44b06ef2ae7c7f"
+        );
     }
 }
