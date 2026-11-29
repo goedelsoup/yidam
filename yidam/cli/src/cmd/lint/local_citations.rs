@@ -430,6 +430,120 @@ mod tests {
         assert!(detail.contains("nothing licenses"), "{detail}");
     }
 
+    /// [`CITED`] with every tag written after its full stop — the other shape a corpus writes.
+    const TAGS_AFTER: &str = "class: reach\nlabel: Tailwater\ndescription: |\n  \
+                              The gauge sits at the riffle and is read weekly by the\n  \
+                              district. [verified] Discharge below the dam tracks the\n  \
+                              release schedule within a day. [inference] Whether the\n  \
+                              2019 avulsion moved the control is unsettled. [open]\n";
+
+    fn governs(text: &str, span: &str) -> Option<&'static str> {
+        crate::citation::local::governing(text, span, &[])
+    }
+
+    /// Spans quoted from [`CITED`] as written, its tags inside its sentences, each with the
+    /// standing it should be read at — #1847. Each crosses a tag, so neither the span nor the
+    /// tag-less claim contains the other; the first row does not, and always held.
+    const ACROSS_AN_INSIDE_TAG: [(&str, &str); 5] = [
+        (
+            "The gauge sits at the riffle and is read weekly by the district",
+            "verified",
+        ),
+        (
+            "The gauge sits at the riffle and is read weekly by the district [verified].",
+            "verified",
+        ),
+        (
+            "read weekly by the district [verified]. Discharge below the dam tracks the release \
+             schedule within a day",
+            "inference",
+        ),
+        (
+            "The gauge sits at the riffle and is read weekly by the district [verified]. \
+             Discharge below the dam tracks the release schedule within a day [inference].",
+            "inference",
+        ),
+        (
+            "Discharge below the dam tracks the release schedule within a day [inference]. \
+             Whether the 2019 avulsion moved the control is [open].",
+            "open",
+        ),
+    ];
+
+    /// A verbatim span is governed by the claims whose sentences it covers when the node wrote
+    /// the tag inside the sentence, and the answer is still the weakest of them.
+    #[test]
+    fn a_span_across_a_tag_inside_its_sentence_is_governed_by_that_sentence() {
+        for (span, standing) in ACROSS_AN_INSIDE_TAG {
+            assert_eq!(governs(CITED, span), Some(standing), "{span}");
+        }
+    }
+
+    /// The same spans through the gate, each cited at the standing it holds: no finding.
+    #[test]
+    fn a_citation_quoting_a_tag_inside_its_sentence_holds() {
+        for (span, standing) in ACROSS_AN_INSIDE_TAG {
+            let dir = fixture(&format!(
+                "cites:\n  - node: reach/tailwater\n    tag: {standing}\n    span: \"{span}\"\n"
+            ));
+            for (name, check) in run(&dir) {
+                assert!(
+                    check.passed(),
+                    "{span}: {name} fired: {:?}",
+                    check.violations
+                );
+            }
+        }
+    }
+
+    /// Half of one sentence and half of the next is governed by both, so by the weaker, in
+    /// either shape — where the tag sits does not decide which claims a span covers.
+    #[test]
+    fn a_span_over_half_of_each_of_two_sentences_is_governed_by_both() {
+        assert_eq!(
+            governs(
+                CITED,
+                "read weekly by the district [verified]. Discharge below the dam"
+            ),
+            Some("inference")
+        );
+        assert_eq!(
+            governs(
+                TAGS_AFTER,
+                "read weekly by the district. [verified] Discharge below the dam"
+            ),
+            Some("inference")
+        );
+    }
+
+    /// A span that reaches a neighbour's tag, and its full stop, and none of its words, is not
+    /// governed by that neighbour. The neighbour is the weaker of the two, so reading it in
+    /// would show: an inside tag leaves the full stop on the far side of the marker, inside
+    /// that claim's wording, and a single shared byte is not a shared word.
+    #[test]
+    fn a_span_that_touches_only_a_neighbours_tag_is_not_governed_by_it() {
+        let inside = "class: reach\ndescription: |\n  \
+                      Whether the gauge drifted is [open]. Discharge tracks the release\n  \
+                      schedule [verified].\n";
+        let after = "class: reach\ndescription: |\n  \
+                     Whether the gauge drifted is unsettled. [open] Discharge tracks the\n  \
+                     release schedule. [verified]\n";
+        assert_eq!(
+            governs(inside, "[open]. Discharge tracks the release schedule"),
+            Some("verified")
+        );
+        assert_eq!(
+            governs(after, "[open] Discharge tracks the release schedule"),
+            Some("verified")
+        );
+        // …and one word of it is enough.
+        assert_eq!(
+            governs(inside, "is [open]. Discharge tracks the release schedule"),
+            Some("open")
+        );
+        assert_eq!(governs(CITED, "label: Tailwater"), None);
+    }
+
     /// A tag that is not one of the three is a finding rather than an absence — a person who
     /// wrote `tag: probable` plainly meant to declare a standing.
     #[test]
