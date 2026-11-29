@@ -130,14 +130,16 @@ Command::IndexBuild { model } => {
 ```
 
 So absent capabilities announce themselves and name the fix, instead of disappearing.
-`export --list` (`cmd/export.rs:66-79`) is amended to mark each format `compiled` /
+`export --list` ([`cmd/export.rs:81-113`](../../yidam/cli/src/cmd/export.rs#L81-L113): *"pub fn list_formats() { … needs --features export-sqlite"*) is amended to mark each format `compiled` /
 `needs --features export-sqlite` so `--list` tells the truth about *this* build.
 
 **Confine `tokio` to `index`.** `main` was `#[tokio::main]` when this was written
 (`main.rs:132-133` at `7a6a9875`, the commit that added this RFC; since `96afd0ad` it is a
 plain function, [`main.rs:1077-1084`](../../yidam/cli/src/main.rs#L1077-L1084): *"fn main() { … if let Err(e) = run() {"*),
-but the only async commands were `index-build` (`cmd/index_build.rs:44`) and the `tonpa` subtree
-(`cmd/tonpa/mod.rs:44`, network fetch via `reqwest`, `cmd/tonpa/install.rs:13`). Under
+but the only async commands were `index-build` (`cmd/index_build.rs:44` at `7a6a9875`, where it was
+`pub async fn index_build`; it is synchronous today) and the `tonpa` subtree
+([`cmd/tonpa/mod.rs:52`](../../yidam/cli/src/cmd/tonpa/mod.rs#L52): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,
+[`cmd/tonpa/install.rs:9-14`](../../yidam/cli/src/cmd/tonpa/install.rs#L9-L14): *"reqwest::Client::builder() … .get(url)"*). Under
 `reports` there is no runtime and no async work. Make `main` a plain `fn main() -> Result<()>`
 and have the `index`-gated arms build a `tokio::runtime::Runtime` locally and `block_on` the
 future. `tokio`, `futures`, and `reqwest` then live entirely inside the optional features.
