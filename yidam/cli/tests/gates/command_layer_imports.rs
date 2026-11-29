@@ -48,12 +48,11 @@ use crate::common;
 ///
 /// **Lower an entry in the change that moves a reference down, and delete it at zero.** The
 /// remaining groups are #1635's: `cmd::run` and the three renderers `src/model.rs` calls are
-/// reached most often, and `cmd::lint` is down to one import in `src/coupling.rs`. A new
-/// entry is a new upward edge, and the place to argue for one is the pull request that adds
-/// it, not this list.
+/// reached most often, and no file here reaches `cmd::lint` in code. A new entry is a new
+/// upward edge, and the place to argue for one is the pull request that adds it, not this
+/// list.
 const REACHES_UP: &[(&str, usize)] = &[
     ("src/computed.rs", 2),
-    ("src/coupling.rs", 2),
     ("src/git/mod.rs", 1),
     ("src/kuten.rs", 1),
     ("src/model.rs", 3),

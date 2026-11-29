@@ -88,6 +88,9 @@ pub mod policy;
 /// A corpus written by a program rather than by people (RFC-0064).
 mod projection;
 mod prose;
+/// The markdown links in prose and their `#L` fragments (#1635). Private: [`LineFragment`]
+/// reaches the API through the `cmd` re-export below, and `lint` re-exports the rest to its checks.
+mod prose_link;
 pub mod provenance;
 mod reading;
 mod regen;
@@ -127,6 +130,8 @@ pub mod sources;
 /// `--staged` on the corpus gates (RFC-0070). Public because `main.rs` dispatches to it.
 pub mod staged;
 mod table;
+/// What git tracks at a root (#1635). Private: `coupling` and the commands are its callers.
+mod tracked;
 pub mod vault;
 mod walk;
 mod warehouse;

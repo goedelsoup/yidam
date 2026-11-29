@@ -39,9 +39,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::authorship::Authorship;
-use crate::cmd::lint::checks::{self, ProseLink};
 use crate::corpus::edges::normalize;
 use crate::kuten::{Register, Registers};
+use crate::prose_link::{self, ProseLink};
 
 /// The file types an artifact cites its corpus from.
 ///
@@ -121,7 +121,7 @@ pub(crate) fn object_files(
     if !registers.declares_object() {
         return Vec::new();
     }
-    let mut files: Vec<String> = crate::cmd::tracked::list(root)
+    let mut files: Vec<String> = crate::tracked::list(root)
         .unwrap_or_default()
         .into_iter()
         .filter(|rel| !rel.starts_with(".yidam/"))
@@ -148,7 +148,7 @@ pub(crate) fn inbound(root: &Path, rel: &str, text: &str) -> Vec<ProseLink> {
     let corpus = normalize(&root.join(".yidam"));
     let path = root.join(rel);
     let dir = path.parent().unwrap_or(root);
-    checks::prose_links(rel, dir, text)
+    prose_link::prose_links(rel, dir, text)
         .into_iter()
         .filter(|l| normalize(&l.resolved).starts_with(&corpus))
         .collect()
@@ -163,7 +163,7 @@ pub(crate) fn outbound(
 ) -> Vec<ProseLink> {
     let base = normalize(root);
     let dir = record.parent().unwrap_or(root);
-    checks::prose_links("", dir, text)
+    prose_link::prose_links("", dir, text)
         .into_iter()
         .filter(|l| {
             let target = normalize(&l.resolved);
