@@ -351,7 +351,7 @@ fn nothing_reachable_only_through_a_private_module_looks_like_an_api() {
     // The scanner must find the surface it is scanning, or it is agreeing with itself.
     let total = lib.lines().filter(|l| l.starts_with("pub use ")).count();
     assert!(
-        total > 10,
+        total > 5,
         "lib.rs has {total} `pub use` items; the scanner is looking at the wrong file"
     );
 

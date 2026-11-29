@@ -158,6 +158,107 @@ fn render(
     out
 }
 
+/// `yidam retrieve`'s arguments (#1629).
+///
+/// What the arguments ask of `retrieve` is [`Options`]; the turn from one to the other was in
+/// the binary and is [`RetrieveArgs::options`] now, so a unit test can hold it.
+#[derive(clap::Args, Debug)]
+pub struct RetrieveArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// What to search for, in words
+    query: String,
+    /// Number of results
+    #[arg(long, default_value_t = 5)]
+    k: usize,
+    /// Restrict results to one class. A class this corpus does not declare is rejected
+    /// rather than searched
+    #[arg(long)]
+    class: Option<String>,
+    /// Also search these corpora, by a name `[index.remote.corpora]` declares or by a
+    /// genesis hash. Only a shared remote index can answer one; `yidam index-push
+    /// --dry-run` lists the corpora an index holds
+    #[arg(long, value_delimiter = ',', value_name = "NAME")]
+    corpora: Vec<String>,
+    /// Keep only rows whose declared date or number properties satisfy a predicate, in
+    /// `query`'s filter grammar: `began<=1893,ended>?1893`. Rejected as `query` would
+    /// reject it, and only answerable over an index built with typed property columns
+    #[arg(long = "where", value_name = "PREDICATES")]
+    r#where: Option<String>,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl RetrieveArgs {
+    /// What `retrieve` is asked for, each argument in its own field. Reads no corpus.
+    pub(crate) fn options(&self) -> Options {
+        Options {
+            k: self.k,
+            class: self.class.clone(),
+            corpora: self.corpora.clone(),
+            r#where: self.r#where.clone(),
+            format: self.format.value,
+        }
+    }
+
+    /// Run `yidam retrieve` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        let options = self.options();
+        retrieve(self.root.as_deref(), &self.query, options)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::RetrieveArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: RetrieveArgs,
+    }
+
+    fn parse(argv: &[&str]) -> RetrieveArgs {
+        Harness::try_parse_from(std::iter::once("retrieve").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn a_bare_query_asks_for_five_results_from_this_corpus() {
+        let a = parse(&["words"]);
+        assert_eq!(a.query, "words");
+        let o = a.options();
+        assert_eq!(o.k, 5);
+        assert!(o.class.is_none() && o.corpora.is_empty() && o.r#where.is_none());
+        assert!(!o.format.is_json());
+    }
+
+    #[test]
+    fn each_option_lands_in_its_own_field() {
+        let o = parse(&[
+            "words",
+            "--k",
+            "9",
+            "--class",
+            "concept",
+            "--corpora",
+            "a,b",
+            "--where",
+            "began<=1893",
+            "--format",
+            "json",
+        ])
+        .options();
+        assert_eq!(o.k, 9);
+        assert_eq!(o.class.as_deref(), Some("concept"));
+        assert_eq!(o.corpora, ["a", "b"]);
+        assert_eq!(o.r#where.as_deref(), Some("began<=1893"));
+        assert!(o.format.is_json());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

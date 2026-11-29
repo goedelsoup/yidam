@@ -200,23 +200,23 @@ pub use cmd::SAMUDAYA_KINDS;
 pub use cmd::TEMPLATE_MARKERS;
 #[doc(hidden)]
 pub use cmd::{
-    agents_index, backfill, bench, bundle, bundle_status, catalog_audit, catalog_extract,
+    agents_index, backfill, bundle, bundle_status, catalog_audit, catalog_extract,
     catalog_reconcile, check_diff, citation_label_not_cited, citation_range_stated_twice, clone,
     cohort, collect_line_citations, corpus_index, count, crates_index, dead_line_citation,
-    decisions_log, diff_corpus, dispatch, doctor, due, estimate, gates, gather, graph, hook,
-    index_status, index_verify, init, label_range, label_symbols, neighbors, open_questions,
-    overlay, pack, packages_index, parse_bench_goals, phases, propose, relocate, rename, replay,
-    retrieve, routes, run_capability, run_cluster, run_derive, run_import, run_kuten, run_model,
-    run_phase, run_policy, run_practice, run_score, run_source, run_vault, samudaya_audit, sangha,
-    schema, signal, skills_index, slid_line_citation, status, unverified_line_citation,
-    vault_status, vocabulary, BenchGoal, BenchGoalSet, CatalogFetchArgs, ClusterCommand,
-    CohortOptions, CycleArgs, DeriveCommand, DispatchOptions, EmbedArgs, ExportArgs, ExportOptions,
+    decisions_log, diff_corpus, dispatch, doctor, due, gates, gather, graph, hook, index_status,
+    init, label_range, label_symbols, neighbors, open_questions, overlay, packages_index,
+    parse_bench_goals, phases, propose, relocate, rename, replay, routes, run_capability,
+    run_cluster, run_derive, run_import, run_kuten, run_model, run_phase, run_policy, run_practice,
+    run_score, run_source, run_vault, samudaya_audit, sangha, schema, signal, skills_index,
+    slid_line_citation, status, unverified_line_citation, vault_status, vocabulary, BenchArgs,
+    BenchGoal, BenchGoalSet, CatalogFetchArgs, ClusterCommand, CohortOptions, CycleArgs,
+    DeriveCommand, DispatchOptions, EmbedArgs, EstimateArgs, ExportArgs, ExportOptions,
     ExtractOptions, FormatArg, GatherOptions, GraphCheckArgs, HookEvent, ImportCommand,
-    IndexPushArgs, KutenCommand, LineCitation, LineFragment, LintArgs, LintCheck, LintViolation,
-    LogArgs, MigrateArgs, ModelCommand, PhaseCommand, PolicyCommand, PreludeNorm, ProposeOptions,
-    QueryArgs, ReconcileOptions, RecordArgs, RegenArgs, Relocation, RetrieveOptions, RootArg,
-    RunOptions, ServeArgs, SourceCommand, VaultArgs, VaultCommand, ACT_KINDS, COMMIT_KINDS,
-    CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
+    IndexPushArgs, IndexVerifyArgs, KutenCommand, LineCitation, LineFragment, LintArgs, LintCheck,
+    LintViolation, LogArgs, MigrateArgs, ModelCommand, PackArgs, PhaseCommand, PolicyCommand,
+    PreludeNorm, ProposeOptions, QueryArgs, ReconcileOptions, RecordArgs, RegenArgs, Relocation,
+    RetrieveArgs, RootArg, RunOptions, ServeArgs, SourceCommand, VaultArgs, VaultCommand,
+    ACT_KINDS, COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
 };
 
 /// The `kind` a samudaya seed file declares, or `None` where it declares none.
@@ -253,10 +253,6 @@ pub fn core_schemas_rendered() -> anyhow::Result<Vec<(&'static str, String)>> {
         .collect()
 }
 
-#[doc(hidden)]
-pub use cmd::query::DEFAULT_ANCHOR_K as QUERY_DEFAULT_ANCHOR_K;
-#[doc(hidden)]
-pub use cmd::query::DEFAULT_LIMIT as QUERY_DEFAULT_LIMIT;
 #[doc(hidden)]
 pub use paths::{running_binary_note, warn_if_shadowed};
 pub use report::Format;

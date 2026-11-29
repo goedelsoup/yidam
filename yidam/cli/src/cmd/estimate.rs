@@ -382,6 +382,93 @@ pub fn estimate(
     })
 }
 
+/// `yidam estimate`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct EstimateArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// The query to price, in `yidam query`'s language
+    query: String,
+    /// A projection to price beside the standard three, comma-separated
+    #[arg(long)]
+    select: Option<String>,
+    /// The `--limit` the quoted call would carry. Projections are priced at it; a pack
+    /// has no limit and is priced whole
+    #[arg(long, default_value_t = query::DEFAULT_LIMIT)]
+    limit: usize,
+    /// Token budget to price against. Each row is marked `fits` or `over budget`
+    #[arg(long)]
+    budget: Option<usize>,
+    /// How many entry nodes a `class~"…"` anchor opens on
+    #[arg(long, default_value_t = query::DEFAULT_ANCHOR_K)]
+    anchor_k: usize,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl EstimateArgs {
+    /// Run `yidam estimate` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        estimate(
+            self.root.as_deref(),
+            &self.query,
+            self.select,
+            self.limit,
+            self.budget,
+            self.anchor_k,
+            self.format.value,
+        )
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::{query, EstimateArgs};
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: EstimateArgs,
+    }
+
+    fn parse(argv: &[&str]) -> EstimateArgs {
+        Harness::try_parse_from(std::iter::once("estimate").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn a_bare_query_is_priced_at_the_defaults() {
+        let a = parse(&["reach"]);
+        assert_eq!(a.query, "reach");
+        assert_eq!(a.select, None);
+        assert_eq!(a.limit, query::DEFAULT_LIMIT);
+        assert_eq!(a.budget, None);
+        assert_eq!(a.anchor_k, query::DEFAULT_ANCHOR_K);
+    }
+
+    #[test]
+    fn each_option_lands_in_its_own_field() {
+        // Four numbers, all different, so a swap of any two shows.
+        let a = parse(&[
+            "reach",
+            "--select",
+            "label,id",
+            "--limit",
+            "11",
+            "--budget",
+            "222",
+            "--anchor-k",
+            "3",
+        ]);
+        assert_eq!(a.select.as_deref(), Some("label,id"));
+        assert_eq!(a.limit, 11);
+        assert_eq!(a.budget, Some(222));
+        assert_eq!(a.anchor_k, 3);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

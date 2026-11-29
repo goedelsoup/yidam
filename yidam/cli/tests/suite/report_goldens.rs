@@ -2925,37 +2925,58 @@ fn only_the_two_named_commands_declare_their_own_format_flag() {
     // inventing one to absorb two exceptions would cost more than the exceptions.
     const BESPOKE: [&str; 2] = ["Pack", "Replay"];
 
-    let src =
-        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/main.rs"))
-            .expect("src/main.rs");
+    // A command's arguments are declared in `src/main.rs`'s `enum Command` or, once the
+    // command has moved (#1629), in a `pub struct <Name>Args` under `src/cmd/`. Both are read,
+    // so a command leaving the enum does not leave this scan.
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut sources = vec![(
+        "src/main.rs".to_string(),
+        std::fs::read_to_string(manifest.join("src/main.rs")).expect("src/main.rs"),
+    )];
+    for rel in common::tracked_under(&common::repo_root(), "yidam/cli/src/cmd/") {
+        if rel.ends_with(".rs") {
+            let text = std::fs::read_to_string(common::repo_root().join(&rel)).expect(&rel);
+            sources.push((rel, text));
+        }
+    }
 
-    // Comments stripped first. A rule about what the code declares is otherwise satisfied by
-    // prose quoting the declaration — this file's own doc comment above would count.
-    let code: Vec<&str> = src
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("//"))
-        .collect();
-
-    // The enclosing variant of each declaration, discovered by walking down from the last
-    // variant header seen. `FormatArg`'s own declaration sits at four-space indent inside a
-    // struct and never follows a variant header, so it is not one of these.
+    // The enclosing variant (or `<Name>Args` struct) of each declaration, discovered by
+    // walking down from the last header seen in the same file. `FormatArg`'s own declaration
+    // sits at four-space indent inside a struct that is not an `Args` and never follows a
+    // variant header, so it is not one of these.
     let mut found: BTreeSet<String> = BTreeSet::new();
     let mut flattened = 0usize;
-    let mut variant = String::new();
-    for line in &code {
-        if let Some(name) = line
-            .strip_prefix("    ")
-            .and_then(|l| l.strip_suffix(" {"))
-            .filter(|n| n.chars().next().is_some_and(char::is_uppercase))
-            .filter(|n| n.chars().all(|c| c.is_alphanumeric()))
-        {
-            variant = name.to_string();
-        }
-        if line.contains("format: FormatArg") {
-            flattened += 1;
-        }
-        if line.contains("default_value_t = yidam::Format::Text") && !variant.is_empty() {
-            found.insert(variant.clone());
+    for (_, src) in &sources {
+        // Comments stripped first. A rule about what the code declares is otherwise satisfied
+        // by prose quoting the declaration — this file's own doc comment above would count.
+        let code = src.lines().filter(|l| !l.trim_start().starts_with("//"));
+        let mut variant = String::new();
+        for line in code {
+            if let Some(name) = line
+                .strip_prefix("    ")
+                .and_then(|l| l.strip_suffix(" {"))
+                .filter(|n| n.chars().next().is_some_and(char::is_uppercase))
+                .filter(|n| n.chars().all(|c| c.is_alphanumeric()))
+            {
+                variant = name.to_string();
+            }
+            if let Some(name) = line
+                .strip_prefix("pub struct ")
+                .and_then(|l| l.strip_suffix("Args {"))
+                .filter(|n| n.chars().all(|c| c.is_alphanumeric()))
+            {
+                variant = name.to_string();
+            }
+            if line.contains("format: FormatArg") || line.contains("format: crate::cmd::FormatArg")
+            {
+                flattened += 1;
+            }
+            if (line.contains("default_value_t = yidam::Format::Text")
+                || line.contains("default_value_t = crate::report::Format::Text"))
+                && !variant.is_empty()
+            {
+                found.insert(variant.clone());
+            }
         }
     }
 

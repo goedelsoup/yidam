@@ -455,6 +455,86 @@ pub fn pack(
     })
 }
 
+/// `yidam pack`'s arguments (#1629).
+///
+/// `--format` is declared here rather than through the shared `FormatArg`: `text` is the
+/// artefact itself and not a rendering of it, which is a sentence the shared flag cannot say.
+#[derive(clap::Args, Debug)]
+pub struct PackArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// The query naming the goal, in `yidam query`'s language — including a similarity
+    /// anchor, e.g. `concept~"hydropeaking" <-exhibits- reach`
+    query: String,
+    /// Approximate token budget (1 token ≈ 4 chars). Unbudgeted by default: a default
+    /// budget would silently truncate the first pack anybody builds
+    #[arg(long)]
+    budget: Option<usize>,
+    /// How many entry nodes a `class~"…"` anchor opens on
+    #[arg(long, default_value_t = query::DEFAULT_ANCHOR_K)]
+    anchor_k: usize,
+    /// Output format. `text` prints the pack itself, which is the artefact; `json` wraps
+    /// it in the report contract (RFC-0016) beside the receipt
+    #[arg(long, value_enum, default_value_t = crate::report::Format::Text)]
+    format: crate::report::Format,
+}
+
+impl PackArgs {
+    /// Run `yidam pack` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        pack(
+            self.root.as_deref(),
+            &self.query,
+            self.budget,
+            self.anchor_k,
+            self.format,
+        )
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::{query, PackArgs};
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: PackArgs,
+    }
+
+    fn parse(argv: &[&str]) -> PackArgs {
+        Harness::try_parse_from(std::iter::once("pack").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn a_bare_query_is_unbudgeted_and_prints_the_pack() {
+        let a = parse(&["reach"]);
+        assert_eq!(a.query, "reach");
+        assert_eq!(a.budget, None);
+        assert_eq!(a.anchor_k, query::DEFAULT_ANCHOR_K);
+        assert!(!a.format.is_json());
+    }
+
+    #[test]
+    fn budget_and_anchor_k_each_land_in_their_own_field() {
+        let a = parse(&[
+            "reach",
+            "--budget",
+            "120",
+            "--anchor-k",
+            "7",
+            "--format",
+            "json",
+        ]);
+        assert_eq!(a.budget, Some(120));
+        assert_eq!(a.anchor_k, 7);
+        assert!(a.format.is_json());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

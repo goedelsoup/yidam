@@ -274,6 +274,100 @@ pub fn index_verify(
     )
 }
 
+/// `yidam index-verify`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct IndexVerifyArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Index directory (default: `.yidam/index`)
+    #[arg(long)]
+    index: Option<PathBuf>,
+    /// Command that embeds the probe: reads it on stdin, writes a JSON array of
+    /// floats on stdout
+    #[arg(long, value_name = "CMD")]
+    provider: Option<String>,
+    /// Name this runtime, so a `known_delta` declared for it can apply
+    #[arg(long, value_name = "NAME")]
+    runtime: Option<String>,
+    /// Read the contract from the vector index `[index.remote]` declares, not from a
+    /// directory
+    ///
+    /// A remote index carries the same `embed.config.json` as the metadata of a reserved
+    /// record. Everything downstream — the verdict, the tolerance, `--provider` — is
+    /// unchanged.
+    #[arg(long, conflicts_with = "index")]
+    remote: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl IndexVerifyArgs {
+    /// Run `yidam index-verify` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        index_verify(
+            self.root.as_deref(),
+            self.index,
+            self.provider,
+            self.runtime,
+            self.remote,
+            self.format.value,
+        )
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::IndexVerifyArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: IndexVerifyArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<IndexVerifyArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("index-verify").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    fn parse(argv: &[&str]) -> IndexVerifyArgs {
+        try_parse(argv).unwrap()
+    }
+
+    #[test]
+    fn no_flag_names_no_index_provider_or_runtime() {
+        let a = parse(&[]);
+        assert!(a.index.is_none() && a.provider.is_none() && a.runtime.is_none());
+        assert!(!a.remote);
+    }
+
+    #[test]
+    fn each_option_lands_in_its_own_field() {
+        let a = parse(&[
+            "--index",
+            "some/dir",
+            "--provider",
+            "embed-it",
+            "--runtime",
+            "onnx",
+        ]);
+        assert_eq!(a.index, Some(std::path::PathBuf::from("some/dir")));
+        assert_eq!(a.provider.as_deref(), Some("embed-it"));
+        assert_eq!(a.runtime.as_deref(), Some("onnx"));
+        assert!(!a.remote);
+        assert!(parse(&["--remote"]).remote);
+    }
+
+    #[test]
+    fn clap_refuses_a_remote_contract_beside_a_directory() {
+        let err = try_parse(&["--remote", "--index", "some/dir"])
+            .err()
+            .unwrap_or_else(|| panic!("`--remote` with `--index` must be refused"));
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

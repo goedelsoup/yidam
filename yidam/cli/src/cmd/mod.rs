@@ -103,9 +103,8 @@ mod web;
 
 pub use args::{FormatArg, RootArg};
 pub use backfill::backfill;
-pub use bench::{
-    bench, parse_goals as parse_bench_goals, Goal as BenchGoal, GoalSet as BenchGoalSet,
-};
+pub use bench::args::BenchArgs;
+pub use bench::{parse_goals as parse_bench_goals, Goal as BenchGoal, GoalSet as BenchGoalSet};
 pub use build::{crates_index, packages_index};
 pub use bundle::bundle;
 pub use catalog::args::CatalogFetchArgs;
@@ -126,7 +125,7 @@ pub use diff::diff_corpus;
 pub use doctor::doctor;
 pub use due::{due, ACT_KINDS};
 pub use embed::EmbedArgs;
-pub use estimate::estimate;
+pub use estimate::EstimateArgs;
 pub use export::{ExportArgs, ExportOptions};
 pub use gates::gates;
 pub use graph::{graph, neighbors};
@@ -134,7 +133,7 @@ pub use hook::{hook, HookEvent};
 #[cfg(feature = "vector-read")]
 pub use index_build::index_build;
 pub use index_push_args::IndexPushArgs;
-pub use index_verify::index_verify;
+pub use index_verify::IndexVerifyArgs;
 pub use init::{init, DEFAULT_CLASSES};
 pub use kuten::{run as run_kuten, KutenCommand};
 pub use lint::args::LintArgs;
@@ -153,7 +152,7 @@ pub use dispatch::{dispatch, Options as DispatchOptions};
 pub use gather::{gather, Options as GatherOptions};
 pub use log::LogArgs;
 pub use overlay::overlay;
-pub use pack::pack;
+pub use pack::PackArgs;
 pub use phase::{run as run_phase, PhaseCommand};
 pub use phases::phases;
 pub use practice::run as run_practice;
@@ -173,7 +172,7 @@ pub(crate) use regen::{fold_for, refresh_quietly, stale_blocks, unclaimed_blocks
 pub use registry::{agents_index, skills_index};
 pub use rename::rename;
 pub use replay::replay;
-pub use retrieve::{retrieve, Options as RetrieveOptions};
+pub use retrieve::RetrieveArgs;
 pub use run::{run as run_capability, Options as RunOptions};
 pub use samudaya_audit::{samudaya_audit, VALID_KINDS as SAMUDAYA_KINDS};
 pub use sangha::sangha;

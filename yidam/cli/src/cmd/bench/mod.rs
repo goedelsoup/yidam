@@ -50,6 +50,7 @@
 //! each other. Comparing the arms stays a manual run, with and without the flag, on an
 //! indexed corpus.
 
+pub(crate) mod args;
 pub mod scaling;
 
 use anyhow::{bail, Result};
