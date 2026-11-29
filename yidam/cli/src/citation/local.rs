@@ -93,15 +93,38 @@ fn declared_standing(tag: &str) -> Option<&'static str> {
 /// quotes a clause. Both readings count, and where several claims overlap the answer is the
 /// weakest of them — the same direction `agent-conduct.md` computes a derived assertion's tier
 /// in, and the only direction that cannot flatter a citation.
+///
+/// **And overlap where the span sits in the node, not only in the strings** — #1847. A claim
+/// is served as its sentence with the tag taken out, and a span is the node's words as written,
+/// tag included. Where the tag follows the full stop the two still nest; where it sits inside
+/// the sentence — `…by the district [verified].` — neither string contains the other, and
+/// neither does a span that takes the end of one sentence and the start of the next in either
+/// shape. So a claim also governs every place the span occurs in the node that shares a word
+/// with that claim's [`wording`](crate::claims::ServedClaim::wording). A word, not a byte: a
+/// span that reaches a neighbour's tag or full stop and none of its sentence is not governed
+/// by that neighbour.
 pub(crate) fn governing(text: &str, span: &str, fields: &[String]) -> Option<&'static str> {
     let needle = flatten(span);
+    let places = places_of(text, &needle);
     let mut found: Option<&'static str> = None;
     for claim in crate::claims::claims_in_node(text, fields) {
         let statement = flatten(&claim.text);
         if statement.is_empty() {
             continue;
         }
-        if !statement.contains(&needle) && !needle.contains(&statement) {
+        let nested = statement.contains(&needle) || needle.contains(&statement);
+        let shares_a_word = || {
+            places.iter().any(|place| {
+                claim.wording.iter().any(|words| {
+                    let (from, to) = (place.start.max(words.start), place.end.min(words.end));
+                    from < to
+                        && text
+                            .get(from..to)
+                            .is_some_and(|both| both.chars().any(char::is_alphanumeric))
+                })
+            })
+        };
+        if !nested && !shares_a_word() {
             continue;
         }
         let rank = crate::claims::standing_rank;
@@ -114,6 +137,47 @@ pub(crate) fn governing(text: &str, span: &str, fields: &[String]) -> Option<&'s
         });
     }
     found
+}
+
+/// Every place `needle`, already [`flatten`]ed, occurs in `text` once whitespace is flattened
+/// the same way — as byte ranges of `text` itself, so they can be laid against a claim's
+/// [`wording`](crate::claims::ServedClaim::wording). Overlapping occurrences included.
+fn places_of(text: &str, needle: &str) -> Vec<std::ops::Range<usize>> {
+    // `flatten(text)`, built a char at a time so each byte remembers where it came from.
+    let mut flat = String::with_capacity(text.len());
+    let mut origin = Vec::with_capacity(text.len());
+    let mut pending = false;
+    for (i, c) in text.char_indices() {
+        if c.is_whitespace() {
+            pending = !flat.is_empty();
+            continue;
+        }
+        if pending {
+            flat.push(' ');
+            origin.push(i);
+        }
+        pending = false;
+        flat.push(c);
+        origin.extend(i..i + c.len_utf8());
+    }
+    let mut out = Vec::new();
+    if needle.is_empty() {
+        return out;
+    }
+    let mut from = 0;
+    while let Some(at) = flat.get(from..).and_then(|rest| rest.find(needle)) {
+        let start = from + at;
+        let last = start + needle.len() - 1;
+        if let (Some(&a), Some(&z)) = (origin.get(start), origin.get(last)) {
+            out.push(a..z + 1);
+        }
+        from = start
+            + flat
+                .get(start..)
+                .and_then(|rest| rest.chars().next())
+                .map_or(1, char::len_utf8);
+    }
+    out
 }
 
 /// Everything the four checks would say about one local citation, in check order.

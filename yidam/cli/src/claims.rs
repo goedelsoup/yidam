@@ -991,6 +991,7 @@ pub fn edge_claims(text: &str) -> Vec<ServedClaim> {
                 // prose one — the two are counted and served as separate populations — and
                 // the position a reader needs to find it by is the triple, which `text` holds.
                 at: i,
+                wording: Default::default(),
             });
         }
     }
@@ -1196,6 +1197,17 @@ pub struct ServedClaim {
     /// Not part of the served contract; used to dedupe.
     #[serde(skip)]
     at: usize,
+    /// Where the statement's words sit in the node's bytes, the marker excluded: the sentence
+    /// up to the marker, and the rest of it after the marker when the marker was written
+    /// inside the sentence (empty when it followed the full stop). Both empty for a claim not
+    /// read from prose.
+    ///
+    /// `text` is these two joined and collapsed, so it is not in the node when the marker sat
+    /// inside the sentence. A reader asking which claims a verbatim quotation of the node
+    /// covers asks it of these ranges, not of `text` — see `citation::local::governing`.
+    /// Not part of the served contract.
+    #[serde(skip)]
+    pub(crate) wording: [std::ops::Range<usize>; 2],
 }
 
 /// The line `at` sits at the end of, and the one that follows it.
@@ -1501,7 +1513,11 @@ pub(crate) fn collapse_whitespace(s: &str) -> String {
     out
 }
 
-fn strip_lead_in(out: &str) -> String {
+/// `out` less a list marker or YAML key at its front.
+///
+/// A suffix of `out`, uncollapsed, so a caller can tell how many bytes of the source the
+/// lead-in took.
+fn strip_lead_in(out: &str) -> &str {
     let out = match out.strip_prefix(['-', '*', '+']) {
         Some(rest) if rest.starts_with(char::is_whitespace) => rest.trim_start(),
         _ => out,
@@ -1512,10 +1528,10 @@ fn strip_lead_in(out: &str) -> String {
     let key_len = out
         .find(": ")
         .filter(|i| !out[..*i].contains(char::is_whitespace) && *i > 0);
-    collapse_whitespace(match key_len {
+    match key_len {
         Some(i) => out[i + 2..].trim(),
         None => out,
-    })
+    }
 }
 
 /// The sentence a marker sits in, with the marker removed.
@@ -1527,7 +1543,9 @@ fn strip_lead_in(out: &str) -> String {
 ///
 /// See [`ends_statement`] for what a sentence is bounded by, which is not the line it is
 /// written on.
-fn statement_around(text: &str, start: usize, end: usize) -> String {
+///
+/// Also returns where that sentence's words sit in `text` — see [`ServedClaim::wording`].
+fn statement_around(text: &str, start: usize, end: usize) -> (String, [std::ops::Range<usize>; 2]) {
     // A tag is often written `[open]`, and *those* backticks belong to the marker rather than
     // to the sentence. Both sides are required before either is taken: a lone backtick before
     // the tag usually closes a code span — `the `reach` [verified]` — and eating it corrupts
@@ -1570,7 +1588,9 @@ fn statement_around(text: &str, start: usize, end: usize) -> String {
             _ => None,
         })
         .unwrap_or(0);
-    let mut out = text[head_start..before.len()].trim().to_string();
+    let head = &text[head_start..before.len()];
+    let mut out = head.trim().to_string();
+    let mut tail = end..end;
     if !terminated {
         let stop = text[end..]
             .char_indices()
@@ -1581,8 +1601,15 @@ fn statement_around(text: &str, start: usize, end: usize) -> String {
             })
             .unwrap_or(text.len() - end);
         out.push_str(&text[end..end + stop]);
+        tail = end..end + stop;
     }
-    strip_lead_in(out.trim())
+    let full = out.trim();
+    let kept = strip_lead_in(full);
+    // Where the words are in `text`: the head less its lead-in, and the rest of the sentence
+    // when the marker sat inside it. The marker itself is in neither.
+    let words = head_start + (head.len() - head.trim_start().len()) + (full.len() - kept.len());
+    let wording = [words.min(before.len())..before.len(), tail];
+    (collapse_whitespace(kept), wording)
 }
 
 /// Every asserted marker in `text`, as a claim.
@@ -1602,8 +1629,9 @@ fn prose_claims(text: &str) -> Vec<ServedClaim> {
             if is_narrated(&masked, i, i + tag.len()) {
                 continue;
             }
+            let (text, wording) = statement_around(&masked, i, i + tag.len());
             out.push(ServedClaim {
-                text: statement_around(&masked, i, i + tag.len()),
+                text,
                 standing,
                 scope: ClaimScope::Statement,
                 property: None,
@@ -1612,6 +1640,7 @@ fn prose_claims(text: &str) -> Vec<ServedClaim> {
                 relationship: None,
                 target: None,
                 at: i,
+                wording,
             });
         }
     }
@@ -1627,8 +1656,9 @@ fn prose_claims(text: &str) -> Vec<ServedClaim> {
         if is_narrated(&masked, tag.start, tag.end + 1) {
             continue;
         }
+        let (text, wording) = statement_around(&masked, tag.start, tag.end + 1);
         out.push(ServedClaim {
-            text: statement_around(&masked, tag.start, tag.end + 1),
+            text,
             standing: match parsed.standing {
                 VERIFIED => "verified",
                 INFERENCE => "inference",
@@ -1641,6 +1671,7 @@ fn prose_claims(text: &str) -> Vec<ServedClaim> {
             relationship: None,
             target: None,
             at: tag.start,
+            wording,
         });
     }
     out.sort_by_key(|c| c.at);
@@ -1702,6 +1733,7 @@ fn structural_claims(text: &str, fields: &[String]) -> Vec<ServedClaim> {
                 relationship: None,
                 target: None,
                 at,
+                wording: Default::default(),
             })
         })
         .collect()

@@ -771,6 +771,18 @@ mod tests {
         assert!(d.findings.is_empty(), "{:?}", d.findings);
     }
 
+    /// A span quoted with the tag where the node wrote it, inside the sentence, carries that
+    /// sentence's standing rather than being read as open — #1847.
+    #[test]
+    fn a_span_quoting_a_tag_inside_its_sentence_carries_that_standing() {
+        let d = check(
+            "claim: Weekly.\nreach: public\ncites:\n  - node: reach/tailwater\n    \
+             span: \"read weekly by the district [verified].\"\n",
+        );
+        assert_eq!(d.tier, Some("verified"));
+        assert!(d.findings.is_empty(), "{:?}", d.findings);
+    }
+
     #[test]
     fn the_tier_is_the_weakest_span_and_the_reach_must_admit_it() {
         let both = format!(
