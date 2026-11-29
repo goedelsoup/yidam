@@ -26,11 +26,11 @@ use super::{
     finding, CitedSpan, Derivation, CROSSES_PARAGRAPH, RECORD_UNMATCHED, SPAN_DRIFT, TAG_DRIFT,
     UNRESOLVED,
 };
+use crate::citation::local::key_of;
+use crate::citation::truncate;
 use crate::claims::{bare_standing, parse_tag, standing_rank};
-use crate::cmd::lint::citations::truncate;
-use crate::cmd::lint::local_citations::key_of;
-use crate::cmd::lint::Severity;
 use crate::config::DeriveRecords;
+use crate::severity::Severity;
 
 /// How many records the mappings matched, and their derivations: one per record, one per
 /// pointer that matched nothing in a file, and one per mapping that could not be read at all.

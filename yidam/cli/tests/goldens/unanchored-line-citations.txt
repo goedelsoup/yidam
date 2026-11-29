@@ -34,7 +34,6 @@ docs/rfcs/0016-editor-surface.md → ../../yidam/cli/src/lib.rs#L27
 docs/rfcs/0016-editor-surface.md → ../../yidam/cli/src/main.rs#L27-L155
 docs/rfcs/0018-query-surface.md → ../../yidam/cli/src/cmd/export_llms.rs#L34
 docs/rfcs/0018-query-surface.md → ../../yidam/cli/src/cmd/graph.rs#L12
-docs/rfcs/0018-query-surface.md → ../../yidam/cli/src/cmd/lint/model.rs#L17
 docs/rfcs/0018-query-surface.md → ../../yidam/cli/src/cmd/serve/tools.rs#L189
 docs/rfcs/0018-query-surface.md → ../../yidam/cli/src/cmd/serve/tools.rs#L190
 docs/rfcs/0018-query-surface.md → ../../yidam/cli/src/cmd/serve/tools.rs#L226

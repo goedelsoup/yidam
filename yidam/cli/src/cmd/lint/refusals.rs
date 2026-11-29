@@ -17,7 +17,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::cmd::lint::citations::{flatten, truncate};
+use crate::citation::{flatten, truncate};
 use crate::cmd::lint::model::{Check, CheckSpec, Severity, Violation};
 use crate::corpus::Node;
 use crate::derive::{

@@ -37,6 +37,9 @@
 
 mod asks;
 mod authorship;
+/// What a `cites:` entry is found to say, and the reading of a local one (#1635). Private:
+/// `lint`'s citation checks and `derive` are its callers, and neither is reached from outside.
+mod citation;
 mod claims;
 mod cmd;
 // Not feature-gated. `.yidam/config.toml` carries `[lint] escalate_after`, and `lint` is
@@ -100,6 +103,9 @@ pub mod retrieval;
 /// What a contribution is scored on. Public for the reason [`kuten`] is: the guard that holds
 /// the declared criteria to the implemented ones has to be able to ask both sides.
 pub mod score;
+/// How much a finding matters (#1635). Private: [`LINT_SEVERITIES`] reaches the API through the
+/// `cmd` re-export below, and `lint`'s model re-exports both items to its checks.
+mod severity;
 pub mod universal;
 /// What a derived repository has said to the template it came from (#1469): citations of
 /// the template's tracker, and the paths `directories.md` does not lay out.

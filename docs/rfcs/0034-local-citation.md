@@ -175,7 +175,7 @@ about the citing node rather than a defect in the corpus. That is the same verdi
 `external-citation-unpinned` reaches about a citation that records what was read and not which
 state it was read from.
 
-**Whitespace is normalized on both sides and nothing else is** — `citations::flatten`, the same
+**Whitespace is normalized on both sides and nothing else is** — `citation::flatten`, the same
 function the external span check uses, not `line_citations`'s stronger word reduction. A YAML
 folded scalar rewraps on read and the cited node's prose is wrapped too, so raw bytes would fail
 every citation written the readable way; case, punctuation, emphasis and wording are compared as

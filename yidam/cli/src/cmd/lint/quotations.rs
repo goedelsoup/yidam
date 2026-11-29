@@ -44,7 +44,7 @@
 //! # Text media, and a PDF's recorded reading
 //!
 //! A span is compared with the bytes as stored, markup included, after the whitespace
-//! normalization [`super::citations::flatten`] gives every span check here. A PDF has no such
+//! normalization [`crate::citation::flatten`] gives every span check here. A PDF has no such
 //! reading of its own, so it is compared with the text reading its record names (#1172):
 //! the first `text/plain` entry of its `readings:` (#1318), or the `text: {sha256, extractor}`
 //! entries wrote before that. `yidam catalog-extract` takes it once and files it in the vault
@@ -73,8 +73,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::citations::{flatten, truncate};
 use super::model::{Check, CheckSpec, Severity, Violation};
+use crate::citation::{flatten, truncate};
 use crate::corpus::{normalize, Class, Node, Source};
 use crate::parse::CatalogArtifact;
 use crate::reading::Reading;

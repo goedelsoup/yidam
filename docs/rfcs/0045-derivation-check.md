@@ -270,7 +270,7 @@ written, because those are the changes a span exists to catch. 1,546 of 1,552 ci
 pass it. The six that do not are listed in §2, and each one is a re-quote.
 
 **A span's standing is the weakest claim overlapping it, or `open` if none does.**
-`local_citations::governing` already computes the first half. The second half is the direction
+`citation::local::governing` already computes the first half. The second half is the direction
 that cannot flatter an artifact: corpus A reads an untagged paragraph as `Open`, and
 `allen-county-ohio` refuses one outright. The artifact's tier is the weakest over its spans.
 

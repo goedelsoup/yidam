@@ -59,24 +59,26 @@
 //!
 //! # Whitespace, and nothing else
 //!
-//! [`super::citations::flatten`], not [`super::line_citations`]'s word reduction — the same
+//! [`crate::citation::flatten`], not [`super::line_citations`]'s word reduction — the same
 //! normalization the external span check uses, for the same reason and to the same strictness.
 //! A YAML folded scalar rewraps on read and the cited node's own prose is wrapped, so raw bytes
 //! would fail every citation written the readable way. Case, punctuation, emphasis and wording
 //! are compared as written, because those are the changes a span exists to catch.
+//!
+//! # Where the reading is
+//!
+//! [`crate::citation::local`]: the corpus a citation resolves against, the predicate the four
+//! checks filter, and the ids they report under. `derive` calls that predicate too, and it sits
+//! below the command layer so that it can (#1635). What is here is the checks themselves.
 
-use std::collections::BTreeMap;
-use std::path::Path;
-
-use super::citations::{flatten, truncate, Finding};
 use super::model::{Check, CheckSpec, Severity, Violation};
+use crate::citation::{local, Finding};
 use crate::corpus::Node;
 use crate::parse::ExternalCitation;
 
-/// The four check ids, named once. A filter keyed on a literal would drift from the id the
-/// baseline records the moment either was reworded.
+/// The four checks, each under the id [`crate::citation::local`] names once.
 pub const UNRESOLVED: CheckSpec = CheckSpec {
-    id: "local-citation-unresolved",
+    id: local::UNRESOLVED,
     title: "A local citation names a node this corpus does not hold",
     severity: Severity::Error,
     rationale: "A `cites:` entry with no `package:` rests on a node in this corpus. Renaming or \
@@ -87,7 +89,7 @@ pub const UNRESOLVED: CheckSpec = CheckSpec {
          that writes no local citations, so this cannot fail a repository that predates it.",
 };
 pub const SPAN_DRIFT: CheckSpec = CheckSpec {
-    id: "local-citation-span-drift",
+    id: local::SPAN_DRIFT,
     title: "A local citation's span is no longer in the node it names",
     severity: Severity::Error,
     rationale:
@@ -100,7 +102,7 @@ pub const SPAN_DRIFT: CheckSpec = CheckSpec {
          finding is the one response that destroys what the check is for.",
 };
 pub const TAG_DRIFT: CheckSpec = CheckSpec {
-    id: "local-citation-tag-drift",
+    id: local::TAG_DRIFT,
     title: "A local citation declares a standing its own corpus does not hold",
     severity: Severity::Error,
     rationale:
@@ -114,7 +116,7 @@ pub const TAG_DRIFT: CheckSpec = CheckSpec {
          reported too: there, nothing licenses the standing that was declared.",
 };
 pub const UNTAGGED: CheckSpec = CheckSpec {
-    id: "local-citation-untagged",
+    id: local::UNTAGGED,
     title: "A local citation records a span and not what it was worth",
     severity: Severity::Info,
     rationale: "The span is there and the claim is anchored, which is most of the value. What is \
@@ -137,241 +139,6 @@ pub const UNTAGGED: CheckSpec = CheckSpec {
 #[must_use]
 pub fn is_local(cite: &ExternalCitation) -> bool {
     cite.package.is_none()
-}
-
-/// The corpus as a citation needs to see it: `<class>/<name>` → that node's bytes.
-///
-/// Keyed without the extension because that is how `cites:` spells a node — `node:
-/// concept/base-flow`, the same identity the external form uses on the far side. A citation
-/// that writes `.yml` anyway is resolved too; see [`key_of`].
-pub type Corpus = BTreeMap<String, String>;
-
-/// Every node in this corpus, keyed as a citation would name it.
-///
-/// Keyed off the **prefix**, not off the last occurrence of `corpus/`: a corpus is free to have
-/// a class called `corpus`, and `rsplit_once` would then key `.yidam/corpus/corpus/x.yml` as `x`
-/// and quietly answer a citation of `corpus/x` with nothing.
-#[must_use]
-pub fn corpus(nodes: &[Node]) -> Corpus {
-    nodes
-        .iter()
-        .filter_map(|n| {
-            let key = crate::corpus::NodeId::of_rel(&crate::paths::slash_str(&n.rel))?;
-            Some((key.into_string(), n.text.clone()))
-        })
-        .collect()
-}
-
-/// `node:` as a corpus key: leading `./`, a trailing `.yml` and surrounding space removed.
-///
-/// A node reference is written `class/name` in the `cites:` grammar and `class/name.yml`
-/// everywhere a markdown link points at one. Both spellings name the same node, and a check
-/// that read only the first would report the second unresolved against a file it can see.
-pub(crate) fn key_of(node: &str) -> String {
-    let t = node.trim().trim_start_matches("./");
-    t.strip_suffix(".yml").unwrap_or(t).to_string()
-}
-
-/// The `.ont.yml` stem a corpus key's node belongs to: the directory it sits in.
-///
-/// [`crate::paths::class_of_path`] over the key, which is the node's path under the corpus
-/// root less its extension, so both answer the same for the same node — the directory, never
-/// the `class:` the file declares.
-pub(crate) fn class_of_key(key: &str) -> String {
-    crate::paths::class_of_path(Path::new(key))
-}
-
-/// The three standings, weakest first — [`crate::claims::WEAKEST_FIRST`].
-///
-/// Aliased rather than restated. This ordering was declared here, where the first comparison of
-/// two standings landed; #858's comparison of an edge's standing to its endpoints' is in a
-/// different module, and an ordering with two homes is how two checks come to disagree about
-/// which way is up.
-use crate::claims::WEAKEST_FIRST;
-
-/// The bare standing a `tag:` value spells, or `None` when it spells none.
-///
-/// Both spellings, because both are written: `tag: verified` is the form
-/// `agent-conduct.md` documents and `tag: "[verified]"` is the same claim with the corpus's
-/// prose brackets left on. [`crate::claims::parse_tag`] reads either and is the one reader of
-/// what a tag spells; a second one here would be a second answer to that question.
-fn declared_standing(tag: &str) -> Option<&'static str> {
-    let bracketed = crate::claims::tag_of(tag)?;
-    WEAKEST_FIRST
-        .into_iter()
-        .find(|w| bracketed.trim_matches(['[', ']']) == *w)
-}
-
-/// The weakest standing among the claims that overlap `span`, or `None` when none does.
-///
-/// **Overlap in either direction, not containment.** A cited span is as often two sentences as
-/// half of one, and [`crate::claims::claims_in_node`] serves a claim per *statement*. Requiring
-/// the claim to contain the span reports "nothing licenses this" against a citation that quotes
-/// a whole tagged paragraph; requiring the span to contain the claim misses the citation that
-/// quotes a clause. Both readings count, and where several claims overlap the answer is the
-/// weakest of them — the same direction `agent-conduct.md` computes a derived assertion's tier
-/// in, and the only direction that cannot flatter a citation.
-pub(crate) fn governing(text: &str, span: &str, fields: &[String]) -> Option<&'static str> {
-    let needle = flatten(span);
-    let mut found: Option<&'static str> = None;
-    for claim in crate::claims::claims_in_node(text, fields) {
-        let statement = flatten(&claim.text);
-        if statement.is_empty() {
-            continue;
-        }
-        if !statement.contains(&needle) && !needle.contains(&statement) {
-            continue;
-        }
-        let rank = crate::claims::standing_rank;
-        found = Some(match found {
-            Some(prev) if rank(prev) <= rank(claim.standing) => prev,
-            _ => WEAKEST_FIRST
-                .into_iter()
-                .find(|w| *w == claim.standing)
-                .unwrap_or("open"),
-        });
-    }
-    found
-}
-
-/// Everything the four checks would say about one local citation, in check order.
-///
-/// Shaped like [`super::citations::findings`] and for the same reason: the predicate is here and
-/// the checks are filters over it, so a surface that wants to ask whether a citation *would*
-/// hold before writing it gets the same answer the gate will give afterwards.
-///
-/// **`fields` is the whole map, and the class is resolved here from the cited node** — #1147.
-/// The claims being read are the cited node's, so the prose keys are its class's. The slice
-/// used to be chosen by the caller, and the gate chose it from the *citing* node's declared
-/// `class:`: the wrong node, and the key #1116 retired. A citation from a `claim` node into a
-/// `reach` node read the reach node through `claim`'s declarations and reported "nothing
-/// licenses" a tag that was correct.
-#[must_use]
-pub fn findings(
-    cite: &ExternalCitation,
-    corpus: &Corpus,
-    fields: &crate::claims::ClaimFields,
-) -> Vec<Finding> {
-    let mut out = Vec::new();
-    let mut report = |check, severity, message| {
-        out.push(Finding {
-            check,
-            severity,
-            message,
-        })
-    };
-
-    // ── unresolved: the citation names nothing, or names something that is not here ──
-    let target = cite
-        .node
-        .as_deref()
-        .map(key_of)
-        .filter(|n: &String| !n.is_empty());
-    let Some(target) = target else {
-        report(
-            UNRESOLVED.id,
-            Severity::Error,
-            "a citation with no `package:` names a node in this corpus, and this one names no \
-             `node:` either — give it the `<class>/<name>` it rests on, or `package:` if it \
-             meant a dependency"
-                .to_string(),
-        );
-        return out;
-    };
-    let Some(text) = corpus.get(&target) else {
-        report(
-            UNRESOLVED.id,
-            Severity::Error,
-            format!(
-                "cites `{target}` and this corpus has no such node — it was renamed or removed, \
-                 and the claim resting on it was not read when it was"
-            ),
-        );
-        return out;
-    };
-
-    // ── span drift: it is there and says something else ──────────────────────
-    let span = cite
-        .span
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let Some(span) = span else {
-        report(
-            SPAN_DRIFT.id,
-            Severity::Error,
-            format!(
-                "cites `{target}` with no `span:` — a node reference alone rots invisibly, \
-                 because the node keeps its name while its content is rewritten"
-            ),
-        );
-        return out;
-    };
-    if !flatten(text).contains(&flatten(span)) {
-        report(
-            SPAN_DRIFT.id,
-            Severity::Error,
-            format!(
-                "cites `{target}` for a span that is no longer in it, even ignoring line \
-                 wrapping — this node's own corpus revised the text this claim rests on. Read \
-                 the node and decide whether the claim still holds; do not re-quote it to make \
-                 the check pass. Span: {}",
-                truncate(span)
-            ),
-        );
-        return out;
-    }
-
-    // ── tag: the standing declared for a span this corpus itself holds ───────
-    match cite.tag.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-        None => report(
-            UNTAGGED.id,
-            Severity::Info,
-            format!(
-                "cites `{target}` with no `tag:` — the span is there and nothing records what \
-                 it was worth when it was read, so a demotion on the far side of this citation \
-                 moves nothing here"
-            ),
-        ),
-        Some(raw) => {
-            let Some(declared) = declared_standing(raw) else {
-                report(
-                    TAG_DRIFT.id,
-                    Severity::Error,
-                    format!(
-                        "cites `{target}` at `{raw}`, which is not a standing — expected \
-                         verified, inference or open"
-                    ),
-                );
-                return out;
-            };
-            let fields = fields.for_class(&class_of_key(&target));
-            match governing(text, span, fields) {
-                Some(found) if found == declared => {}
-                Some(found) => report(
-                    TAG_DRIFT.id,
-                    Severity::Error,
-                    format!(
-                        "cites `{target}` at [{declared}] and this corpus holds that span at \
-                         [{found}] — the citation is a claim about a node in the same tree, so \
-                         the two cannot honestly disagree. Change the citation, or change the \
-                         node and say why."
-                    ),
-                ),
-                None => report(
-                    TAG_DRIFT.id,
-                    Severity::Error,
-                    format!(
-                        "cites `{target}` at [{declared}] and no claim in that node governs the \
-                         span, so nothing licenses [{declared}] — quote text a tagged claim \
-                         covers, or tag the claim being rested on"
-                    ),
-                ),
-            }
-        }
-    }
-
-    out
 }
 
 /// Every violation one check reports over the corpus, from the shared predicate.
@@ -403,7 +170,7 @@ pub(crate) struct Checks {
 /// walks look free.
 #[must_use]
 pub fn checks(nodes: &[Node], fields: &crate::claims::ClaimFields) -> Checks {
-    let corpus = corpus(nodes);
+    let corpus = local::corpus(nodes);
     let found: Vec<(&Node, Vec<Finding>)> = nodes
         .iter()
         .flat_map(|n| {
@@ -413,7 +180,7 @@ pub fn checks(nodes: &[Node], fields: &crate::claims::ClaimFields) -> Checks {
                 .unwrap_or_default()
                 .iter()
                 .filter(|c| is_local(c))
-                .map(|c| (n, findings(c, &corpus, fields)))
+                .map(|c| (n, local::findings(c, &corpus, fields)))
                 .collect::<Vec<_>>()
         })
         .collect();
@@ -446,6 +213,7 @@ mod tests {
     use super::*;
     use crate::corpus::Overlay;
     use crate::walk::walk_corpus_instances;
+    use std::collections::BTreeMap;
     use std::path::Path;
 
     /// The node every citation below rests on: three tagged claims at three standings, in one

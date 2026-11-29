@@ -31,6 +31,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::model::{Check, CheckSpec, Severity, Violation};
+use crate::citation::{flatten, truncate, Finding};
 use crate::corpus::Node;
 use crate::deps::{DependencyKind, ResolvedDependency};
 use crate::parse::ExternalCitation;
@@ -176,17 +177,6 @@ pub const UNPINNED: CheckSpec = CheckSpec {
          refused, and reported every time: a citation whose pin is silently absent is \
          indistinguishable from one whose pin is current.",
 };
-
-/// One check's verdict on one citation.
-#[derive(Debug, Clone)]
-pub struct Finding {
-    /// The check id that would fire — the same string `lint` prints and a baseline keys on.
-    pub check: &'static str,
-    pub severity: Severity,
-    /// That check's own message, unchanged. It names the repair, and a caller asking
-    /// *before* writing needs the repair more than a caller reading a report afterwards.
-    pub message: String,
-}
 
 /// Everything the four checks would say about one citation, in check order.
 ///
@@ -463,20 +453,6 @@ fn external_citation_pin_moved(violations: Vec<Violation>) -> Check {
 /// A citation that cannot be pinned, saying so rather than implying it was.
 fn external_citation_unpinned(violations: Vec<Violation>) -> Check {
     Check::new(&UNPINNED, violations)
-}
-
-/// Whitespace-flattened, for a containment test that survives YAML folding.
-pub(crate) fn flatten(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// A span short enough to sit in a finding, with the elision visible.
-pub(crate) fn truncate(span: &str) -> String {
-    let flat = flatten(span);
-    match flat.chars().count() > 60 {
-        true => format!("{}…", flat.chars().take(60).collect::<String>()),
-        false => flat,
-    }
 }
 
 #[cfg(test)]

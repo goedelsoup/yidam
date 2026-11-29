@@ -15,7 +15,7 @@
 //! # The citation is RFC-0034's, called and not copied
 //!
 //! A `cites:` entry here is the package-less entry a node writes, and
-//! [`crate::cmd::lint::local_citations::findings`] is its predicate. Resolution, the span check
+//! [`crate::citation::local::findings`] is its predicate. Resolution, the span check
 //! and the tag check are that function's, reached from a second caller, so a citation the gate
 //! accepts in a node is accepted in an artifact on the same terms and in the same words. What is
 //! added here is what a node's citation never needed: the **paragraph** the span sits in.
@@ -44,12 +44,12 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::citation::local::{self, key_of};
+use crate::citation::{flatten, truncate};
 use crate::claims::standing_rank;
-use crate::cmd::lint::citations::{flatten, truncate};
-use crate::cmd::lint::local_citations::{self, key_of};
-use crate::cmd::lint::Severity;
 use crate::corpus::Node;
 use crate::parse::ExternalCitation;
+use crate::severity::Severity;
 
 mod records;
 pub(crate) use records::check_records;
@@ -379,14 +379,14 @@ fn finding(
 
 /// The corpus as the check reads it: each node's bytes, its prose, and its declared refusals.
 pub(crate) struct Cited<'a> {
-    by_key: local_citations::Corpus,
+    by_key: local::Corpus,
     nodes: std::collections::BTreeMap<String, &'a Node>,
     fields: &'a crate::claims::ClaimFields,
 }
 
 impl<'a> Cited<'a> {
     pub(crate) fn new(nodes: &'a [Node], fields: &'a crate::claims::ClaimFields) -> Self {
-        let by_key = local_citations::corpus(nodes);
+        let by_key = local::corpus(nodes);
         let nodes = nodes
             .iter()
             .filter_map(|n| {
@@ -470,11 +470,11 @@ pub(crate) fn check_artifact(rel: &str, text: &str, cited: &Cited) -> Option<Der
             .map(|n| crate::paths::class_of_path(&n.path))
             .unwrap_or_default();
         let mut located = true;
-        for f in local_citations::findings(cite, &cited.by_key, cited.fields) {
+        for f in local::findings(cite, &cited.by_key, cited.fields) {
             let id = match f.check {
-                c if c == local_citations::UNRESOLVED.id => UNRESOLVED,
-                c if c == local_citations::SPAN_DRIFT.id => SPAN_DRIFT,
-                c if c == local_citations::TAG_DRIFT.id => TAG_DRIFT,
+                c if c == local::UNRESOLVED => UNRESOLVED,
+                c if c == local::SPAN_DRIFT => SPAN_DRIFT,
+                c if c == local::TAG_DRIFT => TAG_DRIFT,
                 // No `tag:` is Info in a node and nothing here: the standing is computed, and
                 // an artifact that declared one would only be declaring a copy of it.
                 _ => continue,
@@ -528,8 +528,8 @@ pub(crate) fn check_artifact(rel: &str, text: &str, cited: &Cited) -> Option<Der
             continue;
         }
 
-        let standing = local_citations::governing(&node.text, span, cited.fields.for_class(&class))
-            .unwrap_or("open");
+        let standing =
+            local::governing(&node.text, span, cited.fields.for_class(&class)).unwrap_or("open");
         entry.standing = Some(standing);
         spans.push(entry);
 
