@@ -116,12 +116,19 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     ("routes", &[], Tell::Writes("AGENTS.md")),
     ("graph", &["--format", "json"], Tell::Envelope),
     ("graph-check", &["--format", "json"], Tell::Envelope),
+    // Behind the same `cfg` as the dispatch arm in `main.rs`. Where both features are on, which
+    // the default build is, `index_push` resolves the root first thing and a directory that is
+    // no corpus is named in the refusal. `ci-cli-full` also builds the default set less
+    // `vector-read`, and there the arm refuses on the missing feature before it reads the flag.
+    #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
+    ("index-push", &[], Tell::Names),
+    #[cfg(not(all(feature = "vector-read", feature = "s3-vectors")))]
     (
         "index-push",
         &[],
         Tell::Elsewhere(
             "refuses for want of the `vector-read` feature before it resolves anything, so \
-             the default-feature binary these tests build cannot reach the flag at all",
+             a build without that feature cannot reach the flag at all",
         ),
     ),
     (
