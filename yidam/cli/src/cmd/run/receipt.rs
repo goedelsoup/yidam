@@ -690,4 +690,26 @@ mod tests {
     fn the_receipt_path_is_one_file_per_step() {
         assert_eq!(Receipt::path("low-flow"), ".yidam/runs/low-flow.yml");
     }
+
+    /// `table::input_digest` hashes with [`crate::deps::sha256_hex`], below the command layer,
+    /// and a receipt's `input_state` is held to that digest beside ones written by [`sha256`]
+    /// (#1635). The two are separate functions, so this holds them to one digest: lowercase hex
+    /// SHA-256, the empty input and a multi-block one included.
+    #[test]
+    fn the_receipt_digest_is_the_one_deps_writes() {
+        let long = "x".repeat(1000);
+        for bytes in [
+            &b""[..],
+            b"abc",
+            b"\xff\xfe\x00",
+            "manifest\nwrites\n".as_bytes(),
+            long.as_bytes(),
+        ] {
+            assert_eq!(sha256(bytes), crate::deps::sha256_hex(bytes), "{bytes:?}");
+        }
+        assert_eq!(
+            sha256(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
 }

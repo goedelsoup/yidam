@@ -586,7 +586,7 @@ pub(crate) fn input_digest(
         text.push_str("writes\n");
         text.push_str(&w);
     }
-    Some(crate::cmd::run::receipt::sha256(text.as_bytes()))
+    Some(crate::deps::sha256_hex(text.as_bytes()))
 }
 
 /// The key values a `#row=` fragment names, or `None` when the fragment is not one.
@@ -836,7 +836,7 @@ mod tests {
         let before = input_digest(&[decl(), other.clone()], &reads, &writes).unwrap();
         assert_eq!(
             input_digest(&[decl(), other.clone()], &reads, &none),
-            document(&[decl()], &reads).map(|t| crate::cmd::run::receipt::sha256(t.as_bytes())),
+            document(&[decl()], &reads).map(|t| crate::deps::sha256_hex(t.as_bytes())),
             "a step that writes no table keeps the document's digest"
         );
         other.columns[1].r#type = "string".to_string();
