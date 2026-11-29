@@ -72,8 +72,9 @@ pub fn succeeded(dir: &Path, args: &[&str]) -> bool {
 }
 
 /// The identity git reads from the environment ahead of the config a fixture writes
-/// (#1841). Removed from every child a test starts through this module or
-/// [`super::yidam`], and not from the released binary, which honours them on purpose.
+/// (#1841). Removed from every child a test starts through this module, and absent from one
+/// started by [`super::yidam`], which clears the environment (#1638); not from the released
+/// binary, which honours them on purpose.
 pub const INHERITED_IDENTITY: &[&str] = &[
     "GIT_AUTHOR_NAME",
     "GIT_AUTHOR_EMAIL",

@@ -18,16 +18,90 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The built binary, as every test starts it: without the identity a developer's shell may
-/// export (#1841), so the commits it writes carry the fixture's config and not the shell's.
-/// A test that means to set one does so on the returned command, which wins.
+/// The built binary, as every test starts it: in a cleared environment holding
+/// [`PASSED_THROUGH`] and [`PINNED`], and nothing else the developer's shell exports (#1638).
+///
+/// Cleared rather than pruned, because a deny-list names only the variables that have
+/// already bitten: the git identity (#1841), AWS credentials, a `YIDAM_ROOT` naming another
+/// corpus, a hook's `GIT_INDEX_FILE`, and the next family nobody has listed yet. A test that
+/// means to set any variable does so on the returned command, which wins.
 pub fn yidam() -> Command {
+    yidam_from(|k| std::env::var_os(k))
+}
+
+/// [`yidam`], reading the suite's environment through `ambient`.
+///
+/// Separate so a test can plant a variable in what the suite "exports" without
+/// `std::env::set_var`, which would race every other test thread.
+pub fn yidam_from(ambient: impl Fn(&str) -> Option<std::ffi::OsString>) -> Command {
+    std::fs::create_dir_all(SUITE_HOME)
+        .unwrap_or_else(|e| panic!("creating the suite's HOME at {SUITE_HOME}: {e}"));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_yidam"));
-    for k in git::INHERITED_IDENTITY {
-        cmd.env_remove(k);
+    cmd.env_clear();
+    for k in PASSED_THROUGH {
+        if let Some(v) = ambient(k) {
+            cmd.env(k, v);
+        }
     }
+    cmd.envs(PINNED.iter().copied());
     cmd
 }
+
+/// The variables [`yidam`] hands on from the suite's environment, unchanged.
+///
+/// Each says *where a tool is*, not how anything behaves, and the binary or a tool it starts
+/// cannot run without it:
+///
+/// - `PATH`: the binary starts `git`, `python3`, `rustc`, `kubectl`, `ssh-keygen` and `mise`.
+/// - `TMPDIR`: the scratch root the test's own temporary directories are made under (on macOS
+///   a per-user directory, not `/tmp`), so the binary's scratch files land beside them.
+/// - `RUSTUP_HOME`, `CARGO_HOME`, `RUSTUP_TOOLCHAIN`: a `rustc` on `PATH` is usually a rustup
+///   proxy, which finds its toolchain through these, and through `HOME` only when they are
+///   unset. `HOME` is [`SUITE_HOME`] here, so without them the proxy finds none.
+/// - `ORT_DYLIB_PATH`: where an Intel Mac build loads ONNX Runtime from (`src/embedding.rs`).
+///
+/// No Windows names (`SYSTEMROOT`, `TMP`, `TEMP`): the suite runs on Linux and macOS only,
+/// and already assumes `/dev/null`.
+pub const PASSED_THROUGH: &[&str] = &[
+    "PATH",
+    "TMPDIR",
+    "RUSTUP_HOME",
+    "CARGO_HOME",
+    "RUSTUP_TOOLCHAIN",
+    "ORT_DYLIB_PATH",
+];
+
+/// The `HOME` every binary a test starts is given: one directory per target dir, shared by
+/// every test, and nobody's real home.
+///
+/// So `~/.gitconfig`, `~/.aws`, `~/.cache/yidam/vault` and `mise`'s trust list are the
+/// suite's and not the developer's. Shared rather than one per test because nextest runs
+/// each test in its own process, and a directory per process would be thousands of them.
+pub const SUITE_HOME: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/home");
+
+/// The variables [`yidam`] sets to the same value on every machine.
+///
+/// - `HOME`: [`SUITE_HOME`].
+/// - `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`: git reads the repository's own
+///   config and no machine's. `HOME` alone already hides `~/.gitconfig`; these say so, and
+///   hide `/etc/gitconfig` and Xcode's system config as well.
+/// - `user.useConfigOnly=true`, as `GIT_CONFIG_COUNT`: git refuses to invent an identity from
+///   the account name and hostname. macOS invents one and the CI runner cannot, so without
+///   this a commit in a repository that configures no identity passes here and fails in CI.
+///   No identity is set: an exported `GIT_AUTHOR_*` outranks the `user.name` a fixture
+///   configures (#1841), and the suite asserts the fixture's.
+/// - `TZ=UTC`: the zone a commit the binary writes is stamped in, as on the runner.
+/// - `LC_ALL=C`: the messages git and the binary print, in one language.
+pub const PINNED: &[(&str, &str)] = &[
+    ("HOME", SUITE_HOME),
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "user.useConfigOnly"),
+    ("GIT_CONFIG_VALUE_0", "true"),
+    ("TZ", "UTC"),
+    ("LC_ALL", "C"),
+];
 
 /// The bootstrap skill, repo-relative.
 pub const BOOTSTRAP_SKILL: &str = "yidam/prelude/skills/bootstrap.md";

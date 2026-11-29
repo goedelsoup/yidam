@@ -1,8 +1,9 @@
 //! One place that knows how to start the built binary.
 //!
 //! #1841: a test that starts `yidam` inherits whatever the developer's shell exports, and the
-//! commits the binary writes then carry the shell's committer. `common::yidam()` removes the
-//! four `GIT_AUTHOR_*` / `GIT_COMMITTER_*` names, and it only helps the tests that call it.
+//! commits the binary writes then carry the shell's committer. `common::yidam()` starts the
+//! binary in a cleared environment holding only `common::PASSED_THROUGH` and `common::PINNED`,
+//! and it only helps the tests that call it.
 //! #1638: `notes_import.rs` started the binary beside the helper, the commit it made carried
 //! the shell's committer, and no test noticed.
 //!
