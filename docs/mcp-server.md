@@ -677,6 +677,16 @@ server reads a filled-in value as written and decodes no percent-escape.
 A URI naming another corpus — `yidam://<corpus>/<kind>/<path>` — is **refused**, not served from
 this one. The server answers for the repository it was started in.
 
+**Each skill is also a prompt.** `prompts/list` names one prompt per `yidam://skills/{name}`
+resource, under the same `name`. Its `description` is the skill's own `description:`, when the
+header states one. `prompts/get` returns one user message. Its text is what `resources/read`
+returns for that skill, header included. A skill takes no arguments, and a call that passes one
+is refused. A client with no plugin can offer these to a user as commands.
+
+These are the corpus's own skills, from `.yidam/skills/`. The plugin's skills are not among
+them. They live in the template, and a derived corpus holds no copy. A client without the
+plugin gets this corpus's procedures, and not the guidance on when to call each tool.
+
 ### What it records about what you asked
 
 A second key in the same file, and the only other thing a server does outside the protocol:

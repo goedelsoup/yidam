@@ -182,6 +182,11 @@ impl Shape {
     }
 }
 
+/// The URI a skill is read at, which is what a prompt reads to answer (#1677).
+pub(crate) fn skill_uri(name: &str) -> String {
+    SKILL.uri(name)
+}
+
 /// What every resource on this surface is served as, node source included.
 const TEXT: &str = "text/plain";
 

@@ -38,7 +38,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 
 ```json
 "capabilities": {
-  "tools": {}, "resources": {},
+  "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
     "contract": "0.39.0",
     "corpus": {
