@@ -8,7 +8,6 @@ use crate::common;
 use crate::source_add::git;
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 struct Run {
     code: i32,
@@ -17,10 +16,7 @@ struct Run {
 }
 
 fn yidam(args: &[&str]) -> Run {
-    let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .args(args)
-        .output()
-        .expect("running yidam");
+    let o = common::yidam().args(args).output().expect("running yidam");
     let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
     Run {
         code: o.status.code().unwrap_or(-1),
