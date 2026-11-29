@@ -409,7 +409,7 @@ function renderMinimap(container, node) {
     return n;
   };
   const cy = H / 2;
-  svg.append(mk('circle', { cx: 178, cy, r: 6, fill: 'var(--gold-500)' }));
+  svg.append(mk('circle', { class: 'hub', cx: 178, cy, r: 6 }));
 
   const place = (items, side) => {
     items.forEach((item, i) => {
@@ -421,7 +421,7 @@ function renderMinimap(container, node) {
         x2: side === 'in' ? 172 : x - 6, y2: side === 'in' ? cy : y,
       });
       svg.append(line);
-      svg.append(mk('circle', { cx: x, cy: y, r: 4, fill: 'var(--ink-400)' }));
+      svg.append(mk('circle', { class: 'spoke', cx: x, cy: y, r: 4 }));
       const label = mk('text', {
         x: side === 'in' ? x - 8 : x + 8, y: y + 3,
         'text-anchor': side === 'in' ? 'end' : 'start',

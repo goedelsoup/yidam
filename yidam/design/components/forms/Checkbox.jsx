@@ -20,8 +20,8 @@ export function Checkbox({ checked = false, onChange, label, disabled = false, i
         />
         <span style={{
           width: '16px', height: '16px', borderRadius: 'var(--radius-xs)',
-          border: `1px solid ${focused ? 'var(--border-focus)' : checked ? 'var(--gold-500)' : 'var(--border-ui)'}`,
-          background: checked ? 'var(--gold-500)' : 'var(--surface-raised)',
+          border: `1px solid ${focused ? 'var(--border-focus)' : checked ? 'var(--action-bg)' : 'var(--border-ui)'}`,
+          background: checked ? 'var(--action-bg)' : 'var(--surface-raised)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           boxShadow: focused ? 'var(--shadow-focus-gold)' : 'none',
           transition: 'all var(--duration-fast) var(--ease-standard)',

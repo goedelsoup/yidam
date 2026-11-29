@@ -103,7 +103,7 @@ The named accent themes (`sid`, `tara`, `kal`, `manny`) are light themes. On `<h
 
 The set is written twice in `tokens/semantic.css` and `tokens/borders.css`, once per route. `cli/tests/gates/design_tokens.rs` fails if the two copies differ or if a colour token at `:root` has no dark value.
 
-A component that pairs a raw primitive (`--ink-100`, `--gold-50`) with a semantic token does not follow the set, because primitives do not change. Pair semantic tokens with semantic tokens.
+A component that pairs a raw primitive (`--ink-100`, `--gold-50`) with a semantic token does not follow the set, because primitives do not change. Pair semantic tokens with semantic tokens. `cli/tests/gates/primitive_colours.rs` fails on a primitive colour token read in `components/` or in the exported page's `assets/web/` outside its short, reasoned exception list. The `--tone-gold-*`, `--tone-rigpa-*` and `--tone-ma-*` tokens are the brand-hue chip colours for that reason; unlike `--phase-*` they do not follow the accent theme.
 
 Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `--surface-base`, `--surface-raised` and `--surface-overlay` where a row names "surfaces"):
 
@@ -125,6 +125,7 @@ Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `-
 | `--run-*-fg` | `--run-*-bg`, base, raised | 4.5 | 6.75 |
 | `--run-*-fill` | `--surface-raised` | 3.0 | 3.39 |
 | `--phase-*-fg` | `--phase-*-bg` | 4.5 | 11.22 |
+| `--tone-*-fg` | `--tone-*-bg` | 4.5 | 11.22 |
 | `--border-focus` | base, raised | 3.0 | 7.83 |
 | `--border-strong`, `--border-ui-strong` | base, raised | 3.0 | 3.61 |
 

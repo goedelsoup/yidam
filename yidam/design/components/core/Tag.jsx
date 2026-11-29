@@ -4,10 +4,10 @@ export function Tag({ children, onRemove, variant = 'default', disabled = false 
   const [hovered, setHovered] = useState(false);
 
   const variantStyles = {
-    default: { background: 'var(--ink-50)',   color: 'var(--text-primary)',   border: '1px solid var(--ink-200)' },
-    gold:    { background: 'var(--gold-50)',  color: 'var(--gold-800)',       border: '1px solid var(--gold-200)' },
-    rigpa:   { background: 'var(--rigpa-50)', color: 'var(--rigpa-800)',      border: '1px solid var(--rigpa-200)' },
-    ma:      { background: 'var(--ma-50)',    color: 'var(--ma-800)',         border: '1px solid var(--ma-200)' },
+    default: { background: 'var(--surface-overlay)', color: 'var(--text-primary)', border: '1px solid var(--border-ui)' },
+    gold:    { background: 'var(--tone-gold-bg)',   color: 'var(--tone-gold-fg)',   border: '1px solid var(--tone-gold-border)' },
+    rigpa:   { background: 'var(--tone-rigpa-bg)',  color: 'var(--tone-rigpa-fg)',  border: '1px solid var(--tone-rigpa-border)' },
+    ma:      { background: 'var(--tone-ma-bg)',     color: 'var(--tone-ma-fg)',     border: '1px solid var(--tone-ma-border)' },
   };
 
   return (
@@ -27,7 +27,7 @@ export function Tag({ children, onRemove, variant = 'default', disabled = false 
           style={{
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             width: '14px', height: '14px', padding: 0, margin: 0,
-            background: hovered ? 'var(--ink-200)' : 'transparent',
+            background: hovered ? 'var(--border-ui)' : 'transparent',
             border: 'none', borderRadius: '50%', cursor: 'pointer',
             color: 'currentColor', transition: 'background var(--duration-fast)',
             flexShrink: 0,

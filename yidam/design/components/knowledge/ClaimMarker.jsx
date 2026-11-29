@@ -1,9 +1,9 @@
 import React from 'react';
 
 const MARKER_STYLES = {
-  verified:  { bg: 'var(--verified-bg)',  fg: 'var(--verified-fg)',  border: 'var(--verified-border)'  },
-  inference: { bg: 'var(--inference-bg)', fg: 'var(--inference-fg)', border: 'var(--inference-border)' },
-  open:      { bg: 'var(--open-bg)',      fg: 'var(--open-fg)',      border: 'var(--open-border)'      },
+  verified:  { bg: 'var(--status-verified-bg)',  fg: 'var(--status-verified-fg)',  border: 'var(--status-verified-border)'  },
+  inference: { bg: 'var(--status-inference-bg)', fg: 'var(--status-inference-fg)', border: 'var(--status-inference-border)' },
+  open:      { bg: 'var(--status-open-bg)',      fg: 'var(--status-open-fg)',      border: 'var(--status-open-border)'      },
 };
 
 /**

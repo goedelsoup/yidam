@@ -1,10 +1,10 @@
 import React from 'react';
 
 const PHASE = {
-  Investigation: { bg: 'var(--phase-investigation-bg)', fg: 'var(--phase-investigation-fg)', border: 'var(--rigpa-100)' },
-  Extraction:    { bg: 'var(--phase-extraction-bg)',    fg: 'var(--phase-extraction-fg)',    border: 'var(--gold-200)'  },
-  Synthesis:     { bg: 'var(--phase-synthesis-bg)',     fg: 'var(--phase-synthesis-fg)',     border: 'var(--ma-200)'   },
-  Assessment:    { bg: 'var(--phase-assessment-bg)',    fg: 'var(--phase-assessment-fg)',    border: 'var(--jade-200)'  },
+  Investigation: { bg: 'var(--phase-investigation-bg)', fg: 'var(--phase-investigation-fg)', border: 'color-mix(in srgb, var(--phase-investigation-fg) 25%, transparent)' },
+  Extraction:    { bg: 'var(--phase-extraction-bg)',    fg: 'var(--phase-extraction-fg)',    border: 'color-mix(in srgb, var(--phase-extraction-fg) 25%, transparent)' },
+  Synthesis:     { bg: 'var(--phase-synthesis-bg)',     fg: 'var(--phase-synthesis-fg)',     border: 'color-mix(in srgb, var(--phase-synthesis-fg) 25%, transparent)' },
+  Assessment:    { bg: 'var(--phase-assessment-bg)',    fg: 'var(--phase-assessment-fg)',    border: 'color-mix(in srgb, var(--phase-assessment-fg) 25%, transparent)' },
 };
 
 export function PhaseTag({ phase }) {

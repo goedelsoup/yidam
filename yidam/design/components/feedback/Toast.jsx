@@ -1,14 +1,18 @@
 import React from 'react';
 
+// Each variant is a ground and the ink that reads on it, both from roles that have a dark
+// value. `--surface-inverse` / `--text-inverse` flip with the set, so `info` is a dark chip on
+// a light page and a light chip on a dark one, as Tooltip is. The other three take a status
+// or danger fill as the ground and `--text-inverse` as the ink, which is the inverse of that
+// fill's partner text in each set. Not `--action-fg`: that is the text on the action BUTTON,
+// and under the default sid theme the button is light gold, so `--action-fg` is near-black
+// ink and would have put black text on these. The marker dot is drawn in the variant's own
+// ink at reduced opacity, so it keeps the text's contrast against the ground in both sets.
 const VARIANTS = {
-  info:    { bg: 'var(--ink-900)',      fg: 'var(--ink-50)',  dot: 'var(--ink-400)'   },
-  // Every variant here is light text on a dark ground, which is what `--text-inverse` is
-  // for — and what `info` beside them already resolves to. Not `--action-fg`: that is the
-  // text on the action BUTTON, and under the default sid theme the action button is light
-  // gold, so `--action-fg` is near-black ink. It would have put black text on these.
-  success: { bg: 'var(--verified-fg)',  fg: 'var(--text-inverse)', dot: 'var(--verified-fg-dark)' },
-  error:   { bg: 'var(--danger-bg)',    fg: 'var(--danger-fg)',    dot: 'var(--danger-accent)'    },
-  warning: { bg: 'var(--gold-800)',     fg: 'var(--text-inverse)', dot: 'var(--gold-200)'         },
+  info:    { bg: 'var(--surface-inverse)',     fg: 'var(--text-inverse)' },
+  success: { bg: 'var(--status-verified-fg)',  fg: 'var(--text-inverse)' },
+  error:   { bg: 'var(--danger-bg)',           fg: 'var(--danger-fg)'    },
+  warning: { bg: 'var(--status-inference-fg)', fg: 'var(--text-inverse)' },
 };
 
 export function Toast({ message, type = 'info', detail, onDismiss }) {
@@ -23,10 +27,11 @@ export function Toast({ message, type = 'info', detail, onDismiss }) {
       boxShadow: 'var(--shadow-xl)',
       fontFamily: 'var(--font-ui)',
       maxWidth: '440px', minWidth: '240px',
-      border: '1px solid rgba(255,255,255,0.1)',
+      // A hairline in the toast's own ink, so it edges a dark chip and a light one alike.
+      border: '1px solid color-mix(in srgb, currentColor 12%, transparent)',
     }}>
       <span style={{
-        width: '6px', height: '6px', borderRadius: '50%', background: s.dot,
+        width: '6px', height: '6px', borderRadius: '50%', background: 'currentColor', opacity: 0.6,
         flexShrink: 0, marginTop: '5px',
       }} />
       <div style={{ flex: 1, minWidth: 0 }}>

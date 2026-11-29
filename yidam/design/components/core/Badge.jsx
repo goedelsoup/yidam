@@ -1,13 +1,13 @@
 import React from 'react';
 
 const VARIANTS = {
-  default:   { background: 'var(--ink-100)',       color: 'var(--text-secondary)', border: '1px solid var(--ink-200)'         },
-  gold:      { background: 'var(--gold-50)',        color: 'var(--gold-800)',       border: '1px solid var(--gold-200)'        },
-  rigpa:     { background: 'var(--rigpa-50)',       color: 'var(--rigpa-800)',      border: '1px solid var(--rigpa-200)'       },
-  ma:        { background: 'var(--ma-50)',          color: 'var(--ma-800)',         border: '1px solid var(--ma-200)'          },
-  verified:  { background: 'var(--verified-bg)',   color: 'var(--verified-fg)',    border: '1px solid var(--verified-border)' },
-  inference: { background: 'var(--inference-bg)',  color: 'var(--inference-fg)',   border: '1px solid var(--inference-border)'},
-  open:      { background: 'var(--open-bg)',       color: 'var(--open-fg)',        border: '1px solid var(--open-border)'     },
+  default:   { background: 'var(--surface-overlay)', color: 'var(--text-secondary)', border: '1px solid var(--border-ui)'       },
+  gold:      { background: 'var(--tone-gold-bg)',   color: 'var(--tone-gold-fg)',   border: '1px solid var(--tone-gold-border)'},
+  rigpa:     { background: 'var(--tone-rigpa-bg)',  color: 'var(--tone-rigpa-fg)',  border: '1px solid var(--tone-rigpa-border)'},
+  ma:        { background: 'var(--tone-ma-bg)',     color: 'var(--tone-ma-fg)',     border: '1px solid var(--tone-ma-border)'  },
+  verified:  { background: 'var(--status-verified-bg)',  color: 'var(--status-verified-fg)',  border: '1px solid var(--status-verified-border)' },
+  inference: { background: 'var(--status-inference-bg)', color: 'var(--status-inference-fg)', border: '1px solid var(--status-inference-border)' },
+  open:      { background: 'var(--status-open-bg)',      color: 'var(--status-open-fg)',      border: '1px solid var(--status-open-border)' },
   inverse:   { background: 'var(--surface-inverse)', color: 'var(--text-inverse)', border: '1px solid transparent'           },
 };
 
