@@ -1,7 +1,7 @@
 //! `yidam serve --mcp` — expose the domain computer as an MCP server.
 //!
 //! The protocol layer is hand-rolled stdio JSON-RPC rather than an MCP SDK
-//! dependency: the surface we need (initialize, resources, tools) is small,
+//! dependency: the surface we need (initialize, resources, prompts, tools) is small,
 //! and the available crates require a newer toolchain than the repo pins.
 //!
 //! All reads come from the already-built corpus and index on disk via
@@ -23,6 +23,7 @@ pub(crate) mod bound;
 mod bundle;
 #[cfg(feature = "serve-http")]
 pub(crate) mod http;
+mod prompts;
 pub(crate) mod record;
 mod resources;
 mod sources;
@@ -957,6 +958,7 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
             Ok(json!({
                 "protocolVersion": requested,
                 "capabilities": {
+                    "prompts": {},
                     "resources": {},
                     "tools": {},
                     // What this server backs, declared rather than discovered. See
@@ -975,7 +977,8 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
             resources::read(state, uri)
         }
         "resources/templates/list" => Ok(resources::templates()),
-        "prompts/list" => Ok(json!({"prompts": []})),
+        "prompts/list" => Ok(prompts::list(state)),
+        "prompts/get" => prompts::get(state, params),
         "tools/list" => Ok(tools::list(state)),
         "tools/call" => {
             let name = params["name"]

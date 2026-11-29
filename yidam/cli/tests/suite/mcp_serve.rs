@@ -298,6 +298,41 @@ fn mcp_server_end_to_end() {
     );
 }
 
+/// Prompts over the wire (#1677): a skill written into the corpus is listed as a prompt, and
+/// fetching it returns the text `resources/read` returns for the skill.
+///
+/// The contract's corpus holds no skill, so one is written into the staged copy. The server
+/// reads the working tree, so it needs no commit.
+#[test]
+fn a_skill_is_served_as_a_prompt_holding_its_resource_text() {
+    let repo = make_fixture_repo();
+    let skill = "---\nname: triage\ndescription: Sort what arrived.\n---\n\nRead it first.\n";
+    let dir = repo.path().join(".yidam/skills");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("triage.md"), skill).unwrap();
+
+    let mut client = McpClient::spawn(repo.path());
+    let init = client.request("initialize", json!({"protocolVersion": "2025-06-18"}));
+    assert!(init["capabilities"]["prompts"].is_object(), "{init}");
+    client.notify("notifications/initialized");
+
+    let listed = client.request("prompts/list", json!({}));
+    assert_eq!(
+        listed["prompts"],
+        json!([{"name": "triage", "description": "Sort what arrived."}])
+    );
+    let got = client.request("prompts/get", json!({"name": "triage"}));
+    let read = client.request("resources/read", json!({"uri": "yidam://skills/triage"}));
+    assert_eq!(read["contents"][0]["text"], skill);
+    assert_eq!(
+        got,
+        json!({
+            "description": "Sort what arrived.",
+            "messages": [{"role": "user", "content": {"type": "text", "text": skill}}]
+        })
+    );
+}
+
 /// A build with no vector support, pointed at a corpus that *has* an index.
 ///
 /// This is the case the `index` gate used to make unreachable: before `serve` moved into
