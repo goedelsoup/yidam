@@ -305,6 +305,16 @@ mod tests {
     }
 
     #[test]
+    fn a_verb_that_opens_with_a_parenthesis_has_no_scope_to_split() {
+        // Without the `open == 0` guard this is `Some(("", "cli"))`: an empty base.
+        assert_eq!(split_scope("(cli)"), None);
+        // The neighbouring cases, which no test read directly.
+        assert_eq!(split_scope("fix(cli)"), Some(("fix", "cli")));
+        assert_eq!(split_scope("fix"), None);
+        assert_eq!(split_scope("fix(cli"), None);
+    }
+
+    #[test]
     fn reverted_subject_peels_every_wrapper() {
         assert_eq!(reverted_subject("establish: x"), ("establish: x", false));
         assert_eq!(

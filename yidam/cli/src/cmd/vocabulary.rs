@@ -662,6 +662,13 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_verb_that_opens_with_a_parenthesis_is_unrecognized_not_a_scope_suffix() {
+        let c = check_subject("(cli): a thing");
+        assert_eq!(c.violations.len(), 1);
+        assert_eq!(c.violations[0].rule, "unrecognized-verb");
+    }
+
     /// #1518: a subject git wraps is checked by what the wrapper holds, so a commit-msg hook
     /// neither refuses `git revert` nor lets `Revert "wip"` through.
     #[test]
