@@ -29,11 +29,11 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::endpoint::CONTACT_VAR as CONTACT;
 use super::manifest::{Contact, Manifest, Scheme};
 use super::resolve::{Enabled, Refusal};
 use super::transform::{self, Draft};
 use super::Pack;
-use crate::cmd::catalog::transport::CONTACT_VAR as CONTACT;
 
 /// The body a draft starts from when its pack's `entry.md` is blank.
 ///

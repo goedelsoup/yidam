@@ -404,7 +404,7 @@ impl Auth {
     /// Whether a request to `url` carries this credential.
     pub fn goes_to(&self, url: &str) -> bool {
         self.host()
-            .is_none_or(|h| crate::cmd::catalog::transport::host_of(url).as_deref() == Some(h))
+            .is_none_or(|h| super::endpoint::host_of(url).as_deref() == Some(h))
     }
 
     /// The variable and where its value is sent, or why the declaration does not say.
@@ -494,7 +494,7 @@ pub(crate) fn is_env_name(s: &str) -> bool {
 /// A DNS name in lowercase: dot-separated labels of letters, digits and inner hyphens. No
 /// scheme, port, path or slot, so it compares equal to what [`host_of`] reads off a URL.
 ///
-/// [`host_of`]: crate::cmd::catalog::transport::host_of
+/// [`host_of`]: super::endpoint::host_of
 fn is_host_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 253

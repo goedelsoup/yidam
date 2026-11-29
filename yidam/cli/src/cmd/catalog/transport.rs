@@ -54,10 +54,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
+use crate::sources::endpoint::{host_of, CONTACT_VAR};
 use crate::sources::manifest::Place;
-
-/// The variable a fetch's contact is read from.
-pub const CONTACT_VAR: &str = "YIDAM_CONTACT";
 
 /// The Wayback Machine's availability API: a read, which finds the capture nearest a time.
 pub const AVAILABILITY: &str = "https://archive.org/wayback/available";
@@ -135,20 +133,6 @@ pub fn user_agent(contact: Option<&str>) -> String {
         Some(c) => format!("{base} (+{c})"),
         None => base.to_string(),
     }
-}
-
-/// The host a URL names, lowercased, without user info or port.
-#[cfg_attr(not(feature = "catalog-fetch"), allow(dead_code))]
-pub fn host_of(url: &str) -> Option<String> {
-    let rest = url.split_once("://")?.1;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let host = authority.rsplit('@').next()?;
-    let host = if let Some(v6) = host.strip_prefix('[') {
-        v6.split(']').next()?
-    } else {
-        host.split(':').next()?
-    };
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
 
 /// Percent-encode everything outside RFC 3986's unreserved set.
@@ -692,16 +676,6 @@ mod tests {
         assert_eq!(contact(&env(&[(CONTACT_VAR, "  ")])), Ok(None));
         assert_eq!(contact(&env(&[])), Ok(None));
         assert!(contact(&env(&[(CONTACT_VAR, "a\r\nX-Injected: 1")])).is_err());
-    }
-
-    #[test]
-    fn a_host_is_read_without_user_info_or_port() {
-        assert_eq!(
-            host_of("https://u:p@API.Example.org:8443/x?y#z").as_deref(),
-            Some("api.example.org")
-        );
-        assert_eq!(host_of("http://[::1]:80/").as_deref(), Some("::1"));
-        assert_eq!(host_of("not a url"), None);
     }
 
     fn query_key(v: &str) -> Credential {

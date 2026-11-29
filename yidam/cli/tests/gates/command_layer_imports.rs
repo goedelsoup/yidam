@@ -47,9 +47,9 @@ use crate::common;
 /// The files still reaching into `crate::cmd`, each with its exact count of references.
 ///
 /// **Lower an entry in the change that moves a reference down, and delete it at zero.** The
-/// remaining groups are #1635's: `cmd::lint` is reached most often, then `cmd::run` and
-/// `cmd::catalog`. A new entry is a new upward edge, and the place to argue for one is the
-/// pull request that adds it, not this list.
+/// remaining groups are #1635's: `cmd::lint` is reached most often, then `cmd::run`. A new
+/// entry is a new upward edge, and the place to argue for one is the pull request that adds
+/// it, not this list.
 const REACHES_UP: &[(&str, usize)] = &[
     ("src/computed.rs", 2),
     ("src/coupling.rs", 2),
@@ -58,9 +58,6 @@ const REACHES_UP: &[(&str, usize)] = &[
     ("src/git/mod.rs", 1),
     ("src/kuten.rs", 9),
     ("src/model.rs", 3),
-    ("src/sources/draft.rs", 1),
-    ("src/sources/manifest.rs", 1),
-    ("src/sources/mod.rs", 2),
     ("src/table.rs", 2),
 ];
 

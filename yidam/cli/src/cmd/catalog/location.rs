@@ -297,7 +297,7 @@ pub(crate) fn policy_for(
             why: format!(
                 "`{identifier}` resolves through {pack}, which requires a contact. Set \
                  {} to an email address or URL its publisher can reach",
-                super::transport::CONTACT_VAR
+                crate::sources::endpoint::CONTACT_VAR
             ),
         });
     }

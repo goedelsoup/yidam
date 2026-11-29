@@ -15,6 +15,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::sources::endpoint::{array_path, segments};
 use crate::sources::manifest::Paginate;
 
 /// The key ArcGIS REST sets on a page its record cap cut short.
@@ -203,17 +204,6 @@ pub(crate) fn truncated(path: &Path) -> std::io::Result<bool> {
         .ok()
         .and_then(|v| v.get(TRUNCATED).cloned())
         == Some(Value::Bool(true)))
-}
-
-fn segments(path: &str) -> Vec<&str> {
-    path.split('/').filter(|s| !s.is_empty()).collect()
-}
-
-/// The path of the array `items` names: `features/*` is `features`, and `*` the document.
-/// `None` when `items` does not end in `*`, or has one anywhere else.
-pub(crate) fn array_path(items: &str) -> Option<Vec<&str>> {
-    let mut s = segments(items);
-    (s.pop() == Some("*") && !s.contains(&"*")).then_some(s)
 }
 
 fn at_mut<'v>(v: &'v mut Value, path: &[&str]) -> Option<&'v mut Value> {
@@ -478,14 +468,6 @@ mod tests {
         assert_eq!(pager.take(page(&[1, 2], true)), Ok(Step::More));
         assert_eq!(pager.url(), format!("{base}&resultOffset=2"));
         assert_eq!(pager.take(page(&[3], false)), Ok(Step::Done));
-    }
-
-    #[test]
-    fn items_names_an_array_by_a_trailing_star() {
-        assert_eq!(array_path("features/*"), Some(vec!["features"]));
-        assert_eq!(array_path("*"), Some(vec![]));
-        assert_eq!(array_path("features"), None);
-        assert_eq!(array_path("*/rows/*"), None);
     }
 
     #[test]

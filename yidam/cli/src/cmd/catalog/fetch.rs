@@ -1162,7 +1162,7 @@ fn archived_page<'a>(plan: &'a Plan, loc: &CatalogLocation) -> Option<&'a str> {
 /// Whether `url` is served by the Wayback Machine, under either host it answers on.
 fn on_the_archive(url: &str) -> bool {
     matches!(
-        transport::host_of(url).as_deref(),
+        crate::sources::endpoint::host_of(url).as_deref(),
         Some("web.archive.org" | "wayback.archive.org")
     )
 }

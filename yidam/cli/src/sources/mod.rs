@@ -54,6 +54,7 @@
 pub(crate) mod bibliography;
 pub(crate) mod bibtex;
 pub mod draft;
+pub mod endpoint;
 pub mod lookup;
 pub mod manifest;
 #[cfg(feature = "source-transforms")]
@@ -701,7 +702,7 @@ fn check_paginate(
             at("size")
         )),
     }
-    if crate::cmd::catalog::paging::array_path(&p.items).is_none() {
+    if endpoint::array_path(&p.items).is_none() {
         error(format!(
             "{} `{}` does not name an array: write the path to it ending in `/*`, or `*` for a page that is one",
             at("items"),
@@ -1299,7 +1300,7 @@ fn literal_hosts(m: &Manifest) -> BTreeSet<String> {
     }
     urls.extend(m.search.iter().map(|s| s.template.clone()));
     urls.iter()
-        .filter_map(|u| crate::cmd::catalog::transport::host_of(u))
+        .filter_map(|u| endpoint::host_of(u))
         .filter(|h| !h.contains(['{', '}']))
         .collect()
 }
