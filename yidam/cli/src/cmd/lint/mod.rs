@@ -881,7 +881,7 @@ const ROSTER: &[Entry] = &[
         spec: &commits::UNRECOGNIZED_VERB,
         asked: Asked::WithCommits,
         run: |i| {
-            let subjects = commits::read_subjects(i.root(), i.opts().range.as_deref());
+            let subjects = crate::git::subjects::read_subjects(i.root(), i.opts().range.as_deref());
             // `[object] paths`, or one register if the repository declares no object — which
             // is every repository that has not written the key, and every one that ran this
             // before the key existed.

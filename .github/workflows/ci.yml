@@ -1151,8 +1151,9 @@ jobs:
     # measured rather than guessed. `cmd/lint/` alone holds 586 mutants — thirteen hours — so
     # the scope is the modules where a survivor means something rather than the codebase.
     # `vault/policy.rs` decides what leaves a machine and `cmd/lint/commits.rs` decides what
-    # a derived repository is allowed to commit; a mutant surviving in either is a rule that
-    # is not enforced.
+    # a derived repository is allowed to commit, on the reading of each commit that
+    # `git/subjects.rs` gives it; a mutant surviving in any of them is a rule that is not
+    # enforced.
     #
     # ── --in-place, and why it is safe here and not on a laptop ──────────────
     #
@@ -1200,6 +1201,7 @@ jobs:
               --timeout 300 \
               --file src/vault/policy.rs \
               --file src/cmd/lint/commits.rs \
+              --file src/git/subjects.rs \
               --output "${RUNNER_TEMP}/mutants"
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"

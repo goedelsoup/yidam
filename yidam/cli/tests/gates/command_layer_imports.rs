@@ -56,7 +56,7 @@ const REACHES_UP: &[(&str, usize)] = &[
     ("src/derive.rs", 3),
     ("src/derive/records.rs", 3),
     ("src/git/mod.rs", 1),
-    ("src/kuten.rs", 9),
+    ("src/kuten.rs", 1),
     ("src/model.rs", 3),
     ("src/sources/draft.rs", 1),
     ("src/sources/manifest.rs", 1),
