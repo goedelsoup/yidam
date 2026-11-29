@@ -374,9 +374,9 @@ fn render_list(r: &ListReport) {
             "  contact        {}{}",
             n.contact,
             if n.contact_set {
-                format!(" — {} is set", transport::CONTACT_VAR)
+                format!(" — {} is set", crate::sources::endpoint::CONTACT_VAR)
             } else if n.contact == "required" {
-                format!(" — {} is not set", transport::CONTACT_VAR)
+                format!(" — {} is not set", crate::sources::endpoint::CONTACT_VAR)
             } else {
                 String::new()
             }
