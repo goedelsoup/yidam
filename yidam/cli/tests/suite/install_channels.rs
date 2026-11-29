@@ -693,6 +693,106 @@ fn the_cross_compile_check_mirrors_the_release_build() {
     );
 }
 
+/// ci.yml's `keyword-build` job is release.yml's two keyword rows, run on every pull request.
+///
+/// The same rehearsal argument as the cross job, for the build #1674 added (#1805). The rows
+/// must match field for field: the image is the glibc floor, and the linker, CC_* and apt
+/// packages are what make the aarch64 row link. The feature set is derived by one program in
+/// both files, so a job that spelled the list, or derived it differently, would check a build
+/// nobody ships.
+#[test]
+fn the_keyword_build_check_mirrors_the_release_keyword_rows() {
+    let yaml = |rel: &str| -> serde_yaml::Value {
+        serde_yaml::from_str(&read(rel)).unwrap_or_else(|e| panic!("{rel} is not YAML: {e}"))
+    };
+    let ci = yaml(".github/workflows/ci.yml");
+    let release = yaml(".github/workflows/release.yml");
+    let job = &ci["jobs"]["keyword-build"];
+    let build = &release["jobs"]["build"];
+    assert!(
+        job.is_mapping(),
+        "ci.yml has no `keyword-build` job, so the keyword release build runs only on a tag"
+    );
+
+    // The rows, as maps of their fields, with release's `variant` removed: in ci.yml every
+    // row is the keyword build, so the field would say nothing.
+    let rows = |include: &serde_yaml::Value, keyword_only: bool| -> Vec<serde_yaml::Mapping> {
+        include
+            .as_sequence()
+            .expect("a matrix `include:` list")
+            .iter()
+            .filter_map(|r| r.as_mapping().cloned())
+            .filter(|r| {
+                !keyword_only || r.get("variant").and_then(|v| v.as_str()) == Some("keyword")
+            })
+            .map(|mut r| {
+                r.remove("variant");
+                r
+            })
+            .collect()
+    };
+    let released = rows(&build["strategy"]["matrix"]["include"], true);
+    let rehearsed = rows(&job["strategy"]["matrix"]["include"], false);
+    assert_eq!(
+        released.len(),
+        2,
+        "release.yml no longer has two keyword rows; this test and the job need revisiting"
+    );
+    assert_eq!(
+        rehearsed, released,
+        "ci.yml's keyword-build matrix differs from release.yml's keyword rows"
+    );
+    assert_eq!(
+        job["runs-on"], build["runs-on"],
+        "the two jobs take their runner from different places"
+    );
+
+    // The Build step: the same env, and the same derivation of the feature set.
+    let step = |j: &serde_yaml::Value| -> serde_yaml::Value {
+        j["steps"]
+            .as_sequence()
+            .and_then(|s| s.iter().find(|s| s["name"].as_str() == Some("Build")))
+            .cloned()
+            .expect("a step named Build")
+    };
+    let (ours, theirs) = (step(job), step(build));
+    assert_eq!(
+        ours["env"], theirs["env"],
+        "the Build steps set different linker or CC_* variables"
+    );
+    let derivation = |run: &str| -> Vec<String> {
+        let lines: Vec<String> = run.lines().map(|l| l.trim().to_string()).collect();
+        let begin = lines
+            .iter()
+            .position(|l| l.starts_with("features=$(cargo metadata"))
+            .expect("a Build step that derives the keyword feature set from cargo metadata");
+        let end = lines
+            .iter()
+            .position(|l| l.starts_with("echo \"keyword build:"))
+            .expect("a Build step that says which features it built");
+        lines[begin..=end].to_vec()
+    };
+    let (our_run, their_run) = (
+        ours["run"].as_str().expect("a Build run"),
+        theirs["run"].as_str().expect("a Build run"),
+    );
+    assert_eq!(
+        derivation(our_run),
+        derivation(their_run),
+        "the two Build steps derive the keyword feature set differently"
+    );
+    for flag in [
+        "--release --locked",
+        "--manifest-path yidam/cli/Cargo.toml",
+        "--no-default-features --features \"$features\"",
+    ] {
+        assert!(
+            our_run.contains(flag) && their_run.contains(flag),
+            "both Build steps must pass `{flag}`"
+        );
+    }
+}
+
 /// Every tag the docs tell people to install must be the version this repository is at.
 ///
 /// `cargo install --git … --tag cli/vX --locked` is the one documented path that pins a

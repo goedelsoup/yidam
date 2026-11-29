@@ -68,6 +68,11 @@ const EXCLUDED_JOBS: &[(&str, &str)] = &[
         "needs an apt-installed aarch64 cross-linker and a Linux target",
     ),
     (
+        "keyword-build",
+        "needs an ubuntu-22.04 runner, whose glibc is the floor it checks, and an \
+         apt-installed aarch64 cross-linker",
+    ),
+    (
         "quality",
         "merges the other jobs' uploaded artifacts through the GitHub API; there is \
          nothing to merge locally",

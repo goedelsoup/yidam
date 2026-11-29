@@ -170,7 +170,7 @@ together, and a test refuses any subset: the table row, the publish path, and th
 release workflow cross-compiles the light `reports` build for four targets and publishes them as
 release assets; `install.sh`, the Homebrew formula, mise's `github:` backend and `cargo binstall`
 all download *those* assets. The two Linux targets also get a `-keyword` asset without
-`vector-read`, for glibc 2.35 to 2.38, and only `install.sh` ever picks it. The tap's formula is rendered from their checksums by the same
+`vector-read`, for glibc 2.35 to 2.38. Only `install.sh` and `mise run yidam-build` pick it. The tap's formula is rendered from their checksums by the same
 workflow, never maintained by hand — a hand-edited formula is a second place the version lives,
 it goes stale on the first release nobody remembers to follow, and the staleness is invisible
 from here. It shows up as a stranger installing an old binary.

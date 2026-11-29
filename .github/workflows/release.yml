@@ -41,9 +41,11 @@
 #
 # So the Linux targets are built twice (#1674). The default set, on ubuntu-24.04, is the
 # artifact every channel serves. The same target less `vector-read`, on ubuntu-22.04, is a
-# second asset named `…-<target>-keyword` for glibc 2.35 to 2.38. Nobody has to choose
-# between the two: `install.sh` reads the host's glibc and picks, and the tap, binstall, mise
-# and `[yidam-build]` name the default asset exactly and never see the other.
+# second asset named `…-<target>-keyword` for glibc 2.35 to 2.38. `install.sh` and
+# `[yidam-build]` read the host's glibc and pick between the two (#1805). The tap, binstall and
+# mise's `github:` backend cannot ask a host its glibc version, so they serve the default asset
+# only; docs/installation.md names that floor per channel. ci.yml's keyword job builds this set
+# on every PR, so a break shows up before a tag does.
 
 name: Release
 

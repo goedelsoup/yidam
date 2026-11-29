@@ -51,6 +51,9 @@ macOS and Linux. The formula is rendered from the release's own checksums by the
 workflow, so the tap cannot lag a published version, and `brew upgrade` carries yidam along
 with everything else.
 
+**On Linux, the formula needs glibc 2.39.** It installs the default build, whatever your glibc.
+On glibc 2.35 to 2.38, use [the install script](#the-install-script) instead.
+
 ## mise
 
 ```sh
@@ -82,6 +85,11 @@ Not `ubi:`. mise 2026.7.0 warns that backend is deprecated and removed in 2027.1
 `tag_regex` is **not** a `github:` backend option — mise accepts it in silence and then fails
 exactly as the table above does. `version_prefix` is the one that works.
 
+**On Linux, this line needs glibc 2.39.** The backend chooses an asset by name, and prefers the
+shorter one. So it always takes the default build over the `-keyword` one. On glibc 2.35 to 2.38,
+use [the install script](#the-install-script). In a derived repository, `mise run yidam-build`
+picks the keyword build for you.
+
 ## cargo-binstall
 
 ```sh
@@ -90,6 +98,9 @@ cargo binstall yidam
 
 Fetches the same prebuilt artifact the script does — it does not compile. Useful when cargo is
 already on hand and you would rather not add another package manager.
+
+**On Linux, binstall needs glibc 2.39.** It names the asset by target alone, so it fetches the
+default build. On glibc 2.35 to 2.38, use [the install script](#the-install-script) instead.
 
 ## Claude Desktop, as a bundle
 
@@ -205,9 +216,11 @@ for you. It is the default set without `vector-read`, so it lacks three things:
 - `retrieve` over MCP is keyword-only, from a local index or a vector bucket alike, and says so.
 - A query's vector anchor falls back to keyword matching in the same way.
 
-Everything else in the default set is there. Homebrew, mise and binstall still fetch the default
-build, so on those systems use the install script. Below glibc 2.35, build from source with the
-first command below.
+Everything else in the default set is there. Two channels read your glibc and pick between the
+builds: the install script, and `mise run yidam-build` in a derived repository. Homebrew, mise's
+`github:` backend and binstall cannot ask a host its glibc version. They fetch the default build
+only, so each needs glibc 2.39. On glibc 2.35 to 2.38, use the install script or `yidam-build`.
+Below glibc 2.35, build from source with the first command below.
 
 **`tonpa` is a default even though it costs an HTTP stack**, because it is the only feature
 whose absence broke an instruction rather than removing a capability. Without it

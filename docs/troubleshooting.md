@@ -260,7 +260,8 @@ predates #655. Older builds read the check's declared severity rather than the f
 The default release binary needs glibc 2.39 or newer, for its ONNX Runtime. Debian 12, Ubuntu
 22.04 and RHEL 9 are older. Re-run the install script: from glibc 2.35 it fetches the keyword
 build, which leaves `vector-read` out. Retrieval is then keyword-only, and `index-build` is
-absent. Homebrew, mise and binstall fetch only the default build. Below glibc 2.35, build from
+absent. In a derived repository, `mise run yidam-build` makes the same choice. Homebrew, mise's
+`github:` backend and binstall fetch only the default build. Below glibc 2.35, build from
 source without `vector-read`. [Installation](installation.md#check-which-build-you-have) has the
 command.
 
