@@ -28,15 +28,15 @@
 //!
 //! A fifth check stands outside that partition because it never opens the target file.
 //! The house style states the range twice — `[`file.rs:12-19`](../file.rs#L12-L19)` — and
-//! **`citation-range-stated-twice`** holds the two copies to each other. 158 of the 229
-//! line citations this repository's own gate can see write both; nothing had ever read
-//! the left-hand one, so half a repair would have shipped silently (#622).
+//! **`citation-range-stated-twice`** holds the two copies to each other. A citation in the
+//! house style writes both, and nothing had ever read the left-hand one, so half a
+//! repair would have shipped silently (#622).
 //!
 //! # The anchor, and why the label is one
 //!
-//! A quote is the strong anchor and most citations do not carry one: 176 of this
-//! repository's 229 line citations quote nothing, and for as long as that was the whole
-//! story every one of them was checked for existence and nothing else. A range that slides
+//! A quote is the strong anchor and a citation need not carry one: a
+//! citation that quotes nothing was, for as long as that was the whole story, checked for
+//! existence and nothing else. A range that slides
 //! onto lines that are neither blank nor quoted is invisible to the two enforcing halves
 //! at once — it exists, so it is not dead; nothing quotes it, so nothing can say it slid.
 //! Seven citations had already rotted through that gap when a person found them by hand
@@ -47,8 +47,8 @@
 //! and the coordinate in the fragment, so the label is a claim about the target that a
 //! check can decide. It is read only where nothing quotes the passage, because a quote is
 //! better evidence and should decide alone. See [`label_symbols`] for what counts, and what
-//! deliberately does not — 105 of the 109 citations no label holds restate the line number
-//! instead, and a label that restates the coordinate anchors nothing.
+//! deliberately does not — a label that restates the line number is
+//! the other house form, and a label that restates the coordinate anchors nothing.
 //!
 //! # Naming the repair
 //!
@@ -1075,8 +1075,8 @@ pub const CITATION_LABEL_NOT_CITED: CheckSpec = CheckSpec {
     id: "citation-label-not-cited",
     title: "A citation's label names something its lines do not say",
     severity: Severity::Error,
-    rationale: "The strong anchor is a quote, and 176 of this repository's 229 line citations \
-         carry none. Each of those was checked for existence and nothing else, which \
+    rationale: "The strong anchor is a quote, and a citation need not carry one. \
+         Each that does not was checked for existence and nothing else, which \
          leaves the whole of the interesting failure uncovered: a range that slides onto \
          lines that are neither blank nor quoted is invisible to `dead-line-citation` and \
          `slid-line-citation` at once. Seven citations had already rotted through that gap \
@@ -1087,7 +1087,7 @@ pub const CITATION_LABEL_NOT_CITED: CheckSpec = CheckSpec {
          target's content that a check can decide. Read only where nothing quotes the \
          passage — a quote is better evidence and decides alone — and only where the label \
          names a symbol rather than restating the line number, which is the other house \
-         form and 109 of the 176. Matched on words exactly as a quote is, so wrapping, \
+         form. Matched on words exactly as a quote is, so wrapping, \
          emphasis and an argument list cannot manufacture a drift, and any one `::` segment \
          is enough. Error, under the baseline ratchet like every other citation defect a \
          person here can fix: this is a latch on a population that is already correct, not \
@@ -1165,7 +1165,7 @@ pub const CITATION_RANGE_STATED_TWICE: CheckSpec = CheckSpec {
     severity: Severity::Error,
     rationale:
         "The house style states the cited range twice — `[`file.rs:12-19`](../file.rs#L12-L19)` \
-         — and 158 of the 229 line citations in this repository write both copies. Until \
+         — and a citation in that style writes both copies. Until \
          #622 nothing read the left-hand one, so the two could disagree indefinitely: the \
          scan sees the fragment, and the label is what a reader's eye lands on. The failure \
          this forecloses is half a repair. A citation that slid is fixed by editing a \
