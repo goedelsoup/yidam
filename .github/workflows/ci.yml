@@ -925,6 +925,88 @@ jobs:
           artifact: test-results-cli-features-all-features
           json: "true"
 
+  keyword-build:
+    # The keyword Linux build, which release.yml makes and nothing else compiled (#1805).
+    #
+    # Since #1674 each Linux release carries a second asset per target: the default set less
+    # `vector-read`, linked on ubuntu-22.04 so it loads from glibc 2.35. Until this job, that
+    # build ran only on a `cli/v*` tag, which is the `cross` job's story again: a dependency
+    # that needs a newer glibc, or stops building without `vector-read`, is found mid-release.
+    #
+    # A mirror of release.yml's two keyword rows, and only that: same image, same linker and
+    # CC_*, same apt packages, and the same feature derivation, read from Cargo.toml rather
+    # than spelled. `install_channels.rs` holds the two equal. No tests run here; the binary
+    # saying what it is, on the native row, is the release's own check and this one's.
+    #
+    # Placed after `cli-features` rather than beside `cross`: a test reads the `cross` job's
+    # span for `--features`, and this job is the one place that spells the flag.
+    name: ci (cli · keyword build ${{ matrix.target }})
+    # The release's image, because the image is the glibc floor this build exists to keep.
+    runs-on: ${{ matrix.os }}
+    # Twice `cross`'s cold run, which builds the same graph for one target from nothing; a
+    # warm run is a few minutes. The cache below is keyed apart from every other job's.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04
+            linker: aarch64-linux-gnu-gcc
+            cc: aarch64-linux-gnu-gcc
+            apt: gcc-aarch64-linux-gnu
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain rust-toolchain.toml names
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --target ${{ matrix.target }}
+      - name: Install cross-linker
+        if: matrix.apt != ''
+        run: .github/scripts/apt-install.sh ${{ matrix.apt }}
+      # Saved from main only, as every cache in this workflow is. A key of its own: no other
+      # job builds this feature set on this image, so sharing one would evict both.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yidam/cli
+          key: keyword-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: ${{ matrix.linker }}
+          CC_aarch64_unknown_linux_gnu: ${{ matrix.cc }}
+        run: |
+          set -eu
+          features=$(cargo metadata --locked --no-deps --format-version 1 \
+                       --manifest-path yidam/cli/Cargo.toml \
+            | jq -r '.packages[] | select(.name == "yidam") | .features.default
+                     | if index("vector-read") then . - ["vector-read"] | join(",")
+                       else error("the default set no longer holds vector-read") end')
+          [ -n "$features" ] || { echo "the keyword feature set came out empty" >&2; exit 1; }
+          echo "keyword build: --no-default-features --features $features"
+          cargo build --release --locked \
+            --manifest-path yidam/cli/Cargo.toml \
+            --target ${{ matrix.target }} --no-default-features --features "$features"
+      - name: Say what was built
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          set -eu
+          out=$(yidam/cli/target/${{ matrix.target }}/release/yidam --version)
+          printf '%s\n' "$out"
+          case "$out" in
+            *vector-read*) echo "the keyword build still carries vector-read" >&2; exit 1 ;;
+          esac
+      - name: It must be an aarch64 binary
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          set -euo pipefail
+          bin=yidam/cli/target/aarch64-unknown-linux-gnu/release/yidam
+          file "$bin"
+          file "$bin" | grep -q 'ARM aarch64' || {
+            echo "::error::$bin is not an aarch64 binary — cc-rs likely fell back to the host compiler"
+            exit 1
+          }
+
   quality:
     # One `quality-report.json` out of every gate's fragment (#467).
     #

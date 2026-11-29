@@ -125,6 +125,64 @@ case "$(uname -m)" in
   *)             arch="" ;;
 esac
 
+# ── 2a. Which build of it, on Linux? ──────────────────────────────────
+#
+# The default Linux build needs glibc 2.39. Each Linux release also carries a
+# `-keyword` build without `vector-read`, linked on ubuntu-22.04 so it runs from
+# glibc 2.35; below that nothing prebuilt loads. Fetching the default build on
+# such a host installs a binary that cannot start, so ask first (#1805).
+#
+# The block between the markers is held equal to the one in install.sh, which
+# asks the same question for `curl | sh`. Neither file is present where the
+# other runs, so neither can source the other; `suite/install_glibc.rs`
+# compares the two and drives both. A host where no probe names glibc (musl,
+# for one) is not judged, and is offered the default build as before.
+# GLIBC BAND BEGIN
+glibc_version() {
+  v=$(getconf GNU_LIBC_VERSION 2>/dev/null) || v=""
+  case "$v" in
+    "glibc "*) printf '%s\\n' "${v#glibc }"; return 0 ;;
+  esac
+  v=$(ldd --version 2>&1 | head -n 1) || v=""
+  case "$v" in
+    *GLIBC*|*"GNU libc"*) printf '%s\\n' "${v##* }" ;;
+  esac
+}
+# Sets `glibc` to the host's version, or empty when no probe names one, and `band` to `old`
+# below 2.35, `keyword` from 2.35 to 2.38, and empty otherwise (2.39 or newer, or not judged).
+glibc_band() {
+  band=""
+  glibc=$(glibc_version)
+  case "$glibc" in *.*) ;; *) glibc="" ;; esac
+  major="${glibc%%.*}"
+  minor="${glibc#*.}"
+  minor="${minor%%.*}"
+  case "$major.$minor" in
+    *[!0-9.]*|.*|*.) ;;   # not a version this can compare: leave the choice as it was
+    *)
+      if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 35 ]; }; then
+        band=old
+      elif [ "$major" -eq 2 ] && [ "$minor" -lt 39 ]; then
+        band=keyword
+      fi
+      ;;
+  esac
+}
+# GLIBC BAND END
+variant=""
+if [ "$os" = unknown-linux-gnu ]; then
+  glibc_band
+  case "$band" in
+    old)
+      echo "this machine has glibc $glibc; the oldest prebuilt Linux binary needs 2.35" >&2
+      os="" ;;
+    keyword)
+      echo "this machine has glibc $glibc; the default Linux build needs 2.39," >&2
+      echo "  so this asks for the keyword build, which leaves out vector-read" >&2
+      variant=keyword ;;
+  esac
+fi
+
 # ── 3. Download, if there is something to download ────────────────────
 #
 # Every failure here falls through to the source build rather than aborting.
@@ -134,7 +192,7 @@ esac
 installed=""
 if [ -n "$tag" ] && [ -n "$os" ] && [ -n "$arch" ]; then
   repo=$(echo "$origin" | sed -e 's|^git@github.com:|https://github.com/|' -e 's|\\.git$||')
-  name="yidam-${tag#cli/v}-${arch}-${os}"
+  name="yidam-${tag#cli/v}-${arch}-${os}${variant:+-$variant}"
   url="$repo/releases/download/$tag/$name.tar.gz"
   dl=$(mktemp -d)
   if curl -fsSL "$url" -o "$dl/$name.tar.gz" \\

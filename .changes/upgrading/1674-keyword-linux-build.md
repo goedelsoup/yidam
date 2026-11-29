@@ -10,6 +10,6 @@ On glibc 2.39 or newer it installs the default build, as before.
 On glibc 2.35 to 2.38 it installs the keyword build, and says so.
 Below glibc 2.35 it refuses, and names the floor.
 A host whose C library is not glibc gets the default build, as before.
-Homebrew, mise, binstall and `yidam-build` still fetch only the default build.
+Homebrew, mise and binstall still fetch only the default build, so each needs glibc 2.39.
 A release cut before this one has no keyword build, so pinning one with `YIDAM_VERSION` fails on older glibc.
 See [Installation](installation.md#check-which-build-you-have) for what the keyword build lacks.

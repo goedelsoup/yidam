@@ -48,19 +48,26 @@ esac
 #
 # `getconf GNU_LIBC_VERSION` answers on glibc; `ldd --version` is the fallback. A host where
 # neither names glibc (musl, for one) is not judged here and gets the default build, as before.
+#
+# The lines between the two GLIBC BAND markers are held equal to the same block in the
+# `[yidam-build]` task of mise.yidam.toml, which asks this question for a derived repository
+# (#1805). This script is fetched by `curl | sh`, and that task runs where this file is absent,
+# so neither can source the other. `suite/install_glibc.rs` compares the two and drives both.
+# GLIBC BAND BEGIN
 glibc_version() {
   v=$(getconf GNU_LIBC_VERSION 2>/dev/null) || v=""
   case "$v" in
-    glibc\ *) printf '%s\n' "${v#glibc }"; return 0 ;;
+    "glibc "*) printf '%s\n' "${v#glibc }"; return 0 ;;
   esac
   v=$(ldd --version 2>&1 | head -n 1) || v=""
   case "$v" in
     *GLIBC*|*"GNU libc"*) printf '%s\n' "${v##* }" ;;
   esac
 }
-
-variant=""
-if [ "$os" = Linux ]; then
+# Sets `glibc` to the host's version, or empty when no probe names one, and `band` to `old`
+# below 2.35, `keyword` from 2.35 to 2.38, and empty otherwise (2.39 or newer, or not judged).
+glibc_band() {
+  band=""
   glibc=$(glibc_version)
   case "$glibc" in *.*) ;; *) glibc="" ;; esac
   major="${glibc%%.*}"
@@ -70,15 +77,24 @@ if [ "$os" = Linux ]; then
     *[!0-9.]*|.*|*.) ;;   # not a version this can compare: leave the choice as it was
     *)
       if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 35 ]; }; then
-        fail "this machine has glibc $glibc, and the oldest prebuilt Linux binary needs glibc 2.35.
-       Build from source without \`vector-read\` instead; the command is under
-       \"Check which build you have\" in https://github.com/$REPO/blob/main/docs/installation.md"
-      fi
-      if [ "$major" -eq 2 ] && [ "$minor" -lt 39 ]; then
-        variant=keyword
+        band=old
+      elif [ "$major" -eq 2 ] && [ "$minor" -lt 39 ]; then
+        band=keyword
       fi
       ;;
   esac
+}
+# GLIBC BAND END
+
+variant=""
+if [ "$os" = Linux ]; then
+  glibc_band
+  if [ "$band" = old ]; then
+    fail "this machine has glibc $glibc, and the oldest prebuilt Linux binary needs glibc 2.35.
+       Build from source without \`vector-read\` instead; the command is under
+       \"Check which build you have\" in https://github.com/$REPO/blob/main/docs/installation.md"
+  fi
+  variant="$band"
 fi
 
 # ── which release? ───────────────────────────────────────────────────────────
