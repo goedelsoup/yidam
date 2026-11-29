@@ -265,7 +265,7 @@ target, which is why `release.yml`'s matrix carries `mcpb_platform` on two entri
 four.
 
 The CLI's five channels are one artifact reached five ways, and only the first is built:
-`.github/workflows/release.yml` cross-compiles the light `reports` build for four targets and
+`.github/workflows/release.yml` cross-compiles the default build for four targets and
 publishes them as release assets. `install.sh`, the Homebrew formula, mise's `github:` backend
 and `cargo binstall` all download *those* assets — the tap's formula is rendered from their
 checksums by the same workflow (`render-formula.sh`), never maintained by hand. The two Linux

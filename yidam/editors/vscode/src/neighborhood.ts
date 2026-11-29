@@ -19,9 +19,9 @@
  * Spacing and radii are transcribed from `yidam/design/tokens/`, and a test parses those
  * files and fails when the copy drifts.
  *
- * **Colour is the reader's theme**, not the brand palette. The design system has no dark
- * mode outside the claim triad added for the decoration work, and a webview that rendered a
- * light card inside a dark editor would be worse than one that is not brand-coloured.
+ * **Colour is the reader's theme**, not the brand palette. The design system has a dark set
+ * (`semantic.css`), but this panel loads none of it: it follows the editor's theme, so a
+ * light card never sits inside a dark editor, and it is not brand-coloured.
  *
  * **Fonts are the editor's.** The brand fonts are vendored as woff2 under
  * `yidam/design/tokens/fonts/`, but this panel does not load them yet: its CSP, its

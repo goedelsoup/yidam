@@ -266,8 +266,8 @@ command.
 
 ## `serve --mcp` returns `degraded`
 
-`retrieve` is doing keyword search rather than semantic search. It says so on every call
-rather than returning keyword results as though they were embeddings. Every other MCP tool is
+`retrieve` is doing keyword search alone, with no vector ranking to fuse. It says so on every
+call rather than returning keyword results as though they were embeddings. Every other MCP tool is
 unaffected. `degraded_reason` names the cause. Usually there is no index yet (`no_index`).
 Otherwise the binary lacks `vector-read` (`no_vector_support`). That is a binary from before it
 joined the default set, or one built `--no-default-features`. An Intel Mac with no ONNX

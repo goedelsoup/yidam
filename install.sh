@@ -6,8 +6,8 @@
 # Downloads the light default build for this platform from
 # the latest `cli/v*` release, verifies its checksum, and installs it. On Linux with
 # glibc 2.35 to 2.38 it is the keyword build instead, which leaves `vector-read` out. No Rust
-# toolchain, no ML runtime — that belongs to `--features full`, which
-# is a source build.
+# toolchain, and no ONNX Runtime to install except on Intel macOS. `--features full` is a
+# source build.
 #
 # POSIX sh, not bash: this is piped to whatever /bin/sh is, on machines whose
 # shell is not a thing the reader chose.

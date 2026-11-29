@@ -118,9 +118,12 @@ agent](mcp-server.md#claude-desktop-as-a-bundle) has the rest.
 cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.27.0 --locked yidam
 ```
 
-The default build needs **only a Rust toolchain**: no system C library, no ML runtime. `--locked` builds from the lock file the tag committed, which is what makes this the
-same binary the release was built from; without it cargo re-resolves every dependency and you
-get something that merely resembles it.
+The default build needs **only a Rust toolchain**. It needs no system C library. It needs no
+ONNX Runtime install on any target but Intel macOS ([below](#check-which-build-you-have)).
+
+`--locked` builds from the lock file the tag committed, which is what makes this the same binary
+the release was built from. Without it cargo re-resolves every dependency and you get something
+that merely resembles it.
 
 `yidam` is also on [crates.io](https://crates.io/crates/yidam), so `cargo install yidam` works
 — but it re-resolves dependencies the same way, and pinning the tag is the reproducible form.

@@ -167,7 +167,7 @@ attached before either registry is tried. Restoring the Marketplace means restor
 together, and a test refuses any subset: the table row, the publish path, and the channel check.
 
 **The CLI's five channels are one artifact reached five ways**, and only the first is built. The
-release workflow cross-compiles the light `reports` build for four targets and publishes them as
+release workflow cross-compiles the default build for four targets and publishes them as
 release assets; `install.sh`, the Homebrew formula, mise's `github:` backend and `cargo binstall`
 all download *those* assets. The two Linux targets also get a `-keyword` asset without
 `vector-read`, for glibc 2.35 to 2.38, and only `install.sh` ever picks it. The tap's formula is rendered from their checksums by the same

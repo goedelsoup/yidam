@@ -594,8 +594,8 @@ fn the_digest_is_blind_to_formatting_and_to_the_version_itself() {
 /// left visible here rather than smoothed over.
 ///
 /// Skipped without the history to read: a shallow clone has the file and not its past, and a
-/// released crate has neither. `ci (cli)` runs on `actions/checkout` at depth 1, so this
-/// announces a skip there and runs for whoever has the repository.
+/// released crate has neither. `ci (cli)` checks out with `fetch-depth: 0`, so this runs
+/// there and skips only for a shallow clone.
 #[test]
 fn the_ledger_is_the_history_the_repository_records() {
     let root = repo_root();

@@ -41,5 +41,6 @@ good_bootstrap_looks_like: <1–2 sentences describing a successful result>
 tests/results/<id>/<model>/<YYYY-MM-DD>/
   structural.json
   quality.json
-  snapshot.json
+  commits.tsv
+  genesis.msg
 ```
