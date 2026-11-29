@@ -416,7 +416,7 @@ fn read_one(root: &Path, m: &Measurement, vintage: &Vintage) -> Vec<Reading> {
 /// is a commit's position among the authored commits of that log rather than a count of its
 /// ancestors, because the replay applies diffs in that order too.
 fn trajectory(root: &Path, rows: &[ReplayRow], authored: usize) -> Vec<accretion::Point> {
-    use crate::cmd::lint::commits::{is_merge, read_subjects};
+    use crate::git::subjects::{is_merge, read_subjects};
     let mut index = std::collections::HashMap::new();
     let mut k = 0usize;
     for s in read_subjects(root, None).iter().rev() {

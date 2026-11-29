@@ -1065,7 +1065,8 @@ env NEXTEST_PROFILE=default cargo mutants \
   --test-tool nextest \
   --timeout 300 \
   --file src/vault/policy.rs \
-  --file src/cmd/lint/commits.rs
+  --file src/cmd/lint/commits.rs \
+  --file src/git/subjects.rs
 """
 
 # The editor client, and what `ci (vscode)` runs after installing the CLI. Locally `mise run

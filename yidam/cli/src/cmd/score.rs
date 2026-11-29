@@ -214,10 +214,10 @@ fn measure(
     base: &at::Revision,
     tip: &at::Revision,
 ) -> Result<Contribution> {
-    let subjects = crate::cmd::lint::commits::read_subjects(root, Some(range));
+    let subjects = crate::git::subjects::read_subjects(root, Some(range));
     let commits: Vec<CommitFact> = subjects
         .iter()
-        .filter(|s| !crate::cmd::lint::commits::is_merge(&s.text, s.parents))
+        .filter(|s| !crate::git::subjects::is_merge(&s.text, s.parents))
         .map(|s| CommitFact {
             short: crate::cmd::query::short(&s.hash).to_string(),
             verb: s.verb.clone(),

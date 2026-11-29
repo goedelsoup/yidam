@@ -30,7 +30,7 @@ use yidam_core::git::{
     classify_commit, is_recognized_verb, CommitKind, EPISTEMIC_VERBS, OPERATIONAL_VERBS,
 };
 
-use crate::cmd::lint::commits::{autosquash_prefix, is_merge, split_scope, unwrap_revert, verb_of};
+use crate::git::subjects::{autosquash_prefix, is_merge, split_scope, unwrap_revert, verb_of};
 use crate::kuten::{Registers, Touch};
 
 #[derive(Debug, serde::Serialize)]

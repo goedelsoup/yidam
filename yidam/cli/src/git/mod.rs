@@ -8,6 +8,7 @@
 #[cfg(test)]
 pub(crate) mod fixture;
 pub mod run;
+pub(crate) mod subjects;
 
 use std::path::Path;
 

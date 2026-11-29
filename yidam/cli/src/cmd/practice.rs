@@ -31,7 +31,7 @@
 //!
 //! # A merge is counted and is never a point
 //!
-//! "Authored" is [`commits::is_merge`]'s word: a merge git named (`Merge branch '…'`) is
+//! "Authored" is [`is_merge`]'s word: a merge git named (`Merge branch '…'`) is
 //! outside the population, and a merge a person wrote is in it. That is what a phase share
 //! needs, because `phase settle --merge` settles a phase *with* a `--no-ff` merge whose
 //! subject is `phase:`; leave such merges out and the share reads 0 forever.
@@ -46,7 +46,7 @@ use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::cmd::lint::commits::{self, Subject};
+use crate::git::subjects::{is_merge, read_subjects, split_scope, Subject};
 use crate::kuten;
 
 /// Where the document lives in a derived repository. A repository without one has opted
@@ -132,7 +132,7 @@ struct Point {
 /// `regen:` for the same reason `phase(x):` counts with `phase:` in [`kuten::compare`]'s
 /// world: the suffix is a spelling, not a different act.
 fn in_population(s: &Subject) -> bool {
-    !commits::is_merge(&s.text, s.parents) && base_verb(&s.verb) != "regen"
+    !is_merge(&s.text, s.parents) && base_verb(&s.verb) != "regen"
 }
 
 /// Whether a commit in the population may be a sampled point: one parent, so never a merge.
@@ -142,7 +142,7 @@ fn is_checkpoint_candidate(s: &Subject) -> bool {
 }
 
 fn base_verb(verb: &str) -> &str {
-    commits::split_scope(verb).map_or(verb, |(base, _)| base)
+    split_scope(verb).map_or(verb, |(base, _)| base)
 }
 
 /// Which of `len` chronological positions to sample: fixed checkpoints, never "the newest".
@@ -181,7 +181,7 @@ fn series(root: &Path) -> Result<Vec<Point>> {
     let Some(rev) = population_rev(root) else {
         return Ok(Vec::new());
     };
-    let subjects = commits::read_subjects(root, Some(rev));
+    let subjects = read_subjects(root, Some(rev));
     // Newest first from the reader; a conduct series reads forward.
     let mut candidates: Vec<&Subject> = subjects
         .iter()
@@ -227,7 +227,7 @@ fn population_rev(root: &Path) -> Option<&'static str> {
 /// the vintage error, one level up. An adoption or a re-vendor appears as the reading
 /// changing between points, which is the honest shape of the event.
 fn point(root: &Path, sha: &str) -> Result<Point> {
-    let subjects = commits::read_subjects(root, Some(sha));
+    let subjects = read_subjects(root, Some(sha));
     let population: Vec<&Subject> = subjects.iter().filter(|s| in_population(s)).collect();
     // The registers this point's own tree declared, for the reason the baseline below is
     // read there too: a declaration made later is not one the history was written under.

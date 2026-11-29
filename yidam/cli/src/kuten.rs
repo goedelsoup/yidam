@@ -1151,13 +1151,13 @@ pub fn declared_direction(root: &Path) -> Direction {
 /// spelled, and the band was the only surface that did.
 ///
 /// **This is not "strip scopes before matching a verb".** That rule is what
-/// [`crate::cmd::lint::commits::split_scope`] warns against and what A0's extraction script
+/// [`crate::git::subjects::split_scope`] warns against and what A0's extraction script
 /// did by accident (#644); it would silently file an operational commit as Epistemic and
 /// take `lint --commits` quiet on a form GRAPH.md forbids. Nothing about recognition moves:
 /// `verb_of` is untouched, `is_recognized_verb` never sees a split verb, and the very
 /// commits this counts are still reported off-vocabulary by the check beside it.
 pub(crate) fn settles_a_phase(verb: &str) -> bool {
-    match crate::cmd::lint::commits::split_scope(verb) {
+    match crate::git::subjects::split_scope(verb) {
         Some((base, _)) => base == "phase",
         None => verb == "phase",
     }
@@ -1184,10 +1184,10 @@ pub(crate) fn settles_a_phase(verb: &str) -> bool {
 /// `sdks/parity/mcp/tools.json`. A count of open questions computed any other way here would
 /// be a fifth answer to a question that has exactly one.
 pub fn measure(root: &Path) -> Measurement {
-    let subjects = crate::cmd::lint::commits::read_subjects(root, None);
-    let authored: Vec<&crate::cmd::lint::commits::Subject> = subjects
+    let subjects = crate::git::subjects::read_subjects(root, None);
+    let authored: Vec<&crate::git::subjects::Subject> = subjects
         .iter()
-        .filter(|s| !crate::cmd::lint::commits::is_merge(&s.text, s.parents))
+        .filter(|s| !crate::git::subjects::is_merge(&s.text, s.parents))
         .collect();
 
     let read = crate::corpus::Corpus::open(root);
@@ -1228,7 +1228,7 @@ pub fn measure(root: &Path) -> Measurement {
 /// [`Registers::of_repo`]; `yidam practice` passes the registers each point's own tree
 /// declared. Registers that declare no object put every commit in scope.
 pub(crate) fn commit_measurement(
-    authored: &[&crate::cmd::lint::commits::Subject],
+    authored: &[&crate::git::subjects::Subject],
     registers: &Registers,
 ) -> Measurement {
     let (object_only, scoped): (Vec<_>, Vec<_>) = authored
@@ -1262,7 +1262,7 @@ struct CommitCounts {
 }
 
 impl CommitCounts {
-    fn of(subjects: &[&crate::cmd::lint::commits::Subject]) -> Self {
+    fn of(subjects: &[&crate::git::subjects::Subject]) -> Self {
         let off: Vec<_> = subjects
             .iter()
             .filter(|s| !yidam_core::git::is_recognized_verb(&s.verb))
@@ -1278,7 +1278,7 @@ impl CommitCounts {
             suffixed: off
                 .iter()
                 .filter(|s| {
-                    crate::cmd::lint::commits::split_scope(&s.verb)
+                    crate::git::subjects::split_scope(&s.verb)
                         .is_some_and(|(base, _)| yidam_core::git::is_recognized_verb(base))
                 })
                 .count(),
@@ -1988,7 +1988,7 @@ mod tests {
     /// paths, as every merge arrives, and one touching both registers stay in scope.
     #[test]
     fn commit_measurement_reads_the_corpus_register_and_counts_what_it_left_out() {
-        use crate::cmd::lint::commits::Subject;
+        use crate::git::subjects::Subject;
         let s = |verb: &str, paths: &[&str]| Subject {
             hash: "x".into(),
             verb: verb.into(),
