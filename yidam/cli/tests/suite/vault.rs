@@ -690,11 +690,107 @@ fn a_pull_from_a_vault_that_returns_the_wrong_bytes_fails_and_caches_nothing() {
         )),
         "{said}"
     );
-    assert!(has_line(&said, "  Nothing was cached."), "{said}");
-    // The walk stopped there: no fetched line, and no summary claiming a finished pull.
+    // A cause under the pull's own error, so anyhow indents each of its lines (#1784).
+    assert!(has_line(&said, "      Nothing was cached."), "{said}");
+    // The walk stopped there: no fetched line, and a summary that counts nothing fetched
+    // before the error that says how far the pull got (#1784).
     assert!(!said.contains("fetched "), "{said}");
-    assert!(!said.contains("named by the corpus;"), "{said}");
+    assert!(
+        has_line(
+            &r.stdout,
+            "1 artifact named by the corpus; 0 fetched; 0 already cached; 0 unavailable"
+        ),
+        "{said}"
+    );
+    assert!(
+        has_line(
+            &r.stderr,
+            "Error: vault pull stopped with 0 of 1 artifact fetched. The run is resumable: \
+             `yidam vault pull` again fetches only what the cache still lacks."
+        ),
+        "{said}"
+    );
     run(tmp.path(), &cache, &["vault", "path", &digest]).failed();
+}
+
+/// **An aborted pull says how far it got and that a second run resumes it (#1784)**, as an
+/// aborted push does. The first artifact lands, the second's stored object cannot be read, and
+/// the third is in the other vault, behind the failure. The summary counts what was fetched
+/// before it, the error says what continues it and which record it stopped at, and the store's
+/// own error is kept under it.
+#[cfg(unix)]
+#[test]
+fn an_aborted_pull_says_how_far_it_got_and_that_a_second_run_resumes_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let (pub_, priv_) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let first = seed_vault(pub_.path(), b"the first, which lands");
+    let second = seed_vault(pub_.path(), b"the second, which cannot be read");
+    let third = seed_vault(priv_.path(), b"the third, in the other vault");
+    let tmp = repo(Some(&two_vaults(
+        pub_.path(),
+        "catalog",
+        priv_.path(),
+        "index",
+    )));
+    let cache = tmp.path().join("cache");
+    entry(tmp.path(), "a-first", &first, "");
+    entry(tmp.path(), "b-second", &second, "");
+    entry(tmp.path(), "c-third", &third, "    vault: sources\n");
+    let unreadable = pub_.path().join("sha256").join(&second[..2]).join(&second);
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let r = run(tmp.path(), &cache, &["vault", "pull"]);
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let said = r.failed().said();
+    assert!(
+        has_line(
+            &r.stdout,
+            &format!("fetched {first} from `default` (.yidam/catalog/a-first.md)")
+        ),
+        "{said}"
+    );
+    assert!(
+        has_line(
+            &r.stdout,
+            "3 artifacts named by the corpus; 1 fetched; 0 already cached; 0 unavailable"
+        ),
+        "{said}"
+    );
+    assert!(
+        has_line(
+            &r.stderr,
+            "Error: vault pull stopped with 1 of 3 artifacts fetched. The run is resumable: \
+             `yidam vault pull` again fetches only what the cache still lacks."
+        ),
+        "{said}"
+    );
+    assert!(
+        has_line(
+            &r.stderr,
+            &format!("    0: fetching {second} from `default` (.yidam/catalog/b-second.md)")
+        ),
+        "{said}"
+    );
+    assert!(said.contains("Permission denied"), "{said}");
+
+    // The claim the message makes is true: a second run fetches only what the cache lacks.
+    let again = run(tmp.path(), &cache, &["vault", "pull"]);
+    assert!(
+        has_line(
+            &again.ok().stdout,
+            "3 artifacts named by the corpus; 2 fetched; 1 already cached; 0 unavailable"
+        ),
+        "{}",
+        again.said()
+    );
+    assert!(
+        !has_line(
+            &again.stdout,
+            &format!("fetched {first} from `default` (.yidam/catalog/a-first.md)")
+        ),
+        "{}",
+        again.said()
+    );
 }
 
 #[test]
@@ -829,7 +925,7 @@ fn a_pull_counts_a_kept_local_artifact_the_cache_holds_as_already_cached() {
     r.ok();
     assert!(
         r.stdout
-            .contains("1 named by the corpus; 0 fetched; 1 already cached; 0 unavailable"),
+            .contains("1 artifact named by the corpus; 0 fetched; 1 already cached; 0 unavailable"),
         "{}",
         r.said()
     );
@@ -865,7 +961,7 @@ fn a_pull_counts_a_kept_local_artifact_the_cache_lacks_as_unavailable() {
     r.failed();
     assert!(
         r.stdout
-            .contains("1 named by the corpus; 0 fetched; 0 already cached; 1 unavailable"),
+            .contains("1 artifact named by the corpus; 0 fetched; 0 already cached; 1 unavailable"),
         "{}",
         r.said()
     );
@@ -1380,6 +1476,56 @@ fn an_index_pull_says_which_digest_it_unpacked_and_where() {
         "{}",
         r.said()
     );
+}
+
+/// **An aborted derived pull says about each kind behind the failure what a clean run says of
+/// it (#1784)**, as an aborted derived push does (#1734). The lock records an index whose
+/// stored object cannot be read, and no embeddings: the embeddings line a pull of them alone
+/// prints is printed behind the index's error too.
+#[cfg(unix)]
+#[test]
+fn an_aborted_derived_pull_still_says_what_the_lock_does_not_record() {
+    use std::os::unix::fs::PermissionsExt;
+    let store = tempfile::tempdir().unwrap();
+    let builder = repo(Some(&derived_config(store.path())));
+    index_at(builder.path(), b"vectors whose object cannot be read");
+    run(
+        builder.path(),
+        &builder.path().join("cache"),
+        &["vault", "push", "--index"],
+    )
+    .ok();
+    let lock = std::fs::read_to_string(builder.path().join(".yidam/index.lock")).unwrap();
+    let hash = lock
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .find(|w| w.len() == 64)
+        .unwrap_or_else(|| panic!("no digest in the lock: {lock}"))
+        .to_string();
+    let consumer = repo(Some(&derived_config(store.path())));
+    let cache = consumer.path().join("cache");
+    write(&consumer.path().join(".yidam/index.lock"), lock.as_bytes());
+    let unreadable = store.path().join("sha256").join(&hash[..2]).join(&hash);
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let unrecorded = "/.yidam/index.lock names no embeddings — `yidam vault push --embeddings` \
+                      on a machine that has one records it.";
+    let says_unrecorded = |r: &Run| r.stderr.lines().any(|l| l.ends_with(unrecorded));
+    let alone = run(consumer.path(), &cache, &["vault", "pull", "--embeddings"]);
+    let aborted = run(
+        consumer.path(),
+        &cache,
+        &["vault", "pull", "--index", "--embeddings"],
+    );
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    assert!(says_unrecorded(alone.failed()), "{}", alone.said());
+    let said = aborted.failed().said();
+    assert!(says_unrecorded(&aborted), "{said}");
+    assert!(
+        said.contains("Permission denied"),
+        "the index's error is kept: {said}"
+    );
+    assert!(!consumer.path().join(".yidam/index/corpus.arrow").exists());
 }
 
 /// **The leak this phase would otherwise open.** An index re-encodes the text of every node it

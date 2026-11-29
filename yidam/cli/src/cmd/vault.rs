@@ -893,7 +893,12 @@ fn fetch_pull(
                     });
                     continue;
                 }
+                // A store's own error names the paths it copied between and not the record
+                // that asked for them, so it is told which, as a fetched line is (#1784). A
+                // mismatch already names its record.
+                let mut mismatched = false;
                 fetch_into(store.as_ref(), cache, &a.hash, |found| {
+                    mismatched = true;
                     anyhow::anyhow!(
                         "vault `{}` returned bytes that are not {} for {}.\n  \
                          received {found}\n  Nothing was cached.",
@@ -901,6 +906,12 @@ fn fetch_pull(
                         a.hash,
                         a.rel
                     )
+                })
+                .map_err(|e| match mismatched {
+                    true => e,
+                    false => {
+                        e.context(format!("fetching {} from `{}` ({})", a.hash, v.name, a.rel))
+                    }
                 })?;
                 log.push(PullStep::Fetched {
                     vault: v.name.to_string(),
@@ -928,11 +939,12 @@ fn render_pull_step(step: &PullStep) {
     }
 }
 
-/// The lines after a walk that finished: a blank line, then the counts.
+/// The lines after the walk, whether or not it finished: a blank line, then the counts.
 fn pull_summary(plan: &PullPlan<'_>, outcome: &PullOutcome, only: Option<&str>) -> String {
+    let total = plan.total;
     format!(
-        "\n{} {}; {} fetched; {} already cached; {} unavailable\n",
-        plan.total,
+        "\n{total} artifact{} {}; {} fetched; {} already cached; {} unavailable\n",
+        if total == 1 { "" } else { "s" },
         scope(only),
         outcome.fetched(),
         outcome.held(),
@@ -954,14 +966,20 @@ fn pull(at: Option<&Path>, only: Option<&str>) -> Result<()> {
         return Ok(());
     }
     let plan = plan_pull(&vaults, planned);
-    let mut outcome = fetch_pull(&plan, &Stores, &cache, &mut render_pull_step);
-    // An aborted pull prints no summary, where an aborted push prints how far it got. The
-    // walk's record would let it; the output is kept as it was.
-    if let Some(e) = outcome.stopped.take() {
-        return Err(e);
-    }
+    let outcome = fetch_pull(&plan, &Stores, &cache, &mut render_pull_step);
+    // Printed on the error path too, as the push prints its own (#1784): each artifact is
+    // cached as it lands, so what was fetched before the failure is kept, and saying so is
+    // what tells a second run apart from starting over.
     print!("{}", pull_summary(&plan, &outcome, only));
-    crate::report::verdict(outcome.unavailable() == 0)
+    let (fetched, total) = (outcome.fetched(), plan.total);
+    match outcome.stopped {
+        None => crate::report::verdict(outcome.unavailable() == 0),
+        Some(e) => Err(e.context(format!(
+            "vault pull stopped with {fetched} of {total} artifact{} fetched. The run is \
+             resumable: `yidam vault pull` again fetches only what the cache still lacks.",
+            if total == 1 { "" } else { "s" },
+        ))),
+    }
 }
 
 fn status(at: Option<&Path>, remote: bool, only: Option<&str>) -> Result<()> {
@@ -2416,11 +2434,32 @@ impl DerivedPullOutcome {
     }
 }
 
+/// Report every artifact behind the one a pull stopped at that the plan settled without a
+/// store: one the lock does not record, and one `--vault` leaves out.
+///
+/// Neither depends on how far the fetches went, so an aborted pull says about each what a
+/// finished one says, as an aborted push does through [`settled_behind`]. Another unusable
+/// record behind the failure is not raised, and nothing behind it is fetched.
+fn settled_behind_pull<'a>(
+    rest: impl Iterator<Item = DerivedPullItem<'a>>,
+    log: &mut Log<'_, DerivedPullStep>,
+) {
+    for item in rest {
+        match item {
+            DerivedPullItem::Unrecorded { d, lock } => {
+                log.push(DerivedPullStep::Unrecorded { d, lock });
+            }
+            DerivedPullItem::Elsewhere(d, name) => log.push(DerivedPullStep::Elsewhere(d, name)),
+            DerivedPullItem::Stop(_) | DerivedPullItem::Fetch { .. } => {}
+        }
+    }
+}
+
 /// Fetch what the cache lacks, verify it, and unpack it into the working tree.
 ///
 /// The walk ends at the first failure, a [`DerivedPullItem::Stop`] included. What it unpacked
-/// before then stays unpacked; nothing behind it is reported, so an aborted pull does not say
-/// about the artifacts behind the failure what a finished one would.
+/// before then stays unpacked, and nothing behind it is fetched. What the plan settled behind
+/// it without a store is still reported, as a finished pull reports it (#1784).
 fn fetch_derived(
     root: &Path,
     plan: Vec<DerivedPullItem<'_>>,
@@ -2429,8 +2468,9 @@ fn fetch_derived(
     emit: &mut dyn FnMut(&DerivedPullStep),
 ) -> DerivedPullOutcome {
     let mut log = Log::new(emit);
+    let mut rest = plan.into_iter();
     let walked = (|| -> Result<()> {
-        for item in plan {
+        for item in rest.by_ref() {
             let (d, hash, name, cfg) = match item {
                 DerivedPullItem::Unrecorded { d, lock } => {
                     log.push(DerivedPullStep::Unrecorded { d, lock });
@@ -2489,6 +2529,9 @@ fn fetch_derived(
         }
         Ok(())
     })();
+    if walked.is_err() {
+        settled_behind_pull(rest, &mut log);
+    }
     DerivedPullOutcome {
         steps: log.steps,
         stopped: walked.err(),
@@ -3215,7 +3258,7 @@ mod tests {
         assert!(fake.calls().is_empty(), "{:?}", fake.calls());
         assert_eq!(
             pull_summary(&plan, &outcome, None),
-            "\n2 named by the corpus; 0 fetched; 2 already cached; 0 unavailable\n"
+            "\n2 artifacts named by the corpus; 0 fetched; 2 already cached; 0 unavailable\n"
         );
     }
 
@@ -3273,11 +3316,11 @@ mod tests {
         );
         assert_eq!(
             pull_summary(&plan, &outcome, None),
-            "\n4 named by the corpus; 1 fetched; 1 already cached; 2 unavailable\n"
+            "\n4 artifacts named by the corpus; 1 fetched; 1 already cached; 2 unavailable\n"
         );
         assert_eq!(
             pull_summary(&plan, &outcome, Some("default")),
-            "\n4 routed to `default`; 1 fetched; 1 already cached; 2 unavailable\n"
+            "\n4 artifacts routed to `default`; 1 fetched; 1 already cached; 2 unavailable\n"
         );
     }
 
@@ -3317,7 +3360,7 @@ mod tests {
         assert!(fake.calls().is_empty(), "{:?}", fake.calls());
         assert_eq!(
             pull_summary(&plan, &outcome, None),
-            "\n3 named by the corpus; 0 fetched; 1 already cached; 2 unavailable\n"
+            "\n3 artifacts named by the corpus; 0 fetched; 1 already cached; 2 unavailable\n"
         );
     }
 
@@ -3331,9 +3374,9 @@ mod tests {
         fake.hold(&hash, b"other bytes");
         let v = two_vaults();
         let plan = plan_pull(&v, planned);
-        let outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
+        let mut outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
 
-        let e = outcome.stopped.expect("the walk stops");
+        let e = outcome.stopped.take().expect("the walk stops");
         assert_eq!(
             e.to_string(),
             format!(
@@ -3342,11 +3385,45 @@ mod tests {
                 ContentHash::of_bytes(b"other bytes")
             )
         );
+        // The mismatch names its record itself, so it is not wrapped in one that names it again.
+        assert_eq!(e.chain().count(), 1, "{e:#}");
         assert!(outcome.steps.is_empty(), "{:?}", outcome.steps);
         assert!(!cache.contains(&hash));
         assert!(
             files_under(cache.root()).is_empty(),
             "nothing is left staged"
+        );
+        assert_eq!(
+            pull_summary(&plan, &outcome, None),
+            "\n1 artifact named by the corpus; 0 fetched; 0 already cached; 0 unavailable\n"
+        );
+    }
+
+    /// **A store's error is told which record asked for the bytes (#1784).** The store names
+    /// the paths it copied between; the fetched line names the record, and so does this.
+    #[test]
+    fn a_pull_store_error_names_the_record_it_was_fetching_for() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let planned = vec![named(&cache, tmp.path(), "asked-for", None, false)];
+        let hash = planned[0].a.hash.clone();
+        let fake = Fake {
+            refuse: Some(hash.clone()),
+            ..Fake::default()
+        };
+        fake.hold(&hash, b"asked-for");
+        let v = two_vaults();
+        let plan = plan_pull(&v, planned);
+        let outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
+
+        let e = outcome.stopped.expect("the walk stops");
+        let chain: Vec<String> = e.chain().map(ToString::to_string).collect();
+        assert_eq!(
+            chain,
+            [
+                format!("fetching {hash} from `default` (.yidam/catalog/asked-for.md)"),
+                "the store is down".to_string(),
+            ]
         );
     }
 
@@ -3761,17 +3838,28 @@ mod tests {
         assert_eq!(std::fs::read(bundle_at(&root)).unwrap(), b"a bundle");
     }
 
-    /// **An aborted derived pull says nothing about the artifacts behind the failure**, where a
-    /// finished one says each is unrecorded or left out — the #1734 class, which the derived
-    /// push no longer has. Kept as it is: the output of `vault pull` does not change here.
+    /// **An aborted derived pull says about every artifact behind the failure that needs no
+    /// store what a finished one says (#1784)**: unrecorded, or left out by `--vault`. Nothing
+    /// behind it is fetched, and an unusable record behind it is not raised; the derived push
+    /// has done the same since #1734.
     #[test]
-    fn an_aborted_derived_pull_reports_nothing_behind_the_failure() {
+    fn an_aborted_derived_pull_reports_what_a_finished_one_does_about_every_settled_artifact() {
         let tmp = tempfile::TempDir::new().unwrap();
         let (root, cache, v) = pulling(tmp.path());
         let hash = ContentHash::of_bytes(b"a bundle");
+        let index = ContentHash::of_bytes(b"an index");
         let mut lock = vault::DerivedLock::default();
         lock.set(vault::Derived::Bundle, recorded(hash.as_str(), "default"));
-        let picked = [vault::Derived::Bundle, vault::Derived::Embeddings];
+        lock.set(vault::Derived::Index, recorded(index.as_str(), "sources"));
+        lock.set(
+            vault::Derived::Embeddings,
+            recorded(hash.as_str(), "archive"),
+        );
+        let picked = [
+            vault::Derived::Bundle,
+            vault::Derived::Embeddings,
+            vault::Derived::Index,
+        ];
         let healthy = Fake::default();
         healthy.hold(&hash, b"a bundle");
         let failing = Fake {
@@ -3779,25 +3867,58 @@ mod tests {
             ..Fake::default()
         };
         failing.hold(&hash, b"a bundle");
+        let only = Some("default");
 
+        let plan = plan_pull_derived(&root, &v, &lock, &picked, only);
+        let mut seen = Vec::new();
+        let aborted = fetch_derived(&root, plan, &failing, &cache, &mut |s: &DerivedPullStep| {
+            seen.push(s.clone())
+        });
+        let e = aborted.stopped.expect("the walk stops");
+        assert_eq!(
+            e.to_string(),
+            "the store is down",
+            "the first failure is the one raised"
+        );
+        let behind = [DerivedPullStep::Elsewhere(
+            vault::Derived::Index,
+            "sources".to_string(),
+        )];
+        assert_eq!(aborted.steps, behind);
+        assert_eq!(seen, aborted.steps, "what is behind is rendered too");
+        assert!(!cache.contains(&hash) && !bundle_at(&root).exists());
+        assert!(
+            failing.calls().iter().all(|c| !c.contains("sources")),
+            "{:?}",
+            failing.calls()
+        );
+
+        // The lock recording no embeddings: what is behind is said as a finished pull says it.
+        lock.embeddings = None;
         let plan = plan_pull_derived(&root, &v, &lock, &picked, None);
         let aborted = fetch_derived(&root, plan, &failing, &cache, &mut quiet);
         assert!(aborted.stopped.is_some());
-        assert!(aborted.steps.is_empty(), "{:?}", aborted.steps);
-        assert!(!cache.contains(&hash) && !bundle_at(&root).exists());
-
         let plan = plan_pull_derived(&root, &v, &lock, &picked, None);
         let finished = fetch_derived(&root, plan, &healthy, &cache, &mut quiet);
         assert!(finished.stopped.is_none());
-        assert!(matches!(
-            &finished.steps[..],
-            [
-                DerivedPullStep::Unpacked { .. },
-                DerivedPullStep::Unrecorded {
-                    d: vault::Derived::Embeddings,
-                    ..
-                },
-            ]
-        ));
+        assert!(
+            matches!(
+                &finished.steps[..],
+                [
+                    DerivedPullStep::Unpacked { .. },
+                    DerivedPullStep::Unrecorded {
+                        d: vault::Derived::Embeddings,
+                        ..
+                    },
+                    DerivedPullStep::Absent {
+                        d: vault::Derived::Index,
+                        ..
+                    },
+                ]
+            ),
+            "{:?}",
+            finished.steps
+        );
+        assert_eq!(aborted.steps, finished.steps[1..2]);
     }
 }
