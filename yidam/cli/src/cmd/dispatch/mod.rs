@@ -83,6 +83,84 @@ pub struct Options {
     pub format: crate::report::Format,
 }
 
+/// `yidam dispatch`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct DispatchArgs {
+    /// The question, as the slug positions/<seat>-<question>.md is named by
+    question: String,
+    /// A seat to dispatch, by name (`auditor` for `ma/auditor`); repeat for several
+    #[arg(long = "seat", required = true)]
+    seats: Vec<String>,
+    /// Run every elector and report, writing no branch
+    #[arg(long)]
+    dry_run: bool,
+    /// Replace an existing proposal at this tip that holds a different position
+    #[arg(long)]
+    force: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl DispatchArgs {
+    /// Run `yidam dispatch` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        dispatch(Options {
+            question: self.question,
+            seats: self.seats,
+            dry_run: self.dry_run,
+            force: self.force,
+            format: self.format.value,
+        })
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::DispatchArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: DispatchArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<DispatchArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("dispatch").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn a_question_and_one_seat_is_a_real_run_as_text() {
+        let a = try_parse(&["q1", "--seat", "auditor"]).unwrap();
+        assert_eq!(a.question, "q1");
+        assert_eq!(a.seats, vec!["auditor".to_string()]);
+        assert!(!a.dry_run);
+        assert!(!a.force);
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn seats_repeat_in_order_and_each_flag_lands_in_its_field() {
+        let a = try_parse(&[
+            "q1", "--seat", "b", "--force", "--seat", "a", "--format", "json",
+        ])
+        .unwrap();
+        assert_eq!(a.seats, vec!["b".to_string(), "a".to_string()]);
+        assert!(a.force && !a.dry_run && a.format.value.is_json());
+        let a = try_parse(&["q1", "--seat", "a", "--dry-run"]).unwrap();
+        assert!(a.dry_run && !a.force);
+    }
+
+    #[test]
+    fn a_dispatch_with_no_seat_or_no_question_is_refused() {
+        let e = try_parse(&["q1"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+        let e = try_parse(&["--seat", "a"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+}
+
 // ── the declaration ───────────────────────────────────────────────────────────
 
 /// `.yidam/sangha/dispatch/<name>.toml`, as the seat's branch holds it.

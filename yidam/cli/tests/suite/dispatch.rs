@@ -22,13 +22,13 @@ const ELECTOR: &str =
                        printf '# %s\\n\\nA position.\\n' \"$YIDAM_SEAT\" > \
                        \"$YIDAM_OUT/$YIDAM_POSITION\"\n";
 
-fn write(root: &Path, rel: &str, body: &str) {
+pub(crate) fn write(root: &Path, rel: &str, body: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, body).unwrap();
 }
 
-fn registry(config: &str) -> String {
+pub(crate) fn registry(config: &str) -> String {
     let mut s = String::from(
         "# Electors\n\n| Name | Branch | Role | Kind | Model | Version | Config |\n\
          |------|--------|------|------|-------|---------|--------|\n",
@@ -43,6 +43,12 @@ fn registry(config: &str) -> String {
 }
 
 fn repo() -> tempfile::TempDir {
+    repo_with(ELECTOR)
+}
+
+/// [`repo`], with the elector's script given. `orchestration_args.rs` needs one whose position
+/// differs from run to run.
+pub(crate) fn repo_with(elector: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     git(root, &["init", "-q", "-b", "main"]);
@@ -50,7 +56,7 @@ fn repo() -> tempfile::TempDir {
     git(root, &["config", "user.email", "fixture@example.invalid"]);
     git(root, &["config", "commit.gpgsign", "false"]);
     write(root, ".yidam/corpus/topic.ont.yml", "class: topic\n");
-    write(root, "elector.sh", ELECTOR);
+    write(root, "elector.sh", elector);
     write(root, ".yidam/sangha/electors.md", &registry(""));
     for name in ["auditor", "advocate"] {
         write(
@@ -71,7 +77,7 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
-fn yidam(root: &Path, args: &[&str]) -> (String, String, i32) {
+pub(crate) fn yidam(root: &Path, args: &[&str]) -> (String, String, i32) {
     let o = crate::common::yidam()
         .current_dir(root)
         .args(args)

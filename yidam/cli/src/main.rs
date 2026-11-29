@@ -682,19 +682,7 @@ enum Command {
     /// opts back in.
     ///
     /// See docs/post-genesis-measurement.md for the hand-run this replaces.
-    Cohort {
-        #[command(flatten)]
-        root: RootArg,
-        /// Paths to derived repositories. The nearest `.yidam/` at or above each is
-        /// the corpus, so pointing at a subdirectory works
-        #[arg(required = true)]
-        repos: Vec<std::path::PathBuf>,
-        /// Print each repository's path beside its letter
-        #[arg(long)]
-        paths: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Cohort(yidam::CohortArgs),
     /// Invoke the declared capabilities that are stale and commit what they produced
     ///
     /// Reads `.yidam/capabilities.toml`, resolves the steps into dependency order, and
@@ -723,17 +711,7 @@ enum Command {
     /// behind HEAD afterwards. The report says so and names the command that syncs it.
     ///
     /// See docs/rfcs/0026-orchestrator-layer.md for what a run may author and why.
-    Run {
-        /// The capability to invoke, as named in .yidam/capabilities.toml, with
-        /// everything it declares it runs `after`. Omit it to run the whole manifest
-        step: Option<String>,
-        /// Resolve the plan and report what is stale, invoking nothing and writing
-        /// nothing — no commit, no ref, no receipt
-        #[arg(long)]
-        dry_run: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Run(yidam::RunArgs),
     /// Ask pinned peers one question and land their answers as a cited `?` question
     ///
     /// Reads `.yidam/gathers/<name>.toml`: a question, a one-step query in this corpus's
@@ -749,18 +727,7 @@ enum Command {
     /// missing, or installed and not named. A repeat over unchanged peers writes nothing.
     ///
     /// See docs/rfcs/0026-orchestrator-layer.md §8.
-    Gather {
-        /// The gather to run, as .yidam/gathers/<name>.toml names it
-        name: String,
-        /// Ask every peer and report, writing no branch
-        #[arg(long)]
-        dry_run: bool,
-        /// Replace an existing gather branch at this HEAD that holds a different answer
-        #[arg(long)]
-        force: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Gather(yidam::GatherArgs),
     /// Run agent electors on a question and propose each position onto its seat
     ///
     /// Each seat declares its occupant in `.yidam/sangha/dispatch/<seat>.toml` on its own
@@ -779,21 +746,7 @@ enum Command {
     /// positions. Exits non-zero if any seat named was refused or failed.
     ///
     /// See docs/rfcs/0026-orchestrator-layer.md §9.
-    Dispatch {
-        /// The question, as the slug positions/<seat>-<question>.md is named by
-        question: String,
-        /// A seat to dispatch, by name (`auditor` for `ma/auditor`); repeat for several
-        #[arg(long = "seat", required = true)]
-        seats: Vec<String>,
-        /// Run every elector and report, writing no branch
-        #[arg(long)]
-        dry_run: bool,
-        /// Replace an existing proposal at this tip that holds a different position
-        #[arg(long)]
-        force: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Dispatch(yidam::DispatchArgs),
     /// Draft findings as proposed epistemic commits on a `propose/<head>` branch
     ///
     /// Turns findings that are failing the gate into commits a person reviews and
@@ -809,16 +762,7 @@ enum Command {
     /// commits are built on HEAD.
     ///
     /// See docs/rfcs/0020-proposal-surface.md for why the surface is this small.
-    Propose {
-        /// Draft everything and write nothing
-        #[arg(long)]
-        dry_run: bool,
-        /// Replace an existing propose/<head> branch rather than refusing it
-        #[arg(long)]
-        force: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Propose(yidam::ProposeArgs),
     /// Report what `serve --mcp` was asked, from the record `[serve] record` keeps
     ///
     /// Reads `.yidam/record/calls.jsonl` and answers the four questions it exists for: which
@@ -1095,63 +1039,11 @@ fn run() -> Result<()> {
         Command::Cycle(args) => args.run(),
         Command::Hook { root, event } => yidam::hook(root.as_deref(), event),
         Command::Regen(args) => args.run(),
-        Command::Cohort {
-            root,
-            repos,
-            paths,
-            format,
-        } => yidam::cohort(
-            root.as_deref(),
-            &repos,
-            yidam::CohortOptions {
-                format: format.value,
-                paths,
-            },
-        ),
-        Command::Run {
-            step,
-            dry_run,
-            format,
-        } => yidam::run_capability(
-            step.as_deref(),
-            yidam::RunOptions {
-                format: format.value,
-                dry_run,
-            },
-        ),
-        Command::Gather {
-            name,
-            dry_run,
-            force,
-            format,
-        } => yidam::gather(yidam::GatherOptions {
-            name,
-            dry_run,
-            force,
-            format: format.value,
-        }),
-        Command::Dispatch {
-            question,
-            seats,
-            dry_run,
-            force,
-            format,
-        } => yidam::dispatch(yidam::DispatchOptions {
-            question,
-            seats,
-            dry_run,
-            force,
-            format: format.value,
-        }),
-        Command::Propose {
-            dry_run,
-            force,
-            format,
-        } => yidam::propose(yidam::ProposeOptions {
-            dry_run,
-            force,
-            format: format.value,
-        }),
+        Command::Cohort(args) => args.run(),
+        Command::Run(args) => args.run(),
+        Command::Gather(args) => args.run(),
+        Command::Dispatch(args) => args.run(),
+        Command::Propose(args) => args.run(),
         Command::Rename {
             old,
             new,

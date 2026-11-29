@@ -64,6 +64,73 @@ pub struct Options {
     pub format: crate::report::Format,
 }
 
+/// `yidam gather`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct GatherArgs {
+    /// The gather to run, as .yidam/gathers/<name>.toml names it
+    name: String,
+    /// Ask every peer and report, writing no branch
+    #[arg(long)]
+    dry_run: bool,
+    /// Replace an existing gather branch at this HEAD that holds a different answer
+    #[arg(long)]
+    force: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl GatherArgs {
+    /// Run `yidam gather` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        gather(Options {
+            name: self.name,
+            dry_run: self.dry_run,
+            force: self.force,
+            format: self.format.value,
+        })
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::GatherArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: GatherArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<GatherArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("gather").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn a_bare_name_is_a_real_run_as_text() {
+        let a = try_parse(&["upstream"]).unwrap();
+        assert_eq!(a.name, "upstream");
+        assert!(!a.dry_run);
+        assert!(!a.force);
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_field() {
+        let a = try_parse(&["upstream", "--force", "--format", "json"]).unwrap();
+        assert!(a.force && !a.dry_run && a.format.value.is_json());
+        let a = try_parse(&["--dry-run", "upstream"]).unwrap();
+        assert!(a.dry_run && !a.force);
+    }
+
+    #[test]
+    fn a_gather_with_no_name_is_refused() {
+        let e = try_parse(&["--dry-run"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+}
+
 // ── the spec ──────────────────────────────────────────────────────────────────
 
 /// `.yidam/gathers/<name>.toml`, as a person wrote it.

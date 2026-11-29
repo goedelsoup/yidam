@@ -232,6 +232,67 @@ pub struct Committed {
     pub subject: String,
 }
 
+/// `yidam run`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct RunArgs {
+    /// The capability to invoke, as named in .yidam/capabilities.toml, with
+    /// everything it declares it runs `after`. Omit it to run the whole manifest
+    step: Option<String>,
+    /// Resolve the plan and report what is stale, invoking nothing and writing
+    /// nothing — no commit, no ref, no receipt
+    #[arg(long)]
+    dry_run: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl RunArgs {
+    /// Run `yidam run` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(
+            self.step.as_deref(),
+            Options {
+                format: self.format.value,
+                dry_run: self.dry_run,
+            },
+        )
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::RunArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: RunArgs,
+    }
+
+    fn parse(argv: &[&str]) -> RunArgs {
+        Harness::try_parse_from(std::iter::once("run").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn nothing_named_runs_the_whole_manifest_for_real_as_text() {
+        let a = parse(&[]);
+        assert_eq!(a.step, None);
+        assert!(!a.dry_run);
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn a_step_and_each_flag_land_in_their_own_field() {
+        let a = parse(&["derive", "--dry-run", "--format", "json"]);
+        assert_eq!(a.step.as_deref(), Some("derive"));
+        assert!(a.dry_run);
+        assert!(a.format.value.is_json());
+    }
+}
+
 pub fn run(step: Option<&str>, opts: Options) -> Result<()> {
     let root = crate::paths::working_root()?;
     require_yidam_repo(&root)?;
