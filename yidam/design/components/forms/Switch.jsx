@@ -18,7 +18,7 @@ export function Switch({ checked = false, onChange, label, disabled = false }) {
         />
         <span style={{
           width: '36px', height: '20px', borderRadius: 'var(--radius-full)',
-          background: checked ? 'var(--gold-500)' : 'var(--ink-200)',
+          background: checked ? 'var(--action-bg)' : 'var(--border-ui-strong)',
           boxShadow: focused ? 'var(--shadow-focus-gold)' : 'none',
           transition: 'background var(--duration-base) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard)',
           display: 'block', position: 'relative', flexShrink: 0,

@@ -1,4 +1,4 @@
-Toggle switch for binary settings. Gold track when on, ink-200 when off.
+Toggle switch for binary settings. Action-colour track when on, `--border-ui-strong` when off.
 
 ```jsx
 <Switch label="Include generated nodes" checked={includeGenerated} onChange={e => setIncludeGenerated(e.target.checked)} />

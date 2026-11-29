@@ -40,7 +40,7 @@ const DESIGN: &str = "yidam/design";
 /// mistake seen from the other side.
 ///
 /// Newlines survive so reported line numbers stay true.
-fn css_code_only(css: &str) -> String {
+pub(super) fn css_code_only(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
     let mut chars = css.char_indices().peekable();
     let mut in_comment = false;
@@ -81,7 +81,7 @@ fn css_code_only(css: &str) -> String {
 }
 
 /// `--name: value` declarations in a stylesheet, first definition winning.
-fn declarations(css: &str) -> BTreeMap<String, String> {
+pub(super) fn declarations(css: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for line in css_code_only(css).lines() {
         let line = line.trim();

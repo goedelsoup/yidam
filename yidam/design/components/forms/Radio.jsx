@@ -20,7 +20,7 @@ export function Radio({ checked = false, onChange, label, disabled = false, name
         />
         <span style={{
           width: '16px', height: '16px', borderRadius: '50%',
-          border: `1px solid ${focused ? 'var(--border-focus)' : checked ? 'var(--gold-500)' : 'var(--border-ui)'}`,
+          border: `1px solid ${focused ? 'var(--border-focus)' : checked ? 'var(--action-bg)' : 'var(--border-ui)'}`,
           background: 'var(--surface-raised)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           boxShadow: focused ? 'var(--shadow-focus-gold)' : 'none',
@@ -28,7 +28,7 @@ export function Radio({ checked = false, onChange, label, disabled = false, name
           flexShrink: 0,
         }}>
           {checked && (
-            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'var(--gold-500)' }} />
+            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'var(--action-bg)' }} />
           )}
         </span>
       </span>

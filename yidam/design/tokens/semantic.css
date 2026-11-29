@@ -117,6 +117,20 @@
   --phase-synthesis-fg:     var(--ma-800);
   --phase-assessment-bg:    #f0f5ee;
   --phase-assessment-fg:    #1e4a28;
+
+  /* ── Tones ───────────────────────────────────────────────────────── */
+  /* A chip, tag or avatar drawn in one of the three brand hues, as opposed
+     to a phase or a status. Deliberately not themed: `gold` means gold under
+     tara, kal and manny too, where `--phase-extraction-*` follows the accent. */
+  --tone-gold-bg:      var(--gold-50);
+  --tone-gold-fg:      var(--gold-800);
+  --tone-gold-border:  var(--gold-200);
+  --tone-rigpa-bg:     var(--rigpa-50);
+  --tone-rigpa-fg:     var(--rigpa-800);
+  --tone-rigpa-border: var(--rigpa-200);
+  --tone-ma-bg:        var(--ma-50);
+  --tone-ma-fg:        var(--ma-800);
+  --tone-ma-border:    var(--ma-200);
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -312,6 +326,16 @@
     --phase-synthesis-fg:     var(--ma-200);
     --phase-assessment-bg:    var(--jade-950);
     --phase-assessment-fg:    var(--jade-200);
+
+    --tone-gold-bg:       var(--gold-950);
+    --tone-gold-fg:       var(--gold-200);
+    --tone-gold-border:   var(--gold-800);
+    --tone-rigpa-bg:      var(--rigpa-950);
+    --tone-rigpa-fg:      var(--rigpa-200);
+    --tone-rigpa-border:  var(--rigpa-800);
+    --tone-ma-bg:         var(--ma-950);
+    --tone-ma-fg:         var(--ma-200);
+    --tone-ma-border:     var(--ma-800);
   }
 }
 
@@ -397,4 +421,14 @@
   --phase-synthesis-fg:     var(--ma-200);
   --phase-assessment-bg:    var(--jade-950);
   --phase-assessment-fg:    var(--jade-200);
+
+  --tone-gold-bg:       var(--gold-950);
+  --tone-gold-fg:       var(--gold-200);
+  --tone-gold-border:   var(--gold-800);
+  --tone-rigpa-bg:      var(--rigpa-950);
+  --tone-rigpa-fg:      var(--rigpa-200);
+  --tone-rigpa-border:  var(--rigpa-800);
+  --tone-ma-bg:         var(--ma-950);
+  --tone-ma-fg:         var(--ma-200);
+  --tone-ma-border:     var(--ma-800);
 }

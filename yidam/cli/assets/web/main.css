@@ -128,6 +128,8 @@ header .spacer { flex: 1; }
 #minimap { width: 100%; }
 #minimap text { font-family: var(--font-ui); font-size: 10px; fill: var(--text-secondary); cursor: pointer; }
 #minimap .edge { stroke: var(--action-bg); stroke-width: 1.1; opacity: .6; }
+#minimap .hub { fill: var(--action-bg); }
+#minimap .spoke { fill: var(--text-tertiary); }
 
 /* ── state 3, graph view: the whole corpus (#1671) ────────────────── */
 /* Standing is drawn as a shape and a fill, and named in each node's label: never colour alone. */

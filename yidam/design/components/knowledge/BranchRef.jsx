@@ -5,11 +5,11 @@ export function BranchRef({ branch, short = false, commit }) {
   const isRigpa = branch?.startsWith('rigpa/');
 
   const styles = isMa ? {
-    background: 'var(--ma-50)',    color: 'var(--ma-700)',    border: '1px solid var(--ma-200)',
+    background: 'var(--tone-ma-bg)',    color: 'var(--tone-ma-fg)',    border: '1px solid var(--tone-ma-border)',
   } : isRigpa ? {
-    background: 'var(--rigpa-50)', color: 'var(--rigpa-700)', border: '1px solid var(--rigpa-200)',
+    background: 'var(--tone-rigpa-bg)', color: 'var(--tone-rigpa-fg)', border: '1px solid var(--tone-rigpa-border)',
   } : {
-    background: 'var(--ink-50)',   color: 'var(--ink-600)',   border: '1px solid var(--ink-200)',
+    background: 'var(--surface-overlay)', color: 'var(--text-secondary)', border: '1px solid var(--border-ui)',
   };
 
   const prefix = isMa ? 'ma/' : isRigpa ? 'rigpa/' : '';

@@ -169,7 +169,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: var(--rigpa-200);
-  transition: color 200ms;
+  transition: color var(--duration-base) var(--ease-standard);
 }
 
 .sl-markdown-content a:not([class]):hover {

@@ -6,4 +6,4 @@ Transient notification toast. Position it in a fixed-bottom container in your ap
 <Toast type="error" message="Connector failed" detail="nwis: upstream timeout" onDismiss={() => {}} />
 ```
 
-**Types:** `info` (dark) · `success` (green) · `error` (red) · `warning` (gold-dark)
+**Types:** `info` (the inverse of the page: dark on light, light on dark) · `success` (green) · `error` (red) · `warning` (amber)

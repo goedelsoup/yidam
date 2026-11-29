@@ -32,7 +32,8 @@ export function Tooltip({ content, children, position = 'top', delay = 400 }) {
       {visible && content && (
         <span style={{
           position: 'absolute', zIndex: 1000,
-          background: 'var(--ink-900)',
+          // The inverse of the page, in both sets: a dark chip on light, a light chip on dark.
+          background: 'var(--surface-inverse)',
           color: 'var(--text-inverse)',
           padding: '5px 9px',
           borderRadius: 'var(--radius-md)',

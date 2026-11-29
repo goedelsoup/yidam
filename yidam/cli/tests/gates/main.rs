@@ -64,6 +64,7 @@ mod policy_equivalence;
 mod prelude_commit_vocabulary;
 mod prelude_glossary;
 mod prelude_rules_and_evidence;
+mod primitive_colours;
 mod publish_guard;
 mod quality_surface;
 mod recorded_output;

@@ -49,7 +49,7 @@ export function Tabs({ tabs = [], activeTab, onChange, size = 'md', variant = 'u
                 fontWeight: isActive ? 500 : 400,
                 color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
                 background: 'transparent', border: 'none',
-                borderBottom: `2px solid ${isActive ? 'var(--gold-500)' : 'transparent'}`,
+                borderBottom: `2px solid ${isActive ? 'var(--action-bg)' : 'transparent'}`,
                 marginBottom: '-1px', cursor: isDisabled ? 'not-allowed' : 'pointer',
                 opacity: isDisabled ? 0.4 : 1,
                 transition: 'color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard)',
@@ -58,8 +58,8 @@ export function Tabs({ tabs = [], activeTab, onChange, size = 'md', variant = 'u
               {tab.label}
               {tab.count !== undefined && (
                 <span style={{
-                  background: isActive ? 'var(--gold-100)' : 'var(--ink-100)',
-                  color: isActive ? 'var(--gold-800)' : 'var(--text-tertiary)',
+                  background: isActive ? 'var(--surface-accent)' : 'var(--surface-overlay)',
+                  color: isActive ? 'var(--text-accent)' : 'var(--text-tertiary)',
                   padding: '0 5px', borderRadius: 'var(--radius-full)',
                   fontSize: 'var(--text-2xs)', fontWeight: 500, lineHeight: '16px',
                 }}>

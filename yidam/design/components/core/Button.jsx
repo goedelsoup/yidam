@@ -18,7 +18,7 @@ function getVariantStyle(variant, hovered, pressed) {
     borderColor: 'var(--action-ghost-border)',
   };
   if (variant === 'subtle') return {
-    background: pressed ? 'var(--ink-100)' : hovered ? 'var(--ink-50)' : 'transparent',
+    background: pressed ? 'var(--action-ghost-bg-active)' : hovered ? 'var(--action-ghost-bg-hover)' : 'transparent',
     color: 'var(--text-secondary)',
     borderColor: 'transparent',
   };
