@@ -24,9 +24,9 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::process::Command;
 
 use common::{repo_root, tracked_under};
 
@@ -181,7 +181,7 @@ fn every_domain_set_shows_more_than_one_kind_of_seed() {
 /// [`a_derived_repository_inherits_no_seeds`] checks.
 #[test]
 fn this_repository_still_has_no_seeds_of_its_own() {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(repo_root())
         .arg("samudaya-audit")
         .output()
@@ -229,7 +229,7 @@ fn the_audit_would_accept_a_copied_seed_set() {
     }
     assert!(copied >= 2, "copied {copied} seeds for {domain}");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(tmp.path())
         .arg("samudaya-audit")
         .output()
@@ -263,7 +263,7 @@ fn the_audit_would_accept_a_copied_seed_set() {
 fn a_derived_repository_inherits_no_seeds() {
     let tmp = tempfile::tempdir().unwrap();
     let target = tmp.path().join("derived");
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(repo_root())
         .args(["clone", target.to_str().unwrap()])
         .output()
@@ -274,7 +274,7 @@ fn a_derived_repository_inherits_no_seeds() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(&target)
         .arg("samudaya-audit")
         .output()

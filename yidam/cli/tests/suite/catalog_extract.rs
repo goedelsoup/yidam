@@ -17,9 +17,9 @@
 
 #![cfg(feature = "pdf-text")]
 
+use crate::common::yidam;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use yidam::vault::ContentHash;
 
@@ -93,7 +93,7 @@ impl Staged {
     }
 
     fn run(&self, args: &[&str]) -> (bool, String, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .current_dir(&self.root)
             .args(args)
             .env("YIDAM_VAULT_CACHE", self.cache())

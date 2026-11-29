@@ -20,8 +20,8 @@
 //! because nothing else differs — same commits, same hashes, same binary. A pair of fixtures
 //! could not say that.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -40,7 +40,7 @@ fn commit(root: &Path, subject: &str) {
 
 /// The `unrecognized-verb` findings `lint --commits` reports, by short hash.
 fn findings(root: &Path) -> Vec<String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(["lint", "--commits", "--format", "json"])
         .output()

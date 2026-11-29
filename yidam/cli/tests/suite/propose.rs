@@ -16,8 +16,8 @@
 //! enough — the derivation read only a class's own edge list — and a fixture in this shape
 //! would have asserted that `propose` proposes nothing, and passed for the wrong reason.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -39,7 +39,7 @@ struct Run {
 }
 
 fn propose(dir: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(dir)
         .arg("propose")
         .args(args)
@@ -186,7 +186,7 @@ fn a_finding_becomes_a_reviewable_commit_and_the_question_it_opens_is_later_clos
 
     // ── merged, the question is where the reports look ──────────────────────
     git(root, &["merge", "-q", "--ff-only", &b]);
-    let questions = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let questions = yidam()
         .current_dir(root)
         .args(["open-questions", "--format", "json"])
         .output()
@@ -398,7 +398,7 @@ fn a_lifted_record_closes_on_the_next_run() {
     commit(root, "establish: a question an earlier release opened");
 
     // ── the lift ────────────────────────────────────────────────────────────
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(["migrate", "findings"])
         .output()
@@ -421,7 +421,7 @@ fn a_lifted_record_closes_on_the_next_run() {
     commit(root, "migrate: the paragraph into a record");
 
     // The second: it is still an open question on the node.
-    let questions = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let questions = yidam()
         .current_dir(root)
         .args(["open-questions", "--format", "json"])
         .output()
@@ -481,7 +481,7 @@ fn a_reworded_paragraph_is_left_where_it_stands() {
     std::fs::write(&path, &reworded).unwrap();
     commit(root, "establish: a question somebody answered in prose");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(["migrate", "findings"])
         .output()

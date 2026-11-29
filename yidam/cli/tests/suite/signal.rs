@@ -13,8 +13,8 @@
 //! written in markdown; the three gates that read blocks read them in node files; and a run
 //! folds a block whose only home is a node.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -97,11 +97,7 @@ impl Run {
 }
 
 fn run(root: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(root).args(args).output().unwrap();
     Run {
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         stderr: String::from_utf8_lossy(&out.stderr).to_string(),

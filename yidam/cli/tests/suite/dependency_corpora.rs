@@ -257,7 +257,7 @@ fn a_path_that_does_not_exist_is_skipped_not_fatal() {
 // These go through the binary on purpose. The bug was never in the read layer, and a test
 // that called `deps::resolved` would have passed throughout.
 
-use std::process::Command;
+use crate::common::yidam;
 
 use crate::common;
 
@@ -268,11 +268,7 @@ struct Run {
 }
 
 fn run(dir: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(dir).args(args).output().unwrap();
     Run {
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         stderr: String::from_utf8_lossy(&out.stderr).to_string(),

@@ -17,8 +17,8 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use common::{repo_root, tracked_under};
 
@@ -159,7 +159,7 @@ fn staged_example() -> tempfile::TempDir {
 }
 
 fn bench(dir: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_yidam"))
+    yidam()
         .arg("bench")
         .args(args)
         .current_dir(dir)

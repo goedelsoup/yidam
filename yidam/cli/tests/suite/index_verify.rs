@@ -5,15 +5,11 @@
 //! lines. So the tests satisfy it in three lines too, rather than calling a Rust function
 //! and asserting the wiring works by assumption.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 fn run(dir: &Path, args: &[&str]) -> (String, i32) {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(dir).args(args).output().unwrap();
     (
         String::from_utf8_lossy(&out.stdout).to_string(),
         out.status.code().unwrap_or(-1),
@@ -221,7 +217,7 @@ fn a_provider_that_writes_nonsense_is_an_error_not_a_verdict() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(tmp.path())
         .args([
             "index-verify",

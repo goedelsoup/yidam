@@ -12,8 +12,8 @@
 //! is a complete rule set, and somebody working out why a push was refused should not need a
 //! checkout to ask.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 struct Run {
     stdout: String,
@@ -48,7 +48,7 @@ impl Run {
 }
 
 fn run(dir: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(dir)
         .args(args)
         .output()
@@ -62,7 +62,7 @@ fn run(dir: &Path, args: &[&str]) -> Run {
 
 fn run_stdin(dir: &Path, args: &[&str], stdin: &str) -> Run {
     use std::io::Write;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let mut child = yidam()
         .current_dir(dir)
         .args(args)
         .stdin(std::process::Stdio::piped())

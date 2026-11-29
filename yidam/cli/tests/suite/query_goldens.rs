@@ -25,8 +25,8 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use common::{repo_root, tracked_under};
 
@@ -306,7 +306,7 @@ fn argv<'a>(case: &'a Case, extra: &[&'a str]) -> Vec<&'a str> {
 }
 
 fn run_case(dir: &Path, case: &Case) -> (String, i32) {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .args(argv(case, &["--format", "json"]))
         .current_dir(dir)
         .output()
@@ -356,7 +356,7 @@ fn every_golden_has_a_case_that_reads_it() {
 fn the_text_and_json_paths_agree_on_the_verdict() {
     let dir = stage();
     for case in CASES {
-        let text = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let text = yidam()
             .args(argv(case, &[]))
             .current_dir(dir.path())
             .output()
@@ -387,7 +387,7 @@ fn the_text_and_json_paths_agree_on_the_verdict() {
 fn every_printed_path_returns_the_target_when_run() {
     let dir = stage();
     let json = |args: &[&str]| -> serde_json::Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .args(args)
             .args(["--format", "json"])
             .current_dir(dir.path())

@@ -18,6 +18,17 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The built binary, as every test starts it: without the identity a developer's shell may
+/// export (#1841), so the commits it writes carry the fixture's config and not the shell's.
+/// A test that means to set one does so on the returned command, which wins.
+pub fn yidam() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_yidam"));
+    for k in git::INHERITED_IDENTITY {
+        cmd.env_remove(k);
+    }
+    cmd
+}
+
 /// The bootstrap skill, repo-relative.
 pub const BOOTSTRAP_SKILL: &str = "yidam/prelude/skills/bootstrap.md";
 
@@ -751,7 +762,7 @@ impl Example {
     /// transcript is telling the reader what the command was run with, and re-running it
     /// with anything else would be checking a different command.
     pub fn run_with_env(&self, args: &[&str], env: &[(String, String)]) -> (String, String, i32) {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .current_dir(self.path())
             .args(args)
             .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
@@ -958,7 +969,7 @@ pub fn commands_from_help() -> BTreeSet<String> {
 /// **Two floors**, because the listing can rot two ways: rows that stop parsing leave every
 /// roster built on this empty, and a marker that moves leaves every command a reader.
 pub fn writers_from_help() -> BTreeMap<String, bool> {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .arg("--help-all")
         .output()
         .expect("running `yidam --help-all`");

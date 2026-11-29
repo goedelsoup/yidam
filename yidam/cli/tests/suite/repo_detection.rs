@@ -13,8 +13,8 @@
 //! Each test below asserts on the **exit code**, never on the prose. A gate that says the
 //! right words and returns 0 is still broken.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -25,11 +25,7 @@ struct Run {
 }
 
 fn run(dir: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(dir).args(args).output().unwrap();
     Run {
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         stderr: String::from_utf8_lossy(&out.stderr).to_string(),

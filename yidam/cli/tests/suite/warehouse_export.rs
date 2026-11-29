@@ -8,7 +8,7 @@
 //! nodes as one more feed only when asked (#1400).
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use crate::common;
 
@@ -22,7 +22,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn export(root: &Path, out: &Path, extra: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_yidam"))
+    crate::common::yidam()
         .args(["export", "--format", "warehouse", "--root"])
         .arg(root)
         .arg("--out")
@@ -188,7 +188,7 @@ fn a_feed_on_disk_becomes_load_sql_and_coverage() {
 }
 
 fn export_textql(root: &Path, out: &Path, extra: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_yidam"))
+    crate::common::yidam()
         .args(["export", "--format", "textql", "--root"])
         .arg(root)
         .arg("--out")

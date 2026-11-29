@@ -89,7 +89,7 @@ fn run(root: &Path, args: &[&str]) -> Run {
 
 /// [`run`] with environment variables set, as a hook's environment sets them.
 fn run_env(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> Run {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_yidam"));
+    let mut cmd = crate::common::yidam();
     cmd.current_dir(root).args(args).env_remove("YIDAM_ROOT");
     for (k, v) in env {
         cmd.env(k, v);
@@ -485,7 +485,7 @@ fn the_corpus_gates_are_the_commands_that_take_staged() {
     let takes_staged: std::collections::BTreeSet<String> = common::commands_from_help()
         .into_iter()
         .filter(|cmd| {
-            let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+            let out = crate::common::yidam()
                 .args([cmd.as_str(), "--help"])
                 .output()
                 .unwrap();

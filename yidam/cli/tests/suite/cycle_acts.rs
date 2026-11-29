@@ -15,9 +15,9 @@
 //! the planner refuses a whole plan holding a step it cannot invoke — so in the build `cargo test`
 //! compiles, the example has no runnable plan and `cycle` reports the step half unread.
 
+use crate::common::yidam;
 use serde_json::Value;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -84,7 +84,7 @@ fn stage() -> tempfile::TempDir {
 }
 
 fn cycle(root: &Path) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .args(["cycle", "--format", "json"])
         .current_dir(root)
         .output()
@@ -146,11 +146,7 @@ fn execute(report: &Value, argv: &[String]) -> std::process::Output {
         "every tool act this binary emits starts `yidam`: {argv:?}"
     );
     let root = report["root"].as_str().expect("the envelope carries root");
-    Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .args(&argv[1..])
-        .current_dir(root)
-        .output()
-        .unwrap()
+    yidam().args(&argv[1..]).current_dir(root).output().unwrap()
 }
 
 /// The staged example emits both tool acts this build can reach, and both run.

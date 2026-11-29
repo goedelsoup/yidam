@@ -20,9 +20,9 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::Command;
 
 use common::{repo_root, tracked_under, Install, KEPT_AT_ROOT, MAPPING};
 
@@ -249,7 +249,7 @@ fn clone_delivers_none_of_it() {
     let tmp = tempfile::tempdir().unwrap();
     let target = tmp.path().join("derived");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(&root)
         .args(["clone", target.to_str().unwrap()])
         .output()
@@ -353,7 +353,7 @@ fn clone_delivers_exactly_the_tracked_set() {
     let tmp = tempfile::tempdir().unwrap();
     let target = tmp.path().join("derived");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(&root)
         .args(["clone", target.to_str().unwrap()])
         .output()
@@ -441,7 +441,7 @@ fn a_clone_of_a_checkout_with_gitignored_files_does_not_carry_them() {
     write(".claude/worktrees/task/corpus.yml", "an embedded worktree");
     write(".local/bin/yidam", "an ELF from August");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(&source)
         .args(["clone", target.to_str().unwrap()])
         .output()

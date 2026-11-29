@@ -40,8 +40,8 @@
 //! passes, and its value is that a reader can hold all of it at once — an example that grew a
 //! seventh node to demonstrate something would stop being the thing the page is for.
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 
@@ -199,7 +199,7 @@ impl Handwritten {
     }
 
     fn run(&self, args: &[String]) -> (String, i32) {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .current_dir(self.path())
             .args(args)
             .output()

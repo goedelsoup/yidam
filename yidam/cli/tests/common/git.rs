@@ -71,8 +71,21 @@ pub fn succeeded(dir: &Path, args: &[&str]) -> bool {
     spawn(dir, args, None).status.success()
 }
 
+/// The identity git reads from the environment ahead of the config a fixture writes
+/// (#1841). Removed from every child a test starts through this module or
+/// [`super::yidam`], and not from the released binary, which honours them on purpose.
+pub const INHERITED_IDENTITY: &[&str] = &[
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+];
+
 fn spawn(dir: &Path, args: &[&str], date: Option<&str>) -> Output {
     let mut cmd = Command::new("git");
+    for k in INHERITED_IDENTITY {
+        cmd.env_remove(k);
+    }
     cmd.current_dir(dir).args(args);
     if let Some(d) = date {
         cmd.env("GIT_AUTHOR_DATE", d).env("GIT_COMMITTER_DATE", d);

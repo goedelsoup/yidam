@@ -6,8 +6,8 @@
 //! the arm every repository is in — nothing declared, nothing read, a pass — and this stages the
 //! other two: an argument that holds, and one that routes around a declared refusal.
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 
@@ -84,7 +84,7 @@ struct Run {
 }
 
 fn run(root: &Path, format: &str) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(["derive", "check", "--format", format])
         .output()

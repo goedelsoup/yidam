@@ -246,7 +246,7 @@ fn a_failed_gate_exits_one_and_says_nothing_on_stderr() {
 /// Run one subcommand somewhere that is not a repository, returning its stderr and code.
 fn in_a_bare_directory(subcommand: &str) -> (String, i32) {
     let dir = tempfile::tempdir().unwrap();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(dir.path())
         .arg(subcommand)
         .output()

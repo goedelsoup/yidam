@@ -37,8 +37,8 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use common::{examples, examples_on_disk, path_dependencies, repo_root, tracked_under, Example};
 
@@ -530,7 +530,7 @@ fn clone_does_not_copy_the_example_into_a_derived_repository() {
     let tmp = tempfile::tempdir().unwrap();
     let target = tmp.path().join("derived");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(&src)
         .args(["clone", target.to_str().unwrap()])
         .output()
@@ -590,7 +590,7 @@ fn every_example_exports_in_place_through_root() {
         let elsewhere = tempfile::TempDir::new().unwrap();
         let dest = out.path().join("llms.md");
 
-        let result = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let result = yidam()
             .arg("export")
             .arg("--root")
             .arg(&dir)
@@ -780,11 +780,7 @@ fn stderr_of_bundle_after(message: &str) -> String {
     ] {
         common::git::git(here, &args);
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(here)
-        .arg("bundle")
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(here).arg("bundle").output().unwrap();
     String::from_utf8_lossy(&out.stderr).to_string()
 }
 
@@ -821,11 +817,7 @@ fn a_corpus_with_no_git_gets_no_genesis_warning() {
     let here = dir.path();
     std::fs::create_dir_all(here.join(".yidam/corpus")).unwrap();
     std::fs::write(here.join(".yidam/corpus/.gitkeep"), "").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(here)
-        .arg("bundle")
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(here).arg("bundle").output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "bundle failed: {stderr}");
     assert!(

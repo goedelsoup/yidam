@@ -9,8 +9,8 @@
 //!
 //! So: stage per case, assert both arms.
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 
@@ -52,11 +52,7 @@ struct Run {
 }
 
 fn run(root: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(root).args(args).output().unwrap();
     Run {
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         code: out.status.code().unwrap_or(-1),
@@ -206,7 +202,7 @@ fn regen_commit_refuses_a_hand_edited_file_before_writing() {
     std::fs::write(tmp.path().join("README.md"), &edited).unwrap();
     let before = git_out(tmp.path(), &["rev-parse", "HEAD"]);
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(tmp.path())
         .args(["regen", "--commit"])
         .output()
@@ -240,11 +236,7 @@ fn regen_commit_leaves_work_staged_elsewhere_alone() {
 // ── `regen --fold`: the blocks ride in HEAD (RFC-0054 §2.3) ───────────────────
 
 fn stderr_of(root: &Path, args: &[&str]) -> (i32, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(root).args(args).output().unwrap();
     (
         out.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&out.stderr).to_string(),

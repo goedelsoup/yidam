@@ -12,9 +12,9 @@
 //! `catalog_extract.rs` gives for its PDF: the member's text is stated in this file. It is not
 //! gated on `pdf-text`, because unpacking a member needs no extractor.
 
+use crate::common::yidam;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use yidam::vault::{Cache, ContentHash};
 
@@ -89,7 +89,7 @@ impl Staged {
     }
 
     fn run(&self, args: &[&str]) -> (bool, String, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .current_dir(&self.root)
             .args(args)
             .env("YIDAM_VAULT_CACHE", self.cache())

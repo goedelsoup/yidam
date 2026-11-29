@@ -13,9 +13,9 @@
 //! Run with `UPDATE_GOLDENS=1` to rewrite the expected files after an intended change. The
 //! diff is the review.
 
+use crate::common::yidam;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 
@@ -301,11 +301,7 @@ struct Run {
 }
 
 fn run(root: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(root).args(args).output().unwrap();
     Run {
         stdout: redact(&String::from_utf8_lossy(&out.stdout), root),
         code: out.status.code().unwrap_or(-1),
@@ -661,7 +657,7 @@ const NO_REPORT: &[(&str, &str)] = &[
 /// needs, and the population below is *every* command that emits the report contract. That
 /// roster is [`common::commands_from_help`], read from `--help-all`.
 fn help(args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .args(args)
         .arg("--help")
         .output()
@@ -2099,7 +2095,7 @@ fn the_feature_array_is_redacted_out_of_a_real_report() {
     let tmp = stage();
     let r = run(tmp.path(), &["status", "--format", "json"]);
     // Read from the unredacted process output — `redact` is what this test exists beside.
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(tmp.path())
         .args(["status", "--format", "json"])
         .output()
@@ -2143,7 +2139,7 @@ fn the_feature_set_is_redacted_whatever_it_holds() {
 #[test]
 fn the_checks_a_build_may_not_carry_are_redacted_out_of_a_real_report() {
     let tmp = stage();
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(tmp.path())
         .args(["lint", "--format", "json"])
         .output()

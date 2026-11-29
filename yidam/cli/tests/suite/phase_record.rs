@@ -17,8 +17,8 @@
 //! the report that claims it did not — which is the assertion a resumable executor owes and
 //! the one a report cannot make on its own behalf.
 
+use crate::common::yidam;
 use std::path::PathBuf;
-use std::process::Command;
 
 use crate::common;
 
@@ -48,7 +48,7 @@ impl Fixture {
     }
 
     fn run(&self, args: &[&str]) -> (String, String, bool) {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .current_dir(self.root())
             .args(args)
             .env("PROBE", self.probe())

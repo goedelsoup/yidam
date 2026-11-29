@@ -34,7 +34,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn golden_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/bench/scaling.json")
@@ -42,7 +41,7 @@ fn golden_path() -> PathBuf {
 
 /// Run the real binary over the committed config, as the gate does.
 fn measure() -> serde_json::Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["bench", "--scaling", "--format", "json"])
         .output()

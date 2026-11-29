@@ -15,8 +15,8 @@
 //!
 //! These exercise the real binary, because the whole point is the invocation route.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -40,7 +40,7 @@ fn repo_pinning_something_else(root: &Path) {
 }
 
 fn run(root: &Path, args: &[&str]) -> (String, String, Option<i32>) {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(args)
         .output()

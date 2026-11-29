@@ -21,8 +21,8 @@
 //! write into the developer's real `~/.cache/yidam/vault` and, worse, would pass or fail
 //! depending on what was already in it — `Obtained::cached` is one of the things asserted.
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 
@@ -66,7 +66,7 @@ impl Staged {
     /// `YIDAM_CONTACT` is always cleared first, so a developer's own does not reach a test
     /// that asserts its absence.
     fn run_env(&self, args: &[&str], env: &[(&str, &str)]) -> Run {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .current_dir(self.root())
             .args(args)
             .env_remove("YIDAM_CONTACT")

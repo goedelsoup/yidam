@@ -21,7 +21,7 @@ use common::git::git;
 
 /// Run the built CLI in `dir`, with extra environment.
 fn run(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> (String, i32) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_yidam"));
+    let mut cmd = crate::common::yidam();
     cmd.current_dir(dir).args(args);
     for (k, v) in env {
         cmd.env(k, v);
@@ -201,5 +201,40 @@ fn a_revision_that_looks_like_an_option_is_not_one() {
     assert!(
         written.is_empty(),
         "`yidam diff` passed a revision to git as an option and it wrote {written:?} (exit {code})"
+    );
+}
+
+/// The tests #1841 found, run again in a child of this test binary with an identity exported.
+///
+/// A child process, because the condition is the *inherited* environment: set on this
+/// process it would race every other test thread, and set on one spawned command it would
+/// be a deliberate identity, which [`common::yidam`] lets win. Each of these reads who wrote
+/// or committed a commit, so the set fails when [`common::git::INHERITED_IDENTITY`] stops
+/// being removed from either the git fixtures or the binary.
+#[test]
+fn an_exported_identity_does_not_reach_a_fixture_or_the_binary() {
+    const TESTS: &[&str] = &[
+        "catalog_fetch::a_file_location_is_followed_cached_recorded_and_committed",
+        "mcp_act_tier::the_commit_a_tool_wrote_records_both_the_tool_and_the_person",
+        "phase_record::settle_merge_writes_the_merge_under_the_phase_author",
+        "propose::a_finding_becomes_a_reviewable_commit_and_the_question_it_opens_is_later_closed",
+        "report_goldens::text_output_is_byte_identical_to_its_golden",
+        "report_goldens::json_output_matches_its_golden",
+    ];
+    let exe = std::env::current_exe().expect("this test binary");
+    let out = Command::new(exe)
+        .args(TESTS)
+        .arg("--exact")
+        .env("GIT_AUTHOR_NAME", "Env Author")
+        .env("GIT_AUTHOR_EMAIL", "author@env.invalid")
+        .env("GIT_COMMITTER_NAME", "Env Committer")
+        .env("GIT_COMMITTER_EMAIL", "committer@env.invalid")
+        .output()
+        .expect("running this test binary again");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains(&format!(" {} passed;", TESTS.len())),
+        "with an identity exported:\n{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
     );
 }

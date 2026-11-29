@@ -41,9 +41,9 @@
 //! must conform on it — so adding a fixture is a decision about every metric, not only the
 //! one it was added for.
 
+use crate::common::yidam;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use yidam::kuten::{compare, Measurement, Profile, Verdict, Vintage};
 
@@ -587,7 +587,7 @@ struct Run {
 }
 
 fn run(root: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(args)
         .output()

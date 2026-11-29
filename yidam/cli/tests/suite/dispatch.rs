@@ -13,7 +13,6 @@ use crate::common;
 
 use std::fmt::Write as _;
 use std::path::Path;
-use std::process::Command;
 
 use common::git::{git, git_at, out, FIXTURE_DATE};
 use serde_json::Value;
@@ -73,7 +72,7 @@ fn repo() -> tempfile::TempDir {
 }
 
 fn yidam(root: &Path, args: &[&str]) -> (String, String, i32) {
-    let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let o = crate::common::yidam()
         .current_dir(root)
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")

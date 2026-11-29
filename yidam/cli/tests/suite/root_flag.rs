@@ -217,7 +217,7 @@ const PLACEHOLDER: &str = "_nothing any generator would write_";
 fn rooted_commands() -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for name in common::commands_from_help() {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = crate::common::yidam()
             .args([&name, "--help"])
             .output()
             .unwrap_or_else(|e| panic!("running `yidam {name} --help`: {e}"));
@@ -325,7 +325,7 @@ fn every_rooted_command_refuses_a_named_directory_that_is_not_a_corpus() {
             other => other.to_string(),
         }));
 
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = crate::common::yidam()
             .current_dir(elsewhere.path())
             .args(&argv)
             .stdin(std::process::Stdio::null())
@@ -417,7 +417,7 @@ fn every_rooted_command_reads_the_corpus_it_is_given() {
                 .collect::<Vec<_>>(),
         );
 
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = crate::common::yidam()
             .current_dir(elsewhere.path())
             .args(&argv)
             .stdin(std::process::Stdio::null())
@@ -497,7 +497,7 @@ fn yidam_root_names_the_corpus_and_the_flag_wins() {
     let rootless = tempfile::tempdir().unwrap();
 
     let run = |var: &Path, flag: Option<&Path>| {
-        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_yidam"));
+        let mut cmd = crate::common::yidam();
         cmd.current_dir(elsewhere.path())
             .env("YIDAM_ROOT", var)
             .arg("status");
@@ -614,7 +614,7 @@ fn record_fold_folds_the_record_of_the_corpus_named_by_root() {
     let before = common::git::out(&corpus, &["rev-parse", "HEAD"]);
 
     let elsewhere = tempfile::tempdir().unwrap();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(elsewhere.path())
         .env_remove("YIDAM_ROOT")
         .args(["record", "--fold", "--root"])

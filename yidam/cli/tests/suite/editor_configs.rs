@@ -14,8 +14,8 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -37,7 +37,7 @@ fn read_guide() -> String {
 /// The top level is not asked here. Its listing is a different document, and its reader is
 /// [`common::commands_from_help`].
 fn help(args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .args(args)
         .arg("--help")
         .output()
