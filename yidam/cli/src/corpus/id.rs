@@ -11,7 +11,8 @@
 //!   local-citation corpus key on it.
 //! - [`NodeId::written`] — the tolerant rule. The prefix and the suffix are each stripped when
 //!   present, and a path missing either keeps what is left. The Gluon arm's projection keys on
-//!   it.
+//!   it, as do `lint`'s resolution-scope audit (over a resolved link target, which may land
+//!   outside the corpus) and `gather` and `pack` (over `query`'s `<class>/<name>.yml`).
 //! - [`NodeId::in_class`] — the class-directory rule. The id is the class directory's name and
 //!   the file's stem, so a node in a nested directory loses the segments between them, and any
 //!   extension is dropped rather than `.yml` alone. The domain model and the warehouse key on
@@ -22,6 +23,10 @@
 //! and no id, or `a/x.yaml`, by the others. None of the three rewrites a `\` — a caller that
 //! wants separators normalised does it first, with [`crate::paths::slash_str`], and the callers
 //! that do and do not are visible at the call site.
+//!
+//! A link is resolved to a node by two functions as well, [`crate::corpus::resolve_target`]
+//! and [`crate::model::resolve_link_target`], and they disagree on targets that leave the
+//! corpus, absolute targets and `\`. `link_tests` below pins each case.
 
 use std::fmt;
 use std::path::Path;
@@ -51,14 +56,8 @@ impl NodeId {
     ///
     /// Each fallback is to the value that reached *that* step, not to the argument: chaining
     /// both onto the argument throws the prefix away again whenever the suffix does not match,
-    /// which is a wrong id rather than an error.
-    #[cfg_attr(
-        not(any(test, feature = "calculators-gluon")),
-        expect(
-            dead_code,
-            reason = "its one caller is the Gluon arm's marshalling, which is behind `calculators-gluon`"
-        )
-    )]
+    /// which is a wrong id rather than an error. One `.yml` is stripped, not every trailing
+    /// one: `x.yml.yml` is `x.yml`, as the strict rule has it.
     pub(crate) fn written(rel: &str) -> Self {
         let rel = rel.strip_prefix(CORPUS_PREFIX).unwrap_or(rel);
         Self(rel.strip_suffix(".yml").unwrap_or(rel).to_string())
@@ -185,5 +184,203 @@ mod tests {
         let id = NodeId::written("gage/one.yml");
         assert_eq!(id.as_str(), "gage/one");
         assert_eq!(id.to_string(), "gage/one");
+    }
+
+    // ── one input table, every rule ───────────────────────────────────────────
+    //
+    // Each row is `(input, strict, tolerant)`, and the class rule is fed the input's parent
+    // directory name and file name, as the domain model's walk does. A change to one rule's
+    // handling of an extension, a separator or a path outside the corpus fails the test named
+    // for that concern.
+
+    fn class_rule(rel: &str) -> String {
+        let p = Path::new(rel);
+        let class = p
+            .parent()
+            .and_then(Path::file_name)
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let file = p
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        in_class(&class, &file)
+    }
+
+    #[test]
+    fn each_rule_strips_the_extension_it_names() {
+        for (rel, strict, tolerant, class) in [
+            (".yidam/corpus/a/x.yml", Some("a/x"), "a/x", "a/x"),
+            (".yidam/corpus/a/x.md", None, "a/x.md", "a/x"),
+            (".yidam/corpus/a/x.yaml", None, "a/x.yaml", "a/x"),
+            (".yidam/corpus/a/a.b.yml", Some("a/a.b"), "a/a.b", "a/a.b"),
+            (
+                ".yidam/corpus/a/x.yml.yml",
+                Some("a/x.yml"),
+                "a/x.yml",
+                "a/x.yml",
+            ),
+            (".yidam/corpus/a/é漢.yml", Some("a/é漢"), "a/é漢", "a/é漢"),
+        ] {
+            assert_eq!(of_rel(rel).as_deref(), strict, "strict: {rel}");
+            assert_eq!(written(rel), tolerant, "tolerant: {rel}");
+            assert_eq!(class_rule(rel), class, "class: {rel}");
+        }
+    }
+
+    #[test]
+    fn no_rule_rewrites_a_separator() {
+        for (rel, strict, tolerant, class) in [
+            (
+                r".yidam\corpus\a\x.yml",
+                None,
+                r".yidam\corpus\a\x",
+                r"/.yidam\corpus\a\x",
+            ),
+            (
+                r".yidam/corpus/a\x.yml",
+                Some(r"a\x"),
+                r"a\x",
+                r"corpus/a\x",
+            ),
+        ] {
+            assert_eq!(of_rel(rel).as_deref(), strict, "strict: {rel}");
+            assert_eq!(written(rel), tolerant, "tolerant: {rel}");
+            // The class rule is fed by `Path`, which splits on `\` where that is a separator.
+            #[cfg(unix)]
+            assert_eq!(class_rule(rel), class, "class: {rel}");
+            #[cfg(not(unix))]
+            let _ = class;
+        }
+        // Slashing first is the caller's half, and gives the id the forward-slash path has.
+        assert_eq!(
+            of_rel(&crate::paths::slash_str(r".yidam\corpus\a\x.yml")).as_deref(),
+            Some("a/x")
+        );
+    }
+
+    #[test]
+    fn a_path_outside_the_corpus_has_no_strict_id_and_keeps_its_spelling() {
+        for (rel, tolerant) in [
+            ("docs/x.yml", "docs/x"),
+            (
+                "../elsewhere/.yidam/corpus/a/x.yml",
+                "../elsewhere/.yidam/corpus/a/x",
+            ),
+            ("./.yidam/corpus/a/x.yml", "./.yidam/corpus/a/x"),
+            (".yidam/corpusx/a/x.yml", ".yidam/corpusx/a/x"),
+            ("/a/x.yml", "/a/x"),
+            (".yidam/catalog/c.md", ".yidam/catalog/c.md"),
+        ] {
+            assert_eq!(of_rel(rel), None, "strict: {rel}");
+            assert_eq!(written(rel), tolerant, "tolerant: {rel}");
+        }
+    }
+
+    #[test]
+    fn a_nested_node_keeps_its_directories_except_by_the_class_rule() {
+        let rel = ".yidam/corpus/a/b/x.yml";
+        assert_eq!(of_rel(rel).as_deref(), Some("a/b/x"));
+        assert_eq!(written(rel), "a/b/x");
+        assert_eq!(class_rule(rel), "b/x");
+    }
+}
+
+/// The two link resolvers over one table: [`crate::corpus::resolve_target`], which resolves a
+/// target against the authoring node's path, and [`crate::model::resolve_link_target`], which
+/// resolves it against the node's class directory and answers an id. They are not one function
+/// (#1637), and these pin where they agree and where they do not, so a change that merges them
+/// has to say which way each disagreement went.
+#[cfg(test)]
+mod link_tests {
+    use std::path::Path;
+
+    use super::NodeId;
+
+    const FROM: &str = ".yidam/corpus/a/n.yml";
+
+    /// The path-based resolver, carried to an id the way `lint`'s scope audit carries it.
+    fn by_path(target: &str) -> String {
+        let resolved = crate::paths::slash(&crate::corpus::resolve_target(Path::new(FROM), target));
+        NodeId::written(&resolved).into_string()
+    }
+
+    fn by_class(target: &str) -> String {
+        crate::model::resolve_link_target("a", target)
+    }
+
+    #[test]
+    fn both_resolvers_agree_on_a_link_inside_the_corpus() {
+        for (target, id) in [
+            ("x.yml", "a/x"),
+            ("./x.yml", "a/x"),
+            ("../b/x.yml", "b/x"),
+            ("sub/./x.yml", "a/sub/x"),
+            ("x.yml/", "a/x"),
+            ("a//x.yml", "a/a/x"),
+            ("é漢.yml", "a/é漢"),
+            ("a.b.yml", "a/a.b"),
+        ] {
+            assert_eq!(by_path(target), id, "by path: {target}");
+            assert_eq!(by_class(target), id, "by class: {target}");
+        }
+    }
+
+    /// Only `.yml` is stripped, and a `#fragment` is not split off by either: the id keeps it.
+    #[test]
+    fn both_resolvers_strip_only_yml_and_keep_a_fragment() {
+        for (target, id) in [
+            ("../b/x.md", "b/x.md"),
+            ("../b/x.yaml", "b/x.yaml"),
+            ("x.yml#frag", "a/x.yml#frag"),
+            ("../b/x.yml#frag", "b/x.yml#frag"),
+        ] {
+            assert_eq!(by_path(target), id, "by path: {target}");
+            assert_eq!(by_class(target), id, "by class: {target}");
+        }
+    }
+
+    /// A target that climbs out of the corpus is returned as written by the class resolver and
+    /// as the path it lands on by the path resolver.
+    #[test]
+    fn a_link_out_of_the_corpus_is_no_node_by_either() {
+        assert_eq!(by_path("../../catalog/c.md"), ".yidam/catalog/c.md");
+        assert_eq!(by_class("../../catalog/c.md"), "../../catalog/c.md");
+        assert_eq!(by_path("../../corpusx/x.yml"), ".yidam/corpusx/x");
+        assert_eq!(by_class("../../corpusx/x.yml"), "../../corpusx/x.yml");
+    }
+
+    #[test]
+    fn the_class_resolver_splits_on_forward_slashes_only() {
+        assert_eq!(by_class(r"b\x.yml"), r"a/b\x");
+        // The path resolver leaves the separator to the platform; on this one a `\` is part
+        // of the file name, which `slash` then rewrites.
+        #[cfg(unix)]
+        assert_eq!(
+            crate::corpus::resolve_target(Path::new(FROM), r"b\x.yml"),
+            Path::new(r".yidam/corpus/a/b\x.yml")
+        );
+    }
+
+    /// Where the two disagree today. Each is a separate question (#1637's report), and each
+    /// line here has to change on purpose.
+    #[test]
+    fn the_resolvers_disagree_where_the_report_says() {
+        // Out and back in: the class resolver gives up at the first `..` past the corpus.
+        assert_eq!(by_path("../../corpus/a/x.yml"), "a/x");
+        assert_eq!(by_class("../../corpus/a/x.yml"), "../../corpus/a/x.yml");
+        // Above the repository: the path resolver stops at the start of a relative path.
+        assert_eq!(by_path("../../../../up.yml"), "up");
+        assert_eq!(by_class("../../../../up.yml"), "../../../../up.yml");
+        // An absolute target: replaced by the path resolver, read as relative by the class one.
+        assert_eq!(by_path("/abs.yml"), "/abs");
+        assert_eq!(by_class("/abs.yml"), "a/abs");
+        // A backslash: a separator after `slash`, a name character to the class resolver.
+        assert_eq!(by_path(r"b\x.yml"), "a/b/x");
+        assert_eq!(by_class(r"b\x.yml"), r"a/b\x");
+        // An empty target is where they meet again: the authoring node's directory, by path,
+        // and its class, by class — the same string, and no node's id.
+        assert_eq!(by_path(""), "a");
+        assert_eq!(by_class(""), "a");
     }
 }
