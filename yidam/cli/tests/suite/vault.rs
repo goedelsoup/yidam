@@ -1607,6 +1607,82 @@ fn a_derived_pull_names_the_vault_of_an_artifact_the_vault_flag_leaves_out() {
     assert!(tmp.path().join(".yidam/index/corpus.arrow").is_file());
 }
 
+/// **A derived pull refuses a `--vault` name nothing declares, as every other form does
+/// (#1783).** Before, `archive` matched no vault the lock records, so the pull said the flag
+/// left the index out and exited 0: a typo that fetched nothing and reported success.
+#[test]
+fn a_derived_pull_refuses_a_vault_name_nothing_declares() {
+    let (pub_, priv_) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let tmp = repo(Some(&two_vaults(
+        pub_.path(),
+        "catalog",
+        priv_.path(),
+        "index",
+    )));
+    let cache = tmp.path().join("cache");
+    index_at(tmp.path(), b"vectors");
+    run(tmp.path(), &cache, &["vault", "push", "--index"]).ok();
+    std::fs::remove_dir_all(tmp.path().join(".yidam/index")).unwrap();
+
+    for form in ["--index", "--embeddings", "--bundle"] {
+        let r = run(
+            tmp.path(),
+            &cache,
+            &["vault", "pull", form, "--vault", "archive"],
+        );
+        let said = r.failed().said();
+        assert!(
+            said.contains(
+                "`--vault archive` names no declared vault (declared: `default`, `sources`)."
+            ),
+            "{form}: {said}"
+        );
+        assert!(said.contains("does not create a route"), "{form}: {said}");
+        assert!(!said.contains("leaves out"), "{form}: {said}");
+    }
+    assert!(
+        !tmp.path().join(".yidam/index").exists(),
+        "nothing unpacked"
+    );
+}
+
+/// **A derived push refuses a `--vault` name nothing declares, in the pull's words (#1783).**
+/// The name is checked before anything is packed, so `--embeddings` and `--bundle` reach the
+/// refusal with nothing built. Without it, `archive` matches no route and the index push says
+/// the flag left the index out, then exits 0.
+#[test]
+fn a_derived_push_refuses_a_vault_name_nothing_declares() {
+    let (pub_, priv_) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let tmp = repo(Some(&two_vaults(
+        pub_.path(),
+        "catalog",
+        priv_.path(),
+        "index",
+    )));
+    let cache = tmp.path().join("cache");
+    index_at(tmp.path(), b"vectors");
+
+    for form in ["--index", "--embeddings", "--bundle"] {
+        let r = run(
+            tmp.path(),
+            &cache,
+            &["vault", "push", form, "--vault", "archive"],
+        );
+        let said = r.failed().said();
+        assert!(
+            said.contains(
+                "`--vault archive` names no declared vault (declared: `default`, `sources`)."
+            ),
+            "{form}: {said}"
+        );
+        assert!(said.contains("does not create a route"), "{form}: {said}");
+        assert!(!said.contains("leaves out"), "{form}: {said}");
+    }
+    assert!(!pub_.path().join("sha256").exists(), "nothing sent");
+    assert!(!priv_.path().join("sha256").exists(), "nothing sent");
+    assert!(!tmp.path().join(".yidam/index.lock").exists());
+}
+
 /// One asked-for artifact in the named vault and one not: the one is unpacked, the other said.
 #[test]
 fn a_derived_pull_unpacks_what_the_vault_flag_names_and_says_what_it_left_out() {

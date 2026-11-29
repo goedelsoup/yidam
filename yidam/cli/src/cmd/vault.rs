@@ -215,15 +215,7 @@ fn plan(
     artifact: Option<&str>,
     only: Option<&str>,
 ) -> Result<Vec<Routed>> {
-    if let Some(name) = only {
-        if vaults.get(name).is_none() {
-            bail!(
-                "`--vault {name}` names no declared vault ({}).\n  \
-                 The flag narrows what this command touches; it does not create a route.",
-                describe_declared(vaults)
-            );
-        }
-    }
+    require_declared(vaults, only)?;
 
     let mut all = vault::named_artifacts(root);
     if let Some(want) = artifact {
@@ -255,6 +247,22 @@ fn plan(
         out.push(Routed { a, dest });
     }
     Ok(out)
+}
+
+/// Refuse a `--vault` name no `[vault.<name>]` declares. Every form of the flag asks this one
+/// question, the catalog forms through `plan` and the derived forms directly, so a typo is
+/// refused in the same words whichever artifact it was meant to narrow (#1783).
+fn require_declared(vaults: &Vaults, only: Option<&str>) -> Result<()> {
+    if let Some(name) = only {
+        if vaults.get(name).is_none() {
+            bail!(
+                "`--vault {name}` names no declared vault ({}).\n  \
+                 The flag narrows what this command touches; it does not create a route.",
+                describe_declared(vaults)
+            );
+        }
+    }
+    Ok(())
 }
 
 fn describe_declared(vaults: &Vaults) -> String {
@@ -1860,14 +1868,7 @@ fn push_derived(
     if vaults.is_empty() {
         bail!("this repository declares no vault — `yidam vault list` shows the shape.");
     }
-    if let Some(name) = only {
-        if vaults.get(name).is_none() {
-            bail!(
-                "`--vault {name}` names no declared vault ({}).",
-                describe_declared(&vaults)
-            );
-        }
-    }
+    require_declared(&vaults, only)?;
     let cache = cache()?;
     let private = vault::read_private_paths(&root)?;
     let mut policies = crate::policy::Policies::load(&root)?;
@@ -2492,6 +2493,9 @@ fn pull_derived(at: Option<&Path>, picked: &[vault::Derived], only: Option<&str>
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
     let vaults = configured(&root)?;
+    // Before the lock is read: a name nothing declares would otherwise match no vault the
+    // lock records, and read as a narrowing that left everything out (#1783).
+    require_declared(&vaults, only)?;
     let cache = cache()?;
     let lock = vault::load_lock(&root)?;
     let plan = plan_pull_derived(&root, &vaults, &lock, picked, only);
@@ -3497,8 +3501,9 @@ mod tests {
     }
 
     /// **A `--vault` that excludes every artifact says so for each, and touches nothing
-    /// (#1751).** The name is not checked against the declared vaults: `archive` is declared
-    /// nowhere, and the pull exits 0. Kept as it is; the catalog pull refuses such a name.
+    /// (#1751).** The plan does not check the name against the declared vaults; `pull_derived`
+    /// refuses `archive`, declared nowhere, before it plans (#1783), as `plan` does for the
+    /// catalog pull.
     #[test]
     fn a_derived_pull_vault_flag_that_excludes_everything_opens_nothing_and_misses_nothing() {
         let tmp = tempfile::TempDir::new().unwrap();
