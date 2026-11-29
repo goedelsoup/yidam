@@ -719,7 +719,14 @@ const APP_TOKEN: &str = "ghs_SENTINELx1233tokenNeverWrittenAnywhere0";
 const APP_REMOTE: &str = "git@github.com:acme/corpus.git";
 
 /// One request the mock GitHub API was sent.
+///
+/// Only the `github-app` test reads what it recorded, so a build without that feature has
+/// fields nothing reads; `expect` rather than `allow` keeps the default build honest.
 #[derive(Debug, Clone)]
+#[cfg_attr(
+    not(feature = "github-app"),
+    expect(dead_code, reason = "read only by the github-app test")
+)]
 struct Seen {
     method: String,
     path: String,
@@ -728,6 +735,10 @@ struct Seen {
 }
 
 impl Seen {
+    #[cfg_attr(
+        not(feature = "github-app"),
+        expect(dead_code, reason = "read only by the github-app test")
+    )]
     fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
