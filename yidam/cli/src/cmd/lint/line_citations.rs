@@ -134,35 +134,8 @@ use std::path::Path;
 
 use super::checks::ProseLink;
 use super::model::{Check, CheckSpec, Severity, Violation};
-
-/// A `#L<n>` or `#L<n>-L<m>` fragment, 1-indexed and inclusive at both ends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LineFragment {
-    pub start: usize,
-    pub end: usize,
-}
-
-/// Parse a link fragment as a line range, or `None` for anything else.
-///
-/// Only the two forms the house style writes are read. Every other fragment is a heading
-/// anchor and stays what it always was: not ours to verify.
-pub fn parse_fragment(frag: &str) -> Option<LineFragment> {
-    let rest = frag.strip_prefix('L')?;
-    let (a, b) = match rest.split_once("-L") {
-        Some((a, b)) => (a, b),
-        None => (rest, rest),
-    };
-    if a.is_empty() || b.is_empty() {
-        return None;
-    }
-    if !a.bytes().all(|c| c.is_ascii_digit()) || !b.bytes().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    Some(LineFragment {
-        start: a.parse().ok()?,
-        end: b.parse().ok()?,
-    })
-}
+use crate::prose_link::parse_fragment;
+pub use crate::prose_link::LineFragment;
 
 /// One line-anchored citation, with everything the four checks need to decide it.
 ///
@@ -1200,21 +1173,6 @@ pub fn citation_range_stated_twice(citations: &[LineCitation]) -> Check {
 mod tests {
     use super::*;
     use std::fmt::Write as _;
-
-    fn frag(s: &str) -> Option<(usize, usize)> {
-        parse_fragment(s).map(|f| (f.start, f.end))
-    }
-
-    #[test]
-    fn the_two_house_forms_parse_and_nothing_else_does() {
-        assert_eq!(frag("L42"), Some((42, 42)));
-        assert_eq!(frag("L42-L50"), Some((42, 50)));
-        assert_eq!(frag("some-heading"), None);
-        assert_eq!(frag("L42-50"), None, "not the house form");
-        assert_eq!(frag("L"), None);
-        assert_eq!(frag("L42x"), None);
-        assert_eq!(frag(""), None);
-    }
 
     // ── Fixture plumbing: a citing document and a target in one tempdir ──────
 
