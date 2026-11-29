@@ -627,6 +627,76 @@ fn pull_exits_nonzero_when_something_named_is_nowhere() {
     assert!(said.contains("1 unavailable"), "{said}");
 }
 
+/// Whether `text` has a line that is exactly `line`.
+fn has_line(text: &str, line: &str) -> bool {
+    text.lines().any(|l| l == line)
+}
+
+/// **A pull says, per artifact, what it fetched and what the vault lacked (#1797).** The
+/// fetched line goes to stdout and the absent one to stderr, each naming the record it is for.
+#[test]
+fn a_pull_says_what_it_fetched_and_what_the_vault_does_not_hold() {
+    let vault = tempfile::tempdir().unwrap();
+    let here = seed_vault(vault.path(), b"a paper the vault has");
+    let gone = "7".repeat(64);
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    entry(tmp.path(), "paper", &here, "");
+    entry(tmp.path(), "gone", &gone, "");
+
+    let r = run(tmp.path(), &cache, &["vault", "pull"]);
+    r.failed();
+    assert!(
+        has_line(
+            &r.stdout,
+            &format!("fetched {here} from `default` (.yidam/catalog/paper.md)")
+        ),
+        "{}",
+        r.said()
+    );
+    assert!(
+        has_line(
+            &r.stderr,
+            &format!("{gone} is not in `default` (.yidam/catalog/gone.md)")
+        ),
+        "{}",
+        r.said()
+    );
+    run(tmp.path(), &cache, &["vault", "path", &here]).ok();
+}
+
+/// **A store that answers with the wrong bytes fails the pull, and nothing is cached (#1797).**
+/// The object in the directory vault is overwritten after it was stored, so the store still
+/// says it has the digest and hands back something else.
+#[test]
+fn a_pull_from_a_vault_that_returns_the_wrong_bytes_fails_and_caches_nothing() {
+    let vault = tempfile::tempdir().unwrap();
+    let digest = seed_vault(vault.path(), b"what the corpus records");
+    std::fs::write(
+        vault.path().join("sha256").join(&digest[..2]).join(&digest),
+        b"what the store hands back",
+    )
+    .unwrap();
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    entry(tmp.path(), "paper", &digest, "");
+
+    let r = run(tmp.path(), &cache, &["vault", "pull"]);
+    r.failed();
+    let said = r.said();
+    assert!(
+        said.contains(&format!(
+            "vault `default` returned bytes that are not {digest} for .yidam/catalog/paper.md."
+        )),
+        "{said}"
+    );
+    assert!(has_line(&said, "  Nothing was cached."), "{said}");
+    // The walk stopped there: no fetched line, and no summary claiming a finished pull.
+    assert!(!said.contains("fetched "), "{said}");
+    assert!(!said.contains("named by the corpus;"), "{said}");
+    run(tmp.path(), &cache, &["vault", "path", &digest]).failed();
+}
+
 #[test]
 fn status_says_where_each_named_artifact_is() {
     let vault = tempfile::tempdir().unwrap();
@@ -1275,6 +1345,41 @@ fn an_index_pushed_from_one_repository_arrives_in_another_that_never_built_one()
         b"the vectors, such as they are"
     );
     assert!(consumer.path().join(".yidam/index/meta.json").is_file());
+}
+
+/// **An index pull says what it unpacked and where (#1797):** one line naming the kind, the
+/// digest the lock records, and the directory it landed in.
+#[test]
+fn an_index_pull_says_which_digest_it_unpacked_and_where() {
+    let store = tempfile::tempdir().unwrap();
+    let builder = repo(Some(&derived_config(store.path())));
+    index_at(builder.path(), b"vectors to say where they went");
+    run(
+        builder.path(),
+        &builder.path().join("cache"),
+        &["vault", "push", "--index"],
+    )
+    .ok();
+    let lock = std::fs::read_to_string(builder.path().join(".yidam/index.lock")).unwrap();
+    let hash = lock
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .find(|w| w.len() == 64)
+        .unwrap_or_else(|| panic!("no digest in the lock: {lock}"))
+        .to_string();
+
+    let consumer = repo(Some(&derived_config(store.path())));
+    write(&consumer.path().join(".yidam/index.lock"), lock.as_bytes());
+    let r = run(
+        consumer.path(),
+        &consumer.path().join("cache"),
+        &["vault", "pull", "--index"],
+    );
+    r.ok();
+    assert!(
+        has_line(&r.stdout, &format!("index {hash} → .yidam/index")),
+        "{}",
+        r.said()
+    );
 }
 
 /// **The leak this phase would otherwise open.** An index re-encodes the text of every node it
