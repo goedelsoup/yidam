@@ -1508,8 +1508,74 @@ fn gc(at: Option<&Path>, yes: bool) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
     let cache = cache()?;
-    let live = live_set(&root)?;
+    let plan = plan_gc(&cache, &live_set(&root)?, &Disk)?;
+    print!("{}", gc_listing(&plan, yes));
+    let Some(outcome) = reclaim(&plan, yes, &Disk, &mut render_gc_step) else {
+        return Ok(());
+    };
+    print!("{}", gc_summary(&plan, &outcome));
+    outcome.verdict()
+}
 
+// ── gc: decide, then remove, then say (#1643) ────────────────────────────────
+//
+// The same three steps as a push. A **plan** lists the cache and names everything it would
+// remove and everything it keeps, and why; it asks after processes and removes nothing. A
+// **sweep** is the only code in this path that removes a file, and a run without `--yes`
+// never reaches it. **Rendering** prints the plan, then each failure as the sweep meets it,
+// then the counts.
+
+/// What `gc` asks of the machine. The seam a test replaces with one that records what it was
+/// asked.
+trait Sweeper {
+    /// Whether the process a temporary is named for is still running.
+    fn still_writing(&self, l: &vault::Leftover) -> bool;
+    /// Remove one file from the cache.
+    fn remove(&self, path: &Path) -> std::io::Result<()>;
+}
+
+/// This machine's processes and its disk.
+struct Disk;
+
+impl Sweeper for Disk {
+    fn still_writing(&self, l: &vault::Leftover) -> bool {
+        still_writing(l)
+    }
+
+    fn remove(&self, path: &Path) -> std::io::Result<()> {
+        std::fs::remove_file(path)
+    }
+}
+
+/// What a `gc` would remove and what it keeps, settled before anything is removed.
+struct GcPlan<'a> {
+    cache: &'a Cache,
+    /// How many digests this repository names, cached or not: the listing's second line. What
+    /// the cache holds of them is kept, and is in neither list below.
+    named: usize,
+    /// Removed: what the cache holds that nothing here names, with its size.
+    unreferenced: Vec<(ContentHash, u64)>,
+    /// Removed: temporaries whose process has exited — unless one has started under that pid
+    /// by the time the sweep reaches it.
+    stale: Vec<vault::Leftover>,
+    /// Kept because its process is running: a write in progress.
+    writing: Vec<vault::Leftover>,
+}
+
+impl GcPlan<'_> {
+    /// Whether there is nothing for `--yes` to remove.
+    fn removes_nothing(&self) -> bool {
+        self.unreferenced.is_empty() && self.stale.is_empty()
+    }
+}
+
+/// Sort what the cache holds against the live set, and every temporary by whether its process
+/// is still running. Lists the cache; removes nothing.
+fn plan_gc<'a>(
+    cache: &'a Cache,
+    live: &std::collections::BTreeSet<ContentHash>,
+    sweeper: &dyn Sweeper,
+) -> Result<GcPlan<'a>> {
     let mut unreferenced = Vec::new();
     for hash in cache.entries()? {
         if live.contains(&hash) {
@@ -1523,62 +1589,88 @@ fn gc(at: Option<&Path>, yes: bool) -> Result<()> {
     let (stale, writing): (Vec<vault::Leftover>, Vec<vault::Leftover>) = cache
         .leftovers()?
         .into_iter()
-        .partition(|l| !still_writing(l));
+        .partition(|l| !sweeper.still_writing(l));
+    Ok(GcPlan {
+        cache,
+        named: live.len(),
+        unreferenced,
+        stale,
+        writing,
+    })
+}
 
-    println!("{}", cache.root().display());
-    println!(
+/// What a plan says before anything is removed: the cache, what it holds, and — without
+/// `--yes` — that nothing was deleted and why the list wants reading first.
+fn gc_listing(plan: &GcPlan<'_>, yes: bool) -> String {
+    let mut out = String::new();
+    let (unreferenced, stale, writing) = (&plan.unreferenced, &plan.stale, &plan.writing);
+    let _ = writeln!(out, "{}", plan.cache.root().display());
+    let _ = writeln!(
+        out,
         "  {} artifact{} named by this repository",
-        live.len(),
-        if live.len() == 1 { "" } else { "s" }
+        plan.named,
+        if plan.named == 1 { "" } else { "s" }
     );
     if unreferenced.is_empty() {
-        println!("  nothing unreferenced.");
+        let _ = writeln!(out, "  nothing unreferenced.");
     } else {
         let total: u64 = unreferenced.iter().map(|(_, b)| b).sum();
-        println!(
+        let _ = writeln!(
+            out,
             "  {} unreferenced, {}",
             unreferenced.len(),
             human_size(total)
         );
-        println!();
-        for (hash, bytes) in &unreferenced {
-            println!("  {hash}  {}", human_size(*bytes));
+        let _ = writeln!(out);
+        for (hash, bytes) in unreferenced {
+            let _ = writeln!(out, "  {hash}  {}", human_size(*bytes));
         }
         if !stale.is_empty() || !writing.is_empty() {
-            println!();
+            let _ = writeln!(out);
         }
     }
     if !stale.is_empty() {
         let total: u64 = stale.iter().map(|l| l.bytes).sum();
-        println!(
+        let _ = writeln!(
+            out,
             "  {} left by an interrupted write, {}",
             stale.len(),
             human_size(total)
         );
-        println!();
-        for l in &stale {
-            println!("  {}  {}", leftover_name(&cache, l), human_size(l.bytes));
+        let _ = writeln!(out);
+        for l in stale {
+            let _ = writeln!(
+                out,
+                "  {}  {}",
+                leftover_name(plan.cache, l),
+                human_size(l.bytes)
+            );
         }
         if !writing.is_empty() {
-            println!();
+            let _ = writeln!(out);
         }
     }
     if !writing.is_empty() {
-        println!(
+        let _ = writeln!(
+            out,
             "  {} still being written by a running process, left alone",
             writing.len()
         );
     }
-    if unreferenced.is_empty() && stale.is_empty() {
-        return Ok(());
+    if plan.removes_nothing() {
+        return out;
     }
-    println!();
+    let _ = writeln!(out);
 
     if !yes {
-        println!("Nothing was deleted. `yidam vault gc --yes` deletes the above.");
+        let _ = writeln!(
+            out,
+            "Nothing was deleted. `yidam vault gc --yes` deletes the above."
+        );
         if !unreferenced.is_empty() {
-            println!();
-            println!(
+            let _ = writeln!(out);
+            let _ = writeln!(
+                out,
                 "  Read the list first. This cache is shared by every yidam repository on this\n  \
                  machine, and an artifact another one names looks exactly like an orphan from\n  \
                  here. Most of the time that costs a re-fetch — but an artifact recorded\n  \
@@ -1586,58 +1678,154 @@ fn gc(at: Option<&Path>, yes: bool) -> Result<()> {
                  the only copy."
             );
         }
-        return Ok(());
+    }
+    out
+}
+
+/// One thing a sweep did, in the order it did it.
+#[derive(Debug, PartialEq, Eq)]
+enum GcStep {
+    Removed(ContentHash, u64),
+    Unremoved {
+        hash: ContentHash,
+        error: String,
+    },
+    /// Every unreferenced artifact has been tried, the line between the two halves of a sweep.
+    /// Taken only when the plan named one.
+    Reclaimed {
+        removed: usize,
+        freed: u64,
+    },
+    Swept(vault::Leftover),
+    /// Its process had exited when the plan was made, and one is running under its pid now.
+    Spared(vault::Leftover),
+    Unswept {
+        name: String,
+        error: String,
+    },
+}
+
+/// What a sweep did.
+struct GcOutcome {
+    steps: Vec<GcStep>,
+}
+
+impl GcOutcome {
+    fn swept(&self) -> (usize, u64) {
+        self.steps.iter().fold((0, 0), |(n, b), s| match s {
+            GcStep::Swept(l) => (n + 1, b + l.bytes),
+            _ => (n, b),
+        })
     }
 
-    let mut freed = 0u64;
-    let mut failed = 0usize;
-    for (hash, bytes) in &unreferenced {
-        match std::fs::remove_file(cache.path_of(hash)) {
-            Ok(()) => freed += bytes,
-            Err(e) => {
-                eprintln!("could not remove {hash}: {e}");
-                failed += 1;
+    fn spared(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| matches!(s, GcStep::Spared(_)))
+            .count()
+    }
+
+    fn failed(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| matches!(s, GcStep::Unremoved { .. } | GcStep::Unswept { .. }))
+            .count()
+    }
+
+    /// An error naming how many files are still there that the plan said to remove.
+    fn verdict(&self) -> Result<()> {
+        let failed = self.failed();
+        if failed > 0 {
+            bail!("{failed} could not be removed.");
+        }
+        Ok(())
+    }
+}
+
+/// What `--yes` buys: the sweep, and nothing without it. `None` is a run that removed nothing
+/// because it was not told to, or because the plan names nothing to remove.
+fn reclaim(
+    plan: &GcPlan<'_>,
+    yes: bool,
+    sweeper: &dyn Sweeper,
+    emit: &mut dyn FnMut(&GcStep),
+) -> Option<GcOutcome> {
+    if !yes || plan.removes_nothing() {
+        return None;
+    }
+    Some(sweep_gc(plan, sweeper, emit))
+}
+
+/// Remove what the plan names: the only code in `gc` that removes a file.
+///
+/// A file that cannot be removed is reported and the sweep goes on to the next; the count of
+/// them is the run's error. Each stale temporary's process is asked about again just before
+/// its removal: a process that started since the listing may hold the same pid.
+fn sweep_gc(plan: &GcPlan<'_>, sweeper: &dyn Sweeper, emit: &mut dyn FnMut(&GcStep)) -> GcOutcome {
+    let mut log = Log::new(emit);
+    let (mut removed, mut freed) = (0usize, 0u64);
+    for (hash, bytes) in &plan.unreferenced {
+        match sweeper.remove(&plan.cache.path_of(hash)) {
+            Ok(()) => {
+                removed += 1;
+                freed += bytes;
+                log.push(GcStep::Removed(hash.clone(), *bytes));
             }
+            Err(e) => log.push(GcStep::Unremoved {
+                hash: hash.clone(),
+                error: e.to_string(),
+            }),
         }
     }
-    if !unreferenced.is_empty() {
-        println!(
-            "Removed {} artifact(s), {}.",
-            unreferenced.len() - failed,
-            human_size(freed)
-        );
+    if !plan.unreferenced.is_empty() {
+        log.push(GcStep::Reclaimed { removed, freed });
     }
-    let (mut swept, mut swept_bytes, mut spared) = (0usize, 0u64, 0usize);
-    for l in &stale {
-        // Asked again: a process that started since the listing may hold the same name.
-        if still_writing(l) {
-            spared += 1;
+    for l in &plan.stale {
+        if sweeper.still_writing(l) {
+            log.push(GcStep::Spared(l.clone()));
             continue;
         }
-        match std::fs::remove_file(&l.path) {
-            Ok(()) => {
-                swept += 1;
-                swept_bytes += l.bytes;
-            }
-            Err(e) => {
-                eprintln!("could not remove {}: {e}", leftover_name(&cache, l));
-                failed += 1;
-            }
+        match sweeper.remove(&l.path) {
+            Ok(()) => log.push(GcStep::Swept(l.clone())),
+            Err(e) => log.push(GcStep::Unswept {
+                name: leftover_name(plan.cache, l),
+                error: e.to_string(),
+            }),
         }
     }
-    if !stale.is_empty() {
-        println!(
+    GcOutcome { steps: log.steps }
+}
+
+fn render_gc_step(step: &GcStep) {
+    match step {
+        GcStep::Unremoved { hash, error } => eprintln!("could not remove {hash}: {error}"),
+        GcStep::Reclaimed { removed, freed } => {
+            println!("Removed {removed} artifact(s), {}.", human_size(*freed));
+        }
+        GcStep::Unswept { name, error } => eprintln!("could not remove {name}: {error}"),
+        GcStep::Removed(..) | GcStep::Swept(_) | GcStep::Spared(_) => {}
+    }
+}
+
+/// The lines after a sweep: what it did with the temporaries.
+fn gc_summary(plan: &GcPlan<'_>, outcome: &GcOutcome) -> String {
+    let mut out = String::new();
+    if !plan.stale.is_empty() {
+        let (swept, bytes) = outcome.swept();
+        let _ = writeln!(
+            out,
             "Removed {swept} interrupted write(s), {}.",
-            human_size(swept_bytes)
+            human_size(bytes)
         );
     }
+    let spared = outcome.spared();
     if spared > 0 {
-        println!("Left {spared} alone: a running process now has its pid.");
+        let _ = writeln!(
+            out,
+            "Left {spared} alone: a running process now has its pid."
+        );
     }
-    if failed > 0 {
-        bail!("{failed} could not be removed.");
-    }
-    Ok(())
+    out
 }
 
 /// Whether the process a temporary is named for is still running — this one included, though
@@ -3920,5 +4108,421 @@ mod tests {
             finished.steps
         );
         assert_eq!(aborted.steps, finished.steps[1..2]);
+    }
+
+    // ── gc against a real cache directory (#1643) ────────────────────────────
+
+    /// A sweeper that removes for real, records every removal it is asked for, fails the one
+    /// path it is told to, and reads a pid as running only when it is in `running`.
+    #[derive(Default)]
+    struct Recorder {
+        removed: RefCell<Vec<PathBuf>>,
+        running: RefCell<BTreeSet<u32>>,
+        refuse: Option<PathBuf>,
+    }
+
+    impl Sweeper for Recorder {
+        fn still_writing(&self, l: &vault::Leftover) -> bool {
+            self.running.borrow().contains(&l.pid)
+        }
+
+        fn remove(&self, path: &Path) -> std::io::Result<()> {
+            self.removed.borrow_mut().push(path.to_path_buf());
+            if self.refuse.as_deref() == Some(path) {
+                return Err(std::io::Error::other("the disk said no"));
+            }
+            std::fs::remove_file(path)
+        }
+    }
+
+    /// The pid of a temporary whose process has exited, and of one whose process runs.
+    const EXITED: u32 = 4242;
+    const RUNNING: u32 = 4343;
+
+    fn recorder() -> Recorder {
+        let r = Recorder::default();
+        r.running.borrow_mut().insert(RUNNING);
+        r
+    }
+
+    /// File `body` in the cache and return its digest.
+    fn filed(cache: &Cache, tmp: &Path, body: &str) -> ContentHash {
+        let hash = ContentHash::of_bytes(body.as_bytes());
+        let src = tmp.join(format!("{}.src", &hash.as_str()[..8]));
+        std::fs::write(&src, body).unwrap();
+        cache.put_file(&src, &hash).unwrap();
+        hash
+    }
+
+    /// Write `body` at `rel` under the cache root, as an interrupted write would leave it.
+    fn left(cache: &Cache, rel: &str, body: &str) -> PathBuf {
+        let p = cache.root().join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, body).unwrap();
+        p
+    }
+
+    /// A temporary of a put or fetch, filed under the shard of `digest`.
+    fn part(digest: &str, pid: u32) -> String {
+        format!("sha256/{}/.{digest}.{pid}.part", &digest[..2])
+    }
+
+    fn on_disk(cache: &Cache) -> Vec<String> {
+        let mut out: Vec<String> = files_under(cache.root())
+            .iter()
+            .map(|p| p.strip_prefix(cache.root()).unwrap().display().to_string())
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn live(hashes: &[&ContentHash]) -> BTreeSet<ContentHash> {
+        hashes.iter().map(|h| (*h).clone()).collect()
+    }
+
+    const HAZARD: &str =
+        "  Read the list first. This cache is shared by every yidam repository on this
+  machine, and an artifact another one names looks exactly like an orphan from
+  here. Most of the time that costs a re-fetch — but an artifact recorded
+  `vault: none` is in a cache and nowhere else by decision, and deleting one is
+  the only copy.
+";
+
+    const NOTHING_DELETED: &str =
+        "Nothing was deleted. `yidam vault gc --yes` deletes the above.\n";
+
+    /// The listing of an empty cache — no directory at all — is the same with and without
+    /// `--yes`, and there is nothing for `--yes` to do. A digest the repository names that the
+    /// cache does not hold still counts as named.
+    #[test]
+    fn gc_lists_an_empty_cache_and_has_nothing_to_remove() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let named = ContentHash::of_bytes(b"not cached");
+        let r = recorder();
+        let plan = plan_gc(&cache, &live(&[&named]), &r).unwrap();
+
+        let want = format!(
+            "{}\n  1 artifact named by this repository\n  nothing unreferenced.\n",
+            cache.root().display()
+        );
+        assert_eq!(gc_listing(&plan, false), want);
+        assert_eq!(gc_listing(&plan, true), want);
+        assert!(reclaim(&plan, true, &r, &mut quiet).is_none());
+        assert!(r.removed.borrow().is_empty());
+
+        let empty = plan_gc(&cache, &live(&[]), &r).unwrap();
+        assert_eq!(
+            gc_listing(&empty, true),
+            format!(
+                "{}\n  0 artifacts named by this repository\n  nothing unreferenced.\n",
+                cache.root().display()
+            )
+        );
+    }
+
+    /// A cache holding only what the repository names keeps all of it, `--yes` or not.
+    #[test]
+    fn gc_keeps_a_cache_of_only_live_objects_whole() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let a = filed(&cache, tmp.path(), "a paper");
+        let b = filed(&cache, tmp.path(), "another paper");
+        let before = on_disk(&cache);
+        let r = recorder();
+        let plan = plan_gc(&cache, &live(&[&a, &b]), &r).unwrap();
+
+        assert!(plan.removes_nothing());
+        assert!(plan.writing.is_empty());
+        let want = format!(
+            "{}\n  2 artifacts named by this repository\n  nothing unreferenced.\n",
+            cache.root().display()
+        );
+        assert_eq!(gc_listing(&plan, false), want);
+        assert_eq!(gc_listing(&plan, true), want);
+        assert!(reclaim(&plan, true, &r, &mut quiet).is_none());
+        assert!(r.removed.borrow().is_empty());
+        assert_eq!(on_disk(&cache), before);
+    }
+
+    /// Unreferenced objects are listed with their sizes, and only a run without `--yes` says
+    /// nothing was deleted and why the list wants reading first.
+    #[test]
+    fn gc_lists_unreferenced_objects_as_a_run_prints_them() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let paper = filed(&cache, tmp.path(), "a paper");
+        let mut orphans = [
+            filed(&cache, tmp.path(), "nothing names this"),
+            filed(&cache, tmp.path(), "nor this, which is longer"),
+        ];
+        orphans.sort();
+        let plan = plan_gc(&cache, &live(&[&paper]), &recorder()).unwrap();
+
+        let size = |h: &ContentHash| std::fs::metadata(cache.path_of(h)).unwrap().len();
+        let listed = format!(
+            "{}\n  1 artifact named by this repository\n  2 unreferenced, 43 bytes\n\n  \
+             {}  {} bytes\n  {}  {} bytes\n\n",
+            cache.root().display(),
+            orphans[0],
+            size(&orphans[0]),
+            orphans[1],
+            size(&orphans[1]),
+        );
+        assert_eq!(
+            gc_listing(&plan, false),
+            format!("{listed}{NOTHING_DELETED}\n{HAZARD}")
+        );
+        assert_eq!(gc_listing(&plan, true), listed);
+    }
+
+    /// Temporaries an interrupted write left are listed by their path under the cache root;
+    /// with nothing unreferenced there is no hazard to state.
+    #[test]
+    fn gc_lists_stale_temporaries_as_a_run_prints_them() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let paper = filed(&cache, tmp.path(), "a paper");
+        let stale = part(paper.as_str(), EXITED);
+        left(&cache, &stale, "partial");
+        left(&cache, &format!(".index.{EXITED}.packing"), "packed");
+        let plan = plan_gc(&cache, &live(&[&paper]), &recorder()).unwrap();
+
+        let listed = format!(
+            "{}\n  1 artifact named by this repository\n  nothing unreferenced.\n  \
+             2 left by an interrupted write, 13 bytes\n\n  .index.{EXITED}.packing  6 bytes\n  \
+             {stale}  7 bytes\n\n",
+            cache.root().display(),
+        );
+        assert_eq!(
+            gc_listing(&plan, false),
+            format!("{listed}{NOTHING_DELETED}")
+        );
+        assert_eq!(gc_listing(&plan, true), listed);
+    }
+
+    /// A temporary still being written is counted, never listed by name, and on its own leaves
+    /// `--yes` nothing to do.
+    #[test]
+    fn gc_counts_a_write_in_progress_and_leaves_it_alone() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let paper = filed(&cache, tmp.path(), "a paper");
+        let writing = part(paper.as_str(), RUNNING);
+        left(&cache, &writing, "still writing");
+        let before = on_disk(&cache);
+        let r = recorder();
+        let plan = plan_gc(&cache, &live(&[&paper]), &r).unwrap();
+
+        assert!(plan.stale.is_empty());
+        assert_eq!(plan.writing.len(), 1);
+        let want = format!(
+            "{}\n  1 artifact named by this repository\n  nothing unreferenced.\n  \
+             1 still being written by a running process, left alone\n",
+            cache.root().display(),
+        );
+        assert_eq!(gc_listing(&plan, false), want);
+        assert_eq!(gc_listing(&plan, true), want);
+        assert!(reclaim(&plan, true, &r, &mut quiet).is_none());
+        assert!(r.removed.borrow().is_empty());
+        assert_eq!(on_disk(&cache), before);
+    }
+
+    /// Everything at once: live, unreferenced, stale, still being written, and two files that
+    /// are not temporaries at all.
+    fn crowded(tmp: &Path) -> (Cache, BTreeSet<ContentHash>, ContentHash) {
+        let cache = Cache::at(tmp.join("cache"));
+        let paper = filed(&cache, tmp, "a paper");
+        let orphan = filed(&cache, tmp, "nothing names this");
+        left(&cache, &part(paper.as_str(), EXITED), "partial");
+        left(
+            &cache,
+            &format!(".bundle.{EXITED}.packing"),
+            "packed bundle",
+        );
+        left(&cache, &part(paper.as_str(), RUNNING), "still writing");
+        left(&cache, "sha256/de/.deadbeef.9.part", "not ours");
+        left(&cache, "notes.txt", "not ours");
+        (cache, live(&[&paper]), orphan)
+    }
+
+    #[test]
+    fn gc_lists_a_crowded_cache_as_a_run_prints_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (cache, live, orphan) = crowded(tmp.path());
+        let paper = live.iter().next().unwrap().clone();
+        let plan = plan_gc(&cache, &live, &recorder()).unwrap();
+
+        let listed = format!(
+            "{}\n  1 artifact named by this repository\n  1 unreferenced, 18 bytes\n\n  \
+             {orphan}  18 bytes\n\n  2 left by an interrupted write, 20 bytes\n\n  \
+             .bundle.{EXITED}.packing  13 bytes\n  {}  7 bytes\n\n  \
+             1 still being written by a running process, left alone\n\n",
+            cache.root().display(),
+            part(paper.as_str(), EXITED),
+        );
+        assert_eq!(
+            gc_listing(&plan, false),
+            format!("{listed}{NOTHING_DELETED}\n{HAZARD}")
+        );
+        assert_eq!(gc_listing(&plan, true), listed);
+    }
+
+    /// **Without `--yes` nothing is removed**: the sweep is never asked to remove a file, and
+    /// every file is still there.
+    #[test]
+    fn a_gc_without_yes_asks_the_sweep_to_remove_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (cache, live, _) = crowded(tmp.path());
+        let before = on_disk(&cache);
+        let r = recorder();
+        let plan = plan_gc(&cache, &live, &r).unwrap();
+        assert!(!plan.removes_nothing(), "the plan has something to remove");
+
+        let mut emitted = 0;
+        assert!(reclaim(&plan, false, &r, &mut |_| emitted += 1).is_none());
+        assert_eq!(emitted, 0);
+        assert!(r.removed.borrow().is_empty(), "{:?}", r.removed.borrow());
+        assert_eq!(on_disk(&cache), before);
+    }
+
+    /// **With `--yes` exactly what the plan named is removed**: every removal asked for is a
+    /// path the plan listed, every path it listed is asked for, and what it keeps — the live
+    /// object, the write in progress, the files that are not temporaries — is all still there.
+    #[test]
+    fn a_gc_with_yes_removes_exactly_what_the_plan_names_and_nothing_live() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (cache, live, orphan) = crowded(tmp.path());
+        let paper = live.iter().next().unwrap().clone();
+        let r = recorder();
+        let plan = plan_gc(&cache, &live, &r).unwrap();
+
+        let mut named: Vec<PathBuf> = plan
+            .unreferenced
+            .iter()
+            .map(|(h, _)| cache.path_of(h))
+            .chain(plan.stale.iter().map(|l| l.path.clone()))
+            .collect();
+        let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
+
+        let mut asked = r.removed.borrow().clone();
+        asked.sort();
+        named.sort();
+        assert_eq!(asked, named);
+        assert_eq!(
+            on_disk(&cache),
+            [
+                "notes.txt".to_string(),
+                part(paper.as_str(), RUNNING),
+                "sha256/de/.deadbeef.9.part".to_string(),
+                format!("sha256/{}/{paper}", paper.shard()),
+            ]
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            outcome.steps[..2],
+            [
+                GcStep::Removed(orphan, 18),
+                GcStep::Reclaimed {
+                    removed: 1,
+                    freed: 18
+                }
+            ]
+        );
+        assert_eq!(
+            gc_summary(&plan, &outcome),
+            "Removed 2 interrupted write(s), 20 bytes.\n"
+        );
+        assert!(outcome.verdict().is_ok());
+    }
+
+    /// A file that cannot be removed is reported, the sweep goes on to the rest, the counts
+    /// leave it out, and the run fails naming how many are still there.
+    #[test]
+    fn a_gc_removal_that_fails_is_reported_and_the_sweep_goes_on() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let mut orphans = [
+            filed(&cache, tmp.path(), "orphan one"),
+            filed(&cache, tmp.path(), "orphan two"),
+        ];
+        orphans.sort();
+        let stale = part(orphans[0].as_str(), EXITED);
+        left(&cache, &stale, "partial");
+        let r = Recorder {
+            refuse: Some(cache.path_of(&orphans[0])),
+            ..recorder()
+        };
+        let plan = plan_gc(&cache, &live(&[]), &r).unwrap();
+        let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
+
+        assert_eq!(
+            outcome.steps[..3],
+            [
+                GcStep::Unremoved {
+                    hash: orphans[0].clone(),
+                    error: "the disk said no".to_string()
+                },
+                GcStep::Removed(orphans[1].clone(), 10),
+                GcStep::Reclaimed {
+                    removed: 1,
+                    freed: 10
+                },
+            ]
+        );
+        assert_eq!(
+            on_disk(&cache),
+            vec![format!("sha256/{}/{}", orphans[0].shard(), orphans[0])]
+        );
+        assert_eq!(
+            gc_summary(&plan, &outcome),
+            "Removed 1 interrupted write(s), 7 bytes.\n"
+        );
+        assert_eq!(
+            outcome.verdict().unwrap_err().to_string(),
+            "1 could not be removed."
+        );
+    }
+
+    /// A stale temporary is asked about again just before it is removed: one whose pid a
+    /// process took since the plan is left alone, and the summary says so.
+    #[test]
+    fn a_gc_spares_a_temporary_whose_pid_is_running_by_the_time_it_is_reached() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let paper = filed(&cache, tmp.path(), "a paper");
+        let stale = left(&cache, &part(paper.as_str(), EXITED), "partial");
+        let r = recorder();
+        let plan = plan_gc(&cache, &live(&[&paper]), &r).unwrap();
+        assert_eq!(plan.stale.len(), 1);
+
+        r.running.borrow_mut().insert(EXITED);
+        let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
+
+        assert!(r.removed.borrow().is_empty());
+        assert!(stale.is_file());
+        assert!(matches!(outcome.steps[..], [GcStep::Spared(_)]));
+        assert_eq!(
+            gc_summary(&plan, &outcome),
+            "Removed 0 interrupted write(s), 0 bytes.\n\
+             Left 1 alone: a running process now has its pid.\n"
+        );
+        assert!(outcome.verdict().is_ok());
+    }
+
+    /// The machine's own answer: a temporary named for this process is a write in progress.
+    #[test]
+    fn the_disk_reads_a_temporary_of_this_process_as_still_being_written() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let digest = ContentHash::of_bytes(b"x");
+        left(&cache, &part(digest.as_str(), std::process::id()), "mine");
+        let plan = plan_gc(&cache, &live(&[]), &Disk).unwrap();
+        assert!(plan.stale.is_empty());
+        assert_eq!(plan.writing.len(), 1);
+        assert!(plan.removes_nothing());
     }
 }
