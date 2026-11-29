@@ -854,6 +854,65 @@ fn status_groups_what_the_corpus_names_by_the_store_it_goes_to() {
     assert!(said.contains("stored"), "{said}");
 }
 
+/// **A narrowed status that finds nothing does not say the corpus is empty** (#1823). The
+/// corpus names an artifact routed to `sources`; narrowed to `default`, nothing is in scope,
+/// and the sentence says so in the words the summary line uses for a narrowed run.
+#[test]
+fn a_narrowed_status_over_a_record_routed_elsewhere_says_nothing_routes_to_that_vault() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let tmp = repo(Some(&two_vaults(a.path(), "index", b.path(), "catalog")));
+    let cache = tmp.path().join("cache");
+    let digest = cached(tmp.path(), &cache, b"a paper only the sangha reads");
+    entry(tmp.path(), "paper", &digest, "");
+
+    let r = run(
+        tmp.path(),
+        &cache,
+        &["vault", "status", "--vault", "default"],
+    );
+    r.ok();
+    assert_eq!(
+        r.stdout, "No artifact the corpus names is routed to `default`.\n",
+        "{}",
+        r.stderr
+    );
+}
+
+/// A `vault: none` record routes to no store, so a status narrowed to one finds nothing in
+/// scope — and the corpus still names it, so the sentence must not say otherwise (#1823).
+#[test]
+fn a_narrowed_status_over_a_kept_local_record_says_nothing_routes_to_that_vault() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let tmp = repo(Some(&two_vaults(a.path(), "catalog", b.path(), "index")));
+    let cache = tmp.path().join("cache");
+    let digest = cached(tmp.path(), &cache, b"kept here and nowhere else");
+    entry(tmp.path(), "local", &digest, "    vault: none\n");
+
+    let r = run(
+        tmp.path(),
+        &cache,
+        &["vault", "status", "--vault", "default"],
+    );
+    r.ok();
+    assert_eq!(
+        r.stdout, "No artifact the corpus names is routed to `default`.\n",
+        "{}",
+        r.stderr
+    );
+}
+
+/// Un-narrowed, an empty plan does mean the corpus names nothing, and says exactly that.
+#[test]
+fn status_over_a_corpus_that_names_nothing_says_so() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let tmp = repo(Some(&two_vaults(a.path(), "index", b.path(), "catalog")));
+    let cache = tmp.path().join("cache");
+
+    let r = run(tmp.path(), &cache, &["vault", "status"]);
+    r.ok();
+    assert_eq!(r.stdout, "The corpus names no artifacts.\n", "{}", r.stderr);
+}
+
 /// `pull --vault` touches only that store, so a corpus can fetch what one runner can reach.
 #[test]
 fn pull_can_be_narrowed_to_one_store() {
