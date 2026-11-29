@@ -1613,6 +1613,9 @@ fn gc_listing(plan: &GcPlan<'_>, yes: bool) -> String {
     );
     if unreferenced.is_empty() {
         let _ = writeln!(out, "  nothing unreferenced.");
+        if !stale.is_empty() {
+            let _ = writeln!(out);
+        }
     } else {
         let total: u64 = unreferenced.iter().map(|(_, b)| b).sum();
         let _ = writeln!(
@@ -1674,8 +1677,8 @@ fn gc_listing(plan: &GcPlan<'_>, yes: bool) -> String {
                 "  Read the list first. This cache is shared by every yidam repository on this\n  \
                  machine, and an artifact another one names looks exactly like an orphan from\n  \
                  here. Most of the time that costs a re-fetch — but an artifact recorded\n  \
-                 `vault: none` is in a cache and nowhere else by decision, and deleting one is\n  \
-                 the only copy."
+                 `vault: none` is in a cache and nowhere else by decision, and deleting one\n  \
+                 deletes the only copy."
             );
         }
     }
@@ -1695,6 +1698,7 @@ enum GcStep {
     Reclaimed {
         removed: usize,
         freed: u64,
+        failed: usize,
     },
     Swept(vault::Leftover),
     /// Its process had exited when the plan was made, and one is running under its pid now.
@@ -1716,6 +1720,13 @@ impl GcOutcome {
             GcStep::Swept(l) => (n + 1, b + l.bytes),
             _ => (n, b),
         })
+    }
+
+    fn unswept(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| matches!(s, GcStep::Unswept { .. }))
+            .count()
     }
 
     fn spared(&self) -> usize {
@@ -1763,7 +1774,7 @@ fn reclaim(
 /// its removal: a process that started since the listing may hold the same pid.
 fn sweep_gc(plan: &GcPlan<'_>, sweeper: &dyn Sweeper, emit: &mut dyn FnMut(&GcStep)) -> GcOutcome {
     let mut log = Log::new(emit);
-    let (mut removed, mut freed) = (0usize, 0u64);
+    let (mut removed, mut freed, mut failed) = (0usize, 0u64, 0usize);
     for (hash, bytes) in &plan.unreferenced {
         match sweeper.remove(&plan.cache.path_of(hash)) {
             Ok(()) => {
@@ -1771,14 +1782,21 @@ fn sweep_gc(plan: &GcPlan<'_>, sweeper: &dyn Sweeper, emit: &mut dyn FnMut(&GcSt
                 freed += bytes;
                 log.push(GcStep::Removed(hash.clone(), *bytes));
             }
-            Err(e) => log.push(GcStep::Unremoved {
-                hash: hash.clone(),
-                error: e.to_string(),
-            }),
+            Err(e) => {
+                failed += 1;
+                log.push(GcStep::Unremoved {
+                    hash: hash.clone(),
+                    error: e.to_string(),
+                });
+            }
         }
     }
     if !plan.unreferenced.is_empty() {
-        log.push(GcStep::Reclaimed { removed, freed });
+        log.push(GcStep::Reclaimed {
+            removed,
+            freed,
+            failed,
+        });
     }
     for l in &plan.stale {
         if sweeper.still_writing(l) {
@@ -1796,14 +1814,41 @@ fn sweep_gc(plan: &GcPlan<'_>, sweeper: &dyn Sweeper, emit: &mut dyn FnMut(&GcSt
     GcOutcome { steps: log.steps }
 }
 
+/// What a sweep says on stdout the moment a step is done: the artifact line, and nothing for
+/// the others. A removal that failed is counted on the line that counts the removals, so a
+/// reader of stdout alone does not take a run in which none succeeded for one that did.
+fn gc_step_text(step: &GcStep) -> Option<String> {
+    match step {
+        GcStep::Reclaimed {
+            removed,
+            freed,
+            failed,
+        } => Some(format!(
+            "Removed {removed} artifact(s), {}{}.",
+            human_size(*freed),
+            could_not_be_removed(*failed)
+        )),
+        _ => None,
+    }
+}
+
+/// `; 2 could not be removed` after a count of removals, and nothing when none failed.
+fn could_not_be_removed(failed: usize) -> String {
+    if failed == 0 {
+        String::new()
+    } else {
+        format!("; {failed} could not be removed")
+    }
+}
+
 fn render_gc_step(step: &GcStep) {
+    if let Some(text) = gc_step_text(step) {
+        println!("{text}");
+    }
     match step {
         GcStep::Unremoved { hash, error } => eprintln!("could not remove {hash}: {error}"),
-        GcStep::Reclaimed { removed, freed } => {
-            println!("Removed {removed} artifact(s), {}.", human_size(*freed));
-        }
         GcStep::Unswept { name, error } => eprintln!("could not remove {name}: {error}"),
-        GcStep::Removed(..) | GcStep::Swept(_) | GcStep::Spared(_) => {}
+        GcStep::Reclaimed { .. } | GcStep::Removed(..) | GcStep::Swept(_) | GcStep::Spared(_) => {}
     }
 }
 
@@ -1814,8 +1859,9 @@ fn gc_summary(plan: &GcPlan<'_>, outcome: &GcOutcome) -> String {
         let (swept, bytes) = outcome.swept();
         let _ = writeln!(
             out,
-            "Removed {swept} interrupted write(s), {}.",
-            human_size(bytes)
+            "Removed {swept} interrupted write(s), {}{}.",
+            human_size(bytes),
+            could_not_be_removed(outcome.unswept())
         );
     }
     let spared = outcome.spared();
@@ -4119,6 +4165,8 @@ mod tests {
         removed: RefCell<Vec<PathBuf>>,
         running: RefCell<BTreeSet<u32>>,
         refuse: Option<PathBuf>,
+        /// More paths the disk says no to.
+        refuse_also: Vec<PathBuf>,
     }
 
     impl Sweeper for Recorder {
@@ -4128,7 +4176,7 @@ mod tests {
 
         fn remove(&self, path: &Path) -> std::io::Result<()> {
             self.removed.borrow_mut().push(path.to_path_buf());
-            if self.refuse.as_deref() == Some(path) {
+            if self.refuse.as_deref() == Some(path) || self.refuse_also.iter().any(|p| p == path) {
                 return Err(std::io::Error::other("the disk said no"));
             }
             std::fs::remove_file(path)
@@ -4184,8 +4232,8 @@ mod tests {
         "  Read the list first. This cache is shared by every yidam repository on this
   machine, and an artifact another one names looks exactly like an orphan from
   here. Most of the time that costs a re-fetch — but an artifact recorded
-  `vault: none` is in a cache and nowhere else by decision, and deleting one is
-  the only copy.
+  `vault: none` is in a cache and nowhere else by decision, and deleting one
+  deletes the only copy.
 ";
 
     const NOTHING_DELETED: &str =
@@ -4289,7 +4337,7 @@ mod tests {
         let plan = plan_gc(&cache, &live(&[&paper]), &recorder()).unwrap();
 
         let listed = format!(
-            "{}\n  1 artifact named by this repository\n  nothing unreferenced.\n  \
+            "{}\n  1 artifact named by this repository\n  nothing unreferenced.\n\n  \
              2 left by an interrupted write, 13 bytes\n\n  .index.{EXITED}.packing  6 bytes\n  \
              {stale}  7 bytes\n\n",
             cache.root().display(),
@@ -4428,7 +4476,8 @@ mod tests {
                 GcStep::Removed(orphan, 18),
                 GcStep::Reclaimed {
                     removed: 1,
-                    freed: 18
+                    freed: 18,
+                    failed: 0
                 }
             ]
         );
@@ -4469,7 +4518,8 @@ mod tests {
                 GcStep::Removed(orphans[1].clone(), 10),
                 GcStep::Reclaimed {
                     removed: 1,
-                    freed: 10
+                    freed: 10,
+                    failed: 1
                 },
             ]
         );
@@ -4484,6 +4534,48 @@ mod tests {
         assert_eq!(
             outcome.verdict().unwrap_err().to_string(),
             "1 could not be removed."
+        );
+    }
+
+    /// **A run in which every removal failed does not read as one that removed something
+    /// (#1864).** The artifact line and the temporaries' line each say how many could not be
+    /// removed, and say nothing of it when none failed.
+    #[test]
+    fn a_gc_run_in_which_every_removal_failed_says_so_where_it_counts() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let orphan = filed(&cache, tmp.path(), "orphan");
+        let other = filed(&cache, tmp.path(), "another orphan");
+        let stale = left(&cache, &part(orphan.as_str(), EXITED), "partial");
+        let r = Recorder {
+            refuse: Some(cache.path_of(&orphan)),
+            refuse_also: vec![cache.path_of(&other), stale],
+            ..recorder()
+        };
+        let plan = plan_gc(&cache, &live(&[]), &r).unwrap();
+        let mut said = Vec::new();
+        let outcome = reclaim(&plan, true, &r, &mut |s| said.extend(gc_step_text(s))).unwrap();
+
+        assert_eq!(
+            said,
+            ["Removed 0 artifact(s), 0 bytes; 2 could not be removed."]
+        );
+        assert_eq!(
+            gc_summary(&plan, &outcome),
+            "Removed 0 interrupted write(s), 0 bytes; 1 could not be removed.\n"
+        );
+        assert_eq!(
+            outcome.verdict().unwrap_err().to_string(),
+            "3 could not be removed."
+        );
+        assert_eq!(
+            gc_step_text(&GcStep::Reclaimed {
+                removed: 3,
+                freed: 30,
+                failed: 0
+            })
+            .as_deref(),
+            Some("Removed 3 artifact(s), 30 bytes.")
         );
     }
 
