@@ -190,8 +190,9 @@ enum Dest {
 /// Artifacts grouped by the vault they go to.
 type ByVault = BTreeMap<String, Vec<vault::Named>>;
 
-/// Artifacts that reach no store, each under a heading saying why not.
-type Aside = Vec<(&'static str, String)>;
+/// Artifacts that reach no store, each under a heading saying why not. A `vault: none` one
+/// carries its digest, so a pull can ask the cache it is routed to whether it is there (#1782).
+type Aside = Vec<(&'static str, String, Option<ContentHash>)>;
 
 /// One artifact with its destination settled.
 struct Routed {
@@ -292,10 +293,13 @@ fn group(plan: Vec<Routed>) -> (ByVault, Aside) {
                     "{} — the local cache and nowhere else ({})",
                     r.a.hash, r.a.rel
                 ),
+                Some(r.a.hash),
             )),
-            Dest::Nowhere(why) => {
-                aside.push((NO_ROUTE, format!("{} — {why} ({})", r.a.hash, r.a.rel)))
-            }
+            Dest::Nowhere(why) => aside.push((
+                NO_ROUTE,
+                format!("{} — {why} ({})", r.a.hash, r.a.rel),
+                None,
+            )),
         }
     }
     (by_vault, aside)
@@ -621,7 +625,7 @@ fn push_summary(
     only: Option<&str>,
 ) -> String {
     let mut refused: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (heading, line) in &plan.aside {
+    for (heading, line, _) in &plan.aside {
         refused.entry(heading).or_default().push(line);
     }
     for v in &plan.vaults {
@@ -776,6 +780,9 @@ fn plan_pull<'a>(vaults: &'a Vaults, planned: Vec<Routed>) -> PullPlan<'a> {
 enum PullStep {
     /// Reaches no store, under the heading that says why. Settled in the plan.
     Aside(&'static str, String),
+    /// Kept local (`vault: none`) and already in this machine's cache, which is the only place
+    /// it is routed to: said as an uncached one is, and counted as held (#1782).
+    Kept(String),
     /// Already in this machine's cache, so nothing is asked of a store for it.
     Held(vault::Named),
     /// Not in the vault it routes to.
@@ -802,7 +809,7 @@ impl PullOutcome {
     }
 
     fn held(&self) -> usize {
-        self.count(|s| matches!(s, PullStep::Held(_)))
+        self.count(|s| matches!(s, PullStep::Held(_) | PullStep::Kept(_)))
     }
 
     /// Kept aside by the plan, or not in the store it routes to.
@@ -849,8 +856,14 @@ fn fetch_pull(
     emit: &mut dyn FnMut(&PullStep),
 ) -> PullOutcome {
     let mut log = Log::new(emit);
-    for (heading, line) in &plan.aside {
-        log.push(PullStep::Aside(heading, line.clone()));
+    for (heading, line, kept) in &plan.aside {
+        // The cache is where a `vault: none` artifact is routed, so one it holds is there. An
+        // unroutable one carries no digest here and stays aside, cached or not.
+        let held = kept.as_ref().is_some_and(|h| cache.contains(h));
+        log.push(match held {
+            true => PullStep::Kept(line.clone()),
+            false => PullStep::Aside(heading, line.clone()),
+        });
     }
     let walked = (|| -> Result<()> {
         for v in &plan.vaults {
@@ -897,6 +910,7 @@ fn fetch_pull(
 fn render_pull_step(step: &PullStep) {
     match step {
         PullStep::Aside(heading, line) => eprintln!("{heading}: {line}"),
+        PullStep::Kept(line) => eprintln!("{KEPT_LOCAL}: {line}"),
         PullStep::Held(_) => {}
         PullStep::Absent { vault, a } => eprintln!("{} is not in `{vault}` ({})", a.hash, a.rel),
         PullStep::Fetched { vault, a } => {
@@ -998,7 +1012,7 @@ fn status(at: Option<&Path>, remote: bool, only: Option<&str>) -> Result<()> {
 
     if !aside.is_empty() {
         let mut by_heading: BTreeMap<&str, Vec<&String>> = BTreeMap::new();
-        for (heading, line) in &aside {
+        for (heading, line, _) in &aside {
             by_heading.entry(heading).or_default().push(line);
         }
         for (heading, lines) in by_heading {
@@ -3161,7 +3175,7 @@ mod tests {
             "catalog order, and the cache is not consulted"
         );
         assert_eq!(plan.vaults[1].artifacts.len(), 1);
-        let headings: Vec<_> = plan.aside.iter().map(|(h, _)| *h).collect();
+        let headings: Vec<_> = plan.aside.iter().map(|(h, ..)| *h).collect();
         assert_eq!(headings, [KEPT_LOCAL, NO_ROUTE]);
         assert!(plan.aside[1].1.contains("— no vault holds it ("));
     }
@@ -3246,6 +3260,46 @@ mod tests {
         assert_eq!(
             pull_summary(&plan, &outcome, Some("default")),
             "\n4 routed to `default`; 1 fetched; 1 already cached; 2 unavailable\n"
+        );
+    }
+
+    /// **A `vault: none` artifact the cache holds is held, and one it lacks is unavailable
+    /// (#1782).** The cache is that artifact's whole route. An unroutable one stays unavailable
+    /// whether or not the cache holds it, as it was; no store is asked about any of them.
+    #[test]
+    fn a_pull_counts_a_kept_local_artifact_by_whether_the_cache_holds_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let v = two_vaults();
+        let mut planned = vec![
+            named(&cache, tmp.path(), "kept-held", Some("none"), true),
+            named(&cache, tmp.path(), "kept-lacking", Some("none"), false),
+        ];
+        let mut stranded = named(&cache, tmp.path(), "stranded-held", None, true);
+        stranded.dest = Dest::Nowhere("no vault holds it".to_string());
+        planned.push(stranded);
+        let plan = plan_pull(&v, planned);
+        let fake = Fake::default();
+        let outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
+
+        assert!(outcome.stopped.is_none());
+        assert!(
+            matches!(
+                &outcome.steps[..],
+                [
+                    PullStep::Kept(held),
+                    PullStep::Aside(KEPT_LOCAL, lacking),
+                    PullStep::Aside(NO_ROUTE, _),
+                ] if held.ends_with("(.yidam/catalog/kept-held.md)")
+                    && lacking.ends_with("(.yidam/catalog/kept-lacking.md)")
+            ),
+            "{:?}",
+            outcome.steps
+        );
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+        assert_eq!(
+            pull_summary(&plan, &outcome, None),
+            "\n3 named by the corpus; 0 fetched; 1 already cached; 2 unavailable\n"
         );
     }
 
