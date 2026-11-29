@@ -334,15 +334,15 @@ pub struct GatherReport {
 /// A quote of `value` from the node's own bytes, or `None` when it is not there verbatim.
 ///
 /// `peer_prop: value` first, because it says what the number is; the bare value when YAML
-/// quoting or folding kept that form out of the text. The test is `citations::flatten`'s —
+/// quoting or folding kept that form out of the text. The test is `citation::flatten`'s —
 /// the one `external-citation-span-drift` applies — so a span chosen here is one the gate
 /// will hold to.
 fn quote(text: &str, peer_prop: &str, value: &str) -> Option<String> {
-    let flat = citations::flatten(text);
+    let flat = crate::citation::flatten(text);
     let labelled = format!("{peer_prop}: {value}");
-    [labelled, value.to_string()]
-        .into_iter()
-        .find(|s| !citations::flatten(s).is_empty() && flat.contains(&citations::flatten(s)))
+    [labelled, value.to_string()].into_iter().find(|s| {
+        !crate::citation::flatten(s).is_empty() && flat.contains(&crate::citation::flatten(s))
+    })
 }
 
 /// Translate the local query into one the peer can answer, or say what is missing.

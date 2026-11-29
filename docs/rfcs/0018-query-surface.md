@@ -475,8 +475,8 @@ The `warn` and `info` diagnostics above have nowhere to go today. `report.rs` de
 `FORMAT_VERSION`, `YidamBlock`, `Envelope`, `emit`, `Span` and `Format`, and the envelope
 carries `format_version`, `yidam`, `root` and the flattened payload
 ([`report.rs:75-80`](../../yidam/cli/src/report.rs#L75-L80)) — there is no diagnostic or
-severity channel in it. The crate's one `Severity` is lint's
-([`lint/model.rs:17`](../../yidam/cli/src/cmd/lint/model.rs#L17)), and it is not reusable here:
+severity channel in it. The crate's one `Severity` is lint's, "pub enum Severity"
+([`severity.rs:20`](../../yidam/cli/src/severity.rs#L20)), and it is not reusable here:
 a lint finding is keyed by a `&'static str` check id and a corpus `node` path and carries
 `in_baseline`, tying it to the baseline ratchet. A query diagnostic has no check id, no node,
 and no baseline — **it is about a step**.
