@@ -54,7 +54,7 @@ struct Run {
 }
 
 fn run(root: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(root)
         .args(args)
         .output()

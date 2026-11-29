@@ -19,13 +19,35 @@
 use std::path::Path;
 use std::process::Command;
 
+/// The identity git reads from the environment ahead of any config (#1841).
+///
+/// [`init`] names the fixture's identity in local config, and an exported `GIT_AUTHOR_NAME`
+/// outranks it — so a developer whose shell exports one saw fixture commits, and the commits
+/// the code under test wrote, carry their name instead, and eleven assertions read that as a
+/// defect. Removed from every spawn here, and from [`super::run`]'s in a test build only:
+/// the released binary honours them on purpose (`cmd/cluster`'s `COMMITTER_NAME`).
+pub(crate) const INHERITED_IDENTITY: &[&str] = &[
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+];
+
+fn command() -> Command {
+    let mut cmd = Command::new("git");
+    for k in INHERITED_IDENTITY {
+        cmd.env_remove(k);
+    }
+    cmd
+}
+
 /// Run git in `dir` and assert it succeeded.
 ///
 /// Dates are pinned by [`commit`] rather than here, so a caller reaching for this directly
 /// gets the clock — which is right for `init` and `config` and wrong for a commit whose date
 /// an assertion will read.
 pub(crate) fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
+    let out = command()
         .current_dir(dir)
         .args(args)
         .output()
@@ -40,7 +62,7 @@ pub(crate) fn git(dir: &Path, args: &[&str]) {
 /// Stdout of a git command in `dir`, trimmed. For a fixture that needs to read back a hash
 /// it just created.
 pub(crate) fn git_out(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
+    let out = command()
         .current_dir(dir)
         .args(args)
         .output()
@@ -84,7 +106,7 @@ pub(crate) fn commit(dir: &Path, msg: &str) {
 /// Stage everything and commit at `date`, for the fixtures that assert about ordering or age.
 pub(crate) fn commit_at(dir: &Path, msg: &str, date: &str) {
     git(dir, &["add", "-A"]);
-    let out = Command::new("git")
+    let out = command()
         .current_dir(dir)
         .args(["commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", msg])
         .env("GIT_AUTHOR_DATE", date)
@@ -111,4 +133,36 @@ pub(crate) fn write(dir: &Path, rel: &str, body: &str) {
         std::fs::create_dir_all(parent).unwrap();
     }
     std::fs::write(p, body).unwrap();
+}
+
+/// The tests #1841 found, run again in a child of this test binary with an identity exported.
+///
+/// A child process, because the condition is the *inherited* environment and setting it on
+/// this process would race every other test thread. Each of these asserts who wrote or
+/// committed a commit, so each fails if either removal of [`INHERITED_IDENTITY`] is undone.
+#[test]
+fn an_exported_identity_does_not_reach_a_unit_test() {
+    const TESTS: &[&str] = &[
+        "cmd::operational::tests::a_detached_writer_chains_commits_and_moves_no_ref",
+        "cmd::operational::tests::an_operational_subject_writes_a_commit_authored_by_the_tool",
+        "cmd::phases::tests::collect_phases_finds_a_remote_only_phase",
+        "cmd::phases::tests::collect_phases_reports_unique_commits",
+        "cmd::propose::write::tests::the_tool_authors_and_the_person_who_ran_it_commits",
+    ];
+    let exe = std::env::current_exe().expect("this test binary");
+    let out = Command::new(exe)
+        .args(TESTS)
+        .arg("--exact")
+        .env("GIT_AUTHOR_NAME", "Env Author")
+        .env("GIT_AUTHOR_EMAIL", "author@env.invalid")
+        .env("GIT_COMMITTER_NAME", "Env Committer")
+        .env("GIT_COMMITTER_EMAIL", "committer@env.invalid")
+        .output()
+        .expect("running this test binary again");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains(&format!(" {} passed;", TESTS.len())),
+        "with an identity exported:\n{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

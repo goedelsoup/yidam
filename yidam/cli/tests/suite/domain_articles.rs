@@ -5,7 +5,7 @@
 //! **fails**. That is an exit code, and only the binary has one.
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use crate::common;
 
@@ -69,7 +69,7 @@ fn repository(tips: &[&str]) -> tempfile::TempDir {
 }
 
 fn lint(root: &Path) -> (Output, serde_json::Value) {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(root)
         .args(["lint", "--format", "json"])
         .output()

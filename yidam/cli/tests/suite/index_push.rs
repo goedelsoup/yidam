@@ -10,9 +10,9 @@
 //! that is not empty. `s3vectors::ops`'s tests hold the requests against a recorded transport,
 //! and `s3vectors_live.rs` holds the service.
 
+use crate::common::yidam;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use crate::common::Example;
@@ -155,7 +155,7 @@ fn corpus(port: u16) -> Example {
 /// push that ignored `--root` would find no remote declared and refuse.
 fn push(root: &Path, args: &[&str]) -> (String, String, Option<i32>) {
     let elsewhere = tempfile::TempDir::new().unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .arg("index-push")
         .arg("--root")
         .arg(root)

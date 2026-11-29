@@ -123,7 +123,7 @@ struct McpClient {
 
 impl McpClient {
     fn spawn(cwd: &Path) -> Self {
-        Self::spawn_from(Command::new(env!("CARGO_BIN_EXE_yidam")), cwd)
+        Self::spawn_from(crate::common::yidam(), cwd)
     }
 
     /// [`Self::spawn`], from a command whose environment the caller has already set.
@@ -624,7 +624,7 @@ fn a_checkout_with_no_author_refuses_to_declare_act() {
     git(root, &["config", "--local", "--unset-all", "user.name"]);
     git(root, &["config", "--local", "user.useConfigOnly", "true"]);
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .args(["serve", "--mcp"])
         .current_dir(root)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -686,7 +686,7 @@ fn a_conditional_act_follows_the_identity_and_says_why_it_is_withheld() {
     assert!(with.listed().contains(&"cycle".to_string()));
     drop(with);
 
-    let mut command = Command::new(env!("CARGO_BIN_EXE_yidam"));
+    let mut command = crate::common::yidam();
     without_an_author(root, &mut command);
     let mut without = McpClient::spawn_from(command, root);
     assert_eq!(without.capabilities()["act"], false);
@@ -731,7 +731,7 @@ fn an_act_declaring_server_refuses_a_non_loopback_bind() {
 #[cfg(feature = "serve-http")]
 fn refuses_a_non_loopback_bind(token: Option<&str>) {
     let repo = stage_streamflow();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_yidam"));
+    let mut command = crate::common::yidam();
     match token {
         Some(t) => command.env("YIDAM_SERVE_TOKEN", t),
         None => command.env_remove("YIDAM_SERVE_TOKEN"),
@@ -802,7 +802,7 @@ fn a_one_shot_connection_answers_both_ids_and_exits_at_eof() {
     .map(|m| format!("{m}\n"))
     .collect::<String>();
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let mut child = crate::common::yidam()
         .args(["serve", "--mcp"])
         .current_dir(repo.path())
         .stdin(Stdio::piped())

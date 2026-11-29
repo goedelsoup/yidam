@@ -1229,7 +1229,7 @@ fn the_gate_refuses_a_shallow_clone_rather_than_gating_an_invented_value() {
          has a second explanation"
     );
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(&clone)
         .args(["regen", "--check"])
         .output()
@@ -1253,7 +1253,7 @@ fn the_gate_refuses_a_shallow_clone_rather_than_gating_an_invented_value() {
     // The writing mode refuses too, and for the sharper reason: it would commit the invented
     // date. A repository whose gate refuses and whose writer obliges is one that produces the
     // very commit the gate exists to prevent.
-    let wrote = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let wrote = crate::common::yidam()
         .current_dir(&clone)
         .arg("regen")
         .output()

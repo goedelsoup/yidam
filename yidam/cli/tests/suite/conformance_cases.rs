@@ -15,9 +15,9 @@
 //! `stage.toml` rather than restated here, because it ships in the asset and a consumer's
 //! runner stages from the same file.
 
+use crate::common::yidam;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde_json::{json, Value};
 
@@ -90,7 +90,7 @@ fn report(root: &Path, command: &str) -> Value {
 
 /// `yidam <args> --format json`, parsed.
 fn report_with(root: &Path, args: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(args)
         .args(["--format", "json"])

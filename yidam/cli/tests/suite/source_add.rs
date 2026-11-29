@@ -7,7 +7,6 @@
 use crate::common;
 
 use std::path::Path;
-use std::process::Command;
 
 const ENV: &[&str] = &["YIDAM_CONTACT", "CROSSREF_TOKEN"];
 
@@ -17,7 +16,7 @@ struct Run {
 }
 
 fn yidam(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_yidam"));
+    let mut cmd = crate::common::yidam();
     cmd.args(["source", "--root"]).arg(root).args(args);
     for k in ENV {
         cmd.env_remove(k);

@@ -14,9 +14,9 @@
 //! **The report says the same thing in both formats.** The prose and the JSON are read by
 //! different consumers and must not be able to disagree about how much is owed.
 
+use crate::common::yidam;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 
@@ -91,11 +91,7 @@ struct Run {
 }
 
 fn run(root: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(root).args(args).output().unwrap();
     Run {
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         code: out.status.code().unwrap_or(-1),

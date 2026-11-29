@@ -19,9 +19,9 @@
 //! which is the document that settles it. A test literal would go on passing while the
 //! profile grew a criterion nothing exercised — #661 exactly, one layer over.
 
+use crate::common::yidam;
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -241,11 +241,7 @@ struct Run {
 fn score(dir: &Path, args: &[&str]) -> Run {
     let mut argv = vec!["score"];
     argv.extend_from_slice(args);
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .args(&argv)
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    let out = yidam().args(&argv).current_dir(dir).output().unwrap();
     Run {
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         stderr: String::from_utf8_lossy(&out.stderr).to_string(),
@@ -568,7 +564,7 @@ fn a_declared_kuten_with_no_vendored_profile_warns_rather_than_falling_back_quie
 #[test]
 fn a_range_is_required() {
     let repo = adopting();
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .args(["score"])
         .current_dir(repo.path())
         .output()

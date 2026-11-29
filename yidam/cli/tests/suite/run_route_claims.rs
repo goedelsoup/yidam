@@ -43,8 +43,8 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use common::{capability_kinds, examples, kind_spellings, repo_root, Example};
 
@@ -222,7 +222,7 @@ fn authored_prose() -> Vec<(String, String)> {
 }
 
 fn run_help() -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .args(["run", "--help"])
         .output()
         .expect("running `yidam run --help`");

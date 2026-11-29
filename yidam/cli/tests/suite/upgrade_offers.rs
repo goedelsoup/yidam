@@ -5,7 +5,7 @@
 //! every emitted path to the committed report schema.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use crate::common;
 
@@ -42,7 +42,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 }
 
 fn yidam(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_yidam"))
+    crate::common::yidam()
         .current_dir(root)
         .args(args)
         .output()

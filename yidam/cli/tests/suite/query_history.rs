@@ -117,7 +117,7 @@ struct Run {
 fn query(dir: &Path, args: &[&str]) -> Run {
     let mut argv = vec!["query"];
     argv.extend_from_slice(args);
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .args(&argv)
         .current_dir(dir)
         .output()

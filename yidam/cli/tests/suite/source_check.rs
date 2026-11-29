@@ -5,20 +5,20 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::Command;
 
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
 fn check(root: &Path) -> (i32, String, serde_json::Value) {
-    let text = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let text = yidam()
         .args(["source", "--root"])
         .arg(root)
         .arg("check")
         .output()
         .expect("running yidam");
-    let json = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let json = yidam()
         .args(["source", "--root"])
         .arg(root)
         .args(["check", "--format", "json"])

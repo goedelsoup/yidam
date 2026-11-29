@@ -7,7 +7,7 @@
 
 use serde_json::Value;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use crate::common;
 
@@ -32,7 +32,7 @@ fn repo() -> tempfile::TempDir {
 }
 
 fn cycle(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_yidam"))
+    crate::common::yidam()
         .arg("cycle")
         .args(args)
         .current_dir(root)
@@ -158,7 +158,7 @@ fn a_hook_reads_the_corpus_its_root_names() {
     let root = tmp.path();
     let elsewhere = tempfile::TempDir::new().unwrap();
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .args(["hook", "session-start", "--root"])
         .arg(root)
         .current_dir(elsewhere.path())

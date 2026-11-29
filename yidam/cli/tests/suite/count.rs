@@ -15,8 +15,8 @@
 //! after; a block naming no query is reported rather than guessed at; and a query that does
 //! not typecheck refuses its block instead of publishing a `0`.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -58,11 +58,7 @@ struct Run {
 }
 
 fn run(root: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(root).args(args).output().unwrap();
     Run {
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         stderr: String::from_utf8_lossy(&out.stderr).to_string(),

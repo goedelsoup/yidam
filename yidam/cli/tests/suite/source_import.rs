@@ -7,7 +7,6 @@ use crate::common;
 use crate::source_add::{corpus, git, GOOD};
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 struct Run {
     code: i32,
@@ -16,7 +15,7 @@ struct Run {
 }
 
 fn yidam(root: &Path, args: &[&str]) -> Run {
-    let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let o = crate::common::yidam()
         .args(["source", "--root"])
         .arg(root)
         .args(args)

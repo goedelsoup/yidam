@@ -20,8 +20,8 @@
 //! generator correct for the default and wrong for the others would pass a test that only
 //! ran the default.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -32,11 +32,7 @@ struct Run {
 }
 
 fn run(dir: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(dir).args(args).output().unwrap();
     Run {
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         stderr: String::from_utf8_lossy(&out.stderr).to_string(),

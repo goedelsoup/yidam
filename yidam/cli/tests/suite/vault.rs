@@ -14,8 +14,8 @@
 //! "corrupt" and returns 0 is broken in the way that matters, and prose is checked only where
 //! the message itself is the feature — a refusal that does not name what is wrong.
 
+use crate::common::yidam;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 
@@ -49,7 +49,7 @@ impl Run {
 }
 
 fn run(dir: &Path, cache: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(dir)
         .env("YIDAM_VAULT_CACHE", cache)
         .args(args)
@@ -1267,7 +1267,7 @@ fn doctor_says_when_two_vaults_are_running_on_one_account() {
     let cache = tmp.path().join("cache");
 
     let doctor = |pairs: &[(&str, &str)]| -> String {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_yidam"));
+        let mut c = yidam();
         c.current_dir(tmp.path())
             .env("YIDAM_VAULT_CACHE", &cache)
             .arg("doctor");
@@ -1330,7 +1330,7 @@ fn doctor_names_each_vaults_credential_source_and_compares_roles() {
     let token = token.to_string_lossy().to_string();
 
     let doctor = |pairs: &[(&str, &str)]| -> String {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_yidam"));
+        let mut c = yidam();
         c.current_dir(tmp.path())
             .env("YIDAM_VAULT_CACHE", &cache)
             // An STS that answers nothing: reaching it would fail the run, not pass it.
@@ -2326,7 +2326,7 @@ fn gc_sweeps_stale_temporaries_and_leaves_live_ones_alone() {
     entry(tmp.path(), "paper", &kept, "");
 
     // A process that has exited: its pid names nothing running any more.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let mut child = yidam()
         .arg("--version")
         .stdout(std::process::Stdio::null())
         .spawn()

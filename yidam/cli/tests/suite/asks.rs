@@ -7,8 +7,8 @@
 //! its declaration is held against a real document. `report_goldens.rs`'s `UNREACHED` names
 //! this file.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -52,7 +52,7 @@ fn stage() -> tempfile::TempDir {
 }
 
 fn json(root: &Path, args: &[&str]) -> serde_json::Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(args)
         .args(["--format", "json"])

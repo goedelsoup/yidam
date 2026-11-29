@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::common;
 
@@ -111,7 +111,7 @@ impl McpClient {
     }
 
     fn spawn_with(cwd: &Path, extra: &[&str]) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let mut child = crate::common::yidam()
             .args(["serve", "--mcp"])
             .args(extra)
             .current_dir(cwd)
@@ -415,7 +415,7 @@ fn short_head(dir: &Path) -> String {
 }
 
 fn yidam_stdout(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(dir)
         .args(args)
         .output()
@@ -792,7 +792,7 @@ fn the_mcp_tool_and_the_cli_answer_the_same_query() {
         "concpet",
     ] {
         let served = client.tool_json("query", json!({"query": query}));
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = crate::common::yidam()
             .args(["query", query, "--format", "json"])
             .current_dir(repo.path())
             .output()
@@ -1301,7 +1301,7 @@ fn serve_refuses_a_non_corpus_and_still_admits_an_empty_one() {
     /// Run `serve --mcp` to completion with one `initialize` on stdin.
     fn serve_in(cwd: &Path) -> std::process::Output {
         use std::io::Write as _;
-        let mut child = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let mut child = crate::common::yidam()
             .args(["serve", "--mcp"])
             .current_dir(cwd)
             .stdin(Stdio::piped())
@@ -1566,7 +1566,7 @@ fn a_recorded_retrieve_names_its_nodes_and_the_rest_are_unreached() {
         "list_nodes is not retrieval"
     );
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .args(["record", "--format", "json"])
         .current_dir(repo.path())
         .output()
@@ -1609,7 +1609,7 @@ fn a_recorded_session_is_reported_by_yidam_record() {
     assert_eq!(written, 4);
 
     let yidam = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = crate::common::yidam()
             .args(args)
             .current_dir(repo.path())
             .output()
@@ -1729,7 +1729,7 @@ fn a_fold_commits_the_record_and_loses_no_line() {
     append(torn);
 
     let yidam = |args: &[&str]| -> Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = crate::common::yidam()
             .args(args)
             .args(["--format", "json"])
             .current_dir(root)
@@ -1851,7 +1851,7 @@ fn a_committable_record_refuses_the_server() {
     .unwrap();
     // No `.gitignore`, which is the whole of the defect.
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .args(["serve", "--mcp"])
         .current_dir(repo.path())
         .stdin(Stdio::null())
@@ -1909,7 +1909,7 @@ fn resolve_source_is_the_entry_source_add_writes() {
         "resolve_source wrote into the corpus:\n{status}"
     );
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .args(["source", "--root"])
         .arg(root)
         .args(["add", doi, "--offline"])

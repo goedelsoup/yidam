@@ -25,8 +25,8 @@
 //! One tree, two configs, for the reason `commit_registers.rs` gives: whatever differs between
 //! the runs is the declaration's doing, because nothing else differs.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -158,7 +158,7 @@ struct Run {
 }
 
 fn run(root: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(args)
         .output()

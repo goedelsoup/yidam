@@ -16,8 +16,8 @@
 //! where none is could not either — the distinction needs both rows present at once, which is
 //! why `retrieval` is declared and `calculator` is not.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -70,11 +70,7 @@ fn stage() -> tempfile::TempDir {
 }
 
 fn run(root: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
+    let out = yidam().current_dir(root).args(args).output().unwrap();
     assert!(
         out.status.success(),
         "{args:?} failed: {}",
@@ -199,7 +195,7 @@ fn the_table_names_the_capability_column() {
 fn the_written_index_is_not_stale() {
     let tmp = stage();
     run(tmp.path(), &["crates-index"]);
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(tmp.path())
         .args(["regen", "--check", "--format", "json"])
         .output()

@@ -45,7 +45,7 @@ fn enabled() -> bool {
 }
 
 fn run(dir: &Path, cache: &Path, args: &[&str]) -> (String, String, i32) {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(dir)
         .env("YIDAM_VAULT_CACHE", cache)
         .env("YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID", ACCESS)
@@ -194,7 +194,7 @@ fn a_bad_secret_is_reported_as_the_server_reported_it() {
     ensure_bucket();
     let tmp = repo(None);
     let cache = tmp.path().join("cache");
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(tmp.path())
         .env("YIDAM_VAULT_CACHE", &cache)
         .env("YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID", ACCESS)

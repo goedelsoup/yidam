@@ -58,9 +58,9 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::process::Command;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -300,7 +300,7 @@ fn commands_in_title(text: &str) -> Vec<String> {
 /// dropped, as it is from the top-level roster. A name that exits nonzero, being no command at
 /// all, has no subcommands.
 fn subcommands_of(group: &str) -> BTreeSet<String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .args([group, "--help"])
         .output()
         .unwrap_or_else(|e| panic!("running `yidam {group} --help` ({e})"));
@@ -576,7 +576,7 @@ impl Shipped {
             .iter()
             .filter_map(|t| t["name"].as_str().map(str::to_string))
             .collect();
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .args(["export", "--help"])
             .output()
             .unwrap_or_else(|e| panic!("running `yidam export --help` ({e})"));

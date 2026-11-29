@@ -11,8 +11,8 @@
 
 use crate::common;
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -101,7 +101,7 @@ fn every_shipped_pack_checks_once_vendored_and_pinned() {
     let packs = shipped();
     vendor_and_pin(root, &packs);
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .args(["source", "--root"])
         .arg(root)
         .args(["check", "--format", "json"])
@@ -168,7 +168,7 @@ fn a_pinned_pack_holds_the_identifier_locations() {
     )
     .unwrap();
 
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .args(["lint", "--warn", "--format", "json", "--root"])
         .arg(root)
         .output()
@@ -324,7 +324,7 @@ fn one_doi_reaches_the_full_text_and_catalog_fetch_records_it() {
     );
 
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .current_dir(&root)
             .args(args)
             .env("YIDAM_CONTACT", "ops@example.org")

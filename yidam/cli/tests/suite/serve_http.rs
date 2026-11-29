@@ -98,7 +98,7 @@ fn start(repo: &Path, extra: &[&str]) -> Server {
 /// [`start`], with `YIDAM_SERVE_TOKEN` set to `token` — or removed, so a token in the
 /// environment running the suite cannot turn every other test here into a 401.
 fn start_with_token(repo: &Path, extra: &[&str], token: Option<&str>) -> Server {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_yidam"));
+    let mut command = crate::common::yidam();
     match token {
         Some(t) => command.env(TOKEN_VAR, t),
         None => command.env_remove(TOKEN_VAR),
@@ -458,7 +458,7 @@ fn an_ipv6_loopback_bind_serves() {
 #[test]
 fn a_name_is_refused_before_it_binds() {
     let repo = fixture_repo();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let mut child = crate::common::yidam()
         .env_remove(TOKEN_VAR)
         .current_dir(repo.path())
         .args([
@@ -637,7 +637,7 @@ fn a_token_off_loopback_says_auth_and_does_not_warn() {
 #[test]
 fn an_empty_token_refuses_to_start() {
     let repo = fixture_repo();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let mut child = crate::common::yidam()
         .env(TOKEN_VAR, "")
         .current_dir(repo.path())
         .args(["serve", "--mcp", "--http", "--port", "0"])
@@ -705,7 +705,7 @@ fn the_http_transport_refuses_a_non_corpus_before_it_binds() {
     // A fixed port, so that "nothing is listening" is a question with an address. `--port 0`
     // would make the refusal untestable: there would be no port to fail to connect to.
     let port = "8797";
-    let mut child = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let mut child = crate::common::yidam()
         .current_dir(root)
         .args(["serve", "--mcp", "--http", "--port", port])
         .stdout(Stdio::piped())
@@ -823,7 +823,7 @@ fn streamflow_bundle() -> Vec<u8> {
     git(&["config", "user.name", "t"]);
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "genesis: streamflow"]);
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .current_dir(dir.path())
         .arg("bundle")
         .output()
@@ -912,7 +912,7 @@ fn a_bundle_whose_bytes_are_not_its_digest_is_refused() {
     let vault = file_vault(&digest, &bytes);
     let url = format!("file://{}", vault.path().display());
     let cwd = tempfile::tempdir().unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = crate::common::yidam()
         .env_remove(TOKEN_VAR)
         .current_dir(cwd.path())
         .args(["serve", "--mcp", "--http", "--port", "0"])

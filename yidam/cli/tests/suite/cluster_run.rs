@@ -148,7 +148,7 @@ impl Cluster {
 
     /// Run the binary in `dir`, as an operator runs what reads a cluster from a checkout.
     fn yidam_in(&self, dir: &Path, args: &[&str]) -> (String, String, i32) {
-        let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let o = crate::common::yidam()
             .current_dir(dir)
             .args(args)
             // A `file://` vault reads no credential, and a developer's ambient AWS session
@@ -1442,7 +1442,7 @@ fn a_run_that_proposes_and_lands_owes_nothing_after() {
         },
     );
 
-    let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let o = crate::common::yidam()
         .current_dir(c.e.path())
         .args([
             "cluster",
@@ -1606,7 +1606,7 @@ fn every_builtin_runs_in_a_pod_and_what_it_builds_lands() {
 #[test]
 fn the_workflow_runs_every_builtin_ahead_of_the_manifest() {
     let c = Cluster::as_declared();
-    let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let o = crate::common::yidam()
         .current_dir(c.e.path())
         .args([
             "cluster",
@@ -1653,7 +1653,7 @@ fn a_manifest_that_shadows_a_builtin_has_no_workflow() {
             .replace("\"travel-tier\"", &format!("\"{name}\"")),
     )
     .unwrap();
-    let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let o = crate::common::yidam()
         .current_dir(c.e.path())
         .args([
             "cluster",
@@ -1780,7 +1780,7 @@ fn two_corpora_in_one_namespace_share_no_named_object() {
     // On push and on a cron, so the Sensor's account, the webhook secret, the objects' own
     // names and the mutex are compared too (#1235).
     let generate = |dir: &Path| -> serde_yaml::Value {
-        let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let o = crate::common::yidam()
             .current_dir(dir)
             .args([
                 "cluster",
@@ -1899,7 +1899,7 @@ fn a_declared_name_overrides_the_derived_one() {
     let before = std::fs::read_to_string(&config).unwrap_or_default();
     let generate = |names: &str| {
         std::fs::write(&config, format!("{before}\n[cluster.names]\n{names}\n")).unwrap();
-        Command::new(env!("CARGO_BIN_EXE_yidam"))
+        crate::common::yidam()
             .current_dir(c.e.path())
             .args([
                 "cluster",
@@ -1967,7 +1967,7 @@ fn a_capability_bounds_reach_only_its_own_step_pod() {
     )
     .unwrap();
 
-    let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let o = crate::common::yidam()
         .current_dir(root)
         .args([
             "cluster",
@@ -2077,7 +2077,7 @@ fn the_documented_workflow_is_what_the_generator_writes() {
             [&workflow[..], &["--on-push", "github"]].concat(),
         ),
     ] {
-        let o = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let o = crate::common::yidam()
             .current_dir(c.e.path())
             .args(&args)
             .output()

@@ -10,8 +10,8 @@
 //! [`a_ground_that_leaves_without_being_withdrawn_is_reported`] differ by one line of one
 //! revision, and a check that cannot tell those two apart has no teeth at all.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -84,7 +84,7 @@ fn history(root: &Path, revisions: &[Option<String>]) {
 
 /// Every finding `yidam lint` reports for one check, as `node — detail`.
 fn findings(root: &Path, id: &str) -> Vec<String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+    let out = yidam()
         .current_dir(root)
         .args(["lint", "--format", "json", "--warn"])
         .output()

@@ -7,8 +7,8 @@
 //! run against a real corpus caught — a doubled `.yml`, a rebuilt link that had not changed,
 //! and the `instance-of` edge every instance carries pointing at a file that had moved.
 
+use crate::common::yidam;
 use std::path::Path;
-use std::process::Command;
 
 use crate::common;
 
@@ -57,7 +57,7 @@ impl Corpus {
     }
 
     fn run(&self, args: &[&str]) -> (bool, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_yidam"))
+        let out = yidam()
             .current_dir(self.path())
             .args(args)
             .output()
