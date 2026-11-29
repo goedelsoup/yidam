@@ -27,6 +27,7 @@ mod asks;
 mod bench;
 mod bench_baseline;
 mod binary_pin;
+mod binary_spawns;
 mod build_features;
 mod capability_run;
 mod catalog_extract;

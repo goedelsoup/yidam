@@ -28,9 +28,6 @@
 //! only re-running the measurement answers that. What it can do is fail the day someone
 //! deletes the section, and fail the day a documented query stops parsing.
 
-use std::path::PathBuf;
-use std::process::Command;
-
 use crate::common;
 
 use common::{repo_root, tracked_under};
@@ -200,10 +197,9 @@ fn documented_invocations() -> Vec<String> {
 #[test]
 fn every_query_the_guideline_documents_runs() {
     let repo = stage();
-    let bin = PathBuf::from(env!("CARGO_BIN_EXE_yidam"));
     for invocation in documented_invocations() {
         let args = shell_words(&invocation);
-        let out = Command::new(&bin)
+        let out = common::yidam()
             .args(&args[1..])
             .current_dir(repo.path())
             .output()
