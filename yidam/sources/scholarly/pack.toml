@@ -7,6 +7,10 @@
 # answer names nothing further.
 #
 # `min_interval` is arXiv's: its API terms ask for one request every three seconds.
+#
+# No `[licence]` table (#1802). The licence is each paper's, and it varies by paper: CC BY,
+# CC BY-NC, all rights reserved. Crossref's `license` field names it, and the full text says it
+# again, so it belongs on the entry and not the pack.
 [pack]
 name        = "scholarly"
 version     = "0.1.0"

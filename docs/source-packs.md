@@ -304,6 +304,20 @@ An optional table for the publisher's terms, as the publisher states them.
 A pack without the table shows no licence, and its `licence` is `null`.
 A key outside these five fails the manifest, naming the pack and the key.
 The table is for a reader, and nothing reads it to decide what may leave this machine.
+`source check` does not read it, and no artifact's `redistributable` is derived from it.
+
+Over MCP, `search_sources` and `resolve_source` carry the same table as `licence`, or `null`.
+See [the MCP server](mcp-server.md#asking-a-source-pack-and-writing-nothing).
+
+Only `legislation-uk` ships a table. Each of the other five says why in its manifest:
+
+- `us-federal`: works of the United States government are public domain. That is a status, with no licence text or attribution.
+- `courts`: opinions are public domain, but CourtListener's terms govern its API and metadata. CAP's volumes state their own.
+- `scholarly`: each paper has its own licence, such as CC BY or all rights reserved. Crossref's `license` field names it.
+- `socrata`: each dataset states its own `license`, or its service's terms of use, on any portal.
+- `archive`: each item states its own `rights`, or the original publisher's terms apply.
+
+Where the terms vary by record, the entry's author writes them under its access constraints.
 
 ### When no template reaches the file
 

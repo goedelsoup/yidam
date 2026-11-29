@@ -15,6 +15,11 @@
 # Its text is CAP's OCR of the printed reporter, which takes no token.
 #
 # `min_interval` is CourtListener's: five requests a minute.
+#
+# No `[licence]` table (#1802). `entry.md` says court opinions are public domain in the United
+# States, that CourtListener's terms govern its API and its added metadata, and that CAP's
+# volumes say their own terms. Public-domain text read through two services' terms is not one
+# licence a table could state.
 [pack]
 name        = "courts"
 version     = "0.1.0"

@@ -1,0 +1,25 @@
+{
+  "tool": "search_sources",
+  "corpus": "corpus-sourced",
+  "capability": "sources",
+  "why": "`registry` states a `[licence]` table, and the search carries it once, as `source list --format json` gives it. An agent choosing among candidates learns the terms before it adds one, not after. It is said once and not on each candidate: every candidate is an identifier in the one pack's `[search] scheme`, so a per-candidate copy would be the same table on every row. `exclusions` is asserted because a server that dropped the optional key, or emitted it empty, has told an agent the licence covers what the publisher says it does not.",
+  "call": {
+    "pack": "registry",
+    "query": "water quality"
+  },
+  "expect": {
+    "count": {
+      "candidates": 2
+    },
+    "equalsAt": {
+      "pack": "registry",
+      "answered": "fixture",
+      "candidates.0.identifier": "record:1001",
+      "licence.name": "Creative Commons Attribution 4.0 International",
+      "licence.id": "CC-BY-4.0",
+      "licence.url": "https://creativecommons.org/licenses/by/4.0/",
+      "licence.attribution": "Contains records from the illustrative registry, licensed under CC BY 4.0.",
+      "licence.exclusions.0": "the registry's logo"
+    }
+  }
+}

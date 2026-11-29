@@ -17,6 +17,13 @@
 //! null where nothing was asked. That settles RFC-0048's open question 1. An identifier being a
 //! fixture's own does not tell a caller the list was not the publisher's live answer, and the
 //! CLI already reports the same field.
+//!
+//! # `licence` is the pack's, once
+//!
+//! Both answers carry the resolving pack's `[licence]` table, or null when it states none
+//! (#1802). It is said once per answer and not per candidate or location: a search names one
+//! pack and every candidate is an identifier in its `[search] scheme`, and a resolve follows a
+//! `then` only into a scheme the same pack declares. It is shown, and grants nothing.
 
 use serde_json::{json, Value};
 
@@ -85,6 +92,7 @@ pub(crate) fn search_sources(state: &ServerState, args: &Value) -> Result<Value,
         "answered": searched.answered,
         "candidates": candidates,
         "undescribed": undescribed,
+        "licence": licence(state, &searched.pack),
     }))
 }
 
@@ -162,7 +170,17 @@ pub(crate) fn resolve_source(state: &ServerState, args: &Value) -> Result<Value,
             "blocked": n.blocked,
         })),
         "unmet": needs.as_ref().and_then(Needs::unmet),
+        "licence": licence(state, &resolved.pack),
     }))
+}
+
+/// The `[licence]` table `pack` states, as `source list --format json` gives it, or null.
+fn licence(state: &ServerState, pack: &str) -> Value {
+    transform::enabled(&state.packs)
+        .into_iter()
+        .find(|(p, _)| p.name == pack)
+        .and_then(|(_, m)| m.licence.as_ref())
+        .map_or(Value::Null, |l| json!(l))
 }
 
 /// What the resolving pack's transport asks of this server's environment.

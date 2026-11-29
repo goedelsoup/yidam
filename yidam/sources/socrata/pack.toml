@@ -24,6 +24,10 @@
 # `localhost`, so a catalog entry cannot name the machine running the fetch.
 #
 # CMS publishes on DKAN rather than Socrata; read it through a `dcat` resolve (RFC-0048 §3).
+#
+# No `[licence]` table (#1802). Each dataset states its own: the dataset's `license` on a
+# Socrata portal, or the service's terms of use for an ArcGIS layer. The patterns admit any
+# portal or service, so the terms vary by record and belong on the entry and not the pack.
 [pack]
 name        = "socrata"
 version     = "0.1.0"
