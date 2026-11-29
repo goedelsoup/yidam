@@ -669,6 +669,76 @@ fn status_exits_nonzero_when_a_cached_artifact_is_not_what_the_corpus_records() 
     assert!(said.contains("CORRUPT"), "{said}");
 }
 
+/// A corpus with one `vault: none` record, its cache, and that record's digest. The two vaults
+/// are declared so the record is kept local by its own word, not for want of a store.
+fn kept_local(body: Option<&[u8]>) -> (tempfile::TempDir, PathBuf, String) {
+    let (pub_, priv_) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let tmp = repo(Some(&two_vaults(
+        pub_.path(),
+        "catalog",
+        priv_.path(),
+        "index",
+    )));
+    let cache = tmp.path().join("cache");
+    let digest = match body {
+        Some(b) => cached(tmp.path(), &cache, b),
+        None => "6".repeat(64),
+    };
+    entry(tmp.path(), "local", &digest, "    vault: none\n");
+    (tmp, cache, digest)
+}
+
+/// The status row for `digest`, with its leading indent trimmed.
+fn row(said: &str, digest: &str) -> String {
+    said.lines()
+        .find(|l| l.contains(digest))
+        .unwrap_or_else(|| panic!("no row names {digest}: {said}"))
+        .trim_start()
+        .to_string()
+}
+
+/// **The cache is the only copy of a `vault: none` artifact, so status asks it (#1822).**
+/// Before, the kept-local row was printed from the plan alone and said nothing of the cache.
+#[test]
+fn status_says_a_kept_local_artifact_the_cache_holds_is_cached() {
+    let (tmp, cache, digest) = kept_local(Some(b"kept here and nowhere else"));
+    let said = run(tmp.path(), &cache, &["vault", "status"]).ok().said();
+    assert!(said.contains("kept local (`vault: none`)"), "{said}");
+    assert!(row(&said, &digest).starts_with("cached "), "{said}");
+}
+
+/// One the cache lacks is shown absent, the way a routed row shows it. Whether that alone
+/// should fail status is not decided here, so the exit is what it was.
+#[test]
+fn status_says_a_kept_local_artifact_the_cache_lacks_is_absent() {
+    let (tmp, cache, digest) = kept_local(None);
+    let said = run(tmp.path(), &cache, &["vault", "status"]).ok().said();
+    assert!(row(&said, &digest).starts_with("- "), "{said}");
+}
+
+/// Rotted bytes under a `vault: none` digest are the only copy rotted, so they are judged as a
+/// routed row's are: `CORRUPT`, and a nonzero exit.
+#[test]
+fn status_exits_nonzero_when_a_kept_local_artifact_is_not_what_the_corpus_records() {
+    let (tmp, cache, digest) = kept_local(Some(b"original"));
+    let at = PathBuf::from(
+        run(tmp.path(), &cache, &["vault", "path", &digest])
+            .ok()
+            .stdout
+            .trim(),
+    );
+    std::fs::write(&at, b"rotted").unwrap();
+
+    let said = run(tmp.path(), &cache, &["vault", "status"])
+        .failed()
+        .said();
+    assert!(row(&said, &digest).starts_with("CORRUPT "), "{said}");
+    assert!(
+        said.contains("1 cached artifact do not match the digest the corpus records."),
+        "{said}"
+    );
+}
+
 /// **A `vault: none` artifact the cache holds is already cached, not unavailable (#1782).**
 /// `vault: none` is a route to the local cache, and the cache has it. Before, the pull counted
 /// it unavailable and exited 1, so a corpus with one such record could never pull cleanly.
