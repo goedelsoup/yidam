@@ -17,6 +17,11 @@
 # when it holds one; `ia-file` is any one file of an item, by `item/file`. OCR text is a
 # machine reading of a scan, and an item's `rights` are the uploader's statement, not the
 # original publisher's licence.
+#
+# No `[licence]` table (#1802). The terms are each record's: the item's `rights` or
+# `licenseurl` if it names one, and otherwise the original publisher's terms. A snapshot, a
+# repository file and an article revision are each a copy of an original with a publisher of
+# its own, so the terms vary by record and belong on the entry and not the pack.
 [pack]
 name        = "archive"
 version     = "0.2.0"

@@ -501,6 +501,13 @@ offline_sources = true
 yours. A pack requiring a contact address needs `YIDAM_CONTACT` set where the server runs. The
 answer names the variable and never its value.
 
+Both answers carry `licence` (contract 0.40.0). It is the pack's `[licence]` table, in the shape
+`yidam source list --format json` gives it, or `null` when the pack states none. It appears
+once per answer, not per candidate or location. A search names one pack, and a resolve follows
+`then` only within the pack that resolved it. A `null` says nothing about the terms. They are
+then on each record, as [source packs](source-packs.md#licence) explains for the five shipped
+packs without a table. Nothing reads `licence` to decide what may be fetched or pushed.
+
 ### Two tools that write, and one that does not, behind a declaration
 
 `propose` and `cycle` sit at the **`act` tier**, and no server serves them unless the corpus it
@@ -748,7 +755,7 @@ only where you look for it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.39.0",
+{"contract": "0.40.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

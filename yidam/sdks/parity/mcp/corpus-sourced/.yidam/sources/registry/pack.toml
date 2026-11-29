@@ -1,0 +1,39 @@
+# An illustrative registry of records, by number. It reproduces no real publisher, and its
+# host is example.org, which no request reaches: the corpus answers from fixtures.
+#
+# It exists for its `[licence]` table (#1802). `scholarly` beside it states none, as a pack
+# whose terms vary by paper does, so a `search_sources` or `resolve_source` case can assert a
+# licence on one pack and null on the other. The terms are CC BY 4.0, chosen as a licence
+# with an SPDX id, a published text and an attribution a table can hold.
+[pack]
+name        = "registry"
+version     = "0.1.0"
+description = "Records of an illustrative registry, by number."
+
+[scheme.record]
+pattern = '^\d{4}$'
+type    = "dataset"
+resolve = { template = "https://registry.example.org/records/{id}.json", media = "application/json" }
+
+[transport]
+contact      = "optional"
+min_interval = "1s"
+
+[defaults]
+ttl_days = 90
+
+[search]
+scheme   = "record"
+template = "https://registry.example.org/search?q={query}&rows={limit}"
+media    = "application/json"
+items    = "results/*"
+id       = "number"
+title    = "title"
+fixtures = { "water quality" = "registry-search.json" }
+
+[licence]
+name        = "Creative Commons Attribution 4.0 International"
+id          = "CC-BY-4.0"
+url         = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Contains records from the illustrative registry, licensed under CC BY 4.0."
+exclusions  = ["the registry's logo"]

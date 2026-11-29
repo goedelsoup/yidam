@@ -50,6 +50,10 @@
 # cannot leave the host's root.
 #
 # USGS is not yet here: one corpus cites it, across five services (#1608).
+#
+# No `[licence]` table (#1802). `entry.md` says only that works of the United States
+# government are public domain. That is a status, not a licence: it has no licence name, no
+# published text and no attribution statement for a table to transcribe.
 [pack]
 name        = "us-federal"
 version     = "0.2.0"

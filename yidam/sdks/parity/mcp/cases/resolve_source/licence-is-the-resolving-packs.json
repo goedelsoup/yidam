@@ -1,0 +1,18 @@
+{
+  "tool": "resolve_source",
+  "corpus": "corpus-sourced",
+  "capability": "sources",
+  "why": "The identifier is `registry`'s, and the draft carries that pack's `[licence]` table beside `pack`. It is the pack named, not some pack the server enables: this corpus enables two, and `scholarly` states none, so a server reading one fixed pack's table fails either this case or `drafts-without-writing`, which asserts null. It is said once and not per location, because a `then` is followed only into a scheme the resolving pack declares.",
+  "call": {
+    "identifier": "record:1001"
+  },
+  "expect": {
+    "equalsAt": {
+      "pack": "registry",
+      "locations.0.identifier": "record:1001",
+      "licence.id": "CC-BY-4.0",
+      "licence.url": "https://creativecommons.org/licenses/by/4.0/",
+      "licence.attribution": "Contains records from the illustrative registry, licensed under CC BY 4.0."
+    }
+  }
+}
