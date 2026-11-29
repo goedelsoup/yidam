@@ -669,6 +669,77 @@ fn status_exits_nonzero_when_a_cached_artifact_is_not_what_the_corpus_records() 
     assert!(said.contains("CORRUPT"), "{said}");
 }
 
+/// **A `vault: none` artifact the cache holds is already cached, not unavailable (#1782).**
+/// `vault: none` is a route to the local cache, and the cache has it. Before, the pull counted
+/// it unavailable and exited 1, so a corpus with one such record could never pull cleanly.
+#[test]
+fn a_pull_counts_a_kept_local_artifact_the_cache_holds_as_already_cached() {
+    let (pub_, priv_) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let tmp = repo(Some(&two_vaults(
+        pub_.path(),
+        "catalog",
+        priv_.path(),
+        "index",
+    )));
+    let cache = tmp.path().join("cache");
+    let digest = cached(tmp.path(), &cache, b"kept here and nowhere else");
+    entry(tmp.path(), "local", &digest, "    vault: none\n");
+
+    let r = run(tmp.path(), &cache, &["vault", "pull"]);
+    r.ok();
+    assert!(
+        r.stdout
+            .contains("1 named by the corpus; 0 fetched; 1 already cached; 0 unavailable"),
+        "{}",
+        r.said()
+    );
+    assert!(!r.stdout.contains("fetched "), "{}", r.said());
+    // The route is said as it is said for an uncached one: it is true either way.
+    assert!(
+        r.stderr.contains(&format!(
+            "kept local (`vault: none`): {digest} — the local cache and nowhere else"
+        )),
+        "{}",
+        r.said()
+    );
+    assert!(!pub_.path().join("sha256").exists(), "no store is written");
+    assert!(!priv_.path().join("sha256").exists(), "no store is written");
+    run(tmp.path(), &cache, &["vault", "path", &digest]).ok();
+}
+
+/// One the cache lacks has no store to come from, so it is unavailable and fails the pull.
+#[test]
+fn a_pull_counts_a_kept_local_artifact_the_cache_lacks_as_unavailable() {
+    let (pub_, priv_) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let tmp = repo(Some(&two_vaults(
+        pub_.path(),
+        "catalog",
+        priv_.path(),
+        "index",
+    )));
+    let cache = tmp.path().join("cache");
+    let digest = "5".repeat(64);
+    entry(tmp.path(), "local", &digest, "    vault: none\n");
+
+    let r = run(tmp.path(), &cache, &["vault", "pull"]);
+    r.failed();
+    assert!(
+        r.stdout
+            .contains("1 named by the corpus; 0 fetched; 0 already cached; 1 unavailable"),
+        "{}",
+        r.said()
+    );
+    assert!(
+        r.stderr.contains(&format!(
+            "kept local (`vault: none`): {digest} — the local cache and nowhere else"
+        )),
+        "{}",
+        r.said()
+    );
+    assert!(!pub_.path().join("sha256").exists(), "no store is written");
+    assert!(!priv_.path().join("sha256").exists(), "no store is written");
+}
+
 // ── named vaults, plural (#416) ──────────────────────────────────────────────
 
 /// **The load-bearing test of this phase.** A licensed document routes to the store whose
