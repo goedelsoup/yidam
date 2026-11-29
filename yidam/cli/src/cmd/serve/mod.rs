@@ -702,13 +702,13 @@ fn banner(state: &ServerState) {
     match &state.retrieval {
         #[cfg(feature = "vector-read")]
         Retrieval::Vector(idx) => eprintln!(
-            "vector index: {} row(s), model {} — `retrieve` uses semantic search",
+            "vector index: {} row(s), model {} — `retrieve` fuses vector and keyword rankings",
             idx.rows.len(),
             idx.model_id
         ),
         #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
         Retrieval::Remote(r) => eprintln!(
-            "vector index: {} — `retrieve` uses semantic search over corpus {}, model {}",
+            "vector index: {} — `retrieve` fuses vector and keyword rankings over corpus {}, model {}",
             r.index.describe(),
             r.corpus,
             r.model_id

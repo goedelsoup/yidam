@@ -538,7 +538,7 @@ the read-only overview.
 |---|---|
 | `graph` | The corpus graph: nodes, resolved edges, and the classes that license them |
 | `neighbors <node>` | One node's neighbourhood — the traversal `serve --mcp` performs. `--depth` |
-| `retrieve <words>` | Semantic search over corpus nodes — the retrieval `serve --mcp` performs. `--k`, `--class`, `--corpora`, `--where` |
+| `retrieve <words>` | Search over corpus nodes, fusing vector and keyword rankings — the retrieval `serve --mcp` performs. `--k`, `--class`, `--corpora`, `--where` |
 | `query <query>` | A typed path over the resolved graph |
 | `pack <query>` | A query's full answer filled to a token budget, with an account of what did not fit |
 | `estimate <query>` | What a query would cost before you run it |
@@ -2052,7 +2052,7 @@ wherever the client happened to spawn the process. That is what
 empty.
 
 **Both transports are in the default build**, and so is `vector-read`. It upgrades MCP's
-`retrieve` from keyword to semantic search and adds nothing else. A build without it still
+`retrieve` from keyword search alone to a fusion of vector and keyword rankings. It adds nothing else. A build without it still
 serves every other tool. It says `degraded` on the calls where the difference shows.
 
 **`serve --mcp` writes nothing unless the corpus says to.** With `[serve] record = true` in
