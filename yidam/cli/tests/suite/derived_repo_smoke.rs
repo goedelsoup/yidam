@@ -31,7 +31,6 @@ use crate::common;
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::Command;
 
 use common::{materialize, repo_root, tracked_under};
 
@@ -97,7 +96,7 @@ impl Derived {
         // from a corpus that did not exist when the template was written — so a repository
         // that skips this is one whose first push fails on content nobody wrote.
         if run_the_gate {
-            let out = Command::new(target.join(".yidam/bin/yidam"))
+            let out = common::cleared(target.join(".yidam/bin/yidam"))
                 .current_dir(target)
                 .arg("regen")
                 .output()
@@ -131,8 +130,16 @@ impl Derived {
     /// `MISE_TRUSTED_CONFIG_PATHS` rather than `mise trust`: the latter writes to the user's
     /// own trust store, and a test that mutates the machine it runs on is one nobody wants
     /// to run twice.
+    ///
+    /// In the environment [`common::yidam`] gives the binary, because every task here ends in
+    /// the pinned copy, which inherits what `mise` was started with (#1638). `mise` is not the
+    /// program under test, and that environment is still enough for it: it is found on the
+    /// handed-on `PATH`, the scaffold's `mise.toml` declares no tool to install, its trust
+    /// comes from the variable below, and its state and cache land under the suite's `HOME`.
+    /// Its global config and installs under the developer's own `HOME` are not read, which
+    /// is what a derived repository on a fresh machine meets too.
     fn mise(&self, args: &[&str]) -> std::process::Output {
-        Command::new("mise")
+        common::cleared("mise")
             .current_dir(self.path())
             .env("MISE_TRUSTED_CONFIG_PATHS", self.path())
             .env("MISE_YES", "1")
@@ -144,9 +151,9 @@ impl Derived {
             )
     }
 
-    /// Run the repository's own pinned binary.
+    /// Run the repository's own pinned binary, in the environment [`common::yidam`] gives.
     fn yidam(&self, args: &[&str]) -> std::process::Output {
-        Command::new(self.path().join(".yidam/bin/yidam"))
+        common::cleared(self.path().join(".yidam/bin/yidam"))
             .current_dir(self.path())
             .args(args)
             .output()

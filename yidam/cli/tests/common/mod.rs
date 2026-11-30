@@ -34,9 +34,30 @@ pub fn yidam() -> Command {
 /// Separate so a test can plant a variable in what the suite "exports" without
 /// `std::env::set_var`, which would race every other test thread.
 pub fn yidam_from(ambient: impl Fn(&str) -> Option<std::ffi::OsString>) -> Command {
+    cleared_from(env!("CARGO_BIN_EXE_yidam"), ambient)
+}
+
+/// Any program, started in the environment [`yidam`] gives the built binary.
+///
+/// For a program that is, or that goes on to start, a copy of the build which [`yidam`]
+/// cannot start itself: the pin `derived_repo_smoke` installs at `.yidam/bin/yidam` and the
+/// `mise` whose tasks resolve it, the shell `doctor` puts a link to the build on `PATH` for,
+/// and the `git` whose pre-commit hook `staged_gates` writes the build's path into
+/// ([`git::hooked_at`]). A child inherits its starter's environment, so started any other way
+/// the binary sees whatever the developer's shell exports (#1638). Started this way it sees
+/// [`PASSED_THROUGH`], [`PINNED`], and what the program in between adds of its own.
+pub fn cleared(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    cleared_from(program, |k| std::env::var_os(k))
+}
+
+/// [`cleared`], reading the suite's environment through `ambient`, as [`yidam_from`] does.
+pub fn cleared_from(
+    program: impl AsRef<std::ffi::OsStr>,
+    ambient: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Command {
     std::fs::create_dir_all(SUITE_HOME)
         .unwrap_or_else(|e| panic!("creating the suite's HOME at {SUITE_HOME}: {e}"));
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_yidam"));
+    let mut cmd = Command::new(program);
     cmd.env_clear();
     for k in PASSED_THROUGH {
         if let Some(v) = ambient(k) {

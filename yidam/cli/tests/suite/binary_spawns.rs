@@ -9,7 +9,7 @@
 //!
 //! ## The rule
 //!
-//! Two scans over every `.rs` under `tests/`, read from code (whole-line comments removed):
+//! Three scans over every `.rs` under `tests/`, read from code (whole-line comments removed):
 //!
 //! 1. **The name.** `CARGO_BIN_EXE_yidam` appears in code in `tests/common/mod.rs` and in the
 //!    files of [`MAY_NAME_THE_BINARY`], and nowhere else. Six files use it to copy or link
@@ -18,6 +18,13 @@
 //!    reason it is not a spawn.
 //! 2. **The spawn.** In every file but `tests/common/mod.rs`, no `Command::new(..)` takes the
 //!    macro, or a name bound from it with `let`, as its program. No file is excused.
+//! 3. **What a holder starts.** A file of [`MAY_NAME_THE_BINARY`] holds a copy, a link, a
+//!    script or a hook of the build, and the program it then starts may reach that: a shell
+//!    with the link on `PATH`, `mise` whose tasks resolve the pin, `git` running the hook. A
+//!    scan cannot tell which program will, so such a file writes no `Command::new(..)` at
+//!    all and starts everything through `common::cleared(..)`, which gives any program the
+//!    environment `common::yidam()` gives the binary (#1638). The files that still do are
+//!    listed in [`STILL_STARTS_BY_HAND`], with what they start, and the list is re-checked.
 //!
 //! The first scan is the one that holds. It forbids the *name*, as `git_spawns` forbids the
 //! `"git"` literal, because resolving what an arbitrary expression evaluates to needs a
@@ -34,9 +41,13 @@
 //! - The binary reached without its name: `std::env::current_exe()`, a path built from
 //!   `CARGO_MANIFEST_DIR` and `target`, `which`. Nothing under `tests/` does this today.
 //! - A `use std::process::Command as C` alias spelled `C::new(..)`.
-//! - Any program that is not `yidam`: `YIDAM_PREVIOUS_BIN` in `receipt_compat`, the pinned
-//!   copy in `derived_repo_smoke`, the test binary itself in `git_hygiene`. They do not name
-//!   `CARGO_BIN_EXE_yidam`, and this gate is about that one program.
+//! - Any program that is not `yidam`: `YIDAM_PREVIOUS_BIN` in `receipt_compat`, the test
+//!   binary itself in `git_hygiene`. They do not name `CARGO_BIN_EXE_yidam`, and this gate is
+//!   about that one program.
+//! - For the third scan, a hook started by a fixture `git` that is not
+//!   `common::git::hooked_at`: `common::git::git(..)` is not a `Command::new(..)` in the file,
+//!   so a commit in `staged_gates` that runs its hook through it is not seen. Nor is a holder
+//!   that starts a program through a helper defined in another file.
 //! - `assert_cmd`-style calls: the crate is not a dependency, so there is nothing to see. If
 //!   it is added, `Command::cargo_bin("yidam")` is a spawn this gate reads as nothing.
 //! - A trailing `// ..` comment naming the binary after code on the same line is read as
@@ -76,6 +87,25 @@ const MAY_NAME_THE_BINARY: &[(&str, &str)] = &[
     (
         "tests/suite/walkthrough_transcripts.rs",
         "puts its directory on `PATH` for a script that shells out to `yidam`",
+    ),
+];
+
+/// Files of [`MAY_NAME_THE_BINARY`] that still start a program with `Command::new(..)`, and
+/// what reaches the build through it.
+///
+/// May only shrink. Each entry is re-checked by
+/// [`every_exemption_is_still_describing_its_file`], and moving one onto `common::cleared(..)`
+/// means deleting it here.
+const STILL_STARTS_BY_HAND: &[(&str, &str)] = &[
+    (
+        "tests/suite/mcpb_bundle.rs",
+        "starts the copy packed into the bundle as the manifest's own command line, and \
+         `render-manifest.sh`, both in the suite's inherited environment",
+    ),
+    (
+        "tests/suite/walkthrough_transcripts.rs",
+        "starts `sh` for a page's setup fence with the build's directory on `PATH`, and the \
+         fence runs `yidam vault put` in the suite's inherited environment",
     ),
 ];
 
@@ -196,6 +226,14 @@ fn names_the_binary(text: &str) -> bool {
     code_of(text).contains(NAME)
 }
 
+/// Every `Command::new(..)` in `text`, whatever its program.
+fn hand_starts(text: &str) -> Vec<String> {
+    command_args(&code_of(text))
+        .into_iter()
+        .map(|arg| format!("Command::new({})", arg.trim()))
+        .collect()
+}
+
 /// The scans read a planted shape, and a quiet one, and the walk read files at all.
 #[test]
 fn the_gate_sees_what_it_is_looking_for() {
@@ -314,6 +352,96 @@ fn the_gate_sees_what_it_is_looking_for() {
         direct_spawns("// Command::new(env!(\"CARGO_BIN_EXE_yidam\"))").is_empty(),
         "the spawn scan grades comments"
     );
+
+    // The third scan: any program started by hand, and not one started through the helper.
+    for (shape, planted) in [
+        (
+            "a shell",
+            r#"let out = Command::new("/bin/sh").env("PATH", bin).output();"#,
+        ),
+        ("mise", "std::process::Command::new(\"mise\")\n.args(args)"),
+        (
+            "a copy",
+            "Command::new(self.path().join(\".yidam/bin/yidam\"))",
+        ),
+    ] {
+        assert_eq!(
+            hand_starts(planted).len(),
+            1,
+            "the hand-start scan cannot see {shape}"
+        );
+    }
+    for (shape, quiet) in [
+        ("the helper", r#"common::cleared("/bin/sh").output();"#),
+        ("the binary's helper", "crate::common::yidam().output();"),
+        ("prose", "// Command::new(\"mise\") inherits the shell"),
+    ] {
+        assert!(
+            hand_starts(quiet).is_empty(),
+            "the hand-start scan reads {shape} as a start"
+        );
+    }
+}
+
+/// `common::cleared(..)` gives any program the environment `common::yidam()` gives the
+/// binary: the same names, the same values, from a cleared start.
+#[test]
+fn the_cleared_helper_is_the_binary_s_environment() {
+    let ambient = |k: &str| Some(format!("ambient {k}").into());
+    let env = |cmd: &std::process::Command| -> Vec<(String, Option<String>)> {
+        let mut v: Vec<_> = cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let binary = common::yidam_from(ambient);
+    let other = common::cleared_from("/bin/sh", ambient);
+    assert_eq!(other.get_program(), "/bin/sh");
+    assert_eq!(env(&other), env(&binary));
+    // `Debug` prints `env -i` for a cleared environment; std has no accessor for it.
+    assert!(
+        format!("{other:?}").starts_with("env -i "),
+        "the program inherits this process's environment: {other:?}"
+    );
+    assert_eq!(
+        env(&common::cleared("mise")),
+        env(&common::yidam()),
+        "the helper reads this process's environment differently from `common::yidam()`"
+    );
+}
+
+/// A file that holds the binary's path starts nothing by hand: whatever it starts may reach
+/// the copy, the link or the hook it made, and inherit the shell's environment (#1638).
+#[test]
+fn a_file_holding_the_binary_starts_everything_through_the_helper() {
+    let excused: Vec<&str> = STILL_STARTS_BY_HAND.iter().map(|(f, _)| *f).collect();
+    let mut offenders = Vec::new();
+    for (path, text) in test_sources() {
+        if path == THIS_FILE || path == HELPER || excused.contains(&path.as_str()) {
+            continue;
+        }
+        if !names_the_binary(&text) {
+            continue;
+        }
+        for s in hand_starts(&text) {
+            offenders.push(format!("{path}: {s}"));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "these name the binary's path and start a program by hand:\n  {}\n\nThe program \
+         inherits the developer's shell, and so does the copy, link or hook of the build it \
+         reaches: an exported `YIDAM_ROOT`, AWS credentials, a git identity (#1638). Start it \
+         with `common::cleared(..)`, or a hook's commit with `common::git::hooked_at`.",
+        offenders.join("\n  ")
+    );
 }
 
 /// Only the helper builds the command; the files that name the path do not start it.
@@ -368,6 +496,21 @@ fn every_exemption_is_still_describing_its_file() {
             direct_spawns(&text).is_empty(),
             "{file} is exempted as not starting the binary ({why}) and it does. Move it onto \
              `common::yidam()`; it does not belong on this list."
+        );
+    }
+    let named: Vec<&str> = MAY_NAME_THE_BINARY.iter().map(|(f, _)| *f).collect();
+    for (file, what) in STILL_STARTS_BY_HAND {
+        assert!(
+            named.contains(file),
+            "{file} is excused for starting a program by hand ({what}) and is not on \
+             MAY_NAME_THE_BINARY, so the rule it is excused from does not apply. Delete the entry."
+        );
+        let text = std::fs::read_to_string(crate_dir().join(file))
+            .unwrap_or_else(|e| panic!("{file} is excused and unreadable: {e} ({what})"));
+        assert!(
+            !hand_starts(&text).is_empty(),
+            "{file} is excused for starting a program by hand ({what}) and no longer does. \
+             Delete the entry."
         );
     }
 }

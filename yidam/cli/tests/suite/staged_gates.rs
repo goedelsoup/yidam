@@ -11,7 +11,6 @@
 //! afterwards.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 
@@ -225,11 +224,7 @@ fn a_pre_commit_hook_gates_the_commit_it_is_run_for() {
         text.replace("tailwater.yml", "nowhere.yml"),
     )
     .unwrap();
-    let refused = common::git::raw_at(
-        root,
-        &["commit", "-a", "-q", "-m", "observe: break"],
-        common::git::FIXTURE_DATE,
-    );
+    let refused = hooked(root, &["commit", "-a", "-q", "-m", "observe: break"]);
     assert!(
         !refused.status.success(),
         "the hook let a broken commit through"
@@ -238,8 +233,19 @@ fn a_pre_commit_hook_gates_the_commit_it_is_run_for() {
     // The same break left unstaged while another file is committed: let through.
     std::fs::write(root.join("NOTES.md"), "notes\n").unwrap();
     git(root, &["add", "NOTES.md"]);
-    git(root, &["commit", "-q", "-m", "observe: notes"]);
+    let passed = hooked(root, &["commit", "-q", "-m", "observe: notes"]);
+    assert!(
+        passed.status.success(),
+        "the hook refused a commit of a clean index: {}",
+        String::from_utf8_lossy(&passed.stderr)
+    );
     assert_eq!(worktrees(root), 1);
+}
+
+/// A commit whose pre-commit hook starts the built binary, with git (and so the hook) in the
+/// environment `common::yidam()` gives the binary (#1638).
+fn hooked(root: &Path, args: &[&str]) -> std::process::Output {
+    common::git::hooked_at(root, args, common::git::FIXTURE_DATE)
 }
 
 /// The reports fixture with its corpus at `sub/`, below the repository's top level, its broken
@@ -289,18 +295,19 @@ fn a_pre_commit_hook_gates_a_commit_with_a_root_below_the_top_level() {
     let low_flow = root.join("sub/.yidam/corpus/concept/low-flow.yml");
     let text = std::fs::read_to_string(&low_flow).unwrap();
     std::fs::write(&low_flow, text.replace("tailwater.yml", "nowhere.yml")).unwrap();
-    let refused = common::git::raw_at(
-        root,
-        &["commit", "-a", "-q", "-m", "observe: break"],
-        common::git::FIXTURE_DATE,
-    );
+    let refused = hooked(root, &["commit", "-a", "-q", "-m", "observe: break"]);
     assert!(
         !refused.status.success(),
         "the hook let a broken commit through"
     );
     std::fs::write(root.join("NOTES.md"), "notes\n").unwrap();
     git(root, &["add", "NOTES.md"]);
-    git(root, &["commit", "-q", "-m", "observe: notes"]);
+    let passed = hooked(root, &["commit", "-q", "-m", "observe: notes"]);
+    assert!(
+        passed.status.success(),
+        "the hook refused a commit of a clean index: {}",
+        String::from_utf8_lossy(&passed.stderr)
+    );
     assert_eq!(worktrees(root), 1);
 }
 
@@ -502,7 +509,7 @@ fn the_corpus_gates_are_the_commands_that_take_staged() {
 fn a_staged_run_sweeps_an_exited_runs_files_and_not_a_running_ones() {
     let tmp = clean();
     let root = tmp.path();
-    let mut child = Command::new("true").spawn().unwrap();
+    let mut child = common::cleared("true").spawn().unwrap();
     let dead = child.id();
     child.wait().unwrap();
     let git_dir = root.join(".git");

@@ -12,7 +12,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 
@@ -700,8 +699,11 @@ fn vendor_contract_line() -> String {
 
 /// Run the vendor task's line in `root`, under the task's own `set -eu`, with `bin` as the
 /// whole of `PATH`. Returns stdout, and fails the test if the line would stop a re-vendor.
+///
+/// The shell is started in the environment [`crate::common::yidam`] gives the binary, because
+/// the `yidam` it finds on `PATH` is a link to the build and inherits the shell's (#1638).
 fn run_vendor_line(root: &Path, bin: &Path) -> String {
-    let out = Command::new("/bin/sh")
+    let out = crate::common::cleared("/bin/sh")
         .args(["-euc", &vendor_contract_line()])
         .current_dir(root)
         .env("PATH", bin)
