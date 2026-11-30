@@ -27,7 +27,7 @@ pub(crate) mod superseded;
 pub(crate) mod transport;
 
 pub(crate) use crate::cmd::operational::{refuse_epistemic, Detached, Writer};
-pub use audit::catalog_audit;
+pub use audit::{catalog_audit, CatalogAuditArgs};
 
 /// The author every catalog commit carries.
 ///
@@ -42,10 +42,10 @@ pub(crate) const AUTHOR_EMAIL: &str = "catalog@yidam";
 /// [`AUTHOR_NAME`] and [`AUTHOR_EMAIL`], as the writer takes them.
 pub(crate) const WHO: crate::cmd::operational::Who<'static> = (AUTHOR_NAME, AUTHOR_EMAIL);
 pub(crate) use extract::extract_in;
-pub use extract::{extract, ExtractOptions};
+pub use extract::{CatalogExtractArgs, ExtractOptions};
 pub use fetch::{fetch, FetchOptions};
 pub(crate) use fetch::{
     fetch_in, render as render_fetched, select as select_entries, EntryOutcome,
 };
 pub use location::parse_binding;
-pub use reconcile::{reconcile, ReconcileOptions};
+pub use reconcile::CatalogReconcileArgs;

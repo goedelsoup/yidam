@@ -30,6 +30,7 @@ mod binary_pin;
 mod binary_spawns;
 mod build_features;
 mod capability_run;
+mod catalog_diff_args;
 mod catalog_extract;
 mod catalog_extract_members;
 mod catalog_fetch;

@@ -551,6 +551,77 @@ fn render(entries: &[EntryOutcome], dry_run: bool) -> String {
     s
 }
 
+/// `yidam catalog-extract`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct CatalogExtractArgs {
+    /// One entry, by file stem or `name:`. Absent means every entry recording an artifact.
+    entry: Option<String>,
+    /// Report which artifacts would be read. Reads and writes nothing.
+    #[arg(long)]
+    dry_run: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl CatalogExtractArgs {
+    /// The options the extract takes. Reads nothing.
+    pub(crate) fn options(self) -> ExtractOptions {
+        ExtractOptions {
+            entry: self.entry,
+            dry_run: self.dry_run,
+            format: self.format.value,
+        }
+    }
+
+    /// Run `yidam catalog-extract` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        extract(&self.options())
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::CatalogExtractArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: CatalogExtractArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<CatalogExtractArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("catalog-extract").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn a_bare_extract_reads_every_entry_as_text() {
+        let o = try_parse(&[]).unwrap().options();
+        assert_eq!(o.entry, None);
+        assert!(!o.dry_run);
+        assert!(!o.format.is_json());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_option() {
+        let o = try_parse(&["--dry-run", "veto-message", "--format", "json"])
+            .unwrap()
+            .options();
+        assert_eq!(o.entry.as_deref(), Some("veto-message"));
+        assert!(o.dry_run);
+        assert!(o.format.is_json());
+    }
+
+    #[test]
+    fn an_extract_names_at_most_one_entry_and_takes_no_root() {
+        let e = try_parse(&["one", "two"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+        let e = try_parse(&["--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

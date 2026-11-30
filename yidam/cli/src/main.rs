@@ -142,12 +142,7 @@ enum Command {
     ///
     /// Writes the `<!-- REGEN: yidam catalog-audit -->` block in the repository's README.
     #[command(name = "catalog-audit")]
-    CatalogAudit {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    CatalogAudit(yidam::CatalogAuditArgs),
     /// Follow a catalog entry's declared address and record what came back.
     ///
     /// Fetches the bytes, files them in the local vault cache under their content address,
@@ -178,15 +173,7 @@ enum Command {
     /// `members:`. It is unpacked into the cache under its own digest and recorded with
     /// `member:` and `by: unzip`.
     #[command(name = "catalog-extract")]
-    CatalogExtract {
-        /// One entry, by file stem or `name:`. Absent means every entry recording an artifact.
-        entry: Option<String>,
-        /// Report which artifacts would be read. Reads and writes nothing.
-        #[arg(long)]
-        dry_run: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    CatalogExtract(yidam::CatalogExtractArgs),
     /// Retired: writes nothing, and the next release removes it.
     ///
     /// It rewrote a catalog entry's `used-by` list to match the citations. An entry no longer
@@ -194,15 +181,7 @@ enum Command {
     /// `yidam migrate used-by` deletes the stored lists. It exits 0 with an empty
     /// `reconciled`, and says on stderr when an entry still declares a list.
     #[command(name = "catalog-reconcile")]
-    CatalogReconcile {
-        /// One entry, by file stem or `name:`. A name matching no entry is refused.
-        entry: Option<String>,
-        /// Accepted for the guards that pass it. Nothing is written either way.
-        #[arg(long)]
-        dry_run: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    CatalogReconcile(yidam::CatalogReconcileArgs),
     /// The gate table, from `.github/workflows/ci.yml`.
     ///
     /// Writes the `<!-- REGEN: yidam gates -->` block in the repository's README: every
@@ -449,14 +428,7 @@ enum Command {
         root: RootArg,
     },
     /// Show corpus node and edge changes between two git refs
-    Diff {
-        #[command(flatten)]
-        root: RootArg,
-        /// Git range, e.g. `main..HEAD`, `HEAD~5`, `abc123..def456`
-        range: String,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Diff(yidam::DiffArgs),
     /// Ask what a code diff names that the ontology does not (RFC-0021).
     ///
     /// Read-only, and it never gates: every finding is a question about the corpus, and
@@ -472,15 +444,7 @@ enum Command {
     /// all — it refuses rather than reporting nothing, because nothing is what it also
     /// prints when your branch is genuinely clean.
     #[command(name = "check-diff")]
-    CheckDiff {
-        #[command(flatten)]
-        root: RootArg,
-        /// Git range, e.g. `main..HEAD`, `HEAD~5`, `abc123..def456`. Defaults to the
-        /// merge-base with `main` (or `master`) — this branch's worth of work.
-        range: Option<String>,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    CheckDiff(yidam::CheckDiffArgs),
     /// Bundle ontology, corpus, skills, decisions, and vector index into .yidam/bundle.yiz
     /// (backwards-compatible alias for `export --format bundle`)
     Bundle {
@@ -939,28 +903,10 @@ fn run() -> Result<()> {
         Command::CorpusIndex { root, format } => yidam::corpus_index(root.as_deref(), format.value),
         Command::IndexVerify(args) => args.run(),
         Command::IndexStatus { root, format } => yidam::index_status(root.as_deref(), format.value),
-        Command::CatalogAudit { root, format } => {
-            yidam::catalog_audit(root.as_deref(), format.value)
-        }
+        Command::CatalogAudit(args) => args.run(),
         Command::CatalogFetch(args) => args.run(),
-        Command::CatalogExtract {
-            entry,
-            dry_run,
-            format,
-        } => yidam::catalog_extract(&yidam::ExtractOptions {
-            entry,
-            dry_run,
-            format: format.value,
-        }),
-        Command::CatalogReconcile {
-            entry,
-            dry_run,
-            format,
-        } => yidam::catalog_reconcile(&yidam::ReconcileOptions {
-            entry,
-            dry_run,
-            format: format.value,
-        }),
+        Command::CatalogExtract(args) => args.run(),
+        Command::CatalogReconcile(args) => args.run(),
         Command::Gates { root } => yidam::gates(root.as_deref()),
         Command::Routes { root } => yidam::routes(root.as_deref()),
         Command::AgentsIndex { root } => yidam::agents_index(root.as_deref()),
@@ -1004,16 +950,8 @@ fn run() -> Result<()> {
         } => yidam::neighbors(root.as_deref(), &node, depth, format.value),
         Command::GraphCheck(args) => args.run(),
         Command::DecisionsLog { root } => yidam::decisions_log(root.as_deref()),
-        Command::Diff {
-            root,
-            range,
-            format,
-        } => yidam::diff_corpus(root.as_deref(), &range, format.value),
-        Command::CheckDiff {
-            root,
-            range,
-            format,
-        } => yidam::check_diff(root.as_deref(), range, format.value),
+        Command::Diff(args) => args.run(),
+        Command::CheckDiff(args) => args.run(),
         Command::Bundle { root } => yidam::bundle(root.as_deref()),
         Command::Export(args) => args.run(),
         Command::Embed(args) => args.run(),
