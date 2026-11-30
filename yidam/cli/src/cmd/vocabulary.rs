@@ -578,6 +578,26 @@ pub fn vocabulary(
     })
 }
 
+/// `yidam vocabulary`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct VocabularyArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Check this subject line against the vocabulary, the way `lint --commits`
+    /// checks a committed one — but before the commit exists
+    #[arg(long, value_name = "SUBJECT")]
+    check: Option<String>,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl VocabularyArgs {
+    /// Run `yidam vocabulary` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        vocabulary(self.root.as_deref(), self.check, self.format.value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -836,5 +856,62 @@ mod tests {
             EPISTEMIC_VERBS.len() + OPERATIONAL_VERBS.len()
         );
         assert!(r.verbs.iter().all(|v| v.when.is_empty()));
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::VocabularyArgs;
+
+    #[derive(Parser)]
+    struct VocabularyArgsHarness {
+        #[command(flatten)]
+        args: VocabularyArgs,
+    }
+
+    fn vocabulary_args(argv: &[&str]) -> Result<VocabularyArgs, clap::Error> {
+        VocabularyArgsHarness::try_parse_from(
+            std::iter::once("vocabulary").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn vocabulary_bare_lists_here_as_text() {
+        let a = vocabulary_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(a.check.is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn vocabulary_flags_land_in_their_own_fields() {
+        let a = vocabulary_args(&[
+            "--format",
+            "json",
+            "--check",
+            "add: a subject",
+            "--root",
+            "there",
+        ])
+        .unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert_eq!(a.check.as_deref(), Some("add: a subject"));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn vocabulary_takes_no_positional_subject() {
+        let e = vocabulary_args(&["add: a subject"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+
+    #[test]
+    fn vocabulary_refuses_a_format_it_does_not_have() {
+        let e = vocabulary_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
     }
 }

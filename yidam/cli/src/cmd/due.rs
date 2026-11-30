@@ -1360,8 +1360,74 @@ pub(crate) fn render(report: &DueReport, root: &Path) -> String {
     out
 }
 
+/// `yidam due`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct DueArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Exit nonzero when a clock is due. For a cron or CI job that wants a signal.
+    #[arg(long)]
+    strict: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl DueArgs {
+    /// Run `yidam due` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        due(self.root.as_deref(), self.strict, self.format.value)
+    }
+}
+
 mod coverage;
 mod template;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::DueArgs;
+
+    #[derive(Parser)]
+    struct DueArgsHarness {
+        #[command(flatten)]
+        args: DueArgs,
+    }
+
+    fn due_args(argv: &[&str]) -> Result<DueArgs, clap::Error> {
+        DueArgsHarness::try_parse_from(std::iter::once("due").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn due_bare_reads_here_as_text_and_is_not_strict() {
+        let a = due_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.strict);
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn due_flags_land_in_their_own_fields() {
+        let a = due_args(&["--format", "json", "--strict", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.strict);
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn due_strict_takes_no_value() {
+        let e = due_args(&["--strict=true"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::TooManyValues);
+    }
+
+    #[test]
+    fn due_refuses_a_format_it_does_not_have() {
+        let e = due_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+}

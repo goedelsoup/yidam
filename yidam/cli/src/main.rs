@@ -231,15 +231,7 @@ enum Command {
     /// for sources, `[[due.coverage]]` for lists, `[due]` for the other six. A clock with
     /// no interval reports what it measured and never comes due. Read-only, and offline
     /// but for one bounded `git ls-remote` against the template's origin.
-    Due {
-        #[command(flatten)]
-        root: RootArg,
-        /// Exit nonzero when a clock is due. For a cron or CI job that wants a signal.
-        #[arg(long)]
-        strict: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Due(yidam::DueArgs),
     /// Where is this repository in its loop, and what is the next act?
     ///
     /// One report in four halves: what is **owed** (`due`'s eight clocks), what is **in
@@ -322,15 +314,7 @@ enum Command {
     ///
     /// A query that does not typecheck refuses its block and exits 1. It never writes a `0`:
     /// a query that cannot run has not counted zero of anything.
-    Count {
-        #[command(flatten)]
-        root: RootArg,
-        /// The query to count, in `yidam query`'s language. Omit it to refresh every `count`
-        /// block instead — the form `yidam regen` runs
-        query: Option<String>,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Count(yidam::CountArgs),
     /// Quote a computed signal in prose and keep it current — `signal finding/x share`
     ///
     /// A calculator writes a value to `.yidam/computed/`, and a sentence quotes it. With a node
@@ -341,31 +325,11 @@ enum Command {
     ///
     /// The modifiers `percent`, `places=N` and `grouped` follow the name. A block that does not
     /// resolve keeps what it holds, is named, and exits 1.
-    Signal {
-        #[command(flatten)]
-        root: RootArg,
-        /// `<node-ref> <name> [modifiers]`. Omit them to refresh every `signal` block instead
-        words: Vec<String>,
-    },
+    Signal(yidam::SignalArgs),
     /// Report the corpus graph: nodes, resolved edges, and the classes that license them
-    Graph {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Graph(yidam::GraphArgs),
     /// Show the neighbourhood of one node — the traversal `serve --mcp` performs
-    Neighbors {
-        #[command(flatten)]
-        root: RootArg,
-        /// Node id, e.g. `concept/tailwater.yml` or `concept/tailwater`
-        node: String,
-        /// Maximum hops (default 1)
-        #[arg(long, default_value_t = 1)]
-        depth: usize,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Neighbors(yidam::NeighborsArgs),
     /// The graph gate CI runs: orphans, broken links, missing labels.
     ///
     /// Read-only. Exits nonzero when the graph does not hold together.
@@ -379,10 +343,7 @@ enum Command {
     /// does, so in practice the write is usually a no-op — which is how the claim survived.
     /// `yidam regen` runs it with the rest.
     #[command(name = "decisions-log")]
-    DecisionsLog {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    DecisionsLog(yidam::DecisionsLogArgs),
     /// Show corpus node and edge changes between two git refs
     Diff(yidam::DiffArgs),
     /// Ask what a code diff names that the ontology does not (RFC-0021).
@@ -523,21 +484,9 @@ enum Command {
     Schema(yidam::SchemaArgs),
     /// Inspect and validate samudaya/ seed files
     #[command(name = "samudaya-audit")]
-    SamudayaAudit {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    SamudayaAudit(yidam::SamudayaAuditArgs),
     /// Print the closed commit vocabulary, optionally checking one subject against it
-    Vocabulary {
-        #[command(flatten)]
-        root: RootArg,
-        /// Check this subject line against the vocabulary, the way `lint --commits`
-        /// checks a committed one — but before the commit exists
-        #[arg(long, value_name = "SUBJECT")]
-        check: Option<String>,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Vocabulary(yidam::VocabularyArgs),
     /// Read a set of derived repositories and report what they say about the prelude
     ///
     /// Points at one or more yidam-derived repositories and reports, per norm, how
@@ -870,11 +819,7 @@ fn run() -> Result<()> {
         Command::BundleStatus(args) => args.run(),
         Command::VaultStatus(args) => args.run(),
         Command::Doctor(args) => args.run(),
-        Command::Due {
-            root,
-            strict,
-            format,
-        } => yidam::due(root.as_deref(), strict, format.value),
+        Command::Due(args) => args.run(),
         Command::Cycle(args) => args.run(),
         Command::Hook { root, event } => yidam::hook(root.as_deref(), event),
         Command::Regen(args) => args.run(),
@@ -889,21 +834,12 @@ fn run() -> Result<()> {
         Command::Retrieve(args) => args.run(),
         Command::Pack(args) => args.run(),
         Command::Estimate(args) => args.run(),
-        Command::Count {
-            root,
-            query,
-            format,
-        } => yidam::count(root.as_deref(), query.as_deref(), format.value),
-        Command::Signal { root, words } => yidam::signal(root.as_deref(), &words),
-        Command::Graph { root, format } => yidam::graph(root.as_deref(), format.value),
-        Command::Neighbors {
-            root,
-            node,
-            depth,
-            format,
-        } => yidam::neighbors(root.as_deref(), &node, depth, format.value),
+        Command::Count(args) => args.run(),
+        Command::Signal(args) => args.run(),
+        Command::Graph(args) => args.run(),
+        Command::Neighbors(args) => args.run(),
         Command::GraphCheck(args) => args.run(),
-        Command::DecisionsLog { root } => yidam::decisions_log(root.as_deref()),
+        Command::DecisionsLog(args) => args.run(),
         Command::Diff(args) => args.run(),
         Command::CheckDiff(args) => args.run(),
         Command::Bundle { root } => yidam::bundle(root.as_deref()),
@@ -928,14 +864,10 @@ fn run() -> Result<()> {
         Command::Lint(args) => args.run(),
         Command::Migrate(args) => args.run(),
         Command::Schema(args) => args.run(),
-        Command::SamudayaAudit { root } => yidam::samudaya_audit(root.as_deref()),
+        Command::SamudayaAudit(args) => args.run(),
         Command::Record(args) => args.run(),
         Command::Sangha { root, format } => yidam::sangha(root.as_deref(), format.value),
-        Command::Vocabulary {
-            root,
-            check,
-            format,
-        } => yidam::vocabulary(root.as_deref(), check, format.value),
+        Command::Vocabulary(args) => args.run(),
         #[cfg(feature = "tonpa")]
         Command::Tonpa { root, sub } => block_on(yidam::tonpa::run(sub, root.as_deref())),
         // Not `block_on`: every vault operation this build has is synchronous, and the

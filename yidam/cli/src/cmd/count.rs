@@ -275,6 +275,29 @@ pub fn block(root: Option<&Path>) -> Result<()> {
     );
 }
 
+/// `yidam count`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct CountArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// The query to count, in `yidam query`'s language. Omit it to refresh every `count`
+    /// block instead — the form `yidam regen` runs
+    query: Option<String>,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl CountArgs {
+    /// Run `yidam count` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        count(
+            self.root.as_deref(),
+            self.query.as_deref(),
+            self.format.value,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,5 +379,52 @@ mod tests {
                 ("person".to_string(), "person".to_string()),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::CountArgs;
+
+    #[derive(Parser)]
+    struct CountArgsHarness {
+        #[command(flatten)]
+        args: CountArgs,
+    }
+
+    fn count_args(argv: &[&str]) -> Result<CountArgs, clap::Error> {
+        CountArgsHarness::try_parse_from(std::iter::once("count").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn count_bare_refreshes_here() {
+        let a = count_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(a.query.is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn count_flags_land_in_their_own_fields() {
+        let a = count_args(&["--format", "json", "district", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert_eq!(a.query.as_deref(), Some("district"));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn count_takes_one_query_word() {
+        let e = count_args(&["district", "person"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+
+    #[test]
+    fn count_refuses_a_format_it_does_not_have() {
+        let e = count_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
     }
 }

@@ -511,6 +511,48 @@ pub fn graph(root: Option<&std::path::Path>, format: crate::report::Format) -> R
     crate::report::finish(&root, format, data, |r| println!("{}", render_graph(r)))
 }
 
+/// `yidam graph`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct GraphArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl GraphArgs {
+    /// Run `yidam graph` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        graph(self.root.as_deref(), self.format.value)
+    }
+}
+
+/// `yidam neighbors`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct NeighborsArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Node id, e.g. `concept/tailwater.yml` or `concept/tailwater`
+    node: String,
+    /// Maximum hops (default 1)
+    #[arg(long, default_value_t = 1)]
+    depth: usize,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl NeighborsArgs {
+    /// Run `yidam neighbors` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        neighbors(
+            self.root.as_deref(),
+            &self.node,
+            self.depth,
+            self.format.value,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -778,5 +820,102 @@ mod tests {
     fn an_empty_corpus_says_so() {
         let (_t, root, _corpus) = corpus();
         assert!(render_graph(&graph_data(&Corpus::open(&root))).contains("Empty corpus"));
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{GraphArgs, NeighborsArgs};
+
+    #[derive(Parser)]
+    struct GraphArgsHarness {
+        #[command(flatten)]
+        args: GraphArgs,
+    }
+
+    fn graph_args(argv: &[&str]) -> Result<GraphArgs, clap::Error> {
+        GraphArgsHarness::try_parse_from(std::iter::once("graph").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn graph_bare_reads_here_as_text() {
+        let a = graph_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn graph_flags_land_in_their_own_fields() {
+        let a = graph_args(&["--format", "json", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn graph_refuses_a_format_it_does_not_have() {
+        let e = graph_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+
+    #[derive(Parser)]
+    struct NeighborsArgsHarness {
+        #[command(flatten)]
+        args: NeighborsArgs,
+    }
+
+    fn neighbors_args(argv: &[&str]) -> Result<NeighborsArgs, clap::Error> {
+        NeighborsArgsHarness::try_parse_from(
+            std::iter::once("neighbors").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn neighbors_of_a_node_reads_here_one_hop_as_text() {
+        let a = neighbors_args(&["concept/tailwater"]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert_eq!(a.node, "concept/tailwater");
+        assert_eq!(a.depth, 1);
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn neighbors_flags_land_in_their_own_fields() {
+        let a = neighbors_args(&[
+            "--depth",
+            "3",
+            "concept/tailwater",
+            "--format",
+            "json",
+            "--root",
+            "there",
+        ])
+        .unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert_eq!(a.node, "concept/tailwater");
+        assert_eq!(a.depth, 3);
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn neighbors_needs_a_node() {
+        let e = neighbors_args(&[]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+
+    #[test]
+    fn neighbors_refuses_a_depth_that_is_not_a_count() {
+        let e = neighbors_args(&["concept/tailwater", "--depth", "many"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::ValueValidation);
+    }
+
+    #[test]
+    fn neighbors_refuses_a_format_it_does_not_have() {
+        let e = neighbors_args(&["concept/tailwater", "--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
     }
 }
