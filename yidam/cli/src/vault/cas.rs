@@ -79,10 +79,11 @@ impl ContentHash {
     }
 
     /// The digest of bytes already in memory.
+    ///
+    /// It is [`crate::deps::sha256_hex`], the crate's one such digest (#1867), so a vault key
+    /// and a lock's hash of the same bytes are one string.
     pub fn of_bytes(bytes: &[u8]) -> Self {
-        let mut h = Sha256::new();
-        h.update(bytes);
-        Self(hex::encode(h.finalize()))
+        Self(crate::deps::sha256_hex(bytes))
     }
 
     /// The digest of a file, read in chunks.
