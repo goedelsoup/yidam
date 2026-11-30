@@ -1297,64 +1297,181 @@ fn list(at: Option<&Path>) -> Result<()> {
     require_yidam_repo(&root)?;
     let vaults = configured(&root)?;
     if vaults.is_empty() {
-        println!("No vault configured.");
-        println!();
-        println!(
-            "  Artifacts are kept in the local cache at {} and go nowhere else.",
-            cache.root().display()
-        );
-        println!("  Declare a store in `.yidam/config.toml` to keep them somewhere durable:");
-        println!();
-        println!("    [vault.{}]", vault::DEFAULT_VAULT);
-        println!("    url      = \"file:///mnt/archive/yidam\"");
-        println!("    audience = \"Who can read this store, and why that is acceptable.\"");
-        println!();
-        println!(
-            "  A second vault declares `holds` — one of {} — and so does the first.",
-            vault::ARTIFACT_KINDS.join(", ")
-        );
+        print!("{}", list_unconfigured(cache.root()));
         return Ok(());
     }
 
     // What actually routes where, rather than what each vault claims. The two differ wherever
     // a record names a vault itself, and the claim alone would not show that.
     let routed = plan(&root, &vaults, None, None).unwrap_or_default();
-    for (name, cfg) in vaults.iter() {
-        println!("{name}");
-        println!("  url       {}", cfg.url);
-        println!("  audience  {}", cfg.audience());
-        println!("  holds     {}", cfg.holds_display());
-        let n = routed
+    let plan = plan_list(&vaults, &routed);
+    open_list(&plan, &Stores, &mut render_list_step);
+    println!("{}", list_cache_line(cache.root()));
+    Ok(())
+}
+
+// ── list: decide, then open, then say (#1643) ────────────────────────────────
+//
+// The same three steps as a status. A **plan** says which vaults are listed and how many
+// artifacts the corpus routes to each; it reads nothing but the configuration and what the
+// corpus names. An **open** is the only code in this path that opens a store, and it says
+// whether each one opened as a value, handed on as each vault is done. **Rendering** prints
+// each vault's block as it is handed on, and then the cache.
+
+/// What a `vault list` lists, settled before any store is opened.
+struct ListPlan<'a> {
+    /// Every declared vault, in name order.
+    vaults: Vec<VaultList<'a>>,
+}
+
+/// One declared vault, and what the corpus routes to it.
+struct VaultList<'a> {
+    name: &'a str,
+    cfg: &'a vault::VaultConfig,
+    /// How many artifacts the corpus routes here, by record or by kind.
+    routed: usize,
+}
+
+/// Count what routes to each declared vault. Reads nothing; opens nothing.
+fn plan_list<'a>(vaults: &'a Vaults, routed: &[Routed]) -> ListPlan<'a> {
+    ListPlan {
+        vaults: vaults
             .iter()
-            .filter(|r| matches!(&r.dest, Dest::Vault(v) if v == name))
-            .count();
-        println!(
-            "  routed    {n} artifact{} the corpus names",
-            if n == 1 { "" } else { "s" }
-        );
-        // Whether the store can actually be opened is worth knowing here, because the
-        // alternative is learning it from the first `get` that needed it. The path is already
-        // on the line above, so say only whether it worked — and when it did not, say why, at
-        // the width the rest of the block uses.
-        match vault::open(name, cfg) {
-            Ok(_) => println!("  store     ready"),
-            Err(e) => {
-                let mut lines = e
-                    .to_string()
-                    .lines()
-                    .map(str::to_string)
-                    .collect::<Vec<_>>();
-                let first = lines.first().cloned().unwrap_or_default();
-                println!("  store     unusable — {first}");
-                for rest in lines.drain(1..) {
-                    println!("            {}", rest.trim());
-                }
+            .map(|(name, cfg)| VaultList {
+                name,
+                cfg,
+                routed: routed
+                    .iter()
+                    .filter(|r| matches!(&r.dest, Dest::Vault(v) if v == name))
+                    .count(),
+            })
+            .collect(),
+    }
+}
+
+/// Whether a vault's store could be opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Opened {
+    Ready,
+    /// It could not, and the error, whole, in its own words.
+    Unusable(String),
+}
+
+/// One vault a `vault list` has opened: what it declares, what routes to it, and whether its
+/// store opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ListStep {
+    name: String,
+    url: String,
+    audience: String,
+    holds: String,
+    routed: usize,
+    store: Opened,
+}
+
+/// Open each vault's store in name order and hand on what each declares and whether it opened.
+///
+/// Whether the store can actually be opened is worth knowing here, because the alternative is
+/// learning it from the first `get` that needed it. A store that cannot be opened is reported,
+/// not fatal: the vaults after it are still opened.
+fn open_list(
+    plan: &ListPlan<'_>,
+    transport: &dyn Transport,
+    emit: &mut dyn FnMut(&ListStep),
+) -> Vec<ListStep> {
+    let mut log = Log::new(emit);
+    for v in &plan.vaults {
+        let store = match transport.open(v.name, v.cfg) {
+            Ok(_) => Opened::Ready,
+            Err(e) => Opened::Unusable(e.to_string()),
+        };
+        log.push(ListStep {
+            name: v.name.to_string(),
+            url: v.cfg.url.clone(),
+            audience: v.cfg.audience().to_string(),
+            holds: v.cfg.holds_display(),
+            routed: v.routed,
+            store,
+        });
+    }
+    log.steps
+}
+
+/// The block a vault's step prints, every newline included: the name, what it declares, what
+/// routes to it, whether its store opened, and a blank line under it.
+///
+/// The url is already on its own line, so the store line says only whether it worked — and
+/// when it did not, says why, at the width the rest of the block uses.
+fn list_step_text(step: &ListStep) -> String {
+    let mut out = String::new();
+    let n = step.routed;
+    let _ = writeln!(out, "{}", step.name);
+    let _ = writeln!(out, "  url       {}", step.url);
+    let _ = writeln!(out, "  audience  {}", step.audience);
+    let _ = writeln!(out, "  holds     {}", step.holds);
+    let _ = writeln!(
+        out,
+        "  routed    {n} artifact{} the corpus names",
+        if n == 1 { "" } else { "s" }
+    );
+    match &step.store {
+        Opened::Ready => {
+            let _ = writeln!(out, "  store     ready");
+        }
+        Opened::Unusable(why) => {
+            let mut lines = why.lines();
+            let _ = writeln!(
+                out,
+                "  store     unusable — {}",
+                lines.next().unwrap_or_default()
+            );
+            for rest in lines {
+                let _ = writeln!(out, "            {}", rest.trim());
             }
         }
-        println!();
     }
-    println!("  cache     {}", cache.root().display());
-    Ok(())
+    let _ = writeln!(out);
+    out
+}
+
+fn render_list_step(step: &ListStep) {
+    print!("{}", list_step_text(step));
+}
+
+/// The line under every vault's block: where this machine's cache is, without its newline.
+fn list_cache_line(cache: &Path) -> String {
+    format!("  cache     {}", cache.display())
+}
+
+/// What `vault list` prints when no vault is declared, every newline included: where
+/// artifacts are kept instead, and the shape of a declaration.
+fn list_unconfigured(cache: &Path) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "No vault configured.");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "  Artifacts are kept in the local cache at {} and go nowhere else.",
+        cache.display()
+    );
+    let _ = writeln!(
+        out,
+        "  Declare a store in `.yidam/config.toml` to keep them somewhere durable:"
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(out, "    [vault.{}]", vault::DEFAULT_VAULT);
+    let _ = writeln!(out, "    url      = \"file:///mnt/archive/yidam\"");
+    let _ = writeln!(
+        out,
+        "    audience = \"Who can read this store, and why that is acceptable.\""
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "  A second vault declares `holds` — one of {} — and so does the first.",
+        vault::ARTIFACT_KINDS.join(", ")
+    );
+    out
 }
 
 fn put(path: &Path) -> Result<()> {
@@ -1629,40 +1746,157 @@ fn path_of(sha256: &str) -> Result<()> {
 
 fn verify() -> Result<()> {
     let cache = cache()?;
-    let entries = cache.entries()?;
-    if entries.is_empty() {
-        println!("Nothing cached at {}.", cache.root().display());
+    let plan = plan_verify(&cache)?;
+    if plan.entries.is_empty() {
+        println!("{}", verify_nothing(&cache));
         return Ok(());
     }
+    let outcome = check_verify(&plan, &mut render_verify_step);
+    // A cache that cannot be read ends the command where it happened, with the warnings
+    // already said and no count under them.
+    if let Some(e) = outcome.stopped {
+        return Err(e);
+    }
+    print!("{}", verify_summary(&plan, &outcome));
+    outcome.verdict()
+}
 
-    let mut corrupt = Vec::new();
-    for hash in &entries {
-        match cache.verify(hash)? {
-            Verdict::Intact => {}
-            Verdict::Corrupt { found } => corrupt.push((hash.clone(), found)),
-            // Listed a moment ago and gone now. Rare, and not a corpus problem — report it
-            // as what it is rather than folding it into corruption, which means something
-            // much worse.
-            Verdict::Absent => eprintln!("warning: {hash} disappeared while being verified"),
+// ── verify: list, then re-hash, then say (#1643) ─────────────────────────────
+//
+// The same three steps as a gc. A **plan** lists the cache; it hashes nothing. A **check** is
+// the only code in this path that reads an artifact's bytes, and it says what it found for
+// each as a value, handed on as each is re-hashed, and returns the error that stopped it, if
+// one did. **Rendering** prints a warning for each artifact that went missing as the check
+// meets it, then the count, then each artifact that is not what its name claims.
+
+/// What a `vault verify` re-hashes, settled before any artifact is read.
+struct VerifyPlan<'a> {
+    cache: &'a Cache,
+    /// Every artifact the cache holds, in the cache's own order.
+    entries: Vec<ContentHash>,
+}
+
+/// List the cache. Reads no artifact's bytes.
+fn plan_verify(cache: &Cache) -> Result<VerifyPlan<'_>> {
+    Ok(VerifyPlan {
+        cache,
+        entries: cache.entries()?,
+    })
+}
+
+/// What one cached artifact turned out to be, in the order the check met it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum VerifyStep {
+    /// Its bytes hash to the name it is filed under.
+    Intact(ContentHash),
+    /// They do not: the name it is filed under, and what its bytes hash to.
+    Corrupt {
+        expected: ContentHash,
+        found: ContentHash,
+    },
+    /// Listed a moment ago and gone now. Rare, and not a corpus problem — reported as what it
+    /// is rather than folded into corruption, which means something much worse.
+    Vanished(ContentHash),
+}
+
+/// What a `vault verify` found.
+#[derive(Debug, Default)]
+struct VerifyOutcome {
+    steps: Vec<VerifyStep>,
+    /// The error that ended the check early, if one did.
+    stopped: Option<anyhow::Error>,
+}
+
+impl VerifyOutcome {
+    /// Each artifact that is not what its name claims, with what its bytes hash to.
+    fn corrupt(&self) -> Vec<(&ContentHash, &ContentHash)> {
+        self.steps
+            .iter()
+            .filter_map(|s| match s {
+                VerifyStep::Corrupt { expected, found } => Some((expected, found)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// An error naming how many cached artifacts do not match their name.
+    fn verdict(&self) -> Result<()> {
+        let corrupt = self.corrupt().len();
+        if corrupt > 0 {
+            bail!("{}", corrupt_verdict(corrupt));
         }
+        Ok(())
     }
+}
 
-    println!(
-        "{} artifact{} at {}",
-        entries.len(),
-        if entries.len() == 1 { "" } else { "s" },
-        cache.root().display()
+/// Re-hash every artifact the plan lists, in order. A failure to read one ends the check where
+/// it happened: what was found before it comes back with the error, and nothing after it is
+/// read.
+fn check_verify(plan: &VerifyPlan<'_>, emit: &mut dyn FnMut(&VerifyStep)) -> VerifyOutcome {
+    let mut log = Log::new(emit);
+    let walked = (|| -> Result<()> {
+        for hash in &plan.entries {
+            log.push(match plan.cache.verify(hash)? {
+                Verdict::Intact => VerifyStep::Intact(hash.clone()),
+                Verdict::Corrupt { found } => VerifyStep::Corrupt {
+                    expected: hash.clone(),
+                    found,
+                },
+                Verdict::Absent => VerifyStep::Vanished(hash.clone()),
+            });
+        }
+        Ok(())
+    })();
+    VerifyOutcome {
+        steps: log.steps,
+        stopped: walked.err(),
+    }
+}
+
+/// The line a step says on stderr the moment it is found, without its newline: the warning
+/// for an artifact that went missing, and nothing for the others.
+fn verify_step_text(step: &VerifyStep) -> Option<String> {
+    match step {
+        VerifyStep::Vanished(hash) => {
+            Some(format!("warning: {hash} disappeared while being verified"))
+        }
+        VerifyStep::Intact(_) | VerifyStep::Corrupt { .. } => None,
+    }
+}
+
+fn render_verify_step(step: &VerifyStep) {
+    if let Some(text) = verify_step_text(step) {
+        eprintln!("{text}");
+    }
+}
+
+/// The line for a cache that holds nothing, without its newline.
+fn verify_nothing(cache: &Cache) -> String {
+    format!("Nothing cached at {}.", cache.root().display())
+}
+
+/// The lines after the check, every newline included: how many artifacts the cache holds, and
+/// either that all are intact or each one that is not, with what its bytes hash to.
+fn verify_summary(plan: &VerifyPlan<'_>, outcome: &VerifyOutcome) -> String {
+    let mut out = String::new();
+    let n = plan.entries.len();
+    let _ = writeln!(
+        out,
+        "{n} artifact{} at {}",
+        if n == 1 { "" } else { "s" },
+        plan.cache.root().display()
     );
+    let corrupt = outcome.corrupt();
     if corrupt.is_empty() {
-        println!("All intact.");
-        return Ok(());
+        let _ = writeln!(out, "All intact.");
+        return out;
     }
-    println!();
-    for (expected, found) in &corrupt {
-        println!("corrupt  {expected}");
-        println!("         hashes to {found}");
+    let _ = writeln!(out);
+    for (expected, found) in corrupt {
+        let _ = writeln!(out, "corrupt  {expected}");
+        let _ = writeln!(out, "         hashes to {found}");
     }
-    bail!("{}", corrupt_verdict(corrupt.len()))
+    out
 }
 
 /// The sentence `verify` ends a failing run with, agreeing with how many artifacts are corrupt.
@@ -5727,5 +5961,390 @@ mod tests {
         );
         assert_eq!(std::fs::read(&dest).unwrap(), b"to copy");
         assert!(cache.contains(&hash));
+    }
+
+    // ── list through a fake transport (#1643) ────────────────────────────────
+
+    /// What a list open did: every step it handed on, in order, and what it returned.
+    fn run_list(plan: &ListPlan<'_>, transport: &dyn Transport) -> Vec<ListStep> {
+        let mut emitted = Vec::new();
+        let returned = open_list(plan, transport, &mut |s: &ListStep| emitted.push(s.clone()));
+        assert_eq!(emitted, returned, "each step is handed on as it is taken");
+        returned
+    }
+
+    fn list_step(
+        name: &str,
+        audience: &str,
+        holds: &str,
+        routed: usize,
+        store: Opened,
+    ) -> ListStep {
+        ListStep {
+            name: name.to_string(),
+            url: "file:///nowhere".to_string(),
+            audience: audience.to_string(),
+            holds: holds.to_string(),
+            routed,
+            store,
+        }
+    }
+
+    #[test]
+    fn a_list_plan_counts_what_routes_to_each_vault_in_name_order() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let v = vaults(&[
+            ("sources", "the sangha", &["index"]),
+            ("default", "anyone", &["catalog"]),
+            ("unused", "nobody", &["bundle"]),
+        ]);
+        let mut routed = vec![
+            named(&cache, tmp.path(), "one", None, false),
+            named(&cache, tmp.path(), "two", Some("sources"), false),
+            named(&cache, tmp.path(), "three", None, false),
+            named(&cache, tmp.path(), "four", Some("sources"), false),
+            named(&cache, tmp.path(), "five", None, false),
+            named(&cache, tmp.path(), "kept", Some("none"), false),
+        ];
+        let mut lost = named(&cache, tmp.path(), "lost", None, false);
+        lost.dest = Dest::Nowhere("no vault holds it".to_string());
+        routed.push(lost);
+
+        let plan = plan_list(&v, &routed);
+        let said: Vec<_> = plan
+            .vaults
+            .iter()
+            .map(|l| (l.name, l.routed, l.cfg.clone()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("default", 3, cfg("anyone", &["catalog"])),
+                ("sources", 2, cfg("the sangha", &["index"])),
+                ("unused", 0, cfg("nobody", &["bundle"])),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_opens_every_vault_in_name_order_and_one_that_does_not_open_stops_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let v = abc();
+        let routed = vec![
+            named(&cache, tmp.path(), "to-c", Some("c"), false),
+            named(&cache, tmp.path(), "to-a", Some("a"), false),
+            named(&cache, tmp.path(), "to-c-too", Some("c"), false),
+        ];
+        let plan = plan_list(&v, &routed);
+        let fake = Fake::default();
+        let steps = run_list(&plan, &Faulty(fake.clone()));
+
+        assert_eq!(
+            steps,
+            [
+                list_step(
+                    "a",
+                    "anyone",
+                    "catalog",
+                    1,
+                    Opened::Unusable(
+                        "no credentials for `a`\n  set YIDAM_VAULT_A_ACCESS_KEY_ID".to_string()
+                    )
+                ),
+                list_step("b", "anyone", "index", 0, Opened::Ready),
+                list_step("c", "anyone", "bundle", 2, Opened::Ready),
+            ]
+        );
+        // `b` opens a store that is never asked anything; only `c` reaches the fake.
+        assert_eq!(fake.calls(), ["open c"]);
+    }
+
+    #[test]
+    fn a_list_step_prints_its_vault_as_a_block_with_a_blank_line_under_it() {
+        assert_eq!(
+            list_step_text(&list_step("default", "anyone", "catalog", 1, Opened::Ready)),
+            "default\n\
+             \x20 url       file:///nowhere\n\
+             \x20 audience  anyone\n\
+             \x20 holds     catalog\n\
+             \x20 routed    1 artifact the corpus names\n\
+             \x20 store     ready\n\
+             \n"
+        );
+        assert_eq!(
+            list_step_text(&list_step(
+                "sources",
+                "the sangha",
+                "everything",
+                0,
+                Opened::Ready
+            )),
+            "sources\n\
+             \x20 url       file:///nowhere\n\
+             \x20 audience  the sangha\n\
+             \x20 holds     everything\n\
+             \x20 routed    0 artifacts the corpus names\n\
+             \x20 store     ready\n\
+             \n"
+        );
+    }
+
+    #[test]
+    fn a_list_step_whose_store_did_not_open_says_why_under_the_store_line() {
+        let step = list_step(
+            "a",
+            "anyone",
+            "index, bundle",
+            2,
+            Opened::Unusable("no credentials for `a`\n  set this  \n\tor that".to_string()),
+        );
+        assert_eq!(
+            list_step_text(&step),
+            "a\n\
+             \x20 url       file:///nowhere\n\
+             \x20 audience  anyone\n\
+             \x20 holds     index, bundle\n\
+             \x20 routed    2 artifacts the corpus names\n\
+             \x20 store     unusable — no credentials for `a`\n\
+             \x20           set this\n\
+             \x20           or that\n\
+             \n"
+        );
+        let one_line = list_step("a", "anyone", "index", 2, Opened::Unusable("down".into()));
+        assert_eq!(
+            list_step_text(&one_line),
+            "a\n\
+             \x20 url       file:///nowhere\n\
+             \x20 audience  anyone\n\
+             \x20 holds     index\n\
+             \x20 routed    2 artifacts the corpus names\n\
+             \x20 store     unusable — down\n\
+             \n"
+        );
+    }
+
+    #[test]
+    fn a_list_with_no_vault_says_where_artifacts_are_kept_and_shows_the_shape() {
+        assert_eq!(
+            list_unconfigured(Path::new("/var/cache/yidam")),
+            "No vault configured.\n\
+             \n\
+             \x20 Artifacts are kept in the local cache at /var/cache/yidam and go nowhere else.\n\
+             \x20 Declare a store in `.yidam/config.toml` to keep them somewhere durable:\n\
+             \n\
+             \x20   [vault.default]\n\
+             \x20   url      = \"file:///mnt/archive/yidam\"\n\
+             \x20   audience = \"Who can read this store, and why that is acceptable.\"\n\
+             \n\
+             \x20 A second vault declares `holds` — one of catalog, index, embeddings, bundle — \
+             and so does the first.\n"
+        );
+        assert_eq!(
+            list_cache_line(Path::new("/var/cache/yidam")),
+            "  cache     /var/cache/yidam"
+        );
+    }
+
+    // ── verify against a real cache directory (#1643) ────────────────────────
+
+    /// What a verify check did: every step it handed on, and the error that stopped it.
+    fn run_verify(plan: &VerifyPlan<'_>) -> VerifyOutcome {
+        let mut emitted = Vec::new();
+        let outcome = check_verify(plan, &mut |s: &VerifyStep| emitted.push(s.clone()));
+        assert_eq!(
+            emitted, outcome.steps,
+            "each step is handed on as it is taken"
+        );
+        outcome
+    }
+
+    /// File `body` in `cache` under its own digest.
+    fn cache_bytes(cache: &Cache, tmp: &Path, body: &[u8]) -> ContentHash {
+        let hash = ContentHash::of_bytes(body);
+        let src = tmp.join(format!("{}.src", &hash.as_str()[..8]));
+        std::fs::write(&src, body).unwrap();
+        cache.put_file(&src, &hash).unwrap();
+        hash
+    }
+
+    /// Three digests in the cache's order, each filed under its own bytes.
+    fn three_cached(cache: &Cache, tmp: &Path) -> [ContentHash; 3] {
+        let mut hashes =
+            [b"first".as_slice(), b"second", b"third"].map(|body| cache_bytes(cache, tmp, body));
+        hashes.sort();
+        hashes
+    }
+
+    #[test]
+    fn a_verify_plan_lists_every_cached_artifact_in_the_cache_s_order() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        assert_eq!(plan_verify(&cache).unwrap().entries, Vec::new());
+
+        let [x, y, z] = three_cached(&cache, tmp.path());
+        // A rotted artifact is still listed: the plan reads no bytes.
+        std::fs::write(cache.path_of(&y), b"rotted").unwrap();
+        assert_eq!(plan_verify(&cache).unwrap().entries, [x, y, z]);
+    }
+
+    #[test]
+    fn a_verify_check_says_what_each_artifact_is_in_the_order_it_meets_them() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let [x, y, z] = three_cached(&cache, tmp.path());
+        let plan = plan_verify(&cache).unwrap();
+        // After the listing: `x` goes missing and `z` rots.
+        std::fs::remove_file(cache.path_of(&x)).unwrap();
+        std::fs::write(cache.path_of(&z), b"rotted").unwrap();
+
+        let outcome = run_verify(&plan);
+        assert!(outcome.stopped.is_none(), "{:?}", outcome.stopped);
+        assert_eq!(
+            outcome.steps,
+            [
+                VerifyStep::Vanished(x.clone()),
+                VerifyStep::Intact(y),
+                VerifyStep::Corrupt {
+                    expected: z.clone(),
+                    found: ContentHash::of_bytes(b"rotted"),
+                },
+            ]
+        );
+        let said: Vec<_> = outcome.steps.iter().filter_map(verify_step_text).collect();
+        assert_eq!(
+            said,
+            [format!("warning: {x} disappeared while being verified")]
+        );
+        assert_eq!(
+            outcome.verdict().unwrap_err().to_string(),
+            "1 cached artifact does not match the name it is filed under. Delete it and fetch \
+             again; the digest in the corpus is what is authoritative."
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_verify_that_cannot_read_an_artifact_stops_there_with_what_it_found_before() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let [x, y, z] = three_cached(&cache, tmp.path());
+        std::fs::write(cache.path_of(&z), b"rotted").unwrap();
+        let locked = cache.path_of(&y);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&locked).is_ok() {
+            // Running as a user no permission stops; there is nothing to hold here.
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+            return;
+        }
+
+        let outcome = run_verify(&plan_verify(&cache).unwrap());
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(outcome.steps, [VerifyStep::Intact(x)]);
+        assert_eq!(
+            outcome.stopped.map(|e| e.to_string()),
+            Some(format!("opening {} to hash", locked.display()))
+        );
+    }
+
+    #[test]
+    fn a_verify_summary_counts_every_listed_artifact_and_says_all_are_intact() {
+        let cache = Cache::at("/var/cache/yidam");
+        let [x, y, z] = [b"x".as_slice(), b"y", b"z"].map(ContentHash::of_bytes);
+        let one = VerifyPlan {
+            cache: &cache,
+            entries: vec![x.clone()],
+        };
+        let intact = VerifyOutcome {
+            steps: vec![VerifyStep::Intact(x.clone())],
+            stopped: None,
+        };
+        assert_eq!(
+            verify_summary(&one, &intact),
+            "1 artifact at /var/cache/yidam\nAll intact.\n"
+        );
+        assert!(intact.verdict().is_ok());
+
+        // One that went missing is still counted, and is not corruption.
+        let three = VerifyPlan {
+            cache: &cache,
+            entries: vec![x.clone(), y.clone(), z.clone()],
+        };
+        let vanished = VerifyOutcome {
+            steps: vec![
+                VerifyStep::Intact(x),
+                VerifyStep::Vanished(y),
+                VerifyStep::Intact(z),
+            ],
+            stopped: None,
+        };
+        assert_eq!(
+            verify_summary(&three, &vanished),
+            "3 artifacts at /var/cache/yidam\nAll intact.\n"
+        );
+        assert!(vanished.verdict().is_ok());
+    }
+
+    #[test]
+    fn a_verify_summary_names_each_corrupt_artifact_and_what_it_hashes_to() {
+        let cache = Cache::at("/var/cache/yidam");
+        let [w, x, y, z] = [b"w".as_slice(), b"x", b"y", b"z"].map(ContentHash::of_bytes);
+        let plan = VerifyPlan {
+            cache: &cache,
+            entries: vec![w.clone(), x.clone(), y.clone()],
+        };
+        let outcome = VerifyOutcome {
+            steps: vec![
+                VerifyStep::Corrupt {
+                    expected: w.clone(),
+                    found: z.clone(),
+                },
+                VerifyStep::Intact(x.clone()),
+                VerifyStep::Corrupt {
+                    expected: y.clone(),
+                    found: x.clone(),
+                },
+            ],
+            stopped: None,
+        };
+        assert_eq!(
+            verify_summary(&plan, &outcome),
+            format!(
+                "3 artifacts at /var/cache/yidam\n\
+                 \n\
+                 corrupt  {w}\n\
+                 \x20        hashes to {z}\n\
+                 corrupt  {y}\n\
+                 \x20        hashes to {x}\n"
+            )
+        );
+        assert_eq!(
+            outcome.verdict().unwrap_err().to_string(),
+            "2 cached artifacts do not match the name they are filed under. Delete them and \
+             fetch again; the digest in the corpus is what is authoritative."
+        );
+    }
+
+    #[test]
+    fn verify_says_a_missing_artifact_on_stderr_and_an_empty_cache_on_stdout() {
+        let x = ContentHash::of_bytes(b"x");
+        assert_eq!(
+            verify_step_text(&VerifyStep::Vanished(x.clone())),
+            Some(format!("warning: {x} disappeared while being verified"))
+        );
+        assert_eq!(verify_step_text(&VerifyStep::Intact(x.clone())), None);
+        assert_eq!(
+            verify_step_text(&VerifyStep::Corrupt {
+                expected: x.clone(),
+                found: x,
+            }),
+            None
+        );
+        assert_eq!(
+            verify_nothing(&Cache::at("/var/cache/yidam")),
+            "Nothing cached at /var/cache/yidam."
+        );
     }
 }
