@@ -114,6 +114,70 @@ pub fn overlay(target: &Path, backfill: bool, backfill_ref: Option<&str>) -> Res
     )
 }
 
+/// `yidam overlay`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct OverlayArgs {
+    /// Root of an existing git repository
+    target: std::path::PathBuf,
+    /// Scan the repo's git history and write a decision record into
+    /// .yidam/decisions/ for each epistemic commit (heuristic verb
+    /// classification; corpus nodes are not extracted)
+    #[arg(long)]
+    backfill: bool,
+    /// Only scan history reachable from HEAD but not from this ref (e.g. v1.0.0, main~100)
+    #[arg(long, value_name = "REF", requires = "backfill")]
+    backfill_ref: Option<String>,
+}
+
+impl OverlayArgs {
+    /// Run `yidam overlay` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        overlay(&self.target, self.backfill, self.backfill_ref.as_deref())
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::OverlayArgs;
+    use clap::Parser;
+    use std::path::Path;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: OverlayArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<OverlayArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("overlay").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn a_bare_target_is_overlaid_without_a_backfill() {
+        let a = try_parse(&["existing"]).unwrap();
+        assert_eq!(a.target, Path::new("existing"));
+        assert!(!a.backfill);
+        assert!(a.backfill_ref.is_none());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_field() {
+        let a = try_parse(&["--backfill", "existing", "--backfill-ref", "v1.0.0"]).unwrap();
+        assert_eq!(a.target, Path::new("existing"));
+        assert!(a.backfill);
+        assert_eq!(a.backfill_ref.as_deref(), Some("v1.0.0"));
+    }
+
+    #[test]
+    fn a_ref_without_a_backfill_and_an_overlay_without_a_target_are_refused() {
+        let e = try_parse(&["existing", "--backfill-ref", "v1.0.0"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+        let e = try_parse(&["--backfill"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+}
+
 /// The overlay itself, with the source named rather than discovered.
 ///
 /// Split out of [`overlay`] so the refusals below can be asked of a fixture. The discovery is

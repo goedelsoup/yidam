@@ -903,6 +903,67 @@ pub fn rename(old: &str, new: &str, dry_run: bool, format: crate::report::Format
     })
 }
 
+/// `yidam rename`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct RenameArgs {
+    /// Node to rename, e.g. `concept/old.yml` or `concept/old`; or a catalog entry, `catalog/old`
+    old: String,
+    /// Its new id, e.g. `concept/new` — may move it to another class. For a catalog entry, `new`
+    new: String,
+    /// Print the plan and change nothing
+    #[arg(long)]
+    dry_run: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl RenameArgs {
+    /// Run `yidam rename` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        rename(&self.old, &self.new, self.dry_run, self.format.value)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::RenameArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: RenameArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<RenameArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("rename").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn the_first_name_is_the_old_one_and_a_bare_rename_writes_as_text() {
+        let a = try_parse(&["concept/before", "concept/after"]).unwrap();
+        assert_eq!(a.old, "concept/before");
+        assert_eq!(a.new, "concept/after");
+        assert!(!a.dry_run);
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_field() {
+        let a = try_parse(&["--dry-run", "a", "--format", "json", "b"]).unwrap();
+        assert_eq!((a.old.as_str(), a.new.as_str()), ("a", "b"));
+        assert!(a.dry_run);
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn a_rename_needs_both_names() {
+        let e = try_parse(&["concept/only"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;

@@ -278,18 +278,7 @@ enum Command {
     ///
     /// Read-only and offline. Exits nonzero when something is wrong now; warnings — no
     /// index, an old pin — are reported and do not affect the exit code unless `--strict`.
-    Doctor {
-        #[command(flatten)]
-        root: RootArg,
-        /// Treat warnings as failures. For a CI job that wants the strictest reading.
-        #[arg(long)]
-        strict: bool,
-        /// Report only this check, by its id. Repeat to name more than one.
-        #[arg(long, value_name = "ID")]
-        only: Vec<String>,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Doctor(yidam::DoctorArgs),
     /// What is due? The eight clocks, read together, on a schedule.
     ///
     /// Index staleness, a catalog entry's TTL, how long a question has gone unanswered,
@@ -357,17 +346,7 @@ enum Command {
     /// Refresh every REGEN block in one pass.
     Regen(yidam::RegenArgs),
     /// Rename a corpus node or a catalog entry, rewriting every edge into it
-    Rename {
-        /// Node to rename, e.g. `concept/old.yml` or `concept/old`; or a catalog entry, `catalog/old`
-        old: String,
-        /// Its new id, e.g. `concept/new` — may move it to another class. For a catalog entry, `new`
-        new: String,
-        /// Print the plan and change nothing
-        #[arg(long)]
-        dry_run: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Rename(yidam::RenameArgs),
     /// Change an ontology and every instance that adopted it, as one event
     ///
     /// A class definition cannot be corrected in place once the class contract gates:
@@ -556,18 +535,7 @@ enum Command {
         target: PathBuf,
     },
     /// Overlay yidam infrastructure onto an existing git repo at TARGET
-    Overlay {
-        /// Root of an existing git repository
-        target: PathBuf,
-        /// Scan the repo's git history and write a decision record into
-        /// .yidam/decisions/ for each epistemic commit (heuristic verb
-        /// classification; corpus nodes are not extracted)
-        #[arg(long)]
-        backfill: bool,
-        /// Only scan history reachable from HEAD but not from this ref (e.g. v1.0.0, main~100)
-        #[arg(long, value_name = "REF", requires = "backfill")]
-        backfill_ref: Option<String>,
-    },
+    Overlay(yidam::OverlayArgs),
     /// Scan git history and write a decision record into .yidam/decisions/
     /// for each epistemic commit (heuristic verb classification)
     Backfill {
@@ -632,18 +600,7 @@ enum Command {
     /// Run corpus quality checks against the baseline ratchet
     Lint(yidam::LintArgs),
     /// Emit JSON Schema for the corpus shapes into .yidam/schemas/
-    Schema {
-        #[command(flatten)]
-        root: RootArg,
-        /// Print the editor `yaml.schemas` mapping instead of writing schema files
-        #[arg(long)]
-        settings: bool,
-        /// Replace a schema file `yidam schema` did not write, rather than refusing the run.
-        /// For files an earlier release wrote before it marked its output; a repository
-        /// that compiles its own schemas into .yidam/schemas/ should not run this at all
-        #[arg(long, conflicts_with = "settings")]
-        force: bool,
-    },
+    Schema(yidam::SchemaArgs),
     /// Inspect and validate samudaya/ seed files
     #[command(name = "samudaya-audit")]
     SamudayaAudit {
@@ -898,20 +855,7 @@ enum Command {
     /// It writes nothing and exits zero however it reads: a kuten binds nobody, and a score
     /// that gated would be a gate decided by one. The single refusal is a range spanning a
     /// kuten revision, where there is no one set of criteria to answer with.
-    Score {
-        #[command(flatten)]
-        root: RootArg,
-        /// Git range, e.g. `main..HEAD`, `HEAD~5`, `abc123..def456`
-        ///
-        /// Required, as `diff`'s is. A default range would produce a number about a scope
-        /// nobody chose.
-        range: String,
-        /// Also print the questions a person answers and nothing scores
-        #[arg(long)]
-        brief: bool,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Score(yidam::ScoreArgs),
 }
 
 /// Run `tonpa`, the one async command, on the crate's runtime. Only compiled when that
@@ -1025,12 +969,7 @@ fn run() -> Result<()> {
         Command::PackagesIndex { root } => yidam::packages_index(root.as_deref()),
         Command::BundleStatus { root } => yidam::bundle_status(root.as_deref()),
         Command::VaultStatus { root } => yidam::vault_status(root.as_deref(), true),
-        Command::Doctor {
-            root,
-            strict,
-            only,
-            format,
-        } => yidam::doctor(root.as_deref(), strict, &only, format.value),
+        Command::Doctor(args) => args.run(),
         Command::Due {
             root,
             strict,
@@ -1044,12 +983,7 @@ fn run() -> Result<()> {
         Command::Gather(args) => args.run(),
         Command::Dispatch(args) => args.run(),
         Command::Propose(args) => args.run(),
-        Command::Rename {
-            old,
-            new,
-            dry_run,
-            format,
-        } => yidam::rename(&old, &new, dry_run, format.value),
+        Command::Rename(args) => args.run(),
         Command::Bench(args) => args.run(),
         Command::Query(args) => args.run(),
         Command::Retrieve(args) => args.run(),
@@ -1087,11 +1021,7 @@ fn run() -> Result<()> {
         Command::IndexPush(args) => args.run(),
         Command::Init { class } => yidam::init(&class),
         Command::Clone { target } => yidam::clone(&target),
-        Command::Overlay {
-            target,
-            backfill,
-            backfill_ref,
-        } => yidam::overlay(&target, backfill, backfill_ref.as_deref()),
+        Command::Overlay(args) => args.run(),
         Command::Backfill { since } => yidam::backfill(since.as_deref()),
         Command::Log(args) => args.run(),
         Command::Phase { sub } => yidam::run_phase(sub),
@@ -1105,11 +1035,7 @@ fn run() -> Result<()> {
         Command::Serve(args) => args.run(),
         Command::Lint(args) => args.run(),
         Command::Migrate(args) => args.run(),
-        Command::Schema {
-            root,
-            settings,
-            force,
-        } => yidam::schema(root.as_deref(), settings, force),
+        Command::Schema(args) => args.run(),
         Command::SamudayaAudit { root } => yidam::samudaya_audit(root.as_deref()),
         Command::Record(args) => args.run(),
         Command::Sangha { root, format } => yidam::sangha(root.as_deref(), format.value),
@@ -1131,11 +1057,6 @@ fn run() -> Result<()> {
         Command::Derive { root, sub } => yidam::run_derive(root.as_deref(), sub),
         Command::Kuten { root, sub } => yidam::run_kuten(root.as_deref(), sub),
         Command::Practice { root } => yidam::run_practice(root.as_deref()),
-        Command::Score {
-            root,
-            range,
-            brief,
-            format,
-        } => yidam::run_score(root.as_deref(), &range, format.value, brief),
+        Command::Score(args) => args.run(),
     }
 }
