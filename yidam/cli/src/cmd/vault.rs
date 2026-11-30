@@ -2495,13 +2495,117 @@ fn materialize(at: Option<&Path>, entry: Option<&str>) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
     let cache = cache()?;
-    let dest_root = root.join(".yidam").join("vault");
-    ensure_ignored(&root, &dest_root)?;
+    ensure_ignored(&root, &materialized_root(&root))?;
 
-    let named = vault::named_artifacts(&root);
-    let mut done = 0usize;
-    let mut uncached = 0usize;
-    for a in &named {
+    let plan = plan_materialize(&root, &vault::named_artifacts(&root), &cache, entry);
+    let outcome = place_materialize(&plan, &Disk, &mut render_materialize_step);
+    // A write that fails ends the command where it happened, with the paths already placed
+    // said and no count under them.
+    if let Some(e) = outcome.stopped {
+        return Err(e);
+    }
+    eprint!("{}", materialize_summary(&outcome));
+    Ok(())
+}
+
+// ── materialize: decide, then place, then say (#1643) ───────────────────────
+//
+// The same three steps as a verify. A **plan** names, for each artifact the entry filter
+// admits, either that the cache lacks it or the file it will become; it asks the cache what it
+// holds and writes nothing. A **placement** is the only code in this path that writes to the
+// working tree, through a [`Placer`], and it says what it did for each artifact as a value,
+// handed on as each is placed, and returns the error that stopped it, if one did.
+// **Rendering** prints each path as it is placed, then the count.
+//
+// The guard comes before all three: no plan is made until `.yidam/vault/` is known to be
+// ignored.
+
+/// What `materialize` asks of the working tree. The seam a test replaces with one that records
+/// what it was asked and fails where it is told to.
+trait Placer {
+    /// Make a directory and every missing parent.
+    fn create_dir_all(&self, dir: &Path) -> std::io::Result<()>;
+    /// Whether something is already at `path`, read through a symlink.
+    fn exists(&self, path: &Path) -> bool;
+    /// Remove the file at `path`.
+    fn remove(&self, path: &Path) -> std::io::Result<()>;
+    /// Hardlink `dest` to `src`.
+    fn hard_link(&self, src: &Path, dest: &Path) -> std::io::Result<()>;
+    /// Copy `src`'s bytes to `dest`.
+    fn copy(&self, src: &Path, dest: &Path) -> std::io::Result<()>;
+}
+
+impl Placer for Disk {
+    fn create_dir_all(&self, dir: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn remove(&self, path: &Path) -> std::io::Result<()> {
+        std::fs::remove_file(path)
+    }
+
+    fn hard_link(&self, src: &Path, dest: &Path) -> std::io::Result<()> {
+        std::fs::hard_link(src, dest)
+    }
+
+    fn copy(&self, src: &Path, dest: &Path) -> std::io::Result<()> {
+        std::fs::copy(src, dest).map(|_| ())
+    }
+}
+
+/// Where materialized artifacts go: `.yidam/vault/` under the repository root.
+fn materialized_root(root: &Path) -> PathBuf {
+    root.join(".yidam").join("vault")
+}
+
+/// What a `vault materialize` writes, settled before anything is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MaterializePlan {
+    /// One item per artifact the entry filter admits, in the order `named` lists them — for
+    /// [`vault::named_artifacts`], by entry and then by digest.
+    items: Vec<MaterializeItem>,
+}
+
+/// What the plan decided about one artifact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MaterializeItem {
+    /// The cache does not hold it, so nothing is written for it.
+    Uncached(ContentHash),
+    /// The cache holds it, and this is where it goes.
+    Place(Placement),
+}
+
+/// Where one cached artifact is written, and from where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Placement {
+    /// The entry's directory under `.yidam/vault/`, made if it is missing.
+    dir: PathBuf,
+    /// The file written: `<dir>/<stem>.<ext>`.
+    dest: PathBuf,
+    /// The cache's copy it is linked or copied from.
+    src: PathBuf,
+    /// `dest` relative to the repository root, as the run prints it.
+    shown: PathBuf,
+}
+
+/// Decide, for every artifact `named` lists whose entry `entry` admits, whether the cache holds
+/// it and what file it becomes. Asks the cache what it holds; writes nothing.
+///
+/// An entry is admitted by its file stem, the same slug its directory is named for; with no
+/// `entry`, every one is.
+fn plan_materialize(
+    root: &Path,
+    named: &[vault::Named],
+    cache: &Cache,
+    entry: Option<&str>,
+) -> MaterializePlan {
+    let dest_root = materialized_root(root);
+    let mut items = Vec::new();
+    for a in named {
         let slug = Path::new(&a.rel)
             .file_stem()
             .unwrap_or_default()
@@ -2511,7 +2615,7 @@ fn materialize(at: Option<&Path>, entry: Option<&str>) -> Result<()> {
             continue;
         }
         if !cache.contains(&a.hash) {
-            uncached += 1;
+            items.push(MaterializeItem::Uncached(a.hash.clone()));
             continue;
         }
         // One entry may name several artifacts, and two files called `pearl-2009.pdf` in one
@@ -2528,26 +2632,146 @@ fn materialize(at: Option<&Path>, entry: Option<&str>) -> Result<()> {
             _ => format!("{slug}-{}", &a.hash.as_str()[..8]),
         };
         let dir = dest_root.join(&slug);
-        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         let dest = dir.join(format!("{stem}.{ext}"));
-        if dest.exists() {
-            std::fs::remove_file(&dest).ok();
-        }
-        let src = cache.path_of(&a.hash);
-        // A hardlink costs nothing and shares the bytes. It fails across filesystems, which
-        // is ordinary when the cache is on a different volume from the repository, so a copy
-        // is the fallback rather than the failure.
-        if std::fs::hard_link(&src, &dest).is_err() {
-            std::fs::copy(&src, &dest)
-                .with_context(|| format!("copying {} to {}", src.display(), dest.display()))?;
-        }
-        println!("{}", dest.strip_prefix(&root).unwrap_or(&dest).display());
-        done += 1;
+        let shown = dest.strip_prefix(root).unwrap_or(&dest).to_path_buf();
+        items.push(MaterializeItem::Place(Placement {
+            dir,
+            dest,
+            src: cache.path_of(&a.hash),
+            shown,
+        }));
+    }
+    MaterializePlan { items }
+}
+
+/// How a placed artifact's bytes got to its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlacedBy {
+    /// A hardlink to the cache's copy: no bytes duplicated.
+    Linked,
+    /// The hardlink was refused, so the bytes were copied.
+    Copied,
+}
+
+/// What a placement did with one artifact, in the order it met them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MaterializeStep {
+    /// Not cached, so nothing was written.
+    Uncached(ContentHash),
+    /// Written at `shown`, relative to the repository root.
+    Placed {
+        shown: PathBuf,
+        by: PlacedBy,
+        /// Something was at the destination and was removed first. One that could not be
+        /// removed is not reported: the hardlink is then refused, and the copy writes through
+        /// it or fails.
+        replaced: bool,
+    },
+}
+
+/// What a `vault materialize` did.
+#[derive(Debug, Default)]
+struct MaterializeOutcome {
+    steps: Vec<MaterializeStep>,
+    /// The error that ended the placement early, if one did.
+    stopped: Option<anyhow::Error>,
+}
+
+impl MaterializeOutcome {
+    /// How many artifacts were written into the working tree.
+    fn materialized(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| matches!(s, MaterializeStep::Placed { .. }))
+            .count()
     }
 
-    eprintln!();
-    eprintln!("{done} materialized; {uncached} not cached (`yidam vault pull` fetches them)");
-    Ok(())
+    /// How many artifacts the cache did not hold.
+    fn uncached(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| matches!(s, MaterializeStep::Uncached(_)))
+            .count()
+    }
+}
+
+/// Write what the plan names, in order: the only code in `materialize` that writes to the
+/// working tree.
+///
+/// Each destination's directory is made, anything already at the destination is removed —
+/// silently, whether or not that succeeds — and the cache's copy is hardlinked there, or copied
+/// if the hardlink is refused. A directory that cannot be made or a copy that fails ends the
+/// placement where it happened: what was placed before it comes back with the error, and
+/// nothing after it is written.
+fn place_materialize(
+    plan: &MaterializePlan,
+    placer: &dyn Placer,
+    emit: &mut dyn FnMut(&MaterializeStep),
+) -> MaterializeOutcome {
+    let mut log = Log::new(emit);
+    let walked = (|| -> Result<()> {
+        for item in &plan.items {
+            let p = match item {
+                MaterializeItem::Uncached(hash) => {
+                    log.push(MaterializeStep::Uncached(hash.clone()));
+                    continue;
+                }
+                MaterializeItem::Place(p) => p,
+            };
+            placer
+                .create_dir_all(&p.dir)
+                .with_context(|| format!("creating {}", p.dir.display()))?;
+            let replaced = placer.exists(&p.dest) && placer.remove(&p.dest).is_ok();
+            // A hardlink costs nothing and shares the bytes. It fails across filesystems,
+            // which is ordinary when the cache is on a different volume from the repository,
+            // so a copy is the fallback rather than the failure.
+            let by = match placer.hard_link(&p.src, &p.dest) {
+                Ok(()) => PlacedBy::Linked,
+                Err(_) => {
+                    placer.copy(&p.src, &p.dest).with_context(|| {
+                        format!("copying {} to {}", p.src.display(), p.dest.display())
+                    })?;
+                    PlacedBy::Copied
+                }
+            };
+            log.push(MaterializeStep::Placed {
+                shown: p.shown.clone(),
+                by,
+                replaced,
+            });
+        }
+        Ok(())
+    })();
+    MaterializeOutcome {
+        steps: log.steps,
+        stopped: walked.err(),
+    }
+}
+
+/// The line a step says on stdout the moment it is taken, without its newline: the path of an
+/// artifact placed, and nothing for one the cache lacks.
+fn materialize_step_text(step: &MaterializeStep) -> Option<String> {
+    match step {
+        MaterializeStep::Placed { shown, .. } => Some(shown.display().to_string()),
+        MaterializeStep::Uncached(_) => None,
+    }
+}
+
+/// Print a step's path on stdout, so a script can read what was placed.
+fn render_materialize_step(step: &MaterializeStep) {
+    if let Some(text) = materialize_step_text(step) {
+        println!("{text}");
+    }
+}
+
+/// The lines on stderr after a placement that finished, every newline included: a blank line,
+/// then how many were placed and how many the cache lacks.
+fn materialize_summary(outcome: &MaterializeOutcome) -> String {
+    format!(
+        "\n{} materialized; {} not cached (`yidam vault pull` fetches them)\n",
+        outcome.materialized(),
+        outcome.uncached()
+    )
 }
 
 /// Refuse to write artifacts anywhere git would offer to commit them.
@@ -6345,6 +6569,459 @@ mod tests {
         assert_eq!(
             verify_nothing(&Cache::at("/var/cache/yidam")),
             "Nothing cached at /var/cache/yidam."
+        );
+    }
+
+    // ── materialize through a fake working tree (#1643) ──────────────────────
+
+    /// One artifact the catalog entry at `.yidam/catalog/<entry>.md` names, whose bytes are
+    /// `body`, with the media type it records.
+    fn artifact(entry: &str, body: &str, media_type: Option<&str>) -> vault::Named {
+        vault::Named {
+            hash: ContentHash::of_bytes(body.as_bytes()),
+            kind: "catalog".to_string(),
+            rel: format!(".yidam/catalog/{entry}.md"),
+            vault: None,
+            redistributable: None,
+            bytes: None,
+            media_type: media_type.map(str::to_string),
+        }
+    }
+
+    /// Every file name the plan places, in the plan's order, and `-` for an uncached artifact.
+    fn names_placed(plan: &MaterializePlan) -> Vec<String> {
+        plan.items
+            .iter()
+            .map(|i| match i {
+                MaterializeItem::Uncached(_) => "-".to_string(),
+                MaterializeItem::Place(p) => p.shown.display().to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_materialize_plan_admits_only_the_entry_named_and_writes_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let root = tmp.path().join("repo");
+        let paper = artifact("paper", "a paper", Some("application/pdf"));
+        let other = artifact("other", "another", Some("text/csv"));
+        filed(&cache, tmp.path(), "a paper");
+        filed(&cache, tmp.path(), "another");
+        let named = [paper.clone(), other];
+
+        let plan = plan_materialize(&root, &named, &cache, Some("paper"));
+        assert_eq!(
+            plan.items,
+            vec![MaterializeItem::Place(Placement {
+                dir: root.join(".yidam/vault/paper"),
+                dest: root.join(".yidam/vault/paper/paper.pdf"),
+                src: cache.path_of(&paper.hash),
+                shown: PathBuf::from(".yidam/vault/paper/paper.pdf"),
+            })]
+        );
+        assert_eq!(
+            names_placed(&plan_materialize(&root, &named, &cache, None)),
+            [
+                ".yidam/vault/paper/paper.pdf",
+                ".yidam/vault/other/other.csv"
+            ]
+        );
+        // An entry no artifact belongs to admits nothing, and that is a plan, not an error.
+        assert_eq!(
+            plan_materialize(&root, &named, &cache, Some("absent")).items,
+            []
+        );
+        assert!(!root.exists(), "a plan writes nothing");
+    }
+
+    #[test]
+    fn a_materialize_plan_names_each_artifact_the_cache_lacks_in_the_corpus_s_order() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let root = tmp.path().join("repo");
+        let lacking = artifact("first", "not fetched", None);
+        let held = artifact("second", "fetched", None);
+        filed(&cache, tmp.path(), "fetched");
+        let also_lacking = artifact("second", "a reading not fetched", Some("text/plain"));
+
+        let plan = plan_materialize(
+            &root,
+            &[lacking.clone(), held, also_lacking.clone()],
+            &cache,
+            None,
+        );
+        assert_eq!(plan.items[0], MaterializeItem::Uncached(lacking.hash));
+        assert_eq!(names_placed(&plan)[1], ".yidam/vault/second/second.bin");
+        assert_eq!(plan.items[2], MaterializeItem::Uncached(also_lacking.hash));
+    }
+
+    /// **The digest is added only where two files of one entry would share a name.** Two PDFs
+    /// of one entry each get the first eight characters of their digest, its plain-text reading
+    /// keeps the clean name because it is the only `.txt`, and a PDF of another entry keeps its
+    /// clean name too. An artifact the cache lacks still counts as a sibling, so a name does not
+    /// change when the other one is fetched.
+    #[test]
+    fn a_materialize_plan_adds_the_digest_only_where_one_entry_has_two_of_an_extension() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let root = tmp.path().join("repo");
+        let one = artifact("pearl-2009", "first pdf", Some("application/pdf"));
+        let two = artifact("pearl-2009", "second pdf", Some("application/pdf"));
+        let reading = artifact("pearl-2009", "the text", Some("text/plain; charset=utf-8"));
+        let alone = artifact("rubin-1976", "a lone pdf", Some("application/pdf"));
+        let unfetched = artifact("rubin-1976", "an unfetched pdf", Some("application/pdf"));
+        for body in ["first pdf", "second pdf", "the text", "a lone pdf"] {
+            filed(&cache, tmp.path(), body);
+        }
+        let named = [
+            one.clone(),
+            two.clone(),
+            reading,
+            alone.clone(),
+            unfetched.clone(),
+        ];
+
+        let plan = plan_materialize(&root, &named, &cache, None);
+        assert_eq!(
+            names_placed(&plan),
+            [
+                format!(
+                    ".yidam/vault/pearl-2009/pearl-2009-{}.pdf",
+                    &one.hash.as_str()[..8]
+                ),
+                format!(
+                    ".yidam/vault/pearl-2009/pearl-2009-{}.pdf",
+                    &two.hash.as_str()[..8]
+                ),
+                ".yidam/vault/pearl-2009/pearl-2009.txt".to_string(),
+                format!(
+                    ".yidam/vault/rubin-1976/rubin-1976-{}.pdf",
+                    &alone.hash.as_str()[..8]
+                ),
+                "-".to_string(),
+            ]
+        );
+
+        // Without the uncached sibling the lone PDF keeps the clean name.
+        let plan = plan_materialize(&root, &named[..4], &cache, None);
+        assert_eq!(
+            names_placed(&plan)[3],
+            ".yidam/vault/rubin-1976/rubin-1976.pdf"
+        );
+    }
+
+    #[test]
+    fn extension_for_reads_the_type_before_its_parameters_and_calls_the_rest_bin() {
+        for (media_type, ext) in [
+            (Some("application/pdf"), "pdf"),
+            (Some("text/csv"), "csv"),
+            (Some("application/json"), "json"),
+            (Some("text/plain"), "txt"),
+            (Some("text/plain; charset=utf-8"), "txt"),
+            (Some(" text/html ; charset=utf-8"), "html"),
+            (Some("application/zip"), "zip"),
+            (Some("application/gzip"), "gz"),
+            (Some("application/x-gzip"), "gz"),
+            (Some("text/markdown"), "md"),
+            (Some("Application/PDF"), "bin"),
+            (Some("application/x-nobody-listed-this"), "bin"),
+            (Some(""), "bin"),
+            (None, "bin"),
+        ] {
+            assert_eq!(extension_for(media_type), ext, "for {media_type:?}");
+        }
+    }
+
+    /// A working tree that holds nothing but what it is told, records every write it is asked
+    /// for, and refuses where it is told to. Like the disk, a hardlink onto a path that is
+    /// already there is refused.
+    #[derive(Default)]
+    struct Tree {
+        calls: RefCell<Vec<String>>,
+        present: RefCell<BTreeSet<PathBuf>>,
+        /// The directory that cannot be made.
+        no_dir: Option<PathBuf>,
+        /// The path that cannot be removed.
+        stuck: Option<PathBuf>,
+        /// Every hardlink is refused, as one across filesystems is.
+        no_link: bool,
+        /// The destination a copy cannot be written to.
+        no_copy: Option<PathBuf>,
+    }
+
+    impl Tree {
+        fn calls(&self) -> Vec<String> {
+            self.calls.borrow().clone()
+        }
+
+        fn log(&self, call: String) {
+            self.calls.borrow_mut().push(call);
+        }
+    }
+
+    impl Placer for Tree {
+        fn create_dir_all(&self, dir: &Path) -> std::io::Result<()> {
+            self.log(format!("mkdir {}", dir.display()));
+            if self.no_dir.as_deref() == Some(dir) {
+                return Err(std::io::Error::other("the disk said no"));
+            }
+            Ok(())
+        }
+
+        fn exists(&self, path: &Path) -> bool {
+            self.present.borrow().contains(path)
+        }
+
+        fn remove(&self, path: &Path) -> std::io::Result<()> {
+            self.log(format!("rm {}", path.display()));
+            if self.stuck.as_deref() == Some(path) {
+                return Err(std::io::Error::other("the disk said no"));
+            }
+            self.present.borrow_mut().remove(path);
+            Ok(())
+        }
+
+        fn hard_link(&self, src: &Path, dest: &Path) -> std::io::Result<()> {
+            self.log(format!("ln {} {}", src.display(), dest.display()));
+            if self.no_link {
+                return Err(std::io::Error::other("cross-device link"));
+            }
+            if !self.present.borrow_mut().insert(dest.to_path_buf()) {
+                return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+            }
+            Ok(())
+        }
+
+        fn copy(&self, src: &Path, dest: &Path) -> std::io::Result<()> {
+            self.log(format!("cp {} {}", src.display(), dest.display()));
+            if self.no_copy.as_deref() == Some(dest) {
+                return Err(std::io::Error::other("the disk said no"));
+            }
+            self.present.borrow_mut().insert(dest.to_path_buf());
+            Ok(())
+        }
+    }
+
+    /// A placement of the cached artifact `/cache/<name>` at `.yidam/vault/<slug>/<name>`
+    /// under `/repo`.
+    fn placing(slug: &str, name: &str) -> MaterializeItem {
+        let shown = PathBuf::from(format!(".yidam/vault/{slug}/{name}"));
+        MaterializeItem::Place(Placement {
+            dir: PathBuf::from(format!("/repo/.yidam/vault/{slug}")),
+            dest: Path::new("/repo").join(&shown),
+            src: PathBuf::from(format!("/cache/{name}")),
+            shown,
+        })
+    }
+
+    fn placed(shown: &str, by: PlacedBy, replaced: bool) -> MaterializeStep {
+        MaterializeStep::Placed {
+            shown: PathBuf::from(shown),
+            by,
+            replaced,
+        }
+    }
+
+    /// Run a placement against `tree`, collecting what it hands on as it goes.
+    fn run_placement(
+        plan: &MaterializePlan,
+        tree: &Tree,
+    ) -> (MaterializeOutcome, Vec<MaterializeStep>) {
+        let mut emitted = Vec::new();
+        let outcome = place_materialize(plan, tree, &mut |s| emitted.push(s.clone()));
+        (outcome, emitted)
+    }
+
+    #[test]
+    fn a_placement_links_each_cached_artifact_and_writes_nothing_for_an_uncached_one() {
+        let lacking = ContentHash::of_bytes(b"not fetched");
+        let plan = MaterializePlan {
+            items: vec![
+                placing("a", "a.pdf"),
+                MaterializeItem::Uncached(lacking.clone()),
+                placing("b", "b.csv"),
+            ],
+        };
+        let tree = Tree::default();
+        let (outcome, emitted) = run_placement(&plan, &tree);
+
+        assert!(outcome.stopped.is_none());
+        assert_eq!(
+            outcome.steps,
+            [
+                placed(".yidam/vault/a/a.pdf", PlacedBy::Linked, false),
+                MaterializeStep::Uncached(lacking),
+                placed(".yidam/vault/b/b.csv", PlacedBy::Linked, false),
+            ]
+        );
+        assert_eq!(
+            emitted, outcome.steps,
+            "each step is handed on as it is taken"
+        );
+        assert_eq!(
+            tree.calls(),
+            [
+                "mkdir /repo/.yidam/vault/a",
+                "ln /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
+                "mkdir /repo/.yidam/vault/b",
+                "ln /cache/b.csv /repo/.yidam/vault/b/b.csv",
+            ]
+        );
+        assert_eq!((outcome.materialized(), outcome.uncached()), (2, 1));
+    }
+
+    #[test]
+    fn a_placement_copies_where_the_hardlink_is_refused() {
+        let plan = MaterializePlan {
+            items: vec![placing("a", "a.pdf")],
+        };
+        let tree = Tree {
+            no_link: true,
+            ..Tree::default()
+        };
+        let (outcome, _) = run_placement(&plan, &tree);
+
+        assert!(outcome.stopped.is_none());
+        assert_eq!(
+            outcome.steps,
+            [placed(".yidam/vault/a/a.pdf", PlacedBy::Copied, false)]
+        );
+        assert_eq!(
+            tree.calls(),
+            [
+                "mkdir /repo/.yidam/vault/a",
+                "ln /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
+                "cp /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
+            ]
+        );
+    }
+
+    /// **What is already at a destination is removed before the link.** One that cannot be
+    /// removed is not reported: the link onto it is refused, and the copy writes over it.
+    #[test]
+    fn a_placement_replaces_what_is_already_at_the_destination() {
+        let plan = MaterializePlan {
+            items: vec![placing("a", "a.pdf"), placing("b", "b.pdf")],
+        };
+        let tree = Tree {
+            stuck: Some(PathBuf::from("/repo/.yidam/vault/b/b.pdf")),
+            ..Tree::default()
+        };
+        for p in ["/repo/.yidam/vault/a/a.pdf", "/repo/.yidam/vault/b/b.pdf"] {
+            tree.present.borrow_mut().insert(PathBuf::from(p));
+        }
+        let (outcome, _) = run_placement(&plan, &tree);
+
+        assert!(outcome.stopped.is_none());
+        assert_eq!(
+            outcome.steps,
+            [
+                placed(".yidam/vault/a/a.pdf", PlacedBy::Linked, true),
+                placed(".yidam/vault/b/b.pdf", PlacedBy::Copied, false),
+            ]
+        );
+        assert_eq!(
+            tree.calls(),
+            [
+                "mkdir /repo/.yidam/vault/a",
+                "rm /repo/.yidam/vault/a/a.pdf",
+                "ln /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
+                "mkdir /repo/.yidam/vault/b",
+                "rm /repo/.yidam/vault/b/b.pdf",
+                "ln /cache/b.pdf /repo/.yidam/vault/b/b.pdf",
+                "cp /cache/b.pdf /repo/.yidam/vault/b/b.pdf",
+            ]
+        );
+    }
+
+    /// **A write that fails stops the placement there.** What was placed before it comes back
+    /// with the error, and nothing after it is asked for.
+    #[test]
+    fn a_placement_whose_copy_fails_stops_there_with_what_it_placed_before() {
+        let lacking = ContentHash::of_bytes(b"not fetched");
+        let plan = MaterializePlan {
+            items: vec![
+                placing("a", "a.pdf"),
+                placing("b", "b.pdf"),
+                MaterializeItem::Uncached(lacking),
+                placing("c", "c.pdf"),
+            ],
+        };
+        let tree = Tree {
+            no_link: true,
+            no_copy: Some(PathBuf::from("/repo/.yidam/vault/b/b.pdf")),
+            ..Tree::default()
+        };
+        let (outcome, emitted) = run_placement(&plan, &tree);
+
+        assert_eq!(
+            outcome.steps,
+            [placed(".yidam/vault/a/a.pdf", PlacedBy::Copied, false)]
+        );
+        assert_eq!(emitted, outcome.steps);
+        let e = outcome.stopped.expect("the failed copy is the error");
+        assert_eq!(
+            e.to_string(),
+            "copying /cache/b.pdf to /repo/.yidam/vault/b/b.pdf"
+        );
+        assert_eq!(
+            format!("{e:#}").rsplit(": ").next(),
+            Some("the disk said no")
+        );
+        assert_eq!(
+            tree.calls().last().map(String::as_str),
+            Some("cp /cache/b.pdf /repo/.yidam/vault/b/b.pdf")
+        );
+    }
+
+    #[test]
+    fn a_placement_whose_directory_cannot_be_made_stops_before_linking_it() {
+        let plan = MaterializePlan {
+            items: vec![placing("a", "a.pdf"), placing("b", "b.pdf")],
+        };
+        let tree = Tree {
+            no_dir: Some(PathBuf::from("/repo/.yidam/vault/a")),
+            ..Tree::default()
+        };
+        let (outcome, _) = run_placement(&plan, &tree);
+
+        assert_eq!(outcome.steps, []);
+        assert_eq!(
+            outcome.stopped.map(|e| e.to_string()),
+            Some("creating /repo/.yidam/vault/a".to_string())
+        );
+        assert_eq!(tree.calls(), ["mkdir /repo/.yidam/vault/a"]);
+    }
+
+    #[test]
+    fn materialize_says_each_path_placed_and_the_counts_after() {
+        let lacking = ContentHash::of_bytes(b"not fetched");
+        assert_eq!(
+            materialize_step_text(&placed(".yidam/vault/a/a.pdf", PlacedBy::Copied, true)),
+            Some(".yidam/vault/a/a.pdf".to_string())
+        );
+        assert_eq!(
+            materialize_step_text(&MaterializeStep::Uncached(lacking.clone())),
+            None
+        );
+        let outcome = MaterializeOutcome {
+            steps: vec![
+                placed(".yidam/vault/a/a.pdf", PlacedBy::Linked, false),
+                MaterializeStep::Uncached(lacking.clone()),
+                placed(".yidam/vault/b/b.pdf", PlacedBy::Copied, false),
+                MaterializeStep::Uncached(lacking),
+                MaterializeStep::Uncached(ContentHash::of_bytes(b"x")),
+            ],
+            stopped: None,
+        };
+        assert_eq!(
+            materialize_summary(&outcome),
+            "\n2 materialized; 3 not cached (`yidam vault pull` fetches them)\n"
+        );
+        assert_eq!(
+            materialize_summary(&MaterializeOutcome::default()),
+            "\n0 materialized; 0 not cached (`yidam vault pull` fetches them)\n"
         );
     }
 }
