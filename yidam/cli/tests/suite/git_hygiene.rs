@@ -12,6 +12,7 @@
 //! questions about what a person standing in a repository gets back, and the argv is only
 //! how it goes wrong.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
 
@@ -235,6 +236,261 @@ fn an_exported_identity_does_not_reach_a_fixture_or_the_binary() {
     assert!(
         out.status.success() && stdout.contains(&format!(" {} passed;", TESTS.len())),
         "with an identity exported:\n{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+// ── the environment the binary starts in (#1638) ───────────────────────────────────────
+
+/// What a test's own shell might export that the binary must not see: each family that has
+/// bitten, and a marker standing for the one nobody has listed yet.
+///
+/// Not a deny-list the helper reads — it reads none, which is the point. These are only the
+/// names the assertions below go looking for.
+const NOT_HANDED_ON: &[&str] = &[
+    "YIDAM_TEST_MARKER_1638",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_PROFILE",
+    "AWS_REGION",
+    "AWS_DEFAULT_REGION",
+    "AWS_CONFIG_FILE",
+    "AWS_SHARED_CREDENTIALS_FILE",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "GIT_AUTHOR_DATE",
+    "GIT_COMMITTER_DATE",
+    "EMAIL",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_SSH_COMMAND",
+    "YIDAM_ROOT",
+    "YIDAM_VAULT_CACHE",
+    "YIDAM_SERVE_TOKEN",
+    "YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID",
+    "XDG_CACHE_HOME",
+    "XDG_CONFIG_HOME",
+    "HF_HOME",
+    "FASTEMBED_CACHE_DIR",
+    "LANG",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+    "LD_LIBRARY_PATH",
+    "CARGO_MANIFEST_DIR",
+];
+
+/// The variables a command sets, as `name → value`, with a removal as `None`.
+fn set_on(cmd: &Command) -> BTreeMap<String, Option<String>> {
+    cmd.get_envs()
+        .map(|(k, v)| {
+            (
+                k.to_string_lossy().into_owned(),
+                v.map(|v| v.to_string_lossy().into_owned()),
+            )
+        })
+        .collect()
+}
+
+/// The names [`common::yidam`] may set, and no others.
+fn listed() -> BTreeSet<String> {
+    common::PASSED_THROUGH
+        .iter()
+        .copied()
+        .chain(common::PINNED.iter().map(|(k, _)| *k))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Whether the command starts from an empty environment rather than this process's.
+///
+/// Read from `Command`'s `Debug`, which prints `env -i` for a cleared environment, because
+/// std has no stable accessor for it: [`Command::get_envs`] lists what was set and cannot
+/// tell a cleared environment from an inherited one.
+fn cleared(cmd: &Command) -> bool {
+    format!("{cmd:?}").starts_with("env -i ")
+}
+
+/// A suite whose environment holds every name — the ones the helper hands on, the ones it
+/// pins, and every one in [`NOT_HANDED_ON`] — gets a binary that sees the first set with the
+/// suite's values, the second with the pinned ones, and none of the third.
+///
+/// The "environment" is a lookup handed to [`common::yidam_from`], so the marker and the AWS
+/// names are planted in one command and never exported: credentials in this process would
+/// reach every test that does not go through the helper.
+#[test]
+fn the_binary_sees_only_the_names_the_helper_lists() {
+    let cmd = common::yidam_from(|k| Some(format!("ambient {k}").into()));
+    assert!(
+        cleared(&cmd),
+        "the binary inherits this process's environment: {cmd:?}"
+    );
+    let env = set_on(&cmd);
+    for k in common::PASSED_THROUGH {
+        assert_eq!(
+            env.get(*k),
+            Some(&Some(format!("ambient {k}"))),
+            "`{k}` is not handed on from the suite's environment"
+        );
+    }
+    for (k, v) in common::PINNED {
+        assert_eq!(
+            env.get(*k),
+            Some(&Some(v.to_string())),
+            "`{k}` is not pinned, or the suite's value outranks the pin"
+        );
+    }
+    for k in NOT_HANDED_ON {
+        assert!(
+            !env.contains_key(*k),
+            "`{k}` reaches the binary: {:?}",
+            env.get(*k)
+        );
+    }
+    assert_eq!(
+        env.keys().cloned().collect::<BTreeSet<_>>(),
+        listed(),
+        "the binary is handed a name neither list gives"
+    );
+    let home = env["HOME"].clone().unwrap();
+    assert!(
+        Path::new(&home).is_dir(),
+        "the pinned HOME {home} does not exist"
+    );
+}
+
+/// A name the suite does not export is not handed on empty: a set-but-empty `TMPDIR` or
+/// `RUSTUP_TOOLCHAIN` is not the same as an unset one.
+#[test]
+fn a_name_the_suite_does_not_export_is_not_invented() {
+    let cmd = common::yidam_from(|_| None);
+    assert!(cleared(&cmd), "{cmd:?}");
+    let expected: BTreeSet<String> = common::PINNED.iter().map(|(k, _)| k.to_string()).collect();
+    assert_eq!(
+        set_on(&cmd).keys().cloned().collect::<BTreeSet<_>>(),
+        expected
+    );
+}
+
+/// An instrumented binary writes its coverage profile where `LLVM_PROFILE_FILE` says, and the
+/// helper hands that on by name: dropped, the profile lands in the corpus a test is reading.
+/// Named here because the tests above iterate [`common::PASSED_THROUGH`], so deleting the
+/// entry would fail none of them.
+#[test]
+fn the_coverage_profile_path_is_handed_on() {
+    let k = "LLVM_PROFILE_FILE";
+    let given = "profiles/yidam-%p-%m.profraw";
+    let cmd = common::yidam_from(|name| (name == k).then(|| given.into()));
+    assert_eq!(
+        set_on(&cmd).get(k),
+        Some(&Some(given.to_string())),
+        "`{k}` is not handed on: an instrumented binary writes its profile into the tree"
+    );
+    let cmd = common::yidam_from(|_| None);
+    assert!(
+        !set_on(&cmd).contains_key(k),
+        "`{k}` is set though the suite exports none: {:?}",
+        set_on(&cmd).get(k)
+    );
+}
+
+/// What a test sets on the returned command wins over both lists, and adds to the cleared
+/// environment rather than restoring the suite's.
+#[test]
+fn a_variable_a_test_sets_wins() {
+    let mut cmd = common::yidam_from(|k| Some(format!("ambient {k}").into()));
+    cmd.env("HOME", "/a/home")
+        .env("PATH", "/a/bin")
+        .env("GIT_CONFIG_GLOBAL", "/a/gitconfig")
+        .env("GIT_AUTHOR_NAME", "Deliberate")
+        .env_remove("TZ");
+    assert!(cleared(&cmd), "{cmd:?}");
+    let env = set_on(&cmd);
+    assert_eq!(env["HOME"].as_deref(), Some("/a/home"));
+    assert_eq!(env["PATH"].as_deref(), Some("/a/bin"));
+    assert_eq!(env["GIT_CONFIG_GLOBAL"].as_deref(), Some("/a/gitconfig"));
+    assert_eq!(env["GIT_AUTHOR_NAME"].as_deref(), Some("Deliberate"));
+    // Removing a name from a cleared environment drops it from the list altogether, rather
+    // than recording a removal: the child has no `TZ` either way.
+    assert!(
+        env.get("TZ").is_none_or(Option::is_none),
+        "a removed pin is still set: {env:?}"
+    );
+}
+
+/// [`common::yidam`] itself reads this process's environment through the same lists: each
+/// name [`common::PASSED_THROUGH`] gives carries this process's value, or is absent with it.
+#[test]
+fn the_helper_hands_on_this_processs_own_values() {
+    let cmd = common::yidam();
+    assert!(cleared(&cmd), "{cmd:?}");
+    let env = set_on(&cmd);
+    for k in common::PASSED_THROUGH {
+        assert_eq!(
+            env.get(*k).cloned().flatten(),
+            std::env::var_os(k).map(|v| v.to_string_lossy().into_owned()),
+            "`{k}`"
+        );
+    }
+    assert!(
+        env.keys().all(|k| listed().contains(k)),
+        "the binary is handed a name neither list gives: {env:?}"
+    );
+}
+
+/// `yidam status` in a corpus reads that corpus.
+///
+/// It holds whatever the suite's environment is, which is what makes it worth running a
+/// second time in [`an_exported_yidam_root_does_not_reach_the_binary`] with `YIDAM_ROOT`
+/// exported and naming nowhere: the variable outranks the working directory, so had it
+/// reached the binary, `status` would refuse a directory that does not exist.
+#[test]
+fn status_in_a_corpus_reads_that_corpus() {
+    let example = common::Example::materialize("streamflow");
+    let out = common::yidam()
+        .current_dir(example.path())
+        .args(["status", "--format", "json"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("running `yidam status`");
+    let both = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{both:.600}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("stdout is not a JSON report ({e}): {both:.600}"));
+    let root = report["root"].as_str().unwrap_or_default();
+    assert_eq!(
+        Path::new(root).file_name(),
+        example.path().file_name(),
+        "`status` read another corpus: {both:.600}"
+    );
+}
+
+/// [`status_in_a_corpus_reads_that_corpus`], in a child of this test binary whose
+/// environment exports `YIDAM_ROOT` at a directory that does not exist.
+///
+/// A child process, for the reason [`an_exported_identity_does_not_reach_a_fixture_or_the_binary`]
+/// gives: the condition is the *inherited* environment, and setting it on this process would
+/// race every other test thread.
+#[test]
+fn an_exported_yidam_root_does_not_reach_the_binary() {
+    const TEST: &str = "git_hygiene::status_in_a_corpus_reads_that_corpus";
+    let nowhere = tempfile::tempdir().unwrap();
+    let exe = std::env::current_exe().expect("this test binary");
+    let out = Command::new(exe)
+        .args([TEST, "--exact"])
+        .env("YIDAM_ROOT", nowhere.path().join("not-a-corpus"))
+        .output()
+        .expect("running this test binary again");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains(" 1 passed;"),
+        "with YIDAM_ROOT exported:\n{stdout}{}",
         String::from_utf8_lossy(&out.stderr)
     );
 }
