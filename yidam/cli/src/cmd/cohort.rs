@@ -661,6 +661,81 @@ pub fn cohort(root: Option<&std::path::Path>, roots: &[PathBuf], opts: Options) 
     Ok(())
 }
 
+/// `yidam cohort`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct CohortArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Paths to derived repositories. The nearest `.yidam/` at or above each is
+    /// the corpus, so pointing at a subdirectory works
+    #[arg(required = true)]
+    repos: Vec<PathBuf>,
+    /// Print each repository's path beside its letter
+    #[arg(long)]
+    paths: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl CohortArgs {
+    /// Run `yidam cohort` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        cohort(
+            self.root.as_deref(),
+            &self.repos,
+            Options {
+                format: self.format.value,
+                paths: self.paths,
+            },
+        )
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::CohortArgs;
+    use clap::Parser;
+    use std::path::PathBuf;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: CohortArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<CohortArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("cohort").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn a_bare_repository_is_surveyed_lettered_and_as_text() {
+        let a = try_parse(&["one"]).unwrap();
+        assert_eq!(a.repos, vec![PathBuf::from("one")]);
+        assert!(!a.paths);
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn every_repository_is_kept_in_order_and_each_flag_lands_in_its_field() {
+        let a = try_parse(&["--paths", "b", "a", "c", "--format", "json"]).unwrap();
+        assert_eq!(
+            a.repos,
+            vec![PathBuf::from("b"), PathBuf::from("a"), PathBuf::from("c")]
+        );
+        assert!(a.paths);
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn a_survey_of_no_repository_is_refused() {
+        let e = try_parse(&[]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+        let e = try_parse(&["--paths"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+}
+
 pub(crate) fn render(r: &CohortReport) -> String {
     let mut out = String::new();
     if r.read == 0 {

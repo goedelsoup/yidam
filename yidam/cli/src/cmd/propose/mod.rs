@@ -49,6 +49,64 @@ pub struct Options {
     pub format: crate::report::Format,
 }
 
+/// `yidam propose`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct ProposeArgs {
+    /// Draft everything and write nothing
+    #[arg(long)]
+    dry_run: bool,
+    /// Replace an existing propose/<head> branch rather than refusing it
+    #[arg(long)]
+    force: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl ProposeArgs {
+    /// Run `yidam propose` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        propose(Options {
+            dry_run: self.dry_run,
+            force: self.force,
+            format: self.format.value,
+        })
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::ProposeArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: ProposeArgs,
+    }
+
+    fn parse(argv: &[&str]) -> ProposeArgs {
+        Harness::try_parse_from(std::iter::once("propose").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn nothing_given_is_a_real_run_as_text() {
+        let a = parse(&[]);
+        assert!(!a.dry_run);
+        assert!(!a.force);
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_field() {
+        let a = parse(&["--dry-run"]);
+        assert!(a.dry_run && !a.force);
+        let a = parse(&["--force", "--format", "json"]);
+        assert!(a.force && !a.dry_run && a.format.value.is_json());
+    }
+}
+
 /// A finding this run could not draft a proposal for, and why.
 ///
 /// Reported rather than swallowed. A finding silently not proposed about is the exact failure

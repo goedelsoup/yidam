@@ -114,7 +114,7 @@ pub use catalog::{
 };
 pub use check_diff::check_diff;
 pub use clone::{clone, NOT_INHERITED, TEMPLATE_MARKERS};
-pub use cohort::{cohort, Norm as PreludeNorm, Options as CohortOptions, NORMS as PRELUDE_NORMS};
+pub use cohort::{CohortArgs, Norm as PreludeNorm, NORMS as PRELUDE_NORMS};
 pub use corpus::args::GraphCheckArgs;
 pub use corpus::{corpus_index, open_questions};
 pub use count::count;
@@ -148,15 +148,15 @@ pub use routes::routes;
 
 pub use cluster::builtin::BUILTINS as CLUSTER_BUILTINS;
 pub use cluster::{run as run_cluster, ClusterCommand, VaultArgs};
-pub use dispatch::{dispatch, Options as DispatchOptions};
-pub use gather::{gather, Options as GatherOptions};
+pub use dispatch::DispatchArgs;
+pub use gather::GatherArgs;
 pub use log::LogArgs;
 pub use overlay::overlay;
 pub use pack::PackArgs;
 pub use phase::{run as run_phase, PhaseCommand};
 pub use phases::phases;
 pub use practice::run as run_practice;
-pub use propose::{propose, Options as ProposeOptions};
+pub use propose::ProposeArgs;
 pub use query::{query, QueryArgs};
 pub use regen::RegenArgs;
 // For `help.rs`'s guard that every generator carries the write marker — see
@@ -173,7 +173,7 @@ pub use registry::{agents_index, skills_index};
 pub use rename::rename;
 pub use replay::replay;
 pub use retrieve::RetrieveArgs;
-pub use run::{run as run_capability, Options as RunOptions};
+pub use run::RunArgs;
 pub use samudaya_audit::{samudaya_audit, VALID_KINDS as SAMUDAYA_KINDS};
 pub use sangha::sangha;
 pub use schema::{all as schema_all, class_schemas, render as schema_render, schema};

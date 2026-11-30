@@ -40,7 +40,7 @@ fn peer(root: &Path, name: &str, commit: &str, peak: &str) {
     );
 }
 
-fn repo() -> tempfile::TempDir {
+pub(crate) fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     git(root, &["init", "-q", "-b", "main"]);
@@ -72,7 +72,7 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
-fn yidam(root: &Path, args: &[&str]) -> (String, String, i32) {
+pub(crate) fn yidam(root: &Path, args: &[&str]) -> (String, String, i32) {
     let o = crate::common::yidam()
         .current_dir(root)
         .args(args)
@@ -86,7 +86,7 @@ fn yidam(root: &Path, args: &[&str]) -> (String, String, i32) {
     )
 }
 
-fn json(root: &Path, args: &[&str]) -> Value {
+pub(crate) fn json(root: &Path, args: &[&str]) -> Value {
     let (stdout, stderr, code) = yidam(root, args);
     assert_eq!(code, 0, "yidam {args:?} failed:\n{stdout}{stderr}");
     serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("not JSON: {e}\n{stdout}"))
