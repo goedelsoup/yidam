@@ -237,17 +237,41 @@ fn argv(line: &str) -> Vec<String> {
 /// and `TMPDIR` is pointed at the workspace so a setup that asks for a scratch directory gets
 /// one that is cleaned up with it.
 fn run_setup(ex: &Example, script: &str, base: &[(String, String)]) -> Vec<(String, String)> {
+    let dir = ex.path();
+    run_setup_from(&dir, dir.parent().unwrap(), script, base, |k| {
+        std::env::var_os(k)
+    })
+}
+
+/// [`run_setup`] in `dir` with `tmp` as `TMPDIR`, reading the suite's environment through
+/// `ambient`, as [`common::cleared_from`] does.
+///
+/// The shell starts in the environment `common::yidam()` gives the binary, because the
+/// `yidam vault put` a fence runs is this build and inherits the shell's (#1638): an exported
+/// `YIDAM_VAULT_CACHE` would otherwise take the artifact. On top of that environment it gets
+/// only the page's own exports so far (`base`), `TMPDIR` for the reason above, and `PATH`.
+fn run_setup_from(
+    dir: &Path,
+    tmp: &Path,
+    script: &str,
+    base: &[(String, String)],
+    ambient: impl Fn(&str) -> Option<std::ffi::OsString> + Copy,
+) -> Vec<(String, String)> {
     let read_env = |body: &str| -> BTreeMap<String, String> {
-        let out = std::process::Command::new("sh")
+        // The fence's own output goes to stderr, so stdout carries nothing but `env -0`: the
+        // hash `vault put` prints would otherwise be glued onto the first variable's name,
+        // which only stopped being harmless once the shell's environment was this short.
+        let out = common::cleared_from("sh", ambient)
             .arg("-c")
-            .arg(format!("set -e\n{body}\nenv -0"))
-            .current_dir(ex.path())
+            .arg(format!("set -e\nexec 3>&1 1>&2\n{body}\nenv -0 >&3"))
+            .current_dir(dir)
             .envs(base.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-            .env("TMPDIR", ex.path().parent().unwrap())
+            .env("TMPDIR", tmp)
             // The binary under test, not whatever `yidam` a developer has installed: a setup
             // fence calls `yidam vault put`, and the reader's copy of that line resolves to
             // the release they have. Resolving it here to anything but this build would make
-            // the transcripts evidence about somebody else's binary.
+            // the transcripts evidence about somebody else's binary. The rest of `PATH` is
+            // the suite's, for `mktemp` and `env`.
             .env(
                 "PATH",
                 format!(
@@ -256,7 +280,7 @@ fn run_setup(ex: &Example, script: &str, base: &[(String, String)]) -> Vec<(Stri
                         .parent()
                         .unwrap()
                         .display(),
-                    std::env::var("PATH").unwrap_or_default()
+                    ambient("PATH").unwrap_or_default().to_string_lossy()
                 ),
             )
             .output()
@@ -538,5 +562,54 @@ fn every_walkthrough_transcript_is_still_the_output() {
     assert!(
         checked > 0,
         "no transcript was run — every corpus-backed walkthrough has stopped being recognised"
+    );
+}
+
+/// A setup fence's `yidam` sees nothing the suite exports that the page did not (#1638).
+///
+/// The suite's environment is planted through `ambient` rather than exported, so this holds
+/// on any shell. `YIDAM_VAULT_CACHE` is planted because it is the one variable `vault put`
+/// reads that the binary then makes visible, by writing there; the page under test exports its
+/// own, so the transcripts above cannot tell. `XDG_CACHE_HOME`, given as the page's own, is
+/// where the cache falls back to without it, which shows the binary did run and write.
+#[test]
+fn a_setup_fence_s_binary_does_not_see_the_suite_s_environment() {
+    let work = tempfile::tempdir().unwrap();
+    let planted = tempfile::tempdir().unwrap();
+    let own = tempfile::tempdir().unwrap();
+    let ambient = |k: &str| match k {
+        "YIDAM_VAULT_CACHE" => Some(planted.path().as_os_str().to_owned()),
+        _ => std::env::var_os(k),
+    };
+    let base = [(
+        "XDG_CACHE_HOME".to_string(),
+        own.path().display().to_string(),
+    )];
+    run_setup_from(
+        work.path(),
+        work.path(),
+        "a=$(mktemp); printf 'a setup fence, #1638' > \"$a\"; yidam vault put \"$a\"",
+        &base,
+        ambient,
+    );
+    let files = |dir: &Path| -> Vec<std::path::PathBuf> {
+        walkdir::WalkDir::new(dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file())
+            .map(|e| e.into_path())
+            .collect()
+    };
+    assert!(
+        files(planted.path()).is_empty(),
+        "`yidam vault put` in a setup fence wrote into the cache the suite's environment \
+         named, so the shell handed it on: {:?}",
+        files(planted.path())
+    );
+    assert_eq!(
+        files(&own.path().join("yidam/vault")).len(),
+        1,
+        "`yidam vault put` cached nothing where the page's own environment says, so this \
+         test shows nothing about what it saw"
     );
 }
