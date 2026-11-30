@@ -233,6 +233,46 @@ fn verify_exits_nonzero_when_cached_bytes_are_not_what_they_claim() {
     let said = r.failed().said();
     assert!(said.contains("corrupt"), "{said}");
     assert!(said.contains(&digest), "names which artifact: {said}");
+    assert!(
+        said.contains(
+            "1 cached artifact does not match the name it is filed under. Delete it and fetch \
+             again; the digest in the corpus is what is authoritative."
+        ),
+        "{said}"
+    );
+}
+
+/// The same failing run at a count of two reads in the plural.
+#[test]
+fn verify_says_two_cached_artifacts_do_not_match_when_two_are_corrupt() {
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+    for name in ["a", "b"] {
+        let src = write(&tmp.path().join(name), name.as_bytes());
+        let digest = run(tmp.path(), &cache, &["vault", "put", src.to_str().unwrap()])
+            .ok()
+            .stdout
+            .trim()
+            .to_string();
+        let at = PathBuf::from(
+            run(tmp.path(), &cache, &["vault", "path", &digest])
+                .ok()
+                .stdout
+                .trim(),
+        );
+        std::fs::write(&at, b"something else entirely").unwrap();
+    }
+
+    let said = run(tmp.path(), &cache, &["vault", "verify"])
+        .failed()
+        .said();
+    assert!(
+        said.contains(
+            "2 cached artifacts do not match the name they are filed under. Delete them and \
+             fetch again; the digest in the corpus is what is authoritative."
+        ),
+        "{said}"
+    );
 }
 
 // ── a file:// vault ──────────────────────────────────────────────────────────
@@ -900,7 +940,7 @@ fn status_exits_nonzero_when_a_kept_local_artifact_is_not_what_the_corpus_record
         .said();
     assert!(row(&said, &digest).starts_with("CORRUPT "), "{said}");
     assert!(
-        said.contains("1 cached artifact do not match the digest the corpus records."),
+        said.contains("1 cached artifact does not match the digest the corpus records."),
         "{said}"
     );
 }

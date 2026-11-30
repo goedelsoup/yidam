@@ -1156,8 +1156,12 @@ impl StatusOutcome {
         let mismatched = self.corrupt();
         if mismatched > 0 {
             bail!(
-                "{mismatched} cached artifact{} do not match the digest the corpus records.",
-                if mismatched == 1 { "" } else { "s" }
+                "{mismatched} cached {} the digest the corpus records.",
+                if mismatched == 1 {
+                    "artifact does not match"
+                } else {
+                    "artifacts do not match"
+                }
             );
         }
         Ok(())
@@ -1526,12 +1530,21 @@ fn verify() -> Result<()> {
         println!("corrupt  {expected}");
         println!("         hashes to {found}");
     }
-    bail!(
-        "{} cached artifact{} do not match the name they are filed under. Delete them and \
-         fetch again; the digest in the corpus is what is authoritative.",
-        corrupt.len(),
-        if corrupt.len() == 1 { "" } else { "s" }
-    )
+    bail!("{}", corrupt_verdict(corrupt.len()))
+}
+
+/// The sentence `verify` ends a failing run with, agreeing with how many artifacts are corrupt.
+fn corrupt_verdict(corrupt: usize) -> String {
+    if corrupt == 1 {
+        "1 cached artifact does not match the name it is filed under. Delete it and fetch \
+         again; the digest in the corpus is what is authoritative."
+            .to_string()
+    } else {
+        format!(
+            "{corrupt} cached artifacts do not match the name they are filed under. Delete them \
+             and fetch again; the digest in the corpus is what is authoritative."
+        )
+    }
 }
 
 fn human_bytes(path: &Path) -> String {
@@ -4975,7 +4988,7 @@ mod tests {
         assert_eq!(outcome.corrupt(), 1);
         assert_eq!(
             outcome.verdict().unwrap_err().to_string(),
-            "1 cached artifact do not match the digest the corpus records."
+            "1 cached artifact does not match the digest the corpus records."
         );
     }
 
@@ -5005,6 +5018,20 @@ mod tests {
         assert_eq!(
             outcome.verdict().unwrap_err().to_string(),
             "2 cached artifacts do not match the digest the corpus records."
+        );
+    }
+
+    #[test]
+    fn a_verify_says_one_corrupt_artifact_does_not_match_and_two_do_not() {
+        assert_eq!(
+            corrupt_verdict(1),
+            "1 cached artifact does not match the name it is filed under. Delete it and fetch \
+             again; the digest in the corpus is what is authoritative."
+        );
+        assert_eq!(
+            corrupt_verdict(2),
+            "2 cached artifacts do not match the name they are filed under. Delete them and \
+             fetch again; the digest in the corpus is what is authoritative."
         );
     }
 
