@@ -275,6 +275,55 @@ fn verify_says_two_cached_artifacts_do_not_match_when_two_are_corrupt() {
     );
 }
 
+/// What `verify` prints, whole: nothing cached, then all intact, then the count and each
+/// corrupt artifact on stdout with the verdict on stderr and exit 1 (#1643).
+#[test]
+fn verify_prints_the_count_and_each_corrupt_artifact_whole() {
+    let nowhere = tempfile::tempdir().unwrap();
+    let cache = nowhere.path().join("cache");
+    let at = cache.display();
+
+    let empty = run(nowhere.path(), &cache, &["vault", "verify"]);
+    assert_eq!(
+        (empty.code, empty.stdout.as_str(), empty.stderr.as_str()),
+        (0, format!("Nothing cached at {at}.\n").as_str(), "")
+    );
+
+    let intact = cached(nowhere.path(), &cache, b"stays as it was");
+    let rotted = cached(nowhere.path(), &cache, b"rots");
+    let all = run(nowhere.path(), &cache, &["vault", "verify"]);
+    assert_eq!(
+        (all.code, all.stdout.as_str(), all.stderr.as_str()),
+        (
+            0,
+            format!("2 artifacts at {at}\nAll intact.\n").as_str(),
+            ""
+        )
+    );
+
+    std::fs::write(
+        cache.join("sha256").join(&rotted[..2]).join(&rotted),
+        b"something else",
+    )
+    .unwrap();
+    let found = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(b"something else"))
+    };
+    let bad = run(nowhere.path(), &cache, &["vault", "verify"]);
+    assert_eq!(
+        (bad.code, bad.stdout, bad.stderr),
+        (
+            1,
+            format!("2 artifacts at {at}\n\ncorrupt  {rotted}\n         hashes to {found}\n"),
+            "Error: 1 cached artifact does not match the name it is filed under. Delete it and \
+             fetch again; the digest in the corpus is what is authoritative.\n"
+                .to_string()
+        ),
+        "the intact one, {intact}, is not named"
+    );
+}
+
 // ── a file:// vault ──────────────────────────────────────────────────────────
 
 #[test]
@@ -1296,6 +1345,85 @@ fn list_shows_every_vault_with_what_it_holds_and_who_reads_it() {
     assert!(said.contains("the sangha only"), "{said}");
     assert!(said.contains("index"), "{said}");
     assert!(said.contains("1 artifact the corpus names"), "{said}");
+}
+
+/// What `list` prints, whole: each vault's block in name order, a store that opened and one
+/// that did not with its reason under it, and the cache (#1643).
+#[test]
+fn list_prints_each_vault_block_and_the_cache_line_whole() {
+    let a = tempfile::tempdir().unwrap();
+    let config = format!(
+        "[vault.sources]\nurl = \"file://relative/dir\"\naudience = \"the sangha only\"\n\
+         holds = [\"index\"]\n\
+         [vault.default]\nurl = \"file://{}\"\naudience = \"anyone reading this corpus\"\n\
+         holds = [\"catalog\"]\n",
+        a.path().display()
+    );
+    let tmp = repo(Some(&config));
+    let cache = tmp.path().join("cache");
+    let digest = cached(tmp.path(), &cache, b"a paper");
+    entry(tmp.path(), "paper", &digest, "");
+
+    let r = run(tmp.path(), &cache, &["vault", "list"]);
+    assert_eq!(
+        (r.code, r.stdout, r.stderr),
+        (
+            0,
+            format!(
+                "default\n\
+                 \x20 url       file://{}\n\
+                 \x20 audience  anyone reading this corpus\n\
+                 \x20 holds     catalog\n\
+                 \x20 routed    1 artifact the corpus names\n\
+                 \x20 store     ready\n\
+                 \n\
+                 sources\n\
+                 \x20 url       file://relative/dir\n\
+                 \x20 audience  the sangha only\n\
+                 \x20 holds     index\n\
+                 \x20 routed    0 artifacts the corpus names\n\
+                 \x20 store     unusable — vault url \"file://relative/dir\" is not an absolute \
+                 path.\n\
+                 \x20           A `file://` url takes three slashes and an absolute path — \
+                 `file:///mnt/archive/yidam`. What follows two slashes is a host, and a vault \
+                 cannot live on one.\n\
+                 \n\
+                 \x20 cache     {}\n",
+                a.path().display(),
+                cache.display()
+            ),
+            String::new()
+        )
+    );
+}
+
+/// With no vault declared, `list` prints the shape of one, whole, and succeeds (#1643).
+#[test]
+fn list_with_no_vault_prints_the_shape_of_one_whole() {
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+    let r = run(tmp.path(), &cache, &["vault", "list"]);
+    assert_eq!(
+        (r.code, r.stdout, r.stderr),
+        (
+            0,
+            format!(
+                "No vault configured.\n\
+                 \n\
+                 \x20 Artifacts are kept in the local cache at {} and go nowhere else.\n\
+                 \x20 Declare a store in `.yidam/config.toml` to keep them somewhere durable:\n\
+                 \n\
+                 \x20   [vault.default]\n\
+                 \x20   url      = \"file:///mnt/archive/yidam\"\n\
+                 \x20   audience = \"Who can read this store, and why that is acceptable.\"\n\
+                 \n\
+                 \x20 A second vault declares `holds` — one of catalog, index, embeddings, \
+                 bundle — and so does the first.\n",
+                cache.display()
+            ),
+            String::new()
+        )
+    );
 }
 
 #[test]
