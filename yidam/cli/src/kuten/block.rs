@@ -263,4 +263,141 @@ pub(crate) mod tests {
         let text = render_block(Some(&declaration(2)), Some(&profile()));
         assert!(text.contains("superseding decision"), "{text}");
     }
+
+    /// The whole block for the fixture profile, line for line. The wording rows live here: a
+    /// changed word in any slot's line is a different block.
+    #[test]
+    fn the_block_for_the_fixture_profile_reads_exactly_so() {
+        let text = render_block(Some(&declaration(1)), Some(&profile()));
+        assert_eq!(text, FIXTURE_BLOCK);
+    }
+
+    const FIXTURE_BLOCK: &str = concat!(
+        "**This corpus's practice is `inquiry`, at revision 1:** questions opened, and settled.\n",
+        "\n",
+        "- **Phases** \u{2014} Investigation, Extraction. Between 12% and 27% of commits settle one.\n",
+        "- **Vocabulary** \u{2014} 2 verbs, and between 0% and 2% of commits outside them.\n",
+        "- **Object** \u{2014} the corpus is authored in git, so its history is the record.\n",
+        "- **Questions** \u{2014} this practice presses toward epistemic ones. It creates the pressure and authors nothing.\n",
+        "- **Contribution** \u{2014} a session's work is read against ",
+        "`register` (of the commits whose verb the vocabulary recognizes, how many carry testimony rather than housekeeping), ",
+        "`landing` (of the nodes this range added and left standing, how many something points at) and ",
+        "`questions` (how many of those nodes are open questions \u{2014} a number, never a threshold). ",
+        "`yidam score <range>` reports one row each, with the evidence, and no overall number.\n",
+        "\n",
+        "It narrows the loop and may not widen the model, and it binds nobody: divergence from it is a question for a person, not a defect. Ask `yidam kuten check`.",
+    );
+
+    /// A declaration at one revision over a profile at another: the header quotes the
+    /// declaration's, and the note quotes the profile's first and the declaration's second.
+    /// The numbers are chosen so no digit of one appears in the other.
+    #[test]
+    fn the_revision_note_reads_each_number_in_its_place() {
+        let profile =
+            Profile::parse("kuten: inquiry\nrevision: 58\ngloss: questions opened\n").unwrap();
+        let text = render_block(Some(&declaration(37)), Some(&profile));
+        assert_eq!(
+            text,
+            "**This corpus's practice is `inquiry`, at revision 37:** questions opened.\n\
+             \n\
+             > The vendored profile is at revision 58, and the decision record names 37. \
+             Re-vendor, or record a superseding decision.\n\
+             \n\
+             \n\
+             It narrows the loop and may not widen the model, and it binds nobody: divergence \
+             from it is a question for a person, not a defect. Ask `yidam kuten check`."
+        );
+    }
+
+    /// The note exists for a disagreement and for nothing else.
+    #[test]
+    fn a_declaration_and_profile_at_one_revision_render_no_note() {
+        let profile =
+            Profile::parse("kuten: inquiry\nrevision: 58\ngloss: questions opened\n").unwrap();
+        let text = render_block(Some(&declaration(58)), Some(&profile));
+        assert_eq!(
+            text,
+            "**This corpus's practice is `inquiry`, at revision 58:** questions opened.\n\
+             \n\
+             \n\
+             It narrows the loop and may not widen the model, and it binds nobody: divergence \
+             from it is a question for a person, not a defect. Ask `yidam kuten check`."
+        );
+    }
+
+    /// The count is the number of verbs the profile lists, and 5 appears nowhere else in
+    /// the block.
+    #[test]
+    fn the_vocabulary_line_counts_the_verbs_the_profile_lists() {
+        let profile = Profile::parse(
+            "kuten: inquiry\nrevision: 3\n\
+             vocabulary:\n  verbs: [establish, open, settle, retire, amend]\n  \
+             off_vocabulary_share: {low: 0.03, high: 0.08}\n",
+        )
+        .unwrap();
+        let text = render_block(Some(&declaration(3)), Some(&profile));
+        assert_eq!(
+            text,
+            "**This corpus's practice is `inquiry`, at revision 3:** \n\
+             \n\
+             - **Vocabulary** \u{2014} 5 verbs, and between 3% and 8% of commits outside them.\n\
+             \n\
+             It narrows the loop and may not widen the model, and it binds nobody: divergence \
+             from it is a question for a person, not a defect. Ask `yidam kuten check`."
+        );
+    }
+
+    #[test]
+    fn a_gloss_ending_in_a_stop_other_than_a_full_stop_is_left_alone() {
+        assert_eq!(stopped("is it settled?"), "is it settled?");
+        assert_eq!(stopped("it is settled!"), "it is settled!");
+        assert_eq!(stopped("  it is settled!  "), "it is settled!");
+    }
+
+    #[test]
+    fn list_reads_as_an_english_list_of_none_one_two_and_three() {
+        let items = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(list(&items(&[])), "no criteria at all");
+        assert_eq!(list(&items(&["a"])), "a");
+        assert_eq!(list(&items(&["a", "b"])), "a and b");
+        assert_eq!(list(&items(&["a", "b", "c"])), "a, b and c");
+        assert_eq!(list(&items(&["a", "b", "c", "d"])), "a, b, c and d");
+    }
+
+    #[test]
+    fn a_share_band_reads_as_two_whole_percents_joined_by_and() {
+        let band = kuten::Band {
+            low: 0.12,
+            high: 0.27,
+        };
+        assert_eq!(share_band(band), "12% and 27%");
+    }
+
+    /// A rubric of nothing and a rubric of one render the first two arms of `list` in place.
+    #[test]
+    fn a_rubric_of_no_criteria_and_of_one_render_whole() {
+        let tail = "\nIt narrows the loop and may not widen the model, and it binds nobody: \
+                    divergence from it is a question for a person, not a defect. Ask `yidam kuten check`.";
+        let none =
+            Profile::parse("kuten: inquiry\nrevision: 3\nrubric:\n  criteria: []\n").unwrap();
+        assert_eq!(
+            render_block(Some(&declaration(3)), Some(&none)),
+            format!(
+                "**This corpus's practice is `inquiry`, at revision 3:** \n\n\
+                 - **Contribution** \u{2014} a session's work is read against no criteria at all. \
+                 `yidam score <range>` reports one row each, with the evidence, and no overall number.\n{tail}"
+            )
+        );
+        let one = Profile::parse("kuten: inquiry\nrevision: 3\nrubric:\n  criteria: [sourcing]\n")
+            .unwrap();
+        assert_eq!(
+            render_block(Some(&declaration(3)), Some(&one)),
+            format!(
+                "**This corpus's practice is `inquiry`, at revision 3:** \n\n\
+                 - **Contribution** \u{2014} a session's work is read against `sourcing` \
+                 (declared here and not implemented by this binary). \
+                 `yidam score <range>` reports one row each, with the evidence, and no overall number.\n{tail}"
+            )
+        );
+    }
 }
