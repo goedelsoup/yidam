@@ -99,32 +99,17 @@ enum Command {
     /// Repository overview: nodes, open questions, catalog, index freshness, phases.
     ///
     /// Writes the `<!-- REGEN: yidam status -->` block in the repository's README.
-    Status {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Status(yidam::StatusArgs),
     /// List the corpus's unresolved questions, newest first.
     ///
     /// Writes the `<!-- REGEN: yidam open-questions -->` block in the repository's README.
     #[command(name = "open-questions")]
-    OpenQuestions {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    OpenQuestions(yidam::OpenQuestionsArgs),
     /// Index every corpus node by class, with its label and link count.
     ///
     /// Writes the `<!-- REGEN: yidam corpus-index -->` block in the repository's README.
     #[command(name = "corpus-index")]
-    CorpusIndex {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    CorpusIndex(yidam::CorpusIndexArgs),
     /// Check an embedding provider against an index's reproducibility contract
     #[command(name = "index-verify")]
     IndexVerify(yidam::IndexVerifyArgs),
@@ -132,12 +117,7 @@ enum Command {
     ///
     /// Writes the `<!-- REGEN: yidam index-status -->` block in the repository's README.
     #[command(name = "index-status")]
-    IndexStatus {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    IndexStatus(yidam::IndexStatusArgs),
     /// Audit catalog sources: which are cited by the corpus, and which are not.
     ///
     /// Writes the `<!-- REGEN: yidam catalog-audit -->` block in the repository's README.
@@ -186,58 +166,37 @@ enum Command {
     ///
     /// Writes the `<!-- REGEN: yidam gates -->` block in the repository's README: every
     /// `run:` step of every job, in the order they run, with what switches a job on.
-    Gates {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    Gates(yidam::GatesArgs),
     /// The reading routes, by occasion, from the vendored `routes.yml`.
     ///
     /// Writes the `<!-- REGEN: yidam routes -->` block in the repository's `AGENTS.md`: what
     /// every occasion reads, then each occasion's sections, then the reference list (RFC-0039).
-    Routes {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    Routes(yidam::RoutesArgs),
     /// Index the domain agents in `.yidam/agents/`.
     ///
     /// Writes the `<!-- REGEN: yidam agents-index -->` block in the repository's README.
     #[command(name = "agents-index")]
-    AgentsIndex {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    AgentsIndex(yidam::AgentsIndexArgs),
     /// Index the domain skills in `.yidam/skills/`.
     ///
     /// Writes the `<!-- REGEN: yidam skills-index -->` block in the repository's README.
     #[command(name = "skills-index")]
-    SkillsIndex {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    SkillsIndex(yidam::SkillsIndexArgs),
     /// Index the domain-computer crates in `crates/`.
     ///
     /// Writes the `<!-- REGEN: yidam crates-index -->` block in the repository's README.
     #[command(name = "crates-index")]
-    CratesIndex {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    CratesIndex(yidam::CratesIndexArgs),
     /// Index the domain-computer packages in `packages/`.
     ///
     /// Writes the `<!-- REGEN: yidam packages-index -->` block in the repository's README.
     #[command(name = "packages-index")]
-    PackagesIndex {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    PackagesIndex(yidam::PackagesIndexArgs),
     /// Report the freshness of `.yidam/bundle.yiz` against the corpus it was built from.
     ///
     /// Writes the `<!-- REGEN: yidam bundle-status -->` block in the repository's README.
     #[command(name = "bundle-status")]
-    BundleStatus {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    BundleStatus(yidam::BundleStatusArgs),
     /// Write the README's `vault-status` block — `yidam vault status` is the read-only report
     ///
     /// **This modifies README.md**, which is the one thing its name does not say: it is one
@@ -249,10 +208,7 @@ enum Command {
     /// Reads committed files only — never the local cache, and never the network — because a
     /// generated block that varied by machine could not be checked.
     #[command(name = "vault-status")]
-    VaultStatus {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    VaultStatus(yidam::VaultStatusArgs),
     /// Is this setup sound? One screen of checks, each with a verdict and a remedy.
     ///
     /// Read-only and offline. Exits nonzero when something is wrong now; warnings — no
@@ -896,25 +852,23 @@ fn run() -> Result<()> {
     // for a repository that pins its own is the failure that reads as success.
     yidam::warn_if_shadowed();
     match command {
-        Command::Status { root, format } => yidam::status(root.as_deref(), format.value),
-        Command::OpenQuestions { root, format } => {
-            yidam::open_questions(root.as_deref(), format.value)
-        }
-        Command::CorpusIndex { root, format } => yidam::corpus_index(root.as_deref(), format.value),
+        Command::Status(args) => args.run(),
+        Command::OpenQuestions(args) => args.run(),
+        Command::CorpusIndex(args) => args.run(),
         Command::IndexVerify(args) => args.run(),
-        Command::IndexStatus { root, format } => yidam::index_status(root.as_deref(), format.value),
+        Command::IndexStatus(args) => args.run(),
         Command::CatalogAudit(args) => args.run(),
         Command::CatalogFetch(args) => args.run(),
         Command::CatalogExtract(args) => args.run(),
         Command::CatalogReconcile(args) => args.run(),
-        Command::Gates { root } => yidam::gates(root.as_deref()),
-        Command::Routes { root } => yidam::routes(root.as_deref()),
-        Command::AgentsIndex { root } => yidam::agents_index(root.as_deref()),
-        Command::SkillsIndex { root } => yidam::skills_index(root.as_deref()),
-        Command::CratesIndex { root } => yidam::crates_index(root.as_deref()),
-        Command::PackagesIndex { root } => yidam::packages_index(root.as_deref()),
-        Command::BundleStatus { root } => yidam::bundle_status(root.as_deref()),
-        Command::VaultStatus { root } => yidam::vault_status(root.as_deref(), true),
+        Command::Gates(args) => args.run(),
+        Command::Routes(args) => args.run(),
+        Command::AgentsIndex(args) => args.run(),
+        Command::SkillsIndex(args) => args.run(),
+        Command::CratesIndex(args) => args.run(),
+        Command::PackagesIndex(args) => args.run(),
+        Command::BundleStatus(args) => args.run(),
+        Command::VaultStatus(args) => args.run(),
         Command::Doctor(args) => args.run(),
         Command::Due {
             root,

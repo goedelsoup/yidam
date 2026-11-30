@@ -135,6 +135,20 @@ fn list(out: &mut String, entries: &[Entry], prefix: &str) {
     }
 }
 
+/// `yidam routes`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct RoutesArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl RoutesArgs {
+    /// Run `yidam routes` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        routes(self.root.as_deref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,5 +265,42 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let text = block(tmp.path()).unwrap();
         assert!(text.contains("yidam-vendor-update"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::RoutesArgs;
+
+    #[derive(Parser)]
+    struct RoutesArgsHarness {
+        #[command(flatten)]
+        args: RoutesArgs,
+    }
+
+    fn routes_args(argv: &[&str]) -> Result<RoutesArgs, clap::Error> {
+        RoutesArgsHarness::try_parse_from(std::iter::once("routes").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn routes_bare_reads_here() {
+        let a = routes_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn routes_root_lands_in_its_field() {
+        let a = routes_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn routes_refuses_a_format_it_does_not_take() {
+        let e = routes_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
     }
 }

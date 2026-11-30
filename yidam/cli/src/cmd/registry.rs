@@ -53,3 +53,101 @@ pub fn skills_index(root: Option<&std::path::Path>) -> Result<()> {
         &content,
     )
 }
+
+/// `yidam agents-index`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct AgentsIndexArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl AgentsIndexArgs {
+    /// Run `yidam agents-index` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        agents_index(self.root.as_deref())
+    }
+}
+
+/// `yidam skills-index`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct SkillsIndexArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl SkillsIndexArgs {
+    /// Run `yidam skills-index` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        skills_index(self.root.as_deref())
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{AgentsIndexArgs, SkillsIndexArgs};
+
+    #[derive(Parser)]
+    struct AgentsIndexArgsHarness {
+        #[command(flatten)]
+        args: AgentsIndexArgs,
+    }
+
+    fn agents_index_args(argv: &[&str]) -> Result<AgentsIndexArgs, clap::Error> {
+        AgentsIndexArgsHarness::try_parse_from(
+            std::iter::once("agents-index").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn agents_index_bare_reads_here() {
+        let a = agents_index_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn agents_index_root_lands_in_its_field() {
+        let a = agents_index_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn agents_index_refuses_a_format_it_does_not_take() {
+        let e = agents_index_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+
+    #[derive(Parser)]
+    struct SkillsIndexArgsHarness {
+        #[command(flatten)]
+        args: SkillsIndexArgs,
+    }
+
+    fn skills_index_args(argv: &[&str]) -> Result<SkillsIndexArgs, clap::Error> {
+        SkillsIndexArgsHarness::try_parse_from(
+            std::iter::once("skills-index").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn skills_index_bare_reads_here() {
+        let a = skills_index_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn skills_index_root_lands_in_its_field() {
+        let a = skills_index_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn skills_index_refuses_a_format_it_does_not_take() {
+        let e = skills_index_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}

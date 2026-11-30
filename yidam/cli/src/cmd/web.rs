@@ -54,3 +54,56 @@ pub fn bundle_status(root: Option<&std::path::Path>) -> Result<()> {
         COMMITTED_BUNDLE_BLOCK,
     )
 }
+
+/// `yidam bundle-status`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct BundleStatusArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl BundleStatusArgs {
+    /// Run `yidam bundle-status` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        bundle_status(self.root.as_deref())
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::BundleStatusArgs;
+
+    #[derive(Parser)]
+    struct BundleStatusArgsHarness {
+        #[command(flatten)]
+        args: BundleStatusArgs,
+    }
+
+    fn bundle_status_args(argv: &[&str]) -> Result<BundleStatusArgs, clap::Error> {
+        BundleStatusArgsHarness::try_parse_from(
+            std::iter::once("bundle-status").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn bundle_status_bare_reads_here() {
+        let a = bundle_status_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn bundle_status_root_lands_in_its_field() {
+        let a = bundle_status_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn bundle_status_refuses_a_format_it_does_not_take() {
+        let e = bundle_status_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}

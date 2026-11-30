@@ -223,6 +223,20 @@ fn table(rows: &[Row]) -> String {
     out.trim_end().to_string()
 }
 
+/// `yidam gates`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct GatesArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl GatesArgs {
+    /// Run `yidam gates` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        gates(self.root.as_deref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,5 +410,42 @@ jobs:
         let dir = tempfile::tempdir().unwrap();
         let text = render(dir.path()).unwrap();
         assert!(text.contains("No `.github/workflows/ci.yml`"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::GatesArgs;
+
+    #[derive(Parser)]
+    struct GatesArgsHarness {
+        #[command(flatten)]
+        args: GatesArgs,
+    }
+
+    fn gates_args(argv: &[&str]) -> Result<GatesArgs, clap::Error> {
+        GatesArgsHarness::try_parse_from(std::iter::once("gates").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn gates_bare_reads_here() {
+        let a = gates_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn gates_root_lands_in_its_field() {
+        let a = gates_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn gates_refuses_a_format_it_does_not_take() {
+        let e = gates_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
     }
 }

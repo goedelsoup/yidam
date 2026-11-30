@@ -102,7 +102,7 @@ pub use args::{FormatArg, RootArg};
 pub use backfill::backfill;
 pub use bench::args::BenchArgs;
 pub use bench::{parse_goals as parse_bench_goals, Goal as BenchGoal, GoalSet as BenchGoalSet};
-pub use build::{crates_index, packages_index};
+pub use build::{crates_index, packages_index, CratesIndexArgs, PackagesIndexArgs};
 pub use bundle::bundle;
 pub use catalog::args::CatalogFetchArgs;
 pub use catalog::{catalog_audit, CatalogAuditArgs, CatalogExtractArgs, CatalogReconcileArgs};
@@ -110,7 +110,7 @@ pub use check_diff::CheckDiffArgs;
 pub use clone::{clone, NOT_INHERITED, TEMPLATE_MARKERS};
 pub use cohort::{CohortArgs, Norm as PreludeNorm, NORMS as PRELUDE_NORMS};
 pub use corpus::args::GraphCheckArgs;
-pub use corpus::{corpus_index, open_questions};
+pub use corpus::{corpus_index, open_questions, CorpusIndexArgs, OpenQuestionsArgs};
 pub use count::count;
 pub use cycle::{CycleArgs, CYCLE_SOURCES};
 pub use decisions::decisions_log;
@@ -121,7 +121,7 @@ pub use due::{due, ACT_KINDS};
 pub use embed::EmbedArgs;
 pub use estimate::EstimateArgs;
 pub use export::{ExportArgs, ExportOptions};
-pub use gates::gates;
+pub use gates::{gates, GatesArgs};
 pub use graph::{graph, neighbors};
 pub use hook::{hook, HookEvent};
 #[cfg(feature = "vector-read")]
@@ -138,7 +138,7 @@ pub use lint::{
     Violation as LintViolation, LINT_SEVERITIES,
 };
 pub use lsp::serve_lsp;
-pub use routes::routes;
+pub use routes::{routes, RoutesArgs};
 
 pub use cluster::builtin::BUILTINS as CLUSTER_BUILTINS;
 pub use cluster::{run as run_cluster, ClusterCommand, VaultArgs};
@@ -163,7 +163,7 @@ pub use model::{run as run_model, ModelCommand};
 pub use policy::{run as run_policy, PolicyCommand};
 pub use record::RecordArgs;
 pub(crate) use regen::{fold_for, refresh_quietly, stale_blocks, unclaimed_blocks};
-pub use registry::{agents_index, skills_index};
+pub use registry::{agents_index, skills_index, AgentsIndexArgs, SkillsIndexArgs};
 pub use rename::RenameArgs;
 pub use replay::replay;
 pub use retrieve::RetrieveArgs;
@@ -175,11 +175,11 @@ pub use score::ScoreArgs;
 pub use serve::ServeArgs;
 pub use signal::signal;
 pub use source::{run as run_source, SourceCommand};
-pub use status::{index_status, status};
+pub use status::{index_status, status, IndexStatusArgs, StatusArgs};
 pub(crate) use status::{index_status_data, index_status_from};
-pub use vault::{run as run_vault, vault_status, VaultCommand};
+pub use vault::{run as run_vault, vault_status, VaultCommand, VaultStatusArgs};
 pub use vocabulary::{vocabulary, COMMIT_KINDS};
-pub use web::bundle_status;
+pub use web::{bundle_status, BundleStatusArgs};
 
 // `has_open_claim` lived here and was a `text.contains("[open]")`. It is
 // `claims::has_open_claim` now — one predicate, reading structure as well as prose. See

@@ -325,6 +325,38 @@ pub fn graph_check(root: Option<&std::path::Path>, format: crate::report::Format
     }
 }
 
+/// `yidam open-questions`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct OpenQuestionsArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl OpenQuestionsArgs {
+    /// Run `yidam open-questions` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        open_questions(self.root.as_deref(), self.format.value)
+    }
+}
+
+/// `yidam corpus-index`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct CorpusIndexArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl CorpusIndexArgs {
+    /// Run `yidam corpus-index` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        corpus_index(self.root.as_deref(), self.format.value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -500,5 +532,79 @@ mod tests {
         assert_eq!(data.asks.len(), 1, "{:?}", data.asks);
         assert_eq!(data.asks[0].package, "up");
         assert_eq!(data.asks[0].node.as_deref(), Some("concept/base-flow"));
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{CorpusIndexArgs, OpenQuestionsArgs};
+
+    #[derive(Parser)]
+    struct OpenQuestionsArgsHarness {
+        #[command(flatten)]
+        args: OpenQuestionsArgs,
+    }
+
+    fn open_questions_args(argv: &[&str]) -> Result<OpenQuestionsArgs, clap::Error> {
+        OpenQuestionsArgsHarness::try_parse_from(
+            std::iter::once("open-questions").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn open_questions_bare_reads_here_as_text() {
+        let a = open_questions_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn open_questions_flags_land_in_their_own_fields() {
+        let a = open_questions_args(&["--format", "json", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn open_questions_refuses_a_format_it_does_not_have() {
+        let e = open_questions_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+
+    #[derive(Parser)]
+    struct CorpusIndexArgsHarness {
+        #[command(flatten)]
+        args: CorpusIndexArgs,
+    }
+
+    fn corpus_index_args(argv: &[&str]) -> Result<CorpusIndexArgs, clap::Error> {
+        CorpusIndexArgsHarness::try_parse_from(
+            std::iter::once("corpus-index").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn corpus_index_bare_reads_here_as_text() {
+        let a = corpus_index_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn corpus_index_flags_land_in_their_own_fields() {
+        let a = corpus_index_args(&["--format", "json", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn corpus_index_refuses_a_format_it_does_not_have() {
+        let e = corpus_index_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
     }
 }
