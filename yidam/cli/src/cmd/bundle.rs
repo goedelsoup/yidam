@@ -409,4 +409,56 @@ mod tests {
         assert_eq!(decoded.genesis_hash, None, "{manifest}");
         assert_eq!(decoded.genesis, None, "{manifest}");
     }
+
+    /// The corpus index in a bundle is read from where it sits, `index/corpus.md`, and each
+    /// link in it resolves to an instance the same bundle carries at `corpus/<class>/<file>`.
+    ///
+    /// Built through [`load_domain_model`] and [`render_bundle`] and not through the renderer
+    /// alone, because the prefix the links carry is chosen where the model is loaded.
+    #[test]
+    fn every_link_in_the_bundles_corpus_index_resolves_to_an_instance_in_the_bundle() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::git::fixture::init(root);
+        let corpus = root.join(".yidam").join("corpus");
+        for (class, name) in [("reach", "alpha"), ("basin", "beta")] {
+            std::fs::create_dir_all(corpus.join(class)).unwrap();
+            std::fs::write(
+                corpus.join(class).join(format!("{name}.yml")),
+                format!("class: {class}\nlabel: {name}\n"),
+            )
+            .unwrap();
+        }
+
+        let entries = archive_entries(&render_bundle(&load_domain_model(root).unwrap()).unwrap());
+        let (_, index) = entries
+            .iter()
+            .find(|(p, _)| p == "index/corpus.md")
+            .expect("the bundle carries its corpus index at index/corpus.md");
+        let index = String::from_utf8(index.clone()).unwrap();
+
+        let mut resolved = Vec::new();
+        for line in index.lines() {
+            let Some(open) = line.find("](") else {
+                continue;
+            };
+            let rest = &line[open + 2..];
+            let target = &rest[..rest.find(')').unwrap()];
+            // What a markdown client does: the link is relative to the directory the index is in.
+            let from_bundle_root = target
+                .strip_prefix("../")
+                .unwrap_or_else(|| panic!("{target:?} points inside index/, not out of it"));
+            assert!(
+                entries.iter().any(|(p, _)| p == from_bundle_root),
+                "{target:?} names no file in the bundle; it holds {:?}",
+                entries.iter().map(|(p, _)| p).collect::<Vec<_>>()
+            );
+            resolved.push(from_bundle_root.to_string());
+        }
+        resolved.sort();
+        assert_eq!(
+            resolved,
+            ["corpus/basin/beta.yml", "corpus/reach/alpha.yml"]
+        );
+    }
 }
