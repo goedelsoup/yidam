@@ -2531,7 +2531,9 @@ trait Placer {
     fn remove(&self, path: &Path) -> std::io::Result<()>;
     /// Hardlink `dest` to `src`.
     fn hard_link(&self, src: &Path, dest: &Path) -> std::io::Result<()>;
-    /// Copy `src`'s bytes to `dest`.
+    /// Copy `src`'s bytes to a new file at `dest`, refusing with `AlreadyExists` if anything is
+    /// there. A file at `dest` may be a hardlink to another cached artifact, and writing into
+    /// it would write into the cache.
     fn copy(&self, src: &Path, dest: &Path) -> std::io::Result<()>;
 }
 
@@ -2553,7 +2555,16 @@ impl Placer for Disk {
     }
 
     fn copy(&self, src: &Path, dest: &Path) -> std::io::Result<()> {
-        std::fs::copy(src, dest).map(|_| ())
+        // Not `fs::copy`, which opens what is at `dest` and writes through it. `create_new`
+        // is `O_EXCL`: it refuses an existing file, and a symlink even when it dangles.
+        let mut from = std::fs::File::open(src)?;
+        let permissions = from.metadata()?.permissions();
+        let mut to = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dest)?;
+        std::io::copy(&mut from, &mut to)?;
+        to.set_permissions(permissions)
     }
 }
 
@@ -2663,8 +2674,7 @@ enum MaterializeStep {
         shown: PathBuf,
         by: PlacedBy,
         /// Something was at the destination and was removed first. One that could not be
-        /// removed is not reported: the hardlink is then refused, and the copy writes through
-        /// it or fails.
+        /// removed is not a step but the error that ended the placement.
         replaced: bool,
     },
 }
@@ -2698,11 +2708,15 @@ impl MaterializeOutcome {
 /// Write what the plan names, in order: the only code in `materialize` that writes to the
 /// working tree.
 ///
-/// Each destination's directory is made, anything already at the destination is removed —
-/// silently, whether or not that succeeds — and the cache's copy is hardlinked there, or copied
-/// if the hardlink is refused. A directory that cannot be made or a copy that fails ends the
-/// placement where it happened: what was placed before it comes back with the error, and
-/// nothing after it is written.
+/// Each destination's directory is made, anything already at the destination is removed, and
+/// the cache's copy is hardlinked there, or copied into a new file if the hardlink is refused.
+/// **Nothing is ever written into a file that is already there** (#1916): what is at a
+/// destination may be a hardlink to another cached artifact, so a removal that fails is an
+/// error naming the path, and the copy refuses a destination that is not absent.
+///
+/// A directory that cannot be made, a destination that cannot be removed or a copy that fails
+/// ends the placement where it happened: what was placed before it comes back with the error,
+/// and nothing after it is written.
 fn place_materialize(
     plan: &MaterializePlan,
     placer: &dyn Placer,
@@ -2721,10 +2735,18 @@ fn place_materialize(
             placer
                 .create_dir_all(&p.dir)
                 .with_context(|| format!("creating {}", p.dir.display()))?;
-            let replaced = placer.exists(&p.dest) && placer.remove(&p.dest).is_ok();
+            let replaced = placer.exists(&p.dest);
+            if replaced {
+                placer
+                    .remove(&p.dest)
+                    .with_context(|| format!("removing {} to replace it", p.dest.display()))?;
+            }
             // A hardlink costs nothing and shares the bytes. It fails across filesystems,
             // which is ordinary when the cache is on a different volume from the repository,
-            // so a copy is the fallback rather than the failure.
+            // so a copy is the fallback rather than the failure. The copy makes a new file, so
+            // a link refused because something is still at the destination — one `exists`
+            // does not see, such as a dangling symlink — ends here too rather than being
+            // written through.
             let by = match placer.hard_link(&p.src, &p.dest) {
                 Ok(()) => PlacedBy::Linked,
                 Err(_) => {
@@ -6749,12 +6771,14 @@ mod tests {
     }
 
     /// A working tree that holds nothing but what it is told, records every write it is asked
-    /// for, and refuses where it is told to. Like the disk, a hardlink onto a path that is
-    /// already there is refused.
+    /// for, and refuses where it is told to. Like the disk, a hardlink or a copy onto a path that
+    /// is already there is refused.
     #[derive(Default)]
     struct Tree {
         calls: RefCell<Vec<String>>,
         present: RefCell<BTreeSet<PathBuf>>,
+        /// A path that is present but that `exists` does not see, as a dangling symlink is not.
+        unseen: Option<PathBuf>,
         /// The directory that cannot be made.
         no_dir: Option<PathBuf>,
         /// The path that cannot be removed.
@@ -6785,7 +6809,7 @@ mod tests {
         }
 
         fn exists(&self, path: &Path) -> bool {
-            self.present.borrow().contains(path)
+            self.unseen.as_deref() != Some(path) && self.present.borrow().contains(path)
         }
 
         fn remove(&self, path: &Path) -> std::io::Result<()> {
@@ -6813,7 +6837,9 @@ mod tests {
             if self.no_copy.as_deref() == Some(dest) {
                 return Err(std::io::Error::other("the disk said no"));
             }
-            self.present.borrow_mut().insert(dest.to_path_buf());
+            if !self.present.borrow_mut().insert(dest.to_path_buf()) {
+                return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+            }
             Ok(())
         }
     }
@@ -6912,20 +6938,16 @@ mod tests {
         );
     }
 
-    /// **What is already at a destination is removed before the link.** One that cannot be
-    /// removed is not reported: the link onto it is refused, and the copy writes over it.
+    /// **What is already at a destination is removed before the link**, and the step says so.
     #[test]
     fn a_placement_replaces_what_is_already_at_the_destination() {
         let plan = MaterializePlan {
             items: vec![placing("a", "a.pdf"), placing("b", "b.pdf")],
         };
-        let tree = Tree {
-            stuck: Some(PathBuf::from("/repo/.yidam/vault/b/b.pdf")),
-            ..Tree::default()
-        };
-        for p in ["/repo/.yidam/vault/a/a.pdf", "/repo/.yidam/vault/b/b.pdf"] {
-            tree.present.borrow_mut().insert(PathBuf::from(p));
-        }
+        let tree = Tree::default();
+        tree.present
+            .borrow_mut()
+            .insert(PathBuf::from("/repo/.yidam/vault/a/a.pdf"));
         let (outcome, _) = run_placement(&plan, &tree);
 
         assert!(outcome.stopped.is_none());
@@ -6933,7 +6955,7 @@ mod tests {
             outcome.steps,
             [
                 placed(".yidam/vault/a/a.pdf", PlacedBy::Linked, true),
-                placed(".yidam/vault/b/b.pdf", PlacedBy::Copied, false),
+                placed(".yidam/vault/b/b.pdf", PlacedBy::Linked, false),
             ]
         );
         assert_eq!(
@@ -6943,11 +6965,170 @@ mod tests {
                 "rm /repo/.yidam/vault/a/a.pdf",
                 "ln /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
                 "mkdir /repo/.yidam/vault/b",
-                "rm /repo/.yidam/vault/b/b.pdf",
                 "ln /cache/b.pdf /repo/.yidam/vault/b/b.pdf",
-                "cp /cache/b.pdf /repo/.yidam/vault/b/b.pdf",
             ]
         );
+    }
+
+    /// **A destination that cannot be removed ends the placement there, naming it (#1916).**
+    /// What is there may be a hardlink to another cached artifact, so neither a link nor a copy
+    /// is attempted over it, and nothing after it is asked for.
+    #[test]
+    fn a_placement_whose_destination_cannot_be_removed_stops_there_and_writes_nothing_over_it() {
+        let plan = MaterializePlan {
+            items: vec![
+                placing("a", "a.pdf"),
+                placing("b", "b.pdf"),
+                placing("c", "c.pdf"),
+            ],
+        };
+        let tree = Tree {
+            stuck: Some(PathBuf::from("/repo/.yidam/vault/b/b.pdf")),
+            ..Tree::default()
+        };
+        tree.present
+            .borrow_mut()
+            .insert(PathBuf::from("/repo/.yidam/vault/b/b.pdf"));
+        let (outcome, emitted) = run_placement(&plan, &tree);
+
+        assert_eq!(
+            outcome.steps,
+            [placed(".yidam/vault/a/a.pdf", PlacedBy::Linked, false)]
+        );
+        assert_eq!(emitted, outcome.steps);
+        let e = outcome.stopped.expect("the failed removal is the error");
+        assert_eq!(
+            e.to_string(),
+            "removing /repo/.yidam/vault/b/b.pdf to replace it"
+        );
+        assert_eq!(
+            format!("{e:#}").rsplit(": ").next(),
+            Some("the disk said no")
+        );
+        assert_eq!(
+            tree.calls(),
+            [
+                "mkdir /repo/.yidam/vault/a",
+                "ln /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
+                "mkdir /repo/.yidam/vault/b",
+                "rm /repo/.yidam/vault/b/b.pdf",
+            ]
+        );
+    }
+
+    /// **A hardlink refused because something `exists` cannot see is at the destination is not
+    /// copied over it.** A dangling symlink is the case on disk: the copy makes a new file, so it
+    /// is refused too, and the refusal is the error.
+    #[test]
+    fn a_placement_whose_link_is_refused_by_something_unseen_does_not_copy_over_it() {
+        let plan = MaterializePlan {
+            items: vec![placing("a", "a.pdf"), placing("b", "b.pdf")],
+        };
+        let tree = Tree {
+            unseen: Some(PathBuf::from("/repo/.yidam/vault/a/a.pdf")),
+            ..Tree::default()
+        };
+        tree.present
+            .borrow_mut()
+            .insert(PathBuf::from("/repo/.yidam/vault/a/a.pdf"));
+        let (outcome, _) = run_placement(&plan, &tree);
+
+        assert_eq!(outcome.steps, []);
+        let e = outcome.stopped.expect("the refused copy is the error");
+        assert_eq!(
+            e.to_string(),
+            "copying /cache/a.pdf to /repo/.yidam/vault/a/a.pdf"
+        );
+        assert_eq!(
+            e.root_cause()
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(std::io::ErrorKind::AlreadyExists)
+        );
+        assert_eq!(
+            tree.calls(),
+            [
+                "mkdir /repo/.yidam/vault/a",
+                "ln /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
+                "cp /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
+            ]
+        );
+    }
+
+    /// **A hardlink refused across filesystems, onto what was there before, is a copy into the
+    /// name the removal freed.**
+    #[test]
+    fn a_placement_copies_where_the_hardlink_is_refused_after_a_removal() {
+        let plan = MaterializePlan {
+            items: vec![placing("a", "a.pdf")],
+        };
+        let tree = Tree {
+            no_link: true,
+            ..Tree::default()
+        };
+        tree.present
+            .borrow_mut()
+            .insert(PathBuf::from("/repo/.yidam/vault/a/a.pdf"));
+        let (outcome, _) = run_placement(&plan, &tree);
+
+        assert!(outcome.stopped.is_none());
+        assert_eq!(
+            outcome.steps,
+            [placed(".yidam/vault/a/a.pdf", PlacedBy::Copied, true)]
+        );
+        assert_eq!(
+            tree.calls(),
+            [
+                "mkdir /repo/.yidam/vault/a",
+                "rm /repo/.yidam/vault/a/a.pdf",
+                "ln /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
+                "cp /cache/a.pdf /repo/.yidam/vault/a/a.pdf",
+            ]
+        );
+    }
+
+    /// **The disk's copy makes a new file and never opens one that is there (#1916).** A file
+    /// at the destination keeps its bytes, and so does every other name for it; one that is
+    /// absent gets the source's bytes and its permissions.
+    #[test]
+    fn the_disk_copy_refuses_a_destination_that_is_there_and_leaves_its_bytes_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let other = tmp.path().join("other");
+        let dest = tmp.path().join("dest");
+        std::fs::write(&src, b"the new bytes").unwrap();
+        std::fs::write(&other, b"another artifact").unwrap();
+        std::fs::hard_link(&other, &dest).unwrap();
+
+        let e = Disk.copy(&src, &dest).expect_err("dest is there");
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&other).unwrap(), b"another artifact");
+
+        std::fs::remove_file(&dest).unwrap();
+        Disk.copy(&src, &dest).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"the new bytes");
+        assert_eq!(std::fs::read(&other).unwrap(), b"another artifact");
+        assert_eq!(
+            std::fs::metadata(&dest).unwrap().permissions(),
+            std::fs::metadata(&src).unwrap().permissions()
+        );
+    }
+
+    /// A dangling symlink at the destination is refused rather than followed: `fs::copy` would
+    /// have created the file it points to.
+    #[cfg(unix)]
+    #[test]
+    fn the_disk_copy_refuses_a_dangling_symlink_and_creates_nothing_where_it_points() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let target = tmp.path().join("nowhere");
+        let dest = tmp.path().join("dest");
+        std::fs::write(&src, b"the new bytes").unwrap();
+        std::os::unix::fs::symlink(&target, &dest).unwrap();
+
+        let e = Disk.copy(&src, &dest).expect_err("dest is there");
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert!(!target.exists());
     }
 
     /// **A write that fails stops the placement there.** What was placed before it comes back
