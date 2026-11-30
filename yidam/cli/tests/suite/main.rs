@@ -121,6 +121,7 @@ mod unanswerable;
 mod upgrade_offers;
 mod upkeep_args;
 mod vault;
+mod vault_materialize_root;
 mod vault_s3;
 mod vocabulary_check;
 mod walkthrough_transcripts;

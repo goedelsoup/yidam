@@ -2561,27 +2561,60 @@ fn materialize(at: Option<&Path>, entry: Option<&str>) -> Result<()> {
 /// when the directory does not exist yet — which is exactly the state the first `materialize`
 /// runs in. Asking about a path *under* it is both robust and the question actually at issue:
 /// would a file written here be committable?
+///
+/// **The probe is named from `root`, because git runs in `root` (#1915).** `Git::new(root)` is
+/// `git -C <root>`, so a path handed to it is read from inside the repository. `dest` is `root`
+/// joined with what the caller wrote, so under a relative `--root ../repo` it begins `../repo`,
+/// which from inside `repo` is outside the repository (status 128) or, from above it, another
+/// directory entirely. The same question asked of the path below `root` has one answer however
+/// the root was spelled.
+///
+/// **Only status 1 is "not ignored".** Any other status is git failing to answer, and says so
+/// with what git printed rather than sending the reader to edit a `.gitignore` that may already
+/// hold the rule.
 fn ensure_ignored(root: &Path, dest: &Path) -> Result<()> {
-    let probe = dest.join("probe");
-    let out = crate::git::Git::new(root)
+    let rel = dest.strip_prefix(root).unwrap_or(dest);
+    let probe = rel.join("probe");
+    let out = match crate::git::Git::new(root)
         .args(["check-ignore", "-q"])
         .paths([&probe])
-        .output();
-    match out.map(|o| o.status) {
-        Ok(s) if s.success() => Ok(()),
-        // 1 means "not ignored"; anything else means git could not answer, and an unanswered
-        // question about whether these bytes would be committed is not a yes.
-        Ok(_) => bail!(
-            "{} is not ignored by git, and materialized artifacts must never be committable.\n  \
-             Add `.yidam/vault/` to `.gitignore`. A licensed document in a tracked path is the \
-             leak `vault push` refuses, arriving through `git add -A` instead.",
-            dest.strip_prefix(root).unwrap_or(dest).display()
-        ),
+        .output()
+    {
+        Ok(o) => o,
         Err(e) => bail!(
             "could not ask git whether {} is ignored ({e}).\n  \
              Refusing to write artifacts into a working tree without knowing that.",
             dest.display()
         ),
+    };
+    match out.status.code() {
+        Some(0) => Ok(()),
+        Some(1) => bail!(
+            "{} is not ignored by git, and materialized artifacts must never be committable.\n  \
+             Add `.yidam/vault/` to `.gitignore`. A licensed document in a tracked path is the \
+             leak `vault push` refuses, arriving through `git add -A` instead.",
+            rel.display()
+        ),
+        // Anything else means git could not answer, and an unanswered question about whether
+        // these bytes would be committed is not a yes.
+        other => {
+            let status = other.map_or_else(
+                || "ended by a signal".to_string(),
+                |c| format!("exit status {c}"),
+            );
+            let said = String::from_utf8_lossy(&out.stderr);
+            let said = said.trim();
+            bail!(
+                "git could not answer whether {} is ignored ({status}{}).\n  \
+                 Refusing to write artifacts into a working tree without knowing that.",
+                rel.display(),
+                if said.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {said}")
+                }
+            )
+        }
     }
 }
 
@@ -3428,6 +3461,36 @@ mod tests {
         std::fs::write(&p, Vec::new()).unwrap();
         assert_eq!(human_bytes(&p), "0 bytes");
         assert_eq!(human_bytes(Path::new("/nonexistent")), "unknown size");
+    }
+
+    // ── the ignore guard (#1915) ─────────────────────────────────────────────
+
+    #[test]
+    fn an_ignored_directory_passes_and_an_unignored_one_names_the_ignore_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        let dest = tmp.path().join(".yidam").join("vault");
+        let err = ensure_ignored(tmp.path(), &dest).unwrap_err().to_string();
+        assert!(
+            err.starts_with(".yidam/vault is not ignored by git"),
+            "{err}"
+        );
+        assert!(err.contains("`.gitignore`"), "{err}");
+        crate::git::fixture::write(tmp.path(), ".gitignore", ".yidam/vault/\n");
+        ensure_ignored(tmp.path(), &dest).unwrap();
+    }
+
+    #[test]
+    fn a_git_that_cannot_answer_is_not_reported_as_a_missing_rule() {
+        // Not a repository, so `check-ignore` exits 128 with a message on stderr. Whatever
+        // that is, it is not "add a rule".
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dest = tmp.path().join(".yidam").join("vault");
+        let err = ensure_ignored(tmp.path(), &dest).unwrap_err().to_string();
+        assert!(err.contains("git could not answer"), "{err}");
+        assert!(err.contains("exit status 128"), "{err}");
+        assert!(err.contains("not a git repository"), "{err}");
+        assert!(!err.contains("gitignore"), "{err}");
     }
 
     // ── push through a fake transport (#1643) ────────────────────────────────
