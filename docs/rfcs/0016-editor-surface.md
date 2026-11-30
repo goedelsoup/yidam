@@ -71,7 +71,7 @@ links:
 ```
 
 resolved as `dir.join(target)` against the instance's own directory
-([`corpus.rs:320`](../../yidam/cli/src/cmd/corpus.rs#L320) — "let resolved = dir.join(target)"). To VS Code that is an
+([`graph_check.rs:136`](../../yidam/cli/src/corpus/graph_check.rs#L136) — "let resolved = dir.join(target)"). To VS Code that is an
 opaque scalar: no ctrl-click, no completion, no squiggle on a typo, and — the expensive one — no
 rename. The docs warn three separate times that renaming a node severs edges, and RFC-0014
 exists because the manual repair is unreliable. The editor is where renames actually happen, and

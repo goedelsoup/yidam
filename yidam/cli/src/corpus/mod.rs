@@ -28,6 +28,11 @@ pub(crate) mod read;
 pub(crate) mod source;
 pub(crate) mod value;
 
+// Not parts of the model, so not in the glob below: what `model` and the commands built on
+// it render from what is on disk (#1635).
+pub(crate) mod graph_check;
+pub(crate) mod views;
+
 // Glob rather than a name list, and for once that is the explicit form. Each file below
 // holds one part of the model and nothing else, so its surface *is* what belongs at
 // `crate::corpus::` — where a curated list would go stale the moment a field type is added,

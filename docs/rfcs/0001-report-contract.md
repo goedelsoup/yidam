@@ -24,7 +24,7 @@ silent drift.
 **The reports are Rust-CLI-only.** All four render functions live in one crate, over the YAML
 instance model (RFC-0002's model 2):
 
-- `render_graph_check` (`yidam/cli/src/cmd/corpus.rs:57-169`) — per-instance integrity: missing
+- `render_graph_check` (`yidam/cli/src/corpus/graph_check.rs`) — per-instance integrity: missing
   `class:` (`corpus.rs:86`), unknown class *only if any `.ont.yml` exist* (`corpus.rs:87-91`),
   missing `label:` (`corpus.rs:94-96`), orphan / empty `links` (`corpus.rs:99-100`), link missing
   `target:` (`corpus.rs:105`), broken link — `dir.join(target)` filesystem-relative to the
@@ -36,7 +36,7 @@ instance model (RFC-0002's model 2):
   `no-description`, `orphan-out`, `broken-link`, `orphan-in`, `unused-catalog`
   (`lint.rs:76,86,97,106,117,128,149,176`). Default exits nonzero (`lint.rs:200`); `--warn` /
   `--suggest` exit 0 (`lint.rs:196-198`).
-- `render_corpus_index` (`corpus.rs:11-35`) — a markdown table
+- `render_corpus_index` (`yidam/cli/src/corpus/views.rs`) — a markdown table
   `| Instance | Class | Label | Links out | Lines |` (`corpus.rs:17`), the `Lines` column from
   `line_count` = `s.lines().count()` (`yidam/cli/src/walk.rs:76-80`).
 - `render_open_questions` (`corpus.rs:37-54`) — a node is open iff `label.starts_with('?')` **or**

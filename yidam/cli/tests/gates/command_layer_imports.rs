@@ -4,7 +4,7 @@
 //! `model`, `sources`, `table`, `kuten`, `derive`. When #1635 was filed those modules named
 //! `crate::cmd::` in 42 places, so the dependency ran both ways. It compiles, because it is
 //! one crate; what it costs is that none of them can be tested, moved or split out without
-//! the commands they reach into. `model.rs` imports three renderers from three commands that
+//! the commands they reach into. `model.rs` imported three renderers from three commands that
 //! are themselves built on `model`.
 //!
 //! The fix is to move what a core module imports down a layer, beside its callers, and that
@@ -47,15 +47,13 @@ use crate::common;
 /// The files still reaching into `crate::cmd`, each with its exact count of references.
 ///
 /// **Lower an entry in the change that moves a reference down, and delete it at zero.** The
-/// remaining groups are #1635's: the three renderers `src/model.rs` calls are reached most
-/// often, and no file here reaches `cmd::lint` in code. A new entry is a new
-/// upward edge, and the place to argue for one is the pull request that adds it, not this
-/// list.
+/// remaining groups are #1635's, and no file here reaches `cmd::lint` in code. A new entry
+/// is a new upward edge, and the place to argue for one is the pull request that adds it,
+/// not this list.
 const REACHES_UP: &[(&str, usize)] = &[
     ("src/computed.rs", 2),
     ("src/git/mod.rs", 1),
     ("src/kuten.rs", 1),
-    ("src/model.rs", 3),
 ];
 
 /// The path this file looks for.

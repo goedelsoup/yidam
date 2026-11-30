@@ -8,7 +8,7 @@
 //! So this composes rather than computes. Every number below is read from the command that
 //! already owns it — [`crate::cmd::due::read_clocks`], [`crate::cmd::phases::collect_phases`],
 //! [`crate::cmd::lint::run_checks`] against the baseline ratchet,
-//! [`crate::cmd::corpus::graph_check_data`], and — for the manifest's steps —
+//! [`crate::corpus::graph_check::graph_check_data`], and — for the manifest's steps —
 //! [`crate::cmd::run::plan_and_write`] as a dry run, which is `yidam run --dry-run`'s reader. **Nothing here re-derives a fact a sibling
 //! surface publishes**, which is `due`'s own rule about `phases` (`status` reported 26 active
 //! phases against a true count of 1 for exactly as long as the classification lived in two
@@ -510,7 +510,7 @@ fn blocked(root: &Path) -> (Vec<Blocked>, Vec<Finding>) {
         });
     }
 
-    let gc = crate::cmd::corpus::graph_check_data(&crate::corpus::Corpus::open(root));
+    let gc = crate::corpus::graph_check::graph_check_data(&crate::corpus::Corpus::open(root));
     if !gc.passed {
         for n in gc.classes_with_issues.iter().chain(&gc.nodes_with_issues) {
             out.push(Blocked {

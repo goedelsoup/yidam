@@ -1,9 +1,8 @@
 use anyhow::Result;
 use std::path::Path;
 
-use crate::cmd::corpus::{render_corpus_index, render_graph_check};
-use crate::cmd::decisions::render_decisions_log;
-use crate::cmd::registry::render_skills_index;
+use crate::corpus::graph_check::render_graph_check;
+use crate::corpus::views::{render_corpus_index, render_decisions_log, render_skills_index};
 use crate::embed_config::{EmbedConfig, EMBED_CONFIG_FILENAME};
 use crate::git::{genesis_date, genesis_message, head_commit_short};
 use crate::paths::{yidam_corpus_dir, yidam_decisions_dir, yidam_index_dir, yidam_skills_dir};
