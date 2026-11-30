@@ -34,7 +34,7 @@
 //! the canonical request a real send would have signed.
 
 use hmac::{Hmac, KeyInit, Mac};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use std::fmt::Write as _;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -163,7 +163,7 @@ impl Signable<'_> {
             "{ALGORITHM}\n{}\n{}\n{}",
             self.timestamp,
             self.scope(),
-            hex::encode(Sha256::digest(self.canonical_request(creds).as_bytes()))
+            crate::deps::sha256_hex(self.canonical_request(creds).as_bytes())
         )
     }
 
@@ -274,6 +274,7 @@ pub(crate) fn uri_encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::Digest;
 
     /// The credentials AWS's SigV4 documentation uses in its worked examples.
     ///

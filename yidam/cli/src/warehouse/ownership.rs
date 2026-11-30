@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use sha2::{Digest, Sha256};
 
 /// The manifest's file name, in the export's output directory.
 pub(crate) const MANIFEST: &str = ".yidam-export.json";
@@ -42,7 +41,7 @@ pub(crate) struct Outcome {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    format!("sha256:{}", hex::encode(Sha256::digest(bytes)))
+    format!("sha256:{}", crate::deps::sha256_hex(bytes))
 }
 
 fn carries_marker(bytes: &[u8], marker_prefix: &str) -> bool {
@@ -221,6 +220,17 @@ mod tests {
 
     fn read(dir: &Path, rel: &str) -> String {
         std::fs::read_to_string(dir.join(rel)).unwrap()
+    }
+
+    /// The manifest is committed and read by a later export, so the recorded form is part of
+    /// the format: `sha256:` and the lowercase hex of the bytes. The expectation is the FIPS
+    /// 180-2 vector for "abc", not this module's own function.
+    #[test]
+    fn a_recorded_digest_is_the_prefix_and_the_hex_of_the_bytes() {
+        assert_eq!(
+            digest(b"abc"),
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 
     #[test]
