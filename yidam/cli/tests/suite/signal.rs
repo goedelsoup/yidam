@@ -13,10 +13,10 @@
 //! written in markdown; the three gates that read blocks read them in node files; and a run
 //! folds a block whose only home is a node.
 
-use crate::common::yidam;
 use std::path::Path;
 
 use crate::common;
+use crate::common::run;
 
 use common::{repo_root, tracked_under};
 
@@ -51,9 +51,7 @@ fn stage(files: &[(&str, &str)]) -> tempfile::TempDir {
         std::fs::write(to, text).unwrap();
     }
     let git = |args: &[&str]| common::git::git_at(dir.path(), args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "signal@yidam.test"]);
-    git(&["config", "user.name", "Signal"]);
+    common::git::init(dir.path(), "signal@yidam.test", "Signal");
     git(&["add", "-A"]);
     git(&[
         "commit",
@@ -84,27 +82,6 @@ fn with_node_block(node_line: &str, more: &[(&str, &str)]) -> tempfile::TempDir 
     stage(&files)
 }
 
-struct Run {
-    stdout: String,
-    stderr: String,
-    code: i32,
-}
-
-impl Run {
-    fn both(&self) -> String {
-        format!("{}{}", self.stdout, self.stderr)
-    }
-}
-
-fn run(root: &Path, args: &[&str]) -> Run {
-    let out = yidam().current_dir(root).args(args).output().unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
-}
-
 fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap()
 }
@@ -119,7 +96,7 @@ fn a_node_reads_its_own_row_by_name_and_markdown_may_not() {
         )],
     );
     let r = run(dir.path(), &["signal"]);
-    assert_eq!(r.code, 1, "{}", r.both());
+    assert_eq!(r.code, 1, "{}", r.said());
     assert!(
         read(dir.path(), NODE).contains("<!-- REGEN: yidam signal share -->0.18234<!-- /REGEN -->"),
         "{}",
@@ -145,7 +122,7 @@ fn both_reference_spellings_reach_the_row() {
         ),
     ]);
     let r = run(dir.path(), &["signal"]);
-    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(r.code, 0, "{}", r.said());
     let notes = read(dir.path(), "NOTES.md");
     assert_eq!(notes.matches("-->0.5<!--").count(), 2, "{notes}");
 
@@ -169,7 +146,7 @@ fn each_modifier_writes_its_documented_form_in_any_order() {
         ),
     ]);
     let r = run(dir.path(), &["signal"]);
-    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(r.code, 0, "{}", r.said());
     let notes = read(dir.path(), "NOTES.md");
     assert_eq!(notes.matches("-->18.2%<!--").count(), 2, "{notes}");
     assert!(notes.contains("-->1,234,567<!--"), "{notes}");
@@ -190,7 +167,7 @@ fn a_block_that_does_not_resolve_is_named_and_the_others_are_written() {
         ),
     ]);
     let r = run(dir.path(), &["signal"]);
-    assert_eq!(r.code, 1, "{}", r.both());
+    assert_eq!(r.code, 1, "{}", r.said());
     for (block, why) in [
         ("gage/canyon-outlet nosuch", "no computed file declares"),
         ("gage/valley-bridge total", "has no `total` row"),
@@ -224,7 +201,7 @@ fn a_collision_is_reported_by_the_block_that_names_it() {
         ),
     ]);
     let r = run(dir.path(), &["signal"]);
-    assert_eq!(r.code, 1, "{}", r.both());
+    assert_eq!(r.code, 1, "{}", r.said());
     assert!(
         r.stderr.contains("other.yml") && r.stderr.contains("figures.yml"),
         "{}",
@@ -242,7 +219,7 @@ fn a_quote_is_refused_in_a_node_and_written_in_markdown() {
         )],
     );
     let r = run(dir.path(), &["signal"]);
-    assert_eq!(r.code, 1, "{}", r.both());
+    assert_eq!(r.code, 1, "{}", r.said());
     assert!(r.stderr.contains(NODE), "{}", r.stderr);
     assert!(r.stderr.contains("quote or a backslash"), "{}", r.stderr);
     assert!(read(dir.path(), NODE).contains("-->x<!--"));
@@ -263,7 +240,7 @@ fn a_plain_scalar_breaker_is_refused_in_a_node() {
         (NODE, node.as_str()),
     ]);
     let r = run(dir.path(), &["signal"]);
-    assert_eq!(r.code, 1, "{}", r.both());
+    assert_eq!(r.code, 1, "{}", r.said());
     assert!(r.stderr.contains("plain YAML scalar"), "{}", r.stderr);
     assert_eq!(read(dir.path(), NODE), node);
 }
@@ -278,10 +255,10 @@ fn a_count_block_in_a_node_is_refreshed_and_a_line_shaped_one_is_not() {
         &[],
     );
     let r = run(dir.path(), &["regen", "--check"]);
-    assert_ne!(r.code, 0, "{}", r.both());
-    assert!(r.both().contains(NODE), "{}", r.both());
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains(NODE), "{}", r.said());
     let r = run(dir.path(), &["count"]);
-    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(r.code, 0, "{}", r.said());
     let after = read(dir.path(), NODE);
     assert!(
         after.contains("Of <!-- REGEN: yidam count concept -->4<!-- /REGEN --> concepts."),
@@ -301,13 +278,13 @@ fn the_gates_read_blocks_in_node_files() {
         &[],
     );
     let r = run(dir.path(), &["regen", "--check"]);
-    assert_ne!(r.code, 0, "{}", r.both());
-    assert!(r.both().contains(NODE), "{}", r.both());
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains(NODE), "{}", r.said());
     let r = run(dir.path(), &["regen"]);
-    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(r.code, 0, "{}", r.said());
     assert!(read(dir.path(), NODE).contains("-->high<!--"));
     let r = run(dir.path(), &["regen", "--check"]);
-    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(r.code, 0, "{}", r.said());
 
     // Unclaimed: a misspelt generator in a node is reported.
     let dir = with_node_block(
@@ -315,14 +292,14 @@ fn the_gates_read_blocks_in_node_files() {
         &[],
     );
     let r = run(dir.path(), &["regen", "--check"]);
-    assert_ne!(r.code, 0, "{}", r.both());
-    assert!(r.both().contains("signl"), "{}", r.both());
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("signl"), "{}", r.said());
 
     // Malformed: a block opened at the start of a line and never closed is a lint finding.
     let dir = with_node_block("<!-- REGEN: yidam signal level -->", &[]);
     let r = run(dir.path(), &["lint", "--format", "json"]);
-    assert!(r.stdout.contains("malformed-regen-block"), "{}", r.both());
-    assert!(r.stdout.contains("canyon-outlet.yml"), "{}", r.both());
+    assert!(r.stdout.contains("malformed-regen-block"), "{}", r.said());
+    assert!(r.stdout.contains("canyon-outlet.yml"), "{}", r.said());
 }
 
 #[test]
@@ -332,17 +309,17 @@ fn a_reader_of_node_prose_sees_the_value_and_not_the_tags() {
         &[],
     );
     let r = run(dir.path(), &["export", "--format", "llms"]);
-    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(r.code, 0, "{}", r.said());
     assert!(r.stdout.contains("Level high."), "{}", r.stdout);
     assert!(!r.stdout.contains("yidam signal"), "{}", r.stdout);
     let r = run(dir.path(), &["export", "--format", "graphml"]);
-    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(r.code, 0, "{}", r.said());
     assert!(
         !r.stdout.contains("yidam signal"),
         "graphml carries the tags"
     );
     let r = run(dir.path(), &["export", "--format", "rdf"]);
-    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(r.code, 0, "{}", r.said());
     assert!(!r.stdout.contains("yidam signal"), "rdf carries the tags");
 }
 
@@ -359,7 +336,7 @@ fn a_run_folds_a_block_whose_only_home_is_a_node() {
     let dir = stage(&[(NODE, node.as_str())]);
     let root = dir.path();
     let r = run(root, &["run", "travel-tier"]);
-    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(r.code, 0, "{}", r.said());
     assert!(
         !r.stderr.contains("landed without"),
         "the fold was skipped: {}",

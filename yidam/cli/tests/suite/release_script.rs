@@ -9,14 +9,10 @@
 //! quietly stop being true: a layer VERSIONING.md names that the script cannot release, and
 //! a document that goes back to telling people to type `git tag` directly.
 
-use std::path::PathBuf;
+use crate::common::repo_root;
 use std::process::Command;
 
 use crate::common;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// A tracked file as HEAD carries it, which is what the tag will carry.
 fn at_head(rel: &str) -> String {

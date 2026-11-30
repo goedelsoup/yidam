@@ -71,6 +71,17 @@ pub fn succeeded(dir: &Path, args: &[&str]) -> bool {
     spawn(dir, args, None).status.success()
 }
 
+/// A fresh repository in `dir` on `main`, committing as `name <email>` (#1638).
+///
+/// The branch is spelled, because git's default comes from the developer's
+/// `init.defaultBranch`; the identity is written to the repository's own config, because a
+/// fixture commit must not depend on a global one. No date: neither command records one.
+pub fn init(dir: &Path, email: &str, name: &str) {
+    git(dir, &["init", "-q", "-b", "main"]);
+    git(dir, &["config", "user.email", email]);
+    git(dir, &["config", "user.name", name]);
+}
+
 /// The identity git reads from the environment ahead of the config a fixture writes
 /// (#1841). Removed from every child a test starts through this module, and absent from one
 /// started by [`super::yidam`], which clears the environment (#1638); not from the released

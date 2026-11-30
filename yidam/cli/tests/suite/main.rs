@@ -81,6 +81,7 @@ mod mcpb_bundle;
 mod migrate;
 mod notes_import;
 mod object_coupling;
+mod one_definitions;
 mod orchestration_args;
 mod phase_record;
 mod policy;

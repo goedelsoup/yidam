@@ -25,10 +25,10 @@
 //! One tree, two configs, for the reason `commit_registers.rs` gives: whatever differs between
 //! the runs is the declaration's doing, because nothing else differs.
 
-use crate::common::yidam;
 use std::path::Path;
 
 use crate::common;
+use crate::common::run;
 
 use common::repo_root;
 
@@ -144,29 +144,10 @@ fn stage(object: bool) -> tempfile::TempDir {
         "{\"source\": \"[station](../../../.yidam/corpus/site/lima-station.yml)\"}\n",
     );
 
-    git(root, &["init", "-q", "-b", "main"]);
-    git(root, &["config", "user.email", "fixture@yidam.test"]);
-    git(root, &["config", "user.name", "Fixture"]);
+    common::git::init(root, "fixture@yidam.test", "Fixture");
     git(root, &["add", "-A"]);
     git(root, &["commit", "-q", "-m", "genesis: the corpus"]);
     tmp
-}
-
-struct Run {
-    code: i32,
-    stdout: String,
-}
-
-fn run(root: &Path, args: &[&str]) -> Run {
-    let out = yidam()
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("yidam runs");
-    Run {
-        code: out.status.code().expect("an exit code"),
-        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-    }
 }
 
 fn json(root: &Path, args: &[&str]) -> serde_json::Value {

@@ -8,27 +8,15 @@ use crate::source_add::{corpus, git, GOOD};
 
 use std::path::{Path, PathBuf};
 
-struct Run {
-    code: i32,
-    stdout: String,
-    said: String,
-}
-
-fn yidam(root: &Path, args: &[&str]) -> Run {
-    let o = crate::common::yidam()
-        .args(["source", "--root"])
-        .arg(root)
-        .args(args)
-        .env_remove("YIDAM_CONTACT")
-        .env_remove("CROSSREF_TOKEN")
-        .output()
-        .expect("running yidam");
-    let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
-    Run {
-        code: o.status.code().unwrap_or(-1),
-        said: format!("{stdout}{}", String::from_utf8_lossy(&o.stderr)),
-        stdout,
-    }
+fn yidam(root: &Path, args: &[&str]) -> common::Run {
+    common::Run::of(
+        crate::common::yidam()
+            .args(["source", "--root"])
+            .arg(root)
+            .args(args)
+            .env_remove("YIDAM_CONTACT")
+            .env_remove("CROSSREF_TOKEN"),
+    )
 }
 
 /// `import` with `--format json`: its exit code, and its report.
@@ -39,7 +27,7 @@ fn import(root: &Path, file: &Path, args: &[&str]) -> (i32, serde_json::Value) {
     all.extend(["--format", "json"]);
     let r = yidam(root, &all);
     let report =
-        serde_json::from_str(&r.stdout).unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.said));
+        serde_json::from_str(&r.stdout).unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.said()));
     (r.code, report)
 }
 
@@ -294,16 +282,16 @@ fn each_refused_record_is_named_with_its_reason_and_the_rest_are_drafted() {
         dir.path(),
         &["import", fixture("refused.bib").to_str().unwrap()],
     );
-    assert_ne!(r.code, 0, "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
     assert!(
-        r.said.contains("8 records, 1 drafted, 7 refused."),
+        r.said().contains("8 records, 1 drafted, 7 refused."),
         "{}",
-        r.said
+        r.said()
     );
     assert!(
-        r.said.contains("  empty (line 22): it has no title"),
+        r.said().contains("  empty (line 22): it has no title"),
         "{}",
-        r.said
+        r.said()
     );
 }
 
@@ -353,7 +341,7 @@ fn a_rerun_changes_nothing_and_after_the_merge_every_record_is_refused() {
         root,
         &["import", fixture("references.bib").to_str().unwrap()],
     )
-    .said;
+    .said();
     assert!(said.contains("already holds these entries"), "{said}");
 
     git(root, &["merge", "-q", "--ff-only", &b]);
@@ -388,12 +376,12 @@ fn a_changed_file_is_refused_against_its_earlier_branch_unless_forced() {
     std::fs::write(&changed, &text[..cut]).unwrap();
 
     let r = yidam(root, &["import", changed.to_str().unwrap()]);
-    assert_ne!(r.code, 0, "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
     assert!(
-        r.said
+        r.said()
             .contains(&format!("{b} already exists and holds a different import")),
         "{}",
-        r.said
+        r.said()
     );
     assert_eq!(git(root, &["rev-parse", &b]), tip);
 
@@ -432,15 +420,15 @@ fn a_file_that_does_not_parse_names_its_line_and_writes_nothing() {
     )
     .unwrap();
     let r = yidam(root, &["import", open.to_str().unwrap()]);
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("line 3"), "{}", r.said);
-    assert!(r.said.contains("Nothing was written."), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("line 3"), "{}", r.said());
+    assert!(r.said().contains("Nothing was written."), "{}", r.said());
 
     let csl = elsewhere.path().join("open.json");
     std::fs::write(&csl, "[{\"id\": \"x\",").unwrap();
     let r = yidam(root, &["import", csl.to_str().unwrap()]);
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("not CSL-JSON"), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("not CSL-JSON"), "{}", r.said());
     assert_eq!(branches(root), "");
 }
 

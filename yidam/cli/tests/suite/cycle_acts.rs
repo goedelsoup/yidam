@@ -15,6 +15,7 @@
 //! the planner refuses a whole plan holding a step it cannot invoke — so in the build `cargo test`
 //! compiles, the example has no runnable plan and `cycle` reports the step half unread.
 
+use crate::common::repo_root;
 use crate::common::yidam;
 use serde_json::Value;
 use std::path::Path;
@@ -22,10 +23,6 @@ use std::path::Path;
 use crate::common;
 
 use common::git::git;
-
-fn repo_root() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn copy_dir(from: &Path, to: &Path) {
     for entry in walkdir::WalkDir::new(from)
@@ -75,9 +72,7 @@ fn stage() -> tempfile::TempDir {
     )
     .unwrap();
 
-    git(root, &["init", "-q", "-b", "main"]);
-    git(root, &["config", "user.email", "t@t.co"]);
-    git(root, &["config", "user.name", "Test"]);
+    common::git::init(root, "t@t.co", "Test");
     git(root, &["add", "."]);
     git(root, &["commit", "-q", "-m", "genesis: streamflow"]);
     tmp

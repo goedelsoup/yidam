@@ -76,29 +76,18 @@ fn clean() -> tempfile::TempDir {
 const BREAK: &str = ".yidam/corpus/concept/extra.yml";
 const BROKEN: &str = "class: concept\nlabel: Extra\nlinks:\n  - target: ../concept/nowhere.yml\n    relationship: relates-to\n";
 
-struct Run {
-    code: i32,
-    stdout: String,
-    stderr: String,
-}
-
-fn run(root: &Path, args: &[&str]) -> Run {
+fn run(root: &Path, args: &[&str]) -> common::Run {
     run_env(root, args, &[])
 }
 
 /// [`run`] with environment variables set, as a hook's environment sets them.
-fn run_env(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> Run {
+fn run_env(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> common::Run {
     let mut cmd = crate::common::yidam();
     cmd.current_dir(root).args(args).env_remove("YIDAM_ROOT");
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let out = cmd.output().unwrap();
-    Run {
-        code: out.status.code().unwrap_or(-1),
-        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-    }
+    common::Run::of(&mut cmd)
 }
 
 fn staged<'a>(gate: &[&'a str]) -> Vec<&'a str> {
@@ -365,7 +354,7 @@ fn a_staged_run_inside_a_hook_leaves_the_index_and_working_tree_alone() {
 /// with `--root` below the top level.
 #[test]
 fn a_staged_run_names_the_root_a_working_tree_run_names() {
-    fn json_root(r: &Run) -> String {
+    fn json_root(r: &common::Run) -> String {
         let v: serde_json::Value = serde_json::from_str(&r.stdout)
             .unwrap_or_else(|e| panic!("{e}: {}{}", r.stdout, r.stderr));
         v["root"].as_str().unwrap().to_string()

@@ -26,16 +26,13 @@
 //! commit reachable from every ref by its leading verb, and assert the epistemic ones are all
 //! on a `propose/*` ref.
 
+use crate::common::repo_root;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::common;
-
-fn repo_root() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 use common::git::{git, out as git_out};
 

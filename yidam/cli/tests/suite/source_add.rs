@@ -10,12 +10,7 @@ use std::path::Path;
 
 const ENV: &[&str] = &["YIDAM_CONTACT", "CROSSREF_TOKEN"];
 
-struct Run {
-    code: i32,
-    said: String,
-}
-
-fn yidam(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
+fn yidam(root: &Path, args: &[&str], env: &[(&str, &str)]) -> common::Run {
     let mut cmd = crate::common::yidam();
     cmd.args(["source", "--root"]).arg(root).args(args);
     for k in ENV {
@@ -24,23 +19,15 @@ fn yidam(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let o = cmd.output().expect("running yidam");
-    Run {
-        code: o.status.code().unwrap_or(-1),
-        said: format!(
-            "{}{}",
-            String::from_utf8_lossy(&o.stdout),
-            String::from_utf8_lossy(&o.stderr)
-        ),
-    }
+    common::Run::of(&mut cmd)
 }
 
 fn json(root: &Path, args: &[&str], env: &[(&str, &str)]) -> serde_json::Value {
     let mut all = args.to_vec();
     all.extend(["--format", "json"]);
     let r = yidam(root, &all, env);
-    assert_eq!(r.code, 0, "{}", r.said);
-    serde_json::from_str(&r.said).unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.said))
+    assert_eq!(r.code, 0, "{}", r.said());
+    serde_json::from_str(&r.said()).unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.said()))
 }
 
 pub(super) fn git(dir: &Path, args: &[&str]) -> String {
@@ -171,16 +158,20 @@ fn list_names_each_need_and_whether_it_is_met_and_never_a_value() {
     let set = json(dir.path(), &["list"], &env);
     assert_eq!(set["source_packs"][0]["ready"], true);
     let text = yidam(dir.path(), &["list"], &env);
-    assert_eq!(text.code, 0, "{}", text.said);
+    assert_eq!(text.code, 0, "{}", text.said());
     for (_, v) in env {
         assert!(
-            !text.said.contains(v),
+            !text.said().contains(v),
             "a value was printed:\n{}",
-            text.said
+            text.said()
         );
         assert!(!set.to_string().contains(v), "a value was reported: {set}");
     }
-    assert!(text.said.contains("CROSSREF_TOKEN is set"), "{}", text.said);
+    assert!(
+        text.said().contains("CROSSREF_TOKEN is set"),
+        "{}",
+        text.said()
+    );
 }
 
 /// A `[licence]` table, as `legislation-uk` writes one (#1682).
@@ -210,18 +201,18 @@ fn list_shows_a_packs_licence_and_its_attribution() {
     );
     assert_eq!(l["exclusions"][0], "personal data");
     let text = yidam(dir.path(), &["list"], &[]);
-    assert_eq!(text.code, 0, "{}", text.said);
-    assert!(text.said.contains("OGL-UK-3.0"), "{}", text.said);
+    assert_eq!(text.code, 0, "{}", text.said());
+    assert!(text.said().contains("OGL-UK-3.0"), "{}", text.said());
     assert!(
-        text.said
+        text.said()
             .contains("attribution    Contains public sector information licensed"),
         "{}",
-        text.said
+        text.said()
     );
     assert!(
-        text.said.contains("not covered    personal data"),
+        text.said().contains("not covered    personal data"),
         "{}",
-        text.said
+        text.said()
     );
 }
 
@@ -231,7 +222,7 @@ fn list_reports_no_licence_for_a_pack_that_states_none() {
     let dir = corpus(GOOD);
     let report = json(dir.path(), &["list"], &[]);
     assert!(report["source_packs"][0]["licence"].is_null(), "{report}");
-    assert!(!yidam(dir.path(), &["list"], &[]).said.contains("licence"));
+    assert!(!yidam(dir.path(), &["list"], &[]).said().contains("licence"));
 }
 
 #[test]
@@ -239,8 +230,8 @@ fn list_with_no_packs_says_so() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".yidam/decisions")).unwrap();
     let r = yidam(dir.path(), &["list"], &[]);
-    assert_eq!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("No enabled source packs"), "{}", r.said);
+    assert_eq!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("No enabled source packs"), "{}", r.said());
 }
 
 // ── search ───────────────────────────────────────────────────────────────────────────────
@@ -289,9 +280,9 @@ fn search_offline_prints_the_identifiers_its_fixture_answers_and_writes_nothing(
 fn search_refuses_to_ask_a_publisher_whose_needs_are_unmet() {
     let dir = corpus(GOOD);
     let r = yidam(dir.path(), &["search", "scholarly", "anything"], &[]);
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("YIDAM_CONTACT"), "{}", r.said);
-    assert!(r.said.contains("was not asked"), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("YIDAM_CONTACT"), "{}", r.said());
+    assert!(r.said().contains("was not asked"), "{}", r.said());
 }
 
 #[test]
@@ -302,24 +293,24 @@ fn search_offline_names_the_queries_a_pack_recorded() {
         &["search", "scholarly", "glaucoma", "--offline"],
         &[],
     );
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("`retinal imaging`"), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("`retinal imaging`"), "{}", r.said());
 }
 
 #[test]
 fn search_names_the_packs_there_are_and_a_pack_with_no_search() {
     let dir = corpus(GOOD);
     let r = yidam(dir.path(), &["search", "scolarly", "x", "--offline"], &[]);
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("scholarly"), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("scholarly"), "{}", r.said());
 
     let start = GOOD.find("[search]").unwrap();
     let end = GOOD.find("[fixtures]").unwrap();
     let without = format!("{}{}", &GOOD[..start], &GOOD[end..]);
     let dir = corpus(&without);
     let r = yidam(dir.path(), &["search", "scholarly", "x", "--offline"], &[]);
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("declares no [search]"), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("declares no [search]"), "{}", r.said());
 }
 
 // ── add ──────────────────────────────────────────────────────────────────────────────────
@@ -380,8 +371,8 @@ fn add_refuses_an_identifier_already_catalogued() {
     json(dir.path(), &["add", DOI, "--offline"], &[]);
     let head = git(dir.path(), &["rev-parse", "HEAD"]);
     let r = yidam(dir.path(), &["add", DOI, "--offline"], &[]);
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("already catalogued"), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("already catalogued"), "{}", r.said());
     assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]), head);
 }
 
@@ -391,8 +382,12 @@ fn add_writes_nothing_when_any_identifier_is_refused() {
     let head = git(dir.path(), &["rev-parse", "HEAD"]);
     for bad in ["isbn:123", "doi:not-a-doi", "no-scheme"] {
         let r = yidam(dir.path(), &["add", DOI, bad, "--offline"], &[]);
-        assert_ne!(r.code, 0, "{bad}: {}", r.said);
-        assert!(r.said.contains("nothing was written"), "{bad}: {}", r.said);
+        assert_ne!(r.code, 0, "{bad}: {}", r.said());
+        assert!(
+            r.said().contains("nothing was written"),
+            "{bad}: {}",
+            r.said()
+        );
         assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]), head, "{bad}");
         assert_eq!(git(dir.path(), &["status", "--porcelain"]), "", "{bad}");
     }
@@ -408,11 +403,11 @@ fn add_refuses_an_identifier_its_pack_declares_blocked() {
     ));
     let head = git(dir.path(), &["rev-parse", "HEAD"]);
     let r = yidam(dir.path(), &["add", DOI, "--offline"], &[]);
-    assert_ne!(r.code, 0, "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
     assert!(
-        r.said.contains("terms forbid automated access"),
+        r.said().contains("terms forbid automated access"),
         "{}",
-        r.said
+        r.said()
     );
     assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]), head);
 }
@@ -428,7 +423,7 @@ fn add_dry_run_reports_the_draft_and_writes_nothing() {
     assert_eq!(git(dir.path(), &["status", "--porcelain"]), "");
 
     let both = yidam(dir.path(), &["add", DOI, "--fetch", "--dry-run"], &[]);
-    assert_ne!(both.code, 0, "{}", both.said);
+    assert_ne!(both.code, 0, "{}", both.said());
 }
 
 #[test]
@@ -570,7 +565,11 @@ fn add_offline_reads_a_recorded_pin_and_writes_the_pinned_identifier() {
 
     let again = yidam(dir.path(), &["add", id, "--offline"], &[]);
     assert_ne!(again.code, 0);
-    assert!(again.said.contains("already catalogued"), "{}", again.said);
+    assert!(
+        again.said().contains("already catalogued"),
+        "{}",
+        again.said()
+    );
 }
 
 // ── the report contract ──────────────────────────────────────────────────────────────────

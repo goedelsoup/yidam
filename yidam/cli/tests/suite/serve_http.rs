@@ -11,6 +11,7 @@
 //! stderr — which is why that line prints `local_addr()` and not the argument it was given.
 #![cfg(feature = "serve-http")]
 
+use crate::common::repo_root;
 use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -23,10 +24,6 @@ use sha2::{Digest, Sha256};
 use crate::common;
 
 const TOKEN_VAR: &str = "YIDAM_SERVE_TOKEN";
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn contract_dir() -> PathBuf {
     repo_root().join("yidam/sdks/parity/mcp")

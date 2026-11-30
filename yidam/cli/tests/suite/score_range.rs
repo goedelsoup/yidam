@@ -19,16 +19,12 @@
 //! which is the document that settles it. A test literal would go on passing while the
 //! profile grew a criterion nothing exercised — #661 exactly, one layer over.
 
+use crate::common::repo_root;
 use crate::common::yidam;
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::common;
-
-fn repo_root() -> std::path::PathBuf {
-    // CARGO_MANIFEST_DIR = yidam/cli/
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// The criteria the shipped profile declares, read out of the profile.
 fn criteria() -> Vec<String> {
@@ -232,21 +228,10 @@ fn adopts_at_the_tip() -> tempfile::TempDir {
     tmp
 }
 
-struct Run {
-    stdout: String,
-    stderr: String,
-    code: i32,
-}
-
-fn score(dir: &Path, args: &[&str]) -> Run {
+fn score(dir: &Path, args: &[&str]) -> common::Run {
     let mut argv = vec!["score"];
     argv.extend_from_slice(args);
-    let out = yidam().args(&argv).current_dir(dir).output().unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
+    common::Run::of(yidam().args(&argv).current_dir(dir))
 }
 
 fn json(dir: &Path, args: &[&str]) -> serde_json::Value {

@@ -109,23 +109,10 @@ fn history() -> tempfile::TempDir {
     tmp
 }
 
-struct Run {
-    stdout: String,
-    code: i32,
-}
-
-fn query(dir: &Path, args: &[&str]) -> Run {
+fn query(dir: &Path, args: &[&str]) -> common::Run {
     let mut argv = vec!["query"];
     argv.extend_from_slice(args);
-    let out = crate::common::yidam()
-        .args(&argv)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
+    common::run(dir, &argv)
 }
 
 fn json(dir: &Path, args: &[&str]) -> serde_json::Value {

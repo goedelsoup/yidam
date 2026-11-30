@@ -5,16 +5,9 @@
 //! lines. So the tests satisfy it in three lines too, rather than calling a Rust function
 //! and asserting the wiring works by assumption.
 
-use crate::common::yidam;
+use crate::common;
+use crate::common::run;
 use std::path::Path;
-
-fn run(dir: &Path, args: &[&str]) -> (String, i32) {
-    let out = yidam().current_dir(dir).args(args).output().unwrap();
-    (
-        String::from_utf8_lossy(&out.stdout).to_string(),
-        out.status.code().unwrap_or(-1),
-    )
-}
 
 /// An index directory carrying a witness, and nothing else.
 ///
@@ -91,7 +84,9 @@ fn index_arg(tmp: &Path) -> String {
 fn a_matching_provider_passes() {
     let tmp = stage(&unit4(), true);
     let cmd = provider(tmp.path(), "same.sh", &unit4());
-    let (out, code) = run(
+    let common::Run {
+        stdout: out, code, ..
+    } = run(
         tmp.path(),
         &[
             "index-verify",
@@ -115,7 +110,9 @@ fn a_matching_provider_passes() {
 fn the_fp32_consumer_is_told_it_is_in_a_different_space() {
     let tmp = stage(&unit4(), true);
     let cmd = provider(tmp.path(), "fp32.sh", &drifted(&unit4(), 5e-3));
-    let (out, code) = run(
+    let common::Run {
+        stdout: out, code, ..
+    } = run(
         tmp.path(),
         &[
             "index-verify",
@@ -140,7 +137,9 @@ fn the_fp32_consumer_is_told_it_is_in_a_different_space() {
 fn the_same_drift_without_a_runtime_name_fails() {
     let tmp = stage(&unit4(), true);
     let cmd = provider(tmp.path(), "anon.sh", &drifted(&unit4(), 5e-3));
-    let (out, code) = run(
+    let common::Run {
+        stdout: out, code, ..
+    } = run(
         tmp.path(),
         &[
             "index-verify",
@@ -159,7 +158,9 @@ fn the_same_drift_without_a_runtime_name_fails() {
 fn an_index_without_a_witness_is_unverifiable_and_exits_zero() {
     let tmp = stage(&unit4(), false);
     let cmd = provider(tmp.path(), "any.sh", &unit4());
-    let (out, code) = run(
+    let common::Run {
+        stdout: out, code, ..
+    } = run(
         tmp.path(),
         &[
             "index-verify",
@@ -179,11 +180,13 @@ fn exit_codes_are_identical_across_formats() {
     let tmp = stage(&unit4(), true);
     let cmd = provider(tmp.path(), "bad.sh", &[1.0, 0.0, 0.0, 0.0]);
     let index = index_arg(tmp.path());
-    let (_, text) = run(
+    let common::Run { code: text, .. } = run(
         tmp.path(),
         &["index-verify", "--index", &index, "--provider", &cmd],
     );
-    let (json, code) = run(
+    let common::Run {
+        stdout: json, code, ..
+    } = run(
         tmp.path(),
         &[
             "index-verify",
@@ -217,7 +220,7 @@ fn a_provider_that_writes_nonsense_is_an_error_not_a_verdict() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let out = yidam()
+    let out = common::yidam()
         .current_dir(tmp.path())
         .args([
             "index-verify",
@@ -237,7 +240,9 @@ fn a_provider_that_writes_nonsense_is_an_error_not_a_verdict() {
 #[test]
 fn no_provider_reports_the_contract_and_asks_for_one() {
     let tmp = stage(&unit4(), true);
-    let (out, code) = run(
+    let common::Run {
+        stdout: out, code, ..
+    } = run(
         tmp.path(),
         &["index-verify", "--index", &index_arg(tmp.path())],
     );

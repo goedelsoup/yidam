@@ -9,30 +9,10 @@ use std::process::Output;
 
 use crate::common;
 
-fn stage() -> tempfile::TempDir {
-    let tmp = tempfile::tempdir().unwrap();
+fn fixture() -> tempfile::TempDir {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../sdks/parity/fixtures/reports/basic/repo");
-    for entry in walkdir::WalkDir::new(&src)
-        .into_iter()
-        .filter_map(Result::ok)
-    {
-        let rel = entry.path().strip_prefix(&src).unwrap();
-        let dest = tmp.path().join(rel);
-        if entry.file_type().is_dir() {
-            std::fs::create_dir_all(&dest).unwrap();
-        } else {
-            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
-            std::fs::copy(entry.path(), &dest).unwrap();
-        }
-    }
-    let git = |args: &[&str]| common::git::git_at(tmp.path(), args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "fixture@yidam.test"]);
-    git(&["config", "user.name", "Fixture"]);
-    git(&["add", "-A"]);
-    git(&["commit", "-q", "-m", "genesis: upgrade offers fixture"]);
-    tmp
+    common::stage(&src, "genesis: upgrade offers fixture")
 }
 
 fn write(root: &Path, rel: &str, text: &str) {
@@ -126,7 +106,7 @@ fn declared(doc: &serde_json::Value, command: &str, scope: &str, witnesses: &[&s
 /// is counted at the top level — and `--strict` does not fail on it.
 #[test]
 fn a_declined_offer_reads_declined_and_names_its_record() {
-    let tmp = stage();
+    let tmp = fixture();
     let root = tmp.path();
     write(root, "AGENTS.md", "# Agents\n");
     write(
@@ -165,7 +145,7 @@ fn a_declined_offer_reads_declined_and_names_its_record() {
 /// A key naming no offer is reported, and is the one thing about declines `--strict` fails on.
 #[test]
 fn a_decline_naming_no_offer_is_listed() {
-    let tmp = stage();
+    let tmp = fixture();
     write(
         tmp.path(),
         ".yidam/config.toml",
@@ -197,7 +177,7 @@ fn expiring(root: &Path, record: Option<&str>) {
 /// The record states the baseline's number: the gate reports it argued, by name.
 #[test]
 fn an_expiry_its_record_states_is_argued() {
-    let tmp = stage();
+    let tmp = fixture();
     expiring(tmp.path(), Some("expire_after: 2\n"));
     let doc = json(tmp.path(), &["lint"]);
     assert_eq!(
@@ -225,7 +205,7 @@ fn an_expiry_its_record_states_is_argued() {
 /// A raise made in the baseline alone disagrees with the record, and fails naming both numbers.
 #[test]
 fn a_raise_the_record_does_not_state_fails_and_names_both_numbers() {
-    let tmp = stage();
+    let tmp = fixture();
     expiring(tmp.path(), Some("expire_after: 1\n"));
     let doc = json(tmp.path(), &["lint"]);
     assert_eq!(doc["gate"]["expiry_record"]["state"], "disagrees");
@@ -243,7 +223,7 @@ fn a_raise_the_record_does_not_state_fails_and_names_both_numbers() {
 /// A record that is not held fails the ratchet and names it.
 #[test]
 fn an_expire_record_that_is_not_held_fails_and_names_it() {
-    let tmp = stage();
+    let tmp = fixture();
     expiring(tmp.path(), None);
     let doc = json(tmp.path(), &["lint"]);
     assert_eq!(
@@ -265,7 +245,7 @@ fn an_expire_record_that_is_not_held_fails_and_names_it() {
 /// names the number that failed it without anyone reading `config.toml` (#1584).
 #[test]
 fn a_set_escalate_after_is_named_by_the_report_and_the_gate() {
-    let tmp = stage();
+    let tmp = fixture();
     write(
         tmp.path(),
         ".yidam/config.toml",
@@ -289,7 +269,7 @@ fn a_set_escalate_after_is_named_by_the_report_and_the_gate() {
 /// line saying so on every run would be noise.
 #[test]
 fn an_unset_escalate_after_is_named_nowhere() {
-    let tmp = stage();
+    let tmp = fixture();
     let doc = json(tmp.path(), &["lint"]);
     assert!(
         doc["gate"].get("escalate_after").is_none(),
@@ -307,7 +287,7 @@ fn an_unset_escalate_after_is_named_nowhere() {
 /// holds it. From the command line the parse error is the answer (#1584).
 #[test]
 fn a_malformed_config_names_no_escalate_after() {
-    let tmp = stage();
+    let tmp = fixture();
     write(
         tmp.path(),
         ".yidam/config.toml",

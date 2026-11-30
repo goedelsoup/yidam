@@ -23,12 +23,8 @@
 //! sh), which is where the two bugs this file found actually lived: a stray double space that
 //! made the write-back emit `["a", "", "b"]`.
 
-use std::path::PathBuf;
+use crate::common::repo_root;
 use std::process::Command;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// One task's `run` body, out of the file that ships.
 fn task_body(task: &str) -> String {

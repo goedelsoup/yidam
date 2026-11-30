@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::common;
+use crate::common::run;
 
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sdks/parity/fixtures/reports/basic")
@@ -22,46 +23,8 @@ fn fixture_dir() -> PathBuf {
 /// A derived repository with a deliberately stale `yidam status` REGEN block — the fixture
 /// ships a placeholder, so a fresh copy is stale by construction. That is the case where a
 /// writing `doctor` would be caught.
-fn stage() -> tempfile::TempDir {
-    let tmp = tempfile::tempdir().unwrap();
-    let src = fixture_dir().join("repo");
-    for entry in walkdir::WalkDir::new(&src)
-        .into_iter()
-        .filter_map(Result::ok)
-    {
-        let rel = entry.path().strip_prefix(&src).unwrap();
-        let dest = tmp.path().join(rel);
-        if entry.file_type().is_dir() {
-            std::fs::create_dir_all(&dest).unwrap();
-        } else {
-            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
-            std::fs::copy(entry.path(), &dest).unwrap();
-        }
-    }
-    let git = |args: &[&str]| common::git::git_at(tmp.path(), args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "fixture@yidam.test"]);
-    git(&["config", "user.name", "Fixture"]);
-    git(&["add", "-A"]);
-    git(&["commit", "-q", "-m", "genesis: reports fixture"]);
-    tmp
-}
-
-struct Run {
-    stdout: String,
-    code: i32,
-}
-
-fn run(root: &Path, args: &[&str]) -> Run {
-    let out = crate::common::yidam()
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
+fn fixture() -> tempfile::TempDir {
+    common::stage(&fixture_dir().join("repo"), "genesis: reports fixture")
 }
 
 /// Every file's content, keyed by relative path. `.git/` is excluded — running any git
@@ -84,7 +47,7 @@ fn contents(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 /// The property the command is built around.
 #[test]
 fn doctor_changes_nothing_on_disk() {
-    let tmp = stage();
+    let tmp = fixture();
     let before = contents(tmp.path());
     assert!(!before.is_empty(), "the fixture staged nothing");
 
@@ -106,7 +69,7 @@ fn doctor_changes_nothing_on_disk() {
 /// the sharing survived.
 #[test]
 fn doctor_and_regen_check_agree_about_staleness() {
-    let tmp = stage();
+    let tmp = fixture();
     let stale = run(tmp.path(), &["regen", "--check"]);
     assert_eq!(stale.code, 1, "the fixture's status block ships stale");
 
@@ -169,7 +132,7 @@ fn both_paths_ask_the_same_questions_and_the_unanswerable_ones_say_skipped() {
         serde_json::from_str(&r.stdout).expect("valid JSON")
     };
 
-    let answered = report(stage().path());
+    let answered = report(fixture().path());
     let outside = report(tempfile::tempdir().unwrap().path());
     assert_eq!(
         ids(&answered),
@@ -192,7 +155,7 @@ fn both_paths_ask_the_same_questions_and_the_unanswerable_ones_say_skipped() {
 /// The report contract, not the prose. A consumer keys on `id` and `verdict`.
 #[test]
 fn the_json_report_carries_the_envelope_and_every_check() {
-    let tmp = stage();
+    let tmp = fixture();
     let r = run(tmp.path(), &["doctor", "--format", "json"]);
     let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("valid JSON");
     assert_eq!(v["format_version"], "1");
@@ -245,7 +208,7 @@ fn the_json_report_carries_the_envelope_and_every_check() {
 /// refuses nothing, so this fails rather than warns.
 #[test]
 fn a_policy_that_does_not_compile_fails_the_doctor() {
-    let tmp = stage();
+    let tmp = fixture();
     let dir = tmp.path().join(".yidam/policy");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -269,7 +232,7 @@ fn a_policy_that_does_not_compile_fails_the_doctor() {
 /// `policy-override` is what makes the decision visible, at `Info`, gating nothing.
 #[test]
 fn an_overridden_decision_is_named_and_does_not_fail_the_doctor() {
-    let tmp = stage();
+    let tmp = fixture();
     let dir = tmp.path().join(".yidam/policy");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -300,7 +263,7 @@ fn an_overridden_decision_is_named_and_does_not_fail_the_doctor() {
 /// Asserted on a repository whose only complaints are warnings.
 #[test]
 fn strict_is_what_turns_a_warning_into_a_nonzero_exit() {
-    let tmp = stage();
+    let tmp = fixture();
     // Clear the one real failure so warnings are all that remain.
     assert_eq!(run(tmp.path(), &["regen"]).code, 0);
     std::fs::write(
@@ -365,7 +328,7 @@ fn check<'a>(v: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
 
 #[test]
 fn a_kuten_no_document_carries_is_reported_rather_than_passed() {
-    let tmp = stage();
+    let tmp = fixture();
     declaring_a_kuten(tmp.path());
     assert!(
         !tmp.path().join("AGENTS.md").exists(),
@@ -400,7 +363,7 @@ fn a_kuten_no_document_carries_is_reported_rather_than_passed() {
 /// scaffold put it, and the marker is what decides — not the filename.
 #[test]
 fn a_kuten_a_document_carries_reads_as_held() {
-    let tmp = stage();
+    let tmp = fixture();
     declaring_a_kuten(tmp.path());
     std::fs::write(
         tmp.path().join("AGENTS.md"),
@@ -421,7 +384,7 @@ fn a_kuten_a_document_carries_reads_as_held() {
 /// error this whole check exists to correct.
 #[test]
 fn a_repository_holding_no_kuten_is_not_asked_whether_anything_reads_one() {
-    let tmp = stage();
+    let tmp = fixture();
     let r = run(tmp.path(), &["doctor", "--format", "json"]);
     let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("doctor emits JSON");
     assert_eq!(check(&v, "kuten-read")["verdict"], "skipped");
@@ -431,7 +394,7 @@ fn a_repository_holding_no_kuten_is_not_asked_whether_anything_reads_one() {
 /// see a block that is missing. This is the one surface that says so (#1135).
 #[test]
 fn an_agents_md_with_no_routes_block_is_reported_with_the_migration() {
-    let tmp = stage();
+    let tmp = fixture();
     std::fs::write(
         tmp.path().join("AGENTS.md"),
         "# Agents\n\n## Before taking substantive action\n\n\
@@ -455,7 +418,7 @@ fn an_agents_md_with_no_routes_block_is_reported_with_the_migration() {
 /// Before a re-vendor there are no routes to migrate to, and the remedy says to fetch them first.
 #[test]
 fn a_routes_warning_before_a_revendor_names_the_revendor_first() {
-    let tmp = stage();
+    let tmp = fixture();
     std::fs::write(tmp.path().join("AGENTS.md"), "# Agents\n").unwrap();
     let r = run(tmp.path(), &["doctor", "--format", "json"]);
     let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("doctor emits JSON");
@@ -472,7 +435,7 @@ fn a_routes_warning_before_a_revendor_names_the_revendor_first() {
 
 #[test]
 fn an_agents_md_carrying_the_routes_block_reads_as_held() {
-    let tmp = stage();
+    let tmp = fixture();
     std::fs::write(
         tmp.path().join("AGENTS.md"),
         "# Agents\n\n<!-- REGEN: yidam routes\n-->\n_Run `yidam routes`._\n<!-- /REGEN -->\n",
@@ -487,7 +450,7 @@ fn an_agents_md_carrying_the_routes_block_reads_as_held() {
 
 #[test]
 fn a_repository_with_no_agents_md_is_not_asked_about_routes() {
-    let tmp = stage();
+    let tmp = fixture();
     let r = run(tmp.path(), &["doctor", "--format", "json"]);
     let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("doctor emits JSON");
     assert_eq!(check(&v, "routes")["verdict"], "skipped");
@@ -524,7 +487,7 @@ fn with_scaffold(root: &Path, marked: bool) {
 /// so. A settings file holding other keys is not one that runs them.
 #[test]
 fn a_scaffold_without_the_loop_hooks_is_reported_with_the_migration() {
-    let tmp = stage();
+    let tmp = fixture();
     with_scaffold(tmp.path(), true);
     std::fs::write(
         tmp.path().join(".claude/settings.json"),
@@ -549,7 +512,7 @@ fn doctor_json(root: &Path) -> serde_json::Value {
 /// Without markers no re-vendor reaches `ci.yml` or `CLAUDE.md` (#1054), and nothing else says so.
 #[test]
 fn unmarked_scaffold_files_are_reported_with_the_migration() {
-    let tmp = stage();
+    let tmp = fixture();
     with_scaffold(tmp.path(), false);
     let v = doctor_json(tmp.path());
     let c = check(&v, "scaffold");
@@ -570,7 +533,7 @@ fn unmarked_scaffold_files_are_reported_with_the_migration() {
 
 #[test]
 fn marked_scaffold_files_read_as_held() {
-    let tmp = stage();
+    let tmp = fixture();
     with_scaffold(tmp.path(), true);
     let v = doctor_json(tmp.path());
     assert_eq!(check(&v, "scaffold")["verdict"], "ok");
@@ -581,7 +544,7 @@ fn marked_scaffold_files_read_as_held() {
 /// give it: a warning with no way to clear it is one to live with forever.
 #[test]
 fn an_owner_written_claude_md_is_not_asked_for_a_region() {
-    let tmp = stage();
+    let tmp = fixture();
     with_scaffold(tmp.path(), true);
     std::fs::write(
         tmp.path().join(".claude/CLAUDE.md"),
@@ -599,14 +562,14 @@ fn an_owner_written_claude_md_is_not_asked_for_a_region() {
 
 #[test]
 fn a_repository_with_neither_file_is_not_asked_about_the_scaffold() {
-    let tmp = stage();
+    let tmp = fixture();
     let v = doctor_json(tmp.path());
     assert_eq!(check(&v, "scaffold")["verdict"], "skipped");
 }
 
 #[test]
 fn a_workflow_that_runs_a_gate_reads_as_gated() {
-    let tmp = stage();
+    let tmp = fixture();
     with_scaffold(tmp.path(), false);
     let v = doctor_json(tmp.path());
     let c = check(&v, "ci");
@@ -617,7 +580,7 @@ fn a_workflow_that_runs_a_gate_reads_as_gated() {
 /// A gate named only in prose runs nothing, and a green check then says nothing about the graph.
 #[test]
 fn a_workflow_that_only_mentions_a_gate_is_reported() {
-    let tmp = stage();
+    let tmp = fixture();
     with_scaffold(tmp.path(), false);
     std::fs::write(
         tmp.path().join(".github/workflows/ci.yml"),
@@ -639,7 +602,7 @@ fn a_workflow_that_only_mentions_a_gate_is_reported() {
 /// ohio-budget's shape: the workflow runs `mise run ci`, and the repository's own task gates.
 #[test]
 fn a_gate_reached_through_the_repository_s_own_task_counts() {
-    let tmp = stage();
+    let tmp = fixture();
     with_scaffold(tmp.path(), false);
     std::fs::write(
         tmp.path().join(".github/workflows/ci.yml"),
@@ -662,7 +625,7 @@ fn a_gate_reached_through_the_repository_s_own_task_counts() {
 
 #[test]
 fn a_repository_with_no_workflows_is_warned_that_none_can_be_read() {
-    let tmp = stage();
+    let tmp = fixture();
     let v = doctor_json(tmp.path());
     let c = check(&v, "ci");
     assert_eq!(c["verdict"], "warn", "{c:#?}");
@@ -729,7 +692,7 @@ fn bin_dir() -> tempfile::TempDir {
 /// prints the warning when the ontology never answered, and prints nothing once it has.
 #[test]
 fn a_re_vendor_asks_whether_the_ontology_stated_its_contract() {
-    let tmp = stage();
+    let tmp = fixture();
     let bin = bin_dir();
 
     // The fixture answers `required:` on one class and states no `edge_policy:` anywhere.
@@ -753,7 +716,7 @@ fn a_re_vendor_asks_whether_the_ontology_stated_its_contract() {
 #[test]
 fn a_re_vendor_without_a_binary_that_knows_the_question_is_quiet() {
     use std::os::unix::fs::PermissionsExt;
-    let tmp = stage();
+    let tmp = fixture();
     let empty = tempfile::tempdir().unwrap();
     assert_eq!(run_vendor_line(tmp.path(), empty.path()), "");
 

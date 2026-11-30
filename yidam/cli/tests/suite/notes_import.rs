@@ -9,31 +9,19 @@ use crate::source_add::git;
 
 use std::path::{Path, PathBuf};
 
-struct Run {
-    code: i32,
-    stdout: String,
-    said: String,
-}
-
-fn yidam(args: &[&str]) -> Run {
-    let o = common::yidam().args(args).output().expect("running yidam");
-    let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
-    Run {
-        code: o.status.code().unwrap_or(-1),
-        said: format!("{stdout}{}", String::from_utf8_lossy(&o.stderr)),
-        stdout,
-    }
+fn yidam(args: &[&str]) -> common::Run {
+    common::Run::of(common::yidam().args(args))
 }
 
 /// `import notes <dir> --class <class>` with `--format json`: its exit code, and its report.
 fn import(root: &Path, dir: &Path, class: &str, args: &[&str]) -> (i32, serde_json::Value) {
     let r = notes(root, dir, class, &[args, &["--format", "json"]].concat());
     let report = serde_json::from_str::<serde_json::Value>(&r.stdout)
-        .unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.said));
+        .unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.said()));
     (r.code, report["notes"].clone())
 }
 
-fn notes(root: &Path, dir: &Path, class: &str, args: &[&str]) -> Run {
+fn notes(root: &Path, dir: &Path, class: &str, args: &[&str]) -> common::Run {
     let mut all = vec![
         "import",
         "--root",
@@ -221,22 +209,22 @@ fn a_vault_is_drafted_on_a_branch_and_lint_names_every_edge_to_type() {
     let lint = yidam(&["lint", "--root", root.to_str().unwrap()]);
     // Text lint prints one header per check, then one indented line per
     // finding, up to a blank line.
-    let named: Vec<&str> = lint
-        .said
+    let said = lint.said();
+    let named: Vec<&str> = said
         .lines()
         .skip_while(|l| !l.contains("[unlicensed-edge]"))
         .skip(1)
         .take_while(|l| l.starts_with("  "))
         .filter(|l| l.contains("`untyped-wikilink`"))
         .collect();
-    assert_eq!(named.len(), 4, "one finding per edge:\n{}", lint.said);
+    assert_eq!(named.len(), 4, "one finding per edge:\n{said}");
     for node in ["low-flow", "mixing-zone", "baseflow-index"] {
         assert!(
             named
                 .iter()
                 .any(|l| l.contains(&format!("concept/{node}.yml"))),
             "lint did not name {node}'s edge:\n{}",
-            lint.said
+            lint.said()
         );
     }
 }
@@ -255,7 +243,7 @@ fn a_dry_run_reports_the_nodes_and_writes_nothing() {
     assert!(r["commit"].is_null(), "{r}");
     assert_eq!(branches(root), "");
     assert_eq!(git(root, &["status", "--porcelain"]), "");
-    let said = notes(root, &vault(), "concept", &["--dry-run"]).said;
+    let said = notes(root, &vault(), "concept", &["--dry-run"]).said();
     assert!(said.contains("Nothing was written."), "{said}");
 }
 
@@ -278,8 +266,8 @@ fn a_rerun_is_unchanged_and_a_changed_note_needs_force() {
 
     std::fs::write(at.join("B.md"), "Edited.\n").unwrap();
     let r = notes(root, &at, "concept", &[]);
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("--force"), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(r.said().contains("--force"), "{}", r.said());
     assert_eq!(git(root, &["rev-parse", &branch]), tip);
 
     let (code, forced) = import(root, &at, "concept", &["--force"]);
@@ -357,10 +345,14 @@ fn an_unknown_class_refuses_the_run_by_name() {
     let dir = corpus();
     let root = dir.path();
     let r = notes(root, &vault(), "concpet", &[]);
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("`concpet` is not a class"), "{}", r.said);
-    assert!(r.said.contains("concept, gauge, term"), "{}", r.said);
-    assert!(r.said.contains("Nothing was written."), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(
+        r.said().contains("`concpet` is not a class"),
+        "{}",
+        r.said()
+    );
+    assert!(r.said().contains("concept, gauge, term"), "{}", r.said());
+    assert!(r.said().contains("Nothing was written."), "{}", r.said());
     assert_eq!(branches(root), "");
 }
 
@@ -369,8 +361,12 @@ fn a_class_lint_would_not_name_the_edges_on_is_refused() {
     let dir = corpus();
     let root = dir.path();
     let r = notes(root, &vault(), "term", &[]);
-    assert_ne!(r.code, 0, "{}", r.said);
-    assert!(r.said.contains("`term` declares no `edges:`"), "{}", r.said);
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(
+        r.said().contains("`term` declares no `edges:`"),
+        "{}",
+        r.said()
+    );
     assert_eq!(branches(root), "");
     // Notes with no link between them write no edge, so the class is fine for them.
     let (_held, at) = folder("glossary", &[("Riffle.md", "Shallow, fast water.\n")]);
@@ -391,7 +387,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
     .unwrap();
     let envelope = |root: &Path, dir: &Path| -> serde_json::Value {
         let r = notes(root, dir, "concept", &["--format", "json"]);
-        serde_json::from_str(&r.stdout).unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.said))
+        serde_json::from_str(&r.stdout).unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.said()))
     };
     let clean_dir = corpus();
     let clean = envelope(clean_dir.path(), &vault());
