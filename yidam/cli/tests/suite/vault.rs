@@ -3101,6 +3101,76 @@ fn materialize_refused_prints_no_path_and_writes_nothing() {
     assert!(!tmp.path().join(".yidam/vault").exists());
 }
 
+/// Gives a directory its mode back when dropped, so a test that made it read-only still
+/// leaves a temporary directory that can be removed, whether its assertions pass or not.
+#[cfg(unix)]
+struct ModeRestored(PathBuf, u32);
+
+#[cfg(unix)]
+impl Drop for ModeRestored {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(self.1));
+    }
+}
+
+/// **A materialized file that cannot be replaced is an error, and is never written through
+/// (#1916).** A materialized file is a hardlink to the cache's copy. When the entry comes to
+/// name another artifact and the old link cannot be removed — here because its directory is
+/// read-only — writing the new bytes into the file that is there would write them into the
+/// cache, under the other artifact's name.
+#[cfg(unix)]
+#[test]
+fn materialize_fails_naming_a_destination_it_cannot_remove_and_leaves_the_cache_whole() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+    write(&tmp.path().join(".gitignore"), b".yidam/vault/\n");
+    let was = cached(tmp.path(), &cache, b"what the entry named before\n");
+    let now = cached(tmp.path(), &cache, b"what the entry names now\n");
+    let media = "    media_type: application/pdf\n";
+    entry(tmp.path(), "paper", &was, media);
+    run(tmp.path(), &cache, &["vault", "materialize"]).ok();
+    let dir = tmp.path().join(".yidam/vault/paper");
+    let at = dir.join("paper.pdf");
+    let cached_was = cache.join("sha256").join(&was[..2]).join(&was);
+    let linked = |p: &Path| {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(p).unwrap();
+        (m.dev(), m.ino())
+    };
+    assert_eq!(
+        linked(&at),
+        linked(&cached_was),
+        "the staging needs the materialized file to be the cache's own"
+    );
+
+    entry(tmp.path(), "paper", &now, media);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let _restored = ModeRestored(dir.clone(), 0o755);
+    let r = run(tmp.path(), &cache, &["vault", "materialize"]);
+
+    r.failed();
+    assert_eq!(r.stdout, "", "a path not placed is not printed");
+    // The root the binary resolved may spell the temporary directory differently (`/private/var`
+    // against `/var`), so the path is matched from `.yidam` on.
+    assert!(
+        r.stderr.starts_with("Error: removing /")
+            && r.stderr
+                .contains("/.yidam/vault/paper/paper.pdf to replace it\n"),
+        "names the path: {}",
+        r.stderr
+    );
+    assert!(!r.stderr.contains("materialized;"), "{}", r.stderr);
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        hex::encode(Sha256::digest(std::fs::read(&cached_was).unwrap())),
+        was,
+        "the other cached artifact still hashes to its name"
+    );
+    run(tmp.path(), &cache, &["vault", "verify"]).ok();
+}
+
 /// **The REGEN block reads committed files only.** Anything machine-local in it would be drift
 /// on every other machine, and `yidam regen --check` runs in CI.
 #[test]
