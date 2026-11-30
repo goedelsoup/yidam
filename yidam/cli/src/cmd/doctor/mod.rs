@@ -424,10 +424,15 @@ fn check_repository(root: &Path) -> Answer {
     let in_git = crate::git::Git::here()
         .args(["rev-parse", "--show-toplevel"])
         .succeeded();
+    // #1884: the remedy is the one the gates print for this state, from the same constant.
+    // It was `yidam overlay .`, which refuses in an ordinary project and, in a checkout of
+    // the template, is the destructive case of #1880. `init` only adds `.yidam/` files and
+    // refuses where one exists, so it is safe in both places a git repository with no
+    // `.yidam/` can be.
     let (detail, remedy) = if in_git {
         (
             format!("{} is a git repository with no .yidam/", root.display()),
-            "yidam overlay .",
+            crate::paths::INIT_COMMAND,
         )
     } else {
         (

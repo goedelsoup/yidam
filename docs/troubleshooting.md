@@ -119,9 +119,10 @@ Inside a git repository that yidam never bootstrapped, the second line reads dif
 
 ```
 Error: not a yidam repository: /tmp/notes has no .yidam/ directory
-  This is a git repository, but not one yidam bootstrapped. Derive one with
-  `yidam clone <target>`, or overlay this one with `yidam overlay .`.
+  This is a git repository, but not one yidam bootstrapped. Write the smallest corpus here with `yidam init`, then edit what it wrote. (`yidam clone` and `yidam overlay` copy the template out of a yidam checkout, so they only run from one — which is why they are not the first suggestion.)
 ```
+
+`yidam doctor` gives the same remedy on its `repository` row: `yidam init`.
 
 **Every command that writes refuses this way, and every check does.** A report does not: it
 prints that it found nothing, which is a true answer. So `export`, `bundle`, `schema`,
