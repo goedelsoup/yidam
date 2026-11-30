@@ -505,3 +505,69 @@ mod tests {
         assert_eq!(tally.settled, 0, "{tally:?}");
     }
 }
+
+/// `yidam phases`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct PhasesArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl PhasesArgs {
+    /// Run `yidam phases` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        phases(self.root.as_deref(), self.format.value)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::PhasesArgs;
+
+    #[derive(Parser)]
+    struct PhasesArgsHarness {
+        #[command(flatten)]
+        args: PhasesArgs,
+    }
+
+    fn phases_args(argv: &[&str]) -> Result<PhasesArgs, clap::Error> {
+        PhasesArgsHarness::try_parse_from(std::iter::once("phases").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn phases_declares_root_and_the_shared_format() {
+        assert_eq!(
+            crate::cmd::args::declared::<PhasesArgsHarness>(),
+            [
+                crate::cmd::args::ROOT_DECLARED,
+                crate::cmd::args::FORMAT_DECLARED
+            ]
+        );
+    }
+
+    #[test]
+    fn phases_bare_reads_here_as_text() {
+        let a = phases_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn phases_flags_land_in_their_own_fields() {
+        let a = phases_args(&["--format", "json", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn phases_refuses_a_format_it_does_not_have() {
+        let e = phases_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+}

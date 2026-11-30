@@ -313,3 +313,65 @@ mod tests {
         }
     }
 }
+
+/// `yidam backfill`'s arguments (#1629). No `--root`: a backfill authors decision records into
+/// the repository the shell is standing in.
+#[derive(clap::Args, Debug)]
+pub struct BackfillArgs {
+    /// Only scan history reachable from HEAD but not from this ref (e.g. v1.0.0, main~100)
+    #[arg(long, value_name = "REF")]
+    since: Option<String>,
+}
+
+impl BackfillArgs {
+    /// Run `yidam backfill` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        backfill(self.since.as_deref())
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+
+    use super::BackfillArgs;
+
+    #[derive(Parser)]
+    struct BackfillArgsHarness {
+        #[command(flatten)]
+        args: BackfillArgs,
+    }
+
+    fn backfill_args(argv: &[&str]) -> Result<BackfillArgs, clap::Error> {
+        BackfillArgsHarness::try_parse_from(std::iter::once("backfill").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn backfill_declares_since_alone() {
+        assert_eq!(
+            crate::cmd::args::declared::<BackfillArgsHarness>(),
+            ["--since <REF> — Only scan history reachable from HEAD but not from this ref (e.g. \
+              v1.0.0, main~100)"]
+        );
+    }
+
+    #[test]
+    fn backfill_bare_scans_the_whole_history() {
+        assert!(backfill_args(&[]).unwrap().since.is_none());
+    }
+
+    #[test]
+    fn backfill_since_lands_in_its_field() {
+        let a = backfill_args(&["--since", "main~100"]).unwrap();
+        assert_eq!(a.since.as_deref(), Some("main~100"));
+    }
+
+    #[test]
+    fn backfill_takes_no_root_and_no_positional() {
+        let e = backfill_args(&["--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+        let e = backfill_args(&["main"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}

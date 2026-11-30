@@ -640,3 +640,73 @@ mod tests {
         assert_eq!(titlecase("mixing-zone"), "Mixing zone");
     }
 }
+
+/// `yidam init`'s arguments (#1629). No `--root`: `init` writes into the repository the shell
+/// is standing in.
+#[derive(clap::Args, Debug)]
+pub struct InitArgs {
+    /// A class to declare; repeat for each. Defaults to `concept` and `observation`
+    #[arg(long = "class", value_name = "NAME")]
+    class: Vec<String>,
+}
+
+impl InitArgs {
+    /// Run `yidam init` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        init(&self.class)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+
+    use super::InitArgs;
+
+    #[derive(Parser)]
+    struct InitArgsHarness {
+        #[command(flatten)]
+        args: InitArgs,
+    }
+
+    fn init_args(argv: &[&str]) -> Result<InitArgs, clap::Error> {
+        InitArgsHarness::try_parse_from(std::iter::once("init").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn init_declares_class_alone() {
+        assert_eq!(
+            crate::cmd::args::declared::<InitArgsHarness>(),
+            [
+                "--class <NAME> — A class to declare; repeat for each. Defaults to `concept` and \
+              `observation`"
+            ]
+        );
+    }
+
+    #[test]
+    fn init_bare_declares_no_class_of_its_own() {
+        assert!(init_args(&[]).unwrap().class.is_empty());
+    }
+
+    #[test]
+    fn init_class_repeats_in_order() {
+        let a = init_args(&["--class", "reach", "--class", "gage"]).unwrap();
+        assert_eq!(a.class, ["reach", "gage"]);
+    }
+
+    #[test]
+    fn init_class_takes_one_value_each_time() {
+        let e = init_args(&["--class", "reach", "gage"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+        let e = init_args(&["--class"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+
+    #[test]
+    fn init_takes_no_root() {
+        let e = init_args(&["--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}

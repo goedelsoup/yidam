@@ -234,6 +234,66 @@ pub fn bundle(root: Option<&std::path::Path>) -> Result<()> {
     Ok(())
 }
 
+/// `yidam bundle`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct BundleArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl BundleArgs {
+    /// Run `yidam bundle` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        bundle(self.root.as_deref())
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::BundleArgs;
+
+    #[derive(Parser)]
+    struct BundleArgsHarness {
+        #[command(flatten)]
+        args: BundleArgs,
+    }
+
+    fn bundle_args(argv: &[&str]) -> Result<BundleArgs, clap::Error> {
+        BundleArgsHarness::try_parse_from(std::iter::once("bundle").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn bundle_declares_root_alone() {
+        assert_eq!(
+            crate::cmd::args::declared::<BundleArgsHarness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+    }
+
+    #[test]
+    fn bundle_bare_reads_here() {
+        assert!(bundle_args(&[]).unwrap().root.as_deref().is_none());
+    }
+
+    #[test]
+    fn bundle_root_lands_in_its_field() {
+        let a = bundle_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn bundle_takes_no_format_and_no_positional() {
+        let e = bundle_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+        let e = bundle_args(&["there"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

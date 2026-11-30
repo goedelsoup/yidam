@@ -151,5 +151,80 @@ pub(crate) fn stop(root: &Path, input: &serde_json::Value, today: i64) -> Option
     Some(serde_json::json!({ "systemMessage": msg }).to_string())
 }
 
+/// `yidam hook`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct HookArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Which hook is firing.
+    #[arg(value_enum)]
+    event: HookEvent,
+}
+
+impl HookArgs {
+    /// Run `yidam hook` as these arguments ask.
+    pub fn run(self) -> anyhow::Result<()> {
+        hook(self.root.as_deref(), self.event)
+    }
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{HookArgs, HookEvent};
+
+    #[derive(Parser)]
+    struct HookArgsHarness {
+        #[command(flatten)]
+        args: HookArgs,
+    }
+
+    fn hook_args(argv: &[&str]) -> Result<HookArgs, clap::Error> {
+        HookArgsHarness::try_parse_from(std::iter::once("hook").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn hook_declares_its_event_and_root() {
+        assert_eq!(
+            crate::cmd::args::declared::<HookArgsHarness>(),
+            [
+                crate::cmd::args::ROOT_DECLARED,
+                "<EVENT> required [possible: session-start (Claude Code's SessionStart: print \
+                 the brief into the session's context) | stop (Claude Code's Stop: record the \
+                 round and tell the person what moved)] — Which hook is firing",
+            ]
+        );
+    }
+
+    #[test]
+    fn hook_event_reads_here() {
+        let a = hook_args(&["session-start"]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert_eq!(a.event, HookEvent::SessionStart);
+    }
+
+    #[test]
+    fn hook_flags_land_in_their_own_fields() {
+        let a = hook_args(&["--root", "there", "stop"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert_eq!(a.event, HookEvent::Stop);
+    }
+
+    #[test]
+    fn hook_needs_an_event() {
+        let e = hook_args(&[]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+
+    #[test]
+    fn hook_refuses_an_event_it_does_not_have() {
+        let e = hook_args(&["start"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+}

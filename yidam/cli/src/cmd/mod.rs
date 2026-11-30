@@ -37,6 +37,8 @@ pub(crate) mod hook;
 pub(crate) mod import;
 #[cfg(feature = "vector-read")]
 pub(crate) mod index_build;
+// Ungated: every build parses `index-build`, and the one without the build refuses it.
+mod index_build_args;
 mod index_verify;
 mod init;
 // `vector-read`: pushing an index decodes one. `s3-vectors` is the transport, and it is in the
@@ -99,15 +101,15 @@ mod vocabulary;
 mod web;
 
 pub use args::{FormatArg, RootArg};
-pub use backfill::backfill;
+pub use backfill::BackfillArgs;
 pub use bench::args::BenchArgs;
 pub use bench::{parse_goals as parse_bench_goals, Goal as BenchGoal, GoalSet as BenchGoalSet};
 pub use build::{crates_index, packages_index, CratesIndexArgs, PackagesIndexArgs};
-pub use bundle::bundle;
+pub use bundle::BundleArgs;
 pub use catalog::args::CatalogFetchArgs;
 pub use catalog::{catalog_audit, CatalogAuditArgs, CatalogExtractArgs, CatalogReconcileArgs};
 pub use check_diff::CheckDiffArgs;
-pub use clone::{clone, NOT_INHERITED, TEMPLATE_MARKERS};
+pub use clone::{CloneArgs, NOT_INHERITED, TEMPLATE_MARKERS};
 pub use cohort::{CohortArgs, Norm as PreludeNorm, NORMS as PRELUDE_NORMS};
 pub use corpus::args::GraphCheckArgs;
 pub use corpus::{corpus_index, open_questions, CorpusIndexArgs, OpenQuestionsArgs};
@@ -123,12 +125,11 @@ pub use estimate::EstimateArgs;
 pub use export::{ExportArgs, ExportOptions};
 pub use gates::{gates, GatesArgs};
 pub use graph::{GraphArgs, NeighborsArgs};
-pub use hook::{hook, HookEvent};
-#[cfg(feature = "vector-read")]
-pub use index_build::index_build;
+pub use hook::{HookArgs, HookEvent};
+pub use index_build_args::IndexBuildArgs;
 pub use index_push_args::IndexPushArgs;
 pub use index_verify::IndexVerifyArgs;
-pub use init::{init, DEFAULT_CLASSES};
+pub use init::{InitArgs, DEFAULT_CLASSES};
 pub use kuten::{run as run_kuten, KutenCommand};
 pub use lint::args::LintArgs;
 pub use lint::{
@@ -148,8 +149,8 @@ pub use log::LogArgs;
 pub use overlay::OverlayArgs;
 pub use pack::PackArgs;
 pub use phase::{run as run_phase, PhaseCommand};
-pub use phases::phases;
-pub use practice::run as run_practice;
+pub use phases::PhasesArgs;
+pub use practice::PracticeArgs;
 pub use propose::ProposeArgs;
 pub use query::{query, QueryArgs};
 pub use regen::RegenArgs;
@@ -165,11 +166,11 @@ pub use record::RecordArgs;
 pub(crate) use regen::{fold_for, refresh_quietly, stale_blocks, unclaimed_blocks};
 pub use registry::{agents_index, skills_index, AgentsIndexArgs, SkillsIndexArgs};
 pub use rename::RenameArgs;
-pub use replay::replay;
+pub use replay::ReplayArgs;
 pub use retrieve::RetrieveArgs;
 pub use run::RunArgs;
 pub use samudaya_audit::{SamudayaAuditArgs, VALID_KINDS as SAMUDAYA_KINDS};
-pub use sangha::sangha;
+pub use sangha::SanghaArgs;
 pub use schema::{all as schema_all, class_schemas, render as schema_render, SchemaArgs};
 pub use score::ScoreArgs;
 pub use serve::ServeArgs;

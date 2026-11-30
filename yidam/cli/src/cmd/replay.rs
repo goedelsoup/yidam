@@ -440,3 +440,91 @@ mod tests {
         assert_eq!(by_class["gauge"].meets_expectation, Some(false));
     }
 }
+
+/// `yidam replay`'s arguments (#1629).
+///
+/// `--format` is declared here rather than flattened from [`crate::cmd::FormatArg`], because
+/// its help says what `json` carries that the prose does not.
+#[derive(clap::Args, Debug)]
+pub struct ReplayArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Rows to print. 0 prints every commit that touched the corpus. Ignored by
+    /// `--format json`, which always carries the whole series.
+    #[arg(long, default_value_t = 12)]
+    every: usize,
+    /// Output format. `json` carries every row and the per-class breakdown.
+    #[arg(long, value_enum, default_value_t = crate::report::Format::Text)]
+    format: crate::report::Format,
+}
+
+impl ReplayArgs {
+    /// Run `yidam replay` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        replay(self.root.as_deref(), self.format, self.every)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::ReplayArgs;
+
+    #[derive(Parser)]
+    struct ReplayArgsHarness {
+        #[command(flatten)]
+        args: ReplayArgs,
+    }
+
+    fn replay_args(argv: &[&str]) -> Result<ReplayArgs, clap::Error> {
+        ReplayArgsHarness::try_parse_from(std::iter::once("replay").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn replay_declares_root_every_and_its_own_format() {
+        assert_eq!(
+            crate::cmd::args::declared::<ReplayArgsHarness>(),
+            [
+                crate::cmd::args::ROOT_DECLARED,
+                "--every <EVERY> [default: 12] — Rows to print. 0 prints every commit that \
+                 touched the corpus. Ignored by `--format json`, which always carries the whole \
+                 series",
+                "--format <FORMAT> [default: text] [possible: text (Human-readable prose, \
+                 byte-identical to what this CLI has always printed) | json (The \
+                 machine-readable contract in this module)] — Output format. `json` carries \
+                 every row and the per-class breakdown",
+            ]
+        );
+    }
+
+    #[test]
+    fn replay_bare_reads_here_twelve_rows_as_text() {
+        let a = replay_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert_eq!(a.every, 12);
+        assert!(!a.format.is_json());
+    }
+
+    #[test]
+    fn replay_flags_land_in_their_own_fields() {
+        let a = replay_args(&["--every", "0", "--format", "json", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert_eq!(a.every, 0);
+        assert!(a.format.is_json());
+    }
+
+    #[test]
+    fn replay_refuses_an_every_that_is_not_a_count() {
+        let e = replay_args(&["--every", "many"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::ValueValidation);
+    }
+
+    #[test]
+    fn replay_refuses_a_format_it_does_not_have() {
+        let e = replay_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+}

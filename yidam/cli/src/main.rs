@@ -10,10 +10,9 @@
 use anyhow::Result;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use yidam::{FormatArg, RootArg};
+use yidam::RootArg;
 
 mod help;
 
@@ -263,13 +262,7 @@ enum Command {
     /// **Always exits zero**, and prints nothing outside a corpus or on any failure: a hook
     /// never fails the session. It writes only the round record, local gitignored state
     /// under `.yidam/loop/`.
-    Hook {
-        #[command(flatten)]
-        root: RootArg,
-        /// Which hook is firing.
-        #[arg(value_enum)]
-        event: yidam::HookEvent,
-    },
+    Hook(yidam::HookArgs),
     /// Refresh every REGEN block in one pass.
     Regen(yidam::RegenArgs),
     /// Rename a corpus node or a catalog entry, rewriting every edge into it
@@ -364,23 +357,14 @@ enum Command {
     CheckDiff(yidam::CheckDiffArgs),
     /// Bundle ontology, corpus, skills, decisions, and vector index into .yidam/bundle.yiz
     /// (backwards-compatible alias for `export --format bundle`)
-    Bundle {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    Bundle(yidam::BundleArgs),
     /// Export the domain model in the specified format
     Export(yidam::ExportArgs),
     /// Extract embedding text from corpus instances to .yidam/embeddings/
     Embed(yidam::EmbedArgs),
     /// Build the vector index from embeddings, as Arrow IPC every reader decodes
     #[command(name = "index-build")]
-    IndexBuild {
-        #[command(flatten)]
-        root: RootArg,
-        /// Embedding model to use (overrides .yidam/config.toml [index] model and the default)
-        #[arg(long)]
-        model: Option<String>,
-    },
+    IndexBuild(yidam::IndexBuildArgs),
     /// Put the embedding model where this corpus reads it, from a directory or by download
     ///
     /// For a machine that cannot reach Hugging Face: copy a model cache from one that can, and
@@ -405,25 +389,14 @@ enum Command {
     /// says what to replace it with. Derives nothing, reads no template, and does not
     /// commit: the first commit's `genesis:` subject names your domain, and only you
     /// know it.
-    Init {
-        /// A class to declare; repeat for each. Defaults to `concept` and `observation`
-        #[arg(long = "class", value_name = "NAME")]
-        class: Vec<String>,
-    },
+    Init(yidam::InitArgs),
     /// Copy the yidam template into TARGET and initialise a fresh git repo
-    Clone {
-        /// Directory to create (must not already exist)
-        target: PathBuf,
-    },
+    Clone(yidam::CloneArgs),
     /// Overlay yidam infrastructure onto an existing git repo at TARGET
     Overlay(yidam::OverlayArgs),
     /// Scan git history and write a decision record into .yidam/decisions/
     /// for each epistemic commit (heuristic verb classification)
-    Backfill {
-        /// Only scan history reachable from HEAD but not from this ref (e.g. v1.0.0, main~100)
-        #[arg(long, value_name = "REF")]
-        since: Option<String>,
-    },
+    Backfill(yidam::BackfillArgs),
     /// Show commit history classified as testimony or pipeline work
     Log(yidam::LogArgs),
     /// Open, run and settle a phase — the unit of bounded inquiry
@@ -455,27 +428,12 @@ enum Command {
         sub: yidam::ClusterCommand,
     },
     /// Show active inquiry phases (ma/* and rigpa/* branches)
-    Phases {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Phases(yidam::PhasesArgs),
     /// Reconstruct corpus health across the repository's whole history
     ///
     /// Every other report answers about now. This answers about the shape of the change,
     /// which is where a corpus that is quietly accumulating uncited nodes becomes visible.
-    Replay {
-        #[command(flatten)]
-        root: RootArg,
-        /// Rows to print. 0 prints every commit that touched the corpus. Ignored by
-        /// `--format json`, which always carries the whole series.
-        #[arg(long, default_value_t = 12)]
-        every: usize,
-        /// Output format. `json` carries every row and the per-class breakdown.
-        #[arg(long, value_enum, default_value_t = yidam::Format::Text)]
-        format: yidam::Format,
-    },
+    Replay(yidam::ReplayArgs),
     /// Serve the domain computer over a stdio protocol
     Serve(yidam::ServeArgs),
     /// Run corpus quality checks against the baseline ratchet
@@ -602,12 +560,7 @@ enum Command {
     /// The file is never truncated, so a line a server appends during the fold is kept.
     Record(yidam::RecordArgs),
     /// Report the sangha: electors, positions, and settled resolutions
-    Sangha {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(flatten)]
-        format: FormatArg,
-    },
+    Sangha(yidam::SanghaArgs),
     /// Manage bundle dependencies in .yidam/tonpa/
     #[cfg(feature = "tonpa")]
     Tonpa {
@@ -706,10 +659,7 @@ enum Command {
     ///
     /// A repository with no `PRACTICE.md` has opted out: run directly, this prints the
     /// section that opts back in; under `yidam regen` it is a no-op.
-    Practice {
-        #[command(flatten)]
-        root: RootArg,
-    },
+    Practice(yidam::PracticeArgs),
     /// Read a range of commits against the criteria this corpus declared
     ///
     /// The genesis rubric scores a repository's birth and fires once. Nothing said whether a
@@ -821,7 +771,7 @@ fn run() -> Result<()> {
         Command::Doctor(args) => args.run(),
         Command::Due(args) => args.run(),
         Command::Cycle(args) => args.run(),
-        Command::Hook { root, event } => yidam::hook(root.as_deref(), event),
+        Command::Hook(args) => args.run(),
         Command::Regen(args) => args.run(),
         Command::Cohort(args) => args.run(),
         Command::Run(args) => args.run(),
@@ -842,31 +792,27 @@ fn run() -> Result<()> {
         Command::DecisionsLog(args) => args.run(),
         Command::Diff(args) => args.run(),
         Command::CheckDiff(args) => args.run(),
-        Command::Bundle { root } => yidam::bundle(root.as_deref()),
+        Command::Bundle(args) => args.run(),
         Command::Export(args) => args.run(),
         Command::Embed(args) => args.run(),
-        Command::IndexBuild { root, model } => yidam::index_build(root.as_deref(), model),
+        Command::IndexBuild(args) => args.run(),
         Command::IndexPush(args) => args.run(),
-        Command::Init { class } => yidam::init(&class),
-        Command::Clone { target } => yidam::clone(&target),
+        Command::Init(args) => args.run(),
+        Command::Clone(args) => args.run(),
         Command::Overlay(args) => args.run(),
-        Command::Backfill { since } => yidam::backfill(since.as_deref()),
+        Command::Backfill(args) => args.run(),
         Command::Log(args) => args.run(),
         Command::Phase { sub } => yidam::run_phase(sub),
         Command::Cluster { sub } => yidam::run_cluster(sub),
-        Command::Phases { root, format } => yidam::phases(root.as_deref(), format.value),
-        Command::Replay {
-            root,
-            every,
-            format,
-        } => yidam::replay(root.as_deref(), format, every),
+        Command::Phases(args) => args.run(),
+        Command::Replay(args) => args.run(),
         Command::Serve(args) => args.run(),
         Command::Lint(args) => args.run(),
         Command::Migrate(args) => args.run(),
         Command::Schema(args) => args.run(),
         Command::SamudayaAudit(args) => args.run(),
         Command::Record(args) => args.run(),
-        Command::Sangha { root, format } => yidam::sangha(root.as_deref(), format.value),
+        Command::Sangha(args) => args.run(),
         Command::Vocabulary(args) => args.run(),
         #[cfg(feature = "tonpa")]
         Command::Tonpa { root, sub } => block_on(yidam::tonpa::run(sub, root.as_deref())),
@@ -880,7 +826,7 @@ fn run() -> Result<()> {
         Command::Source { root, sub } => yidam::run_source(root.as_deref(), sub),
         Command::Derive { root, sub } => yidam::run_derive(root.as_deref(), sub),
         Command::Kuten { root, sub } => yidam::run_kuten(root.as_deref(), sub),
-        Command::Practice { root } => yidam::run_practice(root.as_deref()),
+        Command::Practice(args) => args.run(),
         Command::Score(args) => args.run(),
     }
 }
