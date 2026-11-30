@@ -49,8 +49,8 @@ pub fn yidam_from(ambient: impl Fn(&str) -> Option<std::ffi::OsString>) -> Comma
 
 /// The variables [`yidam`] hands on from the suite's environment, unchanged.
 ///
-/// Each says *where a tool is*, not how anything behaves, and the binary or a tool it starts
-/// cannot run without it:
+/// Each says *where* something is or goes, not how anything behaves, and without it the binary
+/// or a tool it starts either cannot run or writes into the tree the test is reading:
 ///
 /// - `PATH`: the binary starts `git`, `python3`, `rustc`, `kubectl`, `ssh-keygen` and `mise`.
 /// - `TMPDIR`: the scratch root the test's own temporary directories are made under (on macOS
@@ -59,6 +59,10 @@ pub fn yidam_from(ambient: impl Fn(&str) -> Option<std::ffi::OsString>) -> Comma
 ///   proxy, which finds its toolchain through these, and through `HOME` only when they are
 ///   unset. `HOME` is [`SUITE_HOME`] here, so without them the proxy finds none.
 /// - `ORT_DYLIB_PATH`: where an Intel Mac build loads ONNX Runtime from (`src/embedding.rs`).
+/// - `LLVM_PROFILE_FILE`: where a binary built with `-C instrument-coverage` (the suite under
+///   `cargo llvm-cov`, as `ci (cli)` runs it on a pull request) writes its coverage profile.
+///   Unset, the profile lands in the binary's working directory, which is the tree the test is
+///   reading, and every "writes nothing" test fails on a `default_*.profraw`.
 ///
 /// No Windows names (`SYSTEMROOT`, `TMP`, `TEMP`): the suite runs on Linux and macOS only,
 /// and already assumes `/dev/null`.
@@ -69,6 +73,7 @@ pub const PASSED_THROUGH: &[&str] = &[
     "CARGO_HOME",
     "RUSTUP_TOOLCHAIN",
     "ORT_DYLIB_PATH",
+    "LLVM_PROFILE_FILE",
 ];
 
 /// The `HOME` every binary a test starts is given: one directory per target dir, shared by

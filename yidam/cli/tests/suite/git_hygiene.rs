@@ -374,6 +374,28 @@ fn a_name_the_suite_does_not_export_is_not_invented() {
     );
 }
 
+/// An instrumented binary writes its coverage profile where `LLVM_PROFILE_FILE` says, and the
+/// helper hands that on by name: dropped, the profile lands in the corpus a test is reading.
+/// Named here because the tests above iterate [`common::PASSED_THROUGH`], so deleting the
+/// entry would fail none of them.
+#[test]
+fn the_coverage_profile_path_is_handed_on() {
+    let k = "LLVM_PROFILE_FILE";
+    let given = "profiles/yidam-%p-%m.profraw";
+    let cmd = common::yidam_from(|name| (name == k).then(|| given.into()));
+    assert_eq!(
+        set_on(&cmd).get(k),
+        Some(&Some(given.to_string())),
+        "`{k}` is not handed on: an instrumented binary writes its profile into the tree"
+    );
+    let cmd = common::yidam_from(|_| None);
+    assert!(
+        !set_on(&cmd).contains_key(k),
+        "`{k}` is set though the suite exports none: {:?}",
+        set_on(&cmd).get(k)
+    );
+}
+
 /// What a test sets on the returned command wins over both lists, and adds to the cleared
 /// environment rather than restoring the suite's.
 #[test]
