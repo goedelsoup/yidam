@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "contract": "0.40.0",
+  "contract": "0.40.1",
   "description": "The frozen MCP tool contract (RFC-0005). Names are bare — no `yidam_` prefix — because the server is already namespaced by its own name in every client that mounts one. `tier` is `core` (every server MUST back it) or a capability name (backed iff the server declares that capability true). This file is the only place the list lives; a harness that restates it is a second freeze, which is how three servers ended up sharing one name out of five capabilities. A TOOL A SERVER DOES NOT BACK MUST REFUSE, NOT MERELY GO UNLISTED (contract 0.11.1). Omitting an unbacked tool from `tools/list` and dispatching it anyway re-opens the hole the capability block exists to close, from the other side: the block is what lets a client learn the holes at connect time rather than through a tool-not-found error, and a server that answers a tool it has just said it does not serve has told a client two things at once. The refusal is an MCP tool error (`isError: true`) whose text begins `capability-not-supported`, and that token is frozen — `unknown tool` is a different repair, and a caller told it will go hunting for a spelling mistake in a name this file froze. It was unenforceable until a fixture corpus existed on which some tier goes unbacked; `corpora.json` ships one. EVERY TOOL FREEZES AN `outputSchema` (contract 0.39.0). It is the shape of a result, and its `required` is the list of keys every response carries: those keys moved out of `response`, which now holds prose only, so the contract freezes one list rather than two. A server lists each tool's `outputSchema` verbatim in `tools/list` and returns every result twice: as the text block, unchanged, and as `structuredContent`, the same value as JSON. Both are MCP revision 2025-06-18 fields, and a server sends them on every revision — nothing here varies by protocol version, and a 2024-11-05 client ignores keys it does not know. A tool error (`isError: true`) carries no `structuredContent`. A schema is deliberately loose where a value's shape is the corpus's rather than the tool's: a 2025-06-18 client refuses a result outside the schema, so one stricter than the server is a tool that stops working.",
   "capabilities": {
     "corpus": {
@@ -2062,9 +2062,45 @@
                 },
                 "summary": {
                   "type": [
-                    "string",
+                    "object",
                     "null"
-                  ]
+                  ],
+                  "required": [
+                    "name",
+                    "type",
+                    "date",
+                    "description",
+                    "by"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "by": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -2105,7 +2141,7 @@
         }
       },
       "response": {
-        "notes": "THE SAME SEARCH THE COMMAND RUNS (contract 0.28.0). A server answers from the predicate `source search` uses: the pack's `[search]` template with the query bound, its answer read by the pack's `items`, `id` and `title` paths. `candidates[]` is in the order the endpoint answered, each `{identifier, title, summary}`. `identifier` is `scheme:local-id` in the pack's `[search] scheme`; `title` is the result's title as the publisher wrote it, or null.\n\n`summary` IS THE PACK'S DESCRIBE, NOT THE TITLE. Where the build runs source transforms and the scheme declares a `describe`, each candidate is resolved and described, and `summary` carries `{name, type, date, description, by}` — the fields a draft entry would start with, and the transform that filled them. No `then` is followed: a search answers with sources nobody has chosen yet. `summary` is null for a candidate whose describe did not run. `undescribed` says why NONE can carry one — the build has no transforms, or the scheme declares no describe — and is null otherwise, so a caller is told once rather than by the same null on every row.\n\n`answered` IS THE OFFLINE MARKER: `network` when the publisher was asked, `fixture` when the answer is the pack's recorded `[search] fixtures`. A server whose corpus declares `[serve] offline_sources` asks no publisher and answers `fixture`, and that is an answer rather than an error, so the tool is testable with no network. That a candidate's identifier is a fixture's own does not tell a caller the list was not live; this field does. `url` is the address with the query bound, whether or not it was asked.\n\nREFUSALS ARE TOOL ERRORS (`isError: true`), each naming its repair: a `pack` no enabled pack is called (with the enabled set), a pack declaring no `[search]`, an offline query no fixture records (with the queries that are), and a publisher not asked because the pack's transport needs a contact or credential this server's environment lacks. A search that ran and matched nothing is `candidates: []`, never an error.\n\n`licence` IS THE PACK'S `[licence]` TABLE, OR NULL (contract 0.40.0). It is the object `source list --format json` gives under the same key — `{name, id, url, attribution}`, with `exclusions` only when the pack names any — and null when the pack states none. It is said once and not on each candidate, because a search names one pack and every candidate is an identifier in its `[search] scheme`. A null says nothing about the terms: they are then on each record, which a candidate does not carry. It is shown and grants nothing; a server MUST NOT read it to decide what may be fetched, pushed or published.\n\nTIER. `sources`, which a corpus with no enabled pack declares false."
+        "notes": "THE SAME SEARCH THE COMMAND RUNS (contract 0.28.0). A server answers from the predicate `source search` uses: the pack's `[search]` template with the query bound, its answer read by the pack's `items`, `id` and `title` paths. `candidates[]` is in the order the endpoint answered, each `{identifier, title, summary}`. `identifier` is `scheme:local-id` in the pack's `[search] scheme`; `title` is the result's title as the publisher wrote it, or null.\n\n`summary` IS THE PACK'S DESCRIBE, NOT THE TITLE. Where the build runs source transforms and the scheme declares a `describe`, each candidate is resolved and described, and `summary` carries `{name, type, date, description, by}` — the fields a draft entry would start with, and the transform that filled them. No `then` is followed: a search answers with sources nobody has chosen yet. `summary` is null for a candidate whose describe did not run. Each of the five keys is always present: `by` is a string, because a candidate whose describe ran no transform carries no summary, and the other four are null where the describe filled nothing. Until contract 0.40.1 the `outputSchema` typed `summary` as a string, which no server ever sent, and a client validating against it refused every described candidate. `undescribed` says why NONE can carry one — the build has no transforms, or the scheme declares no describe — and is null otherwise, so a caller is told once rather than by the same null on every row.\n\n`answered` IS THE OFFLINE MARKER: `network` when the publisher was asked, `fixture` when the answer is the pack's recorded `[search] fixtures`. A server whose corpus declares `[serve] offline_sources` asks no publisher and answers `fixture`, and that is an answer rather than an error, so the tool is testable with no network. That a candidate's identifier is a fixture's own does not tell a caller the list was not live; this field does. `url` is the address with the query bound, whether or not it was asked.\n\nREFUSALS ARE TOOL ERRORS (`isError: true`), each naming its repair: a `pack` no enabled pack is called (with the enabled set), a pack declaring no `[search]`, an offline query no fixture records (with the queries that are), and a publisher not asked because the pack's transport needs a contact or credential this server's environment lacks. A search that ran and matched nothing is `candidates: []`, never an error.\n\n`licence` IS THE PACK'S `[licence]` TABLE, OR NULL (contract 0.40.0). It is the object `source list --format json` gives under the same key — `{name, id, url, attribution}`, with `exclusions` only when the pack names any — and null when the pack states none. It is said once and not on each candidate, because a search names one pack and every candidate is an identifier in its `[search] scheme`. A null says nothing about the terms: they are then on each record, which a candidate does not carry. It is shown and grants nothing; a server MUST NOT read it to decide what may be fetched, pushed or published.\n\nTIER. `sources`, which a corpus with no enabled pack declares false."
       }
     },
     {
