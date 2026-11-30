@@ -315,6 +315,21 @@ fn get_writes_a_named_copy_with_out() {
     assert_eq!(std::fs::read(&dest).unwrap(), b"pearl 2009");
 }
 
+/// An artifact this machine already holds needs no repository to be read from, so `get`
+/// asks the cache before it looks for one.
+#[test]
+fn get_of_a_cached_artifact_needs_no_repository() {
+    let nowhere = tempfile::tempdir().unwrap();
+    let cache = nowhere.path().join("cache");
+    // The cache files an artifact where a `file://` vault does.
+    let digest = seed_vault(&cache, b"already here");
+
+    let got = run(nowhere.path(), &cache, &["vault", "get", &digest]);
+    let at = PathBuf::from(got.ok().stdout.trim());
+    assert_eq!(std::fs::read(&at).unwrap(), b"already here");
+    assert_eq!(got.stderr, "");
+}
+
 /// A store that hands back bytes which are not the digest asked for is exactly what content
 /// addressing exists to catch. Nothing may be cached, because a cached artifact is one a
 /// later command will trust without re-checking.
