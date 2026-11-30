@@ -61,9 +61,7 @@ fn stage() -> tempfile::TempDir {
     );
 
     let git = |args: &[&str]| common::git::git_at(root, args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "fixture@yidam.test"]);
-    git(&["config", "user.name", "Fixture"]);
+    common::git::init(root, "fixture@yidam.test", "Fixture");
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "genesis: crates fixture"]);
     tmp

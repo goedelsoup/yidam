@@ -14,15 +14,12 @@
 //! Desktop performs, from a working directory that is not the corpus, and makes the server
 //! say which corpus it loaded.
 
+use crate::common::repo_root;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::common;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn renderer() -> PathBuf {
     repo_root().join("render-manifest.sh")

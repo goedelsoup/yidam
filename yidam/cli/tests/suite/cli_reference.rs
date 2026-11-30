@@ -13,14 +13,9 @@
 //! and it cannot tell a correct description from a plausible wrong one — that is review's job.
 
 use crate::common;
+use crate::common::repo_root;
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-fn repo_root() -> PathBuf {
-    // CARGO_MANIFEST_DIR = yidam/cli/
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn reference() -> String {
     let p = repo_root().join("docs/cli-reference.md");

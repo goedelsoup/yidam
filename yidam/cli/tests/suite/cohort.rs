@@ -15,15 +15,12 @@
 //!   tree and diffing, never by inspection.
 
 use crate::common;
+use crate::common::repo_root;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use common::Example;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// Every run of whitespace as one space.
 ///

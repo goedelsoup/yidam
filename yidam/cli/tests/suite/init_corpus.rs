@@ -20,25 +20,8 @@
 //! generator correct for the default and wrong for the others would pass a test that only
 //! ran the default.
 
-use crate::common::yidam;
-use std::path::Path;
-
 use crate::common;
-
-struct Run {
-    stdout: String,
-    stderr: String,
-    code: i32,
-}
-
-fn run(dir: &Path, args: &[&str]) -> Run {
-    let out = yidam().current_dir(dir).args(args).output().unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
-}
+use crate::common::run;
 
 /// A git repository with nothing in it — the state `init` is for, and the only one.
 ///

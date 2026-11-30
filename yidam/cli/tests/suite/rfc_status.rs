@@ -57,14 +57,11 @@
 //! line, and an `Implemented` one nothing that does not.
 
 use crate::common;
+use crate::common::repo_root;
 
 use crate::common::yidam;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn rfcs_dir() -> PathBuf {
     repo_root().join("docs/rfcs")

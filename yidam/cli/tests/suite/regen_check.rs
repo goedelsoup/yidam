@@ -9,7 +9,7 @@
 //!
 //! So: stage per case, assert both arms.
 
-use crate::common::yidam;
+use crate::common::{run, yidam};
 use std::path::{Path, PathBuf};
 
 use crate::common;
@@ -18,45 +18,8 @@ fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sdks/parity/fixtures/reports/basic")
 }
 
-fn stage() -> tempfile::TempDir {
-    let tmp = tempfile::tempdir().unwrap();
-    for entry in walkdir::WalkDir::new(fixture_dir().join("repo"))
-        .into_iter()
-        .filter_map(Result::ok)
-    {
-        let rel = entry
-            .path()
-            .strip_prefix(fixture_dir().join("repo"))
-            .unwrap()
-            .to_path_buf();
-        let dest = tmp.path().join(&rel);
-        if entry.file_type().is_dir() {
-            std::fs::create_dir_all(&dest).unwrap();
-        } else {
-            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
-            std::fs::copy(entry.path(), &dest).unwrap();
-        }
-    }
-    let git = |args: &[&str]| common::git::git_at(tmp.path(), args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "fixture@yidam.test"]);
-    git(&["config", "user.name", "Fixture"]);
-    git(&["add", "-A"]);
-    git(&["commit", "-q", "-m", "genesis: reports fixture"]);
-    tmp
-}
-
-struct Run {
-    stdout: String,
-    code: i32,
-}
-
-fn run(root: &Path, args: &[&str]) -> Run {
-    let out = yidam().current_dir(root).args(args).output().unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
+fn fixture() -> tempfile::TempDir {
+    common::stage(&fixture_dir().join("repo"), "genesis: reports fixture")
 }
 
 fn readme(root: &Path) -> String {
@@ -66,7 +29,7 @@ fn readme(root: &Path) -> String {
 /// The fixture ships a placeholder in its `yidam status` block, so a fresh copy is stale.
 #[test]
 fn a_stale_block_is_named_and_gates() {
-    let tmp = stage();
+    let tmp = fixture();
     let r = run(tmp.path(), &["regen", "--check"]);
     assert_eq!(r.code, 1, "a stale block has to fail, or it is not a gate");
     assert!(r.stdout.contains("REGEN block(s) stale"), "{}", r.stdout);
@@ -84,7 +47,7 @@ fn a_stale_block_is_named_and_gates() {
 /// it replaces cannot do — that one needs a clean tree to have anything to diff against.
 #[test]
 fn checking_writes_nothing() {
-    let tmp = stage();
+    let tmp = fixture();
     let before = readme(tmp.path());
     run(tmp.path(), &["regen", "--check"]);
     assert_eq!(
@@ -109,7 +72,7 @@ fn checking_writes_nothing() {
 /// Run the generators for real, then ask again. The gate has to be satisfiable.
 #[test]
 fn regen_then_check_passes() {
-    let tmp = stage();
+    let tmp = fixture();
     let wrote = run(tmp.path(), &["regen"]);
     assert_eq!(wrote.code, 0, "{}", wrote.stdout);
     assert_ne!(readme(tmp.path()), "", "regen wrote something");
@@ -138,7 +101,7 @@ fn git_out(root: &Path, args: &[&str]) -> String {
 /// classifies as operational, and satisfies the gate. A re-run authors nothing.
 #[test]
 fn regen_commit_authors_the_regen_commit_and_a_rerun_authors_none() {
-    let tmp = stage();
+    let tmp = fixture();
     let stale = run(tmp.path(), &["regen", "--check", "--format", "json"]);
     let doc: serde_json::Value = serde_json::from_str(&stale.stdout).unwrap();
     let mut named: Vec<String> = doc["stale"]
@@ -197,7 +160,7 @@ fn regen_commit_authors_the_regen_commit_and_a_rerun_authors_none() {
 /// the write, the edit and the refreshed block would be one diff under one `regen:` subject.
 #[test]
 fn regen_commit_refuses_a_hand_edited_file_before_writing() {
-    let tmp = stage();
+    let tmp = fixture();
     let edited = format!("{}\nA note nobody has committed.\n", readme(tmp.path()));
     std::fs::write(tmp.path().join("README.md"), &edited).unwrap();
     let before = git_out(tmp.path(), &["rev-parse", "HEAD"]);
@@ -218,7 +181,7 @@ fn regen_commit_refuses_a_hand_edited_file_before_writing() {
 /// A person's staged work elsewhere stays staged and stays out of the `regen:` commit.
 #[test]
 fn regen_commit_leaves_work_staged_elsewhere_alone() {
-    let tmp = stage();
+    let tmp = fixture();
     std::fs::write(tmp.path().join("notes.txt"), "half-finished\n").unwrap();
     common::git::git(tmp.path(), &["add", "notes.txt"]);
 
@@ -247,7 +210,7 @@ fn stderr_of(root: &Path, args: &[&str]) -> (i32, String) {
 /// a `Regen:` trailer; no commit is added; and the gate passes on the amended `HEAD`.
 #[test]
 fn regen_fold_amends_head_and_leaves_the_gate_passing() {
-    let tmp = stage();
+    let tmp = fixture();
     let root = tmp.path();
     std::fs::write(root.join("notes.md"), "A note.\n").unwrap();
     common::git::git(root, &["add", "notes.md"]);
@@ -297,7 +260,7 @@ fn regen_fold_amends_head_and_leaves_the_gate_passing() {
 /// ride in, so `regen` then `--check` passes on the dirty tree as well.
 #[test]
 fn the_practice_block_reads_the_strict_ancestors_of_its_carrier() {
-    let tmp = stage();
+    let tmp = fixture();
     let root = tmp.path();
     let block = "# Practice\n\n<!-- REGEN: yidam practice\n-->\n_placeholder_\n<!-- /REGEN -->\n";
     std::fs::write(root.join("PRACTICE.md"), block).unwrap();
@@ -336,7 +299,7 @@ fn the_practice_block_reads_the_strict_ancestors_of_its_carrier() {
 /// A commit another ref holds is not this branch's to rewrite.
 #[test]
 fn regen_fold_refuses_a_commit_another_ref_holds() {
-    let tmp = stage();
+    let tmp = fixture();
     let root = tmp.path();
     common::git::git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
     let head = git_out(root, &["rev-parse", "HEAD"]);
@@ -353,7 +316,7 @@ fn regen_fold_refuses_a_commit_another_ref_holds() {
 /// A merge has two parents, and an amend would be a different merge.
 #[test]
 fn regen_fold_refuses_a_merge() {
-    let tmp = stage();
+    let tmp = fixture();
     let root = tmp.path();
     let git = |args: &[&str]| common::git::git_at(root, args, common::git::FIXTURE_DATE);
     git(&["switch", "-q", "-c", "side"]);
@@ -371,7 +334,7 @@ fn regen_fold_refuses_a_merge() {
 /// A hand edit to a block file is refused before anything is written, as `--commit` does.
 #[test]
 fn regen_fold_refuses_a_hand_edited_block_file() {
-    let tmp = stage();
+    let tmp = fixture();
     let root = tmp.path();
     let edited = format!("{}\nA note nobody has committed.\n", readme(root));
     std::fs::write(root.join("README.md"), &edited).unwrap();
@@ -394,7 +357,7 @@ fn regen_fold_refuses_a_hand_edited_block_file() {
 /// are graded against, and a block here is not a fact about `update_regen`.
 #[test]
 fn a_vault_status_block_is_reported_stale_and_can_be_satisfied() {
-    let tmp = stage();
+    let tmp = fixture();
     let staged = format!(
         "{}\n## Artifacts\n\n<!-- REGEN: yidam vault-status\n-->\n\
          _Run `yidam regen` to populate._\n<!-- /REGEN -->\n",
@@ -426,7 +389,7 @@ fn a_vault_status_block_is_reported_stale_and_can_be_satisfied() {
 /// Both formats agree on the verdict, as every other gate in this contract does.
 #[test]
 fn exit_codes_are_identical_across_formats() {
-    let tmp = stage();
+    let tmp = fixture();
     for expected in [1, 0] {
         let text = run(tmp.path(), &["regen", "--check"]);
         let json = run(tmp.path(), &["regen", "--check", "--format", "json"]);
@@ -459,7 +422,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
 
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for typo in [None, Some("statsu")] {
-        let tmp = stage();
+        let tmp = fixture();
         if let Some(name) = typo {
             let staged = format!(
                 "{}\n<!-- REGEN: yidam {name}\n-->\n_placeholder_\n<!-- /REGEN -->\n",
@@ -529,7 +492,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
 /// that the gate can see them at all; only then is the artifact introduced.
 #[test]
 fn a_built_index_or_bundle_does_not_move_the_gate() {
-    let tmp = stage();
+    let tmp = fixture();
     let root = tmp.path();
 
     // Both blocks, staged onto the fixture rather than added to it: the fixture is the parity
@@ -609,7 +572,7 @@ fn a_built_index_or_bundle_does_not_move_the_gate() {
 /// editor's status line would be answering from nothing.
 #[test]
 fn the_live_commands_still_report_what_the_block_no_longer_does() {
-    let tmp = stage();
+    let tmp = fixture();
     let root = tmp.path();
 
     let absent = run(root, &["index-status"]);
@@ -678,7 +641,7 @@ fn the_live_commands_still_report_what_the_block_no_longer_does() {
 /// the block must not be *written* by anything either, and the gate must be satisfiable.
 #[test]
 fn a_block_naming_no_generator_is_reported_and_gates() {
-    let tmp = stage();
+    let tmp = fixture();
     let staged = format!(
         "{}\n## Typo\n\n<!-- REGEN: yidam statsu\n-->\n\
          _Run `yidam regen` to populate._\n<!-- /REGEN -->\n",
@@ -758,7 +721,7 @@ fn a_block_naming_no_generator_is_reported_and_gates() {
 /// scanning altogether would pass this test.
 #[test]
 fn a_block_belonging_to_another_program_is_left_alone() {
-    let tmp = stage();
+    let tmp = fixture();
     let staged = format!(
         "{}\n<!-- REGEN: edfund-connect claim-totals\n-->\n_theirs_\n<!-- /REGEN -->\n\
          <!-- REGEN: yidam statsu\n-->\n_ours, misspelled_\n<!-- /REGEN -->\n",
@@ -789,7 +752,7 @@ fn a_block_belonging_to_another_program_is_left_alone() {
 /// masks, and the fenced example below is what that buys.
 #[test]
 fn a_documented_example_is_not_a_block() {
-    let tmp = stage();
+    let tmp = fixture();
     let staged = format!(
         "{}\n## How markers work\n\nWrite one like this:\n\n```markdown\n\
          <!-- REGEN: yidam demo-index\n-->\n_placeholder_\n<!-- /REGEN -->\n```\n\n\
@@ -817,7 +780,7 @@ fn a_documented_example_is_not_a_block() {
 /// in any of them. `crates/README.md` and `AGENTS.md` are one of each.
 #[test]
 fn the_scan_reaches_beyond_the_prose_walk() {
-    let tmp = stage();
+    let tmp = fixture();
     let root = tmp.path();
     std::fs::create_dir_all(root.join("crates")).unwrap();
     std::fs::write(
@@ -854,7 +817,7 @@ fn the_scan_reaches_beyond_the_prose_walk() {
 /// `git add`, not on save.
 #[test]
 fn an_untracked_document_is_not_scanned() {
-    let tmp = stage();
+    let tmp = fixture();
     std::fs::write(
         tmp.path().join("DRAFT.md"),
         "# draft\n\n<!-- REGEN: yidam statsu\n-->\n_x_\n<!-- /REGEN -->\n",
@@ -878,7 +841,7 @@ fn an_untracked_document_is_not_scanned() {
 /// the report reopens it.
 #[test]
 fn doctor_reports_what_the_gate_gates_on() {
-    let tmp = stage();
+    let tmp = fixture();
     let staged = format!(
         "{}\n<!-- REGEN: yidam statsu\n-->\n_x_\n<!-- /REGEN -->\n",
         readme(tmp.path())
@@ -916,7 +879,7 @@ fn doctor_reports_what_the_gate_gates_on() {
 /// scan rather than bailing before it.
 #[test]
 fn a_repository_with_nothing_committed_is_still_reported_on() {
-    let tmp = stage();
+    let tmp = fixture();
     // Back to before the genesis commit, keeping the working tree.
     std::fs::remove_dir_all(tmp.path().join(".git")).unwrap();
     let git = |args: &[&str]| common::git::git_at(tmp.path(), args, common::git::FIXTURE_DATE);

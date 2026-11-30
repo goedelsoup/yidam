@@ -15,10 +15,10 @@
 //! after; a block naming no query is reported rather than guessed at; and a query that does
 //! not typecheck refuses its block instead of publishing a `0`.
 
-use crate::common::yidam;
 use std::path::Path;
 
 use crate::common;
+use crate::common::run;
 
 use common::{repo_root, tracked_under};
 
@@ -43,27 +43,10 @@ fn stage(body: &str) -> tempfile::TempDir {
     }
     std::fs::write(dir.path().join("NOTES.md"), body).unwrap();
     let git = |args: &[&str]| common::git::git_at(dir.path(), args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "count@yidam.test"]);
-    git(&["config", "user.name", "Count"]);
+    common::git::init(dir.path(), "count@yidam.test", "Count");
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "genesis: streamflow and a note"]);
     dir
-}
-
-struct Run {
-    stdout: String,
-    stderr: String,
-    code: i32,
-}
-
-fn run(root: &Path, args: &[&str]) -> Run {
-    let out = yidam().current_dir(root).args(args).output().unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
 }
 
 fn notes(root: &Path) -> String {

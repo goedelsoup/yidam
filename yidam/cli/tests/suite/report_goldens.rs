@@ -295,17 +295,10 @@ fn redact_features(out: &str) -> String {
     )
 }
 
-struct Run {
-    stdout: String,
-    code: i32,
-}
-
-fn run(root: &Path, args: &[&str]) -> Run {
-    let out = yidam().current_dir(root).args(args).output().unwrap();
-    Run {
-        stdout: redact(&String::from_utf8_lossy(&out.stdout), root),
-        code: out.status.code().unwrap_or(-1),
-    }
+fn run(root: &Path, args: &[&str]) -> common::Run {
+    let mut r = common::run(root, args);
+    r.stdout = redact(&r.stdout, root);
+    r
 }
 
 fn assert_golden(name: &str, actual: &str) {

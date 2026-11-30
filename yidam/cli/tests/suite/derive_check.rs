@@ -6,7 +6,6 @@
 //! the arm every repository is in — nothing declared, nothing read, a pass — and this stages the
 //! other two: an argument that holds, and one that routes around a declared refusal.
 
-use crate::common::yidam;
 use std::path::{Path, PathBuf};
 
 use crate::common;
@@ -70,29 +69,14 @@ fn stage(artifacts: &[(&str, &str)], derive: bool) -> tempfile::TempDir {
         write(rel, text);
     }
     let git = |args: &[&str]| common::git::git_at(root, args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "fixture@yidam.test"]);
-    git(&["config", "user.name", "Fixture"]);
+    common::git::init(root, "fixture@yidam.test", "Fixture");
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "genesis: derive fixture"]);
     tmp
 }
 
-struct Run {
-    stdout: String,
-    code: i32,
-}
-
-fn run(root: &Path, format: &str) -> Run {
-    let out = yidam()
-        .current_dir(root)
-        .args(["derive", "check", "--format", format])
-        .output()
-        .unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
+fn run(root: &Path, format: &str) -> common::Run {
+    common::run(root, &["derive", "check", "--format", format])
 }
 
 fn json(root: &Path) -> serde_json::Value {

@@ -41,17 +41,14 @@
 //! must conform on it — so adding a fixture is a decision about every metric, not only the
 //! one it was added for.
 
-use crate::common::yidam;
+use crate::common::repo_root;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use yidam::kuten::{compare, Measurement, Profile, Verdict, Vintage};
 
 use crate::common;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::run;
 
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kuten")
@@ -581,23 +578,6 @@ fn the_closed_list_is_read_however_the_paragraph_is_wrapped() {
 
 // ── end to end, through the binary ────────────────────────────────────────────
 
-struct Run {
-    stdout: String,
-    code: i32,
-}
-
-fn run(root: &Path, args: &[&str]) -> Run {
-    let out = yidam()
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("running yidam");
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
-}
-
 /// A 48-line corpus node, optionally carrying an open claim.
 fn node(open: bool) -> String {
     let body = if open {
@@ -662,9 +642,7 @@ fn stage(declared_revision: u32) -> tempfile::TempDir {
     );
 
     let git = |args: &[&str]| common::git::git_at(root, args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "fixture@yidam.test"]);
-    git(&["config", "user.name", "Fixture"]);
+    common::git::init(root, "fixture@yidam.test", "Fixture");
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "genesis: the corpus"]);
     // Five more commits, one of them settling a phase: 1 of 6 is 17%, inside 13–26%. Four

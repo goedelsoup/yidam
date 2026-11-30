@@ -196,9 +196,7 @@ fn stage(spans: &[&str]) -> Staged {
     std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
     std::fs::write(&cached, &bytes).unwrap();
 
-    git(&root, &["init", "-q", "-b", "main"]);
-    git(&root, &["config", "user.email", "runner@test"]);
-    git(&root, &["config", "user.name", "Runner"]);
+    common::git::init(&root, "runner@test", "Runner");
     git(&root, &["add", "."]);
     git(
         &root,

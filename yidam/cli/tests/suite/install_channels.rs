@@ -10,13 +10,10 @@
 //! README documents four is the same failure one channel later, and the diff that adds the
 //! fourth line to the README is the diff that looks completely fine.
 
+use crate::common::repo_root;
 use std::path::PathBuf;
 
 use crate::common;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn read(rel: &str) -> String {
     let p = repo_root().join(rel);

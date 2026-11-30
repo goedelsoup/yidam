@@ -19,47 +19,13 @@ use std::path::{Path, PathBuf};
 
 use crate::common;
 
-struct Run {
-    stdout: String,
-    stderr: String,
-    code: i32,
-}
-
-impl Run {
-    fn ok(&self) -> &Self {
-        assert_eq!(
-            self.code, 0,
-            "expected success\n{}{}",
-            self.stdout, self.stderr
-        );
-        self
-    }
-    fn failed(&self) -> &Self {
-        assert_ne!(
-            self.code, 0,
-            "expected a nonzero exit\n{}{}",
-            self.stdout, self.stderr
-        );
-        self
-    }
-    /// stdout and stderr together — a refusal's text may land on either.
-    fn said(&self) -> String {
-        format!("{}{}", self.stdout, self.stderr)
-    }
-}
-
-fn run(dir: &Path, cache: &Path, args: &[&str]) -> Run {
-    let out = yidam()
-        .current_dir(dir)
-        .env("YIDAM_VAULT_CACHE", cache)
-        .args(args)
-        .output()
-        .expect("running yidam");
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
+fn run(dir: &Path, cache: &Path, args: &[&str]) -> common::Run {
+    common::Run::of(
+        yidam()
+            .current_dir(dir)
+            .env("YIDAM_VAULT_CACHE", cache)
+            .args(args),
+    )
 }
 
 /// A derived repository, optionally with a `[vault.…]` section.
@@ -1749,7 +1715,7 @@ fn an_aborted_derived_pull_still_says_what_the_lock_does_not_record() {
 
     let unrecorded = "/.yidam/index.lock names no embeddings — `yidam vault push --embeddings` \
                       on a machine that has one records it.";
-    let says_unrecorded = |r: &Run| r.stderr.lines().any(|l| l.ends_with(unrecorded));
+    let says_unrecorded = |r: &common::Run| r.stderr.lines().any(|l| l.ends_with(unrecorded));
     let alone = run(consumer.path(), &cache, &["vault", "pull", "--embeddings"]);
     let aborted = run(
         consumer.path(),

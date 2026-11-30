@@ -51,11 +51,8 @@
 //! prop contracts now live in `design_system.rs`, derived from each component's `.d.ts`
 //! rather than transcribed into a regex.
 
+use crate::common::repo_root;
 use std::path::PathBuf;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn read(rel: &str) -> String {
     let p = repo_root().join(rel);

@@ -12,53 +12,8 @@
 //! is a complete rule set, and somebody working out why a push was refused should not need a
 //! checkout to ask.
 
-use crate::common::yidam;
+use crate::common::{run, yidam, Run};
 use std::path::Path;
-
-struct Run {
-    stdout: String,
-    stderr: String,
-    code: i32,
-}
-
-impl Run {
-    fn ok(&self) -> &Self {
-        assert_eq!(
-            self.code, 0,
-            "expected success\n{}{}",
-            self.stdout, self.stderr
-        );
-        self
-    }
-    fn failed(&self) -> &Self {
-        assert_ne!(
-            self.code, 0,
-            "expected nonzero\n{}{}",
-            self.stdout, self.stderr
-        );
-        self
-    }
-    fn said(&self) -> String {
-        format!("{}{}", self.stdout, self.stderr)
-    }
-    fn json(&self) -> serde_json::Value {
-        serde_json::from_str(&self.stdout)
-            .unwrap_or_else(|e| panic!("stdout is not JSON ({e}):\n{}", self.stdout))
-    }
-}
-
-fn run(dir: &Path, args: &[&str]) -> Run {
-    let out = yidam()
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .expect("running yidam");
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
-}
 
 fn run_stdin(dir: &Path, args: &[&str], stdin: &str) -> Run {
     use std::io::Write;
@@ -76,12 +31,7 @@ fn run_stdin(dir: &Path, args: &[&str], stdin: &str) -> Run {
         .unwrap()
         .write_all(stdin.as_bytes())
         .unwrap();
-    let out = child.wait_with_output().unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
+    Run::from(child.wait_with_output().unwrap())
 }
 
 /// A directory with a `.yidam/policy/` holding `files`.

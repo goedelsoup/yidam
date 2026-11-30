@@ -43,9 +43,7 @@ fn stage() -> tempfile::TempDir {
         "---\npin: 8d354410\nstatus: open\n---\nA question to the corpus as a whole.\n",
     );
     let git = |args: &[&str]| common::git::git_at(root, args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "fixture@yidam.test"]);
-    git(&["config", "user.name", "Fixture"]);
+    common::git::init(root, "fixture@yidam.test", "Fixture");
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "genesis: asks fixture"]);
     tmp

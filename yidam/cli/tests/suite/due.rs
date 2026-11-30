@@ -14,11 +14,11 @@
 //! **The report says the same thing in both formats.** The prose and the JSON are read by
 //! different consumers and must not be able to disagree about how much is owed.
 
-use crate::common::yidam;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::common;
+use crate::common::run;
 
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sdks/parity/fixtures/reports/basic")
@@ -67,9 +67,7 @@ fn stage() -> tempfile::TempDir {
     )
     .unwrap();
 
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "fixture@yidam.test"]);
-    git(&["config", "user.name", "Fixture"]);
+    common::git::init(root, "fixture@yidam.test", "Fixture");
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "genesis: reports fixture"]);
     // A phase that has not settled, so the phases clock has something to be late about.
@@ -83,19 +81,6 @@ fn stage() -> tempfile::TempDir {
     git(&["commit", "-q", "-m", "scope: the survey"]);
     git(&["checkout", "-q", "main"]);
     tmp
-}
-
-struct Run {
-    stdout: String,
-    code: i32,
-}
-
-fn run(root: &Path, args: &[&str]) -> Run {
-    let out = yidam().current_dir(root).args(args).output().unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        code: out.status.code().unwrap_or(-1),
-    }
 }
 
 /// Every file's content, keyed by relative path. `.git/` is excluded — any git command
@@ -372,9 +357,7 @@ fn the_template_clock_counts_releases_the_origin_cut_past_the_pin() {
     let origin = tempfile::tempdir().unwrap();
     let o = origin.path();
     let git = |args: &[&str]| common::git::git_at(o, args, common::git::FIXTURE_DATE);
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "fixture@yidam.test"]);
-    git(&["config", "user.name", "Fixture"]);
+    common::git::init(o, "fixture@yidam.test", "Fixture");
     for v in ["0.1.0", "0.2.0", "0.3.0"] {
         git(&["commit", "-q", "--allow-empty", "-m", "release"]);
         git(&["tag", &format!("cli/v{v}")]);

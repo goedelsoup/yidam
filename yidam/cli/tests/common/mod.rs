@@ -18,6 +18,112 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// What one run of a program left behind: both streams, lossily decoded, and its exit code,
+/// `-1` when a signal ended it (#1638).
+///
+/// One definition, so a file that asks for stderr, or for the two streams together, asks the
+/// same way every other file does. `tests/suite/one_definitions.rs` holds every suite file to
+/// it.
+#[derive(Debug)]
+pub struct Run {
+    pub stdout: String,
+    pub stderr: String,
+    pub code: i32,
+}
+
+impl Run {
+    /// Start `cmd`, wait for it, and keep what it printed.
+    pub fn of(cmd: &mut Command) -> Self {
+        Self::from(cmd.output().expect("starting the program under test"))
+    }
+
+    /// Stdout, then stderr: what a reader of the terminal saw.
+    pub fn said(&self) -> String {
+        format!("{}{}", self.stdout, self.stderr)
+    }
+
+    /// Whether the program exited 0.
+    pub fn success(&self) -> bool {
+        self.code == 0
+    }
+
+    /// Assert the program exited 0, printing both streams if not.
+    #[track_caller]
+    pub fn ok(&self) -> &Self {
+        assert_eq!(
+            self.code, 0,
+            "expected success\n{}{}",
+            self.stdout, self.stderr
+        );
+        self
+    }
+
+    /// Assert the program exited nonzero, printing both streams if not.
+    #[track_caller]
+    pub fn failed(&self) -> &Self {
+        assert_ne!(
+            self.code, 0,
+            "expected a nonzero exit\n{}{}",
+            self.stdout, self.stderr
+        );
+        self
+    }
+
+    /// Stdout, parsed as JSON, printing it if it does not parse.
+    #[track_caller]
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::from_str(&self.stdout)
+            .unwrap_or_else(|e| panic!("stdout is not JSON ({e}):\n{}", self.stdout))
+    }
+}
+
+impl From<std::process::Output> for Run {
+    /// What a program the caller started and waited on itself left behind.
+    fn from(out: std::process::Output) -> Self {
+        Self {
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            code: out.status.code().unwrap_or(-1),
+        }
+    }
+}
+
+/// The built binary, run in `dir` with `args` and nothing else set.
+pub fn run(dir: &Path, args: &[&str]) -> Run {
+    Run::of(yidam().current_dir(dir).args(args))
+}
+
+/// Copy the tree at `src` into `dest`, which exists.
+pub fn copy_tree(src: &Path, dest: &Path) {
+    for entry in walkdir::WalkDir::new(src)
+        .into_iter()
+        .filter_map(Result::ok)
+    {
+        let to = dest.join(entry.path().strip_prefix(src).unwrap());
+        if entry.file_type().is_dir() {
+            std::fs::create_dir_all(&to).unwrap();
+        } else {
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::copy(entry.path(), &to).unwrap();
+        }
+    }
+}
+
+/// A repository holding a copy of `src`, committed once as `message` by the fixture identity
+/// at [`git::FIXTURE_DATE`] (#1638).
+pub fn stage(src: &Path, message: &str) -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_tree(src, tmp.path());
+    git::init(tmp.path(), "fixture@yidam.test", "Fixture");
+    git::git_at(tmp.path(), &["add", "-A"], git::FIXTURE_DATE);
+    git::git_at(
+        tmp.path(),
+        &["commit", "-q", "-m", message],
+        git::FIXTURE_DATE,
+    );
+    tmp
+}
+
 /// The built binary, as every test starts it: in a cleared environment holding
 /// [`PASSED_THROUGH`] and [`PINNED`], and nothing else the developer's shell exports (#1638).
 ///

@@ -32,26 +32,15 @@ fn commit(dir: &Path, message: &str) {
     git(dir, &["commit", "-q", "-m", message]);
 }
 
-struct Run {
-    stdout: String,
-    stderr: String,
-    ok: bool,
-}
-
-fn propose(dir: &Path, args: &[&str]) -> Run {
-    let out = yidam()
-        .current_dir(dir)
-        .arg("propose")
-        .args(args)
-        .env("GIT_AUTHOR_DATE", "@1700000000 +0000")
-        .env("GIT_COMMITTER_DATE", "@1700000000 +0000")
-        .output()
-        .unwrap();
-    Run {
-        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-        ok: out.status.success(),
-    }
+fn propose(dir: &Path, args: &[&str]) -> common::Run {
+    common::Run::of(
+        yidam()
+            .current_dir(dir)
+            .arg("propose")
+            .args(args)
+            .env("GIT_AUTHOR_DATE", "@1700000000 +0000")
+            .env("GIT_COMMITTER_DATE", "@1700000000 +0000"),
+    )
 }
 
 /// Write an instance whose description is a block scalar, pointing at `links`.
@@ -144,7 +133,7 @@ fn a_finding_becomes_a_reviewable_commit_and_the_question_it_opens_is_later_clos
 
     // ── it drafts, and says what it did not do ──────────────────────────────
     let run = propose(root, &[]);
-    assert!(run.ok, "{}\n{}", run.stdout, run.stderr);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
     assert!(
         run.stdout
             .contains("nothing was merged, and no claim was re-tagged"),
@@ -216,7 +205,7 @@ fn a_finding_becomes_a_reviewable_commit_and_the_question_it_opens_is_later_clos
 
     // ── and the question this command opened is retired, exactly ────────────
     let run = propose(root, &[]);
-    assert!(run.ok, "{}\n{}", run.stdout, run.stderr);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("close: lonely"), "{}", run.stdout);
     let b = branch(root);
     assert_eq!(
@@ -235,7 +224,7 @@ fn a_dry_run_writes_no_branch() {
     let dir = fixture();
     let root = dir.path();
     let run = propose(root, &["--dry-run"]);
-    assert!(run.ok, "{}\n{}", run.stdout, run.stderr);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("--dry-run"), "{}", run.stdout);
     assert!(run.stdout.contains("open: lonely"), "{}", run.stdout);
     assert_eq!(
@@ -251,14 +240,21 @@ fn a_dry_run_writes_no_branch() {
 fn a_second_run_at_the_same_head_refuses_and_force_replaces() {
     let dir = fixture();
     let root = dir.path();
-    assert!(propose(root, &[]).ok);
+    assert!(propose(root, &[]).success());
 
     let again = propose(root, &[]);
-    assert!(!again.ok, "a second run should refuse: {}", again.stdout);
+    assert!(
+        !again.success(),
+        "a second run should refuse: {}",
+        again.stdout
+    );
     assert!(again.stderr.contains("already exists"), "{}", again.stderr);
     assert!(again.stderr.contains("--force"), "{}", again.stderr);
 
-    assert!(propose(root, &["--force"]).ok, "--force should replace it");
+    assert!(
+        propose(root, &["--force"]).success(),
+        "--force should replace it"
+    );
 }
 
 /// The findings are read from the working tree and the commits are built on HEAD, so a corpus
@@ -274,7 +270,7 @@ fn a_dirty_corpus_is_refused_before_anything_is_drafted() {
     .unwrap();
 
     let run = propose(root, &[]);
-    assert!(!run.ok, "{}", run.stdout);
+    assert!(!run.success(), "{}", run.stdout);
     assert!(run.stderr.contains("uncommitted changes"), "{}", run.stderr);
     assert!(
         run.stderr.contains("lonely.yml"),
@@ -295,7 +291,7 @@ fn the_json_report_carries_each_proposals_finding() {
     let dir = fixture();
     let root = dir.path();
     let run = propose(root, &["--dry-run", "--format", "json"]);
-    assert!(run.ok, "{}\n{}", run.stdout, run.stderr);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
     let json: serde_json::Value = serde_json::from_str(&run.stdout).expect("valid JSON");
     assert_eq!(json["format_version"], "1");
     let p = &json["proposals"][0];
@@ -322,7 +318,7 @@ fn without_the_declaration_nothing_is_withdrawn() {
     let dir = fixture();
     let root = dir.path();
     let run = propose(root, &["--dry-run"]);
-    assert!(run.ok, "{}\n{}", run.stdout, run.stderr);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
     assert!(!run.stdout.contains("withdraw:"), "{}", run.stdout);
 }
 
@@ -343,7 +339,7 @@ fn a_declared_threshold_drafts_a_withdrawal() {
     );
 
     let run = propose(root, &[]);
-    assert!(run.ok, "{}\n{}", run.stdout, run.stderr);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("withdraw: lonely"), "{}", run.stdout);
     assert!(
         !run.stdout.contains("open: lonely"),
@@ -450,7 +446,7 @@ fn a_lifted_record_closes_on_the_next_run() {
 
     // ── and the lifted record is retired, leaving the node as it was ────────
     let run = propose(root, &[]);
-    assert!(run.ok, "{}\n{}", run.stdout, run.stderr);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("close: lonely"), "{}", run.stdout);
     let b = branch(root);
     assert_eq!(
@@ -515,13 +511,14 @@ fn a_run_at_the_proposal_cap_opens_no_new_branch() {
 
     let first = propose(root, &[]);
     assert!(
-        first.ok,
+        first.success(),
         "under the cap: {}\n{}",
-        first.stdout, first.stderr
+        first.stdout,
+        first.stderr
     );
     let again = propose(root, &["--force"]);
     assert!(
-        again.ok,
+        again.success(),
         "replacing the standing head is not a new one: {}",
         again.stderr
     );
@@ -530,7 +527,7 @@ fn a_run_at_the_proposal_cap_opens_no_new_branch() {
     commit(root, "scaffold: a new head");
     let refused = propose(root, &[]);
     assert!(
-        !refused.ok,
+        !refused.success(),
         "a second head was opened at the cap: {}",
         refused.stdout
     );
@@ -547,7 +544,7 @@ fn a_run_at_the_proposal_cap_opens_no_new_branch() {
         "the refusal wrote a branch"
     );
     assert!(
-        propose(root, &["--dry-run"]).ok,
+        propose(root, &["--dry-run"]).success(),
         "a dry run writes nothing, so is not capped"
     );
 }

@@ -25,13 +25,9 @@
 //! not tasks. Neither needs the checker to know what went wrong.
 
 use crate::common;
+use crate::common::repo_root;
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn parse(rel: &str) -> toml::Table {
     let path = repo_root().join(rel);
