@@ -2011,4 +2011,20 @@ fn with_transforms_the_source_tools_carry_the_describe() {
         .map(|l| l["identifier"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["doi:10.1167/tvst.8.5.14", "pmc:PMC6762077"]);
+
+    // Both answers also fit the `outputSchema` the server lists (#1852). Only this build fills
+    // a describe, and the corpus cases run here only after a merge, so this is the pull
+    // request's check that a 2025-06-18 client accepts a described candidate.
+    let validators = output_validators();
+    for (tool, answer) in [("search_sources", &found), ("resolve_source", &resolved)] {
+        let errors: Vec<String> = validators[tool]
+            .iter_errors(answer)
+            .map(|e| format!("{} at {}", e, e.instance_path()))
+            .collect();
+        assert!(
+            errors.is_empty(),
+            "`{tool}` answered outside its outputSchema:\n{}",
+            errors.join("\n")
+        );
+    }
 }
