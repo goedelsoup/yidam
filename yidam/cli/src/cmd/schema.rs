@@ -1306,6 +1306,69 @@ pub fn schema(root: Option<&std::path::Path>, print_settings: bool, force: bool)
     Ok(())
 }
 
+/// `yidam schema`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct SchemaArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Print the editor `yaml.schemas` mapping instead of writing schema files
+    #[arg(long)]
+    settings: bool,
+    /// Replace a schema file `yidam schema` did not write, rather than refusing the run.
+    /// For files an earlier release wrote before it marked its output; a repository
+    /// that compiles its own schemas into .yidam/schemas/ should not run this at all
+    #[arg(long, conflicts_with = "settings")]
+    force: bool,
+}
+
+impl SchemaArgs {
+    /// Run `yidam schema` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        schema(self.root.as_deref(), self.settings, self.force)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::SchemaArgs;
+    use clap::Parser;
+    use std::path::Path;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: SchemaArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<SchemaArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("schema").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn nothing_given_writes_the_schemas_here_and_refuses_a_foreign_file() {
+        let a = try_parse(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.settings);
+        assert!(!a.force);
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_field() {
+        let a = try_parse(&["--settings", "--root", "elsewhere"]).unwrap();
+        assert!(a.settings && !a.force);
+        assert_eq!(a.root.as_deref(), Some(Path::new("elsewhere")));
+        let a = try_parse(&["--force"]).unwrap();
+        assert!(a.force && !a.settings);
+    }
+
+    #[test]
+    fn printing_the_mapping_and_forcing_a_write_are_refused_together() {
+        let e = try_parse(&["--settings", "--force"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

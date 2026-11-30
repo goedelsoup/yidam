@@ -85,7 +85,7 @@ fn ontology(dir: &Path) {
 /// A corpus that adopted the vocabulary: recognized verbs, and three nodes in range.
 ///
 /// The genesis commit is outside the scored range, so `HEAD~3..HEAD` is a session.
-fn adopting() -> tempfile::TempDir {
+pub(crate) fn adopting() -> tempfile::TempDir {
     let tmp = repo();
     let dir = tmp.path();
     ontology(dir);

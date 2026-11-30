@@ -442,6 +442,77 @@ pub fn score(
     })
 }
 
+/// `yidam score`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct ScoreArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Git range, e.g. `main..HEAD`, `HEAD~5`, `abc123..def456`
+    ///
+    /// Required, as `diff`'s is. A default range would produce a number about a scope
+    /// nobody chose.
+    range: String,
+    /// Also print the questions a person answers and nothing scores
+    #[arg(long)]
+    brief: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl ScoreArgs {
+    /// Run `yidam score` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        score(
+            self.root.as_deref(),
+            &self.range,
+            self.format.value,
+            self.brief,
+        )
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::ScoreArgs;
+    use clap::Parser;
+    use std::path::Path;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: ScoreArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<ScoreArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("score").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn a_bare_range_is_scored_without_the_questions_as_text() {
+        let a = try_parse(&["main..HEAD"]).unwrap();
+        assert_eq!(a.range, "main..HEAD");
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.brief);
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_field() {
+        let a = try_parse(&["--brief", "HEAD~5", "--root", "there", "--format", "json"]).unwrap();
+        assert_eq!(a.range, "HEAD~5");
+        assert!(a.brief);
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn a_score_with_no_range_is_refused() {
+        let e = try_parse(&["--brief"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

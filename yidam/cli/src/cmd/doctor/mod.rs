@@ -952,6 +952,73 @@ pub fn doctor(
     })
 }
 
+/// `yidam doctor`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct DoctorArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Treat warnings as failures. For a CI job that wants the strictest reading.
+    #[arg(long)]
+    strict: bool,
+    /// Report only this check, by its id. Repeat to name more than one.
+    #[arg(long, value_name = "ID")]
+    only: Vec<String>,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl DoctorArgs {
+    /// Run `yidam doctor` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        doctor(
+            self.root.as_deref(),
+            self.strict,
+            &self.only,
+            self.format.value,
+        )
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::DoctorArgs;
+    use clap::Parser;
+    use std::path::Path;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: DoctorArgs,
+    }
+
+    fn parse(argv: &[&str]) -> DoctorArgs {
+        Harness::try_parse_from(std::iter::once("doctor").chain(argv.iter().copied()))
+            .unwrap()
+            .args
+    }
+
+    #[test]
+    fn nothing_given_asks_every_check_leniently_as_text() {
+        let a = parse(&[]);
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.strict);
+        assert!(a.only.is_empty());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn every_check_named_is_kept_in_order_and_each_flag_lands_in_its_field() {
+        let a = parse(&[
+            "--only", "pin", "--strict", "--only", "contract", "--root", "there", "--format",
+            "json",
+        ]);
+        assert_eq!(a.only, ["pin", "contract"]);
+        assert!(a.strict);
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
