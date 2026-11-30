@@ -380,3 +380,118 @@ fn test(root: &Path, format: Format) -> Result<()> {
     }
     Ok(())
 }
+
+/// `yidam policy`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct PolicyArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(subcommand)]
+    sub: PolicyCommand,
+}
+
+impl PolicyArgs {
+    /// Run `yidam policy` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(self.root.as_deref(), self.sub)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::error::ErrorKind;
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{PolicyArgs, PolicyCommand};
+
+    #[derive(Parser)]
+    struct PolicyArgsHarness {
+        #[command(flatten)]
+        args: PolicyArgs,
+    }
+
+    fn policy_args(argv: &[&str]) -> Result<PolicyArgs, clap::Error> {
+        PolicyArgsHarness::try_parse_from(std::iter::once("policy").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn policy_declares_root_and_four_subcommands_one_of_which_is_required() {
+        assert_eq!(
+            crate::cmd::args::declared::<PolicyArgsHarness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+        let (required, names) = crate::cmd::args::subcommands::<PolicyArgsHarness>();
+        assert!(required);
+        assert_eq!(names, ["check", "eval", "gate", "test"]);
+    }
+
+    #[test]
+    fn policy_root_and_each_subcommand_land_in_their_own_fields() {
+        let a = policy_args(&["--root", "there", "check", "--format", "json"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(matches!(a.sub, PolicyCommand::Check { format } if format.is_json()));
+        match policy_args(&[
+            "eval",
+            "--decision",
+            "a/b",
+            "--input",
+            "in.json",
+            "--explain",
+        ])
+        .unwrap()
+        .sub
+        {
+            PolicyCommand::Eval {
+                decision,
+                input,
+                explain,
+                format,
+            } => {
+                assert_eq!(decision, "a/b");
+                assert_eq!(input.as_deref(), Some(Path::new("in.json")));
+                assert!(explain);
+                assert!(!format.is_json());
+            }
+            other => panic!("eval parsed as {other:?}"),
+        }
+        match policy_args(&["gate", "disclose/derived", "--kind", "index", "--public"])
+            .unwrap()
+            .sub
+        {
+            PolicyCommand::Gate {
+                decision,
+                kind,
+                public,
+                ..
+            } => {
+                assert_eq!(decision, "disclose/derived");
+                assert_eq!(kind.as_deref(), Some("index"));
+                assert!(public);
+            }
+            other => panic!("gate parsed as {other:?}"),
+        }
+        assert!(matches!(
+            policy_args(&["test"]).unwrap().sub,
+            PolicyCommand::Test { .. }
+        ));
+    }
+
+    #[test]
+    fn policy_refuses_no_subcommand_an_unknown_one_root_after_it_and_a_bad_kind() {
+        let e = policy_args(&[]).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        let e = policy_args(&["compile"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidSubcommand);
+        let e = policy_args(&["check", "--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnknownArgument);
+        let e = policy_args(&["eval"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::MissingRequiredArgument);
+        let e = policy_args(&["gate", "disclose/derived", "--kind", "weights"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidValue);
+    }
+}

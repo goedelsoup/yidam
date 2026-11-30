@@ -507,3 +507,89 @@ mod tests {
         );
     }
 }
+
+/// `yidam model`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct ModelArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(subcommand)]
+    sub: ModelCommand,
+}
+
+impl ModelArgs {
+    /// Run `yidam model` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(self.root.as_deref(), self.sub)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::error::ErrorKind;
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{ModelArgs, ModelCommand};
+
+    #[derive(Parser)]
+    struct ModelArgsHarness {
+        #[command(flatten)]
+        args: ModelArgs,
+    }
+
+    fn model_args(argv: &[&str]) -> Result<ModelArgs, clap::Error> {
+        ModelArgsHarness::try_parse_from(std::iter::once("model").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn model_declares_root_and_one_required_subcommand() {
+        assert_eq!(
+            crate::cmd::args::declared::<ModelArgsHarness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+        let (required, names) = crate::cmd::args::subcommands::<ModelArgsHarness>();
+        assert!(required);
+        assert_eq!(names, ["fetch"]);
+    }
+
+    #[test]
+    fn model_fetch_bare_names_no_source_and_no_model() {
+        let a = model_args(&["fetch"]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(matches!(
+            a.sub,
+            ModelCommand::Fetch {
+                from: None,
+                model: None
+            }
+        ));
+    }
+
+    #[test]
+    fn model_flags_land_in_their_own_fields_on_either_side_of_the_subcommand() {
+        let a = model_args(&[
+            "--root", "there", "fetch", "--from", "cache", "--model", "m",
+        ])
+        .unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        let ModelCommand::Fetch { from, model } = a.sub;
+        assert_eq!(from.as_deref(), Some(Path::new("cache")));
+        assert_eq!(model.as_deref(), Some("m"));
+    }
+
+    #[test]
+    fn model_refuses_no_subcommand_an_unknown_one_and_root_after_it() {
+        let e = model_args(&[]).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        let e = model_args(&["pull"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidSubcommand);
+        // `--root` belongs to `model`, not to `fetch`, so it is refused after the subcommand.
+        let e = model_args(&["fetch", "--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnknownArgument);
+    }
+}

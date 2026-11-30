@@ -1564,3 +1564,102 @@ fn render_regen_refusal(g: &RegenSettle) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// `yidam phase`'s arguments (#1629).
+//
+// No `--root`, because `phase` has never taken one and moving its arguments changes no
+// command line: it writes a ref, and with `settle --merge` a commit, into the repository it
+// is run in. A second `///` paragraph here would be clap's long help for the command.
+#[derive(clap::Args, Debug)]
+pub struct PhaseArgs {
+    #[command(subcommand)]
+    sub: PhaseCommand,
+}
+
+impl PhaseArgs {
+    /// Run `yidam phase` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(self.sub)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::error::ErrorKind;
+    use clap::Parser;
+
+    use super::{PhaseArgs, PhaseCommand};
+
+    #[derive(Parser)]
+    struct PhaseArgsHarness {
+        #[command(flatten)]
+        args: PhaseArgs,
+    }
+
+    fn phase_args(argv: &[&str]) -> Result<PhaseArgs, clap::Error> {
+        PhaseArgsHarness::try_parse_from(std::iter::once("phase").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn phase_declares_no_flag_and_three_subcommands_one_of_which_is_required() {
+        assert!(crate::cmd::args::declared::<PhaseArgsHarness>().is_empty());
+        let (required, names) = crate::cmd::args::subcommands::<PhaseArgsHarness>();
+        assert!(required);
+        assert_eq!(names, ["start", "run", "settle"]);
+    }
+
+    #[test]
+    fn phase_each_subcommand_carries_its_own_fields() {
+        match phase_args(&["start", "outcome-axis", "--type", "Investigation"])
+            .unwrap()
+            .sub
+        {
+            PhaseCommand::Start { name, kind, format } => {
+                assert_eq!(name, "outcome-axis");
+                assert_eq!(kind, "Investigation");
+                assert!(!format.is_json());
+            }
+            other => panic!("start parsed as {other:?}"),
+        }
+        match phase_args(&["run", "--dry-run", "--format", "json"])
+            .unwrap()
+            .sub
+        {
+            PhaseCommand::Run { dry_run, format } => assert!(dry_run && format.is_json()),
+            other => panic!("run parsed as {other:?}"),
+        }
+        match phase_args(&["settle", "--merge", "--summary", "two nodes"])
+            .unwrap()
+            .sub
+        {
+            PhaseCommand::Settle {
+                merge,
+                summary,
+                format,
+            } => {
+                assert!(merge);
+                assert_eq!(summary.as_deref(), Some("two nodes"));
+                assert!(!format.is_json());
+            }
+            other => panic!("settle parsed as {other:?}"),
+        }
+    }
+
+    #[test]
+    fn phase_refuses_no_subcommand_an_unknown_one_and_a_root() {
+        let e = phase_args(&[]).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        let e = phase_args(&["open"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidSubcommand);
+        let e = phase_args(&["--root", "there", "run"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnknownArgument);
+        let e = phase_args(&["start", "outcome-axis"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::MissingRequiredArgument);
+        let e = phase_args(&["settle", "--summary", "two nodes"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::MissingRequiredArgument);
+    }
+}

@@ -1418,3 +1418,134 @@ fn render_import(r: &Imported, dry_run: bool) {
         println!("  accept: git merge {branch}");
     }
 }
+
+/// `yidam source`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct SourceArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(subcommand)]
+    sub: SourceCommand,
+}
+
+impl SourceArgs {
+    /// Run `yidam source` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(self.root.as_deref(), self.sub)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::error::ErrorKind;
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{SourceArgs, SourceCommand};
+
+    #[derive(Parser)]
+    struct SourceArgsHarness {
+        #[command(flatten)]
+        args: SourceArgs,
+    }
+
+    fn source_args(argv: &[&str]) -> Result<SourceArgs, clap::Error> {
+        SourceArgsHarness::try_parse_from(std::iter::once("source").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn source_declares_root_and_five_subcommands_one_of_which_is_required() {
+        assert_eq!(
+            crate::cmd::args::declared::<SourceArgsHarness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+        let (required, names) = crate::cmd::args::subcommands::<SourceArgsHarness>();
+        assert!(required);
+        assert_eq!(names, ["check", "list", "search", "add", "import"]);
+    }
+
+    #[test]
+    fn source_root_and_each_subcommand_land_in_their_own_fields() {
+        let a = source_args(&["--root", "there", "list", "--format", "json"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(matches!(a.sub, SourceCommand::List { format } if format.is_json()));
+        assert!(matches!(
+            source_args(&["check"]).unwrap().sub,
+            SourceCommand::Check { format } if !format.is_json()
+        ));
+        match source_args(&[
+            "search",
+            "crossref",
+            "river gauges",
+            "--limit",
+            "3",
+            "--offline",
+        ])
+        .unwrap()
+        .sub
+        {
+            SourceCommand::Search {
+                pack,
+                query,
+                limit,
+                offline,
+                ..
+            } => {
+                assert_eq!(
+                    (pack.as_str(), query.as_str(), limit),
+                    ("crossref", "river gauges", 3)
+                );
+                assert!(offline);
+            }
+            other => panic!("search parsed as {other:?}"),
+        }
+        match source_args(&["add", "doi:10.1/a", "pmc:2", "--dry-run"])
+            .unwrap()
+            .sub
+        {
+            SourceCommand::Add {
+                identifiers,
+                fetch,
+                dry_run,
+                ..
+            } => {
+                assert_eq!(identifiers, ["doi:10.1/a", "pmc:2"]);
+                assert!(!fetch && dry_run);
+            }
+            other => panic!("add parsed as {other:?}"),
+        }
+        match source_args(&["import", "refs.bib", "--dry-run"])
+            .unwrap()
+            .sub
+        {
+            SourceCommand::Import {
+                file,
+                from,
+                dry_run,
+                ..
+            } => {
+                assert_eq!(file, Path::new("refs.bib"));
+                assert!(from.is_none() && dry_run);
+            }
+            other => panic!("import parsed as {other:?}"),
+        }
+    }
+
+    #[test]
+    fn source_refuses_no_subcommand_an_unknown_one_root_after_it_and_no_identifier() {
+        let e = source_args(&[]).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        let e = source_args(&["resolve"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidSubcommand);
+        let e = source_args(&["check", "--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnknownArgument);
+        let e = source_args(&["add"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::MissingRequiredArgument);
+        let e = source_args(&["add", "doi:10.1/a", "--fetch", "--dry-run"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::ArgumentConflict);
+    }
+}

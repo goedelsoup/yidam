@@ -185,3 +185,24 @@ pub(crate) fn declared<P: clap::CommandFactory>() -> Vec<String> {
         })
         .collect()
 }
+
+/// Whether a parser must be handed a subcommand, and the names of those it holds in the order
+/// `--help` lists them (#1629).
+///
+/// [`declared`] reads a parser's arguments. A command whose arguments hold a subcommand is
+/// also answered by which subcommands those are and by whether it may be run bare, so an
+/// `args_tests` module holds both. Each subcommand's own arguments and help are its enum's,
+/// which no struct here declares. clap's own `help` subcommand is left out, as `declared`
+/// leaves out `--help`.
+#[cfg(test)]
+pub(crate) fn subcommands<P: clap::CommandFactory>() -> (bool, Vec<String>) {
+    let mut cmd = P::command();
+    cmd.build();
+    let required = cmd.is_subcommand_required_set();
+    let names = cmd
+        .get_subcommands()
+        .map(|s| s.get_name().to_string())
+        .filter(|name| name != "help")
+        .collect();
+    (required, names)
+}

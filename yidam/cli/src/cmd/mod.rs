@@ -116,7 +116,7 @@ pub use corpus::{corpus_index, open_questions, CorpusIndexArgs, OpenQuestionsArg
 pub use count::CountArgs;
 pub use cycle::{CycleArgs, CYCLE_SOURCES};
 pub use decisions::{decisions_log, DecisionsLogArgs};
-pub use derive::{run as run_derive, DeriveCommand};
+pub use derive::DeriveArgs;
 pub use diff::DiffArgs;
 pub use doctor::DoctorArgs;
 pub use due::{DueArgs, ACT_KINDS};
@@ -130,7 +130,7 @@ pub use index_build_args::IndexBuildArgs;
 pub use index_push_args::IndexPushArgs;
 pub use index_verify::IndexVerifyArgs;
 pub use init::{InitArgs, DEFAULT_CLASSES};
-pub use kuten::{run as run_kuten, KutenCommand};
+pub use kuten::KutenArgs;
 pub use lint::args::LintArgs;
 pub use lint::{
     citation_label_not_cited, citation_range_stated_twice, collect_line_citations,
@@ -142,13 +142,13 @@ pub use lsp::serve_lsp;
 pub use routes::{routes, RoutesArgs};
 
 pub use cluster::builtin::BUILTINS as CLUSTER_BUILTINS;
-pub use cluster::{run as run_cluster, ClusterCommand, VaultArgs};
+pub use cluster::ClusterArgs;
 pub use dispatch::DispatchArgs;
 pub use gather::GatherArgs;
 pub use log::LogArgs;
 pub use overlay::OverlayArgs;
 pub use pack::PackArgs;
-pub use phase::{run as run_phase, PhaseCommand};
+pub use phase::PhaseArgs;
 pub use phases::PhasesArgs;
 pub use practice::PracticeArgs;
 pub use propose::ProposeArgs;
@@ -158,10 +158,10 @@ pub use regen::RegenArgs;
 // `regen::generator_names`.
 pub use regen::generator_names as regen_generator_names;
 // `doctor` asks the same question `regen --check` asks, through the same generator list.
-pub use import::{run as run_import, ImportCommand};
+pub use import::ImportArgs;
 pub use migrate::MigrateArgs;
-pub use model::{run as run_model, ModelCommand};
-pub use policy::{run as run_policy, PolicyCommand};
+pub use model::ModelArgs;
+pub use policy::PolicyArgs;
 pub use record::RecordArgs;
 pub(crate) use regen::{fold_for, refresh_quietly, stale_blocks, unclaimed_blocks};
 pub use registry::{agents_index, skills_index, AgentsIndexArgs, SkillsIndexArgs};
@@ -175,10 +175,12 @@ pub use schema::{all as schema_all, class_schemas, render as schema_render, Sche
 pub use score::ScoreArgs;
 pub use serve::ServeArgs;
 pub use signal::SignalArgs;
-pub use source::{run as run_source, SourceCommand};
+pub use source::SourceArgs;
 pub use status::{index_status, status, IndexStatusArgs, StatusArgs};
 pub(crate) use status::{index_status_data, index_status_from};
-pub use vault::{run as run_vault, vault_status, VaultCommand, VaultStatusArgs};
+#[cfg(feature = "tonpa")]
+pub use tonpa::TonpaArgs;
+pub use vault::{vault_status, VaultArgs, VaultStatusArgs};
 pub use vocabulary::{VocabularyArgs, COMMIT_KINDS};
 pub use web::{bundle_status, BundleStatusArgs};
 

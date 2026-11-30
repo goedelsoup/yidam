@@ -701,3 +701,81 @@ mod tests {
         assert_eq!(sorted.len(), tags.len());
     }
 }
+
+/// `yidam kuten`'s arguments (#1629).
+//
+// The subcommand is an `Option` because `yidam kuten` alone is a command: it writes the
+// `AGENTS.md` REGEN block, and `yidam regen` runs it so.
+#[derive(clap::Args, Debug)]
+pub struct KutenArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(subcommand)]
+    sub: Option<KutenCommand>,
+}
+
+impl KutenArgs {
+    /// Run `yidam kuten` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(self.root.as_deref(), self.sub)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::error::ErrorKind;
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{KutenArgs, KutenCommand};
+
+    #[derive(Parser)]
+    struct KutenArgsHarness {
+        #[command(flatten)]
+        args: KutenArgs,
+    }
+
+    fn kuten_args(argv: &[&str]) -> Result<KutenArgs, clap::Error> {
+        KutenArgsHarness::try_parse_from(std::iter::once("kuten").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn kuten_declares_root_and_two_subcommands_neither_of_which_is_required() {
+        assert_eq!(
+            crate::cmd::args::declared::<KutenArgsHarness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+        let (required, names) = crate::cmd::args::subcommands::<KutenArgsHarness>();
+        assert!(!required, "a bare `yidam kuten` writes the AGENTS.md block");
+        assert_eq!(names, ["check", "adopt"]);
+    }
+
+    #[test]
+    fn kuten_bare_is_the_block_and_each_subcommand_lands_in_its_field() {
+        let a = kuten_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(a.sub.is_none());
+        let a = kuten_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.sub.is_none());
+        assert!(matches!(
+            kuten_args(&["check", "--format", "json"]).unwrap().sub,
+            Some(KutenCommand::Check { format }) if format.is_json()
+        ));
+        match kuten_args(&["adopt", "inquiry"]).unwrap().sub {
+            Some(KutenCommand::Adopt { name }) => assert_eq!(name, "inquiry"),
+            other => panic!("adopt parsed as {other:?}"),
+        }
+    }
+
+    #[test]
+    fn kuten_refuses_an_unknown_subcommand_root_after_one_and_adopt_without_a_name() {
+        let e = kuten_args(&["declare"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidSubcommand);
+        let e = kuten_args(&["check", "--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnknownArgument);
+        let e = kuten_args(&["adopt"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::MissingRequiredArgument);
+    }
+}
