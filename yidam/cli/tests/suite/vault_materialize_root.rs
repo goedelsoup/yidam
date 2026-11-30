@@ -119,9 +119,10 @@ fn a_git_that_cannot_answer_is_reported_as_that_and_not_as_a_missing_rule() {
         run.failed();
         let said = run.said();
         assert!(said.contains("git could not answer"), "{said}");
-        assert!(said.contains("exit status 128"), "{said}");
+        // Git's own words follow the status. Which words is not pinned: git words a `.git`
+        // file naming a missing directory differently across versions.
         assert!(
-            said.contains("not a git repository"),
+            said.contains("exit status 128: fatal: "),
             "git's own words: {said}"
         );
         assert!(
