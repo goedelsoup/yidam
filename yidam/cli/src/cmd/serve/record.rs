@@ -307,26 +307,51 @@ fn unix_now() -> u64 {
 /// is a directory when the directory does not exist yet — which is the state the first recorded
 /// call runs in.
 fn ensure_ignored(root: &Path, dir: &Path) -> Result<()> {
-    let probe = dir.join("probe");
-    let out = crate::git::Git::new(root)
+    // Named from `root`, because git runs in `root` and reads the path from there. `dir` is
+    // `root` joined with what the caller wrote, so under a relative `--root ../repo` it begins
+    // `../repo`, which from inside the repository is outside it (#1915).
+    let rel = dir.strip_prefix(root).unwrap_or(dir);
+    let probe = rel.join("probe");
+    let out = match crate::git::Git::new(root)
         .args(["check-ignore", "-q"])
         .paths([&probe])
-        .output();
-    match out.map(|o| o.status) {
-        Ok(s) if s.success() => Ok(()),
-        // 1 means "not ignored"; anything else means git could not answer, and an unanswered
-        // question about whether these bytes would be committed is not a yes.
-        Ok(_) => bail!(
-            "{} is not ignored by git, and `[serve] record` appends to it on every tool call.\n  \
-             Add `.yidam/record/` to `.gitignore`. A tracked record is a working tree that is \
-             dirty after every session anyone served, arriving through `git add -A`.",
-            dir.strip_prefix(root).unwrap_or(dir).display()
-        ),
+        .output()
+    {
+        Ok(o) => o,
         Err(e) => bail!(
             "could not ask git whether {} is ignored ({e}).\n  \
              Refusing to append to a working tree without knowing that.",
             dir.display()
         ),
+    };
+    match out.status.code() {
+        Some(0) => Ok(()),
+        Some(1) => bail!(
+            "{} is not ignored by git, and `[serve] record` appends to it on every tool call.\n  \
+             Add `.yidam/record/` to `.gitignore`. A tracked record is a working tree that is \
+             dirty after every session anyone served, arriving through `git add -A`.",
+            rel.display()
+        ),
+        // Anything but 0 and 1 is git failing to answer, which is not a statement about the
+        // ignore rules and must not send the reader to edit them.
+        other => {
+            let status = other.map_or_else(
+                || "ended by a signal".to_string(),
+                |c| format!("exit status {c}"),
+            );
+            let said = String::from_utf8_lossy(&out.stderr);
+            let said = said.trim();
+            bail!(
+                "git could not answer whether {} is ignored ({status}{}).\n  \
+                 Refusing to append to a working tree without knowing that.",
+                rel.display(),
+                if said.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {said}")
+                }
+            )
+        }
     }
 }
 
@@ -348,6 +373,25 @@ mod tests {
              second, so a disagreement here is a file written outside the directory that was \
              checked against gitignore"
         );
+    }
+
+    #[test]
+    fn the_guard_answers_from_the_root_and_reports_a_git_that_cannot() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().join(DIR);
+        // Not a repository: git exits 128, which is not a statement about the ignore rules.
+        let err = ensure_ignored(tmp.path(), &dir).unwrap_err().to_string();
+        assert!(err.contains("git could not answer"), "{err}");
+        assert!(err.contains("exit status 128"), "{err}");
+        assert!(!err.contains("gitignore"), "{err}");
+
+        crate::git::fixture::init(tmp.path());
+        let err = ensure_ignored(tmp.path(), &dir).unwrap_err().to_string();
+        assert!(err.starts_with(".yidam/record is not ignored"), "{err}");
+        assert!(err.contains("`.gitignore`"), "{err}");
+
+        crate::git::fixture::write(tmp.path(), ".gitignore", ".yidam/record/\n");
+        ensure_ignored(tmp.path(), &dir).unwrap();
     }
 
     fn ok(body: Value) -> Result<Value, String> {
