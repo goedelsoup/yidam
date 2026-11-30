@@ -22,7 +22,7 @@
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
-use crate::cmd::run::manifest::{Manifest, MANIFEST};
+use crate::capabilities::{Manifest, MANIFEST};
 use crate::parse::{
     parse_cargo_manifest, parse_npm_manifest, parse_pyproject_manifest, parse_workspace_package,
     ManifestEntry, WorkspacePackage,

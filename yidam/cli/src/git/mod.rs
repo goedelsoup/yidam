@@ -442,8 +442,8 @@ pub const REF_STATES: [&str; 5] = ["active", "interrupted", "settled", "rewritte
 /// source and became a false premise the moment there were two — and the failure it then
 /// reports is "your fixture is incomplete", which is not what went wrong. Splitting them keeps
 /// both halves closed: this is what a ref's shape can say, and
-/// [`tests::every_state_on_the_roster_has_a_producer`] is what stops a member existing that
-/// nothing emits.
+/// `every_state_on_the_roster_has_a_producer`, beside the phase record, is what stops a member
+/// existing that nothing emits.
 pub const REF_DERIVED_STATES: [&str; 4] = ["active", "settled", "rewritten", "position"];
 
 /// What a ref currently is, in one word: `active`, `settled`, `rewritten`, or `position`.
@@ -757,64 +757,6 @@ mod tests {
             seen, all,
             "the fixture must reach every state ref shape can say, or this proves nothing about \
              the ones it misses"
-        );
-    }
-
-    /// **Every member of the roster is something some code path emits.**
-    ///
-    /// `REF_STATES` is what `report.schema.json` is held to, and it stopped being what one
-    /// function returns: `interrupted` comes from the phase record, which knows a run resolved
-    /// a plan and did not finish it, and no ref's shape can say that. The schema comparison
-    /// alone therefore no longer closes the loop — it would agree with a roster naming a state
-    /// nothing produces, which is the *"branch nobody can take"* half of the rule
-    /// [`REF_STATES`] documents.
-    ///
-    /// Two producers, and the assertion is over sets, so a member with no producer and a
-    /// producer emitting something unlisted are both failures rather than coincidences.
-    #[test]
-    fn every_state_on_the_roster_has_a_producer() {
-        use crate::cmd::phase::record::{Input, Record, Step};
-
-        let mut record = Record::opened(
-            "outcome-axis",
-            "Investigation",
-            Input {
-                commit: "a".repeat(40),
-                manifest_sha256: String::new(),
-                config_sha256: String::new(),
-                kuten: None,
-                kuten_revision: None,
-            },
-        );
-        let mut emitted: Vec<&str> = REF_DERIVED_STATES.to_vec();
-        emitted.push(record.state());
-        record.plan = Some(vec!["low-flow".into(), "travel-tier".into()]);
-        emitted.push(record.state());
-        for step in ["low-flow", "travel-tier"] {
-            record.completed.push(Step {
-                step: step.into(),
-                outcome: "ran".into(),
-                commit: None,
-            });
-        }
-        emitted.push(record.state());
-        emitted.sort_unstable();
-        emitted.dedup();
-
-        let mut roster = REF_STATES;
-        roster.sort_unstable();
-        assert_eq!(
-            emitted, roster,
-            "REF_STATES and the states its two producers emit disagree. A member nothing emits \
-             is a branch nobody can take; a state emitted and not listed is a report a \
-             validating consumer rejects."
-        );
-
-        // And the split is a partition rather than an overlap, which is what makes
-        // `every_state_ref_state_returns_is_on_the_roster` a complete check of its half.
-        assert!(
-            REF_DERIVED_STATES.iter().all(|s| REF_STATES.contains(s)),
-            "a ref-derived state is missing from the roster the schema is held to"
         );
     }
 

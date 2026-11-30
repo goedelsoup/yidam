@@ -26,9 +26,9 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::{clone_branch, deliver, Admission, RemoteArgs, CONTRACT_VERSION};
+use crate::capabilities::MANIFEST;
 use crate::cmd::due::State;
 use crate::cmd::run::exec::Scratch;
-use crate::cmd::run::manifest::MANIFEST;
 use crate::cmd::run::{plan_and_write, Freshness};
 use crate::git::Git;
 use crate::report::Format;

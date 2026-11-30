@@ -90,7 +90,7 @@ pub enum Refused {
 impl Refused {
     /// Every refusal, so a test covering them is held to the enum rather than to a list.
     ///
-    /// Public and unconditional, unlike [`crate::cmd::run::manifest::Kind::ALL`]'s `#[cfg(test)]`:
+    /// Public and unconditional, unlike [`crate::capabilities::Kind::ALL`]'s `#[cfg(test)]`:
     /// this arm's tests are `tests/gates/gluon_arm.rs`, an integration target that compiles against the
     /// library without `cfg(test)`, so a gated constant would be invisible to the only thing that
     /// wants it.

@@ -65,8 +65,8 @@ use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::capabilities::MANIFEST;
 use crate::cmd::due::{Actor, Clock, State};
-use crate::cmd::run::manifest::MANIFEST;
 use crate::cmd::run::{plan_and_write, Freshness};
 use crate::paths::require_yidam_repo;
 

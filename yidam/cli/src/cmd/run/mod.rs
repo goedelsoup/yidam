@@ -8,7 +8,7 @@
 //!
 //! # A run is a plan, and the plan is resolved before anything is invoked
 //!
-//! [`manifest::Manifest::plan`] orders the steps so every dependency precedes what declares it,
+//! [`capabilities::Manifest::plan`] orders the steps so every dependency precedes what declares it,
 //! and a manifest that cannot be ordered stops the command rather than stopping it halfway
 //! through. Each stale step is then invoked against **the tree the steps before it wrote**,
 //! which is what makes `after` mean something rather than describe something: the upstream's
@@ -36,7 +36,7 @@
 //! about one, which is the act a classifier performs and a calculator never wanted to.
 //!
 //! What replaced the refusal is a second **destination**, not a permission.
-//! [`manifest::Capability::route`] reads the verb, through the same families
+//! [`capabilities::Capability::route`] reads the verb, through the same families
 //! `classify_commit` draws, and returns where the commit goes. An operational verb advances
 //! the branch. An epistemic verb lands on `propose/<head>` and the branch does not move. There
 //! is no field, no flag and no policy key, because a manifest that could state a destination
@@ -69,7 +69,6 @@
 pub mod exec;
 #[cfg(test)]
 mod kit;
-pub mod manifest;
 pub mod notes;
 pub mod outputs;
 pub mod receipt;
@@ -82,9 +81,9 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
+use crate::capabilities::{self, Capability, Manifest, Route};
 use crate::cmd::propose::write::{commit_tree, current_branch, git, head, short_of, TempIndex};
 use crate::paths::require_yidam_repo;
-use manifest::{Capability, Manifest, Route};
 use receipt::{sha256, File, Input, Receipt};
 
 /// The author every commit a run writes carries.
@@ -333,7 +332,7 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
     if plan.is_empty() {
         bail!(
             "{} declares no capabilities, so there is nothing to run",
-            manifest::MANIFEST
+            capabilities::MANIFEST
         );
     }
 
@@ -346,7 +345,7 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
     // chance of finishing.
     //
     // The reason comes from the declaration rather than from here, and it quotes back the part of
-    // it that refused — see [`manifest::Capability::unrunnable_because`]. Three refusals share this
+    // it that refused — see [`capabilities::Capability::unrunnable_because`]. Three refusals share this
     // site and they are unrelated: a connector reaches a network, nobody built a featurizer's
     // executor, and a typed calculator needs a feature this build may not carry. A message written
     // once, in the words of whichever one was unrunnable when it was written, would send a
@@ -356,7 +355,7 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
     // is the thing that put it in the list. Looking the declaration back up at the bail site would
     // make the reason an `Option` that cannot be `None` — a panic path, and an assertion about
     // this filter restated a few lines below it.
-    let unrunnable: Vec<(&str, manifest::Unrunnable)> = plan
+    let unrunnable: Vec<(&str, capabilities::Unrunnable)> = plan
         .iter()
         .copied()
         .filter_map(|n| Some((n, m.get(n).ok()?.unrunnable_because()?)))
@@ -374,7 +373,7 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
         );
     }
 
-    let manifest_sha256 = digest_of(root, manifest::MANIFEST);
+    let manifest_sha256 = digest_of(root, capabilities::MANIFEST);
     let config_sha256 = digest_of(root, ".yidam/config.toml");
     let today = crate::dates::today_days();
 
@@ -1064,11 +1063,11 @@ pub(crate) fn tip_of(root: &Path, branch: &str) -> Option<String> {
 /// problem would be a finding against fifteen of sixteen derived corpora for not using a
 /// feature.
 pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
-    if !root.join(manifest::MANIFEST).exists() {
+    if !root.join(capabilities::MANIFEST).exists() {
         return Ok(Vec::new());
     }
     let m = Manifest::load(root)?;
-    let manifest_sha256 = digest_of(root, manifest::MANIFEST);
+    let manifest_sha256 = digest_of(root, capabilities::MANIFEST);
     let config_sha256 = digest_of(root, ".yidam/config.toml");
     let today = crate::dates::today_days();
     let tracked = tracked_paths(root);
@@ -1112,7 +1111,7 @@ pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
 
         let verdict = match &landed {
             // Before "never run", which is true and sends its reader to run it (#1184).
-            None if matches!(cap.run, manifest::Run::Unbuilt) => Verdict::Stale(
+            None if matches!(cap.run, capabilities::Run::Unbuilt) => Verdict::Stale(
                 "it is declared and not built — it has no `run`, so nothing can compute it"
                     .to_string(),
             ),
@@ -1170,7 +1169,7 @@ pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
 /// capabilities.
 pub(crate) fn stamped(root: &Path) -> Result<Stamped> {
     let mut out = Stamped::default();
-    if !root.join(manifest::MANIFEST).exists() {
+    if !root.join(capabilities::MANIFEST).exists() {
         return Ok(out);
     }
     let m = Manifest::load(root)?;
@@ -2409,8 +2408,8 @@ mod tests {
     #[test]
     fn no_line_of_a_commit_body_carries_stray_indentation() {
         let cap = Capability {
-            kind: crate::cmd::run::manifest::Kind::Calculator,
-            run: manifest::Run::Argv(vec!["true".into()]),
+            kind: crate::capabilities::Kind::Calculator,
+            run: capabilities::Run::Argv(vec!["true".into()]),
             reads: vec![],
             writes: vec![".yidam/computed/**".into()],
             verb: "compute".into(),

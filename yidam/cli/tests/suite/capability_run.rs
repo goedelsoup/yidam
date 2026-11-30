@@ -34,7 +34,7 @@ struct Declared {
     reads: Vec<String>,
     /// `run`, kept as TOML because all this file asks of it is which arm it is.
     ///
-    /// Not [`yidam::cmd::run::manifest::Run`], deliberately. That type is the thing under test in
+    /// Not [`yidam::capabilities::Run`], deliberately. That type is the thing under test in
     /// the typed section below, and a discovery function that decided what to run by deserializing
     /// it would skip exactly the steps that type got wrong.
     #[serde(default)]
@@ -44,7 +44,7 @@ struct Declared {
 impl Declared {
     /// Whether this step declares the typed arm — `run` as a table rather than as argv.
     ///
-    /// The same distinction [`yidam::cmd::run::manifest::Run`]'s own deserializer draws, and drawn
+    /// The same distinction [`yidam::capabilities::Run`]'s own deserializer draws, and drawn
     /// here by the shape of the TOML for the reason its doc comment gives: array versus table is a
     /// difference a reader can see.
     fn typed(&self) -> bool {

@@ -31,8 +31,8 @@ use std::path::Path;
 
 use anyhow::{bail, Result};
 
+use crate::capabilities::{Capability, Kind, Manifest, Run};
 use crate::cmd::catalog::{self, Detached, Writer};
-use crate::cmd::run::manifest::{Capability, Kind, Manifest, Run};
 
 /// What a built-in runs: the command's library entry, not its argv.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

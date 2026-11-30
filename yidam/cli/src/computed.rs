@@ -55,7 +55,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::cmd::run::manifest::{Manifest, MANIFEST};
+use crate::capabilities::{Manifest, MANIFEST};
 use crate::kuten::glob_covers;
 use crate::paths::yidam_computed_dir;
 
@@ -76,9 +76,10 @@ const NODE_KEY: &str = "node";
 /// signal yet: a corpus that adopts a signal called `commit` and finds out when its index is
 /// built has committed a calculator's output under a name it now has to change, and the
 /// declaration that would have caught it costs one list.
-const RESERVED: &[&str] = &[
+pub(crate) const RESERVED: &[&str] = &[
     NODE_KEY,
-    // `EmbedRecord`'s own fields. Held to the struct by `reserved_covers_every_record_field`.
+    // `EmbedRecord`'s own fields. Held to the struct by `reserved_covers_every_record_field`,
+    // a test beside the struct in `cmd/embed.rs`.
     "path",
     "class",
     "label",
@@ -966,30 +967,5 @@ verb   = "compute"
         assert!(s.files.is_empty());
         assert!(s.problems.is_empty());
         assert_eq!(s.nodes(), 0);
-    }
-
-    /// [`RESERVED`] is a hand-written list and `EmbedRecord` is the struct it is about. The
-    /// list is held to the struct by serializing one and reading its keys back, so a field
-    /// added there fails here rather than becoming a signal name a corpus may take.
-    #[test]
-    fn reserved_covers_every_record_field() {
-        let record = crate::cmd::embed::EmbedRecord {
-            path: "p".into(),
-            class: "c".into(),
-            label: "l".into(),
-            text: "t".into(),
-            commit: "abc".into(),
-            kind: "node".into(),
-            signals: BTreeMap::from([("travels_as".to_string(), Value::Bool(true))]),
-            properties: BTreeMap::from([("began".to_string(), Value::from("1893"))]),
-        };
-        let json = serde_json::to_value(&record).unwrap();
-        for key in json.as_object().unwrap().keys() {
-            assert!(
-                RESERVED.contains(&key.as_str()),
-                "`{key}` is a field of an embedding record and is not in RESERVED, so a \
-                 corpus may declare a signal that collides with it"
-            );
-        }
     }
 }

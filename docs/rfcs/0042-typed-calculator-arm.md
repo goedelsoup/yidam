@@ -215,7 +215,7 @@ writes = [".yidam/computed/**"]
 verb   = "compute"
 ```
 
-A sum on [`run`](../../yidam/cli/src/cmd/run/manifest.rs#L213-L239), so the sequence form parses
+A sum on [`run`](../../yidam/cli/src/capabilities.rs#L213-L239), so the sequence form parses
 byte-identically to today and no existing manifest changes. The table form takes `gluon` and an
 optional `calls`, and an unknown key is refused at load with the arms named — the manifest's
 `deny_unknown_fields` rule applied to a field that now has a shape rather than a type.
@@ -239,16 +239,16 @@ transfer. That argument was *a build that cannot evaluate policy is a build that
 — the light binary must be able to apply a rule, so the engine that applies rules belongs in it.
 A light build that cannot run a gluon calculator is in no such position: it refuses the step by
 name, commits nothing, and says which feature would run it, which is exactly what
-[`Kind::unrunnable_because`](../../yidam/cli/src/cmd/run/manifest.rs#L121-L135) already does for a
+[`Kind::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L121-L135) already does for a
 connector and a featurizer.
 
 That is a third case on an existing mechanism rather than a new one, with one difference worth
 stating: a connector's refusal is a decision and a featurizer's is an absence, and this one is
 neither — it is a property of the build in hand. Which is why the predicate gained a **sibling**
 rather than a third arm. `Kind::unrunnable_because` is a property of the taxonomy and the same in
-every build; [`Run::unrunnable_because`](../../yidam/cli/src/cmd/run/manifest.rs#L409-L429) is a
+every build; [`Run::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L409-L429) is a
 property of this binary; and only the whole declaration knows it has to ask both, so
-[`Capability::unrunnable_because`](../../yidam/cli/src/cmd/run/manifest.rs#L520-L531) asks the kind
+[`Capability::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L520-L531) asks the kind
 first. A featurizer declaring a `.glu` is refused for being a featurizer, because no build has that
 executor and the feature is not the thing its author can act on. So the sentence names the feature, and the
 manifest still **parses** in a light build, because a corpus that declares a gluon calculator is

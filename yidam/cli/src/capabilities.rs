@@ -105,7 +105,7 @@ impl Kind {
     /// This is also the predicate: `None` *is* "this binary invokes it", and #471 is the
     /// calculator slice that makes that one kind. A separate `executable()` alongside it read
     /// well and could disagree with it, and the caller that wants the reason wants the predicate
-    /// in the same breath — [`super::plan_and_write`] collects each refused step with the
+    /// in the same breath — [`crate::cmd::run::plan_and_write`] collects each refused step with the
     /// sentence that refused it, so the two cannot come apart and neither can be `None` where
     /// the other says it should not be.
     ///
@@ -340,7 +340,7 @@ impl Run {
     /// Every token in the declaration that could name a file this repository tracks.
     ///
     /// The one question two callers ask of a `run` without caring which arm it is: `cmd/build.rs`
-    /// asks which crate implements a capability, and [`super::exec::materialize`] asks whether the
+    /// asks which crate implements a capability, and [`crate::cmd::run::exec::materialize`] asks whether the
     /// step declared the file it is about to be pointed at. Both are about paths, and for the
     /// typed arm the script is the only one there is.
     pub fn file_candidates(&self) -> &[String] {
@@ -518,7 +518,7 @@ impl Capability {
     /// the declaration and not about one field of it. [`Kind::unrunnable_because`] answers for the
     /// taxonomy and [`Run::unrunnable_because`] answers for this build, and only the whole
     /// declaration knows it has to ask both. Before this existed the pre-pass in
-    /// [`super::plan_and_write`] asked the kind, which is why it could say *"this binary invokes
+    /// [`crate::cmd::run::plan_and_write`] asked the kind, which is why it could say *"this binary invokes
     /// calculators only"* — a sentence that stopped being the whole rule the moment a calculator
     /// could be declared in two arms.
     ///

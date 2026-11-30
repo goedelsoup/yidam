@@ -32,7 +32,7 @@
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use super::manifest::{Capability, Run};
+use crate::capabilities::{Capability, Run};
 
 /// The receipt record's version. Bumped when a consumer that understood the previous version
 /// would mis-read this one — see the module doc for why it exists before any consumer does.
@@ -394,7 +394,7 @@ mod tests {
 
     fn capability() -> Capability {
         Capability {
-            kind: super::super::manifest::Kind::Calculator,
+            kind: crate::capabilities::Kind::Calculator,
             run: Run::Argv(vec!["sh".into(), "x.sh".into()]),
             reads: vec![".yidam/corpus/**".into()],
             writes: vec![".yidam/computed/**".into()],
@@ -578,7 +578,7 @@ mod tests {
     /// A typed calculator, for the two assertions below.
     fn typed() -> (Capability, Vec<File>) {
         let cap = Capability {
-            kind: super::super::manifest::Kind::Calculator,
+            kind: crate::capabilities::Kind::Calculator,
             run: Run::Gluon {
                 gluon: ".yidam/capabilities/x.glu".into(),
                 calls: None,

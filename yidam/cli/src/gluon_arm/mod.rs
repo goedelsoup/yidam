@@ -1,6 +1,6 @@
 //! The typed calculator arm (RFC-0042) — a calculator whose purity is a closed scope and a typecheck.
 //!
-//! **Reached from the manifest since #1091.** [`crate::cmd::run::manifest::Run::Gluon`] is the
+//! **Reached from the manifest since #1091.** [`crate::capabilities::Run::Gluon`] is the
 //! declaration, [`crate::cmd::run::exec::invoke`] dispatches to it, and
 //! [`crate::cmd::run::receipt::Receipt::script_sha256`] puts the program in the input state. The
 //! engine landed first and alone on purpose: RFC-0042's own decision rule is that the arm fails

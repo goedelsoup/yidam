@@ -87,8 +87,8 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use crate::capabilities::{Manifest, MANIFEST};
 use crate::cmd::propose::write::{commit_tree, current_branch, git, head, short_of, TempIndex};
-use crate::cmd::run::manifest::{Manifest, MANIFEST};
 use crate::cmd::run::receipt::sha256;
 use crate::paths::require_yidam_repo;
 use crate::report::Format;

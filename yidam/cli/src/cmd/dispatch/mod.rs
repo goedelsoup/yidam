@@ -52,11 +52,11 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::capabilities::{Capability, Kind, Run};
 use crate::cmd::lint::elector_receipt::{config_matches, receipt_path};
 use crate::cmd::lint::independence::{derive, SeatAtTip};
 use crate::cmd::propose::write::{self, TempIndex};
 use crate::cmd::run::exec;
-use crate::cmd::run::manifest::{Capability, Kind, Run};
 use crate::cmd::run::receipt::{self, File, Input, Receipt};
 use crate::cmd::sangha::{parse_electors, ElectorRow};
 use crate::paths::require_yidam_repo;

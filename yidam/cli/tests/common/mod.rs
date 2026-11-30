@@ -33,7 +33,7 @@ pub fn yidam() -> Command {
 pub const BOOTSTRAP_SKILL: &str = "yidam/prelude/skills/bootstrap.md";
 
 /// Where the capability kinds are defined, repo-relative.
-pub const MANIFEST_MODULE: &str = "yidam/cli/src/cmd/run/manifest.rs";
+pub const MANIFEST_MODULE: &str = "yidam/cli/src/capabilities.rs";
 
 /// The `kind` values a `.yidam/capabilities.toml` may declare, read out of the enum that
 /// defines them.
