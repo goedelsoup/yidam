@@ -22,8 +22,6 @@ use crate::walk::walk_md_files;
 pub struct ReconcileOptions {
     /// Restrict to one entry, by file stem or `name:`.
     pub entry: Option<String>,
-    /// Accepted for the guards that pass it. Nothing is written either way.
-    pub dry_run: bool,
     pub format: crate::report::Format,
 }
 
@@ -91,4 +89,75 @@ fn declaring(root: &Path, entry: Option<&str>) -> Result<Vec<PathBuf>> {
         );
     }
     Ok(out)
+}
+
+/// `yidam catalog-reconcile`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct CatalogReconcileArgs {
+    /// One entry, by file stem or `name:`. A name matching no entry is refused.
+    entry: Option<String>,
+    /// Accepted for the guards that pass it. Nothing is written either way.
+    //
+    // Parsed and then read by nothing, which is the whole of what the flag does: the command
+    // writes nothing with it or without it, so it is not handed to [`ReconcileOptions`].
+    #[arg(long)]
+    dry_run: bool,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl CatalogReconcileArgs {
+    /// The options the reconcile takes. Reads nothing; `--dry-run` is not among them.
+    pub(crate) fn options(self) -> ReconcileOptions {
+        ReconcileOptions {
+            entry: self.entry,
+            format: self.format.value,
+        }
+    }
+
+    /// Run `yidam catalog-reconcile` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        reconcile(&self.options())
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::CatalogReconcileArgs;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: CatalogReconcileArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<CatalogReconcileArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("catalog-reconcile").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn a_bare_reconcile_names_no_entry_and_writes_as_text() {
+        let a = try_parse(&[]).unwrap();
+        assert!(!a.dry_run);
+        let o = a.options();
+        assert_eq!(o.entry, None);
+        assert!(!o.format.is_json());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_option() {
+        let a = try_parse(&["--format", "json", "local-registry", "--dry-run"]).unwrap();
+        assert!(a.dry_run);
+        let o = a.options();
+        assert_eq!(o.entry.as_deref(), Some("local-registry"));
+        assert!(o.format.is_json());
+    }
+
+    #[test]
+    fn a_reconcile_names_at_most_one_entry() {
+        let e = try_parse(&["one", "two"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
 }

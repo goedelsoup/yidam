@@ -105,11 +105,8 @@ pub use bench::{parse_goals as parse_bench_goals, Goal as BenchGoal, GoalSet as 
 pub use build::{crates_index, packages_index};
 pub use bundle::bundle;
 pub use catalog::args::CatalogFetchArgs;
-pub use catalog::{
-    catalog_audit, extract as catalog_extract, reconcile as catalog_reconcile, ExtractOptions,
-    ReconcileOptions,
-};
-pub use check_diff::check_diff;
+pub use catalog::{catalog_audit, CatalogAuditArgs, CatalogExtractArgs, CatalogReconcileArgs};
+pub use check_diff::CheckDiffArgs;
 pub use clone::{clone, NOT_INHERITED, TEMPLATE_MARKERS};
 pub use cohort::{CohortArgs, Norm as PreludeNorm, NORMS as PRELUDE_NORMS};
 pub use corpus::args::GraphCheckArgs;
@@ -118,7 +115,7 @@ pub use count::count;
 pub use cycle::{CycleArgs, CYCLE_SOURCES};
 pub use decisions::decisions_log;
 pub use derive::{run as run_derive, DeriveCommand};
-pub use diff::diff_corpus;
+pub use diff::DiffArgs;
 pub use doctor::DoctorArgs;
 pub use due::{due, ACT_KINDS};
 pub use embed::EmbedArgs;

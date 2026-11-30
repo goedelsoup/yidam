@@ -321,6 +321,60 @@ pub fn catalog_audit(root: Option<&std::path::Path>, format: crate::report::Form
     update_file_regen(&catalog.join("README.md"), "yidam catalog-audit", &content)
 }
 
+/// `yidam catalog-audit`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct CatalogAuditArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl CatalogAuditArgs {
+    /// Run `yidam catalog-audit` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        catalog_audit(self.root.as_deref(), self.format.value)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::CatalogAuditArgs;
+    use clap::Parser;
+    use std::path::Path;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: CatalogAuditArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<CatalogAuditArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("catalog-audit").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn a_bare_audit_reads_here_and_writes_as_text() {
+        let a = try_parse(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_field() {
+        let a = try_parse(&["--format", "json", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn an_audit_takes_no_entry() {
+        let e = try_parse(&["usgs-gage"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}
+
 #[cfg(test)]
 mod artifact_cell_tests {
     use super::artifact_cell;

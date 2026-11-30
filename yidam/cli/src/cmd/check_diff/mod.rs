@@ -421,5 +421,64 @@ fn render(r: &CheckDiffReport) -> String {
     out
 }
 
+/// `yidam check-diff`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct CheckDiffArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Git range, e.g. `main..HEAD`, `HEAD~5`, `abc123..def456`. Defaults to the
+    /// merge-base with `main` (or `master`) — this branch's worth of work.
+    range: Option<String>,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl CheckDiffArgs {
+    /// Run `yidam check-diff` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        check_diff(self.root.as_deref(), self.range, self.format.value)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::CheckDiffArgs;
+    use clap::Parser;
+    use std::path::Path;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: CheckDiffArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<CheckDiffArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("check-diff").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn a_bare_check_diff_leaves_the_range_to_the_default_and_writes_as_text() {
+        let a = try_parse(&[]).unwrap();
+        assert_eq!(a.range, None);
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_field() {
+        let a = try_parse(&["--root", "there", "HEAD~5", "--format", "json"]).unwrap();
+        assert_eq!(a.range.as_deref(), Some("HEAD~5"));
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn a_check_diff_takes_one_range() {
+        let e = try_parse(&["main..HEAD", "HEAD~5"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}
+
 #[cfg(test)]
 mod tests;

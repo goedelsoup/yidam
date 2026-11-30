@@ -300,3 +300,60 @@ fn count_claim_changes(old: &str, new: &str) -> usize {
     let new_claims = extract(new);
     old_claims.symmetric_difference(&new_claims).count()
 }
+
+/// `yidam diff`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct DiffArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// Git range, e.g. `main..HEAD`, `HEAD~5`, `abc123..def456`
+    range: String,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl DiffArgs {
+    /// Run `yidam diff` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        diff_corpus(self.root.as_deref(), &self.range, self.format.value)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use super::DiffArgs;
+    use clap::Parser;
+    use std::path::Path;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: DiffArgs,
+    }
+
+    fn try_parse(argv: &[&str]) -> Result<DiffArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("diff").chain(argv.iter().copied())).map(|h| h.args)
+    }
+
+    #[test]
+    fn a_bare_range_is_diffed_here_as_text() {
+        let a = try_parse(&["main..HEAD"]).unwrap();
+        assert_eq!(a.range, "main..HEAD");
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn each_flag_lands_in_its_own_field() {
+        let a = try_parse(&["--format", "json", "HEAD~5", "--root", "there"]).unwrap();
+        assert_eq!(a.range, "HEAD~5");
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn a_diff_with_no_range_is_refused() {
+        let e = try_parse(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+}
