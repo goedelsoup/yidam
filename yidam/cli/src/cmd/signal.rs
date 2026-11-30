@@ -371,6 +371,22 @@ pub fn block(root: Option<&Path>) -> Result<()> {
     );
 }
 
+/// `yidam signal`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct SignalArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    /// `<node-ref> <name> [modifiers]`. Omit them to refresh every `signal` block instead
+    words: Vec<String>,
+}
+
+impl SignalArgs {
+    /// Run `yidam signal` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        signal(self.root.as_deref(), &self.words)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -529,5 +545,44 @@ mod tests {
             yidam_core::markers::scan_markers(text).regen[0].command
         );
         assert_eq!(format!("yidam signal {}", ""), COMMAND_PREFIX);
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::SignalArgs;
+
+    #[derive(Parser)]
+    struct SignalArgsHarness {
+        #[command(flatten)]
+        args: SignalArgs,
+    }
+
+    fn signal_args(argv: &[&str]) -> Result<SignalArgs, clap::Error> {
+        SignalArgsHarness::try_parse_from(std::iter::once("signal").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn signal_bare_refreshes_here() {
+        let a = signal_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(a.words.is_empty());
+    }
+
+    #[test]
+    fn signal_words_land_in_order_beside_the_root() {
+        let a = signal_args(&["finding/x", "--root", "there", "share", "percent"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert_eq!(a.words, ["finding/x", "share", "percent"]);
+    }
+
+    #[test]
+    fn signal_refuses_a_format_it_does_not_take() {
+        let e = signal_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
     }
 }

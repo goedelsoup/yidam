@@ -186,6 +186,20 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
     Ok(())
 }
 
+/// `yidam samudaya-audit`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct SamudayaAuditArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl SamudayaAuditArgs {
+    /// Run `yidam samudaya-audit` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        samudaya_audit(self.root.as_deref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,5 +288,44 @@ mod tests {
         for text in ["", "# Just a title\n", "Body with no header.\n"] {
             assert_eq!(parse_samudaya_seed_reporting(text).1, None, "{text:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::SamudayaAuditArgs;
+
+    #[derive(Parser)]
+    struct SamudayaAuditArgsHarness {
+        #[command(flatten)]
+        args: SamudayaAuditArgs,
+    }
+
+    fn samudaya_audit_args(argv: &[&str]) -> Result<SamudayaAuditArgs, clap::Error> {
+        SamudayaAuditArgsHarness::try_parse_from(
+            std::iter::once("samudaya-audit").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn samudaya_audit_bare_reads_here() {
+        let a = samudaya_audit_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn samudaya_audit_root_lands_in_its_field() {
+        let a = samudaya_audit_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn samudaya_audit_refuses_a_format_it_does_not_take() {
+        let e = samudaya_audit_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
     }
 }

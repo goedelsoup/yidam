@@ -28,3 +28,56 @@ pub fn decisions_log(root: Option<&std::path::Path>) -> Result<()> {
         &content,
     )
 }
+
+/// `yidam decisions-log`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct DecisionsLogArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl DecisionsLogArgs {
+    /// Run `yidam decisions-log` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        decisions_log(self.root.as_deref())
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::DecisionsLogArgs;
+
+    #[derive(Parser)]
+    struct DecisionsLogArgsHarness {
+        #[command(flatten)]
+        args: DecisionsLogArgs,
+    }
+
+    fn decisions_log_args(argv: &[&str]) -> Result<DecisionsLogArgs, clap::Error> {
+        DecisionsLogArgsHarness::try_parse_from(
+            std::iter::once("decisions-log").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn decisions_log_bare_reads_here() {
+        let a = decisions_log_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn decisions_log_root_lands_in_its_field() {
+        let a = decisions_log_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn decisions_log_refuses_a_format_it_does_not_take() {
+        let e = decisions_log_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}
