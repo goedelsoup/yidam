@@ -82,6 +82,26 @@ pub const INHERITED_IDENTITY: &[&str] = &[
     "GIT_COMMITTER_EMAIL",
 ];
 
+/// Git started in the environment [`super::yidam`] gives the built binary, at a fixed date:
+/// for a commit whose pre-commit hook starts the binary.
+///
+/// A hook inherits git's environment, so through [`raw`] the binary in it would see the
+/// shell's `YIDAM_ROOT`, AWS credentials and the rest (#1638). What git sets for its hook
+/// itself still reaches it, `GIT_INDEX_FILE` above all, which is what a hook test is about.
+///
+/// Only these commits, not every fixture: the rest start no binary, and [`super::PINNED`]'s
+/// `user.useConfigOnly` and `GIT_CONFIG_GLOBAL` would change what every fixture in the suite
+/// is built with, which is a separate question from what reaches the binary.
+pub fn hooked_at(dir: &Path, args: &[&str], date: &str) -> Output {
+    super::cleared("git")
+        .current_dir(dir)
+        .args(args)
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
+        .output()
+        .unwrap_or_else(|e| panic!("spawning git {args:?} in {}: {e}", dir.display()))
+}
+
 fn spawn(dir: &Path, args: &[&str], date: Option<&str>) -> Output {
     let mut cmd = Command::new("git");
     for k in INHERITED_IDENTITY {
