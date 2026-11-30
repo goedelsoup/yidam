@@ -21,8 +21,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{bail, Context, Result};
 
-use super::manifest::{Capability, Run};
 use super::receipt::{sha256, File};
+use crate::capabilities::{Capability, Run};
 use crate::cmd::propose::write::{git, TempIndex};
 use crate::kuten::glob_covers;
 use crate::table::{self, Declaration};
@@ -85,7 +85,7 @@ pub struct Inputs {
     /// The script a typed calculator applies, read out of the input tree (RFC-0042).
     ///
     /// Read here rather than at invocation, out of the same tree every other input came from. A
-    /// typed calculator's program is an input like any other — [`super::manifest::validate_gluon`]
+    /// typed calculator's program is an input like any other — [`crate::capabilities::validate_gluon`]
     /// refuses a declaration that does not say so — and reading it anywhere but the materialized
     /// tree would be the one file the step was handed that `reads` did not bound.
     ///
@@ -97,7 +97,7 @@ pub struct Inputs {
     ///
     /// Behind the feature, unlike everything the *declaration* needs: the shape, the validation and
     /// the refusal are ungated because a light build reads manifests that declare this arm — see
-    /// [`super::manifest::Run`] — but reading a program that build cannot evaluate is work with no
+    /// [`crate::capabilities::Run`] — but reading a program that build cannot evaluate is work with no
     /// consumer, and a field nothing reads is the shape a warning is right about.
     #[cfg(feature = "calculators-gluon")]
     pub script: Option<Script>,
@@ -407,7 +407,7 @@ pub struct Produced {
 pub fn invoke(cap: &Capability, inputs: &Inputs, step: &str, commit: &str) -> Result<Produced> {
     match &cap.run {
         Run::Argv(argv) => process(argv, inputs, step, commit, &[]),
-        // The budget is resolved inside, where the default lives — see [`super::manifest::Run`].
+        // The budget is resolved inside, where the default lives — see [`crate::capabilities::Run`].
         Run::Gluon { calls, .. } => typed::evaluate(cap, inputs, step, *calls),
         // Every plan refuses an unbuilt step before materializing anything, so this is the
         // pre-pass bypassed — a defect here, not in the manifest — and it says so rather than
@@ -552,7 +552,7 @@ pub fn check_declared(cap: &Capability, produced: &[(String, Vec<u8>)]) -> Resul
 ///
 /// `calculators-gluon` is outside the default set, so the real module is compiled out of the binary
 /// `install.sh` downloads. The plan pre-pass in [`super::plan_and_write`] refuses a typed step
-/// before anything is materialized — [`super::manifest::Run::unrunnable_because`] is where that
+/// before anything is materialized — [`crate::capabilities::Run::unrunnable_because`] is where that
 /// answer comes from — so this function is unreachable in a light build.
 ///
 /// It refuses anyway, rather than panicking. "Unreachable because a check two modules away is in

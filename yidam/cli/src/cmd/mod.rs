@@ -19,11 +19,7 @@ mod derive;
 mod diff;
 mod doctor;
 pub(crate) mod due;
-pub(crate) mod hook;
-// `pub(crate)` for one reason: `computed.rs` holds the list of names a signal may not take,
-// and its guard serializes an `EmbedRecord` to check that the list covers every field of it.
-// A guard that restated the field names would go on agreeing with itself as fields were added.
-pub(crate) mod embed;
+mod embed;
 pub(crate) mod estimate;
 mod export;
 mod export_graphml;
@@ -35,6 +31,7 @@ mod export_sqlite;
 mod export_web;
 mod gates;
 pub(crate) mod graph;
+pub(crate) mod hook;
 // `vector-read`, the same build that reads an index: building one writes `corpus.arrow` from
 // a batch already in memory, and needs the model and the encoder and nothing else (#1287).
 pub(crate) mod import;

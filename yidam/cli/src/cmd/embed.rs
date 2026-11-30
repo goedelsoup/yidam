@@ -970,4 +970,33 @@ mod tests {
         let out = ordered_properties(&inst, "mystery", &classes, &universal);
         assert_eq!(out.get("scale"), Some(&serde_json::json!(24000)));
     }
+
+    /// [`crate::computed::RESERVED`] is a hand-written list and `EmbedRecord` is the struct it
+    /// is about. The list is held to the struct by serializing one and reading its keys back,
+    /// so a field added there fails here rather than becoming a signal name a corpus may take.
+    #[test]
+    fn reserved_covers_every_record_field() {
+        use crate::computed::RESERVED;
+        use serde_json::Value;
+        use std::collections::BTreeMap;
+
+        let record = EmbedRecord {
+            path: "p".into(),
+            class: "c".into(),
+            label: "l".into(),
+            text: "t".into(),
+            commit: "abc".into(),
+            kind: "node".into(),
+            signals: BTreeMap::from([("travels_as".to_string(), Value::Bool(true))]),
+            properties: BTreeMap::from([("began".to_string(), Value::from("1893"))]),
+        };
+        let json = serde_json::to_value(&record).unwrap();
+        for key in json.as_object().unwrap().keys() {
+            assert!(
+                RESERVED.contains(&key.as_str()),
+                "`{key}` is a field of an embedding record and is not in RESERVED, so a \
+                 corpus may declare a signal that collides with it"
+            );
+        }
+    }
 }

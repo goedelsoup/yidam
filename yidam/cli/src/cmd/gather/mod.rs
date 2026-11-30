@@ -39,10 +39,10 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::capabilities::{Capability, Kind, Run};
 use crate::cmd::lint::citations;
 use crate::cmd::propose::write::{self, TempIndex};
 use crate::cmd::query::{check, exec, lang, Foreign, Graph};
-use crate::cmd::run::manifest::{Capability, Kind, Run};
 use crate::cmd::run::receipt::{self, File, Input, Receipt};
 use crate::deps::DependencyKind;
 use crate::paths::require_yidam_repo;

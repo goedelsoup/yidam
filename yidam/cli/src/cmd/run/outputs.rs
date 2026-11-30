@@ -150,7 +150,7 @@ fn overlay(root: &Path, parent: &str, produced: &[(String, Vec<u8>)]) -> Result<
             Some(&wanted.join("\0")),
         )?;
     }
-    let manifest = crate::cmd::run::manifest::MANIFEST;
+    let manifest = crate::capabilities::MANIFEST;
     if let Ok(bytes) = std::fs::read(root.join(manifest)) {
         write(tree.path(), manifest, &bytes)?;
     }

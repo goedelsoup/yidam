@@ -33,13 +33,13 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The `AGENTS.md` declaration block, re-exported from `cmd` where it is written.
+pub(crate) mod block;
+/// The `AGENTS.md` declaration block, re-exported from `block.rs` where it is written.
 ///
 /// A populated slot has exactly two places it can reach a reader — this block and
 /// [`compare`] — and the guard that holds every populated slot to a consumer has to be able
-/// to ask both. `cmd` is a private module, so without this the guard could ask only half the
-/// question, and half of that guard is precisely what lets a slot with no consumer ship.
-pub use crate::cmd::kuten::render_block;
+/// to ask both. That guard is a test outside the crate, so the block is public as `compare` is.
+pub use block::render_block;
 
 /// Where a vendored kuten lives, relative to the repository root.
 pub const VENDORED_DIR: &str = ".yidam/.vendor/prelude/kuten";

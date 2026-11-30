@@ -26,10 +26,10 @@ use super::builtin::{self, Builtin};
 use super::{
     bundle, class_of, deliver, StepOutcome, StepOutput, VaultArgs, CONTRACT_VERSION, OUT_REF,
 };
+use crate::capabilities::Manifest;
 use crate::cmd::catalog;
 use crate::cmd::propose::write::{commit_tree, git, short_of, TempIndex};
 use crate::cmd::run::exec::{self, Scratch};
-use crate::cmd::run::manifest::Manifest;
 use crate::cmd::run::receipt::{self, sha256, File, Input, Receipt};
 use crate::cmd::run::{build_commit, digest_of, plan_and_write, Freshness};
 use crate::report::Format;
@@ -130,7 +130,7 @@ pub(super) fn step_in(
         }
     }
 
-    let manifest_sha256 = digest_of(root, crate::cmd::run::manifest::MANIFEST);
+    let manifest_sha256 = digest_of(root, crate::capabilities::MANIFEST);
     let config_sha256 = digest_of(root, ".yidam/config.toml");
     let inputs = exec::materialize(root, input, cap)?;
     let resolved_digest = inputs.resolved.as_ref().map(|r| r.sha256.clone());
@@ -276,7 +276,7 @@ fn builtin_in(
         return Ok(record(StepOutcome::Unchanged, None, None));
     }
 
-    let manifest_sha256 = digest_of(root, crate::cmd::run::manifest::MANIFEST);
+    let manifest_sha256 = digest_of(root, crate::capabilities::MANIFEST);
     let config_sha256 = digest_of(root, ".yidam/config.toml");
     let inputs = exec::materialize(root, input, &cap)?;
     let input_state = Receipt::input_state(

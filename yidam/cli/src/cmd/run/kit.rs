@@ -445,7 +445,7 @@ fn a_signal_table_the_kit_writes_is_one_signals_reads_without_a_problem() {
     );
     write(
         root,
-        super::manifest::MANIFEST,
+        crate::capabilities::MANIFEST,
         "[capability.kit]\nkind = \"calculator\"\nrun = [\"true\"]\n\
          reads = [\".yidam/corpus/**\"]\nwrites = [\".yidam/computed/**\"]\nverb = \"compute\"\n",
     );

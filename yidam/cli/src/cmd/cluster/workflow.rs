@@ -36,7 +36,7 @@ use std::path::Path;
 use anyhow::{bail, Result};
 
 use super::egress::{Egress, CORPUS_LABEL, EGRESS_LABEL};
-use crate::cmd::run::manifest::{Manifest, Run, MANIFEST};
+use crate::capabilities::{Manifest, Run, MANIFEST};
 use crate::config::{ClusterCleanupConfig, ClusterPodConfig};
 use crate::paths::{require_yidam_repo, resolve_root};
 

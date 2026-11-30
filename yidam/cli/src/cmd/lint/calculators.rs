@@ -84,7 +84,7 @@ pub(crate) enum Admission {
 /// Through the overlay like every other reading in this module's neighbour, so the editor holds
 /// the buffer somebody is typing a calculator into to the same verdict the gate will reach.
 pub(crate) fn read(root: &Path, overlay: &Overlay) -> Vec<Script> {
-    use crate::cmd::run::manifest::{Manifest, MANIFEST};
+    use crate::capabilities::{Manifest, MANIFEST};
 
     let text = overlay.read(&root.join(MANIFEST));
     let Ok(manifest) = Manifest::parse(&text, &crate::kuten::Registers::of_repo(root)) else {

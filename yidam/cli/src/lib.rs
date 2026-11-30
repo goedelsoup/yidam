@@ -37,6 +37,7 @@
 
 mod asks;
 mod authorship;
+mod capabilities;
 /// What a `cites:` entry is found to say, and the reading of a local one (#1635). Private:
 /// `lint`'s citation checks and `derive` are its callers, and neither is reached from outside.
 mod citation;

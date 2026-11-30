@@ -665,8 +665,8 @@ pub(crate) fn read_step_output(arg: &str) -> Result<StepOutput> {
 }
 
 /// The class a route's commits carry, in the word `classify_commit` uses.
-pub(crate) fn class_of(route: crate::cmd::run::manifest::Route) -> &'static str {
-    use crate::cmd::run::manifest::Route;
+pub(crate) fn class_of(route: crate::capabilities::Route) -> &'static str {
+    use crate::capabilities::Route;
     match route {
         Route::Branch => "operational",
         Route::Proposal => "epistemic",
@@ -818,7 +818,7 @@ mod tests {
     /// present, because a field skipped when absent is a key this would not see.
     #[test]
     fn the_step_record_carries_the_receipts_path_and_none_of_its_fields() {
-        use crate::cmd::run::manifest::Run;
+        use crate::capabilities::Run;
         use crate::cmd::run::receipt::{self, File, Input, Receipt};
         let file = || File {
             path: ".yidam/corpus/a.md".into(),
@@ -887,7 +887,7 @@ mod tests {
 
     #[test]
     fn the_class_words_are_the_classifiers() {
-        use crate::cmd::run::manifest::Route;
+        use crate::capabilities::Route;
         let op = yidam_core::git::classify_commit("x", "compute: a\n");
         let ep = yidam_core::git::classify_commit("x", "establish: a\n");
         assert_eq!(

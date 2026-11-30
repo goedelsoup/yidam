@@ -7,13 +7,11 @@
 //! the commands they reach into. `model.rs` imported three renderers from three commands that
 //! are themselves built on `model`.
 //!
-//! The fix is to move what a core module imports down a layer, beside its callers, and that
-//! is done a group at a time. This file holds the line while it is: no file outside
-//! `src/cmd/` and `src/main.rs` may name `crate::cmd` in code, except the ones on
-//! [`REACHES_UP`], and each of those exactly as often as it is listed. Exactly, both ways:
-//! a file that gains a reference fails, and so does one that loses one, so the change that
-//! moves something down also lowers the number. That is what makes the list one that can
-//! only shrink, rather than a ceiling that drifts back up to wherever it was.
+//! The fix was to move what a core module imported down a layer, beside its callers, a group
+//! at a time, while a list of exemptions here shrank to nothing. It is empty now, and so is
+//! gone: no file outside `src/cmd/` and `src/main.rs` may name `crate::cmd` in code, at all.
+//! A file that gains a reference fails, and there is no number to raise. The command that
+//! needs something keeps its entry point and calls down to where that thing lives.
 //!
 //! ## What is counted
 //!
@@ -43,18 +41,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::common;
-
-/// The files still reaching into `crate::cmd`, each with its exact count of references.
-///
-/// **Lower an entry in the change that moves a reference down, and delete it at zero.** The
-/// remaining groups are #1635's, and no file here reaches `cmd::lint` in code. A new entry
-/// is a new upward edge, and the place to argue for one is the pull request that adds it,
-/// not this list.
-const REACHES_UP: &[(&str, usize)] = &[
-    ("src/computed.rs", 2),
-    ("src/git/mod.rs", 1),
-    ("src/kuten.rs", 1),
-];
 
 /// The path this file looks for.
 const PATH: &str = "crate::cmd";
@@ -238,9 +224,9 @@ fn references(text: &str) -> Vec<usize> {
     lines
 }
 
-/// The counted references in each in-scope file that has any.
-fn reaching_up() -> BTreeMap<String, Vec<usize>> {
-    sources()
+/// The counted references in each in-scope file of `sources` that has any.
+fn reaching_up(sources: Vec<(String, String)>) -> BTreeMap<String, Vec<usize>> {
+    sources
         .into_iter()
         .filter(|(rel, _)| in_scope(rel))
         .map(|(rel, text)| (rel, references(&text)))
@@ -248,8 +234,12 @@ fn reaching_up() -> BTreeMap<String, Vec<usize>> {
         .collect()
 }
 
-fn listed() -> BTreeMap<&'static str, usize> {
-    REACHES_UP.iter().copied().collect()
+/// One line per file of `sources` that reaches into the command layer, naming where.
+fn offenders(sources: Vec<(String, String)>) -> Vec<String> {
+    reaching_up(sources)
+        .into_iter()
+        .map(|(rel, lines)| format!("{rel}: {PATH} at line {}", at_lines(&lines)))
+        .collect()
 }
 
 fn at_lines(lines: &[usize]) -> String {
@@ -373,15 +363,31 @@ fn the_scan_sees_what_it_is_looking_for() {
     }
 }
 
-/// No file outside the command layer names it, beyond the exemptions.
+/// The verdict, on a crate whose answer is known.
+///
+/// The real crate has no offender, so the assertion below passes whether the verdict looks or
+/// not. Here it is handed one core file that reaches up, one that only mentions the path in a
+/// comment, and a command that names another, and it must name the first and only the first.
+#[test]
+fn the_verdict_names_a_core_module_that_reaches_up() {
+    let planted = |rel: &str, text: &str| (rel.to_string(), text.to_string());
+    let found = offenders(vec![
+        planted("src/cmd/run/mod.rs", "use crate::cmd::phase;\n"),
+        planted("src/main.rs", "use crate::cmd::Command;\n"),
+        planted("src/computed.rs", "/// [`crate::cmd::embed`]\nfn f() {}\n"),
+        planted("src/kuten.rs", "fn f() {}\npub use crate::cmd::kuten::x;\n"),
+    ]);
+    assert_eq!(
+        found,
+        vec![format!("src/kuten.rs: {PATH} at line 2")],
+        "the verdict over a planted crate is wrong"
+    );
+}
+
+/// No file outside the command layer names it.
 #[test]
 fn no_core_module_reaches_into_the_command_layer() {
-    let listed = listed();
-    let offenders: Vec<String> = reaching_up()
-        .into_iter()
-        .filter(|(rel, _)| !listed.contains_key(rel.as_str()))
-        .map(|(rel, lines)| format!("{rel}: {PATH} at line {}", at_lines(&lines)))
-        .collect();
+    let offenders = offenders(sources());
     assert!(
         offenders.is_empty(),
         "these core modules import from the command layer:\n  {}\n\nThe commands are built on \
@@ -390,62 +396,5 @@ fn no_core_module_reaches_into_the_command_layer() {
          callers, and have the command import it from there. A comment or an intra-doc link \
          is not counted; only a path in code is.",
         offenders.join("\n  ")
-    );
-}
-
-/// Each exemption is exact: a file holds as many references as its entry says.
-///
-/// Fewer is a failure too, and that is the half that makes the list shrink. Without it a
-/// move lands, the entry stays at its old number, and the next upward import fits in the
-/// room the move made without anything going red.
-#[test]
-fn every_exemption_is_exact() {
-    let found = reaching_up();
-    let mut wrong = Vec::new();
-    for (rel, count) in REACHES_UP {
-        let lines = found.get(*rel).cloned().unwrap_or_default();
-        let have = lines.len();
-        if !crate_dir().join(rel).is_file() {
-            wrong.push(format!(
-                "{rel} is listed with {count} and does not exist. Delete its entry."
-            ));
-        } else if *count == 0 {
-            wrong.push(format!(
-                "{rel} is listed with 0, which is no exemption. Delete its entry."
-            ));
-        } else if !in_scope(rel) {
-            wrong.push(format!(
-                "{rel} is the command layer, which this rule does not grade. Delete its entry."
-            ));
-        } else if have > *count {
-            wrong.push(format!(
-                "{rel} has {have} references to {PATH} (line {}) and is listed with {count}. \
-                 The list only shrinks: move the new import down a layer instead of raising \
-                 the number.",
-                at_lines(&lines)
-            ));
-        } else if have < *count {
-            let fix = if have == 0 {
-                "delete its entry".to_string()
-            } else {
-                format!("lower its entry to {have}")
-            };
-            wrong.push(format!(
-                "{rel} has {have} references to {PATH} and is listed with {count}. Something \
-                 moved down a layer, which is the point: {fix} in REACHES_UP, in this change, \
-                 so the room it made cannot be refilled."
-            ));
-        }
-    }
-    let mut seen = std::collections::BTreeSet::new();
-    for (rel, _) in REACHES_UP {
-        if !seen.insert(*rel) {
-            wrong.push(format!("{rel} is listed twice. Keep one entry."));
-        }
-    }
-    assert!(
-        wrong.is_empty(),
-        "REACHES_UP in tests/gates/command_layer_imports.rs disagrees with the source:\n  {}",
-        wrong.join("\n  ")
     );
 }

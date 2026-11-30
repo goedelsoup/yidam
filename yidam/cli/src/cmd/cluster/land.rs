@@ -40,9 +40,9 @@ use super::{
     bundle, clone_branch_as, deliver, pin, read_step_output, Landed, RemoteArgs, StepOutput,
     VaultArgs, CONTRACT_VERSION,
 };
+use crate::capabilities::{Capability, MANIFEST};
 use crate::cmd::propose::write::{branch_for, commit_tree, git, short_of, TempIndex};
 use crate::cmd::run::exec::Scratch;
-use crate::cmd::run::manifest::{Capability, MANIFEST};
 use crate::cmd::run::{AUTHOR_EMAIL, AUTHOR_NAME};
 use crate::git::Git;
 use crate::report::Format;

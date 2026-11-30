@@ -93,7 +93,7 @@ fn the_arm_is_outside_the_default_set() {
 ///
 /// This scanned for the *word* until the manifest could declare the arm. A corpus now writes
 /// `run = { gluon = "…" }`, so `gluon` is a key in `.yidam/capabilities.toml` and appears in
-/// `cmd/run/manifest.rs` — in the variant, in its field, and in every refusal that quotes the
+/// `capabilities.rs` — in the variant, in its field, and in every refusal that quotes the
 /// declaration back. None of that links a package: the shape and its validation are ungated
 /// deliberately, because the released binary is the one that reads a manifest declaring an arm it
 /// cannot run, and a build that could not parse the declaration would refuse the whole manifest
