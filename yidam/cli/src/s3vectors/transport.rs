@@ -69,7 +69,7 @@ impl Client {
     /// another.
     pub fn sign(&self, req: &Request) -> Result<SignedRequest> {
         let body = req.bytes()?;
-        let payload_sha256 = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&body));
+        let payload_sha256 = crate::deps::sha256_hex(&body);
         let creds = self.creds.credentials()?;
         let timestamp = crate::dates::amz_datetime((self.now)());
         let signable = Signable {
