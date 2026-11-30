@@ -103,6 +103,55 @@ fn require_delivered(root: &Path, target: &Path, seedless: bool) -> Result<()> {
     )
 }
 
+/// A target the copy would write the template into is refused, before anything is copied
+/// (#1880).
+///
+/// The copy puts each tracked file at the same relative path in the target. When the target
+/// *is* the template, `src` and `dst` are one file and `std::fs::copy` truncates it before it
+/// reads it: run from a template checkout as `yidam overlay .`, that emptied 2157 tracked
+/// files and exited 0. When the template sits inside one of the target's subtrees — a clone
+/// made in the project as `yidam/` and overlaid back onto it with `..` — the files land on the
+/// template's own: its `README.md` is overwritten by `yidam/README.md`.
+///
+/// Both questions are asked of the directories, not of the strings: `.`, an absolute path,
+/// `..` from a subdirectory and a symlink all name one directory, and canonicalizing resolves
+/// each to the same path. Asked after [`require_template_root`], so an ordinary project — where
+/// the discovered source is the target too — is still told that it is not a template.
+fn refuse_the_template_as_target(root: &Path, target: &Path) -> Result<()> {
+    let resolve =
+        |p: &Path| std::fs::canonicalize(p).with_context(|| format!("resolving {}", p.display()));
+    let source = resolve(root)?;
+    let into = resolve(target)?;
+    if source == into {
+        bail!(
+            "target is the template overlay copies from: {} is {}\n  \
+             `overlay` copies each tracked file of the template onto the same path in the \
+             target, so a target that is the template would have every one of those files \
+             copied onto itself, which empties it. Name the repository to overlay instead:\n{}",
+            target.display(),
+            source.display(),
+            OVERLAY_REMEDY
+        );
+    }
+    for subtree in SUBTREES {
+        let Ok(written) = std::fs::canonicalize(into.join(subtree)) else {
+            continue;
+        };
+        if source.starts_with(&written) {
+            bail!(
+                "target holds the template overlay copies from: {} is inside {}/{subtree}/\n  \
+                 `overlay` copies the template's `{subtree}/` into that directory, so it \
+                 would write over the template's own files. Move the template checkout out \
+                 of the target first:\n{}",
+                source.display(),
+                target.display(),
+                OVERLAY_REMEDY
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn overlay(target: &Path, backfill: bool, backfill_ref: Option<&str>) -> Result<()> {
     // The target is what an overlay writes, so it is the target whose mode is asked.
     crate::projection::refuse_if_projection(target, "overlay")?;
@@ -206,6 +255,7 @@ fn overlay_from(
     }
 
     require_template_root(root, "overlay", OVERLAY_REMEDY)?;
+    refuse_the_template_as_target(root, target)?;
 
     // What travels is what git tracks, asked once and sliced per subtree below (#984). The
     // copy used to walk the working tree and subtract a list of names, which is a list of
@@ -453,6 +503,111 @@ mod tests {
         assert!(
             dst.join("README.md").is_file(),
             "the target's own work survives the overlay"
+        );
+    }
+
+    /// The reported case (#1880): a template checkout named as its own target, by three
+    /// spellings of the one directory. Each must be refused before the copy, because the copy
+    /// is what empties the files — so the assertions read a tracked file's bytes and the pin,
+    /// not only the error.
+    ///
+    /// The template is a staged one under a temporary directory and nothing else: with the
+    /// refusal removed, this test really does copy it onto itself.
+    #[test]
+    fn a_template_named_as_its_own_target_is_refused_and_left_alone() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("yidam");
+        std::fs::create_dir_all(&root).unwrap();
+        template(&root, &[]);
+
+        let mut spellings = vec![
+            ("the same path", root.clone()),
+            (
+                "a path through a subdirectory",
+                root.join("yidam").join(".."),
+            ),
+        ];
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("link-to-template");
+            std::os::unix::fs::symlink(&root, &link).unwrap();
+            spellings.push(("a symlink to it", link));
+        }
+
+        for (how, target) in spellings {
+            let err = overlay_from(&root, &target, false, None)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.starts_with("target is the template overlay copies from:"),
+                "a target that is the template, named by {how}, must be refused as one: {err}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("yidam/prelude/GRAPH.md")).unwrap(),
+                "the graph",
+                "a tracked file of the template changed when it was named by {how}"
+            );
+            assert!(
+                !root.join(".yidam.toml").exists(),
+                "the pin was written into the template when it was named by {how}"
+            );
+        }
+    }
+
+    /// The case #1880 did not run, and the one that does harm: a template cloned into the
+    /// project as `yidam/` and overlaid back onto the project. The template's `yidam/` is
+    /// copied into the project's `yidam/`, which is the template's root, so
+    /// `yidam/README.md` lands on the template's own `README.md`.
+    #[test]
+    fn a_template_inside_a_subtree_of_the_target_is_refused_and_left_alone() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let project = tmp.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("README.md"), "someone else's work").unwrap();
+        crate::git::fixture::repo(&project, "init");
+        let root = project.join("yidam");
+        crate::git::fixture::write(&root, "README.md", "the template's front page");
+        crate::git::fixture::write(&root, "yidam/README.md", "the yidam directory's page");
+        template(&root, &[]);
+
+        let err = overlay_from(&root, &project, false, None)
+            .unwrap_err()
+            .to_string();
+
+        assert!(
+            err.starts_with("target holds the template overlay copies from:"),
+            "a template inside the target's `yidam/` must be refused as one: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("README.md")).unwrap(),
+            "the template's front page",
+            "the template's own README.md was overwritten"
+        );
+        assert!(
+            !root.join("prelude").exists() && !project.join("sadhana").exists(),
+            "the refused overlay wrote into the template or the target"
+        );
+    }
+
+    /// And a template that is inside the target but outside every subtree the copy writes
+    /// into is still overlaid: nothing it copies lands on the template.
+    #[test]
+    fn a_template_elsewhere_inside_the_target_still_overlays() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let project = tmp.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("README.md"), "someone else's work").unwrap();
+        crate::git::fixture::repo(&project, "init");
+        let root = project.join("vendor").join("yidam");
+        std::fs::create_dir_all(&root).unwrap();
+        template(&root, &[]);
+
+        overlay_from(&root, &project, false, None).expect("the copy lands outside the template");
+
+        assert!(project.join("yidam/prelude/GRAPH.md").is_file());
+        assert_eq!(
+            std::fs::read_to_string(root.join("yidam/prelude/GRAPH.md")).unwrap(),
+            "the graph"
         );
     }
 

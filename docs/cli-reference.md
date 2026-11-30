@@ -2120,7 +2120,9 @@ this repository runs against itself. Also excluded: its installer, release and r
 packaging and its `.github/`. So are its plugin manifest, its editor launch configuration and its
 demo shell.
 A derived repository can neither run nor update any of it (#807).
-`overlay` refuses a target that already has a `.yidam/`. It adds `yidam/`, `sadhana/`,
+`overlay` refuses a target that already has a `.yidam/`. It refuses the checkout it copies from,
+by any path, since copying a file onto itself empties it (#1880). It also refuses a target whose
+`yidam/`, `sadhana/` or `samudaya/` holds that checkout. It adds `yidam/`, `sadhana/`,
 `BOOTSTRAP.md`, `mise.yidam.toml` and the `.yidam.toml` pin, without touching the repository's own
 content. It also adds `samudaya/`, but only when this checkout holds seeds of its own.
 Each subtree it copies is what git tracks under it. That is the answer `clone` already gives for
