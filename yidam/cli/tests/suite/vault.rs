@@ -2955,6 +2955,152 @@ fn an_unknown_media_type_becomes_bin_rather_than_a_guess() {
     assert!(tmp.path().join(".yidam/vault/thing/thing.bin").is_file());
 }
 
+/// A repository whose `.yidam/vault/` is ignored, so `materialize` may write, and its cache.
+fn materializing() -> (tempfile::TempDir, tempfile::TempDir, PathBuf) {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let cache = tmp.path().join("cache");
+    write(&tmp.path().join(".gitignore"), b".yidam/vault/\n");
+    (store, tmp, cache)
+}
+
+/// **stdout is the paths, and nothing else (#1643).** Each placed artifact's path, relative to
+/// the repository; one the cache lacks is not a line there but a count on stderr, under a blank
+/// line.
+#[test]
+fn materialize_prints_each_placed_path_on_stdout_and_the_counts_on_stderr() {
+    let (_store, tmp, cache) = materializing();
+    let digest = cached(tmp.path(), &cache, b"%PDF-1.4 a paper");
+    entry(
+        tmp.path(),
+        "pearl-2009",
+        &digest,
+        "    media_type: application/pdf\n",
+    );
+    entry(tmp.path(), "rubin-1976", &"ab".repeat(32), "");
+
+    let r = run(tmp.path(), &cache, &["vault", "materialize"]);
+    r.ok();
+    assert_eq!(r.stdout, ".yidam/vault/pearl-2009/pearl-2009.pdf\n");
+    assert_eq!(
+        r.stderr,
+        "\n1 materialized; 1 not cached (`yidam vault pull` fetches them)\n"
+    );
+    assert!(
+        !tmp.path().join(".yidam/vault/rubin-1976").exists(),
+        "nothing is written for an artifact the cache lacks"
+    );
+}
+
+/// `--entry` places one entry's artifacts and leaves the others alone. One that names no entry
+/// places nothing and still succeeds, saying it placed nothing.
+#[test]
+fn materialize_entry_places_only_the_entry_named() {
+    let (_store, tmp, cache) = materializing();
+    let paper = cached(tmp.path(), &cache, b"a paper");
+    let data = cached(tmp.path(), &cache, b"a,b\n1,2\n");
+    entry(tmp.path(), "paper", &paper, "");
+    entry(tmp.path(), "data", &data, "    media_type: text/csv\n");
+
+    let r = run(
+        tmp.path(),
+        &cache,
+        &["vault", "materialize", "--entry", "data"],
+    );
+    r.ok();
+    assert_eq!(r.stdout, ".yidam/vault/data/data.csv\n");
+    assert_eq!(
+        r.stderr,
+        "\n1 materialized; 0 not cached (`yidam vault pull` fetches them)\n"
+    );
+    assert!(!tmp.path().join(".yidam/vault/paper").exists());
+
+    let r = run(
+        tmp.path(),
+        &cache,
+        &["vault", "materialize", "--entry", "absent"],
+    );
+    r.ok();
+    assert_eq!(r.stdout, "");
+    assert_eq!(
+        r.stderr,
+        "\n0 materialized; 0 not cached (`yidam vault pull` fetches them)\n"
+    );
+}
+
+/// Two PDFs of one entry each get the first eight characters of their digest, and a second run
+/// replaces the files the first wrote with the same bytes.
+#[test]
+fn materialize_names_two_artifacts_of_one_extension_by_digest_and_a_rerun_replaces_them() {
+    let (_store, tmp, cache) = materializing();
+    let one = cached(tmp.path(), &cache, b"%PDF-1.4 the first");
+    let two = cached(tmp.path(), &cache, b"%PDF-1.4 the second one");
+    entry(
+        tmp.path(),
+        "pearl-2009",
+        &one,
+        &format!(
+            "    media_type: application/pdf\n  - sha256: {two}\n    media_type: application/pdf\n"
+        ),
+    );
+    let mut expected = vec![
+        format!(".yidam/vault/pearl-2009/pearl-2009-{}.pdf", &one[..8]),
+        format!(".yidam/vault/pearl-2009/pearl-2009-{}.pdf", &two[..8]),
+    ];
+    expected.sort();
+    let lines = |stdout: &str| {
+        let mut l: Vec<String> = stdout.lines().map(str::to_string).collect();
+        l.sort();
+        l
+    };
+
+    let first = run(tmp.path(), &cache, &["vault", "materialize"]);
+    first.ok();
+    assert_eq!(lines(&first.stdout), expected);
+    let again = run(tmp.path(), &cache, &["vault", "materialize"]);
+    again.ok();
+    assert_eq!(
+        again.stdout, first.stdout,
+        "the same paths in the same order"
+    );
+    assert_eq!(
+        again.stderr,
+        "\n2 materialized; 0 not cached (`yidam vault pull` fetches them)\n"
+    );
+    assert_eq!(
+        std::fs::read(tmp.path().join(format!(
+            ".yidam/vault/pearl-2009/pearl-2009-{}.pdf",
+            &two[..8]
+        )))
+        .unwrap(),
+        b"%PDF-1.4 the second one"
+    );
+}
+
+/// The refusal says nothing on stdout and writes nothing, not even the directory it names.
+#[test]
+fn materialize_refused_prints_no_path_and_writes_nothing() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let cache = tmp.path().join("cache");
+    let digest = cached(tmp.path(), &cache, b"a paper");
+    entry(tmp.path(), "paper", &digest, "");
+
+    let r = run(tmp.path(), &cache, &["vault", "materialize"]);
+    r.failed();
+    assert_eq!(r.stdout, "");
+    assert!(
+        r.stderr.contains(
+            ".yidam/vault is not ignored by git, and materialized artifacts must never be \
+             committable."
+        ),
+        "{}",
+        r.stderr
+    );
+    assert!(!r.stderr.contains("materialized;"), "{}", r.stderr);
+    assert!(!tmp.path().join(".yidam/vault").exists());
+}
+
 /// **The REGEN block reads committed files only.** Anything machine-local in it would be drift
 /// on every other machine, and `yidam regen --check` runs in CI.
 #[test]
