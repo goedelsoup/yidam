@@ -833,6 +833,11 @@ impl PullOutcome {
 /// back the wrong bytes is what content addressing exists to catch, and catching it later
 /// means a corrupt artifact was already readable. `wrong` says what a mismatch means to the
 /// command that asked, given the digest that was received.
+///
+/// The staged `<digest>.incoming` is removed on every way out, a failure as well as a success
+/// (#1889): `gc` does not sweep it, because its name carries no process to ask about. A removal
+/// that fails is ignored, so the error a person reads is the fetch's own. `put_file`'s `.part`
+/// is its own to keep; `gc` sweeps that one.
 fn fetch_into(
     store: &dyn vault::Store,
     cache: &Cache,
@@ -840,15 +845,17 @@ fn fetch_into(
     wrong: impl FnOnce(&ContentHash) -> anyhow::Error,
 ) -> Result<()> {
     let staged = cache.path_of(hash).with_extension("incoming");
-    store.get(hash, &staged)?;
-    let found = ContentHash::of_file(&staged)?;
-    if found != *hash {
-        let _ = std::fs::remove_file(&staged);
-        return Err(wrong(&found));
-    }
-    cache.put_file(&staged, hash)?;
+    let filed = (|| -> Result<()> {
+        store.get(hash, &staged)?;
+        let found = ContentHash::of_file(&staged)?;
+        if found != *hash {
+            return Err(wrong(&found));
+        }
+        cache.put_file(&staged, hash)?;
+        Ok(())
+    })();
     let _ = std::fs::remove_file(&staged);
-    Ok(())
+    filed
 }
 
 /// Fetch what the cache lacks, vault by vault, opening a store only where something is

@@ -349,6 +349,7 @@ fn a_vault_returning_the_wrong_bytes_is_refused_and_nothing_is_cached() {
     assert!(said.contains("not"), "{said}");
     assert!(said.contains(&digest), "names what was asked for: {said}");
     run(tmp.path(), &cache, &["vault", "path", &digest]).failed();
+    assert_no_incoming(&cache, &digest, "a get refused for wrong bytes");
 }
 
 #[test]
@@ -766,6 +767,103 @@ fn a_pull_from_a_vault_that_returns_the_wrong_bytes_fails_and_caches_nothing() {
         "{said}"
     );
     run(tmp.path(), &cache, &["vault", "path", &digest]).failed();
+    assert_no_incoming(&cache, &digest, "a pull refused for wrong bytes");
+}
+
+// ── a fetch that fails leaves no staged file (#1889) ─────────────────────────
+
+/// The names in the cache's shard directory for this digest, sorted; none if it is absent.
+fn shard_names(cache: &Path, digest: &str) -> Vec<String> {
+    let Ok(dir) = std::fs::read_dir(cache.join("sha256").join(&digest[..2])) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = dir
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A fetch stages the artifact as `<digest>.incoming` beside where it is filed. `gc` does not
+/// sweep that name, so a fetch that fails must not leave it.
+fn assert_no_incoming(cache: &Path, digest: &str, after: &str) {
+    let names = shard_names(cache, digest);
+    assert!(
+        !names.contains(&format!("{digest}.incoming")),
+        "{after} left {digest}.incoming in the cache: {names:?}"
+    );
+}
+
+/// A directory where the cached object goes, so the fetch's last step, the rename into place,
+/// fails after the download and the digest check have succeeded.
+fn block_the_object(cache: &Path, digest: &str) {
+    std::fs::create_dir_all(cache.join("sha256").join(&digest[..2]).join(digest)).unwrap();
+}
+
+#[test]
+fn a_get_that_cannot_file_what_it_fetched_leaves_no_incoming() {
+    let vault = tempfile::tempdir().unwrap();
+    let digest = seed_vault(vault.path(), b"seven b");
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    block_the_object(&cache, &digest);
+
+    let said = run(tmp.path(), &cache, &["vault", "get", &digest])
+        .failed()
+        .said();
+    assert!(
+        said.contains("into place"),
+        "the rename's own error: {said}"
+    );
+    assert_no_incoming(&cache, &digest, "a get whose rename failed");
+}
+
+#[test]
+fn a_pull_that_cannot_file_what_it_fetched_leaves_no_incoming() {
+    let vault = tempfile::tempdir().unwrap();
+    let digest = seed_vault(vault.path(), b"seven b");
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    entry(tmp.path(), "paper", &digest, "");
+    block_the_object(&cache, &digest);
+
+    let said = run(tmp.path(), &cache, &["vault", "pull"]).failed().said();
+    assert!(
+        said.contains("into place"),
+        "the rename's own error: {said}"
+    );
+    assert_no_incoming(&cache, &digest, "a pull whose rename failed");
+}
+
+/// A store object that cannot be read fails the fetch before anything is staged, so a staged
+/// file an earlier run left there is the one the fetch would otherwise leave standing.
+#[cfg(unix)]
+#[test]
+fn a_get_whose_store_object_cannot_be_read_leaves_no_incoming() {
+    use std::os::unix::fs::PermissionsExt;
+    let vault = tempfile::tempdir().unwrap();
+    let digest = seed_vault(vault.path(), b"cannot be read");
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    write(
+        &cache
+            .join("sha256")
+            .join(&digest[..2])
+            .join(format!("{digest}.incoming")),
+        b"an earlier run's",
+    );
+    let unreadable = vault.path().join("sha256").join(&digest[..2]).join(&digest);
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let r = run(tmp.path(), &cache, &["vault", "get", &digest]);
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let said = r.failed().said();
+    assert!(said.contains("Permission denied"), "{said}");
+    assert_no_incoming(
+        &cache,
+        &digest,
+        "a get whose store object could not be read",
+    );
 }
 
 /// **An aborted pull says how far it got and that a second run resumes it (#1784)**, as an
