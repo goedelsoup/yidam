@@ -7,7 +7,7 @@
 //! through [`SkillStatus::of`], the function the index reads it through, so the two cannot
 //! disagree about what counts as stated.
 
-use crate::cmd::registry::SkillStatus;
+use crate::corpus::views::SkillStatus;
 
 use super::model::CheckSpec;
 use super::{Check, Severity, Violation};
