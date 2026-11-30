@@ -24,16 +24,17 @@ pub fn render_block(
             .to_string();
     };
 
-    // A colon, not a full stop. Every profile's `gloss:` is a sentence fragment in the
-    // profile's own words and opens lower-case — the shipped one is "the corpus grows through
-    // sustained inquiry — questions opened, and settled" — so a full stop in front of it
-    // renders as a typo in the one document an agent reads at session start.
-    let mut out = format!(
-        "**This corpus's practice is `{}`, at revision {}:** {}\n",
-        profile.name,
-        declaration.revision,
-        stopped(&profile.gloss)
+    // A colon, not a full stop, where there is a gloss to follow it. Every profile's `gloss:`
+    // is a sentence fragment in the profile's own words and opens lower-case — the shipped one
+    // is "the corpus grows through sustained inquiry — questions opened, and settled" — so a
+    // full stop in front of it renders as a typo in the one document an agent reads at session
+    // start. Where the profile writes no gloss the colon would end the line on nothing, so
+    // the sentence ends at a full stop instead (#1897).
+    let lead = format!(
+        "This corpus's practice is `{}`, at revision {}",
+        profile.name, declaration.revision
     );
+    let mut out = format!("{}\n", practice_sentence(&lead, &profile.gloss, true));
     if declaration.revision != profile.revision {
         let _ = write!(
             out,
@@ -157,6 +158,22 @@ pub(crate) fn stopped(gloss: &str) -> String {
     }
 }
 
+/// A sentence that says which practice it is, then quotes the profile's gloss if there is one.
+///
+/// `lead` is the sentence up to the point where the gloss would follow. With a gloss it is
+/// joined by a colon and the gloss is stopped once; with none, the sentence ends at a full
+/// stop rather than at a colon with nothing after it. `bold` wraps the opening in `**`, the
+/// way the `AGENTS.md` block does, with the colon or the stop inside the bold.
+pub(crate) fn practice_sentence(lead: &str, gloss: &str, bold: bool) -> String {
+    let gloss = stopped(gloss);
+    match (gloss.is_empty(), bold) {
+        (true, true) => format!("**{lead}.**"),
+        (true, false) => format!("{lead}."),
+        (false, true) => format!("**{lead}:** {gloss}"),
+        (false, false) => format!("{lead}: {gloss}"),
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -169,6 +186,55 @@ pub(crate) mod tests {
         assert_eq!(stopped("questions opened."), "questions opened.");
         assert_eq!(stopped("  spaced  "), "spaced.");
         assert_eq!(stopped(""), "");
+    }
+
+    /// A gloss follows the colon; none, or only whitespace, ends the sentence at a full stop
+    /// with nothing after it — in both the bold and the plain form (#1897).
+    #[test]
+    fn a_sentence_with_no_gloss_ends_at_a_full_stop() {
+        let lead = "This corpus's practice is `inquiry`";
+        assert_eq!(
+            practice_sentence(lead, "questions opened", true),
+            "**This corpus's practice is `inquiry`:** questions opened."
+        );
+        assert_eq!(
+            practice_sentence(lead, "questions opened", false),
+            "This corpus's practice is `inquiry`: questions opened."
+        );
+        for gloss in ["", "  \n\t "] {
+            assert_eq!(
+                practice_sentence(lead, gloss, true),
+                "**This corpus's practice is `inquiry`.**"
+            );
+            assert_eq!(
+                practice_sentence(lead, gloss, false),
+                "This corpus's practice is `inquiry`."
+            );
+        }
+    }
+
+    /// The opening line of the block, for a profile whose gloss line is `gloss_line`.
+    fn opening_line(gloss_line: &str) -> String {
+        let profile =
+            Profile::parse(&format!("kuten: inquiry\nrevision: 3\n{gloss_line}")).unwrap();
+        let text = render_block(Some(&declaration(3)), Some(&profile));
+        text.lines().next().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_profile_with_no_gloss_opens_its_block_at_a_full_stop() {
+        let want = "**This corpus's practice is `inquiry`, at revision 3.**";
+        assert_eq!(opening_line(""), want);
+        assert_eq!(opening_line("gloss: \"\"\n"), want);
+        assert_eq!(opening_line("gloss: \"   \"\n"), want);
+    }
+
+    #[test]
+    fn a_profile_with_a_gloss_opens_its_block_at_a_colon() {
+        assert_eq!(
+            opening_line("gloss: questions opened\n"),
+            "**This corpus's practice is `inquiry`, at revision 3:** questions opened."
+        );
     }
 
     pub(crate) fn profile() -> Profile {
@@ -338,7 +404,7 @@ pub(crate) mod tests {
         let text = render_block(Some(&declaration(3)), Some(&profile));
         assert_eq!(
             text,
-            "**This corpus's practice is `inquiry`, at revision 3:** \n\
+            "**This corpus's practice is `inquiry`, at revision 3.**\n\
              \n\
              - **Vocabulary** \u{2014} 5 verbs, and between 3% and 8% of commits outside them.\n\
              \n\
@@ -383,7 +449,7 @@ pub(crate) mod tests {
         assert_eq!(
             render_block(Some(&declaration(3)), Some(&none)),
             format!(
-                "**This corpus's practice is `inquiry`, at revision 3:** \n\n\
+                "**This corpus's practice is `inquiry`, at revision 3.**\n\n\
                  - **Contribution** \u{2014} a session's work is read against no criteria at all. \
                  `yidam score <range>` reports one row each, with the evidence, and no overall number.\n{tail}"
             )
@@ -393,7 +459,7 @@ pub(crate) mod tests {
         assert_eq!(
             render_block(Some(&declaration(3)), Some(&one)),
             format!(
-                "**This corpus's practice is `inquiry`, at revision 3:** \n\n\
+                "**This corpus's practice is `inquiry`, at revision 3.**\n\n\
                  - **Contribution** \u{2014} a session's work is read against `sourcing` \
                  (declared here and not implemented by this binary). \
                  `yidam score <range>` reports one row each, with the evidence, and no overall number.\n{tail}"

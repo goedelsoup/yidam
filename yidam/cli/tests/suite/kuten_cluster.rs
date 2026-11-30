@@ -931,6 +931,27 @@ fn the_agents_block_is_written_by_the_generator_and_checked_by_the_gate() {
     );
 }
 
+/// A profile that writes no `gloss:` is schema-legal, and the block's opening sentence then
+/// ends at a full stop rather than at a colon with nothing after it (#1897).
+#[test]
+fn a_profile_with_no_gloss_opens_the_agents_block_at_a_full_stop() {
+    let revision = shipped_revision();
+    let tmp = stage(revision);
+    std::fs::write(
+        tmp.path()
+            .join(".yidam/.vendor/prelude/kuten/inquiry/kuten.yml"),
+        format!("kuten: inquiry\nrevision: {revision}\n"),
+    )
+    .unwrap();
+
+    let wrote = run(tmp.path(), &["kuten"]);
+    assert_eq!(wrote.code, 0, "{}", wrote.stdout);
+    let agents = std::fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap();
+    let opening = format!("**This corpus's practice is `inquiry`, at revision {revision}.**\n");
+    assert!(agents.contains(&opening), "{agents}");
+    assert!(!agents.contains(":** \n"), "{agents}");
+}
+
 /// `doctor` names the kuten, its revision, and which way the arrow runs — RFC-0028 §9 and
 /// §6, which adopts #582's acceptance criterion into A3.
 ///

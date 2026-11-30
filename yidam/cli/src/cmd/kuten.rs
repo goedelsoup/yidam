@@ -23,7 +23,7 @@ use anyhow::Result;
 use clap::Subcommand;
 use std::fmt::Write as _;
 
-use crate::kuten::block::{render_block, stopped};
+use crate::kuten::block::{practice_sentence, render_block};
 use crate::kuten::{self, Report};
 use crate::report::Format;
 
@@ -148,12 +148,8 @@ fn record(name: &str, revision: u32, gloss: &str) -> String {
     let _ = writeln!(out, "kuten: {name}");
     let _ = writeln!(out, "revision: {revision}");
     out.push_str("decision: |\n");
-    let gloss = stopped(gloss);
-    if gloss.is_empty() {
-        let _ = writeln!(out, "  This corpus's practice is `{name}`.");
-    } else {
-        let _ = writeln!(out, "  This corpus's practice is `{name}`: {gloss}");
-    }
+    let lead = format!("This corpus's practice is `{name}`");
+    let _ = writeln!(out, "  {}", practice_sentence(&lead, gloss, false));
     out.push_str("\n  Adopted with `yidam kuten adopt` against the profile vendored at\n");
     let _ = writeln!(
         out,
@@ -554,6 +550,18 @@ mod tests {
         let parsed = Declaration::parse(&text).expect("the record parses as a declaration");
         assert_eq!(parsed.name, "inquiry");
         assert_eq!(parsed.revision, 7);
+    }
+
+    /// The record's two arms: a gloss follows the colon, and none ends the sentence at a stop.
+    #[test]
+    fn the_record_stops_at_a_full_stop_where_the_profile_has_no_gloss() {
+        for gloss in ["", "  "] {
+            let text = record("inquiry", 7, gloss);
+            assert!(
+                text.contains("\n  This corpus's practice is `inquiry`.\n"),
+                "{text}"
+            );
+        }
     }
 
     /// RFC-0062 §2.4: the verdict names what the register left out and the unscoped shares,
