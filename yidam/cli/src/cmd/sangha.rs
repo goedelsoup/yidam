@@ -795,3 +795,69 @@ mod tests {
         assert!(render_sangha(&r).contains("not in collective mode"));
     }
 }
+
+/// `yidam sangha`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct SanghaArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl SanghaArgs {
+    /// Run `yidam sangha` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        sangha(self.root.as_deref(), self.format.value)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::SanghaArgs;
+
+    #[derive(Parser)]
+    struct SanghaArgsHarness {
+        #[command(flatten)]
+        args: SanghaArgs,
+    }
+
+    fn sangha_args(argv: &[&str]) -> Result<SanghaArgs, clap::Error> {
+        SanghaArgsHarness::try_parse_from(std::iter::once("sangha").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn sangha_declares_root_and_the_shared_format() {
+        assert_eq!(
+            crate::cmd::args::declared::<SanghaArgsHarness>(),
+            [
+                crate::cmd::args::ROOT_DECLARED,
+                crate::cmd::args::FORMAT_DECLARED
+            ]
+        );
+    }
+
+    #[test]
+    fn sangha_bare_reads_here_as_text() {
+        let a = sangha_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn sangha_flags_land_in_their_own_fields() {
+        let a = sangha_args(&["--format", "json", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn sangha_refuses_a_format_it_does_not_have() {
+        let e = sangha_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+}

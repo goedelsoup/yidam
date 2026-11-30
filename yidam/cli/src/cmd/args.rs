@@ -96,3 +96,92 @@ impl RootArg {
         self.dir.as_deref()
     }
 }
+
+/// [`RootArg`] as [`declared`] reads it.
+#[cfg(test)]
+pub(crate) const ROOT_DECLARED: &str = "--root <DIR> — The corpus to act on. Defaults to \
+     `YIDAM_ROOT`, then to wherever this process started";
+
+/// [`FormatArg`] as [`declared`] reads it.
+#[cfg(test)]
+pub(crate) const FORMAT_DECLARED: &str = "--format <FORMAT> [default: text] [possible: text \
+     (Human-readable prose, byte-identical to what this CLI has always printed) | json (The \
+     machine-readable contract in this module)] — Output format. `json` emits the \
+     machine-readable report contract (RFC-0016); `text` is unchanged and remains the default";
+
+/// Every argument a parser declares, one line each and in the order `--help` lists them:
+/// its spelling and short form, the value it takes, its default and possible values, and its
+/// help line (#1629).
+///
+/// A parser test that only parses holds that a flag lands in its field. It does not see a
+/// flag gain a short form, a value name change, a default move or a help line shrink, all of
+/// which change what `<command> --help` says. An `args_tests` module asserts this list whole,
+/// so each of those fails a unit test in the module that made it.
+#[cfg(test)]
+pub(crate) fn declared<P: clap::CommandFactory>() -> Vec<String> {
+    use std::fmt::Write as _;
+    let mut cmd = P::command();
+    cmd.build();
+    cmd.get_arguments()
+        .filter(|a| !matches!(a.get_id().as_str(), "help" | "version"))
+        .map(|a| {
+            let names: Vec<&str> = a
+                .get_value_names()
+                .unwrap_or_default()
+                .iter()
+                .map(clap::builder::Str::as_str)
+                .collect();
+            let many = if a.get_num_args().is_some_and(|n| n.max_values() > 1) {
+                "..."
+            } else {
+                ""
+            };
+            let mut line = String::new();
+            if a.is_positional() {
+                let _ = write!(line, "<{}>{many}", names.join(" "));
+            } else {
+                if let Some(long) = a.get_long() {
+                    let _ = write!(line, "--{long}");
+                }
+                if let Some(short) = a.get_short() {
+                    let _ = write!(line, " -{short}");
+                }
+                if a.get_action().takes_values() {
+                    let _ = write!(line, " <{}>{many}", names.join(" "));
+                }
+            }
+            if a.is_required_set() {
+                line.push_str(" required");
+            }
+            let defaults: Vec<_> = a
+                .get_default_values()
+                .iter()
+                .map(|v| v.to_string_lossy())
+                .collect();
+            if !defaults.is_empty() {
+                let _ = write!(line, " [default: {}]", defaults.join(","));
+            }
+            let possible: Vec<_> = a
+                .get_possible_values()
+                .iter()
+                .map(|v| match v.get_help() {
+                    Some(help) => format!("{} ({help})", v.get_name()),
+                    None => v.get_name().to_string(),
+                })
+                .collect();
+            if !possible.is_empty() {
+                let _ = write!(line, " [possible: {}]", possible.join(" | "));
+            }
+            if a.is_hide_set() {
+                line.push_str(" hidden");
+            }
+            if let Some(help) = a.get_help() {
+                let _ = write!(line, " — {help}");
+            }
+            if let Some(long) = a.get_long_help() {
+                let _ = write!(line, " ¶ {long}");
+            }
+            line
+        })
+        .collect()
+}

@@ -340,3 +340,65 @@ mod tests {
         assert!(require_template_root(tmp.path(), "clone", CLONE_REMEDY).is_err());
     }
 }
+
+/// `yidam clone`'s arguments (#1629). No `--root`: the template is the checkout the shell is
+/// standing in, and the target is named positionally.
+#[derive(clap::Args, Debug)]
+pub struct CloneArgs {
+    /// Directory to create (must not already exist)
+    target: std::path::PathBuf,
+}
+
+impl CloneArgs {
+    /// Run `yidam clone` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        clone(&self.target)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::CloneArgs;
+
+    #[derive(Parser)]
+    struct CloneArgsHarness {
+        #[command(flatten)]
+        args: CloneArgs,
+    }
+
+    fn clone_args(argv: &[&str]) -> Result<CloneArgs, clap::Error> {
+        CloneArgsHarness::try_parse_from(std::iter::once("clone").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn clone_declares_its_target_alone() {
+        assert_eq!(
+            crate::cmd::args::declared::<CloneArgsHarness>(),
+            ["<TARGET> required — Directory to create (must not already exist)"]
+        );
+    }
+
+    #[test]
+    fn clone_target_lands_in_its_field() {
+        let a = clone_args(&["there"]).unwrap();
+        assert_eq!(a.target, Path::new("there"));
+    }
+
+    #[test]
+    fn clone_needs_one_target() {
+        let e = clone_args(&[]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+        let e = clone_args(&["there", "elsewhere"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+
+    #[test]
+    fn clone_takes_no_root() {
+        let e = clone_args(&["--root", "here", "there"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}
