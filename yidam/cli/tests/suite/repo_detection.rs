@@ -193,6 +193,47 @@ fn doctor_reports_a_fresh_clone_as_a_state_rather_than_a_failure() {
     );
 }
 
+/// #1884: a git repository with no `.yidam/` and no pin fails `doctor`'s `repository` row, and
+/// the remedy on that row must be one that works where it is printed. It was `yidam overlay .`,
+/// which refuses in an ordinary project and, in a checkout of the template, is the destructive
+/// case of #1880. The gates name `yidam init` for the same state, so the row names it too, and
+/// this reads it in the text and in `--format json` beside what a gate prints.
+#[test]
+fn doctor_gives_a_git_repository_with_no_corpus_the_remedy_the_gates_give() {
+    let d = plain_git();
+
+    let gate = run(d.path(), &["lint"]);
+    assert_ne!(gate.code, 0, "lint passed a repository with no corpus");
+    assert!(
+        gate.stderr.contains("`yidam init`"),
+        "the gate no longer names `yidam init`, so this test's premise is gone: {}",
+        gate.stderr
+    );
+
+    let text = run(d.path(), &["doctor"]);
+    assert_ne!(text.code, 0, "doctor passed: {}", text.stdout);
+    assert!(
+        text.stdout.contains("→ yidam init"),
+        "the repository row must give the remedy the gates give: {}",
+        text.stdout
+    );
+    assert!(
+        !text.stdout.contains("yidam overlay"),
+        "the repository row sent the reader to `overlay`: {}",
+        text.stdout
+    );
+
+    let json = run(d.path(), &["doctor", "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&json.stdout)
+        .unwrap_or_else(|e| panic!("doctor --json is not JSON ({e}): {}", json.stdout));
+    let row = report["checks"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|c| c["id"] == "repository"))
+        .unwrap_or_else(|| panic!("no repository row: {}", json.stdout));
+    assert_eq!(row["verdict"], "fail", "{row}");
+    assert_eq!(row["remedy"], "yidam init", "{row}");
+}
+
 /// `--version` must answer, and must name the build — not just the crate version.
 ///
 /// Every correctness story here rests on the binary matching the pin in `.yidam.toml`, and

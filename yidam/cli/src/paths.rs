@@ -136,6 +136,11 @@ pub fn is_unbootstrapped_clone(root: &Path) -> bool {
     }
 }
 
+/// The command that writes a corpus into a git repository yidam never bootstrapped. The
+/// refusal below and `yidam doctor`'s `repository` row both name it, from here, so the two
+/// cannot give a reader different next steps for the same state (#1884).
+pub const INIT_COMMAND: &str = "yidam init";
+
 /// Fail unless this directory really is a yidam-derived repository.
 ///
 /// Two callers, and they are the two ways a root is arrived at. [`resolve_root`] calls this
@@ -184,7 +189,7 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
         anyhow::bail!(
             "not a yidam repository: {} has no .yidam/ directory\n  \
              This is a git repository, but not one yidam bootstrapped. Write the smallest \
-             corpus here with `yidam init`, then edit what it wrote. (`yidam clone` and \
+             corpus here with `{INIT_COMMAND}`, then edit what it wrote. (`yidam clone` and \
              `yidam overlay` copy the template out of a yidam checkout, so they only run \
              from one — which is why they are not the first suggestion.)",
             root.display()
