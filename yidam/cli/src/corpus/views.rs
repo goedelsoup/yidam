@@ -337,6 +337,27 @@ pub(crate) mod tests {
         );
     }
 
+    /// An instance that declares no `class:` has a cell that says so with an em dash, the same
+    /// mark the label and description columns use, and not an empty cell or a hyphen.
+    #[test]
+    fn an_instance_with_no_class_reads_as_an_em_dash_in_the_class_column() {
+        let tmp = tempfile::tempdir().unwrap();
+        let corpus = tmp.path().join(".yidam").join("corpus");
+        let dir = corpus.join("person");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("alpha.yml"),
+            "label: alpha\nlinks:\n  - target: o.yml\n",
+        )
+        .unwrap();
+        assert_eq!(
+            render_corpus_index("", &Corpus::open(tmp.path())),
+            "| Instance | Class | Label | Links out | Claims | Lines |\n\
+             |---|---|---|---|---|---|\n\
+             | [alpha.yml](person/alpha.yml) | — | alpha | 1 | — | 3 |"
+        );
+    }
+
     fn index(skills: &[(&str, &str)]) -> String {
         let dir = tempfile::tempdir().unwrap();
         for (file, text) in skills {
@@ -371,6 +392,21 @@ pub(crate) mod tests {
         let out = index(&[("a.md", "---\nname: a\n---\n"), ("b.md", "# prose only\n")]);
         assert!(
             out.starts_with("2 skills: 0 built, 0 stub, 2 unstated."),
+            "{out}"
+        );
+    }
+
+    /// The count line puts each number against its own word. Every other test gives `built`
+    /// and `stub` the same count, so a line that swapped them would read the same.
+    #[test]
+    fn the_count_line_gives_built_and_stub_their_own_counts() {
+        let out = index(&[
+            ("a.md", "---\nname: a\nstatus: built\n---\n"),
+            ("b.md", "---\nname: b\nstatus: built\n---\n"),
+            ("c.md", "---\nname: c\nstatus: stub\n---\n"),
+        ]);
+        assert!(
+            out.starts_with("3 skills: 2 built, 1 stub, 0 unstated.\n\n"),
             "{out}"
         );
     }

@@ -400,4 +400,87 @@ pub(crate) mod tests {
         );
         assert_eq!(issues, 1);
     }
+
+    /// A corpus with nothing in it says so, naming the directory it looked in.
+    #[test]
+    fn an_empty_corpus_says_no_corpus_content_was_found_in_the_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let corpus = Corpus::open(tmp.path());
+        let (text, issues) = render_graph_check(&corpus);
+        assert_eq!(
+            text,
+            format!("No corpus content found in {}.", corpus.dir().display())
+        );
+        assert_eq!(issues, 0);
+    }
+
+    /// The whole text for a corpus with class files nobody can read, in full: the heading, its
+    /// count, and a blank line above each file. Two class files and one instance with an issue,
+    /// so the count in the heading cannot be read off the count of instances.
+    #[test]
+    fn the_rendering_counts_the_class_files_it_could_not_read_under_their_own_heading() {
+        let tmp = repo_with(BROKEN_INSTANCE, BROKEN_SCHEMA);
+        std::fs::write(
+            tmp.path().join(".yidam/corpus/basin.ont.yml"),
+            "class: basin\nlabel: \"Basin\n",
+        )
+        .unwrap();
+
+        let (text, issues) = render_graph_check(&Corpus::open(tmp.path()));
+        let unreadable = |file: &str| {
+            let detail = check(tmp.path())
+                .classes_with_issues
+                .into_iter()
+                .find(|c| c.node.ends_with(file))
+                .unwrap()
+                .issues
+                .remove(0);
+            format!("\n\n  .yidam/corpus/{file}\n    - {detail}")
+        };
+        assert_eq!(
+            text,
+            format!(
+                "Checked 2 instances across 2 classes — 1 clean, 1 with issues:\n\n  \
+                 .yidam/corpus/gage/canyon-outlet.yml\n    - {}\n\n2 class file(s) could \
+                 not be read:{}{}\n\nClasses with schema but no instances: basin",
+                check(tmp.path()).nodes_with_issues[0].issues[0],
+                unreadable("basin.ont.yml"),
+                unreadable("gage.ont.yml"),
+            )
+        );
+        assert_eq!(issues, 1);
+    }
+
+    /// In a projection every finding under the corpus names who wrote it, an instance's and a
+    /// class file's alike; in an authored corpus none does.
+    #[test]
+    fn a_finding_in_a_projection_names_the_producer_and_one_in_an_authored_corpus_does_not() {
+        let note = " — written by `site mirror`; fix it there and re-run the projection";
+        let authored = repo_with(BROKEN_INSTANCE, BROKEN_SCHEMA);
+        let r = check(authored.path());
+        assert!(!r.nodes_with_issues[0].issues[0].contains("written by"));
+        assert!(!r.classes_with_issues[0].issues[0].contains("written by"));
+
+        let projected = repo_with(BROKEN_INSTANCE, BROKEN_SCHEMA);
+        std::fs::write(
+            projected.path().join(".yidam/config.toml"),
+            "[corpus]\nmode = \"projection\"\ngenerated_by = \"site mirror\"\n",
+        )
+        .unwrap();
+        let r = check(projected.path());
+        assert_eq!(
+            r.nodes_with_issues[0].issues[0],
+            format!(
+                "{}{note}",
+                check(authored.path()).nodes_with_issues[0].issues[0]
+            )
+        );
+        assert_eq!(
+            r.classes_with_issues[0].issues[0],
+            format!(
+                "{}{note}",
+                check(authored.path()).classes_with_issues[0].issues[0]
+            )
+        );
+    }
 }
