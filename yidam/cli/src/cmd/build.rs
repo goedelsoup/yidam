@@ -215,6 +215,34 @@ fn render(entries: &[Row], header: &str, empty: &str) -> String {
     rows.join("\n")
 }
 
+/// `yidam crates-index`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct CratesIndexArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl CratesIndexArgs {
+    /// Run `yidam crates-index` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        crates_index(self.root.as_deref())
+    }
+}
+
+/// `yidam packages-index`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct PackagesIndexArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl PackagesIndexArgs {
+    /// Run `yidam packages-index` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        packages_index(self.root.as_deref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,5 +435,75 @@ mod tests {
             ),
             "./"
         );
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{CratesIndexArgs, PackagesIndexArgs};
+
+    #[derive(Parser)]
+    struct CratesIndexArgsHarness {
+        #[command(flatten)]
+        args: CratesIndexArgs,
+    }
+
+    fn crates_index_args(argv: &[&str]) -> Result<CratesIndexArgs, clap::Error> {
+        CratesIndexArgsHarness::try_parse_from(
+            std::iter::once("crates-index").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn crates_index_bare_reads_here() {
+        let a = crates_index_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn crates_index_root_lands_in_its_field() {
+        let a = crates_index_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn crates_index_refuses_a_format_it_does_not_take() {
+        let e = crates_index_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+
+    #[derive(Parser)]
+    struct PackagesIndexArgsHarness {
+        #[command(flatten)]
+        args: PackagesIndexArgs,
+    }
+
+    fn packages_index_args(argv: &[&str]) -> Result<PackagesIndexArgs, clap::Error> {
+        PackagesIndexArgsHarness::try_parse_from(
+            std::iter::once("packages-index").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn packages_index_bare_reads_here() {
+        let a = packages_index_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn packages_index_root_lands_in_its_field() {
+        let a = packages_index_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn packages_index_refuses_a_format_it_does_not_take() {
+        let e = packages_index_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
     }
 }

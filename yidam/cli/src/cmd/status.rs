@@ -490,6 +490,38 @@ fn humanize_age(secs: u64) -> String {
     }
 }
 
+/// `yidam status`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct StatusArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl StatusArgs {
+    /// Run `yidam status` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        status(self.root.as_deref(), self.format.value)
+    }
+}
+
+/// `yidam index-status`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct IndexStatusArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
+}
+
+impl IndexStatusArgs {
+    /// Run `yidam index-status` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        index_status(self.root.as_deref(), self.format.value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -557,5 +589,77 @@ mod tests {
                 "diverged at unix {ts}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{IndexStatusArgs, StatusArgs};
+
+    #[derive(Parser)]
+    struct StatusArgsHarness {
+        #[command(flatten)]
+        args: StatusArgs,
+    }
+
+    fn status_args(argv: &[&str]) -> Result<StatusArgs, clap::Error> {
+        StatusArgsHarness::try_parse_from(std::iter::once("status").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn status_bare_reads_here_as_text() {
+        let a = status_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn status_flags_land_in_their_own_fields() {
+        let a = status_args(&["--format", "json", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn status_refuses_a_format_it_does_not_have() {
+        let e = status_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+
+    #[derive(Parser)]
+    struct IndexStatusArgsHarness {
+        #[command(flatten)]
+        args: IndexStatusArgs,
+    }
+
+    fn index_status_args(argv: &[&str]) -> Result<IndexStatusArgs, clap::Error> {
+        IndexStatusArgsHarness::try_parse_from(
+            std::iter::once("index-status").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn index_status_bare_reads_here_as_text() {
+        let a = index_status_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(!a.format.value.is_json());
+    }
+
+    #[test]
+    fn index_status_flags_land_in_their_own_fields() {
+        let a = index_status_args(&["--format", "json", "--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn index_status_refuses_a_format_it_does_not_have() {
+        let e = index_status_args(&["--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
     }
 }

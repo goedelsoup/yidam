@@ -3398,6 +3398,21 @@ fn human_size(n: u64) -> String {
     "0 bytes".to_string()
 }
 
+/// `yidam vault-status`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct VaultStatusArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+}
+
+impl VaultStatusArgs {
+    /// Run `yidam vault-status` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        // `true`: typed by hand, so it says it writes the README. `yidam regen` passes `false`.
+        vault_status(self.root.as_deref(), true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6346,5 +6361,44 @@ mod tests {
             verify_nothing(&Cache::at("/var/cache/yidam")),
             "Nothing cached at /var/cache/yidam."
         );
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::VaultStatusArgs;
+
+    #[derive(Parser)]
+    struct VaultStatusArgsHarness {
+        #[command(flatten)]
+        args: VaultStatusArgs,
+    }
+
+    fn vault_status_args(argv: &[&str]) -> Result<VaultStatusArgs, clap::Error> {
+        VaultStatusArgsHarness::try_parse_from(
+            std::iter::once("vault-status").chain(argv.iter().copied()),
+        )
+        .map(|h| h.args)
+    }
+
+    #[test]
+    fn vault_status_bare_reads_here() {
+        let a = vault_status_args(&[]).unwrap();
+        assert!(a.root.as_deref().is_none());
+    }
+
+    #[test]
+    fn vault_status_root_lands_in_its_field() {
+        let a = vault_status_args(&["--root", "there"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+    }
+
+    #[test]
+    fn vault_status_refuses_a_format_it_does_not_take() {
+        let e = vault_status_args(&["--format", "json"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
     }
 }
