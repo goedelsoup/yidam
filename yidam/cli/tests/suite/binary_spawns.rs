@@ -23,8 +23,9 @@
 //!    with the link on `PATH`, `mise` whose tasks resolve the pin, `git` running the hook. A
 //!    scan cannot tell which program will, so such a file writes no `Command::new(..)` at
 //!    all and starts everything through `common::cleared(..)`, which gives any program the
-//!    environment `common::yidam()` gives the binary (#1638). The files that still do are
-//!    listed in [`STILL_STARTS_BY_HAND`], with what they start, and the list is re-checked.
+//!    environment `common::yidam()` gives the binary (#1638). No file is excused: the last two
+//!    that started a program by hand, `mcpb_bundle` and `walkthrough_transcripts`, moved onto
+//!    the helper, and with them the list that excused them, which could only shrink.
 //!
 //! The first scan is the one that holds. It forbids the *name*, as `git_spawns` forbids the
 //! `"git"` literal, because resolving what an arbitrary expression evaluates to needs a
@@ -87,25 +88,6 @@ const MAY_NAME_THE_BINARY: &[(&str, &str)] = &[
     (
         "tests/suite/walkthrough_transcripts.rs",
         "puts its directory on `PATH` for a script that shells out to `yidam`",
-    ),
-];
-
-/// Files of [`MAY_NAME_THE_BINARY`] that still start a program with `Command::new(..)`, and
-/// what reaches the build through it.
-///
-/// May only shrink. Each entry is re-checked by
-/// [`every_exemption_is_still_describing_its_file`], and moving one onto `common::cleared(..)`
-/// means deleting it here.
-const STILL_STARTS_BY_HAND: &[(&str, &str)] = &[
-    (
-        "tests/suite/mcpb_bundle.rs",
-        "starts the copy packed into the bundle as the manifest's own command line, and \
-         `render-manifest.sh`, both in the suite's inherited environment",
-    ),
-    (
-        "tests/suite/walkthrough_transcripts.rs",
-        "starts `sh` for a page's setup fence with the build's directory on `PATH`, and the \
-         fence runs `yidam vault put` in the suite's inherited environment",
     ),
 ];
 
@@ -421,10 +403,9 @@ fn the_cleared_helper_is_the_binary_s_environment() {
 /// the copy, the link or the hook it made, and inherit the shell's environment (#1638).
 #[test]
 fn a_file_holding_the_binary_starts_everything_through_the_helper() {
-    let excused: Vec<&str> = STILL_STARTS_BY_HAND.iter().map(|(f, _)| *f).collect();
     let mut offenders = Vec::new();
     for (path, text) in test_sources() {
-        if path == THIS_FILE || path == HELPER || excused.contains(&path.as_str()) {
+        if path == THIS_FILE || path == HELPER {
             continue;
         }
         if !names_the_binary(&text) {
@@ -496,21 +477,6 @@ fn every_exemption_is_still_describing_its_file() {
             direct_spawns(&text).is_empty(),
             "{file} is exempted as not starting the binary ({why}) and it does. Move it onto \
              `common::yidam()`; it does not belong on this list."
-        );
-    }
-    let named: Vec<&str> = MAY_NAME_THE_BINARY.iter().map(|(f, _)| *f).collect();
-    for (file, what) in STILL_STARTS_BY_HAND {
-        assert!(
-            named.contains(file),
-            "{file} is excused for starting a program by hand ({what}) and is not on \
-             MAY_NAME_THE_BINARY, so the rule it is excused from does not apply. Delete the entry."
-        );
-        let text = std::fs::read_to_string(crate_dir().join(file))
-            .unwrap_or_else(|e| panic!("{file} is excused and unreadable: {e} ({what})"));
-        assert!(
-            !hand_starts(&text).is_empty(),
-            "{file} is excused for starting a program by hand ({what}) and no longer does. \
-             Delete the entry."
         );
     }
 }

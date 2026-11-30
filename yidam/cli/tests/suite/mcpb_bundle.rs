@@ -17,7 +17,7 @@
 use crate::common::repo_root;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::common;
 
@@ -25,8 +25,10 @@ fn renderer() -> PathBuf {
     repo_root().join("render-manifest.sh")
 }
 
+/// Run in the environment `common::yidam()` gives the binary, as everything this file starts
+/// is (#1638); the script needs only `sh` and `cat`, found on the handed-on `PATH`.
 fn render(version: &str, platform: &str) -> std::process::Output {
-    Command::new(renderer())
+    common::cleared(renderer())
         .args([version, platform])
         .current_dir(repo_root())
         .output()
@@ -390,7 +392,10 @@ fn the_bundle_serves_the_corpus_its_manifest_names() {
         })
         .collect();
 
-    let mut child = Command::new(&command)
+    // A copy of the build, so in the environment `common::yidam()` gives the binary, with
+    // nothing added: Claude Desktop hands a server none of the developer's shell either, and
+    // otherwise an exported variable reaches the binary under test (#1638).
+    let mut child = common::cleared(&command)
         .args(&args)
         .current_dir(elsewhere.path())
         .stdin(Stdio::piped())
