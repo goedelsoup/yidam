@@ -1220,6 +1220,93 @@ fn status_over_a_corpus_that_names_nothing_says_so() {
     assert_eq!(r.stdout, "The corpus names no artifacts.\n", "{}", r.stderr);
 }
 
+/// The last line of a status counts what it looked at, with its plural, in the words of the
+/// scope it was asked about — the corpus, or the one vault `--vault` narrowed it to.
+#[test]
+fn status_ends_with_how_many_artifacts_it_looked_at() {
+    let vault = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    entry(
+        tmp.path(),
+        "one",
+        &cached(tmp.path(), &cache, b"the first"),
+        "",
+    );
+
+    let r = run(tmp.path(), &cache, &["vault", "status"]);
+    assert_eq!(
+        r.ok().stdout.lines().last(),
+        Some("1 artifact named by the corpus"),
+        "{}",
+        r.said()
+    );
+
+    entry(
+        tmp.path(),
+        "two",
+        &cached(tmp.path(), &cache, b"the second"),
+        "",
+    );
+    let r = run(tmp.path(), &cache, &["vault", "status"]);
+    assert_eq!(
+        r.ok().stdout.lines().last(),
+        Some("2 artifacts named by the corpus"),
+        "{}",
+        r.said()
+    );
+
+    let r = run(
+        tmp.path(),
+        &cache,
+        &["vault", "status", "--vault", "default"],
+    );
+    assert_eq!(
+        r.ok().stdout.lines().last(),
+        Some("2 artifacts routed to `default`"),
+        "{}",
+        r.said()
+    );
+}
+
+/// **A store that cannot be opened fails the status, under its own heading, and no total is
+/// printed** — a count beneath a store nobody asked would read as a finished run. The url's
+/// scheme is one no build understands, so the open is refused before anything is contacted.
+#[test]
+fn a_remote_status_over_a_store_that_cannot_be_opened_fails_without_a_total() {
+    let tmp = repo(Some(
+        "[vault.default]\nurl = \"ftp://example.invalid/vault\"\n\
+         audience = \"the test suite\"\n",
+    ));
+    let cache = tmp.path().join("cache");
+    entry(
+        tmp.path(),
+        "paper",
+        &cached(tmp.path(), &cache, b"a paper"),
+        "",
+    );
+
+    let r = run(tmp.path(), &cache, &["vault", "status", "--remote"]);
+    r.failed();
+    assert!(
+        r.stderr.contains(
+            "vault url \"ftp://example.invalid/vault\" has no scheme this build understands."
+        ),
+        "{}",
+        r.said()
+    );
+    assert!(
+        has_line(&r.stdout, "default — the test suite"),
+        "{}",
+        r.said()
+    );
+    assert!(
+        !r.stdout.contains("named by the corpus"),
+        "no total after a failed open: {}",
+        r.said()
+    );
+}
+
 /// `pull --vault` touches only that store, so a corpus can fetch what one runner can reach.
 #[test]
 fn pull_can_be_narrowed_to_one_store() {
