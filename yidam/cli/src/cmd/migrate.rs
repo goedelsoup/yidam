@@ -1304,7 +1304,7 @@ fn plan_edge_retarget(
                 continue;
             };
             let resolved = slash(&resolve_target(Path::new(&id), target));
-            let lands_in = resolved.split('/').next().unwrap_or_default();
+            let lands_in = crate::paths::class_of_path(Path::new(&resolved));
             if lands_in == new_target {
                 continue;
             }

@@ -1717,7 +1717,7 @@ mod tests {
     }
 
     /// #1637: what `list_nodes` lists from a corpus on disk names each `x` node by its whole
-    /// path. The class it shows is the directory holding the file, as it was.
+    /// path. The class it shows is its first directory under the corpus (#1958).
     #[test]
     fn list_nodes_names_a_nested_node_by_its_whole_path() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -1738,6 +1738,6 @@ mod tests {
             .iter()
             .filter_map(|n| n["class"].as_str())
             .collect();
-        assert_eq!(classes, ["b", "b", "a", "b"], "{result}");
+        assert_eq!(classes, ["a", "a", "a", "c"], "{result}");
     }
 }

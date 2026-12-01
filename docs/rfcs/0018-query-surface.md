@@ -510,7 +510,7 @@ A rejected query **emits its report and exits 1**. That is the shape four comman
 have — `doctor`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L963)), `regen`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L700)), `rename`
-([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L901)) and `index-verify`
+([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L900)) and `index-verify`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L260)) all print, then
 fail.
 
@@ -697,8 +697,8 @@ matter of plumbing:
 
 | What a query at a commit needs | What `replay` does |
 |---|---|
-| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch parses each class file `is_class` admits into a `Class` held per stem, dropped when the file is deleted ([`history.rs:408-420`](../../yidam/cli/src/cmd/lint/history.rs#L408-L420): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
-| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:439-441`](../../yidam/cli/src/cmd/lint/history.rs#L439-L441): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
+| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch parses each class file `is_class` admits into a `Class` held per stem, dropped when the file is deleted ([`history.rs:406-418`](../../yidam/cli/src/cmd/lint/history.rs#L406-L418): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
+| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:437-439`](../../yidam/cli/src/cmd/lint/history.rs#L437-L439): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
 | relationship names on edges | `targets_of` drops them ([`history.rs:80`](../../yidam/cli/src/cmd/lint/history.rs#L80): *".filter_map(\|l\| l.target.as_ref())"*) |
 | a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](../../yidam/cli/src/cmd/lint/history.rs#L120-L130)) — genesis to HEAD, always |
 

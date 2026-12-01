@@ -818,9 +818,9 @@ pub fn survey(root: &Path) -> Vec<Standing> {
             deps.get_key_value(package).and_then(|(k, _)| fields.get(k)),
         ) {
             (Some(text), Some(fields)) => {
-                let class = target.split('/').next().unwrap_or_default();
+                let class = crate::paths::class_of_path(Path::new(target));
                 let mut seen: Vec<&'static str> =
-                    crate::claims::claims_in_node(text, fields.for_class(class))
+                    crate::claims::claims_in_node(text, fields.for_class(&class))
                         .into_iter()
                         .map(|c| c.standing)
                         .collect();

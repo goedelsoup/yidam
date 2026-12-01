@@ -342,19 +342,19 @@ fn a_nested_node_is_named_by_its_whole_path_in_every_export() {
     let src = tempfile::tempdir().unwrap();
     let corpus = src.path().join(".yidam/corpus");
     for (rel, body) in [
-        ("a.ont.yml", "properties: []\n"),
         (
-            "b.ont.yml",
-            "properties: []\nedges:\n  - relationship: cites\n    target: b\n",
+            "a.ont.yml",
+            "properties: []\nedges:\n  - relationship: cites\n    target: a\n",
         ),
         ("c.ont.yml", "properties: []\n"),
+        // `b` is a subdirectory, not a class: each node is its top directory's (#1958).
         (
             "a/b/x.yml",
-            "class: b\nlabel: X in a\nlinks:\n  - target: y.yml\n    relationship: cites\n",
+            "class: a\nlabel: X in a\nlinks:\n  - target: y.yml\n    relationship: cites\n",
         ),
-        ("a/b/y.yml", "class: b\nlabel: Y in a\n"),
+        ("a/b/y.yml", "class: a\nlabel: Y in a\n"),
         ("a/z.yml", "class: a\nlabel: Z\n"),
-        ("c/b/x.yml", "class: b\nlabel: X in c\n"),
+        ("c/b/x.yml", "class: c\nlabel: X in c\n"),
     ] {
         let path = corpus.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -422,9 +422,9 @@ fn a_nested_node_is_named_by_its_whole_path_in_every_export() {
             })
             .collect()
     };
-    assert_eq!(ids("b"), ["a/b/x", "a/b/y", "c/b/x"]);
-    assert_eq!(ids("a"), ["a/z"]);
-    let edges = std::fs::read_to_string(feed.join("edge_b__cites.ndjson")).unwrap();
+    assert_eq!(ids("a"), ["a/b/x", "a/b/y", "a/z"]);
+    assert_eq!(ids("c"), ["c/b/x"]);
+    let edges = std::fs::read_to_string(feed.join("edge_a__cites.ndjson")).unwrap();
     assert_eq!(edges.lines().count(), 1, "{edges}");
     assert!(
         edges.contains("/node/a/b/x\"") && edges.contains("/node/a/b/y\""),

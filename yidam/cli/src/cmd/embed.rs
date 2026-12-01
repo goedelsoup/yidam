@@ -405,6 +405,19 @@ fn record_path(embeddings_dir: &Path, dir: &str, source: &Path) -> PathBuf {
     embeddings_dir.join(dir).join(format!("{stem}.json"))
 }
 
+/// Where `embed` writes the record for the corpus node at `path`, whose class is `class`.
+///
+/// Filed by the node's own directory under the corpus, not its class: `gage/x.yml` and
+/// `gage/sub/x.yml` are one class and two nodes (#1958), and need two records.
+fn node_record_path(embeddings_dir: &Path, corpus_dir: &Path, path: &Path, class: &str) -> PathBuf {
+    let dir = path
+        .parent()
+        .and_then(|d| d.strip_prefix(corpus_dir).ok())
+        .map(crate::paths::slash)
+        .unwrap_or_else(|| class.to_string());
+    record_path(embeddings_dir, &dir, path)
+}
+
 /// Remove every record under `embeddings_dir` that is not in `keep`, and any directory that
 /// leaves empty. Returns how many records were removed.
 ///
@@ -525,7 +538,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
         // same rule from the file on disk. Two functions were what RFC-0033 §4.5 declined to
         // push a class filter on.
         let class = class_of_path(path);
-        let out = record_path(&embeddings_dir, &class, path);
+        let out = node_record_path(&embeddings_dir, &corpus_dir, path, &class);
         if let Some(e) = &node.malformed {
             eprintln!("[warn] skipping {}: {e}", node.rel);
             skipped += 1;
@@ -840,6 +853,22 @@ mod tests {
     #[test]
     fn a_dry_run_is_off_by_default() {
         assert!(!EmbedOptions::default().dry_run);
+    }
+
+    /// #1958: a nested node is its top directory's class, and its record is still filed under
+    /// its own directory, so `gage/x.yml` and `gage/sub/x.yml` do not overwrite each other.
+    #[test]
+    fn a_nested_node_s_record_is_filed_under_its_directory_not_its_class() {
+        let emb = Path::new("/r/.yidam/embeddings");
+        let corpus = Path::new("/r/.yidam/corpus");
+        let nested = corpus.join("gage/sub/x.yml");
+        let flat = corpus.join("gage/x.yml");
+        let out = node_record_path(emb, corpus, &nested, &class_of_path(&nested));
+        assert_eq!(out, emb.join("gage/sub/x.json"));
+        assert_ne!(
+            out,
+            node_record_path(emb, corpus, &flat, &class_of_path(&flat))
+        );
     }
 
     /// A record this run did not write is removed, and so is the directory it leaves empty:

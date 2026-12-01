@@ -15,17 +15,26 @@ pub struct OntClass {
     pub content: Vec<u8>,
 }
 
-/// A single corpus instance `.yml` file, including its parent class name.
+/// The class of an instance at `rel` under the corpus: [`crate::paths::class_of_path`], with
+/// the `unknown` this module has always answered for a file with no directory.
+fn class_of_rel(rel: &Path) -> String {
+    match crate::paths::class_of_path(rel) {
+        c if c.is_empty() => "unknown".to_string(),
+        c => c,
+    }
+}
+
+/// A single corpus instance `.yml` file, including its class name.
 pub struct InstanceFile {
-    /// The name of the directory holding the file: `b` for `a/b/x.yml`.
+    /// The first directory under the corpus: `a` for `a/b/x.yml`, by
+    /// [`crate::paths::class_of_path`] (#1958). `unknown` for a file with no directory.
     pub class: String,
     /// The file's own name: `x.yml` for `a/b/x.yml`.
     pub filename: String,
     /// The path under the corpus directory, with forward slashes: `a/b/x.yml`.
     ///
-    /// What names the node (#1637). `class` and `filename` are its last two segments, and
-    /// for a node below its class directory they are not enough: `a/b/x.yml` and
-    /// `c/b/x.yml` share both.
+    /// What names the node (#1637). `class` and `filename` are not enough for a node below
+    /// its class directory: `a/b/x.yml` and `a/c/x.yml` share both.
     pub rel: String,
     pub content: Vec<u8>,
 }
@@ -36,12 +45,7 @@ impl InstanceFile {
     pub fn new(rel: impl Into<String>, content: Vec<u8>) -> Self {
         let rel = rel.into();
         let path = Path::new(&rel);
-        let class = path
-            .parent()
-            .and_then(|d| d.file_name())
-            .and_then(|n| n.to_str())
-            .unwrap_or("unknown")
-            .to_string();
+        let class = class_of_rel(path);
         let filename = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -192,6 +196,7 @@ pub fn test_provenance() -> Provenance {
 ///
 /// Under the class rule `a/b/x.yml` and `c/b/x.yml` were both `b/x`, and `x`'s link to
 /// `y.yml` resolved to `b/y`. Each is a node of its own now, and the link reaches `a/b/y`.
+/// Each node is its top directory's class (#1958), and says so.
 #[cfg(test)]
 pub(crate) mod nested_fixture {
     use super::{DomainModel, InstanceFile, RenderedViews};
@@ -201,11 +206,11 @@ pub(crate) mod nested_fixture {
     pub(crate) const FILES: &[(&str, &str)] = &[
         (
             "a/b/x.yml",
-            "class: b\nlabel: X in a\nlinks:\n  - target: y.yml\n    relationship: cites\n",
+            "class: a\nlabel: X in a\nlinks:\n  - target: y.yml\n    relationship: cites\n",
         ),
-        ("a/b/y.yml", "class: b\nlabel: Y in a\n"),
+        ("a/b/y.yml", "class: a\nlabel: Y in a\n"),
         ("a/z.yml", "class: a\nlabel: Z\n"),
-        ("c/b/x.yml", "class: b\nlabel: X in c\n"),
+        ("c/b/x.yml", "class: c\nlabel: X in c\n"),
     ];
 
     /// The ids the four nodes are, in id order.
@@ -235,7 +240,7 @@ pub(crate) mod nested_fixture {
     /// The fixture on disk, in a git repository at `root`, with one class file per class.
     pub(crate) fn stage(root: &Path) {
         crate::git::fixture::init(root);
-        for class in ["a", "b", "c"] {
+        for class in ["a", "c"] {
             crate::git::fixture::write(
                 root,
                 &format!(".yidam/corpus/{class}.ont.yml"),
@@ -440,12 +445,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
         // `class` and `filename` off the native path, as before #1637, so a `\` in a file
         // name on a platform where it is not a separator changes neither; `rel` is slashed
         // as every other reader's path is before it becomes an id.
-        let class = path
-            .parent()
-            .and_then(|d| d.file_name())
-            .and_then(|n| n.to_str())
-            .unwrap_or("unknown")
-            .to_string();
+        let class = class_of_rel(path.strip_prefix(&corpus_dir).unwrap_or(&path));
         let filename = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -884,22 +884,15 @@ pub fn dependency_corpus_nodes(corpus_dir: &Path, package: &str) -> Vec<NodeView
             continue; // `<name>.ont.yml` schema files sit beside the class directories
         }
         let class = class_entry.file_name().to_string_lossy().into_owned();
-        dependency_dir_nodes(
-            corpus_dir,
-            &class_entry.path(),
-            &class,
-            &class,
-            package,
-            &mut out,
-        );
+        dependency_dir_nodes(corpus_dir, &class_entry.path(), &class, package, &mut out);
     }
     out
 }
 
 /// The nodes in one directory of a dependency's corpus, and in every directory below it.
 ///
-/// `dir_rel` is `dir` under `corpus_dir` with forward slashes; `class` is `dir`'s own name,
-/// which is what [`load_domain_model`] calls the class of a file in it. A node below its
+/// `dir_rel` is `dir` under `corpus_dir` with forward slashes, and a node's class is read off
+/// its path under the corpus as [`load_domain_model`] reads it (#1958). A node below its
 /// class directory is read and named by its whole path (#1637), as it is in this repository's
 /// own corpus: a bundle writes it there. A link is resolved from the file read, against the
 /// dependency's own corpus directory, so one inside the package is the id its node has here.
@@ -907,7 +900,6 @@ fn dependency_dir_nodes(
     corpus_dir: &Path,
     dir: &Path,
     dir_rel: &str,
-    class: &str,
     package: &str,
     out: &mut Vec<NodeView>,
 ) {
@@ -922,7 +914,7 @@ fn dependency_dir_nodes(
         let name = f.file_name().to_string_lossy().into_owned();
         if path.is_dir() {
             let sub = format!("{dir_rel}/{}", crate::paths::slash_str(&name));
-            dependency_dir_nodes(corpus_dir, &path, &sub, &name, package, out);
+            dependency_dir_nodes(corpus_dir, &path, &sub, package, out);
             continue;
         }
         if path.extension().and_then(|e| e.to_str()) != Some("yml") {
@@ -951,7 +943,7 @@ fn dependency_dir_nodes(
             .collect();
         out.push(NodeView {
             id: id.into_string(),
-            class: class.to_string(),
+            class: class_of_rel(Path::new(&rel)),
             label: parsed.label.unwrap_or_default(),
             description: parsed.description.unwrap_or_default(),
             content,
@@ -977,15 +969,15 @@ mod tests {
 
     /// #1637: the two `x` nodes are two nodes, each named by its whole path, and `x`'s link
     /// to its sibling reaches the id the sibling has. The node directly under its class
-    /// directory is `a/z`, as it always was; every node's class is still the directory
-    /// holding its file.
+    /// directory is `a/z`, as it always was; every node's class is the first directory under
+    /// the corpus (#1958).
     #[test]
     fn corpus_nodes_names_a_nested_node_by_its_whole_path() {
         let nodes = corpus_nodes(&nested_fixture::model());
         let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(ids, nested_fixture::IDS);
         let classes: Vec<&str> = nodes.iter().map(|n| n.class.as_str()).collect();
-        assert_eq!(classes, ["b", "b", "a", "b"]);
+        assert_eq!(classes, ["a", "a", "a", "c"]);
         assert_eq!(
             nodes[0].links,
             vec![("a/b/y".to_string(), "cites".to_string())]
@@ -1034,6 +1026,8 @@ mod tests {
         let nodes = dependency_corpus_nodes(&corpus, "upstream");
         let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(ids, ["gage/mill-creek", "gage/sub/outlet", "site/dam"]);
+        let classes: Vec<&str> = nodes.iter().map(|n| n.class.as_str()).collect();
+        assert_eq!(classes, ["gage", "gage", "site"]);
         assert!(nodes
             .iter()
             .all(|n| n.origin.as_deref() == Some("upstream")));
@@ -1049,9 +1043,17 @@ mod tests {
         let rels: Vec<&str> = model.instances.iter().map(|i| i.rel.as_str()).collect();
         assert_eq!(rels, ["a/b/x.yml", "a/b/y.yml", "a/z.yml", "c/b/x.yml"]);
         let classes: Vec<&str> = model.instances.iter().map(|i| i.class.as_str()).collect();
-        assert_eq!(classes, ["b", "b", "a", "b"]);
+        assert_eq!(classes, ["a", "a", "a", "c"]);
         let ids: Vec<String> = corpus_nodes(&model).into_iter().map(|n| n.id).collect();
         assert_eq!(ids, nested_fixture::IDS);
+    }
+
+    /// A file directly under the corpus has no class directory, and its class is `unknown`, not
+    /// the empty string.
+    #[test]
+    fn a_file_with_no_class_directory_is_of_class_unknown() {
+        assert_eq!(class_of_rel(Path::new("x.yml")), "unknown");
+        assert_eq!(class_of_rel(Path::new("a/x.yml")), "a");
     }
 
     use crate::git::fixture::init as init_git_repo;

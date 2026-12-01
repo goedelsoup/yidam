@@ -203,9 +203,9 @@ an error.
 **It is pushed now (#837), because the premise turned out to be checkable rather than hopeful.**
 A class is a function of a path, and a row carries the path its class was derived from. So the
 two derivations can disagree only if the *derivation* differed between the binary that built the
-index and this one — never because a node moved, since a node's class **is** its parent
-directory: a move changes the path too, and the ownership residual already rejects a row whose
-path names no node.
+index and this one — never because a node moved, since a node's class **is** its first
+directory under the corpus (#1958): a move changes the path too, and the ownership residual
+already rejects a row whose path names no node.
 
 That turns a premise held per row into a question an index can be asked once. Two things answer
 it:
@@ -216,11 +216,11 @@ it:
   corpora and checks every record written (45 nodes, 14 classes, measured 2026-09-20) — because
   a shared function says nothing about records already on disk.
 - **An index declares whether its own rows satisfy the rule.** `index-build` checks every record
-  it indexes and writes `class_source: "parent-directory"` into `embed.config.json` only when
-  all of them do, so the claim is earned over the actual rows rather than asserted by whichever
-  binary happened to run. That document already travels everywhere an index goes, including into
-  a vector bucket as the witness record, so a remote reader gets the answer on a fetch it
-  already makes.
+  it indexes and writes `class_source: "top-directory"` into `embed.config.json` only when
+  all of them do (`"parent-directory"` before #1958, read now as no claim), so the claim is
+  earned over the actual rows rather than asserted by whichever binary happened to run. That
+  document already travels everywhere an index goes, including into a vector bucket as the
+  witness record, so a remote reader gets the answer on a fetch it already makes.
 
 `Filter::as_applied` is where the two meet: a filter naming nodes is applied by an index that
 vouches for its class metadata and widened to `any()` by one that does not. Every index built

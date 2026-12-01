@@ -16,6 +16,10 @@
     "rationale": "Either the class file was never written or the instance misspells it. Both leave the node unvalidatable, and a misspelling additionally splits one class into two that no query will join."
   },
   {
+    "id": "class-directory-mismatch",
+    "rationale": "A node's class is the first directory under the corpus, and `query`, `embed`, `lint` and the exports read it there. `graph` and `status` read the `class:` field. A node where the two differ is a different class to different commands, and is held to a schema its own field does not name."
+  },
+  {
     "id": "orphan-out",
     "rationale": "Every node must carry at least one outgoing edge. A node with none is unreachable by traversal from anywhere, which in a graph whose value is its connectivity means it is not in the graph at all. A class whose instances legitimately end a path — a root, a glossary entry, a terminal source — says so with `outgoing: optional`."
   },

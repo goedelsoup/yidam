@@ -235,11 +235,9 @@ pub(crate) fn is_class(path: &str) -> bool {
         .is_some_and(|r| r.ends_with(".ont.yml") && !r.contains('/'))
 }
 
-/// The class a node belongs to, from its path.
-pub(crate) fn class_of(path: &str) -> &str {
-    path.strip_prefix(".yidam/corpus/")
-        .and_then(|r| r.split('/').next())
-        .unwrap_or_default()
+/// The class a node belongs to, from its repo-relative path: [`crate::paths::class_of_path`].
+pub(crate) fn class_of(path: &str) -> String {
+    crate::paths::class_of_path(std::path::Path::new(path))
 }
 
 /// What a class definition says about being pointed at.
@@ -336,9 +334,9 @@ pub(crate) struct Frame<'a> {
 impl Frame<'_> {
     /// Nodes nothing points at, excluding those the ontology says nothing should.
     pub fn orphans(&self) -> impl Iterator<Item = &String> {
-        self.out
-            .keys()
-            .filter(move |n| !self.cited.contains(*n) && !self.source_classes.contains(class_of(n)))
+        self.out.keys().filter(move |n| {
+            !self.cited.contains(*n) && !self.source_classes.contains(&class_of(n))
+        })
     }
 }
 
@@ -536,7 +534,7 @@ fn is_open(path: &str, content: &str, fields: &crate::claims::ClaimFields) -> bo
     // `open-questions` make, and asking differently here would date a condition those
     // reports do not agree is holding. The fallback is this reader's own: a historical node
     // that named no class still lived in a class directory.
-    let class = inst.class.unwrap_or_else(|| class_of(path).to_string());
+    let class = inst.class.unwrap_or_else(|| class_of(path));
     crate::claims::owes(&label, content, fields.for_class(&class))
 }
 

@@ -54,10 +54,10 @@ pub(crate) fn key_of(node: &str) -> String {
     crate::corpus::NodeId::typed(node, crate::corpus::CORPUS_DIR).into_string()
 }
 
-/// The `.ont.yml` stem a corpus key's node belongs to: the directory it sits in.
+/// The `.ont.yml` stem a corpus key's node belongs to: its first directory.
 ///
 /// [`crate::paths::class_of_path`] over the key, which is the node's path under the corpus
-/// root less its extension, so both answer the same for the same node — the directory, never
+/// root less its extension, so both answer the same for the same node — that directory, never
 /// the `class:` the file declares.
 pub(crate) fn class_of_key(key: &str) -> String {
     crate::paths::class_of_path(Path::new(key))

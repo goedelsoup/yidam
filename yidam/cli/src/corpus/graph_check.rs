@@ -152,12 +152,7 @@ pub(crate) fn graph_check_data(corpus: &Corpus) -> GraphCheckReport {
 
     let classes_with_instances: std::collections::HashSet<String> = instances
         .iter()
-        .filter_map(|p| {
-            p.parent()
-                .and_then(|d| d.file_name())
-                .and_then(|n| n.to_str())
-                .map(|s| s.to_string())
-        })
+        .map(|p| crate::paths::class_of_path(p))
         .collect();
     let mut classes_without_instances: Vec<String> = defined_classes
         .iter()
@@ -326,6 +321,25 @@ pub(crate) mod tests {
         };
         assert!(!broken(true));
         assert!(broken(false));
+    }
+
+    /// #1958: a class whose only instances sit in a directory below its own still has
+    /// instances, because a node's class is the first directory under the corpus.
+    #[test]
+    fn a_class_whose_instances_are_all_nested_is_not_without_instances() {
+        let tmp = repo_with(SOUND_INSTANCE, SOUND_SCHEMA);
+        let gage = tmp.path().join(".yidam/corpus/gage");
+        std::fs::create_dir_all(gage.join("sub")).unwrap();
+        for name in ["canyon-outlet.yml", "valley-bridge.yml"] {
+            std::fs::rename(gage.join(name), gage.join("sub").join(name)).unwrap();
+        }
+        let r = check(tmp.path());
+        assert!(r.passed, "{:?}", r.nodes_with_issues);
+        assert!(
+            r.classes_without_instances.is_empty(),
+            "{:?}",
+            r.classes_without_instances
+        );
     }
 
     /// **The report contradicted the file.** An instance nobody could read arrived here as

@@ -642,17 +642,16 @@ links:
         assert!(runner.contains("region.sql"), "{runner}");
     }
 
-    /// The fixture #1637 is about, with a class file for each class directory and `b`'s
+    /// The fixture #1637 is about, with a class file for each top directory and `a`'s
     /// `cites` edge declared, so `x`'s link to its sibling has a table to land in.
     fn nested(extra: Option<InstanceFile>) -> DomainModel {
         let mut m = crate::model::nested_fixture::model();
         m.provenance.genesis_hash = Some("0123456789abcdef0123".into());
         m.provenance.corpus_id = Some("0123456789ab".into());
         m.classes = [
-            ("a", "properties: []\n"),
             (
-                "b",
-                "properties: []\nedges:\n  - relationship: cites\n    target: b\n",
+                "a",
+                "properties: []\nedges:\n  - relationship: cites\n    target: a\n",
             ),
             ("c", "properties: []\n"),
         ]
@@ -668,8 +667,8 @@ links:
 
     /// #1637: the two `x` nodes are two rows keyed on their whole paths, the node directly
     /// under its class directory is keyed as it always was, and `x`'s link to its sibling is
-    /// an edge row to the sibling's id. Each row lands in the table of the directory holding
-    /// its file.
+    /// an edge row to the sibling's id. Each row lands in the table of its top directory
+    /// (#1958).
     #[test]
     fn a_nested_node_is_a_row_of_its_own_and_its_link_reaches_its_sibling() {
         let m = nested(None);
@@ -685,9 +684,9 @@ links:
                 .map(|r| r["id"].as_str().unwrap().to_string())
                 .collect()
         };
-        assert_eq!(ids("b"), [node("a/b/x"), node("a/b/y"), node("c/b/x")]);
-        assert_eq!(ids("a"), [node("a/z")]);
-        let edges = lines(&files, "edge_b__cites");
+        assert_eq!(ids("a"), [node("a/b/x"), node("a/b/y"), node("a/z")]);
+        assert_eq!(ids("c"), [node("c/b/x")]);
+        let edges = lines(&files, "edge_a__cites");
         assert_eq!(edges.len(), 1, "{edges:?}");
         assert_eq!(edges[0]["src_id"], node("a/b/x"));
         assert_eq!(edges[0]["dst_id"], node("a/b/y"));

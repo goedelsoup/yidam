@@ -151,12 +151,12 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
         .find(|r| !crate::paths::class_matches_path(&r.path, &r.class));
     if let Some(r) = misfiled {
         println!(
-            "  note: {} is recorded as class `{}`, which is not the directory it sits in.\n  \
+            "  note: {} is recorded as class `{}`, which is not the class its path derives.\n  \
              This index will not declare `{}`, so a remote query narrows after fetching \
              rather than during the search. Re-run `yidam embed` with this yidam to fix it.",
             r.path,
             r.class,
-            crate::embed_config::CLASS_SOURCE_PARENT_DIRECTORY
+            crate::embed_config::CLASS_SOURCE_TOP_DIRECTORY
         );
     }
 

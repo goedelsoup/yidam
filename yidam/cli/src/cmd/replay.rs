@@ -72,7 +72,7 @@ pub(crate) fn collect(root: &std::path::Path) -> Vec<ReplayRow> {
         let cited = &f.cited;
         for node in f.out.keys() {
             let row = by_class
-                .entry(super::lint::history::class_of(node).to_string())
+                .entry(super::lint::history::class_of(node))
                 .or_default();
             row.nodes += 1;
             if !cited.contains(node) {
@@ -83,7 +83,7 @@ pub(crate) fn collect(root: &std::path::Path) -> Vec<ReplayRow> {
         for node in f.orphans() {
             orphans += 1;
             by_class
-                .entry(super::lint::history::class_of(node).to_string())
+                .entry(super::lint::history::class_of(node))
                 .or_default()
                 .orphans += 1;
         }

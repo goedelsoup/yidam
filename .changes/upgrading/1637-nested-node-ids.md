@@ -10,5 +10,5 @@ Now they are `a/b/x` and `c/b/x`.
 A dependency read from a bundle names its nested nodes the same way.
 A bundle now carries each nested node at its own path, so the two `x` files no longer collide.
 A link in a nested node resolves from the directory holding its file.
-A node's class is still the name of the directory holding its file.
+A node's class is the first directory under the corpus, as #1958 describes.
 `yidam record` no longer matches a recorded call that named a nested node by the old `b/x` form.

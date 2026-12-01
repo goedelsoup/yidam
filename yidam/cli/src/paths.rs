@@ -267,7 +267,17 @@ pub fn yidam_corpus_dir(root: &Path) -> PathBuf {
     root.join(".yidam").join("corpus")
 }
 
-/// The class an instance belongs to, from its path: `.yidam/corpus/person/x.yml` → `person`.
+/// The class an instance belongs to, from its path: the first directory under the corpus.
+///
+/// `.yidam/corpus/person/x.yml` → `person`, and `.yidam/corpus/gage/sub/x.yml` → `gage`: a
+/// subdirectory files a node, and does not make it a class of its own (#1958). The corpus is
+/// found by the last `.yidam/corpus` in the path, or a fetched dependency's
+/// `.yidam/tonpa/<name>/corpus`. A relative path with neither is read as relative to the
+/// corpus — the key form `gage/sub/outlet` that a citation resolves.
+///
+/// A path with no directory between the corpus and the file keeps the old answer, the
+/// directory holding it: `.yidam/corpus/x.yml` → `corpus`, and `x.yml` → `""`. The walker
+/// never yields such a file as a node, so this is only what a stray caller sees.
 ///
 /// **The one derivation, and it is one on purpose.** This rule is applied twice at different
 /// times: `yidam embed` writes it onto every record, and so into every index row and every
@@ -282,16 +292,37 @@ pub fn yidam_corpus_dir(root: &Path) -> PathBuf {
 /// this function before trusting the narrowing, and falls back to the wide fetch when they
 /// disagree.
 pub fn class_of_path(path: &Path) -> String {
-    path.parent()
-        .and_then(|d| d.file_name())
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default()
+    let parts: Vec<&std::ffi::OsStr> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    let is_corpus = |i: usize| {
+        parts[i] == "corpus"
+            && ((i >= 1 && parts[i - 1] == ".yidam")
+                || (i >= 3 && parts[i - 3] == ".yidam" && parts[i - 2] == "tonpa"))
+    };
+    let under = match (0..parts.len()).rev().find(|&i| is_corpus(i)) {
+        Some(at) => &parts[at + 1..],
+        None if !path.has_root() => &parts[..],
+        None => &[][..],
+    };
+    match under {
+        [class, _, ..] => class.to_string_lossy().into_owned(),
+        _ => path
+            .parent()
+            .and_then(|d| d.file_name())
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    }
 }
 
 /// Whether a record's recorded `class` is the one [`class_of_path`] derives from its path.
 ///
 /// The check `index_build` runs over every record before an index is allowed to declare
-/// `class_source` — see [`crate::embed_config::CLASS_SOURCE_PARENT_DIRECTORY`]. It lives here
+/// `class_source` — see [`crate::embed_config::CLASS_SOURCE_TOP_DIRECTORY`]. It lives here
 /// rather than beside its caller because its caller is behind `--features vector-read`, and this is
 /// the decision, not the plumbing: a predicate only the heavy build can compile is one no pull
 /// request checks.
@@ -957,6 +988,75 @@ mod class_tests {
     #[test]
     fn a_path_with_no_directory_derives_no_class() {
         assert_eq!(class_of_path(Path::new("ada.yml")), "");
+    }
+
+    /// The case #1958 is about: a subdirectory files a node and is not a class.
+    #[test]
+    fn a_nested_instance_is_its_top_directory_s_class() {
+        assert_eq!(
+            class_of_path(Path::new(".yidam/corpus/gage/sub/outlet.yml")),
+            "gage"
+        );
+        assert_eq!(
+            class_of_path(Path::new("/r/.yidam/corpus/gage/a/b/c/outlet.yml")),
+            "gage"
+        );
+    }
+
+    /// A fetched dependency's corpus has no `.yidam/corpus` in its path, and a nested node in
+    /// it is held to the same rule.
+    #[test]
+    fn a_fetched_dependency_s_instance_is_its_top_directory_s_class() {
+        assert_eq!(
+            class_of_path(Path::new("/r/.yidam/tonpa/upstream/corpus/gage/sub/x.yml")),
+            "gage"
+        );
+        assert_eq!(
+            class_of_path(Path::new("/r/.yidam/tonpa/upstream/corpus/gage/x.yml")),
+            "gage"
+        );
+    }
+
+    /// A repository checked out under another's corpus has two markers in its paths, and the
+    /// corpus a node belongs to is the innermost one.
+    #[test]
+    fn the_last_corpus_marker_in_a_path_is_the_node_s_corpus() {
+        assert_eq!(
+            class_of_path(Path::new(
+                "/r/.yidam/corpus/notes/inner/.yidam/corpus/gage/x.yml"
+            )),
+            "gage"
+        );
+        assert_eq!(
+            class_of_path(Path::new(
+                "/r/.yidam/corpus/notes/.yidam/tonpa/upstream/corpus/gage/sub/x.yml"
+            )),
+            "gage"
+        );
+    }
+
+    /// The key form a citation resolves: relative to the corpus, without `.yml`.
+    #[test]
+    fn a_corpus_relative_key_is_its_first_segment_s_class() {
+        assert_eq!(class_of_path(Path::new("gage/sub/outlet")), "gage");
+        assert_eq!(class_of_path(Path::new("gage/outlet")), "gage");
+        assert_eq!(class_of_path(Path::new("ada")), "");
+    }
+
+    /// A file directly in the corpus keeps the holding directory's name, as it always has.
+    #[test]
+    fn a_file_directly_in_the_corpus_keeps_the_old_answer() {
+        assert_eq!(class_of_path(Path::new(".yidam/corpus/ada.yml")), "corpus");
+        assert_eq!(
+            class_of_path(Path::new("/r/.yidam/corpus/ada.yml")),
+            "corpus"
+        );
+    }
+
+    #[test]
+    fn a_nested_record_matches_its_top_directory_and_not_its_holding_one() {
+        assert!(class_matches_path(".yidam/corpus/gage/sub/x.yml", "gage"));
+        assert!(!class_matches_path(".yidam/corpus/gage/sub/x.yml", "sub"));
     }
 
     #[test]
