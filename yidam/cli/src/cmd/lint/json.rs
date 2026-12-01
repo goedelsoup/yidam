@@ -28,6 +28,10 @@ pub struct Gate {
     /// Reflects the gate, not the process exit code: `--warn-only` exits 0 on a failing
     /// gate by design, and a consumer asking "is this corpus in the state it claims" wants
     /// the verdict rather than the invocation's mood.
+    ///
+    /// Always `false` when [`Gate::baseline_unreadable`] is present. Nothing was compared
+    /// against the committed baseline, so the run cannot claim to agree with it; the counts
+    /// beside it are against an empty one.
     pub passed: bool,
     /// Error-severity violations absent from the baseline. These fail CI.
     pub new_violations: usize,
@@ -58,6 +62,37 @@ pub struct Gate {
     /// explaining a failed gate need not read `config.toml`. RFC-0028's Erratum 9.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub escalate_after: Option<usize>,
+    /// The committed baseline could not be read, and this report was computed against an
+    /// empty one (#1651).
+    ///
+    /// Only `lint --warn --format json` emits it: `--warn` exits 0 and reports, so it reports
+    /// over what it could read and says what it could not. Every route that gates fails on
+    /// such a baseline instead. Absent when the baseline was read, or does not exist.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baseline_unreadable: Option<BaselineUnreadable>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BaselineUnreadable {
+    /// The baseline's path, relative to the report's `root`.
+    pub path: String,
+    /// Why it could not be read: the YAML parser's message, or the filesystem's.
+    pub reason: String,
+}
+
+impl LintReport {
+    /// This report, as one over a baseline that could not be read and was taken as empty.
+    ///
+    /// `passed` goes `false`: a run that never saw the committed baseline has no verdict
+    /// against it, and `true` would be a claim it cannot make.
+    pub fn over_unreadable_baseline(mut self, reason: String) -> Self {
+        self.gate.passed = false;
+        self.gate.baseline_unreadable = Some(BaselineUnreadable {
+            path: super::baseline::RELATIVE.to_string(),
+            reason,
+        });
+        self
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -357,6 +392,7 @@ pub fn build(root: &Path, all: &[Check], baseline: &Baseline, d: &Diff) -> LintR
                 .collect(),
             expiry_record: expiry_record(&d.argument),
             escalate_after: super::escalate_after(all),
+            baseline_unreadable: None,
         },
         checks,
     }

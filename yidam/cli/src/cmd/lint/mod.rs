@@ -1301,17 +1301,38 @@ fn lint_json(root: &Path, all: &[Check], opts: &Options) -> Result<()> {
         );
     }
 
-    let baseline::Gated {
-        baseline: committed,
-        diff: d,
-    } = baseline::gate(root, all)?;
-    crate::report::emit(root, json::build(root, all, &committed, &d))?;
+    let (report, d) = gated_report(root, all, opts.warn_only)?;
+    crate::report::emit(root, report)?;
 
     // Same verdict as the text path, and the same silence about it on success.
     if opts.warn_only || d.is_clean() {
         return Ok(());
     }
     anyhow::bail!("{}", verdict(&d))
+}
+
+/// The report `lint_json` emits on its gating path, and the diff its exit code reads.
+///
+/// Under `--warn` a baseline that cannot be read does not fail the run: `--warn` exits 0,
+/// so the report is computed against an empty baseline and says so in
+/// `gate.baseline_unreadable` (#1651). Without `--warn` the same baseline is the error it
+/// is on every other route that gates, and nothing is reported.
+fn gated_report(
+    root: &Path,
+    all: &[Check],
+    warn_only: bool,
+) -> Result<(json::LintReport, baseline::Diff)> {
+    if !warn_only {
+        let g = baseline::gate(root, all)?;
+        return Ok((json::build(root, all, &g.baseline, &g.diff), g.diff));
+    }
+    let (g, unreadable) = baseline::gate_or_empty(root, all);
+    let report = json::build(root, all, &g.baseline, &g.diff);
+    let report = match unreadable {
+        Some(reason) => report.over_unreadable_baseline(reason),
+        None => report,
+    };
+    Ok((report, g.diff))
 }
 
 /// The `[lint] escalate_after` this run's checks were handed.
@@ -2686,6 +2707,84 @@ decision := {"allow": true, "deny": []}
         assert!(lint(Some(tmp.path()), warn).is_ok());
         // The gate still refuses the same baseline, so the test is not vacuous.
         assert!(lint(Some(tmp.path()), Options::default()).is_err());
+    }
+
+    /// `--warn --format json` reports over a baseline it cannot read, as if it were empty,
+    /// and says so; without `--warn` the JSON route still refuses it (#1651).
+    #[test]
+    fn the_warn_json_route_reports_over_an_unreadable_baseline() {
+        let tmp = clean_repo();
+        let root = tmp.path();
+        // One gating finding, so "as if empty" has something to be wrong about.
+        fs::write(
+            root.join(".yidam/corpus/reach/gamma.yml"),
+            "class: reach\nlabel: G\ndescription: G.\nlinks:\n  - target: gone.yml\n    relationship: refines\n",
+        )
+        .unwrap();
+        let all = run_checks(root, &Options::default());
+        let value = |r: &json::LintReport| serde_json::to_value(r).unwrap();
+
+        let (none, _) = gated_report(root, &all, true).unwrap();
+        let none = value(&none);
+        assert!(
+            none["gate"]["new_violations"].as_u64().unwrap() > 0,
+            "{none:#}"
+        );
+        assert!(none["gate"].get("baseline_unreadable").is_none());
+
+        fs::write(baseline::path(root), "entries: [unclosed\n").unwrap();
+        assert!(gated_report(root, &all, false).is_err());
+        let (report, d) = gated_report(root, &all, true).unwrap();
+        assert!(!d.is_clean());
+        let mut report = value(&report);
+        let gate = report["gate"].as_object_mut().unwrap();
+        let unreadable = gate.remove("baseline_unreadable").unwrap();
+        assert_eq!(unreadable["path"], ".yidam/lint-baseline.yml");
+        let reason = unreadable["reason"].as_str().unwrap();
+        assert!(reason.contains("line 2 column 1"), "{reason}");
+        assert!(!reason.contains(&*root.to_string_lossy()), "{reason}");
+        assert_eq!(gate.remove("passed"), Some(false.into()));
+        // Everything else is the report over no baseline at all.
+        let mut none = none;
+        none["gate"].as_object_mut().unwrap().remove("passed");
+        assert_eq!(report, none);
+
+        // A baseline that cannot be read at all takes the same route.
+        fs::remove_file(baseline::path(root)).unwrap();
+        fs::create_dir(baseline::path(root)).unwrap();
+        assert!(gated_report(root, &all, false).is_err());
+        let (report, _) = gated_report(root, &all, true).unwrap();
+        assert!(!report.gate.passed);
+        assert!(report.gate.baseline_unreadable.is_some());
+    }
+
+    /// A corpus that passes over an empty baseline still does not pass over one that
+    /// could not be read: nothing was compared against the committed baseline (#1651).
+    #[test]
+    fn an_unreadable_baseline_fails_a_gate_an_empty_one_passes() {
+        let tmp = clean_repo();
+        let root = tmp.path();
+        let all = run_checks(root, &Options::default());
+
+        let (none, d) = gated_report(root, &all, true).unwrap();
+        assert!(d.is_clean());
+        assert!(none.gate.passed);
+        assert!(none.gate.baseline_unreadable.is_none());
+
+        fs::write(baseline::path(root), "entries: [unclosed\n").unwrap();
+        let (report, d) = gated_report(root, &all, true).unwrap();
+        assert!(d.is_clean());
+        assert!(report.gate.baseline_unreadable.is_some());
+        assert!(!report.gate.passed);
+    }
+
+    /// The path a report names is the one the baseline is read from.
+    #[test]
+    fn the_relative_baseline_path_is_the_one_read() {
+        assert_eq!(
+            baseline::path(Path::new("r")),
+            Path::new("r").join(baseline::RELATIVE)
+        );
     }
 
     // ── residence time, end to end ────────────────────────────────────────────

@@ -68,7 +68,7 @@ export interface YidamReportEnvelope {
    */
   gate?: {
     /**
-     * Whether the run agrees with the committed baseline. Reflects the gate, not the process exit code: --warn-only exits 0 on a failing gate by design.
+     * Whether the run agrees with the committed baseline. Reflects the gate, not the process exit code: --warn-only exits 0 on a failing gate by design. Always false when `baseline_unreadable` is present: nothing was compared against the committed baseline, so the run cannot claim to agree with it.
      */
     passed: boolean;
     /**
@@ -118,6 +118,19 @@ export interface YidamReportEnvelope {
        * The `expire_after` the record states, when it states one.
        */
       record_states?: number;
+    };
+    /**
+     * `lint --warn` only. The committed baseline could not be read, and every count in this gate is against an empty baseline instead (#1651). `--warn` exits 0 and reports, so it reports over what it could read and says what it could not; every route that gates fails on such a baseline instead. Absent when the baseline was read, or does not exist.
+     */
+    baseline_unreadable?: {
+      /**
+       * The baseline's path, relative to `root`.
+       */
+      path: string;
+      /**
+       * Why it could not be read: the YAML parser's message, or the filesystem's.
+       */
+      reason: string;
     };
   };
   /**

@@ -2478,6 +2478,13 @@ const UNREACHED: &[(&str, &str)] = &[
          `gate.expiry_record.record`",
     ),
     (
+        "gate.baseline_unreadable",
+        "`lint` emits it only under `--warn` over a baseline that cannot be read, and this \
+         fixture's baseline parses. An unparsable one here would fail every golden that gates. \
+         `lint_warn_baseline.rs` stages one and validates the report against this schema \
+         (#1651)",
+    ),
+    (
         "open_questions[].unanswerable",
         "`open-questions` emits it only for an entry whose every open claim is written \
          `[open — unanswerable: <reason>]`, and this fixture writes none. Giving it one would \

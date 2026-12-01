@@ -272,6 +272,9 @@ fn terminated(text: &str) -> String {
     }
 }
 
+/// [`path`] relative to the root it is joined to, as a report names it.
+pub const RELATIVE: &str = ".yidam/lint-baseline.yml";
+
 pub fn path(root: &Path) -> PathBuf {
     root.join(".yidam").join("lint-baseline.yml")
 }
@@ -557,10 +560,35 @@ pub struct Gated {
 /// nobody wrote.
 pub fn gate(root: &Path, checks: &[Check]) -> Result<Gated> {
     let baseline = Baseline::load(root)?;
+    Ok(judge(root, checks, baseline))
+}
+
+/// [`gate`] for a run that reports and does not gate: `lint --warn --format json` (#1651).
+///
+/// A baseline that cannot be read, for any reason, is judged as an empty one, and the reason
+/// comes back beside the verdict so the report can say so. That is the one place an empty
+/// baseline may stand in for an unreadable one, because the caller does not gate on the
+/// result and is obliged to carry the reason onto the wire; every route that gates goes
+/// through [`gate`] and fails instead.
+///
+/// The reason is the innermost error, the parser's or the filesystem's own words. The
+/// outer context names the file by its absolute path, and the report names it by its
+/// repository-relative one.
+pub fn gate_or_empty(root: &Path, checks: &[Check]) -> (Gated, Option<String>) {
+    match Baseline::load(root) {
+        Ok(baseline) => (judge(root, checks, baseline), None),
+        Err(e) => (
+            judge(root, checks, Baseline::default()),
+            Some(e.root_cause().to_string()),
+        ),
+    }
+}
+
+fn judge(root: &Path, checks: &[Check], baseline: Baseline) -> Gated {
     let corpus_commits = super::history::corpus_commits(root);
     let mut diff = compare(checks, &baseline, &corpus_commits, &super::unasked(checks));
     diff.argument = argument(root, &baseline);
-    Ok(Gated { baseline, diff })
+    Gated { baseline, diff }
 }
 
 /// [`compare`] for tests that judge an in-memory baseline. The argument is left
