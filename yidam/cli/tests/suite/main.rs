@@ -82,6 +82,7 @@ mod mcp_act_tier;
 mod mcp_serve;
 mod mcpb_bundle;
 mod migrate;
+mod node_id_spellings;
 mod notes_import;
 mod object_coupling;
 mod one_definitions;

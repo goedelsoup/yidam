@@ -229,14 +229,10 @@ pub fn node_id(path: &str) -> String {
     crate::corpus::NodePath::under_corpus(under_corpus).into_string()
 }
 
-/// An `expect` entry, tolerant of the ways it is written by hand.
-fn expected_id(raw: &str) -> String {
-    let id = raw.trim().trim_start_matches('/');
-    let id = id.strip_prefix(".yidam/corpus/").unwrap_or(id);
-    match id.ends_with(".yml") {
-        true => id.to_string(),
-        false => format!("{id}.yml"),
-    }
+/// An `expect` entry as [`node_id`] writes a node, `class/name.yml`, read from what was
+/// written by hand by [`crate::corpus::NodeId::typed`] under the corpus directory `corpus_dir`.
+pub(crate) fn expected_id(raw: &str, corpus_dir: &str) -> String {
+    format!("{}.yml", crate::corpus::NodeId::typed(raw, corpus_dir))
 }
 
 // ── the report ────────────────────────────────────────────────────────────────
@@ -716,7 +712,11 @@ pub fn run(root: &std::path::Path, budget: usize, keyword: bool) -> Result<Bench
         .goals
         .iter()
         .map(|goal| {
-            let expect: Vec<String> = goal.expect.iter().map(|e| expected_id(e)).collect();
+            let expect: Vec<String> = goal
+                .expect
+                .iter()
+                .map(|e| expected_id(e, &graph.corpus_dir))
+                .collect();
             let flat = match &goal.flat {
                 Some(query) => flat_arm(&mut state, query, budget, &expect, &chars),
                 None => ArmReport::unavailable(
@@ -1093,7 +1093,90 @@ goals:
             ".yidam/corpus/gage/canyon-outlet.yml",
             "  gage/canyon-outlet.yml  ",
         ] {
-            assert_eq!(expected_id(written), "gage/canyon-outlet.yml", "{written}");
+            assert_eq!(
+                expected_id(written, ".yidam/corpus"),
+                "gage/canyon-outlet.yml",
+                "{written}"
+            );
+        }
+    }
+
+    /// A node id typed by hand, through each of the four readers of one: `neighbors`,
+    /// `query --paths`, a goal's `expect` and a citation's `node:` (#1956). Each spelling gets
+    /// the same answer from all four, which is the node at that path under the corpus, or none.
+    ///
+    /// Before #1956 each reader had its own rule: `./a/x` missed in three and was found in one,
+    /// and `a/x.yml.yml` reached `a/x.yml` in two and `a/x.yml.yml` in the other two.
+    #[test]
+    fn every_reader_of_a_typed_node_id_gives_the_same_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let corpus = dir.path().join(".yidam/corpus");
+        std::fs::create_dir_all(corpus.join("a")).unwrap();
+        std::fs::write(corpus.join("a.ont.yml"), "class: a\nlabel: A\n").unwrap();
+        for (file, label) in [
+            ("x.yml", "X"),
+            ("y.yml", "Y"),
+            ("z.yml", "Z"),
+            ("x.yml.yml", "X twice"),
+        ] {
+            let text = format!("class: a\nlabel: {label}\n");
+            std::fs::write(corpus.join("a").join(file), text).unwrap();
+        }
+        let report = crate::cmd::graph::graph_data(&crate::corpus::Corpus::open(dir.path()));
+        let graph = crate::cmd::query::Graph::load(dir.path());
+        let paths: Vec<String> = graph.nodes.iter().map(|n| node_id(&n.rel)).collect();
+        let keys = crate::citation::local::corpus(&graph.nodes);
+
+        let neighbors = |s: &str| crate::cmd::graph::find_node(&report, s).map(|n| n.node.clone());
+        let query_paths = |s: &str| {
+            crate::cmd::query::paths::resolve(&graph, s)
+                .map(|i| crate::cmd::query::exec::id_of(&graph.nodes[i], &graph.corpus_dir))
+        };
+        let expect =
+            |s: &str| Some(expected_id(s, &graph.corpus_dir)).filter(|e| paths.contains(e));
+        let citation = |s: &str| {
+            let key = crate::citation::local::key_of(s);
+            keys.contains_key(&key).then(|| format!("{key}.yml"))
+        };
+
+        let first = Some("a/x.yml");
+        let second = Some("a/x.yml.yml");
+        for (written, names) in [
+            ("a/x", first),
+            ("a/x.yml", first),
+            ("  a/x  ", first),
+            ("\ta/x.yml\n", first),
+            ("/a/x", first),
+            ("/a/x.yml", first),
+            ("//a/x", first),
+            (".yidam/corpus/a/x.yml", first),
+            (".yidam/corpus/a/x", first),
+            ("/.yidam/corpus/a/x.yml", first),
+            ("./a/x", first),
+            ("./a/x.yml", first),
+            ("./.yidam/corpus/a/x.yml", first),
+            ("/./a/x", first),
+            (".//a/x", first),
+            ("././a/x", first),
+            ("a/x.yml.yml", second),
+            ("./a/x.yml.yml", second),
+            ("/.yidam/corpus/a/x.yml.yml", second),
+            ("a/x.yml.yml.yml", None),
+            ("a/nosuch", None),
+            ("x", None),
+            ("a/x/", None),
+            (".yidam/corpusx/a/x", None),
+            ("", None),
+        ] {
+            let answers = [
+                ("neighbors", neighbors(written)),
+                ("query --paths", query_paths(written)),
+                ("bench expect", expect(written)),
+                ("citation node:", citation(written)),
+            ];
+            for (reader, answer) in answers {
+                assert_eq!(answer.as_deref(), names, "{reader} read {written:?}");
+            }
         }
     }
 
