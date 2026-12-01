@@ -670,6 +670,104 @@ fn a_push_from_a_clone_that_has_fetched_nothing_is_not_a_failure() {
     assert!(said.contains("1 not cached"), "{said}");
 }
 
+/// **A push names each artifact it sent, whole** (#1955). Beside the `1 sent` count, the walk
+/// prints one line per artifact: two spaces, `sent`, the full digest, and the catalog file that
+/// names it in parentheses.
+#[test]
+fn a_push_prints_one_sent_line_per_artifact() {
+    let vault = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    let digest = cached(tmp.path(), &cache, b"an open-access paper");
+    entry(tmp.path(), "paper", &digest, "    redistributable: true\n");
+
+    let r = run(tmp.path(), &cache, &["vault", "push"]);
+    let said = r.ok().said();
+    assert!(
+        r.stdout
+            .lines()
+            .any(|l| l == format!("  sent {digest} (.yidam/catalog/paper.md)")),
+        "{said}"
+    );
+}
+
+/// **A push that the narrowing leaves nothing to do says so** (#1955). `--vault default` over a
+/// record that routes to the other store plans nothing, and the run prints `Nothing to push.`
+/// as its whole stdout and exits 0.
+#[test]
+fn a_push_narrowed_to_a_store_nothing_routes_to_says_nothing_to_push() {
+    let (pub_, priv_) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let tmp = repo(Some(&two_vaults(
+        pub_.path(),
+        "index",
+        priv_.path(),
+        "catalog",
+    )));
+    let cache = tmp.path().join("cache");
+    let digest = cached(tmp.path(), &cache, b"a paper only the sangha has");
+    entry(tmp.path(), "paper", &digest, "    redistributable: true\n");
+
+    let r = run(tmp.path(), &cache, &["vault", "push", "--vault", "default"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (0, "Nothing to push.\n", ""),
+    );
+}
+
+/// **`push` over a repository that declares no vault is refused** (#1955). With no store to
+/// send to, the run exits 1 with that one sentence on stderr and prints nothing on stdout.
+#[test]
+fn push_with_no_vault_declared_is_refused() {
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+
+    let r = run(tmp.path(), &cache, &["vault", "push"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (
+            1,
+            "",
+            "Error: this repository declares no vault — `yidam vault list` shows the shape.\n"
+        ),
+    );
+}
+
+/// **`pull` over a repository that declares no vault is refused** (#1955). The same sentence as
+/// `push`, from the other route: exit 1, an empty stdout, that one line on stderr.
+#[test]
+fn pull_with_no_vault_declared_is_refused() {
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+
+    let r = run(tmp.path(), &cache, &["vault", "pull"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (
+            1,
+            "",
+            "Error: this repository declares no vault — `yidam vault list` shows the shape.\n"
+        ),
+    );
+}
+
+/// **`push --index` over a repository that declares no vault is refused** (#1955). The derived
+/// route words the refusal itself: exit 1, an empty stdout, the same one line on stderr.
+#[test]
+fn push_index_with_no_vault_declared_is_refused() {
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+
+    let r = run(tmp.path(), &cache, &["vault", "push", "--index"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (
+            1,
+            "",
+            "Error: this repository declares no vault — `yidam vault list` shows the shape.\n"
+        ),
+    );
+}
+
 /// **The abort path states what it did.** A push that stops part-way has stored what it sent
 /// and skipped nothing, and a re-run continues from there — but until #830 the summary line
 /// that counts it sat below the loop, so an early return jumped over it and a caller saw a
