@@ -141,7 +141,7 @@ fn instance_iri(corpus: &str, id: &str) -> String {
 
 /// A link target as a reference, which is not always a node.
 ///
-/// [`resolve_link_target`](crate::model::resolve_link_target) returns a target verbatim when it
+/// [`link_target`](crate::corpus::link_target) returns a target verbatim when it
 /// escapes the corpus directory, and every such target in the measured corpora is one shape:
 /// `../../catalog/<file>.md` — 37 of 185 subjects in one corpus and 18 of 810 in another, 55 in
 /// total, all of them catalog entries. Minting those as nodes produced
@@ -780,7 +780,7 @@ mod tests {
     /// `reference_conforms` — the same predicate `name-not-a-slug` enforces on a corpus.
     ///
     /// It is here because the ownership guard passed while 20% of one real corpus's subjects were
-    /// malformed: `resolve_link_target` returns a target verbatim when it escapes the corpus
+    /// malformed: `link_target` returns a target verbatim when it escapes the corpus
     /// directory, and 55 subjects across two corpora were
     /// `urn:yidam:<hash>/node/../../catalog/<file>.md` — relative path segments inside an
     /// identifier, typed as a node, for a thing that is a catalog entry. A prefix check cannot see

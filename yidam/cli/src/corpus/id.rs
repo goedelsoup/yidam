@@ -49,14 +49,41 @@
 //! caller that wants separators normalised does it first, with [`crate::paths::slash_str`],
 //! and the callers that do and do not are visible at the call site.
 //!
-//! A link is resolved to a node by two functions as well, [`crate::corpus::resolve_target`]
-//! and [`crate::model::resolve_link_target`], and they disagree on targets that leave the
-//! corpus, absolute targets and `\`. `link_tests` below pins each case.
+//! # A link's target as a node's id
+//!
+//! [`link_target`] is the one rule the domain model, the warehouse and `pack` read a link by.
+//! The target is resolved from the node's path by [`crate::corpus::resolve_target`]. Where it
+//! lands inside the corpus directory, the answer is that node's id; anywhere else, the target
+//! as written. Before #1637 those three walked `..` by hand from the node's directory instead,
+//! and disagreed with the path resolver on a link that leaves the corpus and comes back, an
+//! absolute target and `\`. `link_tests` below holds each case.
 
 use std::fmt;
+use std::path::Path;
 
 /// The repository-relative directory every node's path starts with, as the ids strip it.
 const CORPUS_PREFIX: &str = ".yidam/corpus/";
+
+/// The corpus directory relative to the repository, for a caller that holds a node's path under
+/// it and no root: the domain model, which may have come from a bundle, the warehouse and `pack`.
+pub(crate) const CORPUS_DIR: &str = ".yidam/corpus";
+
+/// What a link written as `target` in the node at `node` names, for a reader of the corpus
+/// under `corpus_dir`: the id of what it lands on when that is inside `corpus_dir`, and
+/// `target` as written, byte for byte, when it is not.
+///
+/// `node` is the node's own path, under `corpus_dir` and spelled from the same place, both
+/// relative or both absolute. The target is resolved by [`crate::corpus::resolve_target`], so
+/// an absolute target is that path, and a `..` past the start of a relative path is dropped.
+/// Landing on `corpus_dir` itself answers the empty id, and on a class file its id, `a.ont`
+/// for `a.ont.yml`. Neither is any node's id.
+pub(crate) fn link_target(corpus_dir: &Path, node: &Path, target: &str) -> String {
+    let lands = super::resolve_target(node, target);
+    match lands.strip_prefix(super::normalize(corpus_dir)) {
+        Ok(under) => NodeId::written(&crate::paths::slash(under)).into_string(),
+        Err(_) => target.to_string(),
+    }
+}
 
 /// A node's id in this corpus: its path under the corpus directory, without `.yml`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -300,31 +327,21 @@ mod tests {
     }
 }
 
-/// The two link resolvers over one table: [`crate::corpus::resolve_target`], which resolves a
-/// target against the authoring node's path, and [`crate::model::resolve_link_target`], which
-/// resolves it against the directory holding the node and answers an id. They are not one function
-/// (#1637), and these pin where they agree and where they do not, so a change that merges them
-/// has to say which way each disagreement went.
+/// [`link_target`]'s one rule, case by case, for a node at `.yidam/corpus/a/n.yml`.
 #[cfg(test)]
 mod link_tests {
     use std::path::Path;
 
-    use super::NodeId;
+    use super::{link_target, CORPUS_DIR};
 
     const FROM: &str = ".yidam/corpus/a/n.yml";
 
-    /// The path-based resolver, carried to an id the way `lint`'s scope audit carries it.
-    fn by_path(target: &str) -> String {
-        let resolved = crate::paths::slash(&crate::corpus::resolve_target(Path::new(FROM), target));
-        NodeId::written(&resolved).into_string()
-    }
-
-    fn by_class(target: &str) -> String {
-        crate::model::resolve_link_target("a", target)
+    fn resolve(target: &str) -> String {
+        link_target(Path::new(CORPUS_DIR), Path::new(FROM), target)
     }
 
     #[test]
-    fn both_resolvers_agree_on_a_link_inside_the_corpus() {
+    fn a_link_inside_the_corpus_is_the_id_it_lands_on() {
         for (target, id) in [
             ("x.yml", "a/x"),
             ("./x.yml", "a/x"),
@@ -335,66 +352,109 @@ mod link_tests {
             ("é漢.yml", "a/é漢"),
             ("a.b.yml", "a/a.b"),
         ] {
-            assert_eq!(by_path(target), id, "by path: {target}");
-            assert_eq!(by_class(target), id, "by class: {target}");
+            assert_eq!(resolve(target), id, "{target}");
         }
     }
 
-    /// Only `.yml` is stripped, and a `#fragment` is not split off by either: the id keeps it.
+    /// A link resolves from every directory of its node, so a sibling of a node below its
+    /// class directory is reached by the id that sibling has.
     #[test]
-    fn both_resolvers_strip_only_yml_and_keep_a_fragment() {
+    fn a_link_resolves_from_every_directory_of_its_node() {
+        let nested = |target| {
+            link_target(
+                Path::new(CORPUS_DIR),
+                Path::new(".yidam/corpus/a/b/x.yml"),
+                target,
+            )
+        };
+        assert_eq!(nested("y.yml"), "a/b/y");
+        assert_eq!(nested("../z.yml"), "a/z");
+        assert_eq!(nested("../../c/b/x.yml"), "c/b/x");
+        assert_eq!(nested("../../../skills/x.md"), "../../../skills/x.md");
+    }
+
+    /// Only `.yml` is stripped, and a `#fragment` is not split off: the id keeps it.
+    #[test]
+    fn only_yml_is_stripped_and_a_fragment_is_kept() {
         for (target, id) in [
             ("../b/x.md", "b/x.md"),
             ("../b/x.yaml", "b/x.yaml"),
             ("x.yml#frag", "a/x.yml#frag"),
             ("../b/x.yml#frag", "b/x.yml#frag"),
         ] {
-            assert_eq!(by_path(target), id, "by path: {target}");
-            assert_eq!(by_class(target), id, "by class: {target}");
+            assert_eq!(resolve(target), id, "{target}");
         }
     }
 
-    /// A target that climbs out of the corpus is returned as written by the class resolver and
-    /// as the path it lands on by the path resolver.
+    /// A link that leaves the corpus and comes back in is the node it comes back to. The hand
+    /// walk this replaced gave up at the first `..` past the corpus and kept the text.
     #[test]
-    fn a_link_out_of_the_corpus_is_no_node_by_either() {
-        assert_eq!(by_path("../../catalog/c.md"), ".yidam/catalog/c.md");
-        assert_eq!(by_class("../../catalog/c.md"), "../../catalog/c.md");
-        assert_eq!(by_path("../../corpusx/x.yml"), ".yidam/corpusx/x");
-        assert_eq!(by_class("../../corpusx/x.yml"), "../../corpusx/x.yml");
+    fn a_link_out_of_the_corpus_and_back_is_the_node_it_reaches() {
+        assert_eq!(resolve("../../corpus/a/x.yml"), "a/x");
+        assert_eq!(resolve("../../corpus/b/../a/x.yml"), "a/x");
     }
 
+    /// A link that leaves the corpus and stays out is kept exactly as the node wrote it: the
+    /// catalog link every example node carries, a sibling directory whose name starts with
+    /// `corpus`, and a climb above the repository.
     #[test]
-    fn the_class_resolver_splits_on_forward_slashes_only() {
-        assert_eq!(by_class(r"b\x.yml"), r"a/b\x");
-        // The path resolver leaves the separator to the platform; on this one a `\` is part
-        // of the file name, which `slash` then rewrites.
-        #[cfg(unix)]
+    fn a_link_that_stays_out_of_the_corpus_is_kept_as_written() {
+        for target in [
+            "../../catalog/c.md",
+            "../../catalog/../catalog/c.md",
+            "../../corpusx/x.yml",
+            "../../../../up.yml",
+        ] {
+            assert_eq!(resolve(target), target);
+        }
+    }
+
+    /// An absolute target is that path. It is not under a relative corpus directory, so it is
+    /// kept as written; the hand walk read it as relative, and `/abs.yml` was `a/abs`. Under an
+    /// absolute corpus directory it is the node it names.
+    #[test]
+    fn an_absolute_target_is_the_path_it_names() {
+        assert_eq!(resolve("/abs.yml"), "/abs.yml");
         assert_eq!(
-            crate::corpus::resolve_target(Path::new(FROM), r"b\x.yml"),
-            Path::new(r".yidam/corpus/a/b\x.yml")
+            link_target(
+                Path::new("/r/.yidam/corpus"),
+                Path::new("/r/.yidam/corpus/a/n.yml"),
+                "/r/.yidam/corpus/b/x.yml",
+            ),
+            "b/x"
         );
     }
 
-    /// Where the two disagree today. Each is a separate question (#1637's report), and each
-    /// line here has to change on purpose.
+    /// The separator is the platform's to the path resolver. On Unix a `\` is part of the file
+    /// name, which lands in the corpus, and the id slashes it. The hand walk kept it: `a/b\x`.
+    #[cfg(unix)]
     #[test]
-    fn the_resolvers_disagree_where_the_report_says() {
-        // Out and back in: the class resolver gives up at the first `..` past the corpus.
-        assert_eq!(by_path("../../corpus/a/x.yml"), "a/x");
-        assert_eq!(by_class("../../corpus/a/x.yml"), "../../corpus/a/x.yml");
-        // Above the repository: the path resolver stops at the start of a relative path.
-        assert_eq!(by_path("../../../../up.yml"), "up");
-        assert_eq!(by_class("../../../../up.yml"), "../../../../up.yml");
-        // An absolute target: replaced by the path resolver, read as relative by the class one.
-        assert_eq!(by_path("/abs.yml"), "/abs");
-        assert_eq!(by_class("/abs.yml"), "a/abs");
-        // A backslash: a separator after `slash`, a name character to the class resolver.
-        assert_eq!(by_path(r"b\x.yml"), "a/b/x");
-        assert_eq!(by_class(r"b\x.yml"), r"a/b\x");
-        // An empty target is where they meet again: the authoring node's directory, by path,
-        // and its class, by class — the same string, and no node's id.
-        assert_eq!(by_path(""), "a");
-        assert_eq!(by_class(""), "a");
+    fn a_backslash_lands_in_the_corpus_and_the_id_slashes_it() {
+        assert_eq!(resolve(r"b\x.yml"), "a/b/x");
+    }
+
+    /// The empty target and `.` land on the node's own directory, `..` on the corpus directory
+    /// itself and `../a.ont.yml` on a class file. Each is answered as an id no node has, as the
+    /// hand walk answered it.
+    #[test]
+    fn a_link_to_a_directory_or_a_class_file_is_an_id_no_node_has() {
+        assert_eq!(resolve(""), "a");
+        assert_eq!(resolve("."), "a");
+        assert_eq!(resolve(".."), "");
+        assert_eq!(resolve("../a.ont.yml"), "a.ont");
+    }
+
+    /// The corpus directory and the node may be spelled with `.` and `..`: both are normalised
+    /// before one is taken off the other.
+    #[test]
+    fn the_corpus_directory_is_compared_normalised() {
+        assert_eq!(
+            link_target(
+                Path::new("r/./x/../.yidam/corpus"),
+                Path::new("r/./x/../.yidam/corpus/a/n.yml"),
+                "y.yml",
+            ),
+            "a/y"
+        );
     }
 }

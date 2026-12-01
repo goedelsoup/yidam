@@ -6,14 +6,15 @@
 //! is a refusal naming it, since a row that fails at `bq load` names nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use super::contract::{ColumnType, Contract, Table, TableKind, PRECISION_SUFFIX};
 use super::feeds::CORPUS_ORIGIN;
 use crate::corpus::value::{
     declared_value_violation, iso_date_parts, numeric_value, property_type_violation,
 };
-use crate::corpus::{Class, ClassProperty};
-use crate::model::{resolve_link_target, DomainModel};
+use crate::corpus::{link_target, Class, ClassProperty, CORPUS_DIR};
+use crate::model::DomainModel;
 use crate::parse::CorpusInstance;
 
 /// The columns a staged row carries: every contract column but the two the `MERGE` writes.
@@ -145,10 +146,9 @@ fn property_cells(
 struct Node {
     id: String,
     class: String,
-    /// The node's path in the repository, which a refusal names.
+    /// The node's path in the repository, which a refusal names and a link in it is resolved
+    /// from.
     rel: String,
-    /// The directory under the corpus a link in this node is resolved from.
-    dir: String,
     parsed: CorpusInstance,
 }
 
@@ -175,7 +175,6 @@ pub(crate) fn rows<'a>(
             id: inst.id().into_string(),
             class: inst.class.clone(),
             rel,
-            dir: inst.dir().to_string(),
             parsed,
         });
     }
@@ -287,7 +286,7 @@ pub(crate) fn rows<'a>(
                 no_edge += 1;
                 continue;
             };
-            let dst = resolve_link_target(&node.dir, target);
+            let dst = link_target(Path::new(CORPUS_DIR), Path::new(&node.rel), target);
             let TableKind::Edge { targets, .. } = &edge.kind else {
                 continue;
             };
@@ -692,6 +691,47 @@ links:
         assert_eq!(edges.len(), 1, "{edges:?}");
         assert_eq!(edges[0]["src_id"], node("a/b/x"));
         assert_eq!(edges[0]["dst_id"], node("a/b/y"));
+    }
+
+    /// `a/n`'s links are edge rows to exactly the nodes they resolve to (#1637): a link that
+    /// lands on no node of a class the edge targets is no row, and a catalog link is skipped
+    /// before it is resolved.
+    #[test]
+    fn a_link_is_an_edge_row_to_the_node_it_resolves_to() {
+        let mut m = crate::model::link_fixture::model();
+        m.provenance.genesis_hash = Some("0123456789abcdef0123".into());
+        m.provenance.corpus_id = Some("0123456789ab".into());
+        m.classes = [
+            (
+                "a",
+                "properties: []\nedges:\n  - relationship: cites\n    target: a\n  \
+                 - relationship: cites\n    target: b\n",
+            ),
+            ("b", "properties: []\n"),
+        ]
+        .iter()
+        .map(|(name, yaml)| OntClass {
+            filename: format!("{name}.ont.yml"),
+            content: yaml.as_bytes().to_vec(),
+        })
+        .collect();
+        let classes = crate::warehouse::classes(&m);
+        let contract = derive(&classes).unwrap();
+        let files: BTreeMap<String, String> = render(&rows(&m, &classes, &contract).unwrap())
+            .into_iter()
+            .collect();
+        let node = |id: &str| format!("yidam://0123456789ab/node/{id}");
+        let edges = lines(&files, "edge_a__cites");
+        assert!(
+            edges.iter().all(|e| e["src_id"] == node("a/n")),
+            "{edges:?}"
+        );
+        let mut dst: Vec<&str> = edges
+            .iter()
+            .map(|e| e["dst_id"].as_str().unwrap())
+            .collect();
+        dst.sort();
+        assert_eq!(dst, [node("a/b/x"), node("a/x"), node("a/y")]);
     }
 
     /// A refusal names the nested node's own path, which is a file there is.
