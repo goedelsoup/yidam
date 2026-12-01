@@ -11,7 +11,7 @@
 //! everywhere else; each is now a property of the invocation rather than of the call site,
 //! and [`tests/suite/git_hygiene.rs`] holds all three from outside the crate.
 //!
-//! [`tests/suite/git_hygiene.rs`]: https://github.com/goedelsoup/yidam/blob/main/yidam/cli/tests/git_hygiene.rs
+//! [`tests/suite/git_hygiene.rs`]: https://github.com/goedelsoup/yidam/blob/main/yidam/cli/tests/suite/git_hygiene.rs
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
