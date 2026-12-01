@@ -12,8 +12,6 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::sync::LazyLock;
 
-use yidam::RootArg;
-
 mod help;
 
 /// What this binary is, in one line: version, build commit, and compiled features.
@@ -369,12 +367,7 @@ enum Command {
     ///
     /// For a machine that cannot reach Hugging Face: copy a model cache from one that can, and
     /// `model fetch --from` seeds it here. `retrieve` answers by keyword until the model loads.
-    Model {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(subcommand)]
-        sub: yidam::ModelCommand,
-    },
+    Model(yidam::ModelArgs),
     /// Mirror the local vector index into the vector bucket declared in [index.remote]
     ///
     /// Writes every row `.yidam/index/` holds and deletes the ones this corpus no longer has.
@@ -409,10 +402,7 @@ enum Command {
     /// it.
     ///
     /// See docs/rfcs/0026-orchestrator-layer.md and docs/rfcs/0028-kuten-layer.md §3.
-    Phase {
-        #[command(subcommand)]
-        sub: yidam::PhaseCommand,
-    },
+    Phase(yidam::PhaseArgs),
     /// Run the capability manifest on a cluster, with the run invariant as a permission
     ///
     /// `yidam run` holds *a run authors operational commits and only proposes epistemic
@@ -423,10 +413,7 @@ enum Command {
     /// arranges them.
     ///
     /// See docs/cluster-runs.md and docs/rfcs/0026-orchestrator-layer.md §7.
-    Cluster {
-        #[command(subcommand)]
-        sub: yidam::ClusterCommand,
-    },
+    Cluster(yidam::ClusterArgs),
     /// Show active inquiry phases (ma/* and rigpa/* branches)
     Phases(yidam::PhasesArgs),
     /// Reconstruct corpus health across the repository's whole history
@@ -563,12 +550,7 @@ enum Command {
     Sangha(yidam::SanghaArgs),
     /// Manage bundle dependencies in .yidam/tonpa/
     #[cfg(feature = "tonpa")]
-    Tonpa {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(subcommand)]
-        sub: yidam::tonpa::TonpaCommand,
-    },
+    Tonpa(yidam::TonpaArgs),
     /// Keep artifacts by content address, in a local cache and a declared store
     ///
     /// The bytes a corpus rests on — a fetched source, a built index — are large, derived,
@@ -577,12 +559,7 @@ enum Command {
     ///
     /// Not gated on a feature. Addressing, the cache and a `file://` store need no network,
     /// and the light build is the one that most needs to read a vault.
-    Vault {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(subcommand)]
-        sub: yidam::VaultCommand,
-    },
+    Vault(yidam::VaultArgs),
     /// Compile, ask, and test the rules this repository writes about itself
     ///
     /// A gate's refusals are rules, and a rule compiled into this binary is one the corpus it
@@ -591,24 +568,14 @@ enum Command {
     ///
     /// Not gated on a feature, and not for size. A build that cannot evaluate policy is a
     /// build that cannot refuse.
-    Policy {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(subcommand)]
-        sub: yidam::PolicyCommand,
-    },
+    Policy(yidam::PolicyArgs),
     /// Draft corpus nodes from material outside the corpus, on a proposal branch (#1675)
     ///
     /// `notes` reads a folder of Markdown notes and drafts a node of one class per note, and
     /// an edge per `[[wikilink]]` that names another note or an existing node. Every edge is
     /// `untyped-wikilink`, for `lint` to name, and no claim is tagged. The nodes land as one
     /// `migrate:` commit on `propose/import/<folder>/<head>`; the checkout is not touched.
-    Import {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(subcommand)]
-        sub: yidam::ImportCommand,
-    },
+    Import(yidam::ImportArgs),
     /// Find and add sources through the packs this repository resolves identifiers with (RFC-0048)
     ///
     /// A pack names a family of sources by identifier — `doi:…`, `pmc:…` — and says how each
@@ -616,12 +583,7 @@ enum Command {
     /// by pinning them in `prelude_sources`. `check` holds both to the pack format offline, and
     /// is the CI gate for a pack the corpus wrote. `list` and `search` write nothing; `add` and
     /// `import` write draft catalog entries, `obtained: false`, as `catalog:` commits.
-    Source {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(subcommand)]
-        sub: yidam::SourceCommand,
-    },
+    Source(yidam::SourceArgs),
     /// Check the arguments this repository derives from its corpus (RFC-0045)
     ///
     /// A memo, dossier or finding under `[derive] paths` declares a `reach:` and `cites:`
@@ -629,12 +591,7 @@ enum Command {
     /// repository: each span sits in one paragraph of the node it names, the tier is the
     /// weakest standing beneath them and must be one the reach admits, and every refusal a
     /// cited paragraph declares under `refuses:` is answered under `answers:`.
-    Derive {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(subcommand)]
-        sub: yidam::DeriveCommand,
-    },
+    Derive(yidam::DeriveArgs),
     /// Declare what this corpus's practice is aimed at, and read the corpus against it
     ///
     /// A repository declares what it is *about* and, until now, never what its work is
@@ -643,12 +600,7 @@ enum Command {
     ///
     /// With no subcommand it writes the `AGENTS.md` REGEN block — the one path a
     /// declaration has into what an agent reads at session start. `check` reads.
-    Kuten {
-        #[command(flatten)]
-        root: RootArg,
-        #[command(subcommand)]
-        sub: Option<yidam::KutenCommand>,
-    },
+    Kuten(yidam::KutenArgs),
     /// Write what this corpus has practiced into `PRACTICE.md` — regenerated, never authored
     ///
     /// A corpus's practice is in its history (#287). This samples a handful of points across
@@ -675,13 +627,6 @@ enum Command {
     /// that gated would be a gate decided by one. The single refusal is a range spanning a
     /// kuten revision, where there is no one set of criteria to answer with.
     Score(yidam::ScoreArgs),
-}
-
-/// Run `tonpa`, the one async command, on the crate's runtime. Only compiled when that
-/// feature is on.
-#[cfg(feature = "tonpa")]
-fn block_on<F: std::future::Future<Output = Result<()>>>(fut: F) -> Result<()> {
-    yidam::runtime::block_on_local(fut)
 }
 
 /// The binary's exit code, and the only place this program calls [`std::process::exit`]
@@ -802,8 +747,8 @@ fn run() -> Result<()> {
         Command::Overlay(args) => args.run(),
         Command::Backfill(args) => args.run(),
         Command::Log(args) => args.run(),
-        Command::Phase { sub } => yidam::run_phase(sub),
-        Command::Cluster { sub } => yidam::run_cluster(sub),
+        Command::Phase(args) => args.run(),
+        Command::Cluster(args) => args.run(),
         Command::Phases(args) => args.run(),
         Command::Replay(args) => args.run(),
         Command::Serve(args) => args.run(),
@@ -815,17 +760,14 @@ fn run() -> Result<()> {
         Command::Sangha(args) => args.run(),
         Command::Vocabulary(args) => args.run(),
         #[cfg(feature = "tonpa")]
-        Command::Tonpa { root, sub } => block_on(yidam::tonpa::run(sub, root.as_deref())),
-        // Not `block_on`: every vault operation this build has is synchronous, and the
-        // `Store` trait is synchronous so that the transport can block on the runtime without
-        // putting one in the signature of the ungated half. See `vault/store.rs`.
-        Command::Vault { root, sub } => yidam::run_vault(sub, root.as_deref()),
-        Command::Policy { root, sub } => yidam::run_policy(root.as_deref(), sub),
-        Command::Model { root, sub } => yidam::run_model(root.as_deref(), sub),
-        Command::Import { root, sub } => yidam::run_import(root.as_deref(), sub),
-        Command::Source { root, sub } => yidam::run_source(root.as_deref(), sub),
-        Command::Derive { root, sub } => yidam::run_derive(root.as_deref(), sub),
-        Command::Kuten { root, sub } => yidam::run_kuten(root.as_deref(), sub),
+        Command::Tonpa(args) => args.run(),
+        Command::Vault(args) => args.run(),
+        Command::Policy(args) => args.run(),
+        Command::Model(args) => args.run(),
+        Command::Import(args) => args.run(),
+        Command::Source(args) => args.run(),
+        Command::Derive(args) => args.run(),
+        Command::Kuten(args) => args.run(),
         Command::Practice(args) => args.run(),
         Command::Score(args) => args.run(),
     }

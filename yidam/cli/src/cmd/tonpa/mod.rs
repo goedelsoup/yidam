@@ -81,3 +81,105 @@ pub async fn run(sub: TonpaCommand, root: Option<&std::path::Path>) -> Result<()
         }
     }
 }
+
+/// `yidam tonpa`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct TonpaArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(subcommand)]
+    sub: TonpaCommand,
+}
+
+impl TonpaArgs {
+    /// Run `yidam tonpa` as these arguments ask, on the crate's runtime.
+    ///
+    /// The one async command, so the one command whose arguments block on
+    /// [`crate::runtime::block_on_local`]. Called from the binary's top level, which is the
+    /// only place that function may be called from.
+    pub fn run(self) -> Result<()> {
+        crate::runtime::block_on_local(run(self.sub, self.root.as_deref()))
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::error::ErrorKind;
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{TonpaArgs, TonpaCommand};
+
+    #[derive(Parser)]
+    struct TonpaArgsHarness {
+        #[command(flatten)]
+        args: TonpaArgs,
+    }
+
+    fn tonpa_args(argv: &[&str]) -> Result<TonpaArgs, clap::Error> {
+        TonpaArgsHarness::try_parse_from(std::iter::once("tonpa").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn tonpa_declares_root_and_seven_subcommands_one_of_which_is_required() {
+        assert_eq!(
+            crate::cmd::args::declared::<TonpaArgsHarness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+        let (required, names) = crate::cmd::args::subcommands::<TonpaArgsHarness>();
+        assert!(required);
+        assert_eq!(
+            names,
+            ["add", "install", "remove", "list", "status", "verify", "update"]
+        );
+    }
+
+    #[test]
+    fn tonpa_root_and_each_subcommand_land_in_their_own_fields() {
+        let a = tonpa_args(&["--root", "there", "list"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(matches!(a.sub, TonpaCommand::List));
+        let a = tonpa_args(&["status"]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(matches!(a.sub, TonpaCommand::Status));
+        match tonpa_args(&["remove", "hydrology"]).unwrap().sub {
+            TonpaCommand::Remove { name } => assert_eq!(name, "hydrology"),
+            other => panic!("remove parsed as {other:?}"),
+        }
+        match tonpa_args(&["add", "../sibling", "--name", "s", "--export", "out.json"])
+            .unwrap()
+            .sub
+        {
+            TonpaCommand::Add {
+                source,
+                name,
+                export,
+            } => {
+                assert_eq!(source, "../sibling");
+                assert_eq!(name.as_deref(), Some("s"));
+                assert_eq!(export.as_deref(), Some("out.json"));
+            }
+            other => panic!("add parsed as {other:?}"),
+        }
+        assert!(matches!(
+            tonpa_args(&["update"]).unwrap().sub,
+            TonpaCommand::Update { name: None }
+        ));
+    }
+
+    #[test]
+    fn tonpa_refuses_no_subcommand_an_unknown_one_and_root_after_it() {
+        let e = tonpa_args(&[]).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        let e = tonpa_args(&["fetch"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidSubcommand);
+        let e = tonpa_args(&["list", "--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnknownArgument);
+        let e = tonpa_args(&["remove"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::MissingRequiredArgument);
+    }
+}

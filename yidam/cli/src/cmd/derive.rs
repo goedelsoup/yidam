@@ -147,3 +147,75 @@ pub(crate) fn render(
     );
     out
 }
+
+/// `yidam derive`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct DeriveArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(subcommand)]
+    sub: DeriveCommand,
+}
+
+impl DeriveArgs {
+    /// Run `yidam derive` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(self.root.as_deref(), self.sub)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::error::ErrorKind;
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{DeriveArgs, DeriveCommand};
+
+    #[derive(Parser)]
+    struct DeriveArgsHarness {
+        #[command(flatten)]
+        args: DeriveArgs,
+    }
+
+    fn derive_args(argv: &[&str]) -> Result<DeriveArgs, clap::Error> {
+        DeriveArgsHarness::try_parse_from(std::iter::once("derive").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn derive_declares_root_and_one_required_subcommand() {
+        assert_eq!(
+            crate::cmd::args::declared::<DeriveArgsHarness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+        let (required, names) = crate::cmd::args::subcommands::<DeriveArgsHarness>();
+        assert!(required);
+        assert_eq!(names, ["check"]);
+    }
+
+    #[test]
+    fn derive_root_and_check_land_in_their_own_fields() {
+        let a = derive_args(&["check"]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        assert!(matches!(a.sub, DeriveCommand::Check { format } if !format.is_json()));
+        let a = derive_args(&["--root", "there", "check", "--format", "json"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(matches!(a.sub, DeriveCommand::Check { format } if format.is_json()));
+    }
+
+    #[test]
+    fn derive_refuses_no_subcommand_an_unknown_one_and_root_after_it() {
+        let e = derive_args(&[]).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        let e = derive_args(&["build"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidSubcommand);
+        let e = derive_args(&["check", "--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnknownArgument);
+        let e = derive_args(&["check", "--format", "yaml"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidValue);
+    }
+}

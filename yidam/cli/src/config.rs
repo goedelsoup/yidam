@@ -127,15 +127,6 @@ pub enum GitAuth {
     GithubApp,
 }
 
-impl GitAuth {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::DeployKey => "deploy-key",
-            Self::GithubApp => "github-app",
-        }
-    }
-}
-
 /// `[cluster.github_app]`: the GitHub App whose private key is in the `git_write` secret.
 ///
 /// No installation id: the lander asks GitHub for the installation on the remote's

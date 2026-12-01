@@ -164,6 +164,9 @@ pub use cmd::regen_generator_names;
 #[cfg(feature = "tonpa")]
 #[doc(hidden)]
 pub use cmd::tonpa;
+#[cfg(feature = "tonpa")]
+#[doc(hidden)]
+pub use cmd::TonpaArgs;
 /// The steps every cluster workflow runs ahead of the manifest's. Public so the suite that
 /// drives a workflow's pods derives the steps it runs from the set the binary runs, rather
 /// than from a list of names that stops covering a fourth built-in without going red.
@@ -185,23 +188,21 @@ pub use cmd::TEMPLATE_MARKERS;
 #[doc(hidden)]
 pub use cmd::{
     citation_label_not_cited, citation_range_stated_twice, collect_line_citations,
-    dead_line_citation, label_range, label_symbols, parse_bench_goals, relocate, run_cluster,
-    run_derive, run_import, run_kuten, run_model, run_phase, run_policy, run_source, run_vault,
+    dead_line_citation, label_range, label_symbols, parse_bench_goals, relocate,
     slid_line_citation, unverified_line_citation, AgentsIndexArgs, BackfillArgs, BenchArgs,
     BenchGoal, BenchGoalSet, BundleArgs, BundleStatusArgs, CatalogAuditArgs, CatalogExtractArgs,
-    CatalogFetchArgs, CatalogReconcileArgs, CheckDiffArgs, CloneArgs, ClusterCommand, CohortArgs,
-    CorpusIndexArgs, CountArgs, CratesIndexArgs, CycleArgs, DecisionsLogArgs, DeriveCommand,
-    DiffArgs, DispatchArgs, DoctorArgs, DueArgs, EmbedArgs, EstimateArgs, ExportArgs,
-    ExportOptions, FormatArg, GatesArgs, GatherArgs, GraphArgs, GraphCheckArgs, HookArgs,
-    HookEvent, ImportCommand, IndexBuildArgs, IndexPushArgs, IndexStatusArgs, IndexVerifyArgs,
-    InitArgs, KutenCommand, LineCitation, LineFragment, LintArgs, LintCheck, LintViolation,
-    LogArgs, MigrateArgs, ModelCommand, NeighborsArgs, OpenQuestionsArgs, OverlayArgs, PackArgs,
-    PackagesIndexArgs, PhaseCommand, PhasesArgs, PolicyCommand, PracticeArgs, PreludeNorm,
-    ProposeArgs, QueryArgs, RecordArgs, RegenArgs, Relocation, RenameArgs, ReplayArgs,
-    RetrieveArgs, RootArg, RoutesArgs, RunArgs, SamudayaAuditArgs, SanghaArgs, SchemaArgs,
-    ScoreArgs, ServeArgs, SignalArgs, SkillsIndexArgs, SourceCommand, StatusArgs, VaultArgs,
-    VaultCommand, VaultStatusArgs, VocabularyArgs, ACT_KINDS, COMMIT_KINDS, CYCLE_SOURCES,
-    DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
+    CatalogFetchArgs, CatalogReconcileArgs, CheckDiffArgs, CloneArgs, ClusterArgs, CohortArgs,
+    CorpusIndexArgs, CountArgs, CratesIndexArgs, CycleArgs, DecisionsLogArgs, DeriveArgs, DiffArgs,
+    DispatchArgs, DoctorArgs, DueArgs, EmbedArgs, EstimateArgs, ExportArgs, ExportOptions,
+    FormatArg, GatesArgs, GatherArgs, GraphArgs, GraphCheckArgs, HookArgs, HookEvent, ImportArgs,
+    IndexBuildArgs, IndexPushArgs, IndexStatusArgs, IndexVerifyArgs, InitArgs, KutenArgs,
+    LineCitation, LineFragment, LintArgs, LintCheck, LintViolation, LogArgs, MigrateArgs,
+    ModelArgs, NeighborsArgs, OpenQuestionsArgs, OverlayArgs, PackArgs, PackagesIndexArgs,
+    PhaseArgs, PhasesArgs, PolicyArgs, PracticeArgs, PreludeNorm, ProposeArgs, QueryArgs,
+    RecordArgs, RegenArgs, Relocation, RenameArgs, ReplayArgs, RetrieveArgs, RootArg, RoutesArgs,
+    RunArgs, SamudayaAuditArgs, SanghaArgs, SchemaArgs, ScoreArgs, ServeArgs, SignalArgs,
+    SkillsIndexArgs, SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VocabularyArgs, ACT_KINDS,
+    COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
 };
 
 /// The `kind` a samudaya seed file declares, or `None` where it declares none.

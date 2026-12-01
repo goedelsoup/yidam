@@ -762,3 +762,95 @@ mod tests {
         assert_eq!((body, first), ("just text", 1));
     }
 }
+
+/// `yidam import`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct ImportArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(subcommand)]
+    sub: ImportCommand,
+}
+
+impl ImportArgs {
+    /// Run `yidam import` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(self.root.as_deref(), self.sub)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::error::ErrorKind;
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{ImportArgs, ImportCommand};
+
+    #[derive(Parser)]
+    struct ImportArgsHarness {
+        #[command(flatten)]
+        args: ImportArgs,
+    }
+
+    fn import_args(argv: &[&str]) -> Result<ImportArgs, clap::Error> {
+        ImportArgsHarness::try_parse_from(std::iter::once("import").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn import_declares_root_and_one_required_subcommand() {
+        assert_eq!(
+            crate::cmd::args::declared::<ImportArgsHarness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+        let (required, names) = crate::cmd::args::subcommands::<ImportArgsHarness>();
+        assert!(required);
+        assert_eq!(names, ["notes"]);
+    }
+
+    #[test]
+    fn import_root_and_notes_land_in_their_own_fields() {
+        let a = import_args(&[
+            "--root",
+            "there",
+            "notes",
+            "vault",
+            "--class",
+            "concept",
+            "--dry-run",
+            "--format",
+            "json",
+        ])
+        .unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        let ImportCommand::Notes {
+            dir,
+            class,
+            force,
+            dry_run,
+            format,
+        } = a.sub;
+        assert_eq!(dir, Path::new("vault"));
+        assert_eq!(class, "concept");
+        assert!(!force && dry_run && format.is_json());
+    }
+
+    #[test]
+    fn import_refuses_no_subcommand_an_unknown_one_root_after_it_and_a_conflict() {
+        let e = import_args(&[]).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        let e = import_args(&["bib"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidSubcommand);
+        let e = import_args(&["notes", "vault", "--class", "c", "--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnknownArgument);
+        let e = import_args(&["notes", "vault"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::MissingRequiredArgument);
+        let e =
+            import_args(&["notes", "vault", "--class", "c", "--force", "--dry-run"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::ArgumentConflict);
+    }
+}

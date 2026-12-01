@@ -116,6 +116,7 @@ mod source_import;
 mod spec_bundle;
 mod staged_gates;
 mod status_readers_args;
+mod subcommand_holders_args;
 mod task_layer;
 mod template_root;
 mod template_source_packs;

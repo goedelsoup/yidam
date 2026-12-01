@@ -3692,6 +3692,26 @@ impl VaultStatusArgs {
     }
 }
 
+/// `yidam vault`'s arguments (#1629).
+#[derive(clap::Args, Debug)]
+pub struct VaultArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(subcommand)]
+    sub: VaultCommand,
+}
+
+impl VaultArgs {
+    /// Run `yidam vault` as these arguments ask.
+    ///
+    /// Not on the runtime's `block_on`: every vault operation this build has is synchronous,
+    /// and the `Store` trait is synchronous so that the transport can block on the runtime
+    /// without putting one in the signature of the ungated half. See `vault/store.rs`.
+    pub fn run(self) -> Result<()> {
+        run(self.sub, self.root.as_deref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7287,10 +7307,11 @@ mod tests {
 
 #[cfg(test)]
 mod args_tests {
+    use clap::error::ErrorKind;
     use clap::Parser;
     use std::path::Path;
 
-    use super::VaultStatusArgs;
+    use super::{VaultArgs, VaultCommand, VaultStatusArgs};
 
     #[derive(Parser)]
     struct VaultStatusArgsHarness {
@@ -7321,5 +7342,86 @@ mod args_tests {
     fn vault_status_refuses_a_format_it_does_not_take() {
         let e = vault_status_args(&["--format", "json"]).unwrap_err();
         assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+
+    #[derive(Parser)]
+    struct VaultArgsHarness {
+        #[command(flatten)]
+        args: VaultArgs,
+    }
+
+    fn vault_args(argv: &[&str]) -> Result<VaultArgs, clap::Error> {
+        VaultArgsHarness::try_parse_from(std::iter::once("vault").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn vault_declares_root_and_ten_subcommands_one_of_which_is_required() {
+        assert_eq!(
+            crate::cmd::args::declared::<VaultArgsHarness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+        let (required, names) = crate::cmd::args::subcommands::<VaultArgsHarness>();
+        assert!(required);
+        assert_eq!(
+            names,
+            [
+                "list",
+                "put",
+                "get",
+                "path",
+                "verify",
+                "push",
+                "pull",
+                "gc",
+                "materialize",
+                "status"
+            ]
+        );
+    }
+
+    #[test]
+    fn vault_root_and_each_subcommand_land_in_their_own_fields() {
+        let a = vault_args(&["--root", "there", "list"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(matches!(a.sub, VaultCommand::List));
+        let a = vault_args(&["status", "--remote", "--vault", "papers"]).unwrap();
+        assert!(a.root.as_deref().is_none());
+        match a.sub {
+            VaultCommand::Status { remote, vault } => {
+                assert!(remote);
+                assert_eq!(vault.as_deref(), Some("papers"));
+            }
+            other => panic!("status parsed as {other:?}"),
+        }
+        match vault_args(&["get", "abc", "--out", "copy.pdf"])
+            .unwrap()
+            .sub
+        {
+            VaultCommand::Get { sha256, out } => {
+                assert_eq!(sha256, "abc");
+                assert_eq!(out.as_deref(), Some(Path::new("copy.pdf")));
+            }
+            other => panic!("get parsed as {other:?}"),
+        }
+        assert!(matches!(
+            vault_args(&["gc"]).unwrap().sub,
+            VaultCommand::Gc { yes: false }
+        ));
+    }
+
+    #[test]
+    fn vault_refuses_no_subcommand_an_unknown_one_root_after_it_and_a_conflict() {
+        let e = vault_args(&[]).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        let e = vault_args(&["sync"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidSubcommand);
+        let e = vault_args(&["list", "--root", "there"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnknownArgument);
+        let e = vault_args(&["push", "--dry-run", "--commit"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::ArgumentConflict);
     }
 }

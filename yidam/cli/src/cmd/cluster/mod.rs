@@ -900,3 +900,121 @@ mod tests {
         );
     }
 }
+
+/// `yidam cluster`'s arguments (#1629).
+//
+// No `--root`, because `cluster` has never taken one and moving its arguments changes no
+// command line. No `Debug`, which `ClusterCommand` does not derive.
+#[derive(clap::Args)]
+pub struct ClusterArgs {
+    #[command(subcommand)]
+    sub: ClusterCommand,
+}
+
+impl ClusterArgs {
+    /// Run `yidam cluster` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(self.sub)
+    }
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::error::ErrorKind;
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{ClusterArgs, ClusterCommand};
+
+    #[derive(Parser)]
+    struct ClusterArgsHarness {
+        #[command(flatten)]
+        args: ClusterArgs,
+    }
+
+    fn cluster_args(argv: &[&str]) -> Result<ClusterArgs, clap::Error> {
+        ClusterArgsHarness::try_parse_from(std::iter::once("cluster").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    /// The refusal, since a parsed `ClusterArgs` has no `Debug` for `unwrap_err` to print.
+    fn refusal(argv: &[&str]) -> ErrorKind {
+        match cluster_args(argv) {
+            Ok(_) => panic!("{argv:?} parsed"),
+            Err(e) => e.kind(),
+        }
+    }
+
+    #[test]
+    fn cluster_declares_no_flag_and_ten_subcommands_one_of_which_is_required() {
+        assert!(crate::cmd::args::declared::<ClusterArgsHarness>().is_empty());
+        let (required, names) = crate::cmd::args::subcommands::<ClusterArgsHarness>();
+        assert!(required);
+        assert_eq!(
+            names,
+            [
+                "workflow",
+                "network-policy",
+                "pin",
+                "step",
+                "land",
+                "survey",
+                "ask",
+                "gather",
+                "admit",
+                "status"
+            ]
+        );
+    }
+
+    #[test]
+    fn cluster_status_carries_its_own_fields() {
+        let Ok(a) = cluster_args(&[
+            "status",
+            "--workflows",
+            "w.json",
+            "--corpus",
+            "streamflow",
+            "--limit",
+            "2",
+            "--format",
+            "json",
+        ]) else {
+            panic!("status did not parse");
+        };
+        match a.sub {
+            ClusterCommand::Status {
+                workflows,
+                corpus,
+                limit,
+                format,
+                namespace,
+                ..
+            } => {
+                assert_eq!(workflows.as_deref(), Some(Path::new("w.json")));
+                assert_eq!(corpus.as_deref(), Some("streamflow"));
+                assert_eq!(limit, 2);
+                assert!(format.is_json());
+                assert!(namespace.is_none());
+            }
+            _ => panic!("status parsed as another subcommand"),
+        }
+    }
+
+    #[test]
+    fn cluster_refuses_no_subcommand_an_unknown_one_and_a_root() {
+        assert_eq!(
+            refusal(&[]),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        assert_eq!(refusal(&["deploy"]), ErrorKind::InvalidSubcommand);
+        assert_eq!(
+            refusal(&["--root", "there", "status"]),
+            ErrorKind::UnknownArgument
+        );
+        assert_eq!(
+            refusal(&["status", "--limit", "many"]),
+            ErrorKind::ValueValidation
+        );
+    }
+}
