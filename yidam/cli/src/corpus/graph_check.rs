@@ -128,12 +128,11 @@ pub(crate) fn graph_check_data(corpus: &Corpus) -> GraphCheckReport {
         if links.is_empty() {
             node_issues.push("orphan node: no outgoing links".to_string());
         } else {
-            let dir = path.parent().unwrap_or(path);
             for link in links {
                 match &link.target {
                     None => node_issues.push("link entry missing 'target:' field".to_string()),
                     Some(target) => {
-                        let resolved = dir.join(target);
+                        let resolved = crate::corpus::resolve_target(path, target);
                         if !resolved.exists() {
                             node_issues.push(format!("broken link: {target}"));
                         }
@@ -300,6 +299,33 @@ pub(crate) mod tests {
 
     pub(crate) fn check(root: &Path) -> GraphCheckReport {
         graph_check_data(&Corpus::open(root))
+    }
+
+    /// #1951: `graph-check` reads a `\` in a target as the model does, a separator, so a
+    /// node at the slashed path is a link that is there and one that is not is broken.
+    #[test]
+    fn a_backslash_target_is_a_link_to_the_slashed_path() {
+        let broken = |with_node: bool| {
+            let tmp = repo_with(SOUND_INSTANCE, SOUND_SCHEMA);
+            let gage = tmp.path().join(".yidam/corpus/gage");
+            std::fs::write(
+                gage.join("valley-bridge.yml"),
+                "class: gage\nlabel: v\ndescription: A gage.\nlinks:\n  \
+                 - target: 'sub\\x.yml'\n    relationship: refines\n",
+            )
+            .unwrap();
+            if with_node {
+                std::fs::create_dir_all(gage.join("sub")).unwrap();
+                std::fs::write(gage.join("sub/x.yml"), SOUND_INSTANCE).unwrap();
+            }
+            check(tmp.path())
+                .nodes_with_issues
+                .iter()
+                .flat_map(|n| &n.issues)
+                .any(|i| i.starts_with("broken link: sub"))
+        };
+        assert!(!broken(true));
+        assert!(broken(false));
     }
 
     /// **The report contradicted the file.** An instance nobody could read arrived here as

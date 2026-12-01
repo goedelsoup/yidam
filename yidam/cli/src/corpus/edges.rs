@@ -53,9 +53,15 @@ pub fn normalize(p: &Path) -> PathBuf {
 /// node's own path when there was none — which is what a `.yml` at the filesystem root would
 /// do, and is preserved here rather than tidied, because a corpus directory is always at
 /// least two deep and no real call can reach it.
+///
+/// A `\` in `target` is a separator on every platform (#1951), so `b\x.yml` resolves to
+/// `b/x.yml` below the node's directory on macOS and Linux as it does on Windows. A file whose
+/// name really holds a `\` cannot be linked to. Every reader of a link's target, the
+/// filesystem questions `graph` and `lint` ask included, goes through here, so none of them
+/// reads the character another way.
 pub fn resolve_target(from: &Path, target: &str) -> PathBuf {
     let dir = from.parent().unwrap_or(from);
-    normalize(&dir.join(target))
+    normalize(&dir.join(crate::paths::slash_str(target)))
 }
 
 /// One `links:` entry, resolved.
@@ -189,6 +195,27 @@ mod tests {
             resolve_target(Path::new("/c/concept/a.yml"), "../gauge/g.yml"),
             PathBuf::from("/c/gauge/g.yml")
         );
+    }
+
+    /// #1951: a `\` in a target is a separator on every platform, so the edge is drawn to
+    /// the node at the slashed path.
+    #[test]
+    fn a_backslash_in_a_target_is_a_separator() {
+        assert_eq!(
+            resolve_target(Path::new("/c/a/n.yml"), r"b\x.yml"),
+            PathBuf::from("/c/a/b/x.yml")
+        );
+        assert_eq!(
+            resolve_target(Path::new("/c/a/n.yml"), r"..\g\g.yml"),
+            PathBuf::from("/c/g/g.yml")
+        );
+        let nodes = vec![
+            node("/c/a/n.yml", &[r"'b\x.yml'"]),
+            node("/c/a/b/x.yml", &[]),
+        ];
+        let e = Edges::build(&nodes);
+        assert_eq!(e.out(0)[0].to, Some(1));
+        assert_eq!(e.out(0)[0].resolved, PathBuf::from("/c/a/b/x.yml"));
     }
 
     #[test]

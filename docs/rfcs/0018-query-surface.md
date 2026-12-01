@@ -235,7 +235,7 @@ for an anchored entry, whose entry nodes are ordered by score.
 
 An edge is traversable when it is authored on an instance, resolves inside the corpus, and
 lands on **another instance** — the same set `instance_links` reads
-([`instance_links`](../../yidam/cli/src/corpus/edges.rs#L158-L165)), and the same rule
+([`instance_links`](../../yidam/cli/src/corpus/edges.rs#L164-L171)), and the same rule
 `unlicensed-edge` states: *a link to the class file or into the catalog is a citation, not a
 relationship.*
 
@@ -253,7 +253,7 @@ citation and one an edge. A query naming the wrong one must not silently return 
 is what the next section is for.
 
 Note also that this is **not** the set `graph.rs` reports: `neighbors` keeps in-corpus links
-whose target file does not exist ([`neighbors_data`](../../yidam/cli/src/cmd/graph.rs#L368-L389)
+whose target file does not exist ([`neighbors_data`](../../yidam/cli/src/cmd/graph.rs#L367-L388)
 filters on `resolved`, not on `exists`). A query cannot walk an edge to a file that is not
 there, so it filters on `exists`. The two readers disagree, and this RFC picks the narrower
 one deliberately rather than by accident.

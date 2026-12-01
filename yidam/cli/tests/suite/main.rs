@@ -24,6 +24,7 @@ mod common;
 
 mod apt_install;
 mod asks;
+mod backslash_link_target;
 mod bench;
 mod bench_baseline;
 mod binary_pin;

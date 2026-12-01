@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use super::checks::{prose_lines, ProseLink};
 use super::model::{Check, CheckSpec, Severity, Violation};
-use crate::corpus::{normalize, DecisionRecord, Node, Source};
+use crate::corpus::{normalize, resolve_target, DecisionRecord, Node, Source};
 
 // ── decision-uncited ────────────────────────────────────────────────────────────
 
@@ -150,10 +150,9 @@ pub fn decision_uncited(
     }
 
     for n in nodes {
-        let dir = n.path.parent().unwrap_or(&n.path);
         for l in n.inst.links.as_deref().unwrap_or(&[]) {
             if let Some(t) = &l.target {
-                if let Some(&i) = by_path.get(&normalize(&dir.join(t))) {
+                if let Some(&i) = by_path.get(&resolve_target(&n.path, t)) {
                     cited[i] = true;
                 }
             }
@@ -523,6 +522,18 @@ mod tests {
         let n = node(
             "x",
             "class: concept\nlinks:\n  - target: ../../decisions/b.yml\n    relationship: shaped_by\n",
+        );
+        let check = decision_uncited(&two(), &[n], &[], &[]);
+        assert_eq!(uncited(&check), vec![A]);
+    }
+
+    /// A `\` in a link target is a separator (#1951), so a node that links a record that way
+    /// cites it exactly as one that links it with a `/` does.
+    #[test]
+    fn a_backslash_links_target_cites_the_record_as_a_slash_one_does() {
+        let n = node(
+            "x",
+            "class: concept\nlinks:\n  - target: '..\\..\\decisions\\b.yml'\n    relationship: shaped_by\n",
         );
         let check = decision_uncited(&two(), &[n], &[], &[]);
         assert_eq!(uncited(&check), vec![A]);
