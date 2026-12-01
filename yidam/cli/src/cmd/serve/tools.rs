@@ -204,6 +204,12 @@ fn tier(name: &str) -> Option<String> {
 /// contract declares is a count read by `as_u64`, so `-1` and `20.0` are refused rather than
 /// read as the default. A future integer that may be negative is a change to this function.
 ///
+/// **A name the tool does not declare is refused** (#1689), whatever its value. A misspelt
+/// `kk` was read as absent, so the call answered with `k`'s default and no sign of the
+/// mistake. Every `inputSchema` says `additionalProperties: false` (contract 0.41.0), and this
+/// is the server holding a call to it. Only the top level is checked: no tool declares an
+/// argument of type `object`, and a test fails if one does.
+///
 /// A name the contract does not carry passes, so `dispatch` refuses it as an unknown tool.
 fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
     let Some(tool) = contract()["tools"]
@@ -223,6 +229,19 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
         }
     };
     let properties = &tool["inputSchema"]["properties"];
+    // A name the tool does not declare, refused before any type is looked at (#1689). The
+    // first in code-point order, so which one a call carrying two is told about does not
+    // depend on the order the map iterates in. Its value is not read: `"kk": null` is a
+    // misspelt `k` as surely as `"kk": 1` is.
+    if let Some(undeclared) = args
+        .keys()
+        .filter(|key| properties.get(key.as_str()).is_none())
+        .min()
+    {
+        return Err(format!(
+            "invalid argument: {undeclared} is not an argument of {name}"
+        ));
+    }
     for (key, value) in args {
         let schema = &properties[key.as_str()];
         if value.is_null() {
@@ -260,7 +279,7 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
 }
 
 /// Whether `value` is of the JSON type `schema` declares. A schema with no `type` this function
-/// knows admits anything, so an argument the contract does not declare is not refused here.
+/// knows admits anything; an argument the contract does not declare is refused before this.
 fn has_type(value: &Value, schema: &Value) -> bool {
     match schema["type"].as_str() {
         Some("string") => value.is_string(),
@@ -2787,6 +2806,126 @@ mod tests {
             }
         }
         assert!(checked > 30, "only {checked} arguments were checked");
+    }
+
+    // ── undeclared argument names (#1689) ────────────────────────────────────
+
+    /// A misspelt `k` was read as absent and answered with five results and no error.
+    #[test]
+    fn an_undeclared_argument_is_refused_by_name() {
+        let mut state = test_state();
+        let result = call(&mut state, "retrieve", &json!({"query": "graph", "kk": 1}));
+        assert_eq!(result["isError"], true, "{result}");
+        assert_eq!(
+            result["content"][0]["text"],
+            "invalid argument: kk is not an argument of retrieve"
+        );
+        assert_eq!(
+            check_arguments("get_node", &json!({"id": "concept/graph", "node": "x"})),
+            Err("invalid argument: node is not an argument of get_node".to_string())
+        );
+    }
+
+    /// Beside every argument `retrieve` declares, each sent with its right type, the one it
+    /// does not is still refused: a well-formed call does not carry a stray name through.
+    #[test]
+    fn an_undeclared_argument_beside_a_valid_call_is_refused() {
+        let valid = json!({
+            "query": "graph",
+            "k": 2,
+            "class": "concept",
+            "corpora": [],
+            "where": null,
+        });
+        assert_eq!(check_arguments("retrieve", &valid), Ok(()));
+        let mut with_stray = valid.clone();
+        with_stray["limit"] = json!(2);
+        assert_eq!(
+            check_arguments("retrieve", &with_stray),
+            Err("invalid argument: limit is not an argument of retrieve".to_string())
+        );
+    }
+
+    /// `null` is how a declared argument says *absent*, and is skipped before the type check.
+    /// An undeclared name is refused for its name, so a null value does not carry it through.
+    #[test]
+    fn an_undeclared_argument_sent_as_null_is_refused() {
+        assert_eq!(
+            check_arguments("retrieve", &json!({"query": "graph", "kk": null})),
+            Err("invalid argument: kk is not an argument of retrieve".to_string())
+        );
+        assert_eq!(
+            check_arguments("retrieve", &json!({"query": "graph", "k": null})),
+            Ok(())
+        );
+    }
+
+    /// A tool that declares nothing takes nothing, and `null` or `{}` is still no arguments.
+    #[test]
+    fn a_tool_that_declares_no_argument_refuses_any() {
+        for name in ["open_questions", "claim_tags", "cycle"] {
+            assert_eq!(
+                check_arguments(name, &json!({"k": 1})),
+                Err(format!("invalid argument: k is not an argument of {name}"))
+            );
+            assert_eq!(check_arguments(name, &json!({})), Ok(()));
+            assert_eq!(check_arguments(name, &Value::Null), Ok(()));
+        }
+        let mut state = test_state();
+        let result = call(&mut state, "open_questions", &json!({"k": 1}));
+        assert_eq!(result["isError"], true, "{result}");
+    }
+
+    /// Two undeclared names: the refusal names the first in code-point order, whichever was
+    /// sent first, and an undeclared name is refused before a declared one's wrong type.
+    #[test]
+    fn of_two_undeclared_arguments_the_first_by_name_is_refused() {
+        for args in [
+            json!({"zz": 1, "kk": 1, "query": "graph"}),
+            json!({"kk": 1, "zz": 1, "query": "graph"}),
+        ] {
+            assert_eq!(
+                check_arguments("retrieve", &args),
+                Err("invalid argument: kk is not an argument of retrieve".to_string())
+            );
+        }
+        assert_eq!(
+            check_arguments("retrieve", &json!({"k": "20", "kk": 1})),
+            Err("invalid argument: kk is not an argument of retrieve".to_string())
+        );
+    }
+
+    /// Every tool's `inputSchema` closes its argument names, so a client that validates a call
+    /// against the schema refuses it before sending it — and the server refuses the same call.
+    ///
+    /// No argument is itself an object, which is why the check stops at the top level. A tool
+    /// that declares one fails here, because `check_arguments` would pass any key inside it.
+    #[test]
+    fn every_input_schema_refuses_an_undeclared_name() {
+        let tools = contract()["tools"].as_array().unwrap();
+        assert!(tools.len() > 10, "only {} tools", tools.len());
+        for tool in tools {
+            let name = tool["name"].as_str().unwrap();
+            let schema = &tool["inputSchema"];
+            assert_eq!(
+                schema["additionalProperties"],
+                json!(false),
+                "{name}'s inputSchema does not say additionalProperties: false"
+            );
+            for (key, property) in schema["properties"].as_object().unwrap() {
+                assert_ne!(
+                    property["type"], "object",
+                    "{name}.{key} is an object, and check_arguments does not look inside one"
+                );
+                assert_ne!(property["items"]["type"], "object", "{name}.{key}");
+            }
+            assert_eq!(
+                check_arguments(name, &json!({"undeclared": 1})),
+                Err(format!(
+                    "invalid argument: undeclared is not an argument of {name}"
+                ))
+            );
+        }
     }
 
     // ── check_citation (#357) ────────────────────────────────────────────────

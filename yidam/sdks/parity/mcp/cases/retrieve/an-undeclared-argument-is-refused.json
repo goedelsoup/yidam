@@ -1,0 +1,11 @@
+{
+  "tool": "retrieve",
+  "why": "`kk` is a misspelt `k`, and `retrieve` declares no `kk` (contract 0.41.0). A server that read it as absent answered with the default five results and no sign of the mistake, so the caller took a default-sized answer for the one it asked for. The `inputSchema` says `additionalProperties: false`, and the server holds a call to it: the refusal is a tool error (`isError: true`) naming the argument and the tool, and nothing is searched. It is an error and not a `rejected` answer because the call is malformed against the schema rather than a well-formed question about the corpus.",
+  "call": {
+    "query": "graph",
+    "kk": 1
+  },
+  "expect": {
+    "refused": "invalid argument: kk is not an argument of retrieve"
+  }
+}

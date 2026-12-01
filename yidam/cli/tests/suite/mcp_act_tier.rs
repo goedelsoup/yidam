@@ -845,3 +845,31 @@ fn a_one_shot_connection_answers_both_ids_and_exits_at_eof() {
         "a dry run left a propose/ branch behind"
     );
 }
+
+/// An argument `propose` does not declare is refused before it runs, so it writes nothing
+/// (#1689). `force` is the name a caller reaching for the CLI's `--force` would send, and it
+/// used to be read as absent: the call drafted and wrote a branch as though it were not there.
+#[test]
+fn an_undeclared_argument_writes_nothing() {
+    let repo = stage_streamflow();
+    let root = repo.path();
+    let mut client = McpClient::spawn(root);
+    let before = git_out(root, &["for-each-ref", "--format=%(refname) %(objectname)"]);
+
+    let result = client.call("propose", json!({"dry_run": false, "force": true}));
+    assert_eq!(result["isError"], true, "propose ran: {result}");
+    assert_eq!(
+        result["content"][0]["text"],
+        "invalid argument: force is not an argument of propose"
+    );
+    assert_eq!(
+        git_out(root, &["for-each-ref", "--format=%(refname) %(objectname)"]),
+        before,
+        "a refused call moved a ref"
+    );
+    assert_eq!(
+        git_out(root, &["status", "--porcelain"]).trim(),
+        "",
+        "a refused call touched the working tree"
+    );
+}
