@@ -159,12 +159,14 @@ fn rejected(text: &str, report: query::QueryReport) -> PackReport {
 /// `get_node("reach/tailwater")`. Handing it an id its own next call rejects would make the
 /// pack a dead end.
 ///
-/// Link targets are resolved by [`crate::model::resolve_link_target`] from the directory
-/// holding the node, as the whole-corpus pack resolves them — that pack's resolver, not the
-/// traversal's narrower one. A `Links:` line is what the node
+/// Link targets are resolved by [`crate::corpus::link_target`] from the node's
+/// repository-relative path, `.yidam/corpus/` and the `<class>/<name>.yml` `query` listed, as the
+/// whole-corpus pack resolves them. A `Links:` line is what the node
 /// *says*, and a node appearing in both packs must render identically or the two disagree
 /// about the corpus in the one place a reader would never check.
 fn view(node: &Node, id: &str) -> NodeView {
+    let dir = std::path::Path::new(crate::corpus::CORPUS_DIR);
+    let path = dir.join(id);
     NodeView {
         id: crate::corpus::NodeId::written(id).into_string(),
         class: class_of(node),
@@ -180,7 +182,7 @@ fn view(node: &Node, id: &str) -> NodeView {
             .filter_map(|l| {
                 l.target.as_ref().map(|t| {
                     (
-                        crate::model::resolve_link_target(crate::model::node_dir(id), t),
+                        crate::corpus::link_target(dir, &path, t),
                         l.relationship.clone().unwrap_or_else(|| "link".to_string()),
                     )
                 })
@@ -911,5 +913,37 @@ mod tests {
                 "the whole-corpus pack and the goal pack render {id} differently"
             );
         }
+    }
+
+    /// The goal pack resolves each of `a/n`'s links to what the model resolves it to
+    /// (#1637), and the two packs render `a/n` alike.
+    #[test]
+    fn the_goal_pack_resolves_every_kind_of_link_target() {
+        use crate::model::link_fixture;
+
+        let dir = tempfile::tempdir().unwrap();
+        link_fixture::write(&dir.path().join(".yidam/corpus"));
+        let whole = crate::cmd::export_llms::render_llms(
+            &link_fixture::model(),
+            std::path::Path::new("/nonexistent/for-pack-tests"),
+            None,
+        )
+        .text;
+        let goal = pack_of(&dir, "*", None).text;
+        let section = |text: &str| {
+            let start = text
+                .find("## a/n\n")
+                .unwrap_or_else(|| panic!("a/n missing from:\n{text}"));
+            let rest = &text[start..];
+            let end = rest.find("\n---\n").expect("a section ends with a rule");
+            rest[..end].to_string()
+        };
+        let links: Vec<String> = link_fixture::resolved()
+            .into_iter()
+            .map(|(id, _)| format!("[[{id}]]"))
+            .collect();
+        let line = format!("Links: {}", links.join(", "));
+        assert!(section(&goal).contains(&line), "{line}\n{goal}");
+        assert_eq!(section(&whole), section(&goal));
     }
 }
