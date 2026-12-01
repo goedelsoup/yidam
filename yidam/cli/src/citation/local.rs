@@ -44,14 +44,14 @@ pub fn corpus(nodes: &[Node]) -> Corpus {
         .collect()
 }
 
-/// `node:` as a corpus key: leading `./`, a trailing `.yml` and surrounding space removed.
+/// `node:` as a corpus key, read by [`crate::corpus::NodeId::typed`] as `neighbors` reads an id.
 ///
 /// A node reference is written `class/name` in the `cites:` grammar and `class/name.yml`
 /// everywhere a markdown link points at one. Both spellings name the same node, and a check
 /// that read only the first would report the second unresolved against a file it can see.
+/// The corpus directory is [`crate::corpus::CORPUS_DIR`], which [`corpus`] keys on too.
 pub(crate) fn key_of(node: &str) -> String {
-    let t = node.trim().trim_start_matches("./");
-    t.strip_suffix(".yml").unwrap_or(t).to_string()
+    crate::corpus::NodeId::typed(node, crate::corpus::CORPUS_DIR).into_string()
 }
 
 /// The `.ont.yml` stem a corpus key's node belongs to: the directory it sits in.

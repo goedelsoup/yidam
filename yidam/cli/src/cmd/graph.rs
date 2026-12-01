@@ -354,18 +354,15 @@ pub struct NeighborsReport {
     pub neighbors: Vec<NeighborRow>,
 }
 
-/// Accept `concept/tailwater.yml`, `concept/tailwater`, or a repo-relative path.
+/// The node `id` names, read by [`crate::corpus::NodeId::typed`] as `query --paths` reads one.
 ///
-/// The same tolerance `serve --mcp`'s `find_node` offers, for the same reason: an id is
-/// written by hand at least as often as it is copied.
+/// `serve --mcp`'s `find_node` reads an id by `yidam_core::uri::parse_reference` instead, and
+/// the two differ: that one also takes the `yidam://` forms and a trailing `/`, and answers any
+/// path that ends in a node's id.
 pub(crate) fn find_node<'a>(graph: &'a GraphReport, id: &str) -> Option<&'a GraphNode> {
-    let want = id.trim().trim_start_matches('/');
-    let bare = |s: &str| s.trim_end_matches(".yml").to_string();
-    let target = bare(
-        want.strip_prefix(&format!("{}/", graph.corpus_dir))
-            .unwrap_or(want),
-    );
-    graph.nodes.iter().find(|n| bare(&n.node) == target)
+    let want = crate::corpus::NodeId::typed(id, &graph.corpus_dir);
+    let named = |n: &&GraphNode| crate::corpus::NodeId::written(&n.node) == want;
+    graph.nodes.iter().find(named)
 }
 
 pub(crate) fn neighbors_data(graph: &GraphReport, id: &str, depth: usize) -> NeighborsReport {
@@ -421,9 +418,15 @@ pub(crate) fn neighbors_data(graph: &GraphReport, id: &str, depth: usize) -> Nei
     }
 }
 
-pub(crate) fn render_neighbors(r: &NeighborsReport) -> String {
+/// The prose of a report, or for one that found no node, the refusal of `asked`: the words
+/// `query --paths` refuses an unknown node with, less its argument number.
+pub(crate) fn render_neighbors(r: &NeighborsReport, asked: &str) -> String {
     if r.node.is_empty() {
-        return "Node not found.".to_string();
+        return format!(
+            "rejected ({}): `{asked}` names no node in this corpus — write it as `class/name`, \
+             the id `yidam query` prints",
+            crate::cmd::query::check::code::UNKNOWN_NODE
+        );
     }
     let mut out = format!(
         "{} — {}
@@ -453,6 +456,9 @@ pub(crate) fn render_neighbors(r: &NeighborsReport) -> String {
 }
 
 /// Report the neighbourhood of one node.
+///
+/// An id that names no node is refused, as `query --paths` refuses one (#1956): the report is
+/// printed, in either format, and the exit is 1.
 pub fn neighbors(
     root: Option<&std::path::Path>,
     id: &str,
@@ -462,7 +468,10 @@ pub fn neighbors(
     let root = crate::paths::resolve_root(root)?;
     let graph = graph_data(&Corpus::open(&root));
     let data = neighbors_data(&graph, id, depth);
-    crate::report::finish(&root, format, data, |r| println!("{}", render_neighbors(r)))
+    let found = !data.node.is_empty();
+    crate::report::gate(&root, format, data, found, |r| {
+        println!("{}", render_neighbors(r, id))
+    })
 }
 
 pub(crate) fn render_graph(r: &GraphReport) -> String {
@@ -807,13 +816,18 @@ mod tests {
         assert!(!r.neighbors[0].is_node);
     }
 
+    /// The report of a miss is empty, and its prose is `query --paths`'s refusal (#1956).
     #[test]
-    fn an_unknown_node_is_an_empty_report_rather_than_an_error() {
+    fn an_unknown_node_is_an_empty_report_rendered_as_a_refusal() {
         let (_t, root, _corpus) = corpus();
         let g = graph_data(&Corpus::open(&root));
         let r = neighbors_data(&g, "nowhere/at-all", 1);
         assert!(r.node.is_empty());
-        assert!(render_neighbors(&r).contains("not found"));
+        assert_eq!(
+            render_neighbors(&r, "nowhere/at-all"),
+            "rejected (unknown-node): `nowhere/at-all` names no node in this corpus — write it \
+             as `class/name`, the id `yidam query` prints"
+        );
     }
 
     #[test]

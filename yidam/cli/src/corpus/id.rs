@@ -114,6 +114,26 @@ impl NodeId {
         Self(rel.strip_suffix(".yml").unwrap_or(rel).to_string())
     }
 
+    /// The id a person typed by hand: the one reader of `neighbors`, `query --paths`, a
+    /// `bench` goal's `expect` and a citation's `node:` (#1956).
+    ///
+    /// Surrounding space is trimmed, then any run of leading `/` and `./`, then one leading
+    /// `{corpus_dir}/`, then one trailing `.yml`. So `a/x`, `a/x.yml`, `./a/x`, `/a/x` and
+    /// `./.yidam/corpus/a/x.yml` are all `a/x`, and `a/x.yml.yml` is `a/x.yml`, as the strict
+    /// rule has it. `corpus_dir` is repository-relative and slashed, with no trailing `/`:
+    /// [`CORPUS_DIR`] for a caller that holds no corpus. No `\` is rewritten.
+    pub(crate) fn typed(written: &str, corpus_dir: &str) -> Self {
+        let mut rest = written.trim();
+        while let Some(after) = rest.strip_prefix('/').or_else(|| rest.strip_prefix("./")) {
+            rest = after;
+        }
+        let rest = rest
+            .strip_prefix(corpus_dir)
+            .and_then(|under| under.strip_prefix('/'))
+            .unwrap_or(rest);
+        Self(rest.strip_suffix(".yml").unwrap_or(rest).to_string())
+    }
+
     pub(crate) fn as_str(&self) -> &str {
         &self.0
     }

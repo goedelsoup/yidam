@@ -138,19 +138,14 @@ impl PathsReport {
     }
 }
 
-/// Resolve a node as a caller writes it: `reach/tailwater`, with or without `.yml`, with or
-/// without the corpus directory in front — the forms `neighbors` accepts.
-fn resolve(graph: &Graph, written: &str) -> Option<usize> {
-    let bare = |s: &str| s.trim_end_matches(".yml").to_string();
-    let want = written.trim().trim_start_matches('/');
-    let want = bare(
-        want.strip_prefix(&format!("{}/", graph.corpus_dir))
-            .unwrap_or(want),
-    );
+/// Resolve a node as a caller writes it, by [`crate::corpus::NodeId::typed`]: the rule
+/// `neighbors` reads one by too.
+pub(crate) fn resolve(graph: &Graph, written: &str) -> Option<usize> {
+    let want = crate::corpus::NodeId::typed(written, &graph.corpus_dir);
     graph
         .nodes
         .iter()
-        .position(|n| bare(&exec::id_of(n, &graph.corpus_dir)) == want)
+        .position(|n| crate::corpus::NodeId::written(&exec::id_of(n, &graph.corpus_dir)) == want)
 }
 
 /// One way to leave a node: by which relationship, in which direction, to where.
