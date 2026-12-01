@@ -47,6 +47,39 @@ pub fn unknown_class(nodes: &[Node], defined: &HashSet<String>) -> Check {
     Check::new(&UNKNOWN_CLASS, violations)
 }
 
+pub const CLASS_DIRECTORY_MISMATCH: CheckSpec = CheckSpec {
+    id: "class-directory-mismatch",
+    title: "Instance whose class: field is not its directory's class",
+    severity: Severity::Error,
+    rationale: "A node's class is the first directory under the corpus, and `query`, `embed`, \
+         `lint` and the exports read it there. `graph` and `status` read the `class:` field. A \
+         node where the two differ is a different class to different commands, and is held \
+         to a schema its own field does not name.",
+};
+
+/// A node whose written `class:` names a declared class other than the one its path gives
+/// (#1958).
+///
+/// Silent on what its neighbours report: no field or an empty one is `missing-class` and
+/// `unknown-class`, and a field naming no declared class is `unknown-class`. A path whose
+/// class no ontology declares is still reported, against the field that names one.
+pub fn class_directory_mismatch(nodes: &[Node], defined: &HashSet<String>) -> Check {
+    let violations = nodes
+        .iter()
+        .filter_map(|n| {
+            let written = n.inst.class.as_deref().filter(|c| defined.contains(*c))?;
+            let derived = class_of(n);
+            (derived != written).then(|| {
+                Violation::new(
+                    &n.rel,
+                    format!("writes `class: {written}` but is filed under `{derived}/`"),
+                )
+            })
+        })
+        .collect();
+    Check::new(&CLASS_DIRECTORY_MISMATCH, violations)
+}
+
 pub const MISSING_LABEL: CheckSpec = CheckSpec {
     id: "missing-label",
     title: "Instance with no human-readable label",
@@ -121,7 +154,8 @@ pub fn orphan_out(nodes: &[Node], classes: &[Class]) -> Check {
     Check::new(&ORPHAN_OUT, violations)
 }
 
-/// The class an instance belongs to, from its path: `.yidam/corpus/person/x.yml` → `person`.
+/// The class an instance belongs to, from its path: `.yidam/corpus/person/x.yml` → `person`,
+/// and `.yidam/corpus/person/sub/x.yml` → `person` too (#1958).
 ///
 /// A [`crate::paths::class_of_path`] over the node's path, and deliberately nothing more —
 /// `yidam embed` stamps the same rule onto every index row, and the two bodies drifting apart
@@ -750,8 +784,8 @@ mod tests {
     #[test]
     fn orphan_out_skips_a_class_whose_outgoing_is_optional() {
         let nodes = vec![
-            node("corpus/site/a.yml", "class: site\nlinks: []\n"),
-            node("corpus/gage/b.yml", "class: gage\nlinks: []\n"),
+            node(".yidam/corpus/site/a.yml", "class: site\nlinks: []\n"),
+            node(".yidam/corpus/gage/b.yml", "class: gage\nlinks: []\n"),
         ];
         let classes = [
             Class::parse("site.ont.yml", "class: site\noutgoing: optional\n"),
@@ -760,7 +794,7 @@ mod tests {
         ];
         let c = orphan_out(&nodes, &classes);
         assert_eq!(c.violations.len(), 1);
-        assert_eq!(c.violations[0].node, "corpus/gage/b.yml");
+        assert_eq!(c.violations[0].node, ".yidam/corpus/gage/b.yml");
     }
 
     #[test]
@@ -776,13 +810,74 @@ mod tests {
         assert_eq!(unknown_class(&nodes, &defined).violations.len(), 1);
     }
 
+    fn gage_and_site() -> HashSet<String> {
+        ["gage".to_string(), "site".to_string()]
+            .into_iter()
+            .collect()
+    }
+
+    #[test]
+    fn class_directory_mismatch_names_the_written_class_and_the_path_s() {
+        let nodes = vec![node(".yidam/corpus/gage/misfiled.yml", "class: site\n")];
+        let c = class_directory_mismatch(&nodes, &gage_and_site());
+        let found: Vec<(&str, &str)> = c
+            .violations
+            .iter()
+            .map(|v| (v.node.as_str(), v.detail.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            vec![(
+                ".yidam/corpus/gage/misfiled.yml",
+                "writes `class: site` but is filed under `gage/`"
+            )]
+        );
+    }
+
+    #[test]
+    fn class_directory_mismatch_holds_a_nested_node_to_its_top_directory() {
+        let nodes = vec![
+            node(".yidam/corpus/gage/sub/outlet.yml", "class: gage\n"),
+            node(".yidam/corpus/gage/sub/lost.yml", "class: sub\n"),
+            node(".yidam/corpus/gage/site/odd.yml", "class: site\n"),
+        ];
+        let c = class_directory_mismatch(&nodes, &gage_and_site());
+        let flagged: Vec<&str> = c.violations.iter().map(|v| v.node.as_str()).collect();
+        // `sub` is no declared class, so `unknown-class` owns that node; `site/` is a
+        // holding directory here, not the top one.
+        assert_eq!(flagged, vec![".yidam/corpus/gage/site/odd.yml"]);
+    }
+
+    #[test]
+    fn class_directory_mismatch_leaves_a_missing_or_undeclared_field_to_the_other_checks() {
+        let nodes = vec![
+            node(".yidam/corpus/gage/a.yml", "label: A\n"),
+            node(".yidam/corpus/gage/b.yml", "class: \"\"\n"),
+            node(".yidam/corpus/gage/c.yml", "class: typo\n"),
+        ];
+        assert!(class_directory_mismatch(&nodes, &gage_and_site())
+            .violations
+            .is_empty());
+    }
+
+    #[test]
+    fn class_directory_mismatch_fires_under_an_undeclared_top_directory() {
+        let nodes = vec![node(".yidam/corpus/stray/x.yml", "class: gage\n")];
+        let c = class_directory_mismatch(&nodes, &gage_and_site());
+        assert_eq!(c.violations.len(), 1);
+        assert_eq!(
+            c.violations[0].detail,
+            "writes `class: gage` but is filed under `stray/`"
+        );
+    }
+
     #[test]
     fn orphan_in_sees_through_relative_traversal() {
         // `../reach/a.yml` from reach/ must match `reach/a.yml`, or every cross-class
         // edge would look like it points somewhere else.
-        let a = node("corpus/reach/a.yml", "class: c\nlinks: []\n");
+        let a = node(".yidam/corpus/reach/a.yml", "class: c\nlinks: []\n");
         let b = node(
-            "corpus/other/b.yml",
+            ".yidam/corpus/other/b.yml",
             "class: c\nlinks:\n  - target: ../reach/a.yml\n",
         );
         let nodes = [a, b];
@@ -790,7 +885,7 @@ mod tests {
         let flagged: Vec<&str> = c.violations.iter().map(|v| v.node.as_str()).collect();
         assert_eq!(
             flagged,
-            vec!["corpus/other/b.yml"],
+            vec![".yidam/corpus/other/b.yml"],
             "only b is unpointed-at"
         );
     }
@@ -814,7 +909,7 @@ mod tests {
     #[test]
     fn a_node_linked_only_to_its_class_is_reported_with_what_its_class_declares() {
         let nodes = [node(
-            "corpus/venue/hall.yml",
+            ".yidam/corpus/venue/hall.yml",
             "class: venue\nlinks:\n  - target: ../venue.ont.yml\n    relationship: instance-of\n",
         )];
         let c = only_instance_of(&nodes, &edges_of(&nodes), &[class_from("venue", VENUE)]);
@@ -822,7 +917,7 @@ mod tests {
         assert_eq!(
             only_instance_of_findings(&nodes, &[class_from("venue", VENUE)]),
             vec![(
-                "corpus/venue/hall.yml".to_string(),
+                ".yidam/corpus/venue/hall.yml".to_string(),
                 "links only to its class; `venue` declares `operated-by`".to_string()
             )]
         );
@@ -835,19 +930,19 @@ mod tests {
     fn a_link_to_anything_but_the_class_clears_the_node() {
         let nodes = [
             node(
-                "corpus/venue/hall.yml",
+                ".yidam/corpus/venue/hall.yml",
                 "class: venue\nlinks:\n  - target: ../venue.ont.yml\n    relationship: instance-of\n  - target: ../partner/parks.yml\n    relationship: operated-by\n",
             ),
             node(
-                "corpus/venue/barn.yml",
+                ".yidam/corpus/venue/barn.yml",
                 "class: venue\nlinks:\n  - target: ../venue.ont.yml\n    relationship: instance-of\n  - target: ../../catalog/deed.md\n    relationship: sources-from\n",
             ),
             node(
-                "corpus/venue/shed.yml",
+                ".yidam/corpus/venue/shed.yml",
                 "class: venue\nlinks:\n  - target: ../venue.ont.yml\n    relationship: instance-of\n",
             ),
             node(
-                "corpus/partner/parks.yml",
+                ".yidam/corpus/partner/parks.yml",
                 "class: partner\nlinks:\n  - target: ../partner.ont.yml\n    relationship: instance-of\n  - target: ../venue/hall.yml\n    relationship: operates\n",
             ),
         ];
@@ -855,7 +950,7 @@ mod tests {
             .into_iter()
             .map(|(n, _)| n)
             .collect();
-        assert_eq!(flagged, vec!["corpus/venue/shed.yml"]);
+        assert_eq!(flagged, vec![".yidam/corpus/venue/shed.yml"]);
     }
 
     /// Membership is decided by the target, not the relationship's name: a corpus that calls
@@ -863,7 +958,7 @@ mod tests {
     #[test]
     fn membership_is_the_target_not_the_relationship_name() {
         let nodes = [node(
-            "corpus/venue/hall.yml",
+            ".yidam/corpus/venue/hall.yml",
             "class: venue\nlinks:\n  - target: ../venue.ont.yml\n    relationship: is-a\n",
         )];
         assert_eq!(
@@ -889,18 +984,18 @@ mod tests {
         ];
         let nodes = [
             node(
-                "corpus/jurisdiction/ohio.yml",
+                ".yidam/corpus/jurisdiction/ohio.yml",
                 "class: jurisdiction\nlinks:\n  - target: ../jurisdiction.ont.yml\n    relationship: instance-of\n",
             ),
             node(
-                "corpus/fund/grf.yml",
+                ".yidam/corpus/fund/grf.yml",
                 "class: fund\nlinks:\n  - target: ../fund.ont.yml\n    relationship: instance-of\n",
             ),
         ];
         assert_eq!(
             only_instance_of_findings(&nodes, &classes),
             vec![(
-                "corpus/fund/grf.yml".to_string(),
+                ".yidam/corpus/fund/grf.yml".to_string(),
                 "links only to its class; `fund` declares `appropriated-in`".to_string()
             )]
         );
@@ -911,13 +1006,13 @@ mod tests {
     #[test]
     fn a_class_that_declares_no_edges_is_not_exempt() {
         let nodes = [node(
-            "corpus/note/a.yml",
+            ".yidam/corpus/note/a.yml",
             "class: note\nlinks:\n  - target: ../note.ont.yml\n    relationship: instance-of\n",
         )];
         assert_eq!(
             only_instance_of_findings(&nodes, &[class_from("note", "label: Note\n")]),
             vec![(
-                "corpus/note/a.yml".to_string(),
+                ".yidam/corpus/note/a.yml".to_string(),
                 "links only to its class".to_string()
             )]
         );
@@ -928,9 +1023,9 @@ mod tests {
     #[test]
     fn another_checks_finding_is_not_reported_twice() {
         let nodes = [
-            node("corpus/venue/bare.yml", "class: venue\nlinks: []\n"),
+            node(".yidam/corpus/venue/bare.yml", "class: venue\nlinks: []\n"),
             node(
-                "corpus/venue/half.yml",
+                ".yidam/corpus/venue/half.yml",
                 "class: venue\nlinks:\n  - target: ../venue.ont.yml\n    relationship: instance-of\n  - relationship: operated-by\n",
             ),
         ];
@@ -965,7 +1060,7 @@ mod tests {
         };
         let instance = |class: &str, file: &str| {
             node(
-                &format!("corpus/{class}/{file}.yml"),
+                &format!(".yidam/corpus/{class}/{file}.yml"),
                 "class: c\nlinks: []\n",
             )
         };
@@ -978,7 +1073,7 @@ mod tests {
         let flagged: Vec<&str> = c.violations.iter().map(|v| v.node.as_str()).collect();
         assert_eq!(
             flagged,
-            vec!["corpus/recording/scum.yml"],
+            vec![".yidam/corpus/recording/scum.yml"],
             "a source-class instance is exempt; a citable one is not"
         );
     }
@@ -1148,7 +1243,7 @@ mod tests {
             "a class that declared nothing was read as declaring nothing points at it"
         );
 
-        let nodes = [node("corpus/concept/x.yml", "class: c\nlinks: []\n")];
+        let nodes = [node(".yidam/corpus/concept/x.yml", "class: c\nlinks: []\n")];
         let c = orphan_in(&nodes, &edges_of(&nodes), &[silent]);
         assert_eq!(
             c.violations.len(),

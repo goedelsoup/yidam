@@ -208,6 +208,6 @@ mod tests {
         }
         assert_eq!(xml.matches("<node id=").count(), 4, "{xml}");
         assert!(xml.contains(r#"source="a/b/x" target="a/b/y""#), "{xml}");
-        assert!(xml.contains(r#"<data key="class">b</data>"#), "{xml}");
+        assert!(xml.contains(r#"<data key="class">a</data>"#), "{xml}");
     }
 }

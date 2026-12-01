@@ -333,6 +333,11 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::unknown_class(i.nodes(), i.defined()),
     },
     Entry {
+        spec: &checks::CLASS_DIRECTORY_MISMATCH,
+        asked: Asked::Always,
+        run: |i| checks::class_directory_mismatch(i.nodes(), i.defined()),
+    },
+    Entry {
         spec: &checks::ORPHAN_OUT,
         asked: Asked::Always,
         run: |i| checks::orphan_out(i.nodes(), i.classes()),

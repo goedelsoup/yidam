@@ -291,7 +291,7 @@ impl Filter {
     /// class is computed now by [`crate::paths::class_of_path`]. Both are a function of the
     /// *same string* — the row carries the path its class was derived from — so they can only
     /// disagree if the derivation itself differed between the binary that built the index and
-    /// this one. Not if a node moved: a node's class **is** its parent directory, so a move
+    /// this one. Not if a node moved: a node's class **is** its top directory, so a move
     /// changes the path too, and a row whose path no longer names a node is already rejected
     /// by the caller's residual.
     ///

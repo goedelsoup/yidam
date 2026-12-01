@@ -308,7 +308,7 @@ mod tests {
     /// The file stem is the class, whatever the file's `class:` says.
     ///
     /// This reader preferred the declared field until #1116, which filed the declaration
-    /// under a name no node resolves to: `class_of` reads an instance's parent directory,
+    /// under a name no node resolves to: `class_of` reads an instance's top directory,
     /// and the directory matches the stem. The argument is on [`crate::corpus::Class::name`].
     #[test]
     fn a_class_declaring_another_name_is_keyed_by_its_file() {

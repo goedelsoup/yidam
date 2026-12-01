@@ -1,0 +1,6 @@
+class: term
+label: Edge
+description: A directed relationship between two nodes, filed under the concept directory.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to

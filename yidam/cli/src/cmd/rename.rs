@@ -318,12 +318,11 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     }
     // A destination class with no `.ont.yml` is a `graph-check` failure the moment the file
     // lands. Refusing here beats moving the node and letting the gate explain it afterwards.
-    if let Some(class) = to.split('/').next().filter(|c| !c.is_empty()) {
-        if to.contains('/') && !corpus.join(format!("{class}.ont.yml")).is_file() {
-            report
-                .blocked
-                .push(format!("class `{class}` has no {class}.ont.yml"));
-        }
+    let class = crate::paths::class_of_path(Path::new(&to));
+    if !class.is_empty() && to.contains('/') && !corpus.join(format!("{class}.ont.yml")).is_file() {
+        report
+            .blocked
+            .push(format!("class `{class}` has no {class}.ont.yml"));
     }
     if !report.blocked.is_empty() {
         return report;

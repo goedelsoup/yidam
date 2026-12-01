@@ -1,7 +1,7 @@
 //! Every indexed record carries the class its own path derives.
 //!
-//! A node's class is its parent directory. That rule is applied twice, at different times and
-//! by different code paths: `yidam embed` stamps it onto every record — and so into every
+//! A node's class is the first directory under the corpus (#1958). That rule is applied twice,
+//! at different times and by different code paths: `yidam embed` stamps it onto every record — and so into every
 //! index row and every vector pushed to a remote bucket — while the query path recomputes it
 //! from the file on disk whenever anybody asks a question.
 //!
@@ -57,10 +57,18 @@ fn records(root: &Path) -> Vec<Record> {
 /// `yidam::paths::class_of_path` is the thing under test. A guard that called it would be
 /// comparing the function against itself and would survive any change to it — which is the
 /// whole failure mode this file exists to rule out.
-fn parent_directory_of(path: &str) -> &str {
-    let mut parts = path.rsplitn(3, ['/', '\\']);
-    parts.next(); // the file
-    parts.next().unwrap_or_default()
+///
+/// The class is the first directory under `.yidam/corpus/`, however deep the file sits (#1958):
+/// `.yidam/corpus/gage/sub/outlet.yml` is a `gage`, not a `sub`.
+fn top_directory_of(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    let under = path
+        .strip_prefix(".yidam/corpus/")
+        .unwrap_or_else(|| panic!("{path} is not under .yidam/corpus/"));
+    let (class, _) = under
+        .split_once('/')
+        .unwrap_or_else(|| panic!("{path} is not inside a class directory"));
+    class.to_string()
 }
 
 /// Run `yidam embed` over every example corpus and read back what it stamped.
@@ -99,9 +107,9 @@ fn every_embedded_node_carries_the_class_its_path_derives() {
             }
             assert_eq!(
                 r.class,
-                parent_directory_of(&r.path),
-                "{name}: the record for {} was stamped `{}`, which is not the directory it \
-                 sits in. An anchored step narrows a remote search on the recorded value and \
+                top_directory_of(&r.path),
+                "{name}: the record for {} was stamped `{}`, which is not the first directory \
+                 under the corpus. An anchored step narrows a remote search on the recorded value and \
                  resolves the node from the path — a disagreement drops the node.",
                 r.path,
                 r.class

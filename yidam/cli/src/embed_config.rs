@@ -52,7 +52,7 @@ pub struct EmbedConfig {
     /// vector bucket, where this document is the only thing that travels. A second travelling
     /// contract for one string would be a second thing to forget to carry.
     ///
-    /// [`CLASS_SOURCE_PARENT_DIRECTORY`] is the only value, and `None` means the index makes
+    /// [`CLASS_SOURCE_TOP_DIRECTORY`] is the only value, and `None` means the index makes
     /// no claim: every index built before this field existed is there, and so is one whose
     /// rows were found not to satisfy it. A reader that needs the claim treats `None` as "no",
     /// which costs it a wider search and never a wrong answer — see
@@ -126,13 +126,18 @@ impl EmbedConfig {
     }
 }
 
-/// A row's `class` is the name of the directory its `path` sits in — [`crate::paths::class_of_path`].
+/// A row's `class` is the first directory under the corpus on its `path` —
+/// [`crate::paths::class_of_path`].
 ///
 /// The only value [`EmbedConfig::class_source`] takes today. It is a *claim about the rows*,
 /// checked against every one of them when the index is built, and not a statement about which
 /// binary built it: a derivation that changes takes a new value here, and every index carrying
 /// the old one goes on being read correctly by the readers that understand it.
-pub const CLASS_SOURCE_PARENT_DIRECTORY: &str = "parent-directory";
+///
+/// It was `parent-directory` until #1958 moved a nested node's class to its top directory. An
+/// index carrying that value is read as making no claim: its class filter is not pushed, and
+/// the query path's own residual still answers correctly over the wider fetch.
+pub const CLASS_SOURCE_TOP_DIRECTORY: &str = "top-directory";
 
 /// The sentence the contract is witnessed on.
 ///
@@ -350,17 +355,17 @@ impl EmbedConfig {
     /// is the one that answers, and a corpus that fails it produces a contract saying nothing
     /// rather than one saying the wrong thing.
     pub fn with_class_source(mut self, path_derived: bool) -> Self {
-        self.class_source = path_derived.then(|| CLASS_SOURCE_PARENT_DIRECTORY.to_string());
+        self.class_source = path_derived.then(|| CLASS_SOURCE_TOP_DIRECTORY.to_string());
         self
     }
 
-    /// Whether this index vouches for its rows' `class` being their path's parent directory.
+    /// Whether this index vouches for its rows' `class` being their path's top directory.
     ///
     /// An unrecognised value is a "no", not an error: a contract written by a later yidam
     /// naming a derivation this binary does not implement is exactly the case where a reader
     /// must not assume.
     pub fn classes_are_path_derived(&self) -> bool {
-        self.class_source.as_deref() == Some(CLASS_SOURCE_PARENT_DIRECTORY)
+        self.class_source.as_deref() == Some(CLASS_SOURCE_TOP_DIRECTORY)
     }
 
     /// Attach the witness, from an embedding of [`VERIFICATION_PROBE`].
@@ -572,7 +577,7 @@ mod tests {
     #[test]
     fn a_claim_about_class_metadata_is_not_a_claim_about_the_space() {
         let mut theirs = sample();
-        theirs.class_source = Some(CLASS_SOURCE_PARENT_DIRECTORY.to_string());
+        theirs.class_source = Some(CLASS_SOURCE_TOP_DIRECTORY.to_string());
         assert_eq!(space_disagreement(&theirs, &sample()), None);
     }
 
@@ -623,7 +628,7 @@ mod tests {
         let cfg = sample().with_class_source(true);
         assert!(cfg.classes_are_path_derived());
         let v: serde_json::Value = serde_json::to_value(&cfg).unwrap();
-        assert_eq!(v["class_source"], CLASS_SOURCE_PARENT_DIRECTORY);
+        assert_eq!(v["class_source"], CLASS_SOURCE_TOP_DIRECTORY);
     }
 
     /// Every index built before this field existed reads as "no claim" rather than failing to
@@ -698,6 +703,15 @@ mod tests {
     fn a_derivation_this_binary_does_not_implement_is_not_vouched_for() {
         let mut cfg = sample();
         cfg.class_source = Some("some-later-rule".to_string());
+        assert!(!cfg.classes_are_path_derived());
+    }
+
+    /// An index built under the holding-directory rule stamped a nested node with the wrong
+    /// class (#1958). Its claim is not honoured, so its filter is never pushed.
+    #[test]
+    fn an_index_built_under_the_parent_directory_rule_is_not_vouched_for() {
+        let mut cfg = sample();
+        cfg.class_source = Some("parent-directory".to_string());
         assert!(!cfg.classes_are_path_derived());
     }
 }

@@ -544,7 +544,7 @@ mod tests {
         let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(ids, nested_fixture::IDS);
         let classes: Vec<&str> = nodes.iter().map(|n| n.class.as_str()).collect();
-        assert_eq!(classes, ["b", "b", "a", "b"]);
+        assert_eq!(classes, ["a", "a", "a", "c"]);
         assert_eq!(nodes[0].links, [("a/b/y".to_string(), "cites".to_string())]);
     }
 }

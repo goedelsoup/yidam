@@ -64,6 +64,14 @@
       "violations": []
     },
     {
+      "id": "class-directory-mismatch",
+      "title": "Instance whose class: field is not its directory's class",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "orphan-out",
       "title": "Node connected to nothing",
       "severity": "error",
