@@ -75,7 +75,7 @@ Its `.yidam/config.toml` holds nothing but a `[vault.default]` table.
 the nearest `.yidam/`. Fifty-one call sites outside `paths.rs` still call `repo_root()` directly,
 which reads `git rev-parse --show-toplevel` and ignores the flag.
 
-The nine calls in `cmd/vault.rs` matter most here, because `vault verify` is one of the three
+The nine calls in `cmd/vault/` matter most here, because `vault verify` is one of the three
 commands watermark-directory's CI runs. Outside vault, the direct calls sit in
 `rename`, `bundle`, `embed`, `migrate`, `schema`, `init`, `backfill`, `propose`, `bench`,
 `cluster status`, `cluster egress`, `cluster workflow`, `overlay`, `clone`, `phase`,

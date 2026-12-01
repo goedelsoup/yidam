@@ -230,7 +230,7 @@ the policy answers one of them.
 
 **`audience` as a rule.** Every vault must declare one and
 [`config.rs:49`](../../yidam/cli/src/vault/config.rs) is explicit that nothing can check it. It
-belongs in the input so a refusal can quote the destination back — which `cmd/vault.rs` already
+belongs in the input so a refusal can quote the destination back — which `cmd/vault/mod.rs` already
 does — and **no rule may branch on its prose.** A policy that pattern-matched an audience string
 would be asserting it had read a sentence written for a human.
 
