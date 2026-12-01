@@ -21,6 +21,30 @@ on:
   pull_request:
     paths-ignore:
       - 'LICENSE'
+  # A merge queue's entries (#1641). A pull request is checked against its base as it was when
+  # the run started, so two green pull requests that each add a line to the same hand-kept
+  # list can merge to a red `main`. A queue entry is checked against `main` as it will be.
+  #
+  # This trigger does not turn a queue on. The queue is a branch protection setting, and it is
+  # off until the owner turns it on; until then this key fires nothing. It is here first
+  # because a queue whose required checks never report on `merge_group` waits for them forever.
+  #
+  # The ruleset requires `ci (cli)` and `ci (quality report)`. `ci` has no condition, and
+  # `quality` is `always()`, so both report on every queue entry. Neither is red because
+  # another job is. `quality` fails on its own inputs: no fragments to merge, fragments that
+  # disagree about `format_version`, or fragments measured at different commits.
+  #
+  # A queue run gets what a push to `main` gets, short of `series`: `cli-full` and
+  # `cli-full-coverage` run, and `cli-features` does not. Their results show on the entry, but
+  # a failure there does not hold it back. Neither is a required check, and `quality` is green
+  # whatever they concluded. They gate the queue only if the owner adds them to the ruleset's
+  # required checks. `quality` needs both, so on a queue entry it reports after them, as it
+  # does on a push to `main`.
+  #
+  # No path filter, because `merge_group` takes none. Its ref is
+  # `refs/heads/gh-readonly-queue/main/pr-<n>-<sha>`, so it is not `main`: its runs restore
+  # main's caches and save none, and the concurrency group below is one per entry.
+  merge_group:
   schedule:
     # Weekly full-feature build (Mondays 06:00 UTC) — catches gated-code breakage
     # and dependency rot that the light PR builds never compile.
@@ -603,8 +627,9 @@ jobs:
 
   cli-full:
     # Full-feature CLI (index/sqlite/rdf/tonpa) — heavy: fastembed + ONNX +
-    # from-source SQLite. Runs on main push + the weekly schedule only,
-    # never on PRs, so PR latency stays on the light build. This is the guard
+    # from-source SQLite. Runs on every event but a pull request: a push to main, the
+    # weekly schedule, a dispatch, and a merge queue's entries when a queue is on. Never on
+    # PRs, so PR latency stays on the light build. This is the guard
     # against the reports and index paths drifting apart inside yidam (RFC-0003).
     #
     # What a pull request gets instead is `cli-features` below: this job's three clippy legs,

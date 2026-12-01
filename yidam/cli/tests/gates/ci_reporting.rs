@@ -1318,6 +1318,147 @@ fn the_feature_gated_build_is_compiled_on_every_event() {
     );
 }
 
+/// The status checks the "Main" branch ruleset requires, each with the `ci.yml` job that reports
+/// it and, for a matrix job, the `workspace` row that names it.
+///
+/// Copied from the ruleset, because a test here does not reach GitHub to read it. A check added
+/// to the ruleset and not here is one this file does not hold.
+const REQUIRED_CHECKS: [(&str, &str, Option<&str>); 2] = [
+    ("ci (cli)", "ci", Some("cli")),
+    ("ci (quality report)", "quality", None),
+];
+
+fn ci_doc() -> serde_yaml::Value {
+    serde_yaml::from_str(&read(".github/workflows/ci.yml"))
+        .unwrap_or_else(|e| panic!(".github/workflows/ci.yml does not parse: {e}"))
+}
+
+/// Why this job might not report on a `merge_group` event, or `None` when it always reports.
+///
+/// Conservative: only the two shapes that report on every event pass. A job with no condition
+/// and no `needs` runs. A job whose condition is `always()` runs whatever its `needs` did. Any
+/// other condition is refused, even one that does hold on `merge_group`, because a queue whose
+/// required check is skipped waits for it until the entry times out.
+fn may_not_report_on_merge_group(job: &serde_yaml::Value) -> Option<String> {
+    let condition = job.get("if").map(|v| match v.as_str() {
+        Some(s) => s
+            .trim()
+            .trim_start_matches("${{")
+            .trim_end_matches("}}")
+            .trim()
+            .to_string(),
+        None => format!("{v:?}"),
+    });
+    match condition.as_deref() {
+        Some("always()") => None,
+        Some(other) => Some(format!(
+            "its condition `{other}` is not one this gate knows to hold on `merge_group`"
+        )),
+        None if job.get("needs").is_some() => Some(
+            "it has `needs` and no condition, so it is skipped when a job it needs fails or is \
+             skipped"
+                .to_string(),
+        ),
+        None => None,
+    }
+}
+
+/// `ci.yml` runs for a merge queue's entries (#1641).
+///
+/// Without the trigger, a queue turned on in branch protection would wait on `ci (cli)` and
+/// `ci (quality report)` for every entry, and nothing would ever report them. The queue itself
+/// is a repository setting; this holds the half that lives in the file.
+#[test]
+fn the_workflow_runs_for_a_merge_queue() {
+    let doc = ci_doc();
+    let on = doc
+        .get("on")
+        .and_then(serde_yaml::Value::as_mapping)
+        .unwrap_or_else(|| panic!("ci.yml has no `on:` mapping, so this gate read nothing"));
+    let events: Vec<&str> = on.keys().filter_map(serde_yaml::Value::as_str).collect();
+    assert!(
+        events.contains(&"merge_group"),
+        "ci.yml no longer has a `merge_group` trigger, so a merge queue's entries run no CI and \
+         wait for their required checks until they time out. Its triggers are now {events:?}."
+    );
+}
+
+/// Each required check is reported on a `merge_group` event, by a job no condition skips there.
+///
+/// A required check that is skipped on the queue's event is not reported at all, and the queue
+/// waits for it. The two jobs that report them are found by the check's name, so a renamed job
+/// or matrix row fails here rather than leaving the ruleset naming a check nothing reports.
+#[test]
+fn every_required_check_reports_on_a_merge_queue_entry() {
+    let doc = ci_doc();
+    let jobs = doc
+        .get("jobs")
+        .and_then(serde_yaml::Value::as_mapping)
+        .unwrap_or_else(|| panic!("ci.yml has no `jobs:` mapping"));
+    let mut problems = Vec::new();
+    for (check, id, row) in REQUIRED_CHECKS {
+        let Some(job) = jobs.get(id) else {
+            problems.push(format!("  `{check}`: ci.yml has no `{id}` job"));
+            continue;
+        };
+        let name = job
+            .get("name")
+            .and_then(serde_yaml::Value::as_str)
+            .unwrap_or_default();
+        if let Some(row) = row {
+            let rows = job["strategy"]["matrix"]["include"]
+                .as_sequence()
+                .cloned()
+                .unwrap_or_default();
+            if !rows.iter().any(|r| r["workspace"].as_str() == Some(row)) {
+                problems.push(format!(
+                    "  `{check}`: `{id}` has no matrix row with `workspace: {row}`"
+                ));
+            }
+        }
+        let shown = row.map_or_else(
+            || name.to_string(),
+            |row| name.replace("${{ matrix.workspace }}", row),
+        );
+        if shown != check {
+            problems.push(format!(
+                "  `{check}`: `{id}` is named `{name}`, which shows as `{shown}`"
+            ));
+        }
+        if let Some(why) = may_not_report_on_merge_group(job) {
+            problems.push(format!(
+                "  `{check}`: `{id}` may be skipped there, because {why}"
+            ));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "a check the ruleset requires might not report on a merge queue entry, and the queue \
+         would wait for it:\n{}",
+        problems.join("\n")
+    );
+}
+
+/// The rule reads the job's own condition and `needs`, and nothing else passes it.
+#[test]
+fn only_an_unconditioned_job_or_an_always_job_reports_on_every_entry() {
+    let parse = |text: &str| -> serde_yaml::Value {
+        serde_yaml::from_str(text).unwrap_or_else(|e| panic!("fixture does not parse: {e}"))
+    };
+    let bare = parse("runs-on: ubuntu-latest\n");
+    let needs_bare = parse("needs: [ci]\nruns-on: ubuntu-latest\n");
+    let always = parse("if: always()\nneeds: [ci]\n");
+    let always_wrapped = parse("if: ${{ always() }}\nneeds: [ci]\n");
+    let pr_only = parse("if: github.event_name == 'pull_request'\n");
+    let not_pr = parse("if: github.event_name != 'pull_request'\n");
+    assert_eq!(may_not_report_on_merge_group(&bare), None);
+    assert!(may_not_report_on_merge_group(&needs_bare).is_some());
+    assert_eq!(may_not_report_on_merge_group(&always), None);
+    assert_eq!(may_not_report_on_merge_group(&always_wrapped), None);
+    assert!(may_not_report_on_merge_group(&pr_only).is_some());
+    assert!(may_not_report_on_merge_group(&not_pr).is_some());
+}
+
 /// The pull-request check compiles exactly what the merge compiles.
 ///
 /// It is worth what it resembles. A check that fell behind `ci-cli-full` — a third feature
