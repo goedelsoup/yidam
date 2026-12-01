@@ -328,7 +328,7 @@ pub fn materialize(
         genesis,
         model: None,
         dims: None,
-        nodes: Some(entries.len() as u64),
+        nodes: Some(super::install::corpus_nodes(name, &dest)),
         rev: Some(sha.to_string()),
         export: export.as_ref().map(|(path, ..)| path.to_string()),
         export_sha256: export.map(|(_, _, hash, _)| hash),

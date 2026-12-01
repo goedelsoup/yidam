@@ -504,6 +504,74 @@ fn add_with_a_commit_pins_locks_and_reads_the_corpus_at_that_commit() {
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
 }
 
+/// The node count `tonpa add` locks for a pinned path is the number of nodes the graph gets
+/// from it (#1945). The producer has three nodes in two classes, and a class file for each;
+/// the class files used to be counted, so the lock, `tonpa list` and the `add` line said 5.
+#[test]
+fn add_locks_the_node_count_the_graph_reads_not_the_class_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let producer = tmp.path().join("producer");
+    let corpus = producer.join(".yidam/corpus");
+    for (file, body) in [
+        ("gage.ont.yml", "class: gage\nlabel: gage\n"),
+        (
+            "gage/canyon-outlet.yml",
+            "class: gage\nlabel: Canyon outlet\n",
+        ),
+        ("gage/mill-creek.yml", "class: gage\nlabel: Mill creek\n"),
+        ("site.ont.yml", "class: site\nlabel: site\n"),
+        ("site/dam.yml", "class: site\nlabel: Dam\n"),
+    ] {
+        let path = corpus.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+    common::git::git(&producer, &["init", "-q"]);
+    common::git::git(&producer, &["config", "user.name", "t"]);
+    common::git::git(&producer, &["config", "user.email", "t@example.invalid"]);
+    common::git::git(&producer, &["add", "-A"]);
+    common::git::git_at(
+        &producer,
+        &["commit", "-q", "--no-gpg-sign", "-m", "genesis: producer"],
+        common::git::FIXTURE_DATE,
+    );
+    let sha = common::git::out(&producer, &["rev-parse", "HEAD"]);
+    let consumer = tmp.path().join("consumer");
+    std::fs::create_dir_all(consumer.join(".yidam/corpus")).unwrap();
+    common::git::git(&consumer, &["init", "-q"]);
+
+    let r = run(&consumer, &["tonpa", "add", &format!("../producer@{sha}")]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+
+    // What the graph reads, two ways: the model's reader, and a query across the dependency.
+    let read = yidam::model::dependency_nodes(&consumer, "producer").len();
+    let r = run(&consumer, &["query", "--across", "*", "--format", "json"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    let queried = doc["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["origin"] == "producer")
+        .count();
+    assert_eq!((read, queried), (3, 3));
+
+    let lock = std::fs::read_to_string(consumer.join(".yidam/tonpa/tonpa.lock")).unwrap();
+    assert!(lock.contains("\nnodes = 3\n"), "{lock}");
+    let r = run(&consumer, &["tonpa", "list"]);
+    let row = r
+        .stdout
+        .lines()
+        .find(|l| l.starts_with("producer "))
+        .unwrap_or_else(|| panic!("no row for producer: {}", r.stdout));
+    assert_eq!(
+        row.split_whitespace().nth(1),
+        Some("3"),
+        "tonpa list: {}",
+        r.stdout
+    );
+}
+
 /// The installed copy is a build product: deleted, `install` writes it back from the
 /// producer's objects at the locked commit — even with the producer's HEAD elsewhere.
 #[test]

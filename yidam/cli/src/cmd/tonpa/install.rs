@@ -70,7 +70,7 @@ pub async fn install_package(
         );
     }
 
-    let nodes = count_corpus_nodes(&dest);
+    let nodes = corpus_nodes(name, &dest);
     let dims = read_index_dims(&dest);
 
     println!(
@@ -114,20 +114,49 @@ pub use crate::deps::verify_installed;
 
 // ── private helpers ───────────────────────────────────────────────────────────
 
-fn count_corpus_nodes(dest: &Path) -> u64 {
-    let corpus = dest.join("corpus");
-    if !corpus.exists() {
-        return 0;
-    }
-    walkdir::WalkDir::new(&corpus)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .count() as u64
+/// The nodes the graph reads from the package unpacked at `dest`, for the lock's `nodes`.
+///
+/// Counted by the model's own reader, so a class file beside the class directories is not a
+/// node here either (#1945). Both install routes, fetched and pinned, call this.
+pub fn corpus_nodes(name: &str, dest: &Path) -> u64 {
+    crate::model::dependency_corpus_nodes(&dest.join("corpus"), name).len() as u64
 }
 
 fn read_index_dims(dest: &Path) -> Option<u32> {
     let text = std::fs::read_to_string(dest.join("index").join("meta.json")).ok()?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     v["dim"].as_u64().map(|d| d as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `install_package` locks for a bundle `yidam bundle` wrote: its three nodes, not
+    /// its three nodes and two class files (#1945). The bundle's own layout, unpacked.
+    #[test]
+    fn corpus_nodes_counts_what_the_model_reads_of_an_unpacked_bundle() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dest = crate::paths::tonpa_dir(tmp.path()).join("upstream");
+        let corpus = dest.join("corpus");
+        for (file, body) in [
+            ("gage.ont.yml", "class: gage\n"),
+            ("gage/canyon-outlet.yml", "label: Canyon outlet\n"),
+            ("gage/mill-creek.yml", "label: Mill creek\n"),
+            ("site.ont.yml", "class: site\n"),
+            ("site/dam.yml", "label: Dam\n"),
+        ] {
+            let path = corpus.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        std::fs::write(dest.join("manifest.yml"), "instances: 3\n").unwrap();
+
+        assert_eq!(corpus_nodes("upstream", &dest), 3);
+        // The graph's own read of the installed package agrees with the lock.
+        assert_eq!(
+            crate::model::dependency_nodes(tmp.path(), "upstream").len(),
+            3
+        );
+    }
 }

@@ -861,7 +861,17 @@ pub fn dependency_nodes(root: &Path, package: &str) -> Vec<NodeView> {
     else {
         return Vec::new();
     };
-    let Ok(classes) = std::fs::read_dir(&dep.corpus_dir) else {
+    dependency_corpus_nodes(&dep.corpus_dir, package)
+}
+
+/// Every node in one dependency's corpus directory, read as [`dependency_nodes`] reads it.
+///
+/// Split out so `tonpa` can count what it just unpacked under `.yidam/tonpa/<name>/corpus`
+/// (#1945). That directory may not be the one [`crate::deps::resolved`] answers for the
+/// name — a path dependency of the same name wins there — so the count reads it by path.
+/// The number in the lock is then the number of nodes the graph gets, class files excluded.
+pub fn dependency_corpus_nodes(corpus_dir: &Path, package: &str) -> Vec<NodeView> {
+    let Ok(classes) = std::fs::read_dir(corpus_dir) else {
         return Vec::new();
     };
 
@@ -875,7 +885,7 @@ pub fn dependency_nodes(root: &Path, package: &str) -> Vec<NodeView> {
         }
         let class = class_entry.file_name().to_string_lossy().into_owned();
         dependency_dir_nodes(
-            &dep.corpus_dir,
+            corpus_dir,
             &class_entry.path(),
             &class,
             &class,
@@ -1004,6 +1014,29 @@ mod tests {
         let nodes = dependency_nodes(tmp.path(), "dep");
         let n = nodes.iter().find(|n| n.id == "a/n").unwrap();
         assert_eq!(n.links, link_fixture::resolved());
+    }
+
+    /// A dependency's corpus directory holds its class files beside the class directories, and
+    /// neither they nor a file that is not `.yml` is a node (#1945). The nested node is one.
+    #[test]
+    fn dependency_corpus_nodes_counts_nodes_not_class_files() {
+        let tmp = TempDir::new().unwrap();
+        let corpus = tmp.path().join("corpus");
+        fs::create_dir_all(corpus.join("gage/sub")).unwrap();
+        fs::create_dir_all(corpus.join("site")).unwrap();
+        fs::write(corpus.join("gage.ont.yml"), "class: gage\n").unwrap();
+        fs::write(corpus.join("site.ont.yml"), "class: site\n").unwrap();
+        fs::write(corpus.join("gage/mill-creek.yml"), "label: Mill creek\n").unwrap();
+        fs::write(corpus.join("gage/sub/outlet.yml"), "label: Outlet\n").unwrap();
+        fs::write(corpus.join("gage/notes.md"), "not a node\n").unwrap();
+        fs::write(corpus.join("site/dam.yml"), "label: Dam\n").unwrap();
+
+        let nodes = dependency_corpus_nodes(&corpus, "upstream");
+        let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, ["gage/mill-creek", "gage/sub/outlet", "site/dam"]);
+        assert!(nodes
+            .iter()
+            .all(|n| n.origin.as_deref() == Some("upstream")));
     }
 
     /// The model read off disk carries each node's path, and names a nested node by it.
