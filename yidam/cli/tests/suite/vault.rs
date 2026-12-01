@@ -131,7 +131,7 @@ fn a_malformed_digest_is_refused_before_anything_is_looked_up() {
     }
 }
 
-/// The rule from `cmd/vault.rs`: cache-only commands need no repository.
+/// The rule from `cmd/vault/mod.rs`: cache-only commands need no repository.
 #[test]
 fn the_cache_commands_work_outside_a_repository() {
     let tmp = tempfile::tempdir().unwrap();
