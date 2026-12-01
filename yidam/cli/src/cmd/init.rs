@@ -319,8 +319,8 @@ fn resolve_classes(named: &[String]) -> Result<Vec<String>> {
 
 /// Refuse a tree that is not somewhere a corpus can live.
 ///
-/// Two refusals, and the second is the one worth arguing for. **A corpus is a git history
-/// with a gate over it**: `lint` dates a finding against that history, `log`, `replay`,
+/// Three refusals: a corpus that exists, the template (#1888), and a tree outside git. The
+/// last is the one worth arguing for. **A corpus is a git history with a gate over it**: `lint` dates a finding against that history, `log`, `replay`,
 /// `propose` and `status` read it, and the first commit's `genesis:` subject is where
 /// `export` and `bundle` get the domain name. So `init` asks for a repository rather than
 /// creating one — `git init` in a directory somebody is standing in is a larger thing to do
@@ -338,6 +338,20 @@ fn require_somewhere_to_write(root: &Path) -> Result<()> {
              corpus that exists, write its `.ont.yml` beside the others; \
              `yidam schema` will pick it up.",
             root.display()
+        );
+    }
+    // The template is the other tree with no `.yidam/` that a corpus must not be written into
+    // (#1888). The markers are `clone`'s, from the one predicate. Asked before anything is
+    // written, so the refusal leaves the directory as it found it.
+    if crate::paths::is_template_root(root) {
+        bail!(
+            "{} is the yidam template — not somewhere to write a corpus\n  \
+             `init` writes five placeholder files under `.yidam/`, and in the template that \
+             leaves a checkout that is neither a clean template nor a corpus anyone meant to \
+             make. Derive a corpus and work in the clone:\n      {}\n  \
+             The template's own gates are the cargo tests under yidam/cli.",
+            root.display(),
+            crate::paths::TEMPLATE_REMEDY
         );
     }
     if !crate::git::Git::new(root)
@@ -583,6 +597,33 @@ mod tests {
             err.contains("git init"),
             "the refusal names no remedy: {err}"
         );
+    }
+
+    /// The template is refused before anything is written (#1888), by the markers `clone`
+    /// asks, and one of the two is not the template.
+    #[test]
+    fn the_template_is_refused_and_nothing_is_written() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        for m in crate::paths::TEMPLATE_MARKERS {
+            std::fs::create_dir_all(tmp.path().join(m)).unwrap();
+            std::fs::write(tmp.path().join(m).join("keep"), "x").unwrap();
+        }
+        let err = init_into(tmp.path(), &[]).unwrap_err().to_string();
+        assert!(err.contains("yidam template"), "{err}");
+        assert!(err.contains("yidam clone <target>"), "{err}");
+        assert!(
+            !tmp.path().join(".yidam").exists(),
+            "a refused run wrote .yidam/"
+        );
+    }
+
+    #[test]
+    fn a_directory_with_one_marker_still_gets_a_corpus() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        std::fs::create_dir_all(tmp.path().join("sadhana")).unwrap();
+        assert!(!init_into(tmp.path(), &[]).unwrap().is_empty());
     }
 
     /// The names are refused before the directory is looked at, because a typo in a class

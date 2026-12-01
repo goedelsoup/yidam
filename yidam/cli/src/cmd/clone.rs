@@ -76,21 +76,9 @@ pub const NOT_INHERITED: &[&str] = &[
     "scripts",
 ];
 
-/// What makes a directory the template, rather than something the template produced.
-///
-/// `clone` copies the directory it is run from, and nothing asked whether that directory was
-/// the template (#913). Both answers it got wrong were reachable from the quickstart, which
-/// ends in `/tmp/streamflow` and then says `yidam clone ~/my-corpus`: from an empty directory
-/// it wrote a target holding one file, `.yidam.toml`; from a copy of `examples/streamflow` it
-/// copied 21 files of someone else's domain and announced streamflow's own genesis sha as a
-/// yidam pin. Both exited 0.
-///
-/// These two directories are the discovery predicate because they are what a derived
-/// repository does **not** have. `yidam/prelude/` is vendored into `.yidam/.vendor/` and the
-/// directory itself is deleted at genesis; `sadhana/` is the scaffold, consumed in step 3 and
-/// deleted with it. A repository that came out of bootstrap therefore fails this test, which
-/// is the point: it is not a template and cannot be cloned again.
-pub const TEMPLATE_MARKERS: &[&str] = &["yidam/prelude", "sadhana"];
+/// What makes a directory the template lives in `paths.rs`, beside the refusal that also asks
+/// it (#1888); `clone` and `overlay` ask it through [`require_template_root`] as before.
+pub use crate::paths::TEMPLATE_MARKERS;
 
 /// Refuse a source that is not the yidam template.
 ///
@@ -107,9 +95,8 @@ pub const TEMPLATE_MARKERS: &[&str] = &["yidam/prelude", "sadhana"];
 /// somewhere else — a reader who ran `yidam overlay .` cannot follow a remedy ending in `cd`
 /// and then run the same `.` again.
 pub(super) fn require_template_root(root: &Path, command: &str, remedy: &str) -> Result<()> {
-    let missing: Vec<String> = TEMPLATE_MARKERS
-        .iter()
-        .filter(|m| !root.join(m).is_dir())
+    let missing: Vec<String> = crate::paths::missing_template_markers(root)
+        .into_iter()
         .map(|m| format!("`{m}/`"))
         .collect();
     if missing.is_empty() {

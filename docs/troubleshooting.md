@@ -124,6 +124,11 @@ Error: not a yidam repository: /tmp/notes has no .yidam/ directory
 
 `yidam doctor` gives the same remedy on its `repository` row: `yidam init`.
 
+In a checkout of the template itself, the line says `is the yidam template`.
+The remedy there is `yidam clone <target>`.
+The gates here are the cargo tests under `yidam/cli`.
+`yidam init` refuses the template.
+
 **Every command that writes refuses this way, and every check does.** A report does not: it
 prints that it found nothing, which is a true answer. So `export`, `bundle`, `schema`,
 `graph-check`, `lint` and `doctor` stop here, and `graph` or `log` tell you the corpus is
