@@ -29,6 +29,9 @@ pub(crate) struct RemoteState {
     /// The short genesis hash every key is prefixed with, and every query filters on.
     pub corpus: String,
     pub model_id: String,
+    /// The weights file the local `embed.config.json` recorded beside `model_id`, which a query
+    /// loads (#1925). `None` when `model_id` is the default, which then resolves by name.
+    pub model_file: Option<String>,
     /// The transport. Built at load time so a missing credential is reported when the server
     /// starts rather than on the first question somebody asks it.
     pub client: Client,
@@ -79,8 +82,10 @@ pub(crate) fn search(
 
     let mut embedder = state.embedder.borrow_mut();
     if embedder.is_none() {
-        let (model, _, _) = crate::embedding::resolve_model(&state.model_id)
-            .map_err(|e| format!("resolving embedding model: {e}"))?;
+        // The variant the index recorded, not whichever one the name resolves to (#1925).
+        let (model, _, _) =
+            crate::embedding::resolve_recorded(&state.model_id, state.model_file.as_deref())
+                .map_err(|e| format!("resolving embedding model: {e}"))?;
         // Not an `Err`: the caller has a keyword arm, and a model that would not download is
         // no reason to answer nothing (#1516). The embedder stays unset, so the next search
         // tries again — see `super::MODEL_UNAVAILABLE`.

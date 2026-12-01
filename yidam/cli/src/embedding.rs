@@ -23,25 +23,203 @@ use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
 /// The model an index is built with when `.yidam/config.toml` names none.
 pub const DEFAULT_MODEL: &str = "Xenova/all-MiniLM-L6-v2";
 
+/// The weights file a name listed more than once resolves to: the unquantized ONNX export.
+///
+/// `fastembed` lists a quantized variant under the same name as its full-precision one
+/// (#1925): in 7.1.1 eleven names are listed twice or three times, and the list comes out of a
+/// `HashMap` in a different order every process. So "the first entry with this name" was the
+/// full-precision weights on one run and the quantized weights on the next. Every one of the
+/// eleven has exactly one entry with this file, and fastembed documents each of the others as
+/// "Quantized". A shared name with no entry of this file, or more than one, is refused rather
+/// than guessed at.
+pub const FULL_PRECISION_FILE: &str = "onnx/model.onnx";
+
+/// One entry of the supported-models list, reduced to what choosing among them reads.
+///
+/// Its own type rather than fastembed's `ModelInfo` because that one is `#[non_exhaustive]`:
+/// a test could not build a list of it in a chosen order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Variant {
+    pub model: EmbeddingModel,
+    pub dim: usize,
+    /// The name a config or `--model` gives, fastembed's `model_code`.
+    pub name: String,
+    /// The weights file within the model repo, fastembed's `model_file`.
+    pub file: String,
+}
+
+impl Variant {
+    fn resolved(&self) -> (EmbeddingModel, i32, String) {
+        (self.model.clone(), self.dim as i32, self.file.clone())
+    }
+}
+
+/// Every model the linked `fastembed` supports, sorted by name and then weights file.
+///
+/// Sorted so nothing downstream can depend on the order fastembed's map yields.
+pub fn variants() -> Vec<Variant> {
+    let mut all: Vec<Variant> = TextEmbedding::list_supported_models()
+        .into_iter()
+        .map(|m| Variant {
+            model: m.model,
+            dim: m.dim,
+            name: m.model_code,
+            file: m.model_file,
+        })
+        .collect();
+    all.sort_by(|a, b| (&a.name, &a.file).cmp(&(&b.name, &b.file)));
+    all
+}
+
 /// The model this name refers to, its dimension, and its weights file.
+///
+/// A name listed once is that entry. A name listed more than once is its
+/// [`FULL_PRECISION_FILE`] entry, on every run (#1925).
 ///
 /// The error lists every model the linked `fastembed` supports, because the set is a property
 /// of the build rather than of anything a person can look up — a name that worked against one
 /// release can be gone in the next, and a bare "unknown model" would send the reader to the
 /// wrong documentation.
 pub fn resolve_model(name: &str) -> Result<(EmbeddingModel, i32, String)> {
-    TextEmbedding::list_supported_models()
+    let all = variants();
+    select(&all, name).map(Variant::resolved)
+}
+
+/// The model an index was built with: the variant of `name` whose weights file the index
+/// recorded, so a query embeds with the weights its index was embedded with.
+///
+/// `recorded` is the index's `model_file`. `None` — an index with no readable
+/// `embed.config.json`, built before the contract existed — resolves by name, as
+/// [`resolve_model`] does. A recorded file that no variant of `name` has is refused, naming
+/// both: embedding with other weights would rank against a different space without saying so.
+pub fn resolve_recorded(
+    name: &str,
+    recorded: Option<&str>,
+) -> Result<(EmbeddingModel, i32, String)> {
+    let all = variants();
+    select_recorded(&all, name, recorded).map(Variant::resolved)
+}
+
+/// [`resolve_model`] over a given list, in whatever order it comes.
+pub fn select<'a>(all: &'a [Variant], name: &str) -> Result<&'a Variant> {
+    let named: Vec<&Variant> = all.iter().filter(|v| v.name == name).collect();
+    match named.as_slice() {
+        [] => Err(unknown(all, name)),
+        [only] => Ok(only),
+        several => {
+            let full: Vec<&&Variant> = several
+                .iter()
+                .filter(|v| v.file == FULL_PRECISION_FILE)
+                .collect();
+            match full.as_slice() {
+                [one] => Ok(one),
+                _ => Err(anyhow::anyhow!(
+                    "model {name:?} is listed {} times by this build's fastembed, with the \
+                     weights files {}, and the one it resolves to is the entry whose file is \
+                     {FULL_PRECISION_FILE:?}. {} of them is, so this build cannot tell which \
+                     weights the name means.",
+                    several.len(),
+                    files_of(several),
+                    if full.is_empty() {
+                        "None"
+                    } else {
+                        "More than one"
+                    },
+                )),
+            }
+        }
+    }
+}
+
+/// [`resolve_recorded`] over a given list, in whatever order it comes.
+pub fn select_recorded<'a>(
+    all: &'a [Variant],
+    name: &str,
+    recorded: Option<&str>,
+) -> Result<&'a Variant> {
+    let Some(file) = recorded else {
+        return select(all, name);
+    };
+    let named: Vec<&Variant> = all.iter().filter(|v| v.name == name).collect();
+    if named.is_empty() {
+        return Err(unknown(all, name));
+    }
+    let matching: Vec<&&Variant> = named.iter().filter(|v| v.file == file).collect();
+    match matching.as_slice() {
+        [one] => Ok(one),
+        [] => Err(anyhow::anyhow!(
+            "the index was built with model {name:?} from the weights file {file:?}, which no \
+             variant of that name in this build has (it knows {}). Rebuild the index with \
+             `yidam index-build`, or query it with a build whose fastembed has those weights.",
+            files_of(&named),
+        )),
+        several => Err(anyhow::anyhow!(
+            "the index was built with model {name:?} from the weights file {file:?}, which \
+             this build's fastembed lists {} times under that name, so it cannot tell which \
+             variant to load.",
+            several.len(),
+        )),
+    }
+}
+
+fn files_of(variants: &[&Variant]) -> String {
+    let mut files: Vec<&str> = variants.iter().map(|v| v.file.as_str()).collect();
+    files.sort_unstable();
+    files
+        .iter()
+        .map(|f| format!("{f:?}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn unknown(all: &[Variant], name: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "unknown model {name:?}\n\nSupported models:\n{}",
+        supported_list(all)
+    )
+}
+
+/// The supported names, one line each, sorted, each once. A name with more than one weights
+/// file says which one it resolves to.
+pub fn supported_list(all: &[Variant]) -> String {
+    let mut by_name: BTreeMap<&str, Vec<&Variant>> = BTreeMap::new();
+    for v in all {
+        by_name.entry(v.name.as_str()).or_default().push(v);
+    }
+    by_name
         .into_iter()
-        .find(|m| m.model_code == name)
-        .map(|m| (m.model, m.dim as i32, m.model_file))
-        .ok_or_else(|| {
-            let list = TextEmbedding::list_supported_models()
-                .into_iter()
-                .map(|m| format!("  {}", m.model_code))
-                .collect::<Vec<_>>()
-                .join("\n");
-            anyhow::anyhow!("unknown model {name:?}\n\nSupported models:\n{list}")
+        .map(|(name, entries)| {
+            if entries.len() == 1 {
+                return format!("  {name}");
+            }
+            match select(all, name) {
+                Ok(chosen) => format!(
+                    "  {name} (resolves to {}; also listed with {})",
+                    chosen.file,
+                    entries
+                        .iter()
+                        .filter(|v| v.file != chosen.file)
+                        .map(|v| v.file.as_str())
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .into_iter()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                Err(_) => format!(
+                    "  {name} (listed with {}; refused, as no single one is \
+                     {FULL_PRECISION_FILE})",
+                    entries
+                        .iter()
+                        .map(|v| v.file.as_str())
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .into_iter()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            }
         })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Load `model` to embed with, or say why this machine cannot.
@@ -251,6 +429,285 @@ mod tests {
         let e = resolve_model("not-a-model").unwrap_err().to_string();
         assert!(e.contains("unknown model"), "{e}");
         assert!(e.contains(DEFAULT_MODEL), "lists a real one: {e}");
+    }
+
+    /// Every name the linked fastembed lists more than once, the weights files it lists it
+    /// with, and the one the name resolves to (#1925).
+    ///
+    /// Read off fastembed 7.1.1's `src/models/text_embedding.rs`. A fastembed whose list adds,
+    /// drops or changes a shared name fails here rather than quietly changing what a config
+    /// that names one embeds with.
+    const SHARED: &[(&str, &[&str], &str)] = &[
+        (
+            "Alibaba-NLP/gte-base-en-v1.5",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+        (
+            "Alibaba-NLP/gte-large-en-v1.5",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+        (
+            "Snowflake/snowflake-arctic-embed-m",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+        (
+            "Xenova/all-MiniLM-L12-v2",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+        (
+            "mixedbread-ai/mxbai-embed-large-v1",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+        (
+            "nomic-ai/nomic-embed-text-v1.5",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+        (
+            "onnx-community/embeddinggemma-300m-ONNX",
+            &[
+                "onnx/model.onnx",
+                "onnx/model_q4.onnx",
+                "onnx/model_quantized.onnx",
+            ],
+            "onnx/model.onnx",
+        ),
+        (
+            "snowflake/snowflake-arctic-embed-l",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+        (
+            "snowflake/snowflake-arctic-embed-m-long",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+        (
+            "snowflake/snowflake-arctic-embed-s",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+        (
+            "snowflake/snowflake-arctic-embed-xs",
+            &["onnx/model.onnx", "onnx/model_quantized.onnx"],
+            "onnx/model.onnx",
+        ),
+    ];
+
+    /// The shared names this build's fastembed lists, with their files, straight from the
+    /// list rather than through anything this module decides.
+    fn shared_in_this_build() -> BTreeMap<String, Vec<String>> {
+        let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for m in TextEmbedding::list_supported_models() {
+            by_name.entry(m.model_code).or_default().push(m.model_file);
+        }
+        by_name.retain(|_, files| files.len() > 1);
+        for files in by_name.values_mut() {
+            files.sort();
+        }
+        by_name
+    }
+
+    /// Each of the eleven shared names resolves to its full-precision weights (#1925), and the
+    /// table is the whole of what fastembed shares.
+    #[test]
+    fn every_shared_name_resolves_to_its_full_precision_weights() {
+        let expected: BTreeMap<String, Vec<String>> = SHARED
+            .iter()
+            .map(|(name, files, _)| {
+                (
+                    name.to_string(),
+                    files.iter().map(|f| f.to_string()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shared_in_this_build(),
+            expected,
+            "the linked fastembed shares a different set of names than this table holds; \
+             decide what each new one resolves to and update SHARED"
+        );
+        for (name, _, file) in SHARED {
+            let (_, _, got) = resolve_model(name).unwrap();
+            assert_eq!(&got, file, "{name}");
+        }
+    }
+
+    /// The answer is the same on every call in one process.
+    #[test]
+    fn resolution_is_stable_within_a_process() {
+        for (name, _, _) in SHARED {
+            let first = resolve_model(name).unwrap();
+            for _ in 0..200 {
+                assert_eq!(resolve_model(name).unwrap(), first, "{name}");
+            }
+        }
+    }
+
+    fn variant(model: EmbeddingModel, name: &str, file: &str) -> Variant {
+        Variant {
+            model,
+            dim: 768,
+            name: name.to_string(),
+            file: file.to_string(),
+        }
+    }
+
+    /// A hand-built list with the shared name's entries in both orders, so the choice cannot
+    /// lean on the order fastembed's map happens to yield.
+    fn both_orders() -> [Vec<Variant>; 2] {
+        let list = vec![
+            variant(
+                EmbeddingModel::GTEBaseENV15Q,
+                "Alibaba-NLP/gte-base-en-v1.5",
+                "onnx/model_quantized.onnx",
+            ),
+            variant(
+                EmbeddingModel::GTEBaseENV15,
+                "Alibaba-NLP/gte-base-en-v1.5",
+                "onnx/model.onnx",
+            ),
+            variant(
+                EmbeddingModel::AllMiniLML6V2Q,
+                "Xenova/all-MiniLM-L6-v2",
+                "onnx/model_quantized.onnx",
+            ),
+        ];
+        let mut reversed = list.clone();
+        reversed.reverse();
+        [list, reversed]
+    }
+
+    /// Selection reads the file, never the position.
+    #[test]
+    fn selection_does_not_depend_on_list_order() {
+        for list in both_orders() {
+            let chosen = select(&list, "Alibaba-NLP/gte-base-en-v1.5").unwrap();
+            assert_eq!(chosen.model, EmbeddingModel::GTEBaseENV15);
+            assert_eq!(chosen.file, "onnx/model.onnx");
+            // A name listed once is that entry, whatever its file.
+            let only = select(&list, "Xenova/all-MiniLM-L6-v2").unwrap();
+            assert_eq!(only.file, "onnx/model_quantized.onnx");
+        }
+        let [a, b] = both_orders();
+        assert_eq!(
+            select(&a, "no-such/model").unwrap_err().to_string(),
+            select(&b, "no-such/model").unwrap_err().to_string(),
+            "the refusal is the same text whatever order the list came in"
+        );
+    }
+
+    /// A shared name with no full-precision entry is refused, not guessed at.
+    #[test]
+    fn a_shared_name_without_the_full_precision_file_is_refused() {
+        let list = vec![
+            variant(
+                EmbeddingModel::GTEBaseENV15Q,
+                "x/y",
+                "onnx/model_quantized.onnx",
+            ),
+            variant(EmbeddingModel::GTEBaseENV15, "x/y", "onnx/model_fp16.onnx"),
+        ];
+        let e = select(&list, "x/y").unwrap_err().to_string();
+        assert!(e.contains("\"x/y\" is listed 2 times"), "{e}");
+        assert!(e.contains("onnx/model_fp16.onnx"), "{e}");
+        assert!(
+            supported_list(&list).contains("refused"),
+            "{}",
+            supported_list(&list)
+        );
+    }
+
+    /// A query loads the variant its index recorded (#1925): the quantized one for an index
+    /// built with it, the full-precision one for an index built with that, and the name's own
+    /// answer for an index that recorded nothing. A file no variant has is refused by name.
+    #[test]
+    fn a_query_follows_the_file_its_index_recorded() {
+        let name = "Alibaba-NLP/gte-base-en-v1.5";
+        for list in both_orders() {
+            let q = select_recorded(&list, name, Some("onnx/model_quantized.onnx")).unwrap();
+            assert_eq!(q.model, EmbeddingModel::GTEBaseENV15Q);
+            let f = select_recorded(&list, name, Some("onnx/model.onnx")).unwrap();
+            assert_eq!(f.model, EmbeddingModel::GTEBaseENV15);
+            let none = select_recorded(&list, name, None).unwrap();
+            assert_eq!(none.model, EmbeddingModel::GTEBaseENV15);
+        }
+
+        // The same against the linked fastembed, through the function the query path calls.
+        for (name, files, _) in SHARED {
+            for file in *files {
+                let (_, _, got) = resolve_recorded(name, Some(file)).unwrap();
+                assert_eq!(&got, file, "{name}");
+            }
+        }
+        let (model, _, _) = resolve_recorded(name, Some("onnx/model_quantized.onnx")).unwrap();
+        assert_eq!(model, EmbeddingModel::GTEBaseENV15Q);
+
+        let e = resolve_recorded(name, Some("onnx/model_int8.onnx"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains(&format!("{name:?}")), "names the model: {e}");
+        assert!(
+            e.contains("\"onnx/model_int8.onnx\""),
+            "names the file: {e}"
+        );
+        let e = resolve_recorded("no-such/model", Some("onnx/model.onnx"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("unknown model"), "{e}");
+    }
+
+    /// The `Supported models:` list is sorted, names each model once, and says which file a
+    /// shared name resolves to.
+    #[test]
+    fn the_supported_list_is_sorted_and_names_each_model_once() {
+        let e = resolve_model("no-such/model").unwrap_err().to_string();
+        let (_, list) = e
+            .split_once("Supported models:\n")
+            .unwrap_or_else(|| panic!("{e}"));
+        let names: Vec<&str> = list
+            .lines()
+            .map(|l| l.split_whitespace().next().unwrap_or_default())
+            .collect();
+        let mut sorted = names.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(names, sorted, "sorted, each once:\n{list}");
+        assert_eq!(names.len(), shared_names_and_singles());
+        for (name, _, file) in SHARED {
+            let line = list
+                .lines()
+                .find(|l| l.split_whitespace().next() == Some(name))
+                .unwrap();
+            assert!(line.contains(&format!("resolves to {file}")), "{line}");
+        }
+        assert_eq!(
+            resolve_model("no-such/model").unwrap_err().to_string(),
+            e,
+            "byte-identical when asked again"
+        );
+    }
+
+    fn shared_names_and_singles() -> usize {
+        TextEmbedding::list_supported_models()
+            .into_iter()
+            .map(|m| m.model_code)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    }
+
+    /// The default still resolves to the quantized MiniLM it always has: it is listed once.
+    #[test]
+    fn the_default_resolves_to_what_it_did() {
+        let (model, dim, file) = resolve_model(DEFAULT_MODEL).unwrap();
+        assert_eq!(model, EmbeddingModel::AllMiniLML6V2Q);
+        assert_eq!(dim, 384);
+        assert_eq!(file, "onnx/model_quantized.onnx");
     }
 
     /// The config's keys reach the options fastembed builds the session from (#1427). A key
