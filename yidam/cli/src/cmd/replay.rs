@@ -118,11 +118,16 @@ pub(crate) fn collect(root: &std::path::Path) -> Vec<ReplayRow> {
 /// A repository with 200 corpus commits prints 200 rows, which is a series nobody reads. The
 /// sample is of the *rendering* and not of the walk: every commit is still replayed, so a
 /// sampled row carries the true state at that commit rather than an interpolation.
+///
+/// One row is the last, the state at `HEAD`, which is the row every larger `n` also ends on.
 fn sample(rows: &[ReplayRow], n: usize) -> Vec<&ReplayRow> {
     if n == 0 || rows.len() <= n {
         return rows.iter().collect();
     }
     let last = rows.len() - 1;
+    if n == 1 {
+        return vec![&rows[last]];
+    }
     (0..n)
         .map(|i| &rows[i * last / (n - 1)])
         .collect::<Vec<_>>()
@@ -258,6 +263,63 @@ mod tests {
         assert_eq!(s.len(), 5);
         assert_eq!(s[0].date, rows[0].date);
         assert_eq!(s[4].date, rows[49].date);
+    }
+
+    fn series(len: usize) -> Vec<ReplayRow> {
+        (0..len).map(|i| row("2026-01-01", i, 0)).collect()
+    }
+
+    /// `--every 1` is the state at `HEAD`: the last row, whatever the length.
+    #[test]
+    fn one_row_over_one_row_is_that_row() {
+        let rows = series(1);
+        let s = sample(&rows, 1);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].nodes, 0);
+    }
+
+    #[test]
+    fn one_row_over_two_rows_is_the_last() {
+        let rows = series(2);
+        let s = sample(&rows, 1);
+        assert_eq!(s.iter().map(|r| r.nodes).collect::<Vec<_>>(), vec![1]);
+    }
+
+    #[test]
+    fn one_row_over_many_rows_is_the_last() {
+        let rows = series(50);
+        let s = sample(&rows, 1);
+        assert_eq!(s.iter().map(|r| r.nodes).collect::<Vec<_>>(), vec![49]);
+    }
+
+    #[test]
+    fn two_rows_are_the_first_and_the_last() {
+        let rows = series(9);
+        let s = sample(&rows, 2);
+        assert_eq!(s.iter().map(|r| r.nodes).collect::<Vec<_>>(), vec![0, 8]);
+    }
+
+    #[test]
+    fn as_many_rows_as_there_are_or_more_is_every_row_once() {
+        let rows = series(4);
+        for n in [4, 5, 100] {
+            let s = sample(&rows, n);
+            assert_eq!(
+                s.iter().map(|r| r.nodes).collect::<Vec<_>>(),
+                vec![0, 1, 2, 3],
+                "n of {n}"
+            );
+        }
+    }
+
+    #[test]
+    fn zero_is_every_row_once() {
+        let rows = series(4);
+        let s = sample(&rows, 0);
+        assert_eq!(
+            s.iter().map(|r| r.nodes).collect::<Vec<_>>(),
+            vec![0, 1, 2, 3]
+        );
     }
 
     #[test]
