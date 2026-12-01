@@ -642,17 +642,20 @@ retrieval happens to return. `exhibits` is declared only on `reach`, so an ancho
 gage would take a different branch of the ladder — decided after retrieval, in a surface whose
 headline promise is that queries are checked before they run. Requiring the class makes the
 check static, makes property predicates on the anchor well-defined, and maps onto the
-`class_filter` argument `retrieve` already threads through both its vector and keyword paths
-([`tools.rs:190`](../../yidam/cli/src/cmd/serve/tools.rs#L190)). `*~"…"` remains available and
+`class_filter` argument `retrieve` already threads through both its vector and keyword paths:
+"let class_filter = args[…].as_str()"
+([`tools.rs:589`](../../yidam/cli/src/cmd/serve/tools.rs#L589)). `*~"…"` remains available and
 takes the `*` rules above.
 
 - `--anchor-k` defaults to **1**. An anchor is a starting point, not an answer; a five-wide
-  anchor followed by a two-hop walk is a flood wearing a type. `retrieve`'s own default of 5
-  ([`tools.rs:189`](../../yidam/cli/src/cmd/serve/tools.rs#L189)) is right for retrieval and
+  anchor followed by a two-hop walk is a flood wearing a type. `retrieve`'s own default of 5,
+  "args[…].as_u64().unwrap_or(5)"
+  ([`tools.rs:588`](../../yidam/cli/src/cmd/serve/tools.rs#L588)) is right for retrieval and
   wrong here. The report lists the resolved entry nodes with their scores, so what it anchored
   on is always visible, and `bench` can vary k as part of the budget.
-- **The anchor is local.** `keyword_retrieve` chains `state.dep_nodes` after `state.nodes`
-  ([`tools.rs:264-267`](../../yidam/cli/src/cmd/serve/tools.rs#L264-L267)) — correct for
+- **The anchor is local.** `keyword_ranking` chains `state.dep_nodes` after `state.nodes`,
+  ".chain(state.dep_nodes.iter())"
+  ([`tools.rs:991-993`](../../yidam/cli/src/cmd/serve/tools.rs#L991-L993)) — correct for
   retrieval, where an agent should be told the answer lives in a corpus this repository cites.
   A query labelled `"scope": "local"` must not silently enter through a dependency's node, so
   the query's anchor restricts to local nodes on both paths.
@@ -685,8 +688,9 @@ so `query` and `serve` cannot come to disagree about why retrieval is degraded.
 > [`retrieval/mod.rs:56`](../../yidam/cli/src/retrieval/mod.rs#L56) and the embedder is
 > [`retrieval/vector.rs`](../../yidam/cli/src/retrieval/vector.rs); `vector::retrieve` became
 > `vector::search` and returns *scores* rather than a response, so both branches of the
-> `degraded` shape are now built in one ungated place
-> ([`tools.rs:226`](../../yidam/cli/src/cmd/serve/tools.rs#L226)) — which is the half of the
+> `degraded` shape are now built in one ungated place, where `body` writes
+> "reason.is_some()" ([`tools.rs:925`](../../yidam/cli/src/cmd/serve/tools.rs#L925))
+> — which is the half of the
 > problem this section identified and did not propose fixing.
 
 ### `--at` is not free, and #262 should know it
