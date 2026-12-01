@@ -1511,6 +1511,25 @@ fn status_over_a_corpus_that_names_nothing_says_so() {
     assert_eq!(r.stdout, "The corpus names no artifacts.\n", "{}", r.stderr);
 }
 
+/// **`status --remote` over a repository that declares no vault is refused** (#1949). With no
+/// store to ask, the flag has nothing to mean: the run exits 1 with that one sentence on stderr
+/// and prints nothing on stdout.
+#[test]
+fn status_remote_with_no_vault_declared_is_refused() {
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+
+    let r = run(tmp.path(), &cache, &["vault", "status", "--remote"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (
+            1,
+            "",
+            "Error: `--remote` needs a vault, and this repository declares none.\n"
+        ),
+    );
+}
+
 /// The last line of a status counts what it looked at, with its plural, in the words of the
 /// scope it was asked about — the corpus, or the one vault `--vault` narrowed it to.
 #[test]
