@@ -18,7 +18,8 @@
 //! run in the staged repository. `model` and `derive` and `import` have one subcommand each.
 //!
 //! Nothing here reaches a network. `model fetch` is only ever given a model name that is not
-//! in the binary's list, which is refused before a cache is read or a model loaded. `cluster`
+//! in the binary's list, which is refused before a cache is read or a model loaded; a build
+//! without `vector-read` refuses it for want of the feature, before it reads the name. `cluster`
 //! runs only `workflow` and `network-policy`, which print manifests, and `status` with
 //! `--workflows`. `vault` names no store. `source` runs `check` and `list`, which fetch
 //! nothing. `tonpa` removes a dependency declared by a local path that was never installed.
@@ -69,6 +70,7 @@ fn refuses_naming_the_root(command: &str, rest: &[&str]) {
 /// The model named is the one looked up, in the staged root's configuration. A name the binary
 /// does not list is refused by name before any cache is read, so nothing is downloaded.
 #[test]
+#[cfg(feature = "vector-read")]
 fn model_fetch_looks_up_the_model_it_is_given_in_the_staged_root() {
     let s = staged();
     for name in ["no-such/model", "other/unlisted"] {
@@ -80,6 +82,34 @@ fn model_fetch_looks_up_the_model_it_is_given_in_the_staged_root() {
         );
     }
     refuses_naming_the_root("model", &["fetch", "--model", "no-such/model"]);
+}
+
+/// What the build without `vector-read` holds of the same command: `fetch` resolves the root
+/// and then refuses for want of the feature, quoting the root it was given. It never reads the
+/// model name, so the name is **not held here**; the test above holds it in the build that
+/// reads it. An empty root is refused before the feature is asked about, and that order is what
+/// the last assertion holds. The path printed is the path passed, with no canonicalizing in
+/// between, so the two compare as they are.
+#[test]
+#[cfg(not(feature = "vector-read"))]
+fn model_fetch_without_vector_read_refuses_for_the_feature_and_names_the_staged_root() {
+    let s = staged();
+    let r = at("model", s.path(), &["fetch", "--model", "no-such/model"]);
+    r.failed();
+    assert!(
+        r.stderr.contains("needs the `vector-read` feature"),
+        "{r:?}"
+    );
+    assert!(r.stderr.contains(path(s.path())), "{r:?}");
+    let nowhere = tempfile::tempdir().unwrap();
+    let r = at(
+        "model",
+        nowhere.path(),
+        &["fetch", "--model", "no-such/model"],
+    );
+    r.failed();
+    assert!(r.stderr.contains(path(nowhere.path())), "{r:?}");
+    assert!(!r.stderr.contains("vector-read"), "{r:?}");
 }
 
 // ── phase ─────────────────────────────────────────────────────────────────────
