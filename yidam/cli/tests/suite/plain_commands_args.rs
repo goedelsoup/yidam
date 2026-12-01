@@ -242,8 +242,7 @@ fn replay_json_is_the_report_of_the_staged_root() {
 }
 
 /// `--every` is the number of rows printed: two of the staged root's three corpus commits
-/// print a different table from all three. (`--every 1` is not one of the two values: over
-/// more than one row it divides by zero in `sample`.)
+/// print a different table from all three.
 #[test]
 fn replay_prints_as_many_rows_as_every_asks() {
     let r = staged();
@@ -253,6 +252,30 @@ fn replay_prints_as_many_rows_as_every_asks() {
         stdout.lines().count()
     };
     assert_ne!(rows("0"), rows("2"));
+}
+
+/// `--every 1` prints the state at `HEAD` and no other row (#1923; it once divided by zero
+/// over more than one commit). Each row names its commit by the first seven characters of
+/// the hash, so the newest is told from the two before it by that column.
+#[test]
+fn replay_every_one_prints_the_newest_commit_only() {
+    let r = staged();
+    let sha = |rev: &str| -> String {
+        common::git::out(r.path(), &["rev-parse", rev])
+            .chars()
+            .take(7)
+            .collect()
+    };
+    let stdout = ok_at("replay", &[], r.path(), &["--every", "1"]);
+    let row_of = |commit: &str| {
+        stdout
+            .lines()
+            .any(|l| l.contains(&format!("   {commit}   ")))
+    };
+    assert!(row_of(&sha("HEAD")), "{stdout}");
+    assert!(!row_of(&sha("HEAD~1")), "{stdout}");
+    assert!(!row_of(&sha("HEAD~2")), "{stdout}");
+    assert!(stdout.contains("1 of 3 commits shown"), "{stdout}");
 }
 
 // ── sangha ────────────────────────────────────────────────────────────────────
