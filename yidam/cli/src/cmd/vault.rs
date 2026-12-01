@@ -1475,17 +1475,75 @@ fn list_unconfigured(cache: &Path) -> String {
 }
 
 fn put(path: &Path) -> Result<()> {
+    let plan = plan_put(path)?;
+    let cache = cache()?;
+    let outcome = store_put(&plan, &cache)?;
+    render_put(&outcome);
+    Ok(())
+}
+
+// ── put: decide, then store, then say (#1643) ────────────────────────────────
+//
+// The same three steps as a get, for one artifact. A **plan** says which file is taken in; it
+// reads only whether the path is a file. A **store** is the only code in this path that hashes
+// the file or writes the cache, and it says what it did as a value. **Rendering** prints that
+// value: the line a person reads on stderr, and the digest alone on stdout.
+
+/// What a `vault put` takes in, settled from its argument before the cache is resolved.
+struct PutPlan<'a> {
+    path: &'a Path,
+}
+
+/// Refuse a path that is not a file.
+fn plan_put(path: &Path) -> Result<PutPlan<'_>> {
     if !path.is_file() {
         bail!("{} is not a file", path.display());
     }
-    let cache = cache()?;
-    let hash = ContentHash::of_file(path).with_context(|| format!("hashing {}", path.display()))?;
-    cache.put_file(path, &hash)?;
-    // The digest alone on stdout, so `yidam vault put x | …` is usable. Everything a person
-    // wants to read goes to stderr.
-    eprintln!("cached {} ({})", path.display(), human_bytes(path));
-    println!("{hash}");
-    Ok(())
+    Ok(PutPlan { path })
+}
+
+/// What a `vault put` did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PutOutcome {
+    /// The file that was taken in, as the person named it.
+    path: PathBuf,
+    /// What its bytes hash to: the name the cache files them under.
+    hash: ContentHash,
+    /// The source file's size, read after the cache write; none when it could no longer be read.
+    size: Option<u64>,
+}
+
+/// Hash the file and keep it in the cache. The size is read after the write, so a source that
+/// vanished meanwhile says "unknown size".
+fn store_put(plan: &PutPlan<'_>, cache: &Cache) -> Result<PutOutcome> {
+    let hash = ContentHash::of_file(plan.path)
+        .with_context(|| format!("hashing {}", plan.path.display()))?;
+    cache.put_file(plan.path, &hash)?;
+    let size = std::fs::metadata(plan.path).ok().map(|m| m.len());
+    Ok(PutOutcome {
+        path: plan.path.to_path_buf(),
+        hash,
+        size,
+    })
+}
+
+/// The line a person reads, without its newline.
+fn put_stderr_text(outcome: &PutOutcome) -> String {
+    let size = outcome
+        .size
+        .map_or_else(|| "unknown size".to_string(), human_size);
+    format!("cached {} ({size})", outcome.path.display())
+}
+
+/// The digest alone, without its newline, so `yidam vault put x | …` is usable.
+fn put_stdout_text(outcome: &PutOutcome) -> String {
+    outcome.hash.to_string()
+}
+
+/// Print the outcome: everything a person wants to read to stderr, the digest alone to stdout.
+fn render_put(outcome: &PutOutcome) {
+    eprintln!("{}", put_stderr_text(outcome));
+    println!("{}", put_stdout_text(outcome));
 }
 
 /// Fetch one artifact by content address.
@@ -1731,17 +1789,80 @@ fn first_line(e: &anyhow::Error) -> String {
 }
 
 fn path_of(sha256: &str) -> Result<()> {
-    let hash = ContentHash::parse(sha256)?;
+    let plan = plan_path(sha256)?;
     let cache = cache()?;
-    if !cache.contains(&hash) {
-        // An error rather than an empty line, so `yidam vault path $h || fetch` works.
-        bail!(
-            "{hash} is not in the local cache at {}",
-            cache.root().display()
-        );
+    let outcome = locate_path(&plan, &cache);
+    render_path(&outcome);
+    path_verdict(&outcome)
+}
+
+// ── path: decide, then ask, then say (#1643) ─────────────────────────────────
+//
+// The same three steps as a get that never fetches. A **plan** says which artifact is asked
+// for; it reads nothing. A **locate** is the only code in this path that asks the cache, and
+// it says whether the cache holds the artifact, and where, as a value. **Rendering** prints the
+// path when it is held; when it is not, the verdict is the error.
+
+/// What a `vault path` asks for, settled from its argument before the cache is resolved.
+struct PathPlan {
+    hash: ContentHash,
+}
+
+/// Refuse a digest that does not parse.
+fn plan_path(sha256: &str) -> Result<PathPlan> {
+    Ok(PathPlan {
+        hash: ContentHash::parse(sha256)?,
+    })
+}
+
+/// What the cache said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PathOutcome {
+    /// The cache holds it: the cache's own path for the artifact.
+    Held { at: PathBuf },
+    /// It does not: the digest and the cache that was asked.
+    Absent { hash: ContentHash, root: PathBuf },
+}
+
+/// Ask the cache whether it holds the artifact.
+fn locate_path(plan: &PathPlan, cache: &Cache) -> PathOutcome {
+    if cache.contains(&plan.hash) {
+        PathOutcome::Held {
+            at: cache.path_of(&plan.hash),
+        }
+    } else {
+        PathOutcome::Absent {
+            hash: plan.hash.clone(),
+            root: cache.root().to_path_buf(),
+        }
     }
-    println!("{}", cache.path_of(&hash).display());
-    Ok(())
+}
+
+/// The line `path` prints on stdout, without its newline: the cached file's path, and nothing
+/// when the cache lacks it.
+fn path_stdout_text(outcome: &PathOutcome) -> Option<String> {
+    match outcome {
+        PathOutcome::Held { at } => Some(at.display().to_string()),
+        PathOutcome::Absent { .. } => None,
+    }
+}
+
+/// Print the path on stdout, so `yidam vault path $h` can be read by a script.
+fn render_path(outcome: &PathOutcome) {
+    if let Some(text) = path_stdout_text(outcome) {
+        println!("{text}");
+    }
+}
+
+/// The run's verdict: success when held, else an error rather than an empty line, so
+/// `yidam vault path $h || fetch` works.
+fn path_verdict(outcome: &PathOutcome) -> Result<()> {
+    match outcome {
+        PathOutcome::Held { .. } => Ok(()),
+        PathOutcome::Absent { hash, root } => {
+            bail!("{hash} is not in the local cache at {}", root.display())
+        }
+    }
 }
 
 fn verify() -> Result<()> {
@@ -1934,13 +2055,6 @@ fn corrupt_verdict(corrupt: usize) -> String {
             "{corrupt} cached artifacts do not match the name they are filed under. Delete them \
              and fetch again; the digest in the corpus is what is authoritative."
         )
-    }
-}
-
-fn human_bytes(path: &Path) -> String {
-    match std::fs::metadata(path) {
-        Ok(m) => human_size(m.len()),
-        Err(_) => "unknown size".to_string(),
     }
 }
 
@@ -4040,15 +4154,122 @@ mod tests {
 
     #[test]
     fn sizes_read_the_way_a_person_would_write_them() {
+        assert_eq!(human_size(2048), "2.0 KiB");
+        assert_eq!(human_size(3), "3 bytes");
+        assert_eq!(human_size(0), "0 bytes");
+    }
+
+    // ── put and path (#1643) ─────────────────────────────────────────────────
+
+    fn put_outcome(tmp: &Path, bytes: &[u8]) -> (Cache, PutOutcome) {
+        let src = tmp.join("report.pdf");
+        std::fs::write(&src, bytes).unwrap();
+        let cache = Cache::at(tmp.join("cache"));
+        let plan = plan_put(&src).unwrap();
+        let outcome = store_put(&plan, &cache).unwrap();
+        (cache, outcome)
+    }
+
+    #[test]
+    fn a_put_plan_refuses_a_directory_and_a_missing_path_with_the_same_words() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let p = tmp.path().join("f");
-        std::fs::write(&p, vec![0u8; 2048]).unwrap();
-        assert_eq!(human_bytes(&p), "2.0 KiB");
-        std::fs::write(&p, vec![0u8; 3]).unwrap();
-        assert_eq!(human_bytes(&p), "3 bytes");
-        std::fs::write(&p, Vec::new()).unwrap();
-        assert_eq!(human_bytes(&p), "0 bytes");
-        assert_eq!(human_bytes(Path::new("/nonexistent")), "unknown size");
+        let refused = |p: &Path| plan_put(p).map(|_| ()).unwrap_err().to_string();
+        assert_eq!(
+            refused(tmp.path()),
+            format!("{} is not a file", tmp.path().display())
+        );
+        let missing = tmp.path().join("nope");
+        assert_eq!(
+            refused(&missing),
+            format!("{} is not a file", missing.display())
+        );
+        let file = tmp.path().join("f");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(plan_put(&file).unwrap().path, file.as_path());
+    }
+
+    #[test]
+    fn a_put_caches_the_bytes_under_their_digest_and_says_the_digest_and_size() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (cache, outcome) = put_outcome(tmp.path(), &[7u8; 2048]);
+        let want = ContentHash::of_file(&tmp.path().join("report.pdf")).unwrap();
+        assert_eq!(outcome.hash, want);
+        assert_eq!(outcome.size, Some(2048));
+        assert!(cache.contains(&want));
+        assert_eq!(
+            std::fs::read(cache.path_of(&want)).unwrap(),
+            vec![7u8; 2048]
+        );
+    }
+
+    #[test]
+    fn a_second_put_of_the_same_bytes_is_the_same_outcome() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (cache, first) = put_outcome(tmp.path(), b"same bytes");
+        let plan = plan_put(&first.path).unwrap();
+        let second = store_put(&plan, &cache).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(cache.entries().unwrap(), vec![first.hash.clone()]);
+    }
+
+    #[test]
+    fn the_two_put_lines_are_the_cached_line_and_the_digest_alone() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (_, outcome) = put_outcome(tmp.path(), &[0u8; 2048]);
+        let path = tmp.path().join("report.pdf");
+        assert_eq!(
+            put_stderr_text(&outcome),
+            format!("cached {} (2.0 KiB)", path.display())
+        );
+        assert_eq!(put_stdout_text(&outcome), outcome.hash.to_string());
+        assert_eq!(put_stdout_text(&outcome).len(), 64);
+        let gone = PutOutcome {
+            size: None,
+            ..outcome
+        };
+        assert_eq!(
+            put_stderr_text(&gone),
+            format!("cached {} (unknown size)", path.display())
+        );
+    }
+
+    #[test]
+    fn a_path_plan_refuses_a_digest_that_does_not_parse() {
+        let refused = |s: &str| plan_path(s).map(|_| ()).unwrap_err().to_string();
+        assert_eq!(
+            refused("abc"),
+            "not a sha256: expected 64 hex characters, got 3 in \"abc\""
+        );
+        assert_eq!(
+            plan_path(&format!(" {}\n", "a".repeat(64)))
+                .unwrap()
+                .hash
+                .as_str(),
+            "a".repeat(64)
+        );
+    }
+
+    #[test]
+    fn a_path_says_held_with_the_caches_own_path_and_absent_with_an_error_naming_the_cache() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (cache, put) = put_outcome(tmp.path(), b"held bytes");
+
+        let held = locate_path(&plan_path(put.hash.as_str()).unwrap(), &cache);
+        let at = cache.path_of(&put.hash);
+        assert_eq!(held, PathOutcome::Held { at: at.clone() });
+        assert_eq!(path_stdout_text(&held), Some(at.display().to_string()));
+        path_verdict(&held).unwrap();
+
+        let other = "b".repeat(64);
+        let absent = locate_path(&plan_path(&other).unwrap(), &cache);
+        assert_eq!(path_stdout_text(&absent), None);
+        assert_eq!(
+            path_verdict(&absent).unwrap_err().to_string(),
+            format!(
+                "{other} is not in the local cache at {}",
+                cache.root().display()
+            )
+        );
     }
 
     // ── the ignore guard (#1915) ─────────────────────────────────────────────
