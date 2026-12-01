@@ -3,3 +3,4 @@
 | (binary_id(yidam::suite) & test(=due::the_index_clock_in_a_build_that_cannot_make_one))
 | (binary_id(yidam::suite) & test(=mcp_serve::a_worktree_handshake_names_the_shared_index))
 | (binary_id(yidam::suite) & test(=mcp_serve::an_index_this_build_cannot_read_is_not_reported_as_a_missing_index))
+| (binary_id(yidam::suite) & test(=subcommand_holders_args::model_fetch_without_vector_read_refuses_for_the_feature_and_names_the_staged_root))
