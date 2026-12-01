@@ -424,11 +424,7 @@ mod tests {
     }
 
     fn instance(class: &str, filename: &str, yaml: &str) -> InstanceFile {
-        InstanceFile {
-            class: class.into(),
-            filename: filename.into(),
-            content: yaml.as_bytes().to_vec(),
-        }
+        InstanceFile::new(format!("{class}/{filename}"), yaml.as_bytes().to_vec())
     }
 
     fn test_model() -> DomainModel {
@@ -654,5 +650,20 @@ mod tests {
             let text = render_llms(&model, no_claim_fields(), Some(budget)).text;
             assert!(text.is_char_boundary(text.len()));
         }
+    }
+
+    /// #1637: each `x` node has a section of its own under its whole path, and `x`'s link
+    /// names its sibling by the id the sibling's section has.
+    #[test]
+    fn a_nested_node_has_a_section_of_its_own() {
+        let pack = render_llms(
+            &crate::model::nested_fixture::model(),
+            no_claim_fields(),
+            None,
+        );
+        let mut ids = section_ids(&pack.text);
+        ids.sort_unstable();
+        assert_eq!(ids, crate::model::nested_fixture::IDS);
+        assert!(pack.text.contains("Links: [[a/b/y]]\n"), "{}", pack.text);
     }
 }

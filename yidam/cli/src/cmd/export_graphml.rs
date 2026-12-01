@@ -128,11 +128,7 @@ mod tests {
     }
 
     fn instance(class: &str, filename: &str, yaml: &str) -> InstanceFile {
-        InstanceFile {
-            class: class.into(),
-            filename: filename.into(),
-            content: yaml.as_bytes().to_vec(),
-        }
+        InstanceFile::new(format!("{class}/{filename}"), yaml.as_bytes().to_vec())
     }
 
     fn test_model() -> DomainModel {
@@ -200,5 +196,18 @@ mod tests {
         let xml = render_graphml(&m).unwrap();
         assert!(xml.contains(&"x".repeat(200)));
         assert!(!xml.contains(&"x".repeat(201)));
+    }
+
+    /// #1637: the two `x` nodes are two `<node>`s named by their whole paths, and `x`'s edge
+    /// to its sibling is emitted, which it is only when the link resolves to a node there is.
+    #[test]
+    fn a_nested_node_is_a_node_of_its_own_and_reaches_its_sibling() {
+        let xml = render_graphml(&crate::model::nested_fixture::model()).unwrap();
+        for id in crate::model::nested_fixture::IDS {
+            assert!(xml.contains(&format!(r#"<node id="{id}">"#)), "{id}: {xml}");
+        }
+        assert_eq!(xml.matches("<node id=").count(), 4, "{xml}");
+        assert!(xml.contains(r#"source="a/b/x" target="a/b/y""#), "{xml}");
+        assert!(xml.contains(r#"<data key="class">b</data>"#), "{xml}");
     }
 }

@@ -598,23 +598,22 @@ mod tests {
         DomainModel {
             classes: vec![OntClass {
                 filename: "concept.ont.yml".into(),
-                content: b"class: concept\nbfo_anchor: http://purl.obolibrary.org/obo/BFO_0000001\n"
-                    .to_vec(),
+                content:
+                    b"class: concept\nbfo_anchor: http://purl.obolibrary.org/obo/BFO_0000001\n"
+                        .to_vec(),
             }],
             instances: vec![
-                InstanceFile {
-                    class: "concept".into(),
-                    filename: "alpha.yml".into(),
-                    content: b"class: concept\nlabel: Alpha\ndescription: \"First, with \\\"quotes\\\".\"\n\
+                InstanceFile::new(
+                    "concept/alpha.yml",
+                    b"class: concept\nlabel: Alpha\ndescription: \"First, with \\\"quotes\\\".\"\n\
                                links:\n  - target: gamma.yml\n    relationship: causes\n\
                                \x20 - target: missing.yml\n"
                         .to_vec(),
-                },
-                InstanceFile {
-                    class: "concept".into(),
-                    filename: "gamma.yml".into(),
-                    content: b"class: concept\nlabel: Gamma\nlinks: []\n".to_vec(),
-                },
+                ),
+                InstanceFile::new(
+                    "concept/gamma.yml",
+                    b"class: concept\nlabel: Gamma\nlinks: []\n".to_vec(),
+                ),
             ],
             skills: vec![],
             decisions: vec![],
@@ -1062,5 +1061,43 @@ mod tests {
             assert!(!ttl.contains("foundational"));
             assert!(!ttl.contains("exactMatch"));
         }
+    }
+
+    /// #1637: each `x` node is a subject of its own, minted from its whole path, and `x`'s
+    /// link is a triple whose object is its sibling's subject.
+    #[test]
+    fn a_nested_node_is_a_subject_of_its_own() {
+        let model = DomainModel {
+            provenance: Provenance {
+                genesis_hash: Some("abcdef012345deadbeef".into()),
+                corpus_id: Some("abcdef012345".into()),
+                ..crate::model::test_provenance()
+            },
+            ..crate::model::nested_fixture::model()
+        };
+        let ttl = render_rdf_turtle(&model).unwrap();
+        let triples: Vec<_> = oxttl::TurtleParser::new()
+            .for_reader(ttl.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .expect("valid Turtle");
+        let node = |id: &str| format!("urn:yidam:abcdef012345/node/{id}");
+        let subjects: std::collections::BTreeSet<String> = triples
+            .iter()
+            .map(|t| t.subject.to_string())
+            .filter_map(|s| Some(s.strip_prefix('<')?.strip_suffix('>')?.to_string()))
+            .filter(|s| s.contains("/node/"))
+            .collect();
+        let expected: std::collections::BTreeSet<String> = crate::model::nested_fixture::IDS
+            .iter()
+            .map(|id| node(id))
+            .collect();
+        assert_eq!(subjects, expected, "{ttl}");
+        assert!(
+            triples.iter().any(|t| {
+                t.subject.to_string() == format!("<{}>", node("a/b/x"))
+                    && t.object.to_string() == format!("<{}>", node("a/b/y"))
+            }),
+            "{ttl}"
+        );
     }
 }

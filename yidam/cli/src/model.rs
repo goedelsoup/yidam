@@ -16,9 +16,59 @@ pub struct OntClass {
 
 /// A single corpus instance `.yml` file, including its parent class name.
 pub struct InstanceFile {
+    /// The name of the directory holding the file: `b` for `a/b/x.yml`.
     pub class: String,
+    /// The file's own name: `x.yml` for `a/b/x.yml`.
     pub filename: String,
+    /// The path under the corpus directory, with forward slashes: `a/b/x.yml`.
+    ///
+    /// What names the node (#1637). `class` and `filename` are its last two segments, and
+    /// for a node below its class directory they are not enough: `a/b/x.yml` and
+    /// `c/b/x.yml` share both.
+    pub rel: String,
     pub content: Vec<u8>,
+}
+
+impl InstanceFile {
+    /// The instance at `rel`, a path under the corpus directory with forward slashes, with
+    /// `class` and `filename` read off it the way [`load_domain_model`] reads them off disk.
+    pub fn new(rel: impl Into<String>, content: Vec<u8>) -> Self {
+        let rel = rel.into();
+        let path = Path::new(&rel);
+        let class = path
+            .parent()
+            .and_then(|d| d.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("unknown")
+            .to_string();
+        let filename = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("unknown")
+            .to_string();
+        Self {
+            class,
+            filename,
+            rel,
+            content,
+        }
+    }
+
+    /// The node's id: its path under the corpus directory without `.yml`, every directory
+    /// kept, as [`crate::corpus::NodeId::of_rel`] and the other readers have it.
+    pub(crate) fn id(&self) -> crate::corpus::NodeId {
+        crate::corpus::NodeId::written(&self.rel)
+    }
+
+    /// The directory a link in this node is resolved from: every directory of `rel`.
+    pub(crate) fn dir(&self) -> &str {
+        node_dir(&self.rel)
+    }
+}
+
+/// The directory part of a corpus-relative node path: `a/b` for `a/b/x.yml`.
+pub(crate) fn node_dir(rel: &str) -> &str {
+    rel.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
 /// A single skill `.md` file from the skills directory.
@@ -145,6 +195,68 @@ pub fn test_provenance() -> Provenance {
     }
 }
 
+/// The corpus #1637 is about, for every consumer's test of it: two nodes below their class
+/// directories that share a directory name and a file name, a sibling one of them links to,
+/// and one node directly under its class directory.
+///
+/// Under the class rule `a/b/x.yml` and `c/b/x.yml` were both `b/x`, and `x`'s link to
+/// `y.yml` resolved to `b/y`. Each is a node of its own now, and the link reaches `a/b/y`.
+#[cfg(test)]
+pub(crate) mod nested_fixture {
+    use super::{DomainModel, InstanceFile, RenderedViews};
+    use std::path::Path;
+
+    /// Each node's path under the corpus directory, and its file.
+    pub(crate) const FILES: &[(&str, &str)] = &[
+        (
+            "a/b/x.yml",
+            "class: b\nlabel: X in a\nlinks:\n  - target: y.yml\n    relationship: cites\n",
+        ),
+        ("a/b/y.yml", "class: b\nlabel: Y in a\n"),
+        ("a/z.yml", "class: a\nlabel: Z\n"),
+        ("c/b/x.yml", "class: b\nlabel: X in c\n"),
+    ];
+
+    /// The ids the four nodes are, in id order.
+    pub(crate) const IDS: [&str; 4] = ["a/b/x", "a/b/y", "a/z", "c/b/x"];
+
+    /// The fixture as a model, built the way [`super::load_domain_model`] builds one.
+    pub(crate) fn model() -> DomainModel {
+        DomainModel {
+            classes: vec![],
+            instances: FILES
+                .iter()
+                .map(|(rel, body)| InstanceFile::new(*rel, body.as_bytes().to_vec()))
+                .collect(),
+            skills: vec![],
+            decisions: vec![],
+            index: None,
+            provenance: super::test_provenance(),
+            rendered: RenderedViews {
+                corpus_index: String::new(),
+                graph_check: String::new(),
+                decisions_log: String::new(),
+                skills_index: String::new(),
+            },
+        }
+    }
+
+    /// The fixture on disk, in a git repository at `root`, with one class file per class.
+    pub(crate) fn stage(root: &Path) {
+        crate::git::fixture::init(root);
+        for class in ["a", "b", "c"] {
+            crate::git::fixture::write(
+                root,
+                &format!(".yidam/corpus/{class}.ont.yml"),
+                &format!("class: {class}\nlabel: {class}\n"),
+            );
+        }
+        for (rel, body) in FILES {
+            crate::git::fixture::write(root, &format!(".yidam/corpus/{rel}"), body);
+        }
+    }
+}
+
 /// Pre-rendered Markdown views, computed once by [`load_domain_model`] so that
 /// export renderers can be pure functions with no disk reads.
 pub struct RenderedViews {
@@ -251,6 +363,9 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
 
     let mut instances = Vec::new();
     for path in walk_corpus_instances(&corpus_dir) {
+        // `class` and `filename` off the native path, as before #1637, so a `\` in a file
+        // name on a platform where it is not a separator changes neither; `rel` is slashed
+        // as every other reader's path is before it becomes an id.
         let class = path
             .parent()
             .and_then(|d| d.file_name())
@@ -262,9 +377,11 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
             .and_then(|n| n.to_str())
             .unwrap_or("unknown")
             .to_string();
+        let rel = crate::paths::slash(path.strip_prefix(&corpus_dir).unwrap_or(&path));
         instances.push(InstanceFile {
             class,
             filename,
+            rel,
             content: std::fs::read(&path)?,
         });
     }
@@ -522,7 +639,8 @@ pub fn index_rows(index: &IndexData) -> Result<Vec<VectorRow>> {
 /// the MCP server and the graph-shaped exporters (GraphML, RDF).
 #[derive(Debug)]
 pub struct NodeView {
-    /// `<class>/<name>` — the stable node id.
+    /// The stable node id: the node's path under the corpus without `.yml`, `<class>/<name>`
+    /// for a node directly under its class directory and `a/b/x` for `a/b/x.yml` (#1637).
     pub id: String,
     pub class: String,
     pub label: String,
@@ -559,12 +677,14 @@ impl NodeView {
     }
 }
 
-/// Resolve a link target (a path relative to the source instance's class
-/// directory, e.g. `../other-class/thing.yml`) to a node id
-/// (`other-class/thing`). Targets that escape the corpus directory are
-/// returned verbatim.
-pub(crate) fn resolve_link_target(source_class: &str, target: &str) -> String {
-    let mut parts: Vec<&str> = vec![source_class];
+/// Resolve a link target (a path relative to the directory holding the source instance,
+/// e.g. `../other-class/thing.yml`) to a node id (`other-class/thing`). Targets that escape
+/// the corpus directory are returned verbatim.
+///
+/// `source_dir` is that directory under the corpus, every segment of it: `a/b` for
+/// `a/b/x.yml` (#1637). For a node directly under its class directory it is the class.
+pub(crate) fn resolve_link_target(source_dir: &str, target: &str) -> String {
+    let mut parts: Vec<&str> = source_dir.split('/').collect();
     for comp in target.split('/') {
         match comp {
             "." | "" => {}
@@ -612,7 +732,7 @@ pub fn corpus_nodes(model: &DomainModel) -> Vec<NodeView> {
             let content = crate::regen::strip_markers(&content).into_owned();
             let (parsed, _malformed): (crate::parse::CorpusInstance, _) =
                 crate::corpus::parse_or_default(&content);
-            let id = crate::corpus::NodeId::in_class(&inst.class, &inst.filename);
+            let id = inst.id();
             let links = parsed
                 .links
                 .unwrap_or_default()
@@ -620,7 +740,7 @@ pub fn corpus_nodes(model: &DomainModel) -> Vec<NodeView> {
                 .filter_map(|l| {
                     l.target.as_ref().map(|t| {
                         (
-                            resolve_link_target(&inst.class, t),
+                            resolve_link_target(inst.dir(), t),
                             l.relationship.clone().unwrap_or_else(|| "link".to_string()),
                         )
                     })
@@ -701,49 +821,72 @@ pub fn dependency_nodes(root: &Path, package: &str) -> Vec<NodeView> {
             continue; // `<name>.ont.yml` schema files sit beside the class directories
         }
         let class = class_entry.file_name().to_string_lossy().into_owned();
-        let Ok(files) = std::fs::read_dir(class_entry.path()) else {
-            continue;
-        };
-        let mut files: Vec<_> = files.filter_map(|e| e.ok()).collect();
-        files.sort_by_key(|e| e.file_name());
-
-        for f in files {
-            let path = f.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("yml") {
-                continue;
-            }
-            let Ok(content) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let content = crate::regen::strip_markers(&content).into_owned();
-            let (parsed, _malformed): (crate::parse::CorpusInstance, _) =
-                crate::corpus::parse_or_default(&content);
-            let id = crate::corpus::NodeId::in_class(&class, &f.file_name().to_string_lossy());
-            let links = parsed
-                .links
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|l| {
-                    l.target.as_ref().map(|t| {
-                        (
-                            resolve_link_target(&class, t),
-                            l.relationship.clone().unwrap_or_else(|| "link".to_string()),
-                        )
-                    })
-                })
-                .collect();
-            out.push(NodeView {
-                id: id.into_string(),
-                class: class.clone(),
-                label: parsed.label.unwrap_or_default(),
-                description: parsed.description.unwrap_or_default(),
-                content,
-                links,
-                origin: Some(package.to_string()),
-            });
-        }
+        dependency_dir_nodes(&class_entry.path(), &class, &class, package, &mut out);
     }
     out
+}
+
+/// The nodes in one directory of a dependency's corpus, and in every directory below it.
+///
+/// `dir_rel` is `dir` under the corpus with forward slashes; `class` is `dir`'s own name,
+/// which is what [`load_domain_model`] calls the class of a file in it. A node below its
+/// class directory is read and named by its whole path (#1637), as it is in this repository's
+/// own corpus: a bundle writes it there.
+fn dependency_dir_nodes(
+    dir: &Path,
+    dir_rel: &str,
+    class: &str,
+    package: &str,
+    out: &mut Vec<NodeView>,
+) {
+    let Ok(files) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<_> = files.filter_map(|e| e.ok()).collect();
+    files.sort_by_key(|e| e.file_name());
+
+    for f in files {
+        let path = f.path();
+        let name = f.file_name().to_string_lossy().into_owned();
+        if path.is_dir() {
+            let sub = format!("{dir_rel}/{}", crate::paths::slash_str(&name));
+            dependency_dir_nodes(&path, &sub, &name, package, out);
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("yml") {
+            continue;
+        }
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let content = crate::regen::strip_markers(&content).into_owned();
+        let (parsed, _malformed): (crate::parse::CorpusInstance, _) =
+            crate::corpus::parse_or_default(&content);
+        let rel = format!("{dir_rel}/{}", crate::paths::slash_str(&name));
+        let id = crate::corpus::NodeId::written(&rel);
+        let links = parsed
+            .links
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|l| {
+                l.target.as_ref().map(|t| {
+                    (
+                        resolve_link_target(node_dir(&rel), t),
+                        l.relationship.clone().unwrap_or_else(|| "link".to_string()),
+                    )
+                })
+            })
+            .collect();
+        out.push(NodeView {
+            id: id.into_string(),
+            class: class.to_string(),
+            label: parsed.label.unwrap_or_default(),
+            description: parsed.description.unwrap_or_default(),
+            content,
+            links,
+            origin: Some(package.to_string()),
+        });
+    }
 }
 
 /// Every node from every installed dependency, in dependency-name order.
@@ -773,6 +916,51 @@ mod tests {
             resolve_link_target("reach", "../../skills/x.md"),
             "../../skills/x.md"
         );
+    }
+
+    /// A link resolves from every directory of its node, so a sibling of a node below its
+    /// class directory is reached by the id that sibling has (#1637).
+    #[test]
+    fn a_link_resolves_from_every_directory_of_its_node() {
+        assert_eq!(resolve_link_target("a/b", "y.yml"), "a/b/y");
+        assert_eq!(resolve_link_target("a/b", "../z.yml"), "a/z");
+        assert_eq!(resolve_link_target("a/b", "../../c/b/x.yml"), "c/b/x");
+        assert_eq!(
+            resolve_link_target("a/b", "../../../skills/x.md"),
+            "../../../skills/x.md"
+        );
+    }
+
+    /// #1637: the two `x` nodes are two nodes, each named by its whole path, and `x`'s link
+    /// to its sibling reaches the id the sibling has. The node directly under its class
+    /// directory is `a/z`, as it always was; every node's class is still the directory
+    /// holding its file.
+    #[test]
+    fn corpus_nodes_names_a_nested_node_by_its_whole_path() {
+        let nodes = corpus_nodes(&nested_fixture::model());
+        let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, nested_fixture::IDS);
+        let classes: Vec<&str> = nodes.iter().map(|n| n.class.as_str()).collect();
+        assert_eq!(classes, ["b", "b", "a", "b"]);
+        assert_eq!(
+            nodes[0].links,
+            vec![("a/b/y".to_string(), "cites".to_string())]
+        );
+    }
+
+    /// The model read off disk carries each node's path, and names a nested node by it.
+    #[test]
+    fn load_domain_model_keeps_a_nested_node_s_path() {
+        let tmp = TempDir::new().unwrap();
+        nested_fixture::stage(tmp.path());
+        let model = load_domain_model(tmp.path()).unwrap();
+
+        let rels: Vec<&str> = model.instances.iter().map(|i| i.rel.as_str()).collect();
+        assert_eq!(rels, ["a/b/x.yml", "a/b/y.yml", "a/z.yml", "c/b/x.yml"]);
+        let classes: Vec<&str> = model.instances.iter().map(|i| i.class.as_str()).collect();
+        assert_eq!(classes, ["b", "b", "a", "b"]);
+        let ids: Vec<String> = corpus_nodes(&model).into_iter().map(|n| n.id).collect();
+        assert_eq!(ids, nested_fixture::IDS);
     }
 
     use crate::git::fixture::init as init_git_repo;
