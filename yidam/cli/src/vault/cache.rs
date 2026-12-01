@@ -173,7 +173,39 @@ impl Cache {
     /// is one no golden can pin. Entries that are not well-formed digests are skipped: the
     /// `.part` files above are not artifacts ([`Cache::leftovers`] lists them), and nor is
     /// anything else a person dropped in the directory.
+    ///
+    /// **Nor is a digest filed under another digest's shard (#1898).** An artifact is the
+    /// file at [`Cache::path_of`], the one place every reader looks; a file of the same name
+    /// in another shard's directory is one no lookup reaches, so listing it would count a
+    /// file that nothing then reads. [`Cache::misplaced`] lists those.
     pub fn entries(&self) -> Result<Vec<ContentHash>> {
+        let mut out: Vec<ContentHash> = self
+            .digest_files()?
+            .into_iter()
+            .filter(|(_, _, filed)| *filed)
+            .map(|(_, h, _)| h)
+            .collect();
+        out.sort();
+        Ok(out)
+    }
+
+    /// Every file named for a digest but sitting in another shard's directory, in a stable
+    /// order. Not an artifact — see [`Cache::entries`] — and listed so that a caller can say
+    /// it is there rather than pass over it in silence.
+    pub fn misplaced(&self) -> Result<Vec<PathBuf>> {
+        let mut out: Vec<PathBuf> = self
+            .digest_files()?
+            .into_iter()
+            .filter(|(_, _, filed)| !*filed)
+            .map(|(p, _, _)| p)
+            .collect();
+        out.sort();
+        Ok(out)
+    }
+
+    /// Every regular file under `sha256/<dir>/` whose name parses as a digest, with that
+    /// digest and whether `<dir>` is its own shard.
+    fn digest_files(&self) -> Result<Vec<(PathBuf, ContentHash, bool)>> {
         let algo = self.root.join("sha256");
         if !algo.is_dir() {
             return Ok(Vec::new());
@@ -183,6 +215,10 @@ impl Cache {
             if !shard.is_dir() {
                 continue;
             }
+            let shard_name = shard
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::to_owned);
             for entry in read_dir_sorted(&shard)? {
                 if !entry.is_file() {
                     continue;
@@ -191,11 +227,11 @@ impl Cache {
                     continue;
                 };
                 if let Ok(h) = ContentHash::parse(name) {
-                    out.push(h);
+                    let filed = shard_name.as_deref() == Some(h.shard());
+                    out.push((entry, h, filed));
                 }
             }
         }
-        out.sort();
         Ok(out)
     }
 
@@ -462,11 +498,50 @@ mod tests {
         assert_eq!(cache.entries().unwrap(), expected);
     }
 
+    /// **A digest filed under another shard is not an artifact (#1898).** Every lookup reads
+    /// [`Cache::path_of`], so a listing that counted the file elsewhere would count a file
+    /// nothing reads: once more for a digest also filed correctly, and as an artifact that
+    /// "disappeared" for one that is not.
+    #[test]
+    fn a_digest_filed_under_another_shard_is_misplaced_not_an_artifact() {
+        let tmp = TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let src = file_with(tmp.path(), "a", b"filed correctly");
+        let filed = ContentHash::of_file(&src).unwrap();
+        cache.put_file(&src, &filed).unwrap();
+        let stray = ContentHash::of_bytes(b"filed nowhere correctly");
+
+        let wrong = |h: &ContentHash| if h.shard() == "00" { "01" } else { "00" };
+        let same_elsewhere = cache
+            .root()
+            .join("sha256")
+            .join(wrong(&filed))
+            .join(filed.as_str());
+        let other_elsewhere = cache
+            .root()
+            .join("sha256")
+            .join(wrong(&stray))
+            .join(stray.as_str());
+        for p in [&same_elsewhere, &other_elsewhere] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"whatever bytes").unwrap();
+        }
+
+        assert_eq!(cache.entries().unwrap(), vec![filed.clone()]);
+        let mut expected = vec![same_elsewhere, other_elsewhere];
+        expected.sort();
+        assert_eq!(cache.misplaced().unwrap(), expected);
+        // The correctly filed one is still found where every lookup looks for it.
+        assert_eq!(cache.verify(&filed).unwrap(), Verdict::Intact);
+        assert_eq!(cache.verify(&stray).unwrap(), Verdict::Absent);
+    }
+
     #[test]
     fn a_cache_that_does_not_exist_yet_holds_nothing_rather_than_failing() {
         let tmp = TempDir::new().unwrap();
         let cache = Cache::at(tmp.path().join("never-created"));
         assert_eq!(cache.entries().unwrap(), Vec::new());
+        assert_eq!(cache.misplaced().unwrap(), Vec::<PathBuf>::new());
         assert_eq!(cache.leftovers().unwrap(), Vec::new());
     }
 
