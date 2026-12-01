@@ -18,12 +18,20 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// [`repo_root`] with the `..` resolved, for a test that hands the path to something that
+/// compares or prints it (#1940).
+pub fn canonical_repo_root() -> PathBuf {
+    repo_root()
+        .canonicalize()
+        .expect("the repository root is two levels above the crate")
+}
+
 /// What one run of a program left behind: both streams, lossily decoded, and its exit code,
 /// `-1` when a signal ended it (#1638).
 ///
 /// One definition, so a file that asks for stderr, or for the two streams together, asks the
-/// same way every other file does. `tests/suite/one_definitions.rs` holds every suite file to
-/// it.
+/// same way every other file does. `tests/suite/one_definitions.rs` holds every suite and
+/// gates file to it.
 #[derive(Debug)]
 pub struct Run {
     pub stdout: String,

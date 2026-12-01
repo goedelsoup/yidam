@@ -15,10 +15,7 @@
 use std::path::PathBuf;
 
 use crate::common;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 use common::git::git;
 

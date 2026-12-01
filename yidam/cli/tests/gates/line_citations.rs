@@ -46,9 +46,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 /// Appended to every finding the fix mode can clear, so the person reading it learns the
 /// switch exists from the failure rather than from this file.

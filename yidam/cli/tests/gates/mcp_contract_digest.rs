@@ -61,10 +61,11 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::path::PathBuf;
 
 use serde_json::{json, Value};
 use yidam::git::Git;
+
+use crate::common::canonical_repo_root;
 
 /// `tools.json`, relative to the repository root — the spelling git wants for `show`.
 const CONTRACT: &str = "yidam/sdks/parity/mcp/tools.json";
@@ -78,15 +79,8 @@ const FORMERLY: &[&str] = &["yidam/prelude/sdks/parity/mcp/tools.json"];
 /// The ledger, beside it.
 const LEDGER: &str = "yidam/sdks/parity/mcp/CONTRACT_SHA";
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the repository root is two levels above the crate")
-}
-
 fn contract() -> Value {
-    let path = repo_root().join(CONTRACT);
+    let path = canonical_repo_root().join(CONTRACT);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{} is not JSON: {e}", path.display()))
@@ -196,7 +190,7 @@ fn semver(v: &str) -> (u64, u64, u64) {
 /// scanner that skipped every malformed line would report a shorter ledger and nothing else,
 /// and the shape of that failure is a hole that grows one line at a time.
 fn ledger() -> Vec<Recorded> {
-    let path = repo_root().join(LEDGER);
+    let path = canonical_repo_root().join(LEDGER);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()));
 
@@ -433,7 +427,7 @@ fn the_projection_is_the_document_minus_its_version() {
         "the projection is {} bytes against a contract file of {} — it has stopped being the \
          document",
         projected.len(),
-        std::fs::read_to_string(repo_root().join(CONTRACT))
+        std::fs::read_to_string(canonical_repo_root().join(CONTRACT))
             .expect("the contract is readable")
             .len()
     );
@@ -598,7 +592,7 @@ fn the_digest_is_blind_to_formatting_and_to_the_version_itself() {
 /// there and skips only for a shallow clone.
 #[test]
 fn the_ledger_is_the_history_the_repository_records() {
-    let root = repo_root();
+    let root = canonical_repo_root();
 
     if Git::new(&root)
         .args(["rev-parse", "--is-inside-work-tree"])

@@ -13,19 +13,13 @@
 //! buy one thing — that the wiring is real — at the cost of a slow, platform-sensitive test.
 
 use crate::common;
+use crate::common::canonical_repo_root;
 
 use crate::common::yidam;
 use std::path::{Path, PathBuf};
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap()
-}
-
 fn guide() -> PathBuf {
-    repo_root().join("yidam/editors/README.md")
+    canonical_repo_root().join("yidam/editors/README.md")
 }
 
 fn read_guide() -> String {

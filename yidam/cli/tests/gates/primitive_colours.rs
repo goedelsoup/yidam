@@ -22,10 +22,10 @@
 //! excuse the next thing that reads the same token.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use super::design_tokens::{css_code_only, declarations};
 use crate::common;
+use crate::common::repo_root;
 
 /// Where a primitive may not be read.
 const SCANNED: &[&str] = &["yidam/design/components", "yidam/cli/assets/web"];
@@ -37,10 +37,6 @@ const EXTENSIONS: &[&str] = &["js", "jsx", "ts", "tsx", "css", "html"];
 /// Empty on purpose. The two always-fixed values the components have, the dialog's scrim and
 /// the switch's thumb, are not primitive tokens, and say why beside the value.
 const EXCEPTIONS: &[(&str, &str, &str)] = &[];
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn is_colour_literal(value: &str) -> bool {
     ["#", "oklch(", "rgb(", "rgba(", "hsl(", "hsla("]

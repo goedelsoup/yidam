@@ -13,11 +13,7 @@
 //! What this cannot check is whether a reason is a *good* one. That is review's job. What it
 //! catches is the shape every rushed ignore has — bare, undated, and added at 6pm.
 
-use std::path::PathBuf;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 fn deny_toml() -> toml::Table {
     let p = repo_root().join("deny.toml");

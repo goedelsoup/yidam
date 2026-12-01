@@ -27,16 +27,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::common;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("repo root is readable")
-}
+use crate::common::canonical_repo_root;
 
 fn read(rel: &str) -> String {
-    let p = repo_root().join(rel);
+    let p = canonical_repo_root().join(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{} is unreadable ({e})", p.display()))
 }
 
@@ -206,7 +200,10 @@ fn marketplace_plugins() -> Vec<(String, PathBuf)> {
             let source = e["source"]
                 .as_str()
                 .unwrap_or_else(|| panic!("{name}'s source is not a path in this repository"));
-            (name, repo_root().join(source.trim_start_matches("./")))
+            (
+                name,
+                canonical_repo_root().join(source.trim_start_matches("./")),
+            )
         })
         .collect()
 }
@@ -275,15 +272,16 @@ fn every_skill_declares_the_name_of_its_own_directory() {
 /// a decision to write down, and this is where it gets made.
 #[test]
 fn no_plugin_skill_shares_a_name_with_a_prelude_skill() {
-    let prelude: BTreeSet<String> = common::repo_walk(&repo_root().join("yidam/prelude/skills"))
-        .filter(|e| e.depth() == 1)
-        .filter(|e| e.file_type().is_file())
-        .filter_map(|e| {
-            e.path()
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-        })
-        .collect();
+    let prelude: BTreeSet<String> =
+        common::repo_walk(&canonical_repo_root().join("yidam/prelude/skills"))
+            .filter(|e| e.depth() == 1)
+            .filter(|e| e.file_type().is_file())
+            .filter_map(|e| {
+                e.path()
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+            })
+            .collect();
     assert!(
         prelude.contains("bootstrap"),
         "the prelude skills directory no longer holds `bootstrap` — this test is looking in \
@@ -1021,7 +1019,7 @@ fn every_skill_the_plugin_ships_is_named_where_the_plugin_is_documented() {
 /// launcher is run for what it decides, not for the server it starts.
 #[test]
 fn the_launcher_serves_the_root_yidam_root_names() {
-    let launcher = repo_root().join("yidam/plugin/scripts/serve.sh");
+    let launcher = canonical_repo_root().join("yidam/plugin/scripts/serve.sh");
     let tmp = tempfile::tempdir().expect("tempdir");
     let base = tmp.path().canonicalize().expect("canonical tempdir");
 

@@ -30,10 +30,7 @@ use std::path::PathBuf;
 use serde_yaml::Value;
 use yidam_core::git::is_recognized_verb;
 
-fn repo_root() -> PathBuf {
-    // CARGO_MANIFEST_DIR = yidam/cli/
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 fn kuten_dir() -> PathBuf {
     repo_root().join("yidam/prelude/kuten")

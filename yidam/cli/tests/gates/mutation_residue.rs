@@ -26,9 +26,8 @@
 //! It is cheap and it is not clever: `cargo-mutants` writes a marker comment into every
 //! mutation it makes, and this looks for it.
 
-use std::path::PathBuf;
-
 use crate::common;
+use crate::common::repo_root;
 
 /// The comment `cargo-mutants` injects beside every change it makes.
 ///
@@ -39,10 +38,6 @@ const MARKER: &str = concat!("changed by ", "cargo-mutants");
 
 /// This file, relative to the crate. `file!()` so a rename cannot leave the skip behind.
 const SELF: &str = file!();
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 #[test]
 fn no_source_file_is_holding_a_mutant() {

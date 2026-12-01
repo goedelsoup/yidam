@@ -31,13 +31,10 @@
 //! — a lockfile no entry names is one nobody maintains, and it looks exactly like one that is.
 
 use crate::common;
+use crate::common::repo_root;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn read(rel: &str) -> String {
     let p = repo_root().join(rel);

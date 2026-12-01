@@ -5,16 +5,20 @@
 //! and one kept only that; four kept `ok: bool` and no exit code. A test reading stderr from
 //! a file whose copy had dropped it was a test that could not say why it failed. Three files
 //! staged the same fixture with the same twenty lines, and seventeen copied `repo_root()`.
+//! #1940: the gates binary kept twenty-six copies of `repo_root()`, and three suite files a
+//! copy that canonicalizes; `common::canonical_repo_root` is the one that does.
 //!
-//! `common::Run`, `common::run`, `common::stage` and `common::repo_root` are each the one
-//! definition, and `common::git::init` is how a fixture repository starts.
+//! `common::Run`, `common::run`, `common::stage`, `common::repo_root` and
+//! `common::canonical_repo_root` are each the one definition, and `common::git::init` is how
+//! a fixture repository starts.
 //!
 //! ## The rule
 //!
-//! No `.rs` under `tests/suite/` defines, in code (whole-line comments removed), any of
-//! [`FORBIDDEN`] — `struct Run`, `fn stage(` or `fn repo_root(` — unless [`EXEMPT`] names the
-//! file, the definition and the reason. The list may only shrink: an entry whose file no
-//! longer defines what it is excused for fails [`every_exemption_is_still_describing_its_file`].
+//! No `.rs` under `tests/suite/` or `tests/gates/` defines, in code (whole-line comments
+//! removed), any of [`FORBIDDEN`] — `struct Run`, `fn stage(`, `fn repo_root(` or
+//! `fn canonical_repo_root(` — unless [`EXEMPT`] names the file, the definition and the
+//! reason. The list may only shrink: an entry whose file no longer defines what it is excused
+//! for fails [`every_exemption_is_still_describing_its_file`].
 //!
 //! ## What it does not see
 //!
@@ -23,17 +27,21 @@
 //! - A tuple standing in for `Run`: `fn run(..) -> (String, String, i32)` defines no struct.
 //!   `binary_pin` (whose code is an `Option`), `git_hygiene`, `vault_s3`, `receipt_compat`
 //!   (another binary) and `crates_index` (which asserts and hands back stdout) still do.
-//! - `tests/gates/` and `tests/common/`. The gates binary keeps its own `repo_root()` copies,
-//!   and `common` is where the definitions live.
+//! - Any directory but those two. `tests/common/` is where the definitions live.
 
 use std::path::PathBuf;
 
 use crate::common;
 
 /// The definitions only `tests/common/` may write, as they begin a line of code.
-const FORBIDDEN: &[&str] = &["struct Run", "fn stage(", "fn repo_root("];
+const FORBIDDEN: &[&str] = &[
+    "struct Run",
+    "fn stage(",
+    "fn repo_root(",
+    "fn canonical_repo_root(",
+];
 
-/// Suite files that still define one of [`FORBIDDEN`], which one, and why.
+/// Files that still define one of [`FORBIDDEN`], which one, and why.
 ///
 /// May only shrink. Each entry is re-checked by
 /// [`every_exemption_is_still_describing_its_file`].
@@ -143,21 +151,6 @@ const EXEMPT: &[(&str, &str, &str)] = &[
         "fn stage(",
         "an index directory and a witness, not a repository",
     ),
-    (
-        "tests/suite/claude_plugin.rs",
-        "fn repo_root(",
-        "canonicalizes the root, which `common::repo_root` does not",
-    ),
-    (
-        "tests/suite/editor_configs.rs",
-        "fn repo_root(",
-        "canonicalizes the root, which `common::repo_root` does not",
-    ),
-    (
-        "tests/suite/warehouse_export.rs",
-        "fn repo_root(",
-        "canonicalizes the root, which `common::repo_root` does not",
-    ),
 ];
 
 /// This file, which spells every shape it forbids inside string literals.
@@ -167,10 +160,13 @@ fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Every `.rs` under `tests/suite/`, as a path relative to `yidam/cli/`, with its text.
-fn suite_sources() -> Vec<(String, String)> {
+/// Every `.rs` under `tests/suite/` and `tests/gates/`, as a path relative to `yidam/cli/`,
+/// with its text.
+fn test_sources() -> Vec<(String, String)> {
     let dir = crate_dir();
-    let mut out: Vec<(String, String)> = common::repo_walk(&dir.join("tests/suite"))
+    let mut out: Vec<(String, String)> = ["tests/suite", "tests/gates"]
+        .into_iter()
+        .flat_map(|sub| common::repo_walk(&dir.join(sub)))
         .filter(|e| e.file_type().is_file())
         .filter(|e| e.path().extension().is_some_and(|x| x == "rs"))
         .map(|e| {
@@ -228,6 +224,10 @@ fn the_gate_sees_what_it_is_looking_for() {
         ("fn stage() -> TempDir {\n}\n", "fn stage("),
         ("    fn stage(case: &str) -> TempDir {\n", "fn stage("),
         ("fn repo_root() -> PathBuf {\n}\n", "fn repo_root("),
+        (
+            "fn canonical_repo_root() -> PathBuf {\n}\n",
+            "fn canonical_repo_root(",
+        ),
     ] {
         assert_eq!(defines(planted), vec![want], "missed in {planted:?}");
     }
@@ -242,16 +242,17 @@ fn the_gate_sees_what_it_is_looking_for() {
         "let r: common::Run = run(dir, &[]);\n",
         "common::stage(&src, \"genesis\");\n",
         "use crate::common::repo_root;\n",
+        "use crate::common::canonical_repo_root;\n",
     ] {
         assert!(defines(quiet).is_empty(), "false alarm in {quiet:?}");
     }
 }
 
-/// A suite file uses the one definition of each, or says why it cannot.
+/// A suite or gates file uses the one definition of each, or says why it cannot.
 #[test]
-fn no_suite_file_defines_its_own_run_stage_or_root() {
+fn no_test_file_defines_its_own_run_stage_or_root() {
     let mut offenders = Vec::new();
-    for (path, text) in suite_sources() {
+    for (path, text) in test_sources() {
         if path == THIS_FILE {
             continue;
         }
@@ -266,8 +267,9 @@ fn no_suite_file_defines_its_own_run_stage_or_root() {
         offenders.is_empty(),
         "these define their own copy of a shared helper:\n  {}\n\nUse `common::Run` and \
          `common::run` (or `Run::of` for a command built here), `common::stage` with a fixture \
-         directory and message, and `common::repo_root` (#1638). If the file genuinely needs \
-         something different, add it to EXEMPT with the reason.",
+         directory and message, and `common::repo_root` or `common::canonical_repo_root` (#1638, \
+         #1940). If the file genuinely needs something different, add it to EXEMPT with the \
+         reason.",
         offenders.join("\n  ")
     );
 }
