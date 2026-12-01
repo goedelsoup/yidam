@@ -448,6 +448,16 @@ jobs:
       - uses: jdx/mise-action@v4
         with:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
+      # The three tasks declare their tools on the task, not in `[tools]`, so the cache above
+      # never holds them and each task downloads its own. A download that arrived corrupt
+      # failed this job three times on 2026-12-01 (#1941). The install is retried: this step
+      # installs the five tools, up to three attempts, before the tasks run. They are not
+      # moved into the cache, because a tool in `[tools]` is a download in every derived
+      # repository. The step reads the versions from the tasks, so `mise.toml` stays the only
+      # place they are written. Three attempts of a few seconds each sit well inside the cap.
+      - name: install the lint tools, up to three attempts
+        run: scripts/mise-install-lint-tools.sh
+        timeout-minutes: 5
       - run: mise run ts-typecheck
       - run: mise run py-lint
         if: ${{ !cancelled() }}
