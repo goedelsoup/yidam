@@ -26,11 +26,8 @@
 //! text with the comments and string literals stripped out, and the count is zero.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::path::PathBuf;
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 const SPEC_DIR: &str = "yidam/sdks/spec";
 

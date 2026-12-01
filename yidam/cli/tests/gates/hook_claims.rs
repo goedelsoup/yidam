@@ -21,13 +21,10 @@
 //! runs will slip through; the failure this exists for is the sentence that was actually
 //! written, three times.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::common;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 fn tracked(root: &Path) -> Vec<String> {
     common::git::out(root, &["ls-files"])

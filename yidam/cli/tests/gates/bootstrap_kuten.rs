@@ -31,11 +31,7 @@
 //! The profile set is read out of `yidam/prelude/kuten/`, the tree that settles it. A second
 //! profile shipping, or `inquiry` being revised, is measured against what is there.
 
-use std::path::PathBuf;
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 fn skill() -> String {
     let path = repo_root().join("yidam/prelude/skills/bootstrap.md");

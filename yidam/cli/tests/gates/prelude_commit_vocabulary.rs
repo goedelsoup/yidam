@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::common;
+use crate::common::repo_root;
 
 use yidam_core::git::is_recognized_verb;
 
@@ -37,11 +38,6 @@ fn authored_files(target: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
         !(e.file_type().is_dir() && e.file_name().to_string_lossy().starts_with('.'))
     })
     .filter(|e| e.file_type().is_file())
-}
-
-fn repo_root() -> PathBuf {
-    // CARGO_MANIFEST_DIR = yidam/cli/
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// Everywhere this repository writes commands an agent is expected to run.

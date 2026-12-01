@@ -11,11 +11,8 @@
 //! manifest rather than restated here.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 fn read(rel: &str) -> String {
     let p = repo_root().join(rel);

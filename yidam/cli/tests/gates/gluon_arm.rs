@@ -15,9 +15,7 @@
 
 use std::path::PathBuf;
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 fn manifest() -> String {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");

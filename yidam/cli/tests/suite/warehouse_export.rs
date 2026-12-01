@@ -11,15 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use crate::common;
+use crate::common::canonical_repo_root;
 
 use common::git::git;
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap()
-}
 
 fn export(root: &Path, out: &Path, extra: &[&str]) -> Output {
     crate::common::yidam()
@@ -33,7 +27,7 @@ fn export(root: &Path, out: &Path, extra: &[&str]) -> Output {
 }
 
 fn examples() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(repo_root().join("examples"))
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(canonical_repo_root().join("examples"))
         .unwrap()
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.join(".yidam/corpus").is_dir())
@@ -97,7 +91,7 @@ fn every_example_places_in_a_contract() {
 
 #[test]
 fn an_edit_at_the_other_end_survives_a_re_export_unless_forced() {
-    let root = repo_root().join("examples/streamflow");
+    let root = canonical_repo_root().join("examples/streamflow");
     let out = tempfile::tempdir().unwrap();
     assert!(export(&root, out.path(), &[]).status.success());
 
@@ -152,7 +146,10 @@ classes:
 #[test]
 fn a_feed_on_disk_becomes_load_sql_and_coverage() {
     let root = tempfile::tempdir().unwrap();
-    copy_tree(&repo_root().join("examples/streamflow"), root.path());
+    copy_tree(
+        &canonical_repo_root().join("examples/streamflow"),
+        root.path(),
+    );
     let feeds = root.path().join(".yidam/warehouse/feeds");
     std::fs::create_dir_all(&feeds).unwrap();
     std::fs::write(feeds.join("nwis.yml"), GAUGES).unwrap();
@@ -201,7 +198,7 @@ fn export_textql(root: &Path, out: &Path, extra: &[&str]) -> Output {
 /// #1398: the TextQL folder keeps the same ownership rules as the warehouse tree.
 #[test]
 fn an_edited_textql_page_is_refused_unless_forced() {
-    let root = repo_root().join("examples/streamflow");
+    let root = canonical_repo_root().join("examples/streamflow");
     let out = tempfile::tempdir().unwrap();
     let first = export_textql(&root, out.path(), &["--prefix", "ontology/streamflow"]);
     assert!(
@@ -236,7 +233,10 @@ fn an_edited_textql_page_is_refused_unless_forced() {
 #[test]
 fn a_renamed_property_is_refused_until_allowed_and_then_written_for_review() {
     let root = tempfile::tempdir().unwrap();
-    copy_tree(&repo_root().join("examples/streamflow"), root.path());
+    copy_tree(
+        &canonical_repo_root().join("examples/streamflow"),
+        root.path(),
+    );
     let out = tempfile::tempdir().unwrap();
     let first = export(root.path(), out.path(), &[]);
     assert!(
@@ -284,7 +284,10 @@ fn a_renamed_property_is_refused_until_allowed_and_then_written_for_review() {
 #[test]
 fn the_corpus_travels_only_with_the_flag_and_only_from_a_corpus_with_its_own_genesis() {
     let root = tempfile::tempdir().unwrap();
-    copy_tree(&repo_root().join("examples/streamflow"), root.path());
+    copy_tree(
+        &canonical_repo_root().join("examples/streamflow"),
+        root.path(),
+    );
     let out = tempfile::tempdir().unwrap();
 
     // A tempdir is no repository, so there is no genesis to name the rows' corpus by.

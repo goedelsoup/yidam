@@ -19,14 +19,8 @@
 //! repository states in two places states the same thing in both. It does not check prose,
 //! and it cannot tell a correct bump from a wrong one — that is what review is for.
 
-use std::path::PathBuf;
-
 use crate::common;
-
-fn repo_root() -> PathBuf {
-    // CARGO_MANIFEST_DIR = yidam/cli/
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use crate::common::repo_root;
 
 fn versioning() -> String {
     std::fs::read_to_string(repo_root().join("VERSIONING.md")).expect("VERSIONING.md")

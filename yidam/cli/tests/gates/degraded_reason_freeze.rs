@@ -16,7 +16,8 @@
 //! lasted.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+
+use crate::common::canonical_repo_root;
 
 /// The values the CLI can put in a `degraded_reason`.
 ///
@@ -33,15 +34,8 @@ const PRODUCED: &[&str] = &[
     "model_unavailable",
 ];
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the repository root is two levels above the crate")
-}
-
 fn tools_json() -> String {
-    let p = repo_root().join("yidam/sdks/parity/mcp/tools.json");
+    let p = canonical_repo_root().join("yidam/sdks/parity/mcp/tools.json");
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{} unreadable: {e}", p.display()))
 }
 
@@ -136,7 +130,7 @@ fn every_frozen_reason_is_produced_by_something() {
 /// and this file is where it gets changed.
 #[test]
 fn the_three_copies_of_the_contract_version_agree() {
-    let root = repo_root().join("yidam/sdks/parity/mcp");
+    let root = canonical_repo_root().join("yidam/sdks/parity/mcp");
     let declared: serde_json::Value =
         serde_json::from_str(&tools_json()).expect("tools.json is JSON");
     let in_json = declared["contract"]
