@@ -67,11 +67,15 @@ pub struct Outcome {
 }
 
 /// The corpus-relative id of a node — `class/name.yml`, as `corpus-index` reports it.
+///
+/// The corpus directory comes off the front as a string, with the directory as an argument,
+/// and a node not under it keeps its whole path. The form is [`crate::corpus::NodePath`].
 pub fn id_of(node: &Node, corpus_dir: &str) -> String {
-    node.rel
+    let under_corpus = node
+        .rel
         .strip_prefix(&format!("{corpus_dir}/"))
-        .unwrap_or(&node.rel)
-        .to_string()
+        .unwrap_or(&node.rel);
+    crate::corpus::NodePath::under_corpus(under_corpus).into_string()
 }
 
 /// A node's values for one property, as the evaluator reads them — see [`scalars`].
@@ -497,6 +501,70 @@ mod tests {
 
     fn text(s: &str) -> serde_yaml::Value {
         serde_yaml::Value::String(s.to_string())
+    }
+
+    /// What `id_of` writes for a node at `rel`, with the corpus directory `corpus_dir`. The
+    /// prefix is a string argument, taken off the front of `rel` as a string and nowhere else.
+    fn listed(rel: &str, corpus_dir: &str) -> String {
+        let mut n = node("x.yml", "c", &[], &[]);
+        n.rel = rel.to_string();
+        id_of(&n, corpus_dir)
+    }
+
+    /// The form `query` writes is the node's path under the corpus directory, `.yml` kept
+    /// (#1637). It is pinned here for every shape a node's `rel` takes, so that one
+    /// constructor for the form can replace the three writers without changing a byte.
+    #[test]
+    fn id_of_writes_the_path_under_the_corpus_directory_with_its_yml() {
+        let dir = ".yidam/corpus";
+        for (rel, written) in [
+            (
+                ".yidam/corpus/gage/canyon-outlet.yml",
+                "gage/canyon-outlet.yml",
+            ),
+            (".yidam/corpus/a/b/x.yml", "a/b/x.yml"),
+            (".yidam/corpus/gage.ont.yml", "gage.ont.yml"),
+            (".yidam/corpus/a/x", "a/x"),
+            (".yidam/corpus/a/x.yaml", "a/x.yaml"),
+        ] {
+            assert_eq!(listed(rel, dir), written, "{rel}");
+        }
+    }
+
+    /// A node outside the corpus directory keeps its whole path, and a backslash is not a
+    /// separator to this writer: the prefix is the string it was given, and nothing else is
+    /// rewritten.
+    #[test]
+    fn id_of_keeps_a_path_outside_the_corpus_and_rewrites_no_separator() {
+        let dir = ".yidam/corpus";
+        for (rel, written) in [
+            (".yidam/catalog/c.md", ".yidam/catalog/c.md"),
+            (
+                ".yidam/tonpa/other/corpus/gage/x.yml",
+                ".yidam/tonpa/other/corpus/gage/x.yml",
+            ),
+            ("gage/x.yml", "gage/x.yml"),
+            ("./.yidam/corpus/gage/x.yml", "./.yidam/corpus/gage/x.yml"),
+            ("/r/.yidam/corpus/gage/x.yml", "/r/.yidam/corpus/gage/x.yml"),
+            (".yidam/corpusx/gage/x.yml", ".yidam/corpusx/gage/x.yml"),
+            (r".yidam/corpus/a\x.yml", r"a\x.yml"),
+            (r".yidam\corpus\a\x.yml", r".yidam\corpus\a\x.yml"),
+        ] {
+            assert_eq!(listed(rel, dir), written, "{rel}");
+        }
+    }
+
+    /// The prefix is the corpus directory it is given: a dependency's own corpus is read
+    /// with its own directory, and the same path is foreign to this one.
+    #[test]
+    fn id_of_takes_the_prefix_from_its_argument() {
+        let dep = ".yidam/tonpa/other/corpus/gage/x.yml";
+        assert_eq!(listed(dep, ".yidam/tonpa/other/corpus"), "gage/x.yml");
+        assert_eq!(listed(dep, ".yidam/corpus"), dep);
+        assert_eq!(
+            listed(".yidam/corpus/gage/x.yml", ".yidam/corpus/"),
+            ".yidam/corpus/gage/x.yml"
+        );
     }
 
     /// Two reaches, two gages, one concept — streamflow's shape in miniature.

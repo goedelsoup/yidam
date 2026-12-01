@@ -218,7 +218,7 @@ impl Server {
     fn node_id(&self, uri: &str) -> Option<String> {
         let path = uri_to_path(uri)?;
         let rel = path.strip_prefix(&self.corpus).ok()?;
-        Some(crate::paths::slash(rel))
+        Some(crate::corpus::NodePath::under_corpus(&crate::paths::slash(rel)).into_string())
     }
 
     #[expect(
@@ -1236,6 +1236,33 @@ mod tests {
         let mut reader = Cursor::new(raw.into_bytes());
         assert!(read_message(&mut reader).is_some());
         assert!(read_message(&mut reader).is_none(), "clean end of stream");
+    }
+
+    /// The form the language server writes, pinned for every shape a URI takes (#1637): the
+    /// path under the corpus directory as a `Path` prefix, slashed, `.yml` kept, and no id at
+    /// all outside the corpus. `prepare_rename` relies on the result naming a file under the
+    /// corpus and on `.ont.yml` surviving.
+    #[test]
+    fn node_id_is_the_path_under_the_corpus_directory_and_none_outside_it() {
+        let server = Server::new(PathBuf::from("/r"));
+        for (uri, written) in [
+            (
+                "file:///r/.yidam/corpus/gage/canyon-outlet.yml",
+                Some("gage/canyon-outlet.yml"),
+            ),
+            ("file:///r/.yidam/corpus/a/b/x.yml", Some("a/b/x.yml")),
+            ("file:///r/.yidam/corpus/gage.ont.yml", Some("gage.ont.yml")),
+            ("file:///r/.yidam/corpus/a/x", Some("a/x")),
+            ("file:///r/.yidam/corpus/a%5Cx.yml", Some("a/x.yml")),
+            ("file:///r/.yidam/corpus", Some("")),
+            ("file:///r/.yidam/catalog/c.md", None),
+            ("file:///r/.yidam/tonpa/other/corpus/gage/x.yml", None),
+            ("file:///r/.yidam/corpusx/gage/x.yml", None),
+            ("file:///elsewhere/.yidam/corpus/gage/x.yml", None),
+            ("https://example.com/x.yml", None),
+        ] {
+            assert_eq!(server.node_id(uri).as_deref(), written, "{uri}");
+        }
     }
 
     #[test]

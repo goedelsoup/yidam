@@ -20,7 +20,30 @@
 //! them: `a/b/x.yml` and `c/b/x.yml` were both `b/x`. The repository owner decided the id is
 //! the whole path everywhere (#1637), and the rule went with its last caller.
 //!
-//! **Where the rules disagree** (each has a test below): `x.yaml` in directory `a` is no id by
+//! # The other form: a node's path with its `.yml`
+//!
+//! `query` lists a node as `gage/canyon-outlet.yml`: the path under the corpus directory, **with**
+//! its `.yml`. `bench` reports a retrieved node the same way, and so does the language server
+//! for a document it holds. That is [`NodePath`], and it is not an id: an id is that string
+//! without its `.yml`. The form stays because `query`'s output is read by other tools, and an
+//! owner's decision (#1637) kept it.
+//!
+//! It is read back by [`NodeId::written`] — `gather` and `pack` take the `<class>/<name>.yml`
+//! `query` listed and key their own output on the id — and a test below holds that round trip.
+//!
+//! The three writers differ, and each difference is visible at its call site, not here:
+//!
+//! | writer | takes the corpus directory off | a path outside it |
+//! |---|---|---|
+//! | `query::exec::id_of` | the front, as a string, with the directory as an argument | kept whole |
+//! | `bench::node_id` | wherever `.yidam/corpus/` first occurs, after slashing `\` | kept whole |
+//! | the language server's `Server::node_id` | the front, as a `Path`, then slashed | no form at all |
+//!
+//! [`NodePath::under_corpus`] is the one place the form is built, from what is left once a
+//! caller has taken the corpus directory off by its own rule. It adds nothing and strips
+//! nothing: a path with no `.yml` stays without, and an `.ont.yml` keeps its suffix.
+//!
+//! **Where the id rules disagree** (each has a test below): `x.yaml` in directory `a` is no id by
 //! the first rule and `a/x.yaml` by the second. No walk that feeds the second makes a node of
 //! a `.yaml`, so the two agree on every node a corpus can hold. Neither rewrites a `\` — a
 //! caller that wants separators normalised does it first, with [`crate::paths::slash_str`],
@@ -66,6 +89,27 @@ impl NodeId {
 
     pub(crate) fn as_str(&self) -> &str {
         &self.0
+    }
+
+    pub(crate) fn into_string(self) -> String {
+        self.0
+    }
+}
+
+/// A node's path under the corpus directory, `.yml` kept: the form `query`, `bench` and the
+/// language server write, as `gage/canyon-outlet.yml`. Not an id; see the module note.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct NodePath(String);
+
+impl NodePath {
+    /// The form of a node whose path under the corpus directory is `under_corpus`.
+    ///
+    /// The caller takes the corpus directory off the front by its own rule (a string prefix,
+    /// the first `.yidam/corpus/` in a slashed path, a `Path` prefix) and decides what a path
+    /// that is not under it becomes. This keeps `under_corpus` as it is: no `.yml` is added or
+    /// removed and no separator is rewritten, so a caller that wants `\` slashed does it first.
+    pub(crate) fn under_corpus(under_corpus: &str) -> Self {
+        Self(under_corpus.to_string())
     }
 
     pub(crate) fn into_string(self) -> String {
@@ -148,6 +192,37 @@ mod tests {
     fn the_rules_disagree_where_the_module_note_says() {
         assert_eq!(of_rel(".yidam/corpus/a/x.yaml"), None);
         assert_eq!(written(".yidam/corpus/a/x.yaml"), "a/x.yaml");
+    }
+
+    /// The form `query` lists goes back to the node's id through `written`, which is how
+    /// `gather` and `pack` read it; and it is the id with its `.yml`.
+    #[test]
+    fn the_form_goes_back_to_the_nodes_id() {
+        for (under_corpus, id) in [
+            ("gage/canyon-outlet.yml", "gage/canyon-outlet"),
+            ("a/b/x.yml", "a/b/x"),
+            ("gage.ont.yml", "gage.ont"),
+        ] {
+            let form = NodePath::under_corpus(under_corpus).into_string();
+            assert_eq!(form, under_corpus, "the form changes nothing it is given");
+            assert_eq!(written(&form), id, "{form}");
+            assert_eq!(
+                format!("{id}.yml"),
+                form,
+                "an id is the form without its .yml"
+            );
+            let rel = format!("{CORPUS_PREFIX}{under_corpus}");
+            assert_eq!(of_rel(&rel).as_deref(), Some(id), "the strict rule agrees");
+        }
+    }
+
+    /// The form adds and strips nothing, so each writer's own rule is what the tests beside it
+    /// pin. It is not the id of a path it was handed without `.yml`.
+    #[test]
+    fn the_form_neither_adds_nor_strips_a_suffix_or_a_separator() {
+        for kept in ["a/x", "a/x.yaml", "a/x.yml.yml", r"a\x.yml", ""] {
+            assert_eq!(NodePath::under_corpus(kept).into_string(), kept);
+        }
     }
 
     #[test]

@@ -222,10 +222,11 @@ pub fn parse_goals(text: &str) -> Result<GoalSet> {
 /// hiding the difference would flatter it.
 pub fn node_id(path: &str) -> String {
     let path = crate::paths::slash_str(path);
-    match path.split_once(".yidam/corpus/") {
-        Some((_, rest)) => rest.to_string(),
-        None => path,
-    }
+    let under_corpus = match path.split_once(".yidam/corpus/") {
+        Some((_, rest)) => rest,
+        None => &path,
+    };
+    crate::corpus::NodePath::under_corpus(under_corpus).into_string()
 }
 
 /// An `expect` entry, tolerant of the ways it is written by hand.
@@ -1027,6 +1028,47 @@ goals:
             node_id(".yidam\\corpus\\gage\\canyon-outlet.yml"),
             "gage/canyon-outlet.yml"
         );
+    }
+
+    /// The form `bench` writes, pinned for every shape a retrieval body's `path` takes
+    /// (#1637): the text after the first `.yidam/corpus/` wherever it sits, `.yml` kept, a
+    /// backslash slashed first, and the whole path kept when the directory does not occur.
+    #[test]
+    fn node_id_writes_what_follows_the_first_corpus_directory() {
+        for (path, written) in [
+            (
+                ".yidam/corpus/gage/canyon-outlet.yml",
+                "gage/canyon-outlet.yml",
+            ),
+            (".yidam/corpus/a/b/x.yml", "a/b/x.yml"),
+            (".yidam/corpus/gage.ont.yml", "gage.ont.yml"),
+            (".yidam/corpus/a/x", "a/x"),
+            (r".yidam\corpus\a\b\x.yml", "a/b/x.yml"),
+            ("/r/.yidam/corpus/gage/x.yml", "gage/x.yml"),
+            ("../r/.yidam/corpus/gage/x.yml", "gage/x.yml"),
+            (
+                ".yidam/corpus/a/.yidam/corpus/b.yml",
+                "a/.yidam/corpus/b.yml",
+            ),
+        ] {
+            assert_eq!(node_id(path), written, "{path}");
+        }
+    }
+
+    #[test]
+    fn node_id_keeps_the_whole_path_of_anything_outside_the_corpus() {
+        for (path, written) in [
+            (".yidam/catalog/usgs-nwis.md", ".yidam/catalog/usgs-nwis.md"),
+            (
+                ".yidam/tonpa/other/corpus/gage/canyon-outlet.yml",
+                ".yidam/tonpa/other/corpus/gage/canyon-outlet.yml",
+            ),
+            ("gage/x.yml", "gage/x.yml"),
+            (".yidam/corpusx/gage/x.yml", ".yidam/corpusx/gage/x.yml"),
+            (r".yidam\catalog\c.md", ".yidam/catalog/c.md"),
+        ] {
+            assert_eq!(node_id(path), written, "{path}");
+        }
     }
 
     /// A catalog entry and a dependency's node are both indexed and both retrievable.
