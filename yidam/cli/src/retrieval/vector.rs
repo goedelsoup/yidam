@@ -53,7 +53,9 @@ pub(crate) fn search(
 ) -> Result<Searched, String> {
     let mut embedder = index.embedder.borrow_mut();
     if embedder.is_none() {
-        let (model, _, _) = crate::embedding::resolve_model(&index.model_id)
+        // The variant the index recorded, not whichever one the name resolves to (#1925).
+        let recorded = index.embed_config.as_ref().map(|c| c.model_file.as_str());
+        let (model, _, _) = crate::embedding::resolve_recorded(&index.model_id, recorded)
             .map_err(|e| format!("resolving embedding model: {e}"))?;
         // Not an `Err`: the caller has a keyword arm, and a model that would not download is
         // no reason to answer nothing (#1516). The embedder stays unset, so the next search

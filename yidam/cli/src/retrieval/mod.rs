@@ -556,13 +556,15 @@ fn remote_state(
     // search. It is not read from the witness here because that is a round trip at startup.
     // A main worktree's config, read through RFC-0069, is not this checkout's: it names the
     // model that built that index, not the remote one.
-    let model_id = model
+    let local = model
         .index
         .as_ref()
         .filter(|i| i.source == crate::index_source::IndexSource::Local)
-        .and_then(|i| i.embed_config.as_ref())
+        .and_then(|i| i.embed_config.as_ref());
+    let model_id = local
         .map(|c| c.model_id.clone())
         .unwrap_or_else(|| crate::embedding::DEFAULT_MODEL.to_string());
+    let model_file = local.map(|c| c.model_file.clone());
 
     let creds = crate::vault::creds::resolve_scope(&crate::vault::creds::index_scope(), |k| {
         std::env::var(k).ok()
@@ -573,6 +575,7 @@ fn remote_state(
         index: index.clone(),
         corpus,
         model_id,
+        model_file,
         client: crate::s3vectors::transport::Client::new(index, creds)?,
         embedder: std::cell::RefCell::new(None),
         space: std::cell::RefCell::new(None),
