@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.40.1",
+    "contract": "0.41.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -101,6 +101,22 @@ list with the line to append whenever they disagree:
 
 Only the last is load-bearing against reuse; the first four are copies, and a copy agreeing
 with a copy is what #940 was about.
+
+## An argument a tool does not declare is refused (contract 0.41.0)
+
+Every `inputSchema` says `additionalProperties: false`. A client that validates a call against
+the schema refuses `{"query": "graph", "kk": 1}` before sending it, and a server refuses it too:
+a tool error (`isError: true`) naming the argument and the tool,
+`invalid argument: kk is not an argument of retrieve`. The name is refused whatever its value,
+`null` included, and before the tool reads or writes anything.
+
+Until 0.41.0 such a name was read as absent (#1689). A misspelt `k` answered with the default
+five results, which is a wrong answer that looks like a right one. A call that now fails used to
+succeed, so this moved the minor version: below 1.0 the minor is the breaking position, as at
+0.15.0 and 0.39.0.
+
+Only top-level names are checked. No tool declares an argument of type `object`, and the Rust
+server's unit tests fail if one is added before the check looks inside it.
 
 ## The codes a client branches on (contract 0.15.0)
 
@@ -1008,3 +1024,7 @@ the same way `equalsAt` always did; a single segment means what it has always me
 arrived with `query`, whose response is the first with structure below the top level — a
 harness that could only assert on top-level keys would have had its cases written against a
 flattened response, which is a second shape for one answer.
+
+**A case whose `expect` is `refused` is a call the server must refuse** (contract 0.41.0). The
+answer is a tool error (`isError: true`) whose text contains the string `refused` gives, and it
+carries no `structuredContent`, so there is no `outputSchema` to check it against.

@@ -653,6 +653,19 @@ fn every_corpus_the_contract_ships_answers_its_own_cases() {
                 }
             }
             let tool = case["tool"].as_str().unwrap();
+            // A case whose `expect` is a `refused` text is a call the server must refuse as a
+            // tool error carrying that text (contract 0.41.0). An error has no
+            // `structuredContent`, so there is no `outputSchema` to check it against.
+            if let Some(refused) = case["expect"]["refused"].as_str() {
+                let text = client.tool_refusal(tool, case["call"].clone());
+                assert!(
+                    text.contains(refused),
+                    "{corpus}: `{tool}` refused {} without `{refused}`: {text}\n{}",
+                    case["call"],
+                    case["why"]
+                );
+                continue;
+            }
             let response = client.tool_json(tool, case["call"].clone());
             check_case(case, &response);
             // Every case is also a check of the tool's `outputSchema` (#1677). A 2025-06-18
@@ -1951,6 +1964,40 @@ fn the_source_tools_refuse_what_the_command_refuses() {
     assert!(!no_scheme.is_empty(), "{no_scheme}");
     let no_id = client.tool_refusal("resolve_source", json!({}));
     assert!(no_id.contains("identifier is required"), "{no_id}");
+}
+
+// ── an argument the tool does not declare (#1689) ───────────────────────────────────────
+
+/// The issue's own line, byte for byte, over stdio. It was answered exactly as
+/// `{"query":"graph"}` is, so a caller who misspelt `k` got the default and no sign of it.
+#[test]
+fn an_undeclared_argument_is_refused_over_stdio() {
+    let repo = make_fixture_repo();
+    let mut client = McpClient::spawn(repo.path());
+    client.initialize();
+
+    let line = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retrieve","arguments":{"query":"graph","kk":1}}}"#;
+    writeln!(client.stdin, "{line}").unwrap();
+    client.stdin.flush().unwrap();
+    let mut answer = String::new();
+    client.stdout.read_line(&mut answer).unwrap();
+    let answer: Value = serde_json::from_str(&answer).expect("the answer is JSON");
+    assert_eq!(answer["id"], 1, "{answer}");
+    assert!(answer.get("error").is_none(), "a protocol error: {answer}");
+    let result = &answer["result"];
+    assert_eq!(result["isError"], true, "the call was answered: {result}");
+    assert_eq!(
+        result["content"][0]["text"],
+        "invalid argument: kk is not an argument of retrieve"
+    );
+    assert!(
+        result.get("structuredContent").is_none(),
+        "a tool error carries no structuredContent: {result}"
+    );
+
+    // The same call without the stray name is still an answer.
+    let answered = client.tool_json("retrieve", json!({"query": "graph"}));
+    assert!(answered["results"].is_array(), "{answered}");
 }
 
 /// Without transforms nothing reads an answer, so no candidate has a summary and the
