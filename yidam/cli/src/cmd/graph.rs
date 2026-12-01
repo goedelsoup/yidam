@@ -26,7 +26,7 @@ use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::corpus::{resolve_target, Corpus, Omission};
+use crate::corpus::{normalize, resolve_target, Corpus, Omission};
 
 /// One declared property, as this report serialises it.
 ///
@@ -240,6 +240,15 @@ fn slash(p: &Path) -> String {
 pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
     let root = read.root();
     let corpus = read.dir();
+    // A link lands inside the corpus as the model decides it does, by
+    // [`crate::corpus::link_target`]'s rule: its resolved path, which `resolve_target` has
+    // normalized, under the *normalized* corpus directory. Stripping `corpus` as written lost
+    // every link under a root spelled with a `.` or a `..` (`--root .`, `--root ../repo`), since
+    // a leading `.` is a path component the resolved path no longer has (#1962). The gap that
+    // rule carries comes with it: `normalize` drops a `..` it cannot pop, so under
+    // `--root ../repo` a link that climbs past the root's parent into another directory named
+    // `repo` reads as inside the corpus. The filesystem is not asked to settle that.
+    let lands_in = normalize(corpus);
     let nodes = read
         .nodes()
         .iter()
@@ -255,7 +264,10 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
                     let absolute = resolve_target(path, &target);
                     GraphLink {
                         exists: !target.is_empty() && absolute.is_file(),
-                        resolved: absolute.strip_prefix(corpus).map(slash).unwrap_or_default(),
+                        resolved: absolute
+                            .strip_prefix(&lands_in)
+                            .map(slash)
+                            .unwrap_or_default(),
                         target,
                         relationship: l.relationship.clone().unwrap_or_default(),
                     }
@@ -598,6 +610,26 @@ mod tests {
         assert!(a.links[0].exists);
         // The raw text is kept, because that is what a consumer has to find in the file.
         assert_eq!(a.links[0].target, "../gauge/g.yml");
+    }
+
+    /// A root spelled with a `..` in it is the same corpus, and its links resolve as they do
+    /// under the plain spelling (#1962). The resolved path is normalized and the corpus
+    /// directory was not, so the strip failed and every `resolved` came back empty. Spelled as
+    /// `<tmp>/up/..` here so no test has to change the process's working directory.
+    #[test]
+    fn a_root_spelled_with_a_dot_dot_resolves_its_links() {
+        let (_t, root, corpus) = corpus();
+        write(
+            &corpus.join("concept/a.yml"),
+            "class: concept\nlabel: A\nlinks:\n  - target: ../gauge/g.yml\n    relationship: reads\n",
+        );
+        write(&corpus.join("gauge/g.yml"), "class: gauge\nlabel: G\n");
+        std::fs::create_dir_all(root.join("up")).unwrap();
+
+        let r = graph_data(&Corpus::open(&root.join("up/..")));
+        let a = r.nodes.iter().find(|n| n.node == "concept/a.yml").unwrap();
+        assert_eq!(a.links[0].resolved, "gauge/g.yml");
+        assert!(a.links[0].exists);
     }
 
     #[test]
