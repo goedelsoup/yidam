@@ -6,14 +6,14 @@
 //!
 //! # Why the CLI resolves the edges
 //!
-//! An edge is a filesystem-relative path inside YAML, resolved as `dir.join(target)` against
+//! An edge is a filesystem-relative path inside YAML, resolved by `resolve_target` (a `\` is a `/`) against
 //! the instance's own directory and normalized so `../class/x.yml` and `class/x.yml` compare
 //! equal. That rule is `dangling_edge`'s and `orphan_in`'s, and it is the whole of what makes
 //! the graph a graph. A consumer resolving edges itself would be re-deriving it — and would
 //! disagree with the gate about which edges are broken, silently, in the direction of
 //! "looks fine here".
 //!
-//! So `resolved` and `exists` are computed here, by the same two lines the checks use.
+//! So `resolved` and `exists` are computed here, by the same call the checks use.
 //!
 //! # And why the classes come along
 //!
@@ -133,7 +133,7 @@ pub struct GraphLink {
     pub target: String,
     pub relationship: String,
     /// Corpus-relative path of the resolved target, or empty when it lands outside the
-    /// corpus. Resolution is `normalize(dir.join(target))` — the rule `dangling_edge` and
+    /// corpus. Resolution is `resolve_target`, which reads a `\` as a `/` — the rule `dangling_edge` and
     /// `orphan_in` apply.
     pub resolved: String,
     /// Whether that path is a file. This is the gate's own test, and a consumer MUST NOT
@@ -245,7 +245,6 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
         .iter()
         .map(|n| {
             let path = &n.path;
-            let dir = path.parent().unwrap_or(path);
             let links = n
                 .inst
                 .links
@@ -255,7 +254,7 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
                     let target = l.target.clone().unwrap_or_default();
                     let absolute = resolve_target(path, &target);
                     GraphLink {
-                        exists: !target.is_empty() && dir.join(&target).is_file(),
+                        exists: !target.is_empty() && absolute.is_file(),
                         resolved: absolute.strip_prefix(corpus).map(slash).unwrap_or_default(),
                         target,
                         relationship: l.relationship.clone().unwrap_or_default(),
@@ -615,6 +614,55 @@ mod tests {
         // would go, and a blank would make a broken edge indistinguishable from an
         // unparseable one.
         assert_eq!(link.resolved, "gauge/gone.yml");
+    }
+
+    /// #1951: `\` is a separator in a target on every platform, as it is for the model. The
+    /// link reaches `a/b/x.yml` and that file is there.
+    #[test]
+    fn a_backslash_target_is_read_as_the_model_reads_it() {
+        let (_t, root, corpus) = corpus();
+        std::fs::create_dir_all(corpus.join("concept/b")).unwrap();
+        write(
+            &corpus.join("concept/a.yml"),
+            "class: concept\nlabel: A\nlinks:\n  - target: 'b\\x.yml'\n    relationship: reads\n",
+        );
+        write(&corpus.join("concept/b/x.yml"), "class: gauge\nlabel: X\n");
+        let r = graph_data(&Corpus::open(&root));
+        let a = r.nodes.iter().find(|n| n.node == "concept/a.yml").unwrap();
+        assert_eq!(a.links[0].resolved, "concept/b/x.yml");
+        assert!(a.links[0].exists);
+    }
+
+    /// The other side of #1951: a file whose name holds a `\` cannot be linked to. With
+    /// nothing at the slashed path the link is missing, though the file is there; with
+    /// something there, the link reaches that and not the file.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_named_with_a_backslash_is_not_what_a_backslash_target_reaches() {
+        let (_t, root, corpus) = corpus();
+        write(
+            &corpus.join("concept/a.yml"),
+            "class: concept\nlabel: A\nlinks:\n  - target: 'b\\x.yml'\n    relationship: reads\n",
+        );
+        write(
+            &corpus.join("concept/b\\x.yml"),
+            "class: gauge\nlabel: Lit\n",
+        );
+        let link = |root: &Path| {
+            let r = graph_data(&Corpus::open(root));
+            let l = &r
+                .nodes
+                .iter()
+                .find(|n| n.node == "concept/a.yml")
+                .unwrap()
+                .links[0];
+            (l.resolved.clone(), l.exists)
+        };
+        assert_eq!(link(&root), ("concept/b/x.yml".to_string(), false));
+
+        std::fs::create_dir_all(corpus.join("concept/b")).unwrap();
+        write(&corpus.join("concept/b/x.yml"), "class: gauge\nlabel: X\n");
+        assert_eq!(link(&root), ("concept/b/x.yml".to_string(), true));
     }
 
     /// A directory is not a node. `dangling_edge` tests `.exists()`; this tests `is_file()`,

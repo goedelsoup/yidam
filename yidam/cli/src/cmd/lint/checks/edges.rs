@@ -377,4 +377,40 @@ mod tests {
         )];
         assert!(edge_target_class(&nodes, &edges_of(&nodes), &classes).passed());
     }
+
+    /// A node `a/n` linking `b\x.yml`, in a directory holding what `files` says, and what
+    /// `dangling-edge` reports for it (#1951).
+    fn dangling_for_backslash_link(files: &[&str]) -> usize {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = tmp.path().join("a");
+        std::fs::create_dir_all(a.join("b")).unwrap();
+        let n = "class: a\nlinks:\n  - target: 'b\\x.yml'\n    relationship: cites\n";
+        let mut nodes = vec![crate::corpus::Node::parse(a.join("n.yml"), "a/n.yml", n)];
+        for f in files {
+            std::fs::write(a.join(f), "class: a\n").unwrap();
+            nodes.push(crate::corpus::Node::parse(
+                a.join(f),
+                format!("a/{f}"),
+                "class: a\n",
+            ));
+        }
+        dangling_edge(&nodes, &edges_of(&nodes)).violations.len()
+    }
+
+    /// `\` is a separator on every platform, so `b\x.yml` is `a/b/x.yml` and nothing else.
+    #[test]
+    fn a_backslash_target_dangles_when_the_slashed_path_is_not_there() {
+        assert_eq!(dangling_for_backslash_link(&["b/x.yml"]), 0);
+        assert_eq!(dangling_for_backslash_link(&[]), 1);
+    }
+
+    /// The other side of the decision: a file whose name holds a `\` cannot be linked to, so
+    /// a link at it is dangling when nothing sits at the slashed path, and is the slashed
+    /// node when something does.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_named_with_a_backslash_cannot_be_linked_to() {
+        assert_eq!(dangling_for_backslash_link(&["b\\x.yml"]), 1);
+        assert_eq!(dangling_for_backslash_link(&["b\\x.yml", "b/x.yml"]), 0);
+    }
 }

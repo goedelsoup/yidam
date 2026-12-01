@@ -101,7 +101,7 @@ fn linked_paths_from(
     let mut out: HashSet<PathBuf> = links
         .iter()
         .filter_map(|l| l.target.as_ref())
-        .map(|t| normalize(&dir.join(t)))
+        .map(|t| crate::corpus::resolve_target(node_path, t))
         .collect();
     out.extend(
         links
@@ -1440,6 +1440,25 @@ mod tests {
             cited.contains(&normalize(Path::new(".yidam/catalog/ridership-2019.md"))),
             "{cited:?}"
         );
+    }
+
+    /// A `\` in a link target is a separator (#1951), so a node linked that way is in the set
+    /// of paths a node cites, as it is when the same link is written with a `/`.
+    #[test]
+    fn a_backslash_link_target_is_a_citation_as_a_slash_one_is() {
+        let text =
+            "class: concept\nlinks:\n  - target: '..\\concept\\b.yml'\n    relationship: r\n";
+        let universal = crate::universal::Universal::default();
+        let quotations = Declared::new(&[], &universal);
+        let cited = linked_paths(
+            Path::new("/repo/.yidam/corpus/concept/a.yml"),
+            ".yidam/corpus/concept/a.yml",
+            text,
+            Path::new("/repo/.yidam/catalog"),
+            &quotations,
+        );
+        let want = normalize(Path::new("/repo/.yidam/corpus/concept/b.yml"));
+        assert!(cited.contains(&want), "{cited:?}");
     }
 
     /// A source at a known path, and a node in a directory that can reach it.

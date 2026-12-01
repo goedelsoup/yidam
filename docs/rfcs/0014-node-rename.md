@@ -30,10 +30,10 @@ Markdown), so renaming `a/old.yml` → `a/new.yml` silently invalidates every in
 
 The detection *exists but does not gate.* `graph-check` already resolves each outgoing link against
 the filesystem and reports a break
-([`graph_check.rs:136-138`](../../yidam/cli/src/corpus/graph_check.rs#L136-L138)):
+([`graph_check.rs:135-137`](../../yidam/cli/src/corpus/graph_check.rs#L135-L137)):
 
 ```rust
-let resolved = dir.join(target);
+let resolved = crate::corpus::resolve_target(path, target);
 if !resolved.exists() {
     node_issues.push(format!("broken link: {target}"));
 }
@@ -48,7 +48,7 @@ atomic rename.
 ## Proposal
 
 **1 — No-dangling-edges gate.** Promote the existing broken-link finding
-([`graph_check.rs:138`](../../yidam/cli/src/corpus/graph_check.rs#L138) — "broken link") from advisory report to enforced
+([`graph_check.rs:137`](../../yidam/cli/src/corpus/graph_check.rs#L137) — "broken link") from advisory report to enforced
 invariant: a commit whose corpus contains a link to a nonexistent target **fails**. This is nearly
 free — the check is already written; only its *status* changes from "printed" to "gating." Its home is
 RFC-0001's report contract (a versioned rule with a golden fixture), enforced in CI via RFC-0004's
