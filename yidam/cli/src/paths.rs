@@ -141,6 +141,49 @@ pub fn is_unbootstrapped_clone(root: &Path) -> bool {
 /// cannot give a reader different next steps for the same state (#1884).
 pub const INIT_COMMAND: &str = "yidam init";
 
+/// What makes a directory the template, rather than something the template produced.
+///
+/// `clone` copies the directory it is run from, and nothing asked whether that directory was
+/// the template (#913). Both answers it got wrong were reachable from the quickstart, which
+/// ends in `/tmp/streamflow` and then says `yidam clone ~/my-corpus`: from an empty directory
+/// it wrote a target holding one file, `.yidam.toml`; from a copy of `examples/streamflow` it
+/// copied 21 files of someone else's domain and announced streamflow's own genesis sha as a
+/// yidam pin. Both exited 0.
+///
+/// These two directories are the discovery predicate because they are what a derived
+/// repository does **not** have. `yidam/prelude/` is vendored into `.yidam/.vendor/` and the
+/// directory itself is deleted at genesis; `sadhana/` is the scaffold, consumed in step 3 and
+/// deleted with it. A repository that came out of bootstrap therefore fails this test, which
+/// is the point: it is not a template and cannot be cloned again.
+pub const TEMPLATE_MARKERS: &[&str] = &["yidam/prelude", "sadhana"];
+
+/// The [`TEMPLATE_MARKERS`] this directory lacks. Empty means it is the template.
+pub fn missing_template_markers(root: &Path) -> Vec<&'static str> {
+    TEMPLATE_MARKERS
+        .iter()
+        .copied()
+        .filter(|m| !root.join(m).is_dir())
+        .collect()
+}
+
+/// Whether `root` is a checkout of the template: both [`TEMPLATE_MARKERS`] directories are
+/// present. One of the two is not enough — `clone` and `overlay` treat a single missing
+/// marker as "not a template", and so does every other caller, from this one predicate.
+///
+/// A directory holding the `.yidam.toml` pin is never the template, whatever its commit
+/// count: the pin is what `yidam clone` writes, so a directory with one is something the
+/// template produced, and it may still carry both marker directories until genesis.
+/// [`is_unbootstrapped_clone`] only recognises such a directory while it has at most one
+/// commit; the pin is what keeps it from being read as the template afterwards.
+pub fn is_template_root(root: &Path) -> bool {
+    !root.join(crate::provenance::MANIFEST).is_file() && missing_template_markers(root).is_empty()
+}
+
+/// What a template checkout is told to run, in place of `init` (#1888). The gates' refusal,
+/// `yidam doctor`'s `repository` row and `init`'s own refusal share it, so the three name
+/// the same next step for the same directory.
+pub const TEMPLATE_REMEDY: &str = "yidam clone <target>";
+
 /// Fail unless this directory really is a yidam-derived repository.
 ///
 /// Two callers, and they are the two ways a root is arrived at. [`resolve_root`] calls this
@@ -171,6 +214,23 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
              .yidam.toml. The ontology dialogue that writes .yidam/ has not run, so there is \
              no corpus for this command to read yet. Open this repository with an agent and \
              start at BOOTSTRAP.md.",
+            root.display()
+        )
+    }
+
+    // The template: both marker directories and no `.yidam/`. After the un-bootstrapped-clone
+    // branch on purpose: a fresh `yidam clone` output carries the same two directories until
+    // genesis, and what tells the two apart is the `.yidam.toml` pin `clone` writes and the
+    // template does not have, which `is_unbootstrapped_clone` asks for first. Before the
+    // generic git branch, which would tell a contributor to write a corpus into the template
+    // (#1888).
+    if is_template_root(root) {
+        anyhow::bail!(
+            "not a yidam repository: {} is the yidam template and has no .yidam/ directory\n  \
+             This checkout is the template a corpus is derived from, not a corpus. Its gates \
+             are the cargo tests under yidam/cli. To start a corpus, run `{TEMPLATE_REMEDY}` \
+             from here and work in the clone; `yidam init` would write a placeholder corpus \
+             into the template itself, so it refuses here.",
             root.display()
         )
     }
@@ -637,6 +697,137 @@ mod pinned_tests {
         let tmp = TempDir::new().unwrap();
         repo_with_pin(&tmp);
         assert_eq!(pinned_binary(tmp.path(), None), Pinned::Unpinned);
+    }
+}
+
+/// The template is told what it is, and the look-alikes keep the message they had (#1888).
+#[cfg(test)]
+mod template_refusal_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn markers(at: &Path, which: &[&str]) {
+        for m in which {
+            std::fs::create_dir_all(at.join(m)).unwrap();
+            std::fs::write(at.join(m).join("keep"), "x").unwrap();
+        }
+    }
+
+    fn refusal(at: &Path) -> String {
+        require_yidam_repo(at).unwrap_err().to_string()
+    }
+
+    fn names_init(err: &str) -> bool {
+        err.contains(&format!("with `{INIT_COMMAND}`"))
+    }
+
+    #[test]
+    fn both_markers_make_a_template_and_one_does_not() {
+        let tmp = TempDir::new().unwrap();
+        assert!(!is_template_root(tmp.path()));
+        markers(tmp.path(), &["sadhana"]);
+        assert!(!is_template_root(tmp.path()));
+        assert_eq!(missing_template_markers(tmp.path()), vec!["yidam/prelude"]);
+        markers(tmp.path(), &["yidam/prelude"]);
+        assert!(is_template_root(tmp.path()));
+        assert!(missing_template_markers(tmp.path()).is_empty());
+    }
+
+    #[test]
+    fn a_template_checkout_is_named_and_not_sent_to_init() {
+        let tmp = TempDir::new().unwrap();
+        crate::git::fixture::git(tmp.path(), &["init", "-q"]);
+        markers(tmp.path(), TEMPLATE_MARKERS);
+        let err = refusal(tmp.path());
+        assert!(err.starts_with("not a yidam repository: "), "{err}");
+        assert!(err.contains("yidam template"), "{err}");
+        assert!(err.contains(TEMPLATE_REMEDY), "{err}");
+        assert!(err.contains("cargo tests"), "{err}");
+        assert!(!names_init(&err), "{err}");
+    }
+
+    /// The template needs no git history to be told apart: the markers are the whole test.
+    #[test]
+    fn a_template_outside_git_is_still_the_template() {
+        let tmp = TempDir::new().unwrap();
+        markers(tmp.path(), TEMPLATE_MARKERS);
+        assert!(refusal(tmp.path()).contains("yidam template"));
+    }
+
+    /// A fresh `yidam clone` carries both directories too; the pin is what separates it.
+    #[test]
+    fn an_unbootstrapped_clone_keeps_its_own_message_with_the_markers_present() {
+        let tmp = TempDir::new().unwrap();
+        crate::git::fixture::git(tmp.path(), &["init", "-q"]);
+        markers(tmp.path(), TEMPLATE_MARKERS);
+        std::fs::write(tmp.path().join(crate::provenance::MANIFEST), "").unwrap();
+        let err = refusal(tmp.path());
+        assert!(err.contains("not bootstrapped yet"), "{err}");
+        assert!(!err.contains("yidam template"), "{err}");
+    }
+
+    #[test]
+    fn an_ordinary_git_repository_is_still_sent_to_init() {
+        let tmp = TempDir::new().unwrap();
+        crate::git::fixture::git(tmp.path(), &["init", "-q"]);
+        let err = refusal(tmp.path());
+        assert!(names_init(&err), "{err}");
+        assert!(!err.contains("yidam template"), "{err}");
+    }
+
+    /// A clone that has been committed to twice still carries the markers and the pin. It is
+    /// not the template, so it keeps the ordinary message that names `init`.
+    #[test]
+    fn a_pinned_directory_with_a_history_is_not_the_template() {
+        let tmp = TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        markers(tmp.path(), TEMPLATE_MARKERS);
+        std::fs::write(tmp.path().join(crate::provenance::MANIFEST), "").unwrap();
+        crate::git::fixture::commit(tmp.path(), "one");
+        crate::git::fixture::write(tmp.path(), "later", "x");
+        crate::git::fixture::commit(tmp.path(), "two");
+        assert!(!is_unbootstrapped_clone(tmp.path()));
+        let err = refusal(tmp.path());
+        assert!(names_init(&err), "{err}");
+        assert!(!err.contains("yidam template"), "{err}");
+    }
+
+    #[test]
+    fn the_pin_makes_the_markers_not_a_template() {
+        let tmp = TempDir::new().unwrap();
+        markers(tmp.path(), TEMPLATE_MARKERS);
+        assert!(is_template_root(tmp.path()));
+        std::fs::write(tmp.path().join(crate::provenance::MANIFEST), "").unwrap();
+        assert!(!is_template_root(tmp.path()));
+        assert!(missing_template_markers(tmp.path()).is_empty());
+    }
+
+    /// One marker is not the template, as `require_template_root` has always held; the
+    /// directory gets the ordinary message.
+    #[test]
+    fn a_directory_with_one_marker_is_an_ordinary_repository() {
+        for only in TEMPLATE_MARKERS {
+            let tmp = TempDir::new().unwrap();
+            crate::git::fixture::git(tmp.path(), &["init", "-q"]);
+            markers(tmp.path(), &[only]);
+            let err = refusal(tmp.path());
+            assert!(names_init(&err), "{only}: {err}");
+            assert!(!err.contains("yidam template"), "{only}: {err}");
+        }
+    }
+
+    #[test]
+    fn outside_git_and_without_markers_the_message_is_unchanged() {
+        let tmp = TempDir::new().unwrap();
+        assert!(refusal(tmp.path()).contains("is not inside a git repository"));
+    }
+
+    #[test]
+    fn a_corpus_is_not_refused_even_with_the_markers() {
+        let tmp = TempDir::new().unwrap();
+        markers(tmp.path(), TEMPLATE_MARKERS);
+        std::fs::create_dir_all(tmp.path().join(".yidam")).unwrap();
+        assert!(require_yidam_repo(tmp.path()).is_ok());
     }
 }
 

@@ -419,6 +419,14 @@ fn check_repository(root: &Path) -> Answer {
             Some("open this repository with an agent and start at BOOTSTRAP.md"),
         );
     }
+    // #1888: the template has no `.yidam/` either, and `init` refuses it. The remedy is the
+    // one the gates print, from the same constant.
+    if crate::paths::is_template_root(root) {
+        return Answer::fail(
+            format!("{} is the yidam template, not a corpus", root.display()),
+            Some(crate::paths::TEMPLATE_REMEDY),
+        );
+    }
     // `Git::here()`: this asks about the process's own working directory, the way
     // [`crate::paths::repo_root`] does, so it is one of the two callers with no root to name.
     let in_git = crate::git::Git::here()
@@ -1546,6 +1554,20 @@ mod tests {
         assert!(!crate::paths::is_unbootstrapped_clone(tmp.path()));
         let c = check_repository(tmp.path());
         assert_eq!(c.verdict, Verdict::Fail, "detail was: {}", c.detail);
+    }
+
+    /// The template has no `.yidam/` and is not a clone; its remedy is `yidam clone`, not
+    /// the `init` that refuses it (#1888).
+    #[test]
+    fn the_template_is_named_and_not_sent_to_init() {
+        let tmp = TempDir::new().unwrap();
+        for m in crate::paths::TEMPLATE_MARKERS {
+            std::fs::create_dir_all(tmp.path().join(m)).unwrap();
+        }
+        let c = check_repository(tmp.path());
+        assert_eq!(c.verdict, Verdict::Fail, "detail was: {}", c.detail);
+        assert!(c.detail.contains("yidam template"), "{}", c.detail);
+        assert_eq!(c.remedy.as_deref(), Some(crate::paths::TEMPLATE_REMEDY));
     }
 
     /// A template copied by hand, with no `git init`. `is_unbootstrapped_clone` requires a

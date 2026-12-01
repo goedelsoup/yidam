@@ -53,6 +53,115 @@ fn fresh_clone() -> tempfile::TempDir {
     tmp
 }
 
+/// What a checkout of the template is: both marker directories, no `.yidam/`, no pin.
+fn template() -> tempfile::TempDir {
+    let tmp = plain_git();
+    for marker in yidam::TEMPLATE_MARKERS {
+        let dir = tmp.path().join(marker);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("keep.md"), "x\n").unwrap();
+    }
+    tmp
+}
+
+/// #1888: the refusal says what the directory is, and does not tell a contributor to write a
+/// corpus into the repository they are working on.
+#[test]
+fn lint_in_the_template_names_it_and_does_not_suggest_init() {
+    let d = template();
+    let r = run(d.path(), &["lint"]);
+    r.failed();
+    assert!(r.stderr.contains("not a yidam repository"), "{}", r.stderr);
+    assert!(r.stderr.contains("yidam template"), "{}", r.stderr);
+    assert!(r.stderr.contains("yidam clone <target>"), "{}", r.stderr);
+    assert!(
+        !r.stderr.contains("with `yidam init`"),
+        "the template was told to run `init`: {}",
+        r.stderr
+    );
+}
+
+/// #1888: `init` refuses the template and leaves the directory as it found it.
+#[test]
+fn init_in_the_template_is_refused_and_writes_nothing() {
+    let d = template();
+    let before = files(d.path());
+    let r = run(d.path(), &["init"]);
+    r.failed();
+    assert!(r.stderr.contains("yidam template"), "{}", r.stderr);
+    assert!(r.stderr.contains("yidam clone <target>"), "{}", r.stderr);
+    assert_eq!(
+        before,
+        files(d.path()),
+        "a refused `init` wrote into the template"
+    );
+    assert!(!d.path().join(".yidam").exists());
+}
+
+/// The case that must not change: an ordinary repository is still sent to `init`, and `init`
+/// still writes its corpus there.
+#[test]
+fn an_ordinary_repository_is_still_sent_to_init_and_init_still_writes() {
+    let d = plain_git();
+    let r = run(d.path(), &["lint"]);
+    r.failed();
+    assert!(r.stderr.contains("with `yidam init`"), "{}", r.stderr);
+    assert!(!r.stderr.contains("yidam template"), "{}", r.stderr);
+    run(d.path(), &["init"]).ok();
+    assert!(d.path().join(".yidam/corpus").is_dir());
+}
+
+/// A fresh `yidam clone` carries both marker directories until genesis and keeps its message.
+#[test]
+fn a_fresh_clone_with_the_markers_keeps_its_own_refusal() {
+    let d = template();
+    std::fs::write(
+        d.path().join(".yidam.toml"),
+        "[yidam]\ncommit = \"abc1234\"\n",
+    )
+    .unwrap();
+    let r = run(d.path(), &["lint"]);
+    r.failed();
+    assert!(r.stderr.contains("not bootstrapped yet"), "{}", r.stderr);
+    assert!(!r.stderr.contains("yidam template"), "{}", r.stderr);
+}
+
+/// A clone with a history still carries the markers and the pin. It is not the template: the
+/// ordinary refusal, and `init` writes.
+#[test]
+fn a_pinned_directory_with_a_history_is_not_the_template() {
+    let d = template();
+    std::fs::write(
+        d.path().join(".yidam.toml"),
+        "[yidam]\ncommit = \"abc1234\"\n",
+    )
+    .unwrap();
+    common::git::git(d.path(), &["config", "user.email", "t@t.co"]);
+    common::git::git(d.path(), &["config", "user.name", "T"]);
+    common::git::git(d.path(), &["add", "-A"]);
+    common::git::git(d.path(), &["commit", "-q", "-m", "one"]);
+    std::fs::write(d.path().join("later"), "x").unwrap();
+    common::git::git(d.path(), &["add", "-A"]);
+    common::git::git(d.path(), &["commit", "-q", "-m", "two"]);
+    let r = run(d.path(), &["lint"]);
+    r.failed();
+    assert!(r.stderr.contains("with `yidam init`"), "{}", r.stderr);
+    assert!(!r.stderr.contains("yidam template"), "{}", r.stderr);
+    run(d.path(), &["init"]).ok();
+    assert!(d.path().join(".yidam/corpus").is_dir());
+}
+
+/// One marker is not the template: the ordinary message, and `init` is not refused.
+#[test]
+fn one_marker_alone_is_an_ordinary_repository() {
+    let d = plain_git();
+    std::fs::create_dir_all(d.path().join("sadhana")).unwrap();
+    let r = run(d.path(), &["lint"]);
+    r.failed();
+    assert!(r.stderr.contains("with `yidam init`"), "{}", r.stderr);
+    run(d.path(), &["init"]).ok();
+}
+
 #[test]
 fn graph_check_fails_outside_a_git_repository() {
     let d = bare();
