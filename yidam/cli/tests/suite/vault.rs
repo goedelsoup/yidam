@@ -290,6 +290,50 @@ fn verify_prints_the_count_and_each_corrupt_artifact_whole() {
     );
 }
 
+/// **A digest filed under another shard is not an artifact (#1898).** `verify` used to count
+/// it, never read it, warn that it `disappeared`, and say `All intact.` over a cache holding
+/// nothing else. It now counts only what is filed under its own shard and names the misfiled
+/// file on a line of its own; the artifacts alone decide the exit.
+#[test]
+fn verify_names_a_misfiled_digest_and_does_not_count_it() {
+    let nowhere = tempfile::tempdir().unwrap();
+    let cache = nowhere.path().join("cache");
+    let at = cache.display();
+    let kept = cached(nowhere.path(), &cache, b"stays filed");
+    let moved = cached(nowhere.path(), &cache, b"moves shard");
+    let shard = if moved.starts_with("00") { "01" } else { "00" };
+    std::fs::create_dir_all(cache.join("sha256").join(shard)).unwrap();
+    std::fs::rename(
+        cache.join("sha256").join(&moved[..2]).join(&moved),
+        cache.join("sha256").join(shard).join(&moved),
+    )
+    .unwrap();
+    // Rotted too: nothing may read it as an artifact and find it intact either.
+    std::fs::write(cache.join("sha256").join(shard).join(&moved), b"rotted").unwrap();
+    let line = format!(
+        "misplaced  sha256/{shard}/{moved}: not filed under its own shard, so not counted as \
+         an artifact\n"
+    );
+
+    let r = run(nowhere.path(), &cache, &["vault", "verify"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (
+            0,
+            format!("1 artifact at {at}\nAll intact.\n\n{line}").as_str(),
+            ""
+        ),
+        "only {kept} is an artifact"
+    );
+
+    std::fs::remove_file(cache.join("sha256").join(&kept[..2]).join(&kept)).unwrap();
+    let r = run(nowhere.path(), &cache, &["vault", "verify"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (0, format!("0 artifacts at {at}\n\n{line}").as_str(), "")
+    );
+}
+
 // ── a file:// vault ──────────────────────────────────────────────────────────
 
 #[test]
