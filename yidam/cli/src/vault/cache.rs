@@ -37,6 +37,17 @@ pub struct Cache {
     root: PathBuf,
 }
 
+/// How a file whose name parses as a digest sits in the cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Filing {
+    /// Named exactly for its digest, under its digest's shard: an artifact.
+    Filed,
+    /// Named exactly for its digest, under another shard (#1898).
+    Misplaced,
+    /// Named for a digest with something more, such as a trailing space (#1928).
+    Misnamed,
+}
+
 /// What [`Cache::verify`] found for one entry.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
@@ -178,25 +189,42 @@ impl Cache {
     /// file at [`Cache::path_of`], the one place every reader looks; a file of the same name
     /// in another shard's directory is one no lookup reaches, so listing it would count a
     /// file that nothing then reads. [`Cache::misplaced`] lists those.
+    ///
+    /// **Nor is a file whose name only parses as a digest (#1928).** [`ContentHash::parse`]
+    /// trims, so `<digest> ` reads as `<digest>`, and its path is not the one
+    /// [`Cache::path_of`] names. A name must be exactly the digest it parses to;
+    /// [`Cache::misnamed`] lists the rest.
     pub fn entries(&self) -> Result<Vec<ContentHash>> {
         let mut out: Vec<ContentHash> = self
             .digest_files()?
             .into_iter()
-            .filter(|(_, _, filed)| *filed)
+            .filter(|(_, _, filing)| *filing == Filing::Filed)
             .map(|(_, h, _)| h)
             .collect();
         out.sort();
         Ok(out)
     }
 
-    /// Every file named for a digest but sitting in another shard's directory, in a stable
-    /// order. Not an artifact — see [`Cache::entries`] — and listed so that a caller can say
-    /// it is there rather than pass over it in silence.
+    /// Every file named exactly for a digest but sitting in another shard's directory, in a
+    /// stable order. Not an artifact — see [`Cache::entries`] — and listed so that a caller
+    /// can say it is there rather than pass over it in silence.
     pub fn misplaced(&self) -> Result<Vec<PathBuf>> {
+        self.filed_as(Filing::Misplaced)
+    }
+
+    /// Every file whose name parses as a digest without being exactly that digest, such as
+    /// one with a space after it, in whichever shard it sits, in a stable order (#1928). Not
+    /// an artifact — see [`Cache::entries`] — and listed for the same reason as
+    /// [`Cache::misplaced`].
+    pub fn misnamed(&self) -> Result<Vec<PathBuf>> {
+        self.filed_as(Filing::Misnamed)
+    }
+
+    fn filed_as(&self, want: Filing) -> Result<Vec<PathBuf>> {
         let mut out: Vec<PathBuf> = self
             .digest_files()?
             .into_iter()
-            .filter(|(_, _, filed)| !*filed)
+            .filter(|(_, _, filing)| *filing == want)
             .map(|(p, _, _)| p)
             .collect();
         out.sort();
@@ -204,8 +232,8 @@ impl Cache {
     }
 
     /// Every regular file under `sha256/<dir>/` whose name parses as a digest, with that
-    /// digest and whether `<dir>` is its own shard.
-    fn digest_files(&self) -> Result<Vec<(PathBuf, ContentHash, bool)>> {
+    /// digest and how it is filed.
+    fn digest_files(&self) -> Result<Vec<(PathBuf, ContentHash, Filing)>> {
         let algo = self.root.join("sha256");
         if !algo.is_dir() {
             return Ok(Vec::new());
@@ -227,8 +255,14 @@ impl Cache {
                     continue;
                 };
                 if let Ok(h) = ContentHash::parse(name) {
-                    let filed = shard_name.as_deref() == Some(h.shard());
-                    out.push((entry, h, filed));
+                    let filing = if name != h.as_str() {
+                        Filing::Misnamed
+                    } else if shard_name.as_deref() == Some(h.shard()) {
+                        Filing::Filed
+                    } else {
+                        Filing::Misplaced
+                    };
+                    out.push((entry, h, filing));
                 }
             }
         }
@@ -545,6 +579,87 @@ mod tests {
         // The correctly filed one is still found where every lookup looks for it.
         assert_eq!(cache.verify(&filed).unwrap(), Verdict::Intact);
         assert_eq!(cache.verify(&stray).unwrap(), Verdict::Absent);
+    }
+
+    /// Write `bytes` into `shard` under `name`, and return the path; `None` when the
+    /// filesystem refuses the name, so a case a platform cannot stage is skipped.
+    fn stage_named(cache: &Cache, shard: &str, name: &str, bytes: &[u8]) -> Option<PathBuf> {
+        let dir = cache.root().join("sha256").join(shard);
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = dir.join(name);
+        std::fs::write(&at, bytes).ok()?;
+        Some(at)
+    }
+
+    /// The cache beside one artifact filed correctly and one file in `stray`'s own shard
+    /// named `name`: only the first is an artifact, the second is misnamed and not misplaced,
+    /// and `stray` reads as absent where every lookup looks (#1928). Skipped, returning
+    /// false, when the filesystem refuses `name`.
+    fn only_the_exact_name_is_an_artifact(name: impl Fn(&ContentHash) -> String) -> bool {
+        let tmp = TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let src = file_with(tmp.path(), "a", b"filed correctly");
+        let filed = ContentHash::of_file(&src).unwrap();
+        cache.put_file(&src, &filed).unwrap();
+        let stray = ContentHash::of_bytes(b"named with something more");
+        let Some(at) = stage_named(
+            &cache,
+            stray.shard(),
+            &name(&stray),
+            b"named with something more",
+        ) else {
+            return false;
+        };
+
+        assert_eq!(cache.entries().unwrap(), vec![filed.clone()]);
+        assert_eq!(cache.misnamed().unwrap(), vec![at]);
+        assert_eq!(cache.misplaced().unwrap(), Vec::<PathBuf>::new());
+        assert_eq!(cache.verify(&filed).unwrap(), Verdict::Intact);
+        assert_eq!(cache.verify(&stray).unwrap(), Verdict::Absent);
+        true
+    }
+
+    /// **A name that only parses as a digest is not an artifact (#1928).** `parse` trims, so
+    /// `<digest> ` used to be listed as `<digest>`, whose path is not that file's.
+    #[test]
+    fn a_digest_with_a_trailing_space_is_misnamed_not_an_artifact() {
+        assert!(only_the_exact_name_is_an_artifact(|h| format!("{h} ")));
+    }
+
+    #[test]
+    fn a_digest_with_a_leading_space_is_misnamed_not_an_artifact() {
+        assert!(only_the_exact_name_is_an_artifact(|h| format!(" {h}")));
+    }
+
+    /// A tab and a newline are whitespace `parse` trims too. Skipped where the filesystem
+    /// refuses the name.
+    #[test]
+    fn a_digest_with_a_tab_or_a_newline_is_misnamed_not_an_artifact() {
+        let names: [fn(&ContentHash) -> String; 3] = [
+            |h| format!("{h}\t"),
+            |h| format!("\t{h}"),
+            |h| format!("{h}\n"),
+        ];
+        for name in names {
+            if !only_the_exact_name_is_an_artifact(name) {
+                eprintln!("skipped: the filesystem refused a name with a tab or a newline");
+            }
+        }
+    }
+
+    /// Misnamed wins over misplaced: a name that is not exactly a digest is not named for one,
+    /// whichever shard it sits in, so it is listed once and as misnamed.
+    #[test]
+    fn a_misnamed_file_in_another_shard_is_misnamed_not_misplaced() {
+        let tmp = TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let stray = ContentHash::of_bytes(b"wrong shard, wrong name");
+        let wrong = if stray.shard() == "00" { "01" } else { "00" };
+        let at = stage_named(&cache, wrong, &format!("{stray} "), b"x").unwrap();
+
+        assert_eq!(cache.entries().unwrap(), Vec::new());
+        assert_eq!(cache.misnamed().unwrap(), vec![at]);
+        assert_eq!(cache.misplaced().unwrap(), Vec::<PathBuf>::new());
     }
 
     #[test]

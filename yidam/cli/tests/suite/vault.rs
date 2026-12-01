@@ -334,6 +334,74 @@ fn verify_names_a_misfiled_digest_and_does_not_count_it() {
     );
 }
 
+/// **A file named for a digest plus a space is not an artifact (#1928).** `parse` trims, so
+/// the listing used to read `<digest> ` as `<digest>`: `verify` counted it and warned that it
+/// `disappeared`, `gc` listed it at 0 bytes, and `gc --yes` failed to remove it and exited 1.
+/// Now `verify` names it on a line of its own as it names a misplaced file, and `gc` passes
+/// over it as it passes over one, leaving it where it is.
+#[test]
+fn a_digest_named_with_a_trailing_space_is_not_an_artifact_to_verify_or_gc() {
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+    let at = cache.display();
+    let kept = cached(tmp.path(), &cache, b"filed under its name");
+    let spaced = cached(tmp.path(), &cache, b"filed under its name ");
+    let rel = format!("sha256/{}/{spaced} ", &spaced[..2]);
+    std::fs::rename(
+        cache.join("sha256").join(&spaced[..2]).join(&spaced),
+        cache.join(&rel),
+    )
+    .unwrap();
+    let line = format!(
+        "misnamed   \"{rel}\": not named exactly for a digest, so not counted as an artifact\n"
+    );
+
+    let r = run(tmp.path(), &cache, &["vault", "verify"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (
+            0,
+            format!("1 artifact at {at}\nAll intact.\n\n{line}").as_str(),
+            ""
+        ),
+        "only {kept} is an artifact"
+    );
+
+    let r = run(tmp.path(), &cache, &["vault", "gc"]);
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("1 unreferenced, 20 bytes"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains(&format!("{kept}  20 bytes")),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains(&spaced), "{}", r.stdout);
+
+    let r = run(tmp.path(), &cache, &["vault", "gc", "--yes"]);
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("Removed 1 artifact(s), 20 bytes."),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains(&spaced), "{}", r.stdout);
+
+    let r = run(tmp.path(), &cache, &["vault", "verify"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (0, format!("0 artifacts at {at}\n\n{line}").as_str(), "")
+    );
+    assert_eq!(
+        std::fs::read(cache.join(&rel)).unwrap(),
+        b"filed under its name ",
+        "neither command touched the misnamed file"
+    );
+}
+
 // ── a file:// vault ──────────────────────────────────────────────────────────
 
 #[test]
