@@ -145,7 +145,10 @@ fn property_cells(
 struct Node {
     id: String,
     class: String,
+    /// The node's path in the repository, which a refusal names.
     rel: String,
+    /// The directory under the corpus a link in this node is resolved from.
+    dir: String,
     parsed: CorpusInstance,
 }
 
@@ -160,7 +163,7 @@ pub(crate) fn rows<'a>(
 
     let mut nodes: Vec<Node> = Vec::new();
     for inst in &model.instances {
-        let rel = format!(".yidam/corpus/{}/{}", inst.class, inst.filename);
+        let rel = format!(".yidam/corpus/{}", inst.rel);
         let (parsed, malformed) = crate::corpus::parse_or_default::<CorpusInstance>(
             &String::from_utf8_lossy(&inst.content),
         );
@@ -169,14 +172,21 @@ pub(crate) fn rows<'a>(
             continue;
         }
         nodes.push(Node {
-            id: crate::corpus::NodeId::in_class(&inst.class, &inst.filename).into_string(),
+            id: inst.id().into_string(),
             class: inst.class.clone(),
             rel,
+            dir: inst.dir().to_string(),
             parsed,
         });
     }
     nodes.sort_by(|a, b| a.id.cmp(&b.id));
-    let known: BTreeSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+    // Each node's class by its id, so a link's target is held to the class its node has.
+    // The id's first segment is that class only for a node directly under its class
+    // directory; `a/b/y` is a node of `b` (#1637).
+    let known: BTreeMap<&str, &str> = nodes
+        .iter()
+        .map(|n| (n.id.as_str(), n.class.as_str()))
+        .collect();
 
     let declared: BTreeMap<&str, &Class> = classes.iter().map(|c| (c.name.as_str(), c)).collect();
     let mut rows: BTreeMap<&str, Vec<Vec<serde_json::Value>>> = BTreeMap::new();
@@ -277,12 +287,14 @@ pub(crate) fn rows<'a>(
                 no_edge += 1;
                 continue;
             };
-            let dst = resolve_link_target(&node.class, target);
-            let dst_class = dst.split('/').next().unwrap_or_default();
+            let dst = resolve_link_target(&node.dir, target);
             let TableKind::Edge { targets, .. } = &edge.kind else {
                 continue;
             };
-            if !known.contains(dst.as_str()) || !targets.contains(dst_class) {
+            if !known
+                .get(dst.as_str())
+                .is_some_and(|dst_class| targets.contains(*dst_class))
+            {
                 no_node += 1;
                 continue;
             }
@@ -437,10 +449,8 @@ edges:
                 .collect(),
             instances: nodes
                 .iter()
-                .map(|(class, name, yaml)| InstanceFile {
-                    class: (*class).into(),
-                    filename: format!("{name}.yml"),
-                    content: yaml.as_bytes().to_vec(),
+                .map(|(class, name, yaml)| {
+                    InstanceFile::new(format!("{class}/{name}.yml"), yaml.as_bytes().to_vec())
                 })
                 .collect(),
             skills: vec![],
@@ -631,5 +641,75 @@ links:
         let runner = &files["feeds/corpus/load.sh"];
         assert!(!runner.contains("region.ndjson"), "{runner}");
         assert!(runner.contains("region.sql"), "{runner}");
+    }
+
+    /// The fixture #1637 is about, with a class file for each class directory and `b`'s
+    /// `cites` edge declared, so `x`'s link to its sibling has a table to land in.
+    fn nested(extra: Option<InstanceFile>) -> DomainModel {
+        let mut m = crate::model::nested_fixture::model();
+        m.provenance.genesis_hash = Some("0123456789abcdef0123".into());
+        m.provenance.corpus_id = Some("0123456789ab".into());
+        m.classes = [
+            ("a", "properties: []\n"),
+            (
+                "b",
+                "properties: []\nedges:\n  - relationship: cites\n    target: b\n",
+            ),
+            ("c", "properties: []\n"),
+        ]
+        .iter()
+        .map(|(name, yaml)| OntClass {
+            filename: format!("{name}.ont.yml"),
+            content: yaml.as_bytes().to_vec(),
+        })
+        .collect();
+        m.instances.extend(extra);
+        m
+    }
+
+    /// #1637: the two `x` nodes are two rows keyed on their whole paths, the node directly
+    /// under its class directory is keyed as it always was, and `x`'s link to its sibling is
+    /// an edge row to the sibling's id. Each row lands in the table of the directory holding
+    /// its file.
+    #[test]
+    fn a_nested_node_is_a_row_of_its_own_and_its_link_reaches_its_sibling() {
+        let m = nested(None);
+        let classes = crate::warehouse::classes(&m);
+        let contract = derive(&classes).unwrap();
+        let files: BTreeMap<String, String> = render(&rows(&m, &classes, &contract).unwrap())
+            .into_iter()
+            .collect();
+        let node = |id: &str| format!("yidam://0123456789ab/node/{id}");
+        let ids = |table: &str| -> Vec<String> {
+            lines(&files, table)
+                .iter()
+                .map(|r| r["id"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(ids("b"), [node("a/b/x"), node("a/b/y"), node("c/b/x")]);
+        assert_eq!(ids("a"), [node("a/z")]);
+        let edges = lines(&files, "edge_b__cites");
+        assert_eq!(edges.len(), 1, "{edges:?}");
+        assert_eq!(edges[0]["src_id"], node("a/b/x"));
+        assert_eq!(edges[0]["dst_id"], node("a/b/y"));
+    }
+
+    /// A refusal names the nested node's own path, which is a file there is.
+    #[test]
+    fn a_refusal_names_a_nested_node_by_its_path() {
+        let m = nested(Some(InstanceFile::new(
+            "a/b/bad.yml",
+            b"label: \"unclosed\n".to_vec(),
+        )));
+        let classes = crate::warehouse::classes(&m);
+        let contract = derive(&classes).unwrap();
+        let Err(refusals) = rows(&m, &classes, &contract) else {
+            panic!("a node that does not parse is refused");
+        };
+        let all = refusals.join("\n");
+        assert!(
+            all.contains(".yidam/corpus/a/b/bad.yml: the node does not parse"),
+            "{all}"
+        );
     }
 }

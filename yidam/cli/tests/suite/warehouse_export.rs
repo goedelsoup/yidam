@@ -333,3 +333,101 @@ fn the_corpus_travels_only_with_the_flag_and_only_from_a_corpus_with_its_own_gen
         "feeds/corpus survived an export without --with-corpus"
     );
 }
+
+/// #1637: a node below its class directory is named by its whole path in what the binary
+/// writes. The two `x` nodes are two rows and two sections, `x`'s link reaches its sibling,
+/// and the node directly under its class directory keeps the id it always had.
+#[test]
+fn a_nested_node_is_named_by_its_whole_path_in_every_export() {
+    let src = tempfile::tempdir().unwrap();
+    let corpus = src.path().join(".yidam/corpus");
+    for (rel, body) in [
+        ("a.ont.yml", "properties: []\n"),
+        (
+            "b.ont.yml",
+            "properties: []\nedges:\n  - relationship: cites\n    target: b\n",
+        ),
+        ("c.ont.yml", "properties: []\n"),
+        (
+            "a/b/x.yml",
+            "class: b\nlabel: X in a\nlinks:\n  - target: y.yml\n    relationship: cites\n",
+        ),
+        ("a/b/y.yml", "class: b\nlabel: Y in a\n"),
+        ("a/z.yml", "class: a\nlabel: Z\n"),
+        ("c/b/x.yml", "class: b\nlabel: X in c\n"),
+    ] {
+        let path = corpus.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+    let root = common::stage(src.path(), "genesis: nested");
+    let root = root.path();
+
+    let llms = common::run(root, &["export", "--format", "llms"]);
+    llms.ok();
+    let sections: Vec<&str> = llms
+        .stdout
+        .lines()
+        .filter_map(|l| l.strip_prefix("## "))
+        .collect();
+    assert_eq!(
+        sections,
+        ["a/b/x", "a/b/y", "a/z", "c/b/x"],
+        "{}",
+        llms.stdout
+    );
+    assert!(llms.stdout.contains("Links: [[a/b/y]]"), "{}", llms.stdout);
+
+    let out = tempfile::tempdir().unwrap();
+    let graphml = out.path().join("corpus.graphml");
+    common::run(
+        root,
+        &[
+            "export",
+            "--format",
+            "graphml",
+            "--out",
+            graphml.to_str().unwrap(),
+        ],
+    )
+    .ok();
+    let graphml = std::fs::read_to_string(graphml).unwrap();
+    for id in ["a/b/x", "a/b/y", "a/z", "c/b/x"] {
+        assert!(
+            graphml.contains(&format!("<node id=\"{id}\">")),
+            "{graphml}"
+        );
+    }
+    assert!(
+        graphml.contains("source=\"a/b/x\" target=\"a/b/y\""),
+        "{graphml}"
+    );
+
+    let warehouse = out.path().join("warehouse");
+    let run = export(root, &warehouse, &["--with-corpus"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let feed = warehouse.join("feeds/corpus");
+    let ids = |table: &str| -> Vec<String> {
+        std::fs::read_to_string(feed.join(format!("{table}.ndjson")))
+            .unwrap_or_else(|e| panic!("{table}.ndjson: {e}"))
+            .lines()
+            .map(|l| {
+                let row: serde_json::Value = serde_json::from_str(l).unwrap();
+                let id = row["id"].as_str().unwrap();
+                id[id.find("/node/").unwrap() + "/node/".len()..].to_string()
+            })
+            .collect()
+    };
+    assert_eq!(ids("b"), ["a/b/x", "a/b/y", "c/b/x"]);
+    assert_eq!(ids("a"), ["a/z"]);
+    let edges = std::fs::read_to_string(feed.join("edge_b__cites.ndjson")).unwrap();
+    assert_eq!(edges.lines().count(), 1, "{edges}");
+    assert!(
+        edges.contains("/node/a/b/x\"") && edges.contains("/node/a/b/y\""),
+        "{edges}"
+    );
+}

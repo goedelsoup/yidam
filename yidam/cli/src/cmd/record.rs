@@ -895,4 +895,16 @@ mod tests {
         assert!(gone.contains("2 calls over 1 commit"), "{gone}");
         assert!(gone.contains("all folded into"), "{gone}");
     }
+
+    /// #1637: the ids `record` holds a consumption record against are the ids every reader
+    /// has, so a call naming `c/b/x` is a call about a node there is, and not about `b/x`.
+    #[test]
+    fn the_corpus_ids_name_a_nested_node_by_its_whole_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::model::nested_fixture::stage(tmp.path());
+        assert_eq!(
+            corpus_ids(tmp.path()).unwrap(),
+            crate::model::nested_fixture::IDS
+        );
+    }
 }

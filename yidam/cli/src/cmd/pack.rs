@@ -159,8 +159,9 @@ fn rejected(text: &str, report: query::QueryReport) -> PackReport {
 /// `get_node("reach/tailwater")`. Handing it an id its own next call rejects would make the
 /// pack a dead end.
 ///
-/// Link targets are resolved by [`crate::model::resolve_link_target`] — the whole-corpus
-/// pack's resolver, not the traversal's narrower one. A `Links:` line is what the node
+/// Link targets are resolved by [`crate::model::resolve_link_target`] from the directory
+/// holding the node, as the whole-corpus pack resolves them — that pack's resolver, not the
+/// traversal's narrower one. A `Links:` line is what the node
 /// *says*, and a node appearing in both packs must render identically or the two disagree
 /// about the corpus in the one place a reader would never check.
 fn view(node: &Node, id: &str) -> NodeView {
@@ -179,7 +180,7 @@ fn view(node: &Node, id: &str) -> NodeView {
             .filter_map(|l| {
                 l.target.as_ref().map(|t| {
                     (
-                        crate::model::resolve_link_target(&class_of(node), t),
+                        crate::model::resolve_link_target(crate::model::node_dir(id), t),
                         l.relationship.clone().unwrap_or_else(|| "link".to_string()),
                     )
                 })
@@ -834,14 +835,7 @@ mod tests {
         let instances: Vec<InstanceFile> = FIXTURE
             .iter()
             .filter(|(rel, _)| rel.contains('/'))
-            .map(|(rel, body)| {
-                let (class, filename) = rel.split_once('/').unwrap();
-                InstanceFile {
-                    class: class.to_string(),
-                    filename: filename.to_string(),
-                    content: body.as_bytes().to_vec(),
-                }
-            })
+            .map(|(rel, body)| InstanceFile::new(*rel, body.as_bytes().to_vec()))
             .collect();
         let model = DomainModel {
             classes: vec![],
@@ -877,6 +871,43 @@ mod tests {
             assert_eq!(
                 section(&whole),
                 section(&goal),
+                "the whole-corpus pack and the goal pack render {id} differently"
+            );
+        }
+    }
+
+    /// #1637: the two packs agree about a node below its class directory too. Its section is
+    /// headed by its whole path in both, and its link to its sibling resolves from its own
+    /// directory in both, to the id the sibling's section has.
+    #[test]
+    fn the_two_packs_render_a_nested_node_the_same_way() {
+        use crate::model::nested_fixture;
+
+        let dir = tempfile::tempdir().unwrap();
+        nested_fixture::stage(dir.path());
+        let whole = crate::cmd::export_llms::render_llms(
+            &nested_fixture::model(),
+            std::path::Path::new("/nonexistent/for-pack-tests"),
+            None,
+        )
+        .text;
+        let goal = pack_of(&dir, "*", None).text;
+        let section = |text: &str, id: &str| {
+            let start = text
+                .find(&format!("## {id}\n"))
+                .unwrap_or_else(|| panic!("{id} missing from:\n{text}"));
+            let rest = &text[start..];
+            let end = rest.find("\n---\n").expect("a section ends with a rule");
+            rest[..end].to_string()
+        };
+        assert!(
+            section(&goal, "a/b/x").contains("Links: [[a/b/y]]"),
+            "{goal}"
+        );
+        for id in nested_fixture::IDS {
+            assert_eq!(
+                section(&whole, id),
+                section(&goal, id),
                 "the whole-corpus pack and the goal pack render {id} differently"
             );
         }

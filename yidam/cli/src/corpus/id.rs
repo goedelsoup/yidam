@@ -1,10 +1,9 @@
-//! A node's id: `<class>/<name>`, the path under the corpus directory without its `.yml`.
+//! A node's id: its path under the corpus directory without its `.yml`, every directory kept.
+//! `.yidam/corpus/a/x.yml` is `a/x`, and `.yidam/corpus/a/b/x.yml` is `a/b/x`.
 //!
 //! Before #1637 the id was spelled out at each site that needed one, and the sites did not
-//! all spell it the same way. They still do not, and this module does not pretend otherwise:
-//! it holds each rule the callers actually use, once, under a name that says which one it is.
-//! Choosing one rule for all of them changes an id somewhere, and is a decision for its own
-//! change rather than a side effect of this one.
+//! all spell it the same way. This module holds each rule the callers actually use, once,
+//! under a name that says which one it is.
 //!
 //! - [`NodeId::of_rel`] — the strict rule. A repository-relative path under `.yidam/corpus/`
 //!   ending `.yml`, or no id at all. The signals table, `derive`'s citation check and the
@@ -12,29 +11,31 @@
 //! - [`NodeId::written`] — the tolerant rule. The prefix and the suffix are each stripped when
 //!   present, and a path missing either keeps what is left. The Gluon arm's projection keys on
 //!   it, as do `lint`'s resolution-scope audit (over a resolved link target, which may land
-//!   outside the corpus) and `gather` and `pack` (over `query`'s `<class>/<name>.yml`).
-//! - [`NodeId::in_class`] — the class-directory rule. The id is the class directory's name and
-//!   the file's stem, so a node in a nested directory loses the segments between them, and any
-//!   extension is dropped rather than `.yml` alone. The domain model and the warehouse key on
-//!   it, because a bundle carries a class name and a file name and no path.
+//!   outside the corpus), `gather` and `pack` (over `query`'s `<class>/<name>.yml`), and the
+//!   domain model, the warehouse and an installed dependency (over a path under the corpus
+//!   directory, which every walk there ends `.yml`).
 //!
-//! **Where the rules disagree** (each has a test below): `.yidam/corpus/a/b/x.yml` is `a/b/x`
-//! by the first two rules and `b/x` by the third; `x.yaml` in class `a` is `a/x` by the third
-//! and no id, or `a/x.yaml`, by the others. None of the three rewrites a `\` — a caller that
-//! wants separators normalised does it first, with [`crate::paths::slash_str`], and the callers
-//! that do and do not are visible at the call site.
+//! The domain model and the warehouse once had a third rule, the class directory's name and
+//! the file's stem, under which a node below its class directory lost the directories between
+//! them: `a/b/x.yml` and `c/b/x.yml` were both `b/x`. The repository owner decided the id is
+//! the whole path everywhere (#1637), and the rule went with its last caller.
+//!
+//! **Where the rules disagree** (each has a test below): `x.yaml` in directory `a` is no id by
+//! the first rule and `a/x.yaml` by the second. No walk that feeds the second makes a node of
+//! a `.yaml`, so the two agree on every node a corpus can hold. Neither rewrites a `\` — a
+//! caller that wants separators normalised does it first, with [`crate::paths::slash_str`],
+//! and the callers that do and do not are visible at the call site.
 //!
 //! A link is resolved to a node by two functions as well, [`crate::corpus::resolve_target`]
 //! and [`crate::model::resolve_link_target`], and they disagree on targets that leave the
 //! corpus, absolute targets and `\`. `link_tests` below pins each case.
 
 use std::fmt;
-use std::path::Path;
 
 /// The repository-relative directory every node's path starts with, as the ids strip it.
 const CORPUS_PREFIX: &str = ".yidam/corpus/";
 
-/// A node's id in this corpus: `<class>/<name>`.
+/// A node's id in this corpus: its path under the corpus directory, without `.yml`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct NodeId(String);
 
@@ -63,18 +64,6 @@ impl NodeId {
         Self(rel.strip_suffix(".yml").unwrap_or(rel).to_string())
     }
 
-    /// The id of the file `filename` in the class directory `class`: `<class>/<stem>`.
-    ///
-    /// The stem is [`Path::file_stem`]'s, so the last extension goes whatever it is, and a name
-    /// with none — or a dotfile — is kept whole.
-    pub(crate) fn in_class(class: &str, filename: &str) -> Self {
-        let stem = Path::new(filename).file_stem().map_or_else(
-            || filename.to_string(),
-            |s| s.to_string_lossy().into_owned(),
-        );
-        Self(format!("{class}/{stem}"))
-    }
-
     pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
@@ -100,10 +89,6 @@ mod tests {
 
     fn written(rel: &str) -> String {
         NodeId::written(rel).into_string()
-    }
-
-    fn in_class(class: &str, filename: &str) -> String {
-        NodeId::in_class(class, filename).into_string()
     }
 
     #[test]
@@ -156,27 +141,13 @@ mod tests {
         assert_eq!(written(""), "");
     }
 
-    #[test]
-    fn the_class_rule_is_the_directory_and_the_stem() {
-        assert_eq!(in_class("gage", "one.yml"), "gage/one");
-        assert_eq!(in_class("gage", "one.yaml"), "gage/one");
-        assert_eq!(in_class("gage", "one.md"), "gage/one");
-        assert_eq!(in_class("gage", "one.tar.yml"), "gage/one.tar");
-        assert_eq!(in_class("gage", "one"), "gage/one");
-        assert_eq!(in_class("gage", ".yml"), "gage/.yml");
-        assert_eq!(in_class("gage", ""), "gage/");
-    }
-
-    /// The disagreements the module note lists, pinned so a change that unifies the rules has
-    /// to say which way each one went.
+    /// The disagreement the module note lists, pinned so a change that unifies the rules has
+    /// to say which way it went. A nested node is no longer one (#1637): see
+    /// `a_nested_node_keeps_its_directories_by_every_rule`.
     #[test]
     fn the_rules_disagree_where_the_module_note_says() {
-        assert_eq!(of_rel(".yidam/corpus/a/b/x.yml").as_deref(), Some("a/b/x"));
-        assert_eq!(in_class("b", "x.yml"), "b/x");
-
         assert_eq!(of_rel(".yidam/corpus/a/x.yaml"), None);
         assert_eq!(written(".yidam/corpus/a/x.yaml"), "a/x.yaml");
-        assert_eq!(in_class("a", "x.yaml"), "a/x");
     }
 
     #[test]
@@ -188,69 +159,33 @@ mod tests {
 
     // ── one input table, every rule ───────────────────────────────────────────
     //
-    // Each row is `(input, strict, tolerant)`, and the class rule is fed the input's parent
-    // directory name and file name, as the domain model's walk does. A change to one rule's
-    // handling of an extension, a separator or a path outside the corpus fails the test named
-    // for that concern.
-
-    fn class_rule(rel: &str) -> String {
-        let p = Path::new(rel);
-        let class = p
-            .parent()
-            .and_then(Path::file_name)
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let file = p
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        in_class(&class, &file)
-    }
+    // Each row is `(input, strict, tolerant)`. A change to one rule's handling of an
+    // extension, a separator or a path outside the corpus fails the test named for that
+    // concern.
 
     #[test]
     fn each_rule_strips_the_extension_it_names() {
-        for (rel, strict, tolerant, class) in [
-            (".yidam/corpus/a/x.yml", Some("a/x"), "a/x", "a/x"),
-            (".yidam/corpus/a/x.md", None, "a/x.md", "a/x"),
-            (".yidam/corpus/a/x.yaml", None, "a/x.yaml", "a/x"),
-            (".yidam/corpus/a/a.b.yml", Some("a/a.b"), "a/a.b", "a/a.b"),
-            (
-                ".yidam/corpus/a/x.yml.yml",
-                Some("a/x.yml"),
-                "a/x.yml",
-                "a/x.yml",
-            ),
-            (".yidam/corpus/a/é漢.yml", Some("a/é漢"), "a/é漢", "a/é漢"),
+        for (rel, strict, tolerant) in [
+            (".yidam/corpus/a/x.yml", Some("a/x"), "a/x"),
+            (".yidam/corpus/a/x.md", None, "a/x.md"),
+            (".yidam/corpus/a/x.yaml", None, "a/x.yaml"),
+            (".yidam/corpus/a/a.b.yml", Some("a/a.b"), "a/a.b"),
+            (".yidam/corpus/a/x.yml.yml", Some("a/x.yml"), "a/x.yml"),
+            (".yidam/corpus/a/é漢.yml", Some("a/é漢"), "a/é漢"),
         ] {
             assert_eq!(of_rel(rel).as_deref(), strict, "strict: {rel}");
             assert_eq!(written(rel), tolerant, "tolerant: {rel}");
-            assert_eq!(class_rule(rel), class, "class: {rel}");
         }
     }
 
     #[test]
     fn no_rule_rewrites_a_separator() {
-        for (rel, strict, tolerant, class) in [
-            (
-                r".yidam\corpus\a\x.yml",
-                None,
-                r".yidam\corpus\a\x",
-                r"/.yidam\corpus\a\x",
-            ),
-            (
-                r".yidam/corpus/a\x.yml",
-                Some(r"a\x"),
-                r"a\x",
-                r"corpus/a\x",
-            ),
+        for (rel, strict, tolerant) in [
+            (r".yidam\corpus\a\x.yml", None, r".yidam\corpus\a\x"),
+            (r".yidam/corpus/a\x.yml", Some(r"a\x"), r"a\x"),
         ] {
             assert_eq!(of_rel(rel).as_deref(), strict, "strict: {rel}");
             assert_eq!(written(rel), tolerant, "tolerant: {rel}");
-            // The class rule is fed by `Path`, which splits on `\` where that is a separator.
-            #[cfg(unix)]
-            assert_eq!(class_rule(rel), class, "class: {rel}");
-            #[cfg(not(unix))]
-            let _ = class;
         }
         // Slashing first is the caller's half, and gives the id the forward-slash path has.
         assert_eq!(
@@ -277,18 +212,22 @@ mod tests {
         }
     }
 
+    /// The decision #1637 records: a node below its class directory is its whole path, by
+    /// both rules and with or without the corpus prefix, so `a/b/x.yml` and `c/b/x.yml` are
+    /// two nodes.
     #[test]
-    fn a_nested_node_keeps_its_directories_except_by_the_class_rule() {
+    fn a_nested_node_keeps_its_directories_by_every_rule() {
         let rel = ".yidam/corpus/a/b/x.yml";
         assert_eq!(of_rel(rel).as_deref(), Some("a/b/x"));
         assert_eq!(written(rel), "a/b/x");
-        assert_eq!(class_rule(rel), "b/x");
+        assert_eq!(written("a/b/x.yml"), "a/b/x");
+        assert_ne!(written("a/b/x.yml"), written("c/b/x.yml"));
     }
 }
 
 /// The two link resolvers over one table: [`crate::corpus::resolve_target`], which resolves a
 /// target against the authoring node's path, and [`crate::model::resolve_link_target`], which
-/// resolves it against the node's class directory and answers an id. They are not one function
+/// resolves it against the directory holding the node and answers an id. They are not one function
 /// (#1637), and these pin where they agree and where they do not, so a change that merges them
 /// has to say which way each disagreement went.
 #[cfg(test)]

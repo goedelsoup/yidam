@@ -28,7 +28,7 @@ fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<
 /// ```text
 /// manifest.yml          provenance + counts (see fields below)
 /// corpus/<name>.ont.yml class schema files
-/// corpus/<class>/<name>.yml instance files
+/// corpus/<class>/<name>.yml instance files, each at its path under the corpus directory
 /// skills/<name>.md      skill markdown files
 /// decisions/<name>.yml  decision record files
 /// index/corpus.md       rendered instance table
@@ -141,11 +141,7 @@ pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
         add_bytes(&mut tar, &format!("corpus/{}", cls.filename), &cls.content)?;
     }
     for inst in &model.instances {
-        add_bytes(
-            &mut tar,
-            &format!("corpus/{}/{}", inst.class, inst.filename),
-            &inst.content,
-        )?;
+        add_bytes(&mut tar, &format!("corpus/{}", inst.rel), &inst.content)?;
     }
     for skill in &model.skills {
         add_bytes(
@@ -520,5 +516,35 @@ mod tests {
             resolved,
             ["corpus/basin/beta.yml", "corpus/reach/alpha.yml"]
         );
+    }
+
+    /// #1637: a bundle carries each node below its class directory at its own path, so the two
+    /// `x` nodes are two files and not one written twice, and the dependency reader names each
+    /// node it unpacks by the id the producing corpus has for it.
+    #[test]
+    fn a_nested_node_survives_the_round_trip_through_a_dependency() {
+        use crate::model::nested_fixture;
+
+        let bytes = render_bundle(&nested_fixture::model()).unwrap();
+        let mut corpus: Vec<String> = archive_entries(&bytes)
+            .into_iter()
+            .map(|(p, _)| p)
+            .filter(|p| p.starts_with("corpus/"))
+            .collect();
+        corpus.sort();
+        assert_eq!(
+            corpus,
+            nested_fixture::IDS.map(|id| format!("corpus/{id}.yml")),
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::deps::extract_bundle(&bytes, &crate::paths::tonpa_dir(root).join("dep")).unwrap();
+        let nodes = crate::model::dependency_nodes(root, "dep");
+        let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, nested_fixture::IDS);
+        let classes: Vec<&str> = nodes.iter().map(|n| n.class.as_str()).collect();
+        assert_eq!(classes, ["b", "b", "a", "b"]);
+        assert_eq!(nodes[0].links, [("a/b/y".to_string(), "cites".to_string())]);
     }
 }

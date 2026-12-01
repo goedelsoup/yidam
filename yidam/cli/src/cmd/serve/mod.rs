@@ -1715,4 +1715,29 @@ mod tests {
         let reason = entry("reach").expect_err("reach.ont.yml does not parse");
         assert!(!reason.is_empty(), "the refusal carries a reason");
     }
+
+    /// #1637: what `list_nodes` lists from a corpus on disk names each `x` node by its whole
+    /// path. The class it shows is the directory holding the file, as it was.
+    #[test]
+    fn list_nodes_names_a_nested_node_by_its_whole_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::model::nested_fixture::stage(tmp.path());
+        let mut state = ServerState::load(tmp.path()).unwrap();
+        let result = super::tools::call(&mut state, "list_nodes", &serde_json::json!({}));
+        let listed = &result["structuredContent"]["nodes"];
+        let ids: Vec<&str> = listed
+            .as_array()
+            .unwrap_or_else(|| panic!("{result}"))
+            .iter()
+            .filter_map(|n| n["id"].as_str())
+            .collect();
+        assert_eq!(ids, crate::model::nested_fixture::IDS, "{result}");
+        let classes: Vec<&str> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|n| n["class"].as_str())
+            .collect();
+        assert_eq!(classes, ["b", "b", "a", "b"], "{result}");
+    }
 }
