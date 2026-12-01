@@ -256,26 +256,37 @@ impl Cache {
                 push_if_file(&mut out, path, pid);
             }
         }
-        let algo = self.root.join("sha256");
-        if !algo.is_dir() {
-            return Ok(out);
-        }
-        for shard in read_dir_sorted(&algo)? {
-            if !shard.is_dir() {
-                continue;
-            }
-            for path in read_dir_sorted(&shard)? {
-                if let Some(pid) = part_pid(&path) {
-                    push_if_file(&mut out, path, pid);
-                }
-            }
-        }
+        out.extend(part_files(&self.root)?);
         out.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(out)
     }
 }
 
-/// A temporary file a cache writer left behind — see [`Cache::leftovers`].
+/// Every `sha256/<shard>/.<digest>.<pid>.part` under `root` that is a regular file, in a
+/// stable order. Shared by the cache and a `file://` store, which lay artifacts out alike and
+/// whose writers name a temporary alike. Nothing when `root` or `sha256/` is not a directory.
+pub(super) fn part_files(root: &Path) -> Result<Vec<Leftover>> {
+    let mut out = Vec::new();
+    let algo = root.join("sha256");
+    if !algo.is_dir() {
+        return Ok(out);
+    }
+    for shard in read_dir_sorted(&algo)? {
+        if !shard.is_dir() {
+            continue;
+        }
+        for path in read_dir_sorted(&shard)? {
+            if let Some(pid) = part_pid(&path) {
+                push_if_file(&mut out, path, pid);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
+}
+
+/// A temporary file a writer left behind in the cache or in a `file://` store — see
+/// [`Cache::leftovers`] and [`super::FileStore::temporaries`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leftover {
     pub path: PathBuf,

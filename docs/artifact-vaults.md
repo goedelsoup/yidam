@@ -168,6 +168,11 @@ and there the cache is the only copy.
 It also sweeps the `.part` and `.packing` files an interrupted write left, under the same `--yes`.
 A file whose process is still running is a write in progress, and is left alone.
 
+A `file://` store can hold a `.part` file too, from a `vault push` that was cut off. Another machine
+may share that directory, so a process id there proves nothing. `gc` decides by age instead.
+A store temporary over 24 hours old is listed, and `--yes` removes it. A younger one is counted
+and left. `gc` reads only stores that are directories; it opens no other kind.
+
 ## What to run when something looks wrong
 
 | | |

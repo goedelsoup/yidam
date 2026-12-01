@@ -29,9 +29,13 @@ use super::config::VaultConfig;
 
 /// A place bytes can be kept, addressed by content.
 ///
-/// Deliberately three verbs. A store is not asked to list itself, and nothing in RFC-0023
-/// ever enumerates one: every artifact a repository cares about is named by a committed
-/// record, so the questions are always about a digest somebody already has.
+/// Deliberately three verbs. A store is not asked to list itself through this trait: every
+/// artifact a repository cares about is named by a committed record, so the questions are
+/// always about a digest somebody already has.
+///
+/// One thing does read a store's contents, and only a store that is a directory:
+/// `vault gc` lists the temporaries an interrupted `put` left there, through
+/// [`FileStore::temporaries`] (#1704). No other backend is read that way.
 pub trait Store {
     /// Where this store is, for a message. Never a credential.
     fn describe(&self) -> String;
@@ -68,8 +72,8 @@ pub trait Store {
 /// `default`. See [`super::creds`] for why that asymmetry is deliberate.
 pub fn open(vault: &str, cfg: &VaultConfig) -> Result<Box<dyn Store>> {
     let url = cfg.url.trim();
-    if let Some(rest) = url.strip_prefix("file://") {
-        return Ok(Box::new(FileStore::new(file_url_path(rest, url)?)));
+    if let Some(root) = file_store_root(url) {
+        return Ok(Box::new(FileStore::new(root?)));
     }
     if url.starts_with("s3://") {
         #[cfg(feature = "vault-s3")]
@@ -89,6 +93,16 @@ pub fn open(vault: &str, cfg: &VaultConfig) -> Result<Box<dyn Store>> {
          Supported: `file:///path/to/directory`. `s3://bucket/prefix` is specified in \
          RFC-0023 and not yet built."
     )
+}
+
+/// The directory a `file://` vault url names, or `None` for a url of any other scheme.
+///
+/// Reads the url and nothing else: no store is opened and no client is built, so a caller can
+/// ask it of every declared vault without reaching one that is not on this filesystem.
+pub fn file_store_root(url: &str) -> Option<Result<PathBuf>> {
+    let url = url.trim();
+    url.strip_prefix("file://")
+        .map(|rest| file_url_path(rest, url))
 }
 
 /// The filesystem path a `file://` url names.
@@ -166,6 +180,16 @@ impl FileStore {
             .join(hash.shard())
             .join(hash.as_str())
     }
+
+    /// Every `.<digest>.<pid>.part` file [`Store::put`] writes in this store, in a stable
+    /// order. A put that was killed between its copy and its rename leaves one.
+    ///
+    /// **This lists; it does not judge.** A file listed here may be a put still running, here or
+    /// on another machine sharing the directory, so the pid in its name says nothing a reader
+    /// can check. Nothing when the store's directory does not exist.
+    pub fn temporaries(&self) -> Result<Vec<super::Leftover>> {
+        super::cache::part_files(&self.root)
+    }
 }
 
 impl Store for FileStore {
@@ -208,10 +232,20 @@ impl Store for FileStore {
         std::fs::create_dir_all(dir)
             .with_context(|| format!("creating {} in the vault", dir.display()))?;
         let tmp = temp_beside(&dest, hash);
-        std::fs::copy(src, &tmp)
-            .with_context(|| format!("copying {} into {}", src.display(), self.describe()))?;
-        std::fs::rename(&tmp, &dest)
-            .with_context(|| format!("moving {} into place at {}", tmp.display(), dest.display()))
+        let written = std::fs::copy(src, &tmp)
+            .with_context(|| format!("copying {} into {}", src.display(), self.describe()))
+            .and_then(|_| {
+                std::fs::rename(&tmp, &dest).with_context(|| {
+                    format!("moving {} into place at {}", tmp.display(), dest.display())
+                })
+            });
+        // A failed copy or rename leaves the temporary in a store other machines may read, and
+        // nothing else will remove it (#1704). Best effort: the error worth reporting is the
+        // one that stopped the put, not a second one from tidying up after it.
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written
     }
 }
 
@@ -374,5 +408,72 @@ mod tests {
         let cache = super::super::Cache::at(&root);
         let hash = ContentHash::of_bytes(b"anything");
         assert_eq!(store.path_of(&hash), cache.path_of(&hash));
+    }
+
+    /// The files in a store's shard directory, by name.
+    fn shard_names(store: &FileStore, hash: &ContentHash) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(store.path_of(hash).parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// **A put whose rename fails takes its temporary with it (#1704).** A directory where the
+    /// artifact belongs lets the copy succeed and makes the rename fail. The error is the
+    /// rename's, as before, and the store holds nothing a later reader would take for a write.
+    #[test]
+    fn a_put_whose_rename_fails_leaves_no_temporary_in_the_store() {
+        let tmp = TempDir::new().unwrap();
+        let store = FileStore::new(tmp.path().join("vault"));
+        let src = file_with(tmp.path(), "a", b"bytes");
+        let hash = ContentHash::of_file(&src).unwrap();
+        std::fs::create_dir_all(store.path_of(&hash)).unwrap();
+
+        let err = format!("{:#}", store.put(&hash, &src).unwrap_err());
+        assert!(err.contains("moving"), "the rename's error: {err}");
+        assert_eq!(shard_names(&store, &hash), vec![hash.as_str().to_string()]);
+        assert_eq!(store.temporaries().unwrap(), Vec::new());
+    }
+
+    /// `temporaries` lists exactly the name `put` writes: a digest under its own shard and a
+    /// pid. A misfiled digest, a `.packing` file, a person's file and a directory are not
+    /// listed, and a store whose directory does not exist lists nothing.
+    #[test]
+    fn a_store_lists_exactly_the_temporaries_a_put_names() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("vault");
+        let store = FileStore::new(&root);
+        assert_eq!(store.temporaries().unwrap(), Vec::new(), "no directory");
+
+        let digest = "de".to_string() + &"a".repeat(62);
+        let part = root.join(format!("sha256/de/.{digest}.42.part"));
+        std::fs::create_dir_all(part.parent().unwrap()).unwrap();
+        std::fs::write(&part, b"partial").unwrap();
+        for other in [
+            format!("sha256/ab/.{digest}.42.part"),
+            format!("sha256/de/.{digest}.part"),
+            "sha256/de/notes.txt".to_string(),
+            ".index.42.packing".to_string(),
+        ] {
+            let p = root.join(other);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"not a put's").unwrap();
+        }
+        std::fs::create_dir_all(root.join(format!("sha256/de/.{digest}.7.part"))).unwrap();
+
+        let listed = store.temporaries().unwrap();
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!((&listed[0].path, listed[0].bytes), (&part, 7));
+    }
+
+    #[test]
+    fn only_a_file_url_names_a_store_directory() {
+        let root = file_store_root("file:///mnt/archive").unwrap().unwrap();
+        assert_eq!(root, PathBuf::from("/mnt/archive"));
+        assert!(file_store_root("file://mnt/archive").unwrap().is_err());
+        assert!(file_store_root("ftp://example.invalid/vault").is_none());
+        assert!(file_store_root("gopher://nope").is_none());
     }
 }

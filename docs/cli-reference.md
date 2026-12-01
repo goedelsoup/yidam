@@ -1893,6 +1893,12 @@ computable, because every pointer into a vault is a committed file. It deletes n
 It also reports the `.part` and `.packing` files an interrupted write left in the cache.
 Each is named for the process that wrote it. One whose process is still running is left alone.
 
+It reads each `file://` store the repository declares for the `.part` files a cut-off `vault push` left.
+Another machine may share a store directory, so there age decides, not the process. A file over
+24 hours old is listed under its store and removed by `--yes`. A younger one may be a write in
+progress, and is counted and left. A store that cannot be read is named, and the run exits
+nonzero. A store of any other scheme is never opened.
+
 **Read the list before you pass it.** The cache is machine-wide and shared by every yidam
 repository on this machine. An artifact another one names looks exactly like an orphan from here.
 Usually deleting one costs a re-fetch. The exception is an artifact recorded `vault: none`, which
