@@ -2938,6 +2938,158 @@ fn gc_with_one_orphan_and_no_temporary_prints_only_the_artifact_line() {
     );
 }
 
+// ── what an interrupted put left in a file:// store (#1704) ──────────────────
+
+/// The journalism example, with its two `s3://` vaults replaced by `config`.
+fn journalism(config: &str) -> tempfile::TempDir {
+    let tmp = common::stage(
+        &common::repo_root().join("examples/journalism"),
+        "the journalism example",
+    );
+    std::fs::write(tmp.path().join(".yidam/config.toml"), config).unwrap();
+    tmp
+}
+
+/// A temporary as `FileStore::put` names it, in `store`, last written `age` ago.
+fn store_temporary(store: &Path, pid: u32, age: std::time::Duration) -> (String, PathBuf) {
+    let digest = "de".to_string() + &"b".repeat(62);
+    let name = format!("sha256/de/.{digest}.{pid}.part");
+    let path = write(&store.join(&name), b"partial");
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(std::time::SystemTime::now() - age)
+        .unwrap();
+    (name, path)
+}
+
+const HOUR: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// **A store temporary over a day old is listed and removed under `--yes`.** The pid in its
+/// name is this test's own, so the cache's rule would call it live: in a store, only its age
+/// is read.
+#[test]
+fn gc_removes_a_store_temporary_over_a_day_old_under_yes() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = journalism(&vault_config(store.path()));
+    let cache = tmp.path().join("cache");
+    let (name, path) = store_temporary(store.path(), std::process::id(), 25 * HOUR);
+
+    let said = run(tmp.path(), &cache, &["vault", "gc"]).ok().said();
+    let header = format!("file://{}  (vault `default`)", store.path().display());
+    assert!(said.contains(&header), "names the store: {said}");
+    assert!(
+        said.contains("1 left by an interrupted write over 24 hours ago"),
+        "{said}"
+    );
+    assert!(said.contains(&name), "{said}");
+    assert!(said.contains("Nothing was deleted"), "{said}");
+    assert!(path.is_file(), "without --yes nothing moves: {said}");
+
+    let said = run(tmp.path(), &cache, &["vault", "gc", "--yes"])
+        .ok()
+        .said();
+    assert!(
+        said.contains(&format!(
+            "Removed 1 interrupted write(s) from file://{}",
+            store.path().display()
+        )),
+        "{said}"
+    );
+    assert!(!path.exists(), "{said}");
+}
+
+/// **A store temporary under a day old is left under `--yes`**: it may be a put on another
+/// machine that is still writing, and its pid says nothing about that machine.
+#[test]
+fn gc_leaves_a_store_temporary_under_a_day_old_under_yes() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = journalism(&vault_config(store.path()));
+    let cache = tmp.path().join("cache");
+    let (name, path) = store_temporary(store.path(), 999_999, HOUR);
+
+    let said = run(tmp.path(), &cache, &["vault", "gc", "--yes"])
+        .ok()
+        .said();
+    assert!(
+        said.contains("1 not over 24 hours old, possibly a write in progress, left alone"),
+        "{said}"
+    );
+    assert!(
+        !said.contains(&name),
+        "a young temporary is counted, not named: {said}"
+    );
+    assert!(
+        !said.contains("from file://"),
+        "nothing was removed: {said}"
+    );
+    assert!(path.is_file(), "{said}");
+}
+
+/// **gc reads only `file://` stores.** An `ftp://` vault beside a `file://` one is not opened
+/// and not asked anything; the run lists the `file://` store and exits 0. Its host is
+/// `.invalid`, so a request would fail rather than reach anyone.
+#[test]
+fn gc_reads_a_file_store_and_asks_no_other_scheme_anything() {
+    let store = tempfile::tempdir().unwrap();
+    let config = format!(
+        "[vault.default]\nurl = \"file://{}\"\naudience = \"the test suite\"\n\
+         holds = [\"index\", \"embeddings\", \"bundle\"]\n\
+         [vault.sources]\nurl = \"ftp://example.invalid/vault\"\naudience = \"the sangha only\"\n\
+         holds = [\"catalog\"]\n",
+        store.path().display()
+    );
+    let tmp = journalism(&config);
+    let cache = tmp.path().join("cache");
+    let (name, path) = store_temporary(store.path(), 42, 25 * HOUR);
+
+    let said = run(tmp.path(), &cache, &["vault", "gc", "--yes"])
+        .ok()
+        .said();
+    assert!(said.contains(&name), "{said}");
+    assert!(!said.contains("ftp://"), "{said}");
+    assert!(!path.exists(), "{said}");
+}
+
+/// **Two vaults naming one directory are one store**, read and listed once under both names.
+#[test]
+fn gc_reads_a_store_two_vaults_name_once() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = journalism(&two_vaults(store.path(), "index", store.path(), "catalog"));
+    let cache = tmp.path().join("cache");
+    let (name, _) = store_temporary(store.path(), 42, 25 * HOUR);
+
+    let said = run(tmp.path(), &cache, &["vault", "gc"]).ok().said();
+    assert_eq!(said.matches(&name).count(), 1, "{said}");
+    assert!(said.contains("(vaults `default`, `sources`)"), "{said}");
+}
+
+/// **A store that cannot be read fails the run**, with or without `--yes`. A `file://` url
+/// that names no absolute directory is such a store: the listing names the url and the
+/// vault and says why, and the error counts it.
+#[test]
+fn gc_exits_nonzero_when_a_store_cannot_be_read() {
+    let tmp = journalism(
+        "[vault.default]\nurl = \"file://relative/dir\"\naudience = \"the test suite\"\n",
+    );
+    let cache = tmp.path().join("cache");
+
+    for args in [&["vault", "gc"][..], &["vault", "gc", "--yes"][..]] {
+        let r = run(tmp.path(), &cache, args);
+        let said = r.failed().said();
+        assert!(
+            r.stdout
+                .contains("file://relative/dir  (vault `default`)\n  could not be read: "),
+            "{args:?}: {said}"
+        );
+        assert!(said.contains("absolute"), "says why: {args:?}: {said}");
+        assert!(
+            r.stderr
+                .trim_end()
+                .ends_with("Error: 1 store could not be read."),
+            "{args:?}: {said}"
+        );
+    }
+}
+
 /// A content address is useless for opening. `materialize` gives it a name and an extension.
 #[test]
 fn materialize_gives_a_cached_artifact_a_name_a_person_can_open() {

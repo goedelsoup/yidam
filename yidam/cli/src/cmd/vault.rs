@@ -2095,17 +2095,26 @@ fn live_set(root: &Path) -> Result<std::collections::BTreeSet<ContentHash>> {
 /// `.packing` file whose process has exited. Each is named for the process writing it, so a
 /// file whose process is still running is a write in progress, and is reported but never
 /// removed. The question is asked again just before each removal.
+///
+/// **And the `.part` files an interrupted `put` left in a `file://` store (#1704).** A pid
+/// says nothing there, because two machines can share the directory, so age decides: one
+/// older than [`STORE_TEMPORARY_EXPIRES`] is an interrupted write, and a younger one may be a
+/// put in progress and is left. A store of any other scheme is never opened.
 fn gc(at: Option<&Path>, yes: bool) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
+    let stores = store_dirs(&load_yidam_config(&root)?.vault);
     let cache = cache()?;
-    let plan = plan_gc(&cache, &live_set(&root)?, &Disk)?;
+    let plan = plan_gc(&cache, &live_set(&root)?, &stores, &Disk)?;
     print!("{}", gc_listing(&plan, yes));
-    let Some(outcome) = reclaim(&plan, yes, &Disk, &mut render_gc_step) else {
-        return Ok(());
-    };
-    print!("{}", gc_summary(&plan, &outcome));
-    outcome.verdict()
+    let outcome = reclaim(&plan, yes, &Disk, &mut render_gc_step);
+    if let Some(outcome) = &outcome {
+        print!("{}", gc_summary(&plan, outcome));
+    }
+    gc_verdict(
+        outcome.as_ref().map_or(0, GcOutcome::failed),
+        plan.unreadable(),
+    )
 }
 
 // ── gc: decide, then remove, then say (#1643) ────────────────────────────────
@@ -2121,8 +2130,12 @@ fn gc(at: Option<&Path>, yes: bool) -> Result<()> {
 trait Sweeper {
     /// Whether the process a temporary is named for is still running.
     fn still_writing(&self, l: &vault::Leftover) -> bool;
-    /// Remove one file from the cache.
+    /// Remove one file from the cache or a store.
     fn remove(&self, path: &Path) -> std::io::Result<()>;
+    /// The time a store temporary's age is measured to.
+    fn now(&self) -> std::time::SystemTime;
+    /// When a file in a store was last written.
+    fn modified(&self, path: &Path) -> std::io::Result<std::time::SystemTime>;
 }
 
 /// This machine's processes and its disk.
@@ -2136,6 +2149,129 @@ impl Sweeper for Disk {
     fn remove(&self, path: &Path) -> std::io::Result<()> {
         std::fs::remove_file(path)
     }
+
+    fn now(&self) -> std::time::SystemTime {
+        std::time::SystemTime::now()
+    }
+
+    fn modified(&self, path: &Path) -> std::io::Result<std::time::SystemTime> {
+        std::fs::symlink_metadata(path)?.modified()
+    }
+}
+
+/// How long a `.part` file sits in a store before `gc` takes it for an interrupted write
+/// (#1704). A put copies one artifact; a day is longer than any copy, and a younger file may
+/// be a put running now on another machine that shares the directory.
+const STORE_TEMPORARY_EXPIRES: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Whether a store temporary last written at `modified` is older than
+/// [`STORE_TEMPORARY_EXPIRES`] at `now`. Exactly that old, written in the future, or of a time
+/// that cannot be read, it is not: each is left.
+fn expired(now: std::time::SystemTime, modified: &std::io::Result<std::time::SystemTime>) -> bool {
+    modified.as_ref().is_ok_and(|m| {
+        now.duration_since(*m)
+            .is_ok_and(|age| age > STORE_TEMPORARY_EXPIRES)
+    })
+}
+
+/// A directory one or more `file://` vaults name.
+#[derive(Debug, PartialEq, Eq)]
+struct StoreDir {
+    /// `file://<dir>`, or the url itself when it names no directory.
+    label: String,
+    /// The vaults that name it, in order.
+    vaults: Vec<String>,
+    /// The directory, or why the url names none.
+    root: std::result::Result<PathBuf, String>,
+}
+
+/// The directories the repository's `file://` vaults name, each once. A url of any other
+/// scheme is skipped by its text: no store is opened and no client is built.
+fn store_dirs(declared: &BTreeMap<String, vault::VaultConfig>) -> Vec<StoreDir> {
+    let mut out: Vec<StoreDir> = Vec::new();
+    let mut seen: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for (name, cfg) in declared {
+        let Some(root) = vault::file_store_root(&cfg.url) else {
+            continue;
+        };
+        let root = match root {
+            Ok(root) => root,
+            Err(e) => {
+                out.push(StoreDir {
+                    label: cfg.url.trim().to_string(),
+                    vaults: vec![name.clone()],
+                    root: Err(format!("{e:#}")),
+                });
+                continue;
+            }
+        };
+        // Two spellings of one directory are one store, read once.
+        let key = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        if let Some(&i) = seen.get(&key) {
+            out[i].vaults.push(name.clone());
+            continue;
+        }
+        seen.insert(key, out.len());
+        out.push(StoreDir {
+            label: format!("file://{}", root.display()),
+            vaults: vec![name.clone()],
+            root: Ok(root),
+        });
+    }
+    out
+}
+
+/// What a `gc` found in one store.
+struct StorePlan {
+    label: String,
+    vaults: Vec<String>,
+    root: PathBuf,
+    /// Removed: temporaries older than [`STORE_TEMPORARY_EXPIRES`] — unless one is no longer
+    /// by the time the sweep reaches it.
+    expired: Vec<vault::Leftover>,
+    /// Kept: not older, or of an age that cannot be read. Possibly a put in progress.
+    recent: Vec<vault::Leftover>,
+    /// Why the store could not be read, when it could not.
+    unreadable: Option<String>,
+}
+
+impl StorePlan {
+    fn is_clean(&self) -> bool {
+        self.expired.is_empty() && self.recent.is_empty() && self.unreadable.is_none()
+    }
+}
+
+/// Sort the temporaries in each store by age. Lists the stores; removes nothing.
+fn plan_stores(stores: &[StoreDir], sweeper: &dyn Sweeper) -> Vec<StorePlan> {
+    let now = sweeper.now();
+    stores
+        .iter()
+        .map(|s| {
+            let mut plan = StorePlan {
+                label: s.label.clone(),
+                vaults: s.vaults.clone(),
+                root: s.root.clone().unwrap_or_default(),
+                expired: Vec::new(),
+                recent: Vec::new(),
+                unreadable: None,
+            };
+            let listed = match &s.root {
+                Ok(root) => vault::FileStore::new(root)
+                    .temporaries()
+                    .map_err(|e| format!("{e:#}")),
+                Err(e) => Err(e.clone()),
+            };
+            match listed {
+                Ok(temporaries) => {
+                    (plan.expired, plan.recent) = temporaries
+                        .into_iter()
+                        .partition(|l| expired(now, &sweeper.modified(&l.path)));
+                }
+                Err(e) => plan.unreadable = Some(e),
+            }
+            plan
+        })
+        .collect()
 }
 
 /// What a `gc` would remove and what it keeps, settled before anything is removed.
@@ -2151,12 +2287,24 @@ struct GcPlan<'a> {
     stale: Vec<vault::Leftover>,
     /// Kept because its process is running: a write in progress.
     writing: Vec<vault::Leftover>,
+    /// Each `file://` store the repository declares, once.
+    stores: Vec<StorePlan>,
 }
 
 impl GcPlan<'_> {
     /// Whether there is nothing for `--yes` to remove.
     fn removes_nothing(&self) -> bool {
-        self.unreferenced.is_empty() && self.stale.is_empty()
+        self.unreferenced.is_empty()
+            && self.stale.is_empty()
+            && self.stores.iter().all(|s| s.expired.is_empty())
+    }
+
+    /// How many stores could not be read.
+    fn unreadable(&self) -> usize {
+        self.stores
+            .iter()
+            .filter(|s| s.unreadable.is_some())
+            .count()
     }
 }
 
@@ -2165,6 +2313,7 @@ impl GcPlan<'_> {
 fn plan_gc<'a>(
     cache: &'a Cache,
     live: &std::collections::BTreeSet<ContentHash>,
+    stores: &[StoreDir],
     sweeper: &dyn Sweeper,
 ) -> Result<GcPlan<'a>> {
     let mut unreferenced = Vec::new();
@@ -2187,6 +2336,7 @@ fn plan_gc<'a>(
         unreferenced,
         stale,
         writing,
+        stores: plan_stores(stores, sweeper),
     })
 }
 
@@ -2251,6 +2401,9 @@ fn gc_listing(plan: &GcPlan<'_>, yes: bool) -> String {
             writing.len()
         );
     }
+    for store in plan.stores.iter().filter(|s| !s.is_clean()) {
+        store_listing(&mut out, store);
+    }
     if plan.removes_nothing() {
         return out;
     }
@@ -2276,6 +2429,65 @@ fn gc_listing(plan: &GcPlan<'_>, yes: bool) -> String {
     out
 }
 
+/// One store's part of the listing. Nothing for a clean store, so a repository whose stores
+/// hold no temporary lists what it listed before #1704.
+fn store_listing(out: &mut String, store: &StorePlan) {
+    let names = store
+        .vaults
+        .iter()
+        .map(|v| format!("`{v}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let noun = if store.vaults.len() == 1 {
+        "vault"
+    } else {
+        "vaults"
+    };
+    let _ = writeln!(out);
+    let _ = writeln!(out, "{}  ({noun} {names})", store.label);
+    if let Some(e) = &store.unreadable {
+        let _ = writeln!(out, "  could not be read: {e}");
+        return;
+    }
+    if !store.expired.is_empty() {
+        let total: u64 = store.expired.iter().map(|l| l.bytes).sum();
+        let _ = writeln!(
+            out,
+            "  {} left by an interrupted write over 24 hours ago, {}",
+            store.expired.len(),
+            human_size(total)
+        );
+        let _ = writeln!(out);
+        for l in &store.expired {
+            let _ = writeln!(
+                out,
+                "  {}  {}",
+                store_temporary_name(store, l),
+                human_size(l.bytes)
+            );
+        }
+        if !store.recent.is_empty() {
+            let _ = writeln!(out);
+        }
+    }
+    if !store.recent.is_empty() {
+        let _ = writeln!(
+            out,
+            "  {} not over 24 hours old, possibly a write in progress, left alone",
+            store.recent.len()
+        );
+    }
+}
+
+/// A store temporary's path under the store's directory, which the listing has printed.
+fn store_temporary_name(store: &StorePlan, l: &vault::Leftover) -> String {
+    l.path
+        .strip_prefix(&store.root)
+        .unwrap_or(&l.path)
+        .display()
+        .to_string()
+}
+
 /// One thing a sweep did, in the order it did it.
 #[derive(Debug, PartialEq, Eq)]
 enum GcStep {
@@ -2298,6 +2510,13 @@ enum GcStep {
         name: String,
         error: String,
     },
+    /// Removed from a store: older than a day when the plan was made and when it was reached.
+    Expired(vault::Leftover),
+    /// Left in a store: not older than a day when it was reached, or of an age that could not
+    /// be read then.
+    Renewed(vault::Leftover),
+    /// Gone from a store before it was removed: its put finished. Not a failure.
+    Finished(vault::Leftover),
 }
 
 /// What a sweep did.
@@ -2333,15 +2552,25 @@ impl GcOutcome {
             .filter(|s| matches!(s, GcStep::Unremoved { .. } | GcStep::Unswept { .. }))
             .count()
     }
+}
 
-    /// An error naming how many files are still there that the plan said to remove.
-    fn verdict(&self) -> Result<()> {
-        let failed = self.failed();
-        if failed > 0 {
-            bail!("{failed} could not be removed.");
-        }
-        Ok(())
+/// A run's error: how many files the plan said to remove are still there, and how many stores
+/// could not be read, with or without `--yes`.
+fn gc_verdict(failed: usize, unreadable: usize) -> Result<()> {
+    let mut said = Vec::new();
+    if failed > 0 {
+        said.push(format!("{failed} could not be removed"));
     }
+    if unreadable > 0 {
+        said.push(format!(
+            "{unreadable} store{} could not be read",
+            if unreadable == 1 { "" } else { "s" }
+        ));
+    }
+    if !said.is_empty() {
+        bail!("{}.", said.join("; "));
+    }
+    Ok(())
 }
 
 /// What `--yes` buys: the sweep, and nothing without it. `None` is a run that removed nothing
@@ -2402,6 +2631,32 @@ fn sweep_gc(plan: &GcPlan<'_>, sweeper: &dyn Sweeper, emit: &mut dyn FnMut(&GcSt
             }),
         }
     }
+    // A store temporary's age is asked again just before its removal: a put that started
+    // since the listing may have written one under the same name.
+    for l in plan.stores.iter().flat_map(|s| &s.expired) {
+        let modified = sweeper.modified(&l.path);
+        if modified
+            .as_ref()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            log.push(GcStep::Finished(l.clone()));
+            continue;
+        }
+        if !expired(sweeper.now(), &modified) {
+            log.push(GcStep::Renewed(l.clone()));
+            continue;
+        }
+        match sweeper.remove(&l.path) {
+            Ok(()) => log.push(GcStep::Expired(l.clone())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                log.push(GcStep::Finished(l.clone()));
+            }
+            Err(e) => log.push(GcStep::Unswept {
+                name: l.path.display().to_string(),
+                error: e.to_string(),
+            }),
+        }
+    }
     GcOutcome { steps: log.steps }
 }
 
@@ -2439,7 +2694,13 @@ fn render_gc_step(step: &GcStep) {
     match step {
         GcStep::Unremoved { hash, error } => eprintln!("could not remove {hash}: {error}"),
         GcStep::Unswept { name, error } => eprintln!("could not remove {name}: {error}"),
-        GcStep::Reclaimed { .. } | GcStep::Removed(..) | GcStep::Swept(_) | GcStep::Spared(_) => {}
+        GcStep::Reclaimed { .. }
+        | GcStep::Removed(..)
+        | GcStep::Swept(_)
+        | GcStep::Spared(_)
+        | GcStep::Expired(_)
+        | GcStep::Renewed(_)
+        | GcStep::Finished(_) => {}
     }
 }
 
@@ -2461,6 +2722,43 @@ fn gc_summary(plan: &GcPlan<'_>, outcome: &GcOutcome) -> String {
             out,
             "Left {spared} alone: a running process now has its pid."
         );
+    }
+    for store in plan.stores.iter().filter(|s| !s.expired.is_empty()) {
+        // A step is this store's when this store's plan listed its file. A prefix test would
+        // also claim the files of a store nested inside this one.
+        let mine = |l: &vault::Leftover| store.expired.iter().any(|e| e.path == l.path);
+        let named = |name: &str| {
+            store
+                .expired
+                .iter()
+                .any(|e| e.path.display().to_string() == name)
+        };
+        let (mut removed, mut bytes, mut failed, mut left) = (0usize, 0u64, 0usize, 0usize);
+        for step in &outcome.steps {
+            match step {
+                GcStep::Expired(l) if mine(l) => {
+                    removed += 1;
+                    bytes += l.bytes;
+                }
+                GcStep::Renewed(l) | GcStep::Finished(l) if mine(l) => left += 1,
+                GcStep::Unswept { name, .. } if named(name) => failed += 1,
+                _ => {}
+            }
+        }
+        let _ = writeln!(
+            out,
+            "Removed {removed} interrupted write(s) from {}, {}{}.",
+            store.label,
+            human_size(bytes),
+            could_not_be_removed(failed)
+        );
+        if left > 0 {
+            let _ = writeln!(
+                out,
+                "Left {left} in {}: not over 24 hours old when reached, or already gone.",
+                store.label
+            );
+        }
     }
     out
 }
@@ -5102,6 +5400,18 @@ mod tests {
         refuse: Option<PathBuf>,
         /// More paths the disk says no to.
         refuse_also: Vec<PathBuf>,
+        /// When a store file was last written, by path: `None` is a time that cannot be read.
+        /// A path not here answers with its real modification time.
+        written: RefCell<BTreeMap<PathBuf, Option<std::time::SystemTime>>>,
+    }
+
+    /// The time every recorder reads as now, so no test depends on the wall clock.
+    fn now() -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(2_000_000_000)
+    }
+
+    fn hours(n: u64) -> std::time::Duration {
+        std::time::Duration::from_secs(n * 60 * 60)
     }
 
     impl Sweeper for Recorder {
@@ -5115,6 +5425,19 @@ mod tests {
                 return Err(std::io::Error::other("the disk said no"));
             }
             std::fs::remove_file(path)
+        }
+
+        fn now(&self) -> std::time::SystemTime {
+            now()
+        }
+
+        fn modified(&self, path: &Path) -> std::io::Result<std::time::SystemTime> {
+            let real = std::fs::symlink_metadata(path)?.modified();
+            match self.written.borrow().get(path) {
+                Some(Some(t)) => Ok(*t),
+                Some(None) => Err(std::io::Error::other("no modification time")),
+                None => real,
+            }
         }
     }
 
@@ -5183,7 +5506,7 @@ mod tests {
         let cache = Cache::at(tmp.path().join("cache"));
         let named = ContentHash::of_bytes(b"not cached");
         let r = recorder();
-        let plan = plan_gc(&cache, &live(&[&named]), &r).unwrap();
+        let plan = plan_gc(&cache, &live(&[&named]), &[], &r).unwrap();
 
         let want = format!(
             "{}\n  1 artifact named by this repository\n  nothing unreferenced.\n",
@@ -5194,7 +5517,7 @@ mod tests {
         assert!(reclaim(&plan, true, &r, &mut quiet).is_none());
         assert!(r.removed.borrow().is_empty());
 
-        let empty = plan_gc(&cache, &live(&[]), &r).unwrap();
+        let empty = plan_gc(&cache, &live(&[]), &[], &r).unwrap();
         assert_eq!(
             gc_listing(&empty, true),
             format!(
@@ -5213,7 +5536,7 @@ mod tests {
         let b = filed(&cache, tmp.path(), "another paper");
         let before = on_disk(&cache);
         let r = recorder();
-        let plan = plan_gc(&cache, &live(&[&a, &b]), &r).unwrap();
+        let plan = plan_gc(&cache, &live(&[&a, &b]), &[], &r).unwrap();
 
         assert!(plan.removes_nothing());
         assert!(plan.writing.is_empty());
@@ -5240,7 +5563,7 @@ mod tests {
             filed(&cache, tmp.path(), "nor this, which is longer"),
         ];
         orphans.sort();
-        let plan = plan_gc(&cache, &live(&[&paper]), &recorder()).unwrap();
+        let plan = plan_gc(&cache, &live(&[&paper]), &[], &recorder()).unwrap();
 
         let size = |h: &ContentHash| std::fs::metadata(cache.path_of(h)).unwrap().len();
         let listed = format!(
@@ -5269,7 +5592,7 @@ mod tests {
         let stale = part(paper.as_str(), EXITED);
         left(&cache, &stale, "partial");
         left(&cache, &format!(".index.{EXITED}.packing"), "packed");
-        let plan = plan_gc(&cache, &live(&[&paper]), &recorder()).unwrap();
+        let plan = plan_gc(&cache, &live(&[&paper]), &[], &recorder()).unwrap();
 
         let listed = format!(
             "{}\n  1 artifact named by this repository\n  nothing unreferenced.\n\n  \
@@ -5295,7 +5618,7 @@ mod tests {
         left(&cache, &writing, "still writing");
         let before = on_disk(&cache);
         let r = recorder();
-        let plan = plan_gc(&cache, &live(&[&paper]), &r).unwrap();
+        let plan = plan_gc(&cache, &live(&[&paper]), &[], &r).unwrap();
 
         assert!(plan.stale.is_empty());
         assert_eq!(plan.writing.len(), 1);
@@ -5334,7 +5657,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let (cache, live, orphan) = crowded(tmp.path());
         let paper = live.iter().next().unwrap().clone();
-        let plan = plan_gc(&cache, &live, &recorder()).unwrap();
+        let plan = plan_gc(&cache, &live, &[], &recorder()).unwrap();
 
         let listed = format!(
             "{}\n  1 artifact named by this repository\n  1 unreferenced, 18 bytes\n\n  \
@@ -5359,7 +5682,7 @@ mod tests {
         let (cache, live, _) = crowded(tmp.path());
         let before = on_disk(&cache);
         let r = recorder();
-        let plan = plan_gc(&cache, &live, &r).unwrap();
+        let plan = plan_gc(&cache, &live, &[], &r).unwrap();
         assert!(!plan.removes_nothing(), "the plan has something to remove");
 
         let mut emitted = 0;
@@ -5378,7 +5701,7 @@ mod tests {
         let (cache, live, orphan) = crowded(tmp.path());
         let paper = live.iter().next().unwrap().clone();
         let r = recorder();
-        let plan = plan_gc(&cache, &live, &r).unwrap();
+        let plan = plan_gc(&cache, &live, &[], &r).unwrap();
 
         let mut named: Vec<PathBuf> = plan
             .unreferenced
@@ -5420,7 +5743,7 @@ mod tests {
             gc_summary(&plan, &outcome),
             "Removed 2 interrupted write(s), 20 bytes.\n"
         );
-        assert!(outcome.verdict().is_ok());
+        assert!(gc_verdict(outcome.failed(), 0).is_ok());
     }
 
     /// A file that cannot be removed is reported, the sweep goes on to the rest, the counts
@@ -5440,7 +5763,7 @@ mod tests {
             refuse: Some(cache.path_of(&orphans[0])),
             ..recorder()
         };
-        let plan = plan_gc(&cache, &live(&[]), &r).unwrap();
+        let plan = plan_gc(&cache, &live(&[]), &[], &r).unwrap();
         let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
 
         assert_eq!(
@@ -5467,7 +5790,7 @@ mod tests {
             "Removed 1 interrupted write(s), 7 bytes.\n"
         );
         assert_eq!(
-            outcome.verdict().unwrap_err().to_string(),
+            gc_verdict(outcome.failed(), 0).unwrap_err().to_string(),
             "1 could not be removed."
         );
     }
@@ -5487,7 +5810,7 @@ mod tests {
             refuse_also: vec![cache.path_of(&other), stale],
             ..recorder()
         };
-        let plan = plan_gc(&cache, &live(&[]), &r).unwrap();
+        let plan = plan_gc(&cache, &live(&[]), &[], &r).unwrap();
         let mut said = Vec::new();
         let outcome = reclaim(&plan, true, &r, &mut |s| said.extend(gc_step_text(s))).unwrap();
 
@@ -5500,7 +5823,7 @@ mod tests {
             "Removed 0 interrupted write(s), 0 bytes; 1 could not be removed.\n"
         );
         assert_eq!(
-            outcome.verdict().unwrap_err().to_string(),
+            gc_verdict(outcome.failed(), 0).unwrap_err().to_string(),
             "3 could not be removed."
         );
         assert_eq!(
@@ -5523,7 +5846,7 @@ mod tests {
         let paper = filed(&cache, tmp.path(), "a paper");
         let stale = left(&cache, &part(paper.as_str(), EXITED), "partial");
         let r = recorder();
-        let plan = plan_gc(&cache, &live(&[&paper]), &r).unwrap();
+        let plan = plan_gc(&cache, &live(&[&paper]), &[], &r).unwrap();
         assert_eq!(plan.stale.len(), 1);
 
         r.running.borrow_mut().insert(EXITED);
@@ -5537,7 +5860,7 @@ mod tests {
             "Removed 0 interrupted write(s), 0 bytes.\n\
              Left 1 alone: a running process now has its pid.\n"
         );
-        assert!(outcome.verdict().is_ok());
+        assert!(gc_verdict(outcome.failed(), 0).is_ok());
     }
 
     /// The machine's own answer: a temporary named for this process is a write in progress.
@@ -5547,10 +5870,379 @@ mod tests {
         let cache = Cache::at(tmp.path().join("cache"));
         let digest = ContentHash::of_bytes(b"x");
         left(&cache, &part(digest.as_str(), std::process::id()), "mine");
-        let plan = plan_gc(&cache, &live(&[]), &Disk).unwrap();
+        let plan = plan_gc(&cache, &live(&[]), &[], &Disk).unwrap();
         assert!(plan.stale.is_empty());
         assert_eq!(plan.writing.len(), 1);
         assert!(plan.removes_nothing());
+    }
+
+    // ── gc in a file:// store (#1704) ────────────────────────────────────────
+
+    fn declared(urls: &[(&str, &str)]) -> BTreeMap<String, vault::VaultConfig> {
+        urls.iter()
+            .map(|(name, url)| {
+                let mut c = cfg("anyone", &[]);
+                c.url = url.to_string();
+                (name.to_string(), c)
+            })
+            .collect()
+    }
+
+    /// A store directory under `tmp`, declared as `[vault.default]`.
+    fn store_in(tmp: &Path) -> (PathBuf, Vec<StoreDir>) {
+        let root = tmp.join("store");
+        std::fs::create_dir_all(&root).unwrap();
+        let url = format!("file://{}", root.display());
+        (root, store_dirs(&declared(&[("default", &url)])))
+    }
+
+    /// Write a store temporary for `digest`, as an interrupted put leaves it, and record when
+    /// the recorder says it was written.
+    fn left_in_store(
+        r: &Recorder,
+        root: &Path,
+        digest: &str,
+        pid: u32,
+        written: Option<std::time::SystemTime>,
+    ) -> PathBuf {
+        let p = root.join(part(digest, pid));
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "partial").unwrap();
+        r.written.borrow_mut().insert(p.clone(), written);
+        p
+    }
+
+    /// Every edge of the age rule at once: over a day is an interrupted write; exactly a day,
+    /// under a day, in the future, and a time that cannot be read are all left.
+    fn aged_store(tmp: &Path, r: &Recorder) -> (PathBuf, Vec<StoreDir>, PathBuf) {
+        let (root, stores) = store_in(tmp);
+        let digest = ContentHash::of_bytes(b"a paper").as_str().to_string();
+        let old = left_in_store(r, &root, &digest, 1, Some(now() - hours(25)));
+        left_in_store(r, &root, &digest, 2, Some(now() - hours(24)));
+        left_in_store(r, &root, &digest, 3, Some(now() - hours(1)));
+        left_in_store(r, &root, &digest, 4, Some(now() + hours(1)));
+        left_in_store(r, &root, &digest, 5, None);
+        // Old, and not a name `put` writes.
+        let other = root.join(format!("sha256/{}/notes.txt", &digest[..2]));
+        std::fs::write(&other, "not ours").unwrap();
+        r.written
+            .borrow_mut()
+            .insert(other, Some(now() - hours(100)));
+        (root, stores, old)
+    }
+
+    #[test]
+    fn a_store_temporary_is_expired_only_when_strictly_older_than_a_day() {
+        let at = now();
+        let read = |t: std::time::SystemTime| expired(at, &Ok(t));
+        assert!(read(at - hours(24) - std::time::Duration::from_secs(1)));
+        assert!(!read(at - hours(24)), "exactly a day is left");
+        assert!(!read(at - hours(23)));
+        assert!(!read(at + hours(1)), "written in the future is left");
+        assert!(!expired(at, &Err(std::io::Error::other("unreadable"))));
+    }
+
+    /// A store's temporaries are listed under the store's url and the vault that names it, by
+    /// their path in the store; a file of another name is neither listed nor counted.
+    #[test]
+    fn gc_lists_a_store_temporary_by_its_age() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let r = recorder();
+        let (root, stores, old) = aged_store(tmp.path(), &r);
+        let plan = plan_gc(&cache, &live(&[]), &stores, &r).unwrap();
+
+        assert_eq!(plan.stores.len(), 1);
+        assert_eq!(
+            plan.stores[0]
+                .expired
+                .iter()
+                .map(|l| &l.path)
+                .collect::<Vec<_>>(),
+            [&old]
+        );
+        assert_eq!(plan.stores[0].recent.len(), 4);
+        let listed = format!(
+            "{}\n  0 artifacts named by this repository\n  nothing unreferenced.\n\n\
+             file://{}  (vault `default`)\n  \
+             1 left by an interrupted write over 24 hours ago, 7 bytes\n\n  {}  7 bytes\n\n  \
+             4 not over 24 hours old, possibly a write in progress, left alone\n\n",
+            cache.root().display(),
+            root.display(),
+            old.strip_prefix(&root).unwrap().display(),
+        );
+        assert_eq!(
+            gc_listing(&plan, false),
+            format!("{listed}{NOTHING_DELETED}")
+        );
+        assert_eq!(gc_listing(&plan, true), listed);
+    }
+
+    /// **Without `--yes` nothing in a store is removed.**
+    #[test]
+    fn a_gc_without_yes_removes_nothing_from_a_store() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let r = recorder();
+        let (root, stores, _) = aged_store(tmp.path(), &r);
+        let before = files_under(&root);
+        let plan = plan_gc(&cache, &live(&[]), &stores, &r).unwrap();
+        assert!(!plan.removes_nothing());
+
+        assert!(reclaim(&plan, false, &r, &mut quiet).is_none());
+        assert!(r.removed.borrow().is_empty());
+        assert_eq!(files_under(&root), before);
+    }
+
+    /// **With `--yes` only the temporary over a day old goes**: the four the age rule leaves
+    /// and the file of another name are all still there.
+    #[test]
+    fn a_gc_with_yes_removes_only_the_store_temporary_over_a_day_old() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let r = recorder();
+        let (root, stores, old) = aged_store(tmp.path(), &r);
+        let before = files_under(&root);
+        let plan = plan_gc(&cache, &live(&[]), &stores, &r).unwrap();
+
+        let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
+        assert_eq!(*r.removed.borrow(), [old.clone()]);
+        let mut want = before;
+        want.retain(|p| p != &old);
+        assert_eq!(files_under(&root), want);
+        assert_eq!(
+            gc_summary(&plan, &outcome),
+            format!(
+                "Removed 1 interrupted write(s) from file://{}, 7 bytes.\n",
+                root.display()
+            )
+        );
+        assert!(gc_verdict(outcome.failed(), 0).is_ok());
+    }
+
+    /// **The age is asked again just before each removal.** One temporary was rewritten since
+    /// the plan, one cannot be read now, and one is gone because its put finished: none is
+    /// removed, and none is a failure.
+    #[test]
+    fn a_gc_asks_a_store_temporary_its_age_again_before_removing_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let r = recorder();
+        let (root, stores) = store_in(tmp.path());
+        let digest = ContentHash::of_bytes(b"a paper").as_str().to_string();
+        let day_old = Some(now() - hours(30));
+        let rewritten = left_in_store(&r, &root, &digest, 1, day_old);
+        let unread = left_in_store(&r, &root, &digest, 2, day_old);
+        let finished = left_in_store(&r, &root, &digest, 3, day_old);
+        let plan = plan_gc(&cache, &live(&[]), &stores, &r).unwrap();
+        assert_eq!(plan.stores[0].expired.len(), 3);
+
+        r.written
+            .borrow_mut()
+            .insert(rewritten.clone(), Some(now() - hours(1)));
+        r.written.borrow_mut().insert(unread.clone(), None);
+        std::fs::remove_file(&finished).unwrap();
+        let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
+
+        assert!(r.removed.borrow().is_empty(), "{:?}", r.removed.borrow());
+        assert!(rewritten.is_file() && unread.is_file());
+        assert!(
+            matches!(
+                outcome.steps[..],
+                [GcStep::Renewed(_), GcStep::Renewed(_), GcStep::Finished(_)]
+            ),
+            "{:?}",
+            outcome.steps
+        );
+        assert_eq!(
+            gc_summary(&plan, &outcome),
+            format!(
+                "Removed 0 interrupted write(s) from file://{0}, 0 bytes.\n\
+                 Left 3 in file://{0}: not over 24 hours old when reached, or already gone.\n",
+                root.display()
+            )
+        );
+        assert!(gc_verdict(outcome.failed(), 0).is_ok());
+    }
+
+    /// A store temporary that cannot be removed is named by its full path, and fails the run.
+    #[test]
+    fn a_store_temporary_that_cannot_be_removed_fails_the_run() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let (root, stores) = store_in(tmp.path());
+        let digest = ContentHash::of_bytes(b"a paper").as_str().to_string();
+        let mut r = recorder();
+        let stuck = left_in_store(&r, &root, &digest, 1, Some(now() - hours(30)));
+        r.refuse = Some(stuck.clone());
+        let plan = plan_gc(&cache, &live(&[]), &stores, &r).unwrap();
+        let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
+
+        assert_eq!(
+            outcome.steps,
+            [GcStep::Unswept {
+                name: stuck.display().to_string(),
+                error: "the disk said no".to_string()
+            }]
+        );
+        assert_eq!(
+            gc_summary(&plan, &outcome),
+            format!(
+                "Removed 0 interrupted write(s) from file://{}, 0 bytes; 1 could not be removed.\n",
+                root.display()
+            )
+        );
+        assert_eq!(
+            gc_verdict(outcome.failed(), 0).unwrap_err().to_string(),
+            "1 could not be removed."
+        );
+    }
+
+    /// **A store inside another store counts only its own files.** Each step belongs to the
+    /// store whose plan listed it, not to every store whose directory its path starts with:
+    /// the outer store's line counts neither the inner store's removal nor its failure.
+    #[test]
+    fn a_store_inside_another_counts_only_its_own_temporaries() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let outer = tmp.path().join("vault");
+        let inner = outer.join("sources");
+        std::fs::create_dir_all(&inner).unwrap();
+        let stores = store_dirs(&declared(&[
+            ("default", &format!("file://{}", outer.display())),
+            ("sources", &format!("file://{}", inner.display())),
+        ]));
+        assert_eq!(stores.len(), 2, "{stores:?}");
+        let digest = ContentHash::of_bytes(b"a paper").as_str().to_string();
+        let day_old = Some(now() - hours(30));
+        let mut r = recorder();
+        left_in_store(&r, &outer, &digest, 1, day_old);
+        let theirs = left_in_store(&r, &inner, &digest, 2, day_old);
+        std::fs::write(&theirs, "unfinished").unwrap();
+        let stuck = left_in_store(&r, &inner, &digest, 3, day_old);
+        r.refuse = Some(stuck);
+        let plan = plan_gc(&cache, &live(&[]), &stores, &r).unwrap();
+        assert_eq!(plan.stores[0].expired.len(), 1);
+        assert_eq!(plan.stores[1].expired.len(), 2);
+
+        let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
+        assert_eq!(
+            gc_summary(&plan, &outcome),
+            format!(
+                "Removed 1 interrupted write(s) from file://{}, 7 bytes.\n\
+                 Removed 1 interrupted write(s) from file://{}, 10 bytes; 1 could not be removed.\n",
+                outer.display(),
+                inner.display()
+            )
+        );
+    }
+
+    /// **A clean store changes nothing in the listing**, and neither does a store whose
+    /// directory does not exist: the cache's listing is what it was before #1704.
+    #[test]
+    fn a_clean_or_absent_store_adds_nothing_to_the_listing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let paper = filed(&cache, tmp.path(), "a paper");
+        left(&cache, &part(paper.as_str(), EXITED), "partial");
+        let r = recorder();
+        let (root, mut stores) = store_in(tmp.path());
+        let held = root.join(format!("sha256/{}/{paper}", paper.shard()));
+        std::fs::create_dir_all(held.parent().unwrap()).unwrap();
+        std::fs::write(&held, "a paper").unwrap();
+        let absent = format!("file://{}", tmp.path().join("nowhere").display());
+        stores.extend(store_dirs(&declared(&[("sources", &absent)])));
+        assert_eq!(stores.len(), 2);
+
+        let without = plan_gc(&cache, &live(&[&paper]), &[], &r).unwrap();
+        let with = plan_gc(&cache, &live(&[&paper]), &stores, &r).unwrap();
+        for yes in [false, true] {
+            assert_eq!(gc_listing(&with, yes), gc_listing(&without, yes));
+        }
+        let outcome = reclaim(&with, true, &r, &mut quiet).unwrap();
+        assert_eq!(
+            gc_summary(&with, &outcome),
+            "Removed 1 interrupted write(s), 7 bytes.\n"
+        );
+        assert!(gc_verdict(outcome.failed(), with.unreadable()).is_ok());
+    }
+
+    /// **Only a `file://` url is read, and each directory once.** A vault of an unknown scheme
+    /// is skipped by its text; two vaults naming one directory, one of them by another
+    /// spelling, are one store; a `file://` url that names no directory is kept, to be
+    /// reported as a store that cannot be read.
+    #[test]
+    fn gc_reads_each_file_store_directory_once_and_no_other_scheme() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("store");
+        std::fs::create_dir_all(&root).unwrap();
+        let spelled = format!("file://{}", root.display());
+        let respelled = format!("file://{}/../store", root.display());
+        let dirs = store_dirs(&declared(&[
+            ("a", &spelled),
+            ("b", "ftp://example.invalid/vault"),
+            ("c", &respelled),
+            ("d", "file://relative/dir"),
+        ]));
+
+        assert_eq!(dirs.len(), 2, "{dirs:?}");
+        assert_eq!(dirs[0].vaults, ["a", "c"]);
+        assert_eq!(dirs[0].label, spelled);
+        assert_eq!(dirs[0].root.as_ref().unwrap(), &root);
+        assert_eq!(dirs[1].vaults, ["d"]);
+        assert!(
+            dirs[1].root.as_ref().unwrap_err().contains("absolute"),
+            "{dirs:?}"
+        );
+    }
+
+    /// **A store that cannot be read is listed with the reason and fails the run**, with or
+    /// without `--yes`; the cache is still swept.
+    #[cfg(unix)]
+    #[test]
+    fn a_store_that_cannot_be_read_is_listed_and_fails_the_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let paper = filed(&cache, tmp.path(), "a paper");
+        let stale = left(&cache, &part(paper.as_str(), EXITED), "partial");
+        let r = recorder();
+        let (root, stores) = store_in(tmp.path());
+        let sealed = root.join("sha256");
+        std::fs::create_dir_all(&sealed).unwrap();
+        std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // As root a sealed directory stops nothing, and there is nothing to assert.
+        let readable = std::fs::read_dir(&sealed).is_ok();
+        let plan = plan_gc(&cache, &live(&[&paper]), &stores, &r);
+        std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if readable {
+            return;
+        }
+        let plan = plan.unwrap();
+
+        assert_eq!(plan.unreadable(), 1);
+        let said = gc_listing(&plan, false);
+        let head = format!(
+            "\nfile://{}  (vault `default`)\n  could not be read: reading ",
+            root.display()
+        );
+        assert!(said.contains(&head), "{said}");
+        assert_eq!(
+            gc_verdict(0, plan.unreadable()).unwrap_err().to_string(),
+            "1 store could not be read."
+        );
+        let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
+        assert!(!stale.exists(), "the cache is still swept");
+        assert_eq!(
+            gc_verdict(outcome.failed(), plan.unreadable())
+                .unwrap_err()
+                .to_string(),
+            "1 store could not be read."
+        );
+        assert_eq!(
+            gc_verdict(2, 2).unwrap_err().to_string(),
+            "2 could not be removed; 2 stores could not be read."
+        );
     }
 
     // ── status through a fake transport (#1643) ──────────────────────────────
