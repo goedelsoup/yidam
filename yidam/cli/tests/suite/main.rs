@@ -76,6 +76,7 @@ mod install_channels;
 mod install_glibc;
 mod kuten_cluster;
 mod library_surface;
+mod lint_warn_baseline;
 mod mcp_act_tier;
 mod mcp_serve;
 mod mcpb_bundle;

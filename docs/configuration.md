@@ -1003,6 +1003,10 @@ Two consequences worth knowing:
 Commit-vocabulary findings are baselined by **commit**, not by file: history is immutable, so a
 baselined commit stays baselined.
 
+A baseline that does not parse fails `lint`. Under `--warn`, which always exits 0, `--format
+json` reports as if the baseline were empty. `gate.baseline_unreadable` names the file and the
+parser's reason, and `gate.passed` is false.
+
 ## `.yidam/decisions/proposals.yml`
 
 Bootstrap writes this decision record when you approve its proposals. Two of its fields are read

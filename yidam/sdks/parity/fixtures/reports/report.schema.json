@@ -148,7 +148,7 @@
       "properties": {
         "passed": {
           "type": "boolean",
-          "description": "Whether the run agrees with the committed baseline. Reflects the gate, not the process exit code: --warn-only exits 0 on a failing gate by design."
+          "description": "Whether the run agrees with the committed baseline. Reflects the gate, not the process exit code: --warn-only exits 0 on a failing gate by design. Always false when `baseline_unreadable` is present: nothing was compared against the committed baseline, so the run cannot claim to agree with it."
         },
         "new_violations": {
           "type": "integer",
@@ -232,6 +232,24 @@
             "record_states": {
               "type": "integer",
               "description": "The `expire_after` the record states, when it states one."
+            }
+          }
+        },
+        "baseline_unreadable": {
+          "type": "object",
+          "description": "`lint --warn` only. The committed baseline could not be read, and every count in this gate is against an empty baseline instead (#1651). `--warn` exits 0 and reports, so it reports over what it could read and says what it could not; every route that gates fails on such a baseline instead. Absent when the baseline was read, or does not exist.",
+          "required": [
+            "path",
+            "reason"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The baseline's path, relative to `root`."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why it could not be read: the YAML parser's message, or the filesystem's."
             }
           }
         }
