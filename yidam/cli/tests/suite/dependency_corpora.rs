@@ -2169,3 +2169,148 @@ fn install_of_one_dead_fetched_dependency_names_it() {
     assert!(!r.stdout.contains("tonpa.lock updated."), "{}", r.stdout);
     assert_eq!(std::fs::read(consumer.join(LOCK)).unwrap(), before);
 }
+
+// ── a dependency name stays under .yidam/tonpa/ (#1986) ──────────────────────
+//
+// Every tonpa command joins a dependency's name onto `.yidam/tonpa/`. `add --name ..` unpacked
+// the bundle into the consumer's own `.yidam/`, and `remove ..` then deleted that directory,
+// the consumer's corpus with it. The name is now refused by `add` before anything is fetched,
+// and by the loaders when it is already written in `tonpa.toml` or `tonpa.lock`.
+
+/// Every file and directory under `root`, a file with its bytes.
+fn name_tree(root: &Path) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .map(|e| e.unwrap())
+        .map(|e| {
+            let rel = e.path().strip_prefix(root).unwrap();
+            let bytes = e
+                .file_type()
+                .is_file()
+                .then(|| std::fs::read(e.path()).unwrap());
+            (rel.to_string_lossy().into_owned(), bytes)
+        })
+        .collect()
+}
+
+/// Give the consumer a node of its own, which a name that leaves `.yidam/tonpa/` reaches.
+fn name_own_node(consumer: &Path) {
+    let corpus = consumer.join(".yidam/corpus");
+    std::fs::create_dir_all(corpus.join("note")).unwrap();
+    std::fs::write(corpus.join("note.ont.yml"), "class: note\nlabel: note\n").unwrap();
+    std::fs::write(corpus.join("note/mine.yml"), "class: note\nlabel: Mine\n").unwrap();
+}
+
+/// The names `add` refuses, one of each kind.
+const REFUSED_NAMES: [&str; 8] = [
+    "..",
+    "../escaped",
+    "",
+    ".swap",
+    "tonpa.lock",
+    "Tonpa.lock",
+    "a/../b",
+    "a\\b",
+];
+
+/// `args` fails without fetching, and the consumer's `.yidam/` is byte for byte what it was.
+fn assert_add_refused(consumer: &Path, args: &[&str], name: &str) {
+    let before = name_tree(&consumer.join(".yidam"));
+    let r = run(consumer, args);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("fetching"), "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains(&format!("dependency name '{name}' is refused")),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(name_tree(&consumer.join(".yidam")), before, "{args:?}");
+}
+
+#[test]
+fn add_refuses_a_name_that_leaves_the_tonpa_directory_before_fetching() {
+    // A consumer with a lock file, which `tonpa.lock` in any case would reach.
+    let (tmp, consumer, _) = fetched_added();
+    assert!(consumer.join(LOCK).is_file());
+    let bundle = std::fs::read(tmp.path().join("producer/.yidam/bundle.yiz")).unwrap();
+    let url = serve_bundle(bundle);
+    name_own_node(&consumer);
+    for name in REFUSED_NAMES {
+        assert_add_refused(&consumer, &["tonpa", "add", &url, "--name", name], name);
+    }
+}
+
+#[test]
+fn add_refuses_such_a_name_for_a_path_dependency_before_writing() {
+    let (_tmp, consumer, _, sha) = pinned_fixture();
+    name_own_node(&consumer);
+    let pinned = format!("../producer@{sha}");
+    for name in REFUSED_NAMES {
+        assert_add_refused(
+            &consumer,
+            &["tonpa", "add", "../producer", "--name", name],
+            name,
+        );
+        assert_add_refused(&consumer, &["tonpa", "add", &pinned, "--name", name], name);
+    }
+}
+
+/// `args` fails naming `file` and `..` on one line, and the consumer's own corpus is untouched.
+fn assert_loader_refused(consumer: &Path, args: &[&str], file: &str) {
+    let corpus = consumer.join(".yidam/corpus");
+    let before = name_tree(&corpus);
+    let r = run(consumer, args);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let line = r
+        .stderr
+        .lines()
+        .find(|l| l.contains("dependency name '..' is refused"))
+        .unwrap_or_else(|| panic!("{args:?}: {}", r.stderr));
+    assert!(line.contains(file), "{line}");
+    assert_eq!(name_tree(&corpus), before, "{args:?}");
+}
+
+#[test]
+fn a_tonpa_toml_declaring_a_name_that_leaves_the_tonpa_directory_is_refused() {
+    let (_tmp, consumer, _) = fetched_added();
+    name_own_node(&consumer);
+    let path = consumer.join(".yidam/tonpa.toml");
+    let toml = std::fs::read_to_string(&path).unwrap();
+    let at = toml.find("http://127.0.0.1:").unwrap();
+    let url = &toml[at..at + toml[at..].find('"').unwrap()];
+    std::fs::write(
+        &path,
+        format!("{toml}\n[dependencies.\"..\"]\nurl = \"{url}\"\n"),
+    )
+    .unwrap();
+    // `remove` first: it is the one that deleted the consumer's `.yidam/`.
+    for args in [
+        &["tonpa", "remove", ".."][..],
+        &["tonpa", "install"],
+        &["tonpa", "verify"],
+        &["tonpa", "update"],
+    ] {
+        assert_loader_refused(&consumer, args, "tonpa.toml");
+    }
+}
+
+#[test]
+fn a_tonpa_lock_naming_a_package_that_leaves_the_tonpa_directory_is_refused() {
+    let (_tmp, consumer, lock) = fetched_added();
+    name_own_node(&consumer);
+    let entry = locked_entry(&lock, "upstream").replacen("upstream", "..", 1);
+    std::fs::write(
+        consumer.join(LOCK),
+        format!("{lock}\n[[package]]\n{entry}\n"),
+    )
+    .unwrap();
+    for args in [
+        &["tonpa", "list"][..],
+        &["tonpa", "verify"],
+        &["tonpa", "install"],
+        &["tonpa", "remove", "upstream"],
+    ] {
+        assert_loader_refused(&consumer, args, "tonpa.lock");
+    }
+}

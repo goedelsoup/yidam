@@ -53,6 +53,7 @@ pub async fn cmd_add(
                     .map(|s| s.to_string_lossy().into_owned())
             })
             .unwrap_or_else(|| rel.clone());
+        refuse_name(&name)?;
 
         if config.dependencies.contains_key(&name) {
             bail!("dependency '{name}' already declared — remove it first with `yidam tonpa remove {name}`");
@@ -111,6 +112,7 @@ pub async fn cmd_add(
     let name = name_override
         .map(|s| s.to_string())
         .unwrap_or_else(|| name_from_url(&url));
+    refuse_name(&name)?;
 
     if config.dependencies.contains_key(&name) {
         bail!("dependency '{name}' already declared — use `yidam tonpa update {name}` to refresh");
@@ -127,6 +129,18 @@ pub async fn cmd_add(
     save_lock(&lock, lock_path)?;
 
     println!("Added '{name}' — commit .yidam/tonpa.toml and .yidam/tonpa/tonpa.lock");
+    Ok(())
+}
+
+/// Refuse a name every tonpa command would join onto `.yidam/tonpa/` somewhere else (#1986),
+/// before anything is fetched, resolved or written.
+fn refuse_name(name: &str) -> Result<()> {
+    if let Some(why) = crate::deps::dependency_name_refusal(name) {
+        bail!(
+            "dependency name '{name}' is refused: {why}\n  {}",
+            crate::deps::DEPENDENCY_NAME_RULE
+        );
+    }
     Ok(())
 }
 
