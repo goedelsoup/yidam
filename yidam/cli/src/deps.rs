@@ -78,6 +78,72 @@ impl Dependency {
     }
 }
 
+/// What a dependency name is, for the refusals [`dependency_name_refusal`] gives.
+pub const DEPENDENCY_NAME_RULE: &str = "a dependency name is a directory under .yidam/tonpa/: \
+     one or more segments joined by `/` with no backslash, none of them empty, `.` or `..`, \
+     and the first not starting with a dot or being any spelling of `tonpa.lock`";
+
+/// Why `name` cannot name a dependency, or `None` when it can (#1986).
+///
+/// Every tonpa command joins a dependency's name onto `.yidam/tonpa/`, so a name is a
+/// relative path that stays there. `org/up` is one, and installs at `.yidam/tonpa/org/up/`.
+/// Refused: an empty name, a backslash anywhere, an absolute name, an empty, `.` or `..`
+/// segment, and a first segment tonpa keeps for itself — any that starts with a dot
+/// (`.swap`, where an update stages) and `tonpa.lock` in any case. `/` is the only separator
+/// on every platform, so one `tonpa.toml` reads the same everywhere; a drive prefix such as
+/// `C:` is refused only on a platform where it is one.
+///
+/// One check for `tonpa add`, [`load_config`] and [`load_lock`], so a name `add` refuses
+/// cannot arrive by hand or by clone instead.
+pub fn dependency_name_refusal(name: &str) -> Option<&'static str> {
+    if name.is_empty() {
+        return Some("it is empty");
+    }
+    if name.contains('\\') {
+        return Some("it has a backslash; `/` is the only separator");
+    }
+    if name.starts_with('/') {
+        return Some("it is absolute");
+    }
+    for segment in name.split('/') {
+        if segment.is_empty() {
+            return Some("it has an empty segment");
+        }
+        if segment == "." || segment == ".." {
+            return Some("it has a `.` or `..` segment");
+        }
+    }
+    let first = name.split('/').next().unwrap_or(name);
+    if first.starts_with('.') {
+        return Some("a name starting with a dot is reserved for tonpa itself");
+    }
+    // Unicode lowercase: U+212A KELVIN SIGN lowercases to `k`, and a case-folding volume
+    // folds it too.
+    if first.to_lowercase() == "tonpa.lock" {
+        return Some("`tonpa.lock`, in any case, is reserved for the lock file");
+    }
+    if !Path::new(name)
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Some("it is not a relative path on this platform");
+    }
+    None
+}
+
+/// `Err` naming `file` and the first refused name in `names`, on one line.
+fn refuse_names<'a>(file: &Path, names: impl IntoIterator<Item = &'a str>) -> anyhow::Result<()> {
+    for name in names {
+        if let Some(why) = dependency_name_refusal(name) {
+            anyhow::bail!(
+                "{}: dependency name '{name}' is refused: {why}",
+                file.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct IndexConfig {
     #[serde(default = "default_true")]
@@ -109,8 +175,10 @@ pub fn load_config(path: &Path) -> anyhow::Result<TonpaConfig> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TonpaConfig::default()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    toml::from_str(&text)
-        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(&text, &e)))
+    let config: TonpaConfig = toml::from_str(&text)
+        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(&text, &e)))?;
+    refuse_names(path, config.dependencies.keys().map(String::as_str))?;
+    Ok(config)
 }
 
 /// A TOML error on one line: `line L, column C: <message>`. The library's own rendering is a
@@ -202,8 +270,10 @@ pub fn load_lock(path: &Path) -> anyhow::Result<LockFile> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(LockFile::default()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    toml::from_str(&text)
-        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(&text, &e)))
+    let lock: LockFile = toml::from_str(&text)
+        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(&text, &e)))?;
+    refuse_names(path, lock.packages.iter().map(|p| p.name.as_str()))?;
+    Ok(lock)
 }
 
 // ── manifest.yml ──────────────────────────────────────────────────────────────
@@ -1032,6 +1102,93 @@ mod tests {
         let e = format!("{:#}", load_lock(&path).unwrap_err());
         assert!(e.contains(&path.display().to_string()), "{e}");
         assert!(e.contains("line 6, column "), "{e}");
+        assert!(!e.contains('\n'), "{e}");
+    }
+
+    // ── dependency names (#1986) ──────────────────────────────────────────────
+
+    /// The name is joined onto `.yidam/tonpa/` by every tonpa command, so the table is the
+    /// rule: a relative path that stays there, with a first segment tonpa does not keep for
+    /// itself. A nested name (`org/up`) is a name, and so is a later dotted segment. A
+    /// backslash is refused everywhere, and `tonpa.lock` in any case a folding volume folds.
+    #[test]
+    fn a_dependency_name_is_a_relative_path_under_the_tonpa_directory() {
+        for name in [
+            "upstream",
+            "org/up",
+            "a/.b",
+            "my.dep",
+            "tonpa.locked",
+            "org/tonpa.lock",
+        ] {
+            assert_eq!(dependency_name_refusal(name), None, "{name:?}");
+        }
+        for name in [
+            "",
+            ".",
+            "..",
+            "../escaped",
+            "a/../b",
+            "a/./b",
+            "/abs",
+            "a/",
+            "a//b",
+            "..\\x",
+            ".swap",
+            ".swap/x",
+            ".hidden",
+            "tonpa.lock",
+            "tonpa.lock/x",
+            "a\\b",
+            "a\\..\\b",
+            "\\abs",
+            "a\\",
+            "Tonpa.lock",
+            "TONPA.LOCK",
+            "TONPA.LOCK/x",
+            "tonpa.loc\u{212A}",
+        ] {
+            assert!(dependency_name_refusal(name).is_some(), "{name:?}");
+        }
+    }
+
+    /// A refused name written in `tonpa.toml` by hand fails the loader, naming the file and
+    /// the name on one line, as a file that does not parse does. A nested name still loads.
+    #[test]
+    fn a_tonpa_toml_declaring_a_refused_name_is_an_error_on_one_line() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("tonpa.toml");
+        std::fs::write(
+            &path,
+            "[dependencies.\"org/up\"]\nurl = \"http://x/b.yiz\"\n",
+        )
+        .unwrap();
+        assert!(load_config(&path)
+            .unwrap()
+            .dependencies
+            .contains_key("org/up"));
+
+        std::fs::write(&path, "[dependencies.\"..\"]\nurl = \"http://x/b.yiz\"\n").unwrap();
+        let e = format!("{:#}", load_config(&path).unwrap_err());
+        assert!(e.contains(&path.display().to_string()), "{e}");
+        assert!(e.contains("'..'"), "{e}");
+        assert!(!e.contains('\n'), "{e}");
+    }
+
+    /// The same for a package in `tonpa.lock`.
+    #[test]
+    fn a_tonpa_lock_naming_a_refused_package_is_an_error_on_one_line() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("tonpa.lock");
+        let locked =
+            |name: &str| format!("[[package]]\nname = \"{name}\"\nurl = \"u\"\nsha256 = \"x\"\n");
+        std::fs::write(&path, locked("org/up")).unwrap();
+        assert_eq!(load_lock(&path).unwrap().packages[0].name, "org/up");
+
+        std::fs::write(&path, locked(".swap")).unwrap();
+        let e = format!("{:#}", load_lock(&path).unwrap_err());
+        assert!(e.contains(&path.display().to_string()), "{e}");
+        assert!(e.contains("'.swap'"), "{e}");
         assert!(!e.contains('\n'), "{e}");
     }
 
