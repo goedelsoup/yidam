@@ -29,8 +29,8 @@ into, and a corpus that genuinely has no view. Every retrieval carries `rejected
 **Report what the absence says. Do not close the gap from your own weights** — an answer you
 supply here will be attributed to having worked in the corpus.
 
-Also read `degraded` on every retrieval: it says whether `retrieve` ran as semantic search or
-fell back to keyword search, and why.
+Also read `degraded` on every retrieval: it says whether `retrieve` fused vector and keyword
+rankings or fell back to keyword search alone, and why.
 
 ## Trap 2 — the server is answering about a snapshot
 
