@@ -41,6 +41,20 @@
   --sl-color-accent-low:  var(--gold-900);
   --sl-color-accent:      var(--gold-400);
   --sl-color-accent-high: var(--gold-200);
+
+  /* Roles the rules below read. A primitive is one colour on both grounds, so a rule
+     outside these two blocks names a role and each block gives it a value (#1854).
+     Dark steps follow semantic.css's dark set: --surface-accent, --text-link(-hover),
+     --border-ui(-strong). */
+  --docs-quote-rule:            var(--gold-500);   /* (as --action-bg: one step in both) */
+  --docs-quote-bg:              var(--gold-950);
+  --docs-quote-text:            var(--ink-300);   /* (as --sl-color-gray-2: body text on dark) */
+  --docs-link:                  var(--rigpa-300);
+  --docs-link-hover:            var(--rigpa-200);
+  --docs-link-underline:        var(--rigpa-700);
+  --docs-link-underline-hover:  var(--rigpa-500);
+  --docs-scrollbar-thumb:       var(--ink-700);
+  --docs-scrollbar-thumb-hover: var(--ink-500);
 }
 
 /* ── Light theme override ─────────────────────────────────────────────── */
@@ -64,6 +78,17 @@
   --sl-color-hairline-light: var(--ink-100);
   --sl-color-hairline:       var(--ink-200);
   --sl-color-hairline-shade: var(--ink-300);
+
+  /* Roles the rules below read; their dark values are in the block above */
+  --docs-quote-rule:            var(--gold-500);
+  --docs-quote-bg:              var(--gold-50);
+  --docs-quote-text:            var(--ink-500);
+  --docs-link:                  var(--rigpa-600);
+  --docs-link-hover:            var(--rigpa-700);
+  --docs-link-underline:        var(--rigpa-200);
+  --docs-link-underline-hover:  var(--rigpa-300);
+  --docs-scrollbar-thumb:       var(--ink-200);
+  --docs-scrollbar-thumb-hover: var(--ink-300);
 }
 
 /* ── Header ───────────────────────────────────────────────────────────── */
@@ -155,26 +180,26 @@
 
 /* Blockquote — gold left rule, warm tinted background */
 .sl-markdown-content blockquote {
-  border-inline-start: 2px solid var(--gold-500);
-  background-color: var(--gold-50);
+  border-inline-start: 2px solid var(--docs-quote-rule);
+  background-color: var(--docs-quote-bg);
   border-radius: 0 4px 4px 0;
   padding: 1rem 1.25rem;
   font-style: italic;
-  color: var(--sl-color-gray-3);
+  color: var(--docs-quote-text);
 }
 
 /* Links in content */
 .sl-markdown-content a:not([class]) {
-  color: var(--rigpa-600);
+  color: var(--docs-link);
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: var(--rigpa-200);
+  text-decoration-color: var(--docs-link-underline);
   transition: color var(--duration-base) var(--ease-standard);
 }
 
 .sl-markdown-content a:not([class]):hover {
-  color: var(--rigpa-700);
-  text-decoration-color: var(--rigpa-300);
+  color: var(--docs-link-hover);
+  text-decoration-color: var(--docs-link-underline-hover);
 }
 
 /* Tables */
@@ -215,5 +240,5 @@
 /* ── Scrollbar ────────────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--ink-200); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: var(--ink-300); }
+::-webkit-scrollbar-thumb { background: var(--docs-scrollbar-thumb); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--docs-scrollbar-thumb-hover); }
