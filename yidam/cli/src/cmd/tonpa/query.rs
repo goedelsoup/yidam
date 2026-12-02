@@ -216,6 +216,9 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
     }
 
     let mut changed = false;
+    // A dependency that fails, pinned or fetched, is collected rather than `?`-ed: the rest are
+    // still installed, the lock records every one that moved, and the command then exits
+    // non-zero naming each that failed.
     let mut failed: Vec<String> = Vec::new();
     for (name, dep) in &config.dependencies {
         // Materialised from the sibling's objects at the declared commit. A failure here is
@@ -288,37 +291,13 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
             continue;
         }
 
-        let url = resolve_url(dep)?;
-        let existing = lock.packages.iter().find(|p| &p.name == name).cloned();
-
-        match existing {
-            Some(ref lk) if tonpa_dir.join(name).exists() => {
-                if verify_installed(name, tonpa_dir, lk)? {
-                    println!("  ok  {name} (already installed)");
-                    if let Some(p) = lock.packages.iter_mut().find(|p| &p.name == name) {
-                        changed |= correct_nodes(p, corpus_nodes(name, &tonpa_dir.join(name)));
-                    }
-                    continue;
-                }
-                // Files present but hash wrong — re-fetch at the pinned hash
-                println!("  reinstalling {name} (hash mismatch) …");
-                let locked = install_package(name, &url, tonpa_dir, Some(&lk.sha256)).await?;
-                lock.packages.retain(|p| p.name != *name);
-                lock.packages.push(locked);
-                changed = true;
-            }
-            Some(ref lk) => {
-                // In lock but not on disk — fetch at the pinned hash
-                let locked = install_package(name, &url, tonpa_dir, Some(&lk.sha256)).await?;
-                lock.packages.retain(|p| p.name != *name);
-                lock.packages.push(locked);
-                changed = true;
-            }
-            None => {
-                // Not in lock yet — fetch freely, hash, add
-                let locked = install_package(name, &url, tonpa_dir, None).await?;
-                lock.packages.push(locked);
-                changed = true;
+        // A bundle that cannot be resolved, fetched or verified is collected as a pinned
+        // path's failure is.
+        match install_fetched(name, dep, tonpa_dir, &mut lock).await {
+            Ok(moved) => changed |= moved,
+            Err(e) => {
+                eprintln!("  FAIL {name}: {e:#}");
+                failed.push(name.clone());
             }
         }
     }
@@ -331,6 +310,42 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
         bail!("could not install: {}", failed.join(", "));
     }
     Ok(())
+}
+
+/// One fetched dependency installed: `true` when its lock entry changed. The entry is replaced
+/// only once its bundle is installed, so an error leaves it as it was.
+async fn install_fetched(
+    name: &str,
+    dep: &Dependency,
+    tonpa_dir: &Path,
+    lock: &mut LockFile,
+) -> Result<bool> {
+    let url = resolve_url(dep)?;
+    let existing = lock.packages.iter().find(|p| p.name == name).cloned();
+
+    let locked = match existing {
+        Some(ref lk) if tonpa_dir.join(name).exists() => {
+            if verify_installed(name, tonpa_dir, lk)? {
+                println!("  ok  {name} (already installed)");
+                let nodes = corpus_nodes(name, &tonpa_dir.join(name));
+                return Ok(lock
+                    .packages
+                    .iter_mut()
+                    .find(|p| p.name == name)
+                    .is_some_and(|p| correct_nodes(p, nodes)));
+            }
+            // Files present but hash wrong — re-fetch at the pinned hash
+            println!("  reinstalling {name} (hash mismatch) …");
+            install_package(name, &url, tonpa_dir, Some(&lk.sha256)).await?
+        }
+        // In lock but not on disk — fetch at the pinned hash
+        Some(ref lk) => install_package(name, &url, tonpa_dir, Some(&lk.sha256)).await?,
+        // Not in lock yet — fetch freely, hash, add
+        None => install_package(name, &url, tonpa_dir, None).await?,
+    };
+    lock.packages.retain(|p| p.name != name);
+    lock.packages.push(locked);
+    Ok(true)
 }
 
 // ── update ────────────────────────────────────────────────────────────────────
@@ -398,9 +413,10 @@ pub async fn cmd_update(
     // A node count corrected in the lock (#1960). It saves the lock, but it is not an update:
     // nothing was moved, so it does not print the citation survey below.
     let mut counted = false;
-    // Refusals on a pinned path are collected rather than `?`-ed, as `install` collects them:
-    // one dependency whose export is stale must not leave the pins already moved on disk
-    // without the lock and declaration that record them.
+    // A dependency that fails, pinned or fetched, is collected rather than `?`-ed, as `install`
+    // collects it: one stale export or one bundle that cannot be fetched must not leave the pins
+    // already moved on disk without the lock and declaration that record them, nor stop the
+    // dependencies after it.
     let mut failed: Vec<String> = Vec::new();
     for n in &targets {
         let dep = config.dependencies[n].clone();
@@ -450,36 +466,14 @@ pub async fn cmd_update(
             continue;
         }
 
-        let url = resolve_url(&dep)?;
-        let old_hash = lock
-            .packages
-            .iter()
-            .find(|p| &p.name == n)
-            .map(|p| p.sha256.clone());
-
-        println!("Updating {n} …");
-        let locked = install_package(n, &url, tonpa_dir, None).await?;
-
-        match old_hash {
-            Some(h) if h == locked.sha256 => {
-                println!("  {n} is already up to date");
-                // The entry just made is dropped, all but its count: the bundle is the locked
-                // one, and only a lock written before #1945 counted it differently.
-                if let (Some(p), Some(nodes)) = (
-                    lock.packages.iter_mut().find(|p| &p.name == n),
-                    locked.nodes,
-                ) {
-                    counted |= correct_nodes(p, nodes);
-                }
-                continue;
+        match update_fetched(n, &dep, tonpa_dir, &mut lock).await {
+            Ok(Fetched::Moved) => changed = true,
+            Ok(Fetched::Current { counted: c }) => counted |= c,
+            Err(e) => {
+                eprintln!("  FAIL {n}: {e:#}");
+                failed.push(n.clone());
             }
-            Some(_) => println!("  {n} updated"),
-            None => println!("  {n} added to lock"),
         }
-
-        lock.packages.retain(|p| &p.name != n);
-        lock.packages.push(locked);
-        changed = true;
     }
 
     if changed || counted {
@@ -511,6 +505,52 @@ pub async fn cmd_update(
         bail!("could not update: {}", failed.join(", "));
     }
     Ok(())
+}
+
+/// What `update` did to one fetched dependency.
+enum Fetched {
+    /// A new bundle replaced the locked entry, or added one.
+    Moved,
+    /// The bundle is the locked one; `counted` when its locked node count was corrected.
+    Current { counted: bool },
+}
+
+/// One fetched dependency fetched again. The lock entry is touched only once the bundle is
+/// installed, so an error leaves it as it was.
+async fn update_fetched(
+    n: &str,
+    dep: &Dependency,
+    tonpa_dir: &Path,
+    lock: &mut LockFile,
+) -> Result<Fetched> {
+    let url = resolve_url(dep)?;
+    let old_hash = lock
+        .packages
+        .iter()
+        .find(|p| p.name == n)
+        .map(|p| p.sha256.clone());
+
+    println!("Updating {n} …");
+    let locked = install_package(n, &url, tonpa_dir, None).await?;
+
+    match old_hash {
+        Some(h) if h == locked.sha256 => {
+            println!("  {n} is already up to date");
+            // The entry just made is dropped, all but its count: the bundle is the locked
+            // one, and only a lock written before #1945 counted it differently.
+            let counted = match (lock.packages.iter_mut().find(|p| p.name == n), locked.nodes) {
+                (Some(p), Some(nodes)) => correct_nodes(p, nodes),
+                _ => false,
+            };
+            return Ok(Fetched::Current { counted });
+        }
+        Some(_) => println!("  {n} updated"),
+        None => println!("  {n} added to lock"),
+    }
+
+    lock.packages.retain(|p| p.name != n);
+    lock.packages.push(locked);
+    Ok(Fetched::Moved)
 }
 
 /// Set a locked entry's `nodes` to `nodes`, the count the model reads from its installed copy,

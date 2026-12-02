@@ -1885,3 +1885,287 @@ fn update_leaves_the_count_of_a_missing_pinned_copy() {
         std::fs::remove_dir_all(consumer.join(".yidam/tonpa/producer")).unwrap();
     });
 }
+
+// ── a fetched dependency that fails, among others (#1979) ─────────────────────
+//
+// A fetched dependency that cannot be fetched is collected as a refused pinned path is: the
+// rest are still tried, what moved is saved, and the command exits non-zero naming it.
+
+/// A loopback URL nothing listens on: the port is bound, read, and released.
+fn dead_url() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    format!("http://127.0.0.1:{port}/bundle.yiz")
+}
+
+/// Declare `name` as a fetched dependency at `url`, beside whatever is declared already.
+fn declare_fetched(consumer: &Path, name: &str, url: &str) {
+    let path = consumer.join(".yidam/tonpa.toml");
+    let toml = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        format!("{toml}\n[dependencies.{name}]\nurl = \"{url}\"\n"),
+    )
+    .unwrap();
+}
+
+/// The `could not …` line of a run that failed, as the top-level error prints it.
+fn could_not_line(stderr: &str) -> &str {
+    stderr
+        .lines()
+        .find(|l| l.contains("could not "))
+        .unwrap_or_else(|| panic!("no `could not` line: {stderr}"))
+}
+
+/// `update` moves a pinned path, then fails on a fetched dependency after it: the declaration
+/// and the lock record the move, and `verify` passes the pinned copy.
+#[test]
+fn update_records_a_moved_pin_when_a_later_fetched_dependency_fails() {
+    let (_tmp, consumer, producer, sha) = pinned_fixture();
+    let r = run(
+        &consumer,
+        &[
+            "tonpa",
+            "add",
+            &format!("../producer@{sha}"),
+            "--name",
+            "aaa",
+        ],
+    );
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    declare_fetched(&consumer, "zzz", &dead_url());
+    commit_beta(&producer);
+    let head = common::git::out(&producer, &["rev-parse", "HEAD"]);
+
+    let r = run(&consumer, &["tonpa", "update"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("  FAIL zzz: "), "{}", r.stderr);
+    assert!(
+        could_not_line(&r.stderr).ends_with("could not update: zzz"),
+        "{}",
+        r.stderr
+    );
+    let toml = std::fs::read_to_string(consumer.join(".yidam/tonpa.toml")).unwrap();
+    assert!(toml.contains(&format!("rev = \"{head}\"")), "{toml}");
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains(&format!("rev = \"{head}\"")), "{lock}");
+    assert!(!lock.contains(&sha), "{lock}");
+
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("  ok    aaa\n"), "{}", r.stdout);
+}
+
+/// `install` or `update` corrects one fetched dependency's count, then fails on the next: the
+/// lock holds the corrected count.
+fn assert_count_saved_before_a_dead_fetch(command: &str) {
+    let (_tmp, consumer, _) = fetched_added();
+    set_locked_nodes(&consumer, Some(5));
+    declare_fetched(&consumer, "zzz", &dead_url());
+
+    let r = run(&consumer, &["tonpa", command]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("\n  upstream: tonpa.lock nodes 5 → 3\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stderr.contains("  FAIL zzz: "), "{}", r.stderr);
+    assert!(
+        could_not_line(&r.stderr).ends_with(&format!("could not {command}: zzz")),
+        "{}",
+        r.stderr
+    );
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains("\nnodes = 3\n"), "{lock}");
+    assert!(!lock.contains("zzz"), "{lock}");
+    if command == "update" {
+        assert_no_survey(&r.stdout);
+    }
+}
+
+/// The `[[package]]` entry of `tonpa.lock` named `name`, as written.
+fn locked_entry(lock: &str, name: &str) -> String {
+    let entry = lock
+        .split("[[package]]\n")
+        .skip(1)
+        .find(|e| e.starts_with(&format!("name = \"{name}\"\n")))
+        .unwrap_or_else(|| panic!("no entry for {name}: {lock}"));
+    entry.trim_end().to_string()
+}
+
+/// Point `upstream`'s declared url at `dead_url()`. Returns the live url it had.
+fn kill_upstream(consumer: &Path) -> String {
+    let toml_path = consumer.join(".yidam/tonpa.toml");
+    let toml = std::fs::read_to_string(&toml_path).unwrap();
+    let live = toml
+        .lines()
+        .find_map(|l| l.strip_prefix("url = \""))
+        .and_then(|l| l.strip_suffix('"'))
+        .unwrap_or_else(|| panic!("no url: {toml}"))
+        .to_string();
+    std::fs::write(&toml_path, toml.replace(&live, &dead_url())).unwrap();
+    live
+}
+
+/// `install` or `update` on a locked fetched dependency whose server is gone, sorting before
+/// one that works: its entry is left as it was, and the later one is fetched and locked.
+fn assert_dead_first_leaves_its_entry(command: &str) {
+    let (_tmp, consumer, _) = fetched_added();
+    let live = kill_upstream(&consumer);
+    declare_fetched(&consumer, "zzz", &live);
+    if command == "install" {
+        std::fs::remove_dir_all(consumer.join(".yidam/tonpa/upstream")).unwrap();
+    }
+    let before = locked_entry(
+        &std::fs::read_to_string(consumer.join(LOCK)).unwrap(),
+        "upstream",
+    );
+
+    let r = run(&consumer, &["tonpa", command]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("  FAIL upstream: "), "{}", r.stderr);
+    assert!(!r.stderr.contains("FAIL zzz"), "{}", r.stderr);
+    assert!(
+        could_not_line(&r.stderr).ends_with(&format!("could not {command}: upstream")),
+        "{}",
+        r.stderr
+    );
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    let zzz = locked_entry(&lock, "zzz");
+    assert!(zzz.lines().any(|l| l == "nodes = 3"), "{lock}");
+    assert_eq!(locked_entry(&lock, "upstream"), before, "{lock}");
+}
+
+#[test]
+fn install_leaves_a_dead_dependencys_entry_and_installs_the_rest() {
+    assert_dead_first_leaves_its_entry("install");
+}
+
+#[test]
+fn update_leaves_a_dead_dependencys_entry_and_updates_the_rest() {
+    assert_dead_first_leaves_its_entry("update");
+}
+
+#[test]
+fn update_saves_a_corrected_count_when_a_later_fetch_fails() {
+    assert_count_saved_before_a_dead_fetch("update");
+}
+
+#[test]
+fn install_saves_a_corrected_count_when_a_later_fetch_fails() {
+    assert_count_saved_before_a_dead_fetch("install");
+}
+
+/// `install` materialises a pinned path the lock does not hold, then fails on a fetched
+/// dependency after it: the lock gains the pinned entry.
+#[test]
+fn install_locks_a_pinned_path_when_a_later_fetched_dependency_fails() {
+    let (_tmp, consumer, _producer, sha) = pinned_fixture();
+    let r = run(
+        &consumer,
+        &[
+            "tonpa",
+            "add",
+            &format!("../producer@{sha}"),
+            "--name",
+            "aaa",
+        ],
+    );
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    // Declared, not locked, not installed: a clone of a consumer whose lock was not committed.
+    std::fs::remove_file(consumer.join(LOCK)).unwrap();
+    std::fs::remove_dir_all(consumer.join(".yidam/tonpa/aaa")).unwrap();
+    declare_fetched(&consumer, "zzz", &dead_url());
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("  installed aaa (pinned path"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("\ntonpa.lock updated.\n"), "{}", r.stdout);
+    assert!(r.stderr.contains("  FAIL zzz: "), "{}", r.stderr);
+    assert!(
+        could_not_line(&r.stderr).ends_with("could not install: zzz"),
+        "{}",
+        r.stderr
+    );
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains("name = \"aaa\""), "{lock}");
+    assert!(lock.contains(&format!("rev = \"{sha}\"")), "{lock}");
+    assert!(!lock.contains("zzz"), "{lock}");
+
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+}
+
+/// A dead fetched dependency that sorts first does not stop `update` from fetching the next:
+/// it is locked, and only the dead one is named.
+#[test]
+fn update_fetches_the_rest_after_a_dead_fetched_dependency() {
+    let (_tmp, consumer, _) = fetched_added();
+    std::fs::remove_file(consumer.join(LOCK)).unwrap();
+    declare_fetched(&consumer, "aaa", &dead_url());
+
+    let r = run(&consumer, &["tonpa", "update"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("  FAIL aaa: "), "{}", r.stderr);
+    assert!(!r.stderr.contains("FAIL upstream"), "{}", r.stderr);
+    assert!(
+        could_not_line(&r.stderr).ends_with("could not update: aaa"),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stdout.contains("Updating upstream …"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("  upstream added to lock\n"),
+        "{}",
+        r.stdout
+    );
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains("name = \"upstream\""), "{lock}");
+    assert!(lock.contains("\nnodes = 3\n"), "{lock}");
+    assert!(!lock.contains("name = \"aaa\""), "{lock}");
+}
+
+/// `update <name>` of one fetched dependency that fails says which, as `update` of all does.
+#[test]
+fn update_of_one_dead_fetched_dependency_names_it() {
+    let (_tmp, consumer, _) = fetched_added();
+    declare_fetched(&consumer, "zzz", &dead_url());
+    let before = std::fs::read(consumer.join(LOCK)).unwrap();
+
+    let r = run(&consumer, &["tonpa", "update", "zzz"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("  FAIL zzz: "), "{}", r.stderr);
+    assert!(
+        could_not_line(&r.stderr).ends_with("could not update: zzz"),
+        "{}",
+        r.stderr
+    );
+    assert_no_survey(&r.stdout);
+    assert_eq!(std::fs::read(consumer.join(LOCK)).unwrap(), before);
+}
+
+/// `install` whose one fetched dependency fails says which, and does not write the lock.
+#[test]
+fn install_of_one_dead_fetched_dependency_names_it() {
+    let (_tmp, consumer, _) = fetched_added();
+    kill_upstream(&consumer);
+    std::fs::remove_dir_all(consumer.join(".yidam/tonpa/upstream")).unwrap();
+    let before = std::fs::read(consumer.join(LOCK)).unwrap();
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("  FAIL upstream: "), "{}", r.stderr);
+    assert!(
+        could_not_line(&r.stderr).ends_with("could not install: upstream"),
+        "{}",
+        r.stderr
+    );
+    assert!(!r.stdout.contains("tonpa.lock updated."), "{}", r.stdout);
+    assert_eq!(std::fs::read(consumer.join(LOCK)).unwrap(), before);
+}
