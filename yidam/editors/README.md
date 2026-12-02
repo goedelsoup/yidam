@@ -15,8 +15,8 @@ The rule all three obey is RFC-0016's:
 ## `yidam serve --lsp`
 
 In the **light default feature set** — as, now, is `serve --mcp`. Both transports ship in
-the binary everyone installs; `--features vector-read` upgrades MCP's `retrieve` from keyword to
-semantic search and adds nothing else.
+the binary everyone installs; `--features vector-read` makes MCP's `retrieve` fuse vector and
+keyword rankings and adds nothing else.
 
 ```
 cargo install --path yidam/cli                          # both transports

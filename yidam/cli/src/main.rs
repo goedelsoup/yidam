@@ -277,7 +277,7 @@ enum Command {
     Migrate(yidam::MigrateArgs),
     /// Measure the committed goal set: anchored traversal against flat retrieval
     Bench(yidam::BenchArgs),
-    /// Semantic search over corpus nodes — the retrieval `serve --mcp` performs, in a shell
+    /// Search corpus nodes, fusing vector and keyword rankings — as `serve --mcp` does, in a shell
     ///
     /// Degrades to keyword search, saying why, when there is no index or this build cannot
     /// read one. `--corpora` reaches the other corpora sharing the vector index

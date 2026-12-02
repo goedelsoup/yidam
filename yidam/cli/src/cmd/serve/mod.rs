@@ -722,7 +722,7 @@ fn banner(state: &ServerState) {
         Retrieval::NoVectorSupport => eprintln!(
             "vector index: present but unreadable by this build (no_vector_support) — \
              `retrieve` degrades to keyword search; reinstall with `--features vector-read` for \
-             semantic search"
+             fused vector and keyword rankings"
         ),
     }
     // What this server may do to the repository, said at connect time to the person who can
@@ -1005,8 +1005,8 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
 pub struct ServeArgs {
     #[command(flatten)]
     root: crate::cmd::RootArg,
-    /// Serve MCP over stdio — the agent surface. In the light default; `--features
-    /// index` upgrades `retrieve` from keyword to semantic.
+    /// Serve MCP over stdio — the agent surface. In the light default; `retrieve`
+    /// fuses vector and keyword rankings, or degrades to keyword search without an index.
     #[arg(long)]
     mcp: bool,
     /// Serve LSP over stdio — the editor surface. In the light default.
