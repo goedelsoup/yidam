@@ -1,28 +1,58 @@
 use anyhow::{bail, Context, Result};
 use std::path::Path;
+use std::time::Duration;
 
 use super::config::LockedPackage;
+use super::fetch_limits::{FetchLimits, IDLE_VAR, TOTAL_VAR};
 
 // ── fetch ─────────────────────────────────────────────────────────────────────
 
+/// Fetch `url` under the two limits in [`super::fetch_limits`].
+///
+/// reqwest's `read_timeout` is the idle limit: one timer started when the request is made, so
+/// it covers connecting and waiting for the response head, then it is re-armed for every read
+/// of the body (reqwest `async_impl/client.rs` `PendingRequest::poll`, `async_impl/body.rs`
+/// `ReadTimeoutBody`). The whole-fetch limit is a `tokio::time::timeout` around the lot rather
+/// than reqwest's own `timeout`, so the two failures are told apart by which one fired and not
+/// by the clock.
 pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
+    let limits = FetchLimits::from_env(&|k| std::env::var(k).ok()).map_err(anyhow::Error::msg)?;
+    match tokio::time::timeout(limits.total, fetch_idle_bounded(url, limits.idle)).await {
+        Ok(fetched) => fetched,
+        Err(_) => bail!(
+            "GET {url} timed out: the fetch took more than {} s in all (the whole-fetch limit); \
+             set {TOTAL_VAR} to allow longer",
+            limits.total.as_secs()
+        ),
+    }
+}
+
+async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
+    let idle_error = || {
+        anyhow::anyhow!(
+            "GET {url} timed out: no bytes for {} s (the idle limit); set {IDLE_VAR} to wait \
+             longer",
+            idle.as_secs()
+        )
+    };
     let client = reqwest::Client::builder()
         .user_agent("yidam-tonpa/0.1")
+        .read_timeout(idle)
         .build()
         .context("building HTTP client")?;
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .with_context(|| format!("GET {url}"))?;
+    let resp = match client.get(url).send().await {
+        Ok(r) => r,
+        Err(e) if e.is_timeout() => return Err(idle_error()),
+        Err(e) => return Err(anyhow::Error::new(e).context(format!("GET {url}"))),
+    };
     if !resp.status().is_success() {
         bail!("HTTP {} fetching {url}", resp.status());
     }
-    let bytes = resp
-        .bytes()
-        .await
-        .with_context(|| format!("reading response body from {url}"))?;
-    Ok(bytes.to_vec())
+    match resp.bytes().await {
+        Ok(b) => Ok(b.to_vec()),
+        Err(e) if e.is_timeout() => Err(idle_error()),
+        Err(e) => Err(anyhow::Error::new(e).context(format!("reading response body from {url}"))),
+    }
 }
 
 // ── hash ──────────────────────────────────────────────────────────────────────

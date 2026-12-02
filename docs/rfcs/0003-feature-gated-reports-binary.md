@@ -138,8 +138,8 @@ So absent capabilities announce themselves and name the fix, instead of disappea
 plain function, [`main.rs:640-641`](../../yidam/cli/src/main.rs#L640-L641): *"fn main() { … if let Err(e) = run() {"*),
 but the only async commands were `index-build` (`cmd/index_build.rs:44` at `7a6a9875`, where it was
 `pub async fn index_build`; it is synchronous today) and the `tonpa` subtree
-([`cmd/tonpa/mod.rs:52`](../../yidam/cli/src/cmd/tonpa/mod.rs#L52): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,
-[`cmd/tonpa/install.rs:9-14`](../../yidam/cli/src/cmd/tonpa/install.rs#L9-L14): *"reqwest::Client::builder() … .get(url)"*). Under
+([`cmd/tonpa/mod.rs:53`](../../yidam/cli/src/cmd/tonpa/mod.rs#L53): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,
+[`cmd/tonpa/install.rs:38-43`](../../yidam/cli/src/cmd/tonpa/install.rs#L38-L43): *"reqwest::Client::builder() … .get(url)"*). Under
 `reports` there is no runtime and no async work. Make `main` a plain `fn main() -> Result<()>`
 and have the `index`-gated arms build a `tokio::runtime::Runtime` locally and `block_on` the
 future. `tokio`, `futures`, and `reqwest` then live entirely inside the optional features.

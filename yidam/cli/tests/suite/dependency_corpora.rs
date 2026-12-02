@@ -684,6 +684,346 @@ fn check_diff_knows_a_class_a_dependency_declares() {
     assert!(!asked(&consumer), "known once the dependency declares it");
 }
 
+// ── a fetch that is never answered fails by a time limit (#1984) ──────────────
+
+/// How a loopback server misbehaves once a client has connected.
+#[derive(Clone, Copy)]
+enum StallShape {
+    /// Accepts and never writes.
+    Silent,
+    /// Sends a response head and part of the body, then goes quiet.
+    HeadThenSilent,
+    /// Sends a response head, then one byte every 100 ms without end.
+    Trickle,
+}
+
+/// A loopback listener that stalls, and ends with the test: every thread watches `stop`, which
+/// the drop sets.
+struct StallServer {
+    url: String,
+    connections: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for StallServer {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn stall_server(shape: StallShape) -> StallServer {
+    use std::io::{Read, Write};
+    use std::sync::atomic::Ordering::SeqCst;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/bundle.yiz", listener.local_addr().unwrap());
+    let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (seen, halt) = (connections.clone(), stop.clone());
+    std::thread::spawn(move || {
+        while !halt.load(SeqCst) {
+            let Ok((mut sock, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                continue;
+            };
+            seen.fetch_add(1, SeqCst);
+            let halt = halt.clone();
+            std::thread::spawn(move || {
+                sock.set_nonblocking(false).unwrap();
+                if matches!(shape, StallShape::Silent) {
+                    while !halt.load(SeqCst) {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    return;
+                }
+                let mut got = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !String::from_utf8_lossy(&got).contains("\r\n\r\n") {
+                    match sock.read(&mut buf) {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => got.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let head = "HTTP/1.1 200 OK\r\ncontent-type: application/gzip\r\n\
+                            content-length: 100000000\r\n\r\n";
+                if sock.write_all(head.as_bytes()).is_err() {
+                    return;
+                }
+                if matches!(shape, StallShape::HeadThenSilent) {
+                    let _ = sock.write_all(&[0x1f; 100]);
+                }
+                while !halt.load(SeqCst) {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    if matches!(shape, StallShape::Trickle) && sock.write_all(&[0x1f]).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    StallServer {
+        url,
+        connections,
+        stop,
+    }
+}
+
+/// The consumer of [`fetched_added`], its dependency declared at `url` instead of the server
+/// that answered. Returns the lock as `add` wrote it.
+fn stall_consumer(url: &str) -> (tempfile::TempDir, std::path::PathBuf, String) {
+    let (tmp, consumer, lock) = fetched_added();
+    let toml = consumer.join(".yidam/tonpa.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    assert_eq!(text.matches("url = \"").count(), 1, "{text}");
+    let edited: String = text
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with("url = ") {
+                format!("url = \"{url}\"\n")
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect();
+    std::fs::write(&toml, edited).unwrap();
+    (tmp, consumer, lock)
+}
+
+/// `tonpa <sub>` in `consumer` with the two limits set on the command alone; how long it took.
+/// A command still going after a minute is killed and fails the test, so a fetch that never
+/// ends cannot hold the suite.
+fn stall_run(
+    consumer: &Path,
+    sub: &str,
+    idle: &str,
+    total: &str,
+) -> (common::Run, std::time::Duration) {
+    stall_run_args(consumer, &["tonpa", sub], idle, total)
+}
+
+/// [`stall_run`] for any command line, in `dir`.
+fn stall_run_args(
+    dir: &Path,
+    args: &[&str],
+    idle: &str,
+    total: &str,
+) -> (common::Run, std::time::Duration) {
+    let sub = args.join(" ");
+    let started = std::time::Instant::now();
+    let (out, err) = (dir.join("stall.out"), dir.join("stall.err"));
+    let mut child = common::yidam()
+        .current_dir(dir)
+        .args(args)
+        .env("YIDAM_FETCH_IDLE_SECS", idle)
+        .env("YIDAM_FETCH_TOTAL_SECS", total)
+        .stdout(std::fs::File::create(&out).unwrap())
+        .stderr(std::fs::File::create(&err).unwrap())
+        .spawn()
+        .unwrap();
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if started.elapsed() > std::time::Duration::from_secs(60) {
+            child.kill().unwrap();
+            let _ = child.wait();
+            panic!("`{sub}` was still waiting after 60 s with the limits at {idle}/{total}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let run = common::Run {
+        stdout: std::fs::read_to_string(&out).unwrap(),
+        stderr: std::fs::read_to_string(&err).unwrap(),
+        code: status.code().unwrap_or(-1),
+    };
+    std::fs::remove_file(out).unwrap();
+    std::fs::remove_file(err).unwrap();
+    (run, started.elapsed())
+}
+
+/// A stalled fetch failed inside `bound` seconds and said which address and which limit.
+fn stall_assert_timed_out(
+    r: &common::Run,
+    took: std::time::Duration,
+    bound: u64,
+    url: &str,
+    phrases: &[&str],
+) {
+    assert_ne!(r.code, 0, "{}", r.said());
+    assert!(
+        took < std::time::Duration::from_secs(bound),
+        "took {took:?}\n{}",
+        r.said()
+    );
+    for p in std::iter::once(&url).chain(phrases) {
+        assert!(r.stderr.contains(p), "no {p:?} in:\n{}", r.said());
+    }
+    assert!(r.stderr.contains("timed out"), "{}", r.said());
+}
+
+#[test]
+fn update_fails_by_the_idle_limit_on_a_server_that_never_answers() {
+    let server = stall_server(StallShape::Silent);
+    let (_tmp, consumer, lock) = stall_consumer(&server.url);
+    let (r, took) = stall_run(&consumer, "update", "2", "60");
+    stall_assert_timed_out(
+        &r,
+        took,
+        20,
+        &server.url,
+        &["no bytes for 2 s", "idle limit", "YIDAM_FETCH_IDLE_SECS"],
+    );
+    assert!(took >= std::time::Duration::from_secs(2), "{took:?}");
+    assert_eq!(
+        std::fs::read_to_string(consumer.join(LOCK)).unwrap(),
+        lock,
+        "a fetch that failed must leave the lock as it was"
+    );
+}
+
+#[test]
+fn install_fails_by_the_idle_limit_on_a_server_that_never_answers() {
+    let server = stall_server(StallShape::Silent);
+    let (_tmp, consumer, lock) = stall_consumer(&server.url);
+    std::fs::remove_dir_all(consumer.join(".yidam/tonpa/upstream")).unwrap();
+    let (r, took) = stall_run(&consumer, "install", "2", "60");
+    stall_assert_timed_out(
+        &r,
+        took,
+        20,
+        &server.url,
+        &["no bytes for 2 s", "idle limit", "YIDAM_FETCH_IDLE_SECS"],
+    );
+    assert_eq!(std::fs::read_to_string(consumer.join(LOCK)).unwrap(), lock);
+}
+
+#[test]
+fn update_fails_by_the_idle_limit_when_the_body_stops_arriving() {
+    let server = stall_server(StallShape::HeadThenSilent);
+    let (_tmp, consumer, lock) = stall_consumer(&server.url);
+    let (r, took) = stall_run(&consumer, "update", "2", "60");
+    stall_assert_timed_out(
+        &r,
+        took,
+        20,
+        &server.url,
+        &["no bytes for 2 s", "idle limit", "YIDAM_FETCH_IDLE_SECS"],
+    );
+    assert!(
+        server.connections.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+        "the head and part of the body came from the listener"
+    );
+    assert_eq!(std::fs::read_to_string(consumer.join(LOCK)).unwrap(), lock);
+}
+
+#[test]
+fn update_fails_by_the_whole_fetch_limit_when_bytes_keep_arriving() {
+    let server = stall_server(StallShape::Trickle);
+    let (_tmp, consumer, lock) = stall_consumer(&server.url);
+    let (r, took) = stall_run(&consumer, "update", "30", "3");
+    stall_assert_timed_out(
+        &r,
+        took,
+        20,
+        &server.url,
+        &[
+            "more than 3 s in all",
+            "whole-fetch limit",
+            "YIDAM_FETCH_TOTAL_SECS",
+        ],
+    );
+    assert!(!r.stderr.contains("idle limit"), "{}", r.said());
+    assert_eq!(std::fs::read_to_string(consumer.join(LOCK)).unwrap(), lock);
+}
+
+#[test]
+fn a_limit_that_is_not_a_positive_whole_number_is_refused_before_any_request() {
+    let server = stall_server(StallShape::Silent);
+    let (_tmp, consumer, lock) = stall_consumer(&server.url);
+    for (var, bad) in [
+        ("YIDAM_FETCH_IDLE_SECS", "0"),
+        ("YIDAM_FETCH_IDLE_SECS", "soon"),
+        ("YIDAM_FETCH_TOTAL_SECS", "-5"),
+        ("YIDAM_FETCH_TOTAL_SECS", "1.5"),
+    ] {
+        let (idle, total) = if var == "YIDAM_FETCH_IDLE_SECS" {
+            (bad, "60")
+        } else {
+            ("2", bad)
+        };
+        let (r, _took) = stall_run(&consumer, "update", idle, total);
+        assert_ne!(r.code, 0, "{}", r.said());
+        assert!(
+            r.stderr.contains(var) && r.stderr.contains(bad),
+            "{var}={bad}: {}",
+            r.said()
+        );
+        assert!(!r.stderr.contains("timed out"), "{}", r.said());
+    }
+    assert_eq!(
+        server.connections.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "a refused limit sends no request"
+    );
+    assert_eq!(std::fs::read_to_string(consumer.join(LOCK)).unwrap(), lock);
+}
+
+/// `cluster ask` fetches a peer's bundle through the same function, so a silent server ends
+/// that fetch too, and the asker records the peer as refused with the reason.
+#[test]
+fn cluster_ask_fails_its_bundle_fetch_by_the_idle_limit() {
+    let server = stall_server(StallShape::Silent);
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("vault")).unwrap();
+    let ask = format!(
+        "{{\"gather\":\"g\",\"peer\":\"alpha\",\"pin\":\"abc1234\",\"lock\":{{\"url\":\"{}\",\
+         \"sha256\":\"{}\"}},\"query\":\"q\",\"class\":\"c\",\"answer\":\"a\"}}",
+        server.url,
+        "a".repeat(64)
+    );
+    let record = tmp.path().join("asked.json");
+    let (record_arg, vault) = (
+        record.display().to_string(),
+        format!("file://{}", tmp.path().join("vault").display()),
+    );
+    let (r, took) = stall_run_args(
+        tmp.path(),
+        &[
+            "cluster",
+            "ask",
+            "--ask",
+            &ask,
+            "--out",
+            &record_arg,
+            "--vault-url",
+            &vault,
+        ],
+        "2",
+        "60",
+    );
+    assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+    assert!(r.said().contains("refused"), "{}", r.said());
+    // The reason is in the peer's record, which the vault holds under its digest.
+    let out: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&record).unwrap()).unwrap();
+    let digest = out["record"].as_str().unwrap();
+    let asked = std::fs::read_to_string(
+        tmp.path()
+            .join("vault/sha256")
+            .join(&digest[..2])
+            .join(digest),
+    )
+    .unwrap();
+    for p in [
+        &server.url,
+        "timed out",
+        "idle limit",
+        "YIDAM_FETCH_IDLE_SECS",
+    ] {
+        assert!(asked.contains(p), "no {p:?} in:\n{asked}");
+    }
+}
+
 // ── a pinned path's export, and `query --dependency` (RFC-0063) ───────────────
 
 const PACK: &str = ".yidam/computed/pack.json";

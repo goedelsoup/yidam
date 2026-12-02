@@ -1151,6 +1151,7 @@ Any other value, or none, is `required`.
 | `YIDAM_CODE` | `ext-dev` | The editor CLI, when `code` is not on `PATH` |
 | `YIDAM_REQUIRE_CONTRACT` | extension tests | Turn a missing or stale binary from a skip into a failure; CI sets it |
 | `YIDAM_BUILD_COMMIT` | build script | Stamps the commit `yidam --version` reports |
+| `YIDAM_FETCH_IDLE_SECS`, `YIDAM_FETCH_TOTAL_SECS` | `tonpa add`, `install`, `update`; `cluster ask` | Whole seconds, positive; anything else is refused before a request is sent. A bundle fetch fails when no bytes arrive for the first (default 30), and when it is not complete within the second (default 300) |
 | `YIDAM_SERVE_TOKEN` | `serve --mcp --http` | The bearer token every request must carry. An empty value is refused; so is setting it beside `--token-file` |
 | `YIDAM_VAULT_<NAME>_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_SESSION_TOKEN` | every vault command | One vault's keys. `<NAME>` is upper-cased, hyphens as underscores |
 | `YIDAM_VAULT_<NAME>_ROLE_ARN`, `_WEB_IDENTITY_TOKEN_FILE`, `_ROLE_SESSION_NAME` | every vault command | One vault's role, assumed by web identity. A vault given its own role and its own keys is refused |
