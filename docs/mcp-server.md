@@ -792,7 +792,7 @@ is in the contract, because a path on the server's machine is no repair a client
 `retrieve` carries the same key, null whenever `degraded` is true.
 
 **Every tool lists an `outputSchema`, and every result carries `structuredContent`** (contract
-0.38.0). These are fields of MCP revision 2025-06-18. The schema is the one `tools.json` freezes.
+0.39.0). These are fields of MCP revision 2025-06-18. The schema is the one `tools.json` freezes.
 `structuredContent` is the same value the text block renders, as JSON. The server sends both on
 every revision. A client on 2024-11-05 ignores them and reads the text, as it did before. An
 error carries no `structuredContent`, because the schema describes a result.
