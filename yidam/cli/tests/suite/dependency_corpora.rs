@@ -1665,6 +1665,11 @@ fn serve_bundle_counted(body: Vec<u8>) -> (String, std::sync::Arc<std::sync::ato
 /// serves: three nodes in two classes, so the lock says `nodes = 3` where an old one said 5.
 /// Returns the lock as `add` wrote it.
 fn fetched_added() -> (tempfile::TempDir, std::path::PathBuf, String) {
+    fetched_added_as("upstream")
+}
+
+/// [`fetched_added`], with the dependency added under `name`.
+fn fetched_added_as(name: &str) -> (tempfile::TempDir, std::path::PathBuf, String) {
     let tmp = tempfile::tempdir().unwrap();
     let producer = tmp.path().join("producer");
     let corpus = producer.join(".yidam/corpus");
@@ -1689,7 +1694,7 @@ fn fetched_added() -> (tempfile::TempDir, std::path::PathBuf, String) {
     let consumer = tmp.path().join("consumer");
     std::fs::create_dir_all(consumer.join(".yidam/corpus")).unwrap();
     common::git::git(&consumer, &["init", "-q"]);
-    let r = run(&consumer, &["tonpa", "add", &url, "--name", "upstream"]);
+    let r = run(&consumer, &["tonpa", "add", &url, "--name", name]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
     assert!(lock.contains("\nnodes = 3\n"), "{lock}");
@@ -2785,4 +2790,80 @@ fn a_tonpa_lock_naming_packages_that_differ_only_in_case_is_refused() {
              that folds case they install in one directory",
         );
     }
+}
+
+// ── a fetched dependency under a nested name (#1992) ──────────────────────────
+//
+// `tonpa add --name org/up` installed at `.yidam/tonpa/org/up/`, and the graph listed only
+// the direct children of `.yidam/tonpa/`. `org` has no `manifest.yml`, so the copy was
+// installed, locked and verified, and nothing read it.
+
+#[test]
+fn query_across_reads_a_fetched_dependency_under_a_nested_name() {
+    let (_tmp, consumer, _) = fetched_added_as("org/up");
+    assert!(consumer.join(".yidam/tonpa/org/up/manifest.yml").is_file());
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    for node in ["org/up::gage/canyon-outlet", "org/up::site/dam"] {
+        assert!(r.stdout.contains(node), "{node}: {}", r.stdout);
+    }
+}
+
+#[test]
+fn lint_resolves_a_citation_into_a_nested_fetched_dependency() {
+    let (_tmp, consumer, _) = fetched_added_as("org/up");
+    let cite = |node: &str| {
+        format!(
+            "class: reach\nlabel: Tailwater\ncites:\n  - package: org/up\n    node: {node}\n    \
+             span: Dam\n"
+        )
+    };
+    let reach = consumer.join(".yidam/corpus/reach");
+    std::fs::create_dir_all(&reach).unwrap();
+    std::fs::write(reach.join("tailwater.yml"), cite("site/dam")).unwrap();
+    let r = run(&consumer, &["lint"]);
+    assert!(
+        !r.stdout.contains("external-citation") && !r.stderr.contains("external-citation"),
+        "stdout: {}\nstderr: {}",
+        r.stdout,
+        r.stderr
+    );
+
+    // The control: the same package, a node it does not hold, is found and then refused.
+    std::fs::write(reach.join("tailwater.yml"), cite("site/gone")).unwrap();
+    let r = run(&consumer, &["lint"]);
+    assert!(
+        r.stdout.contains("`org/up` has no such node"),
+        "stdout: {}\nstderr: {}",
+        r.stdout,
+        r.stderr
+    );
+}
+
+#[test]
+fn a_path_dependency_named_like_a_nested_fetched_copy_still_wins() {
+    let (tmp, consumer, _) = fetched_added_as("org/up");
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert!(r.stdout.contains("org/up::site/dam"), "{}", r.stdout);
+
+    let sibling = tmp.path().join("sibling");
+    sibling_repo(&sibling, "concept", "weir", "Weir");
+    std::fs::write(
+        sibling.join(".yidam/corpus/concept.ont.yml"),
+        "class: concept\nlabel: concept\n",
+    )
+    .unwrap();
+    declare(
+        &consumer,
+        "[dependencies.\"org/up\"]\npath = \"../sibling\"\n",
+    );
+    assert_eq!(yidam::model::dependency_names(&consumer), vec!["org/up"]);
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("org/up::concept/weir"), "{}", r.stdout);
+    assert!(
+        !r.stdout.contains("org/up::site/dam"),
+        "the shadowed fetched copy must contribute no nodes: {}",
+        r.stdout
+    );
 }

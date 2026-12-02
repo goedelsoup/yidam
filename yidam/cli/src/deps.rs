@@ -670,30 +670,70 @@ pub fn resolved(root: &Path) -> Vec<ResolvedDependency> {
         }
     }
 
-    // Fetched dependencies, unpacked under .yidam/tonpa/<name>/.
-    let dir = crate::paths::tonpa_dir(root);
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        let mut fetched: Vec<ResolvedDependency> = entries
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_dir() && e.path().join("manifest.yml").is_file())
-            .filter_map(|e| {
-                let name = e.file_name().to_str()?.to_string();
-                Some(ResolvedDependency {
-                    name,
-                    corpus_dir: e.path().join("corpus"),
-                    kind: DependencyKind::Fetched,
-                })
-            })
-            .collect();
-        // A name declared as a path dependency wins over an unpacked directory of the same
-        // name. The path form is the one someone is actively editing; silently preferring a
-        // stale unpacked copy would make an edit appear to have no effect, which is the one
-        // failure a development loop must not have.
-        fetched.retain(|f| !out.iter().any(|p| p.name == f.name));
-        out.extend(fetched);
-    }
+    // Fetched dependencies, unpacked under .yidam/tonpa/<name>/, `<name>` nested or not.
+    let mut fetched: Vec<ResolvedDependency> = unpacked_names(&crate::paths::tonpa_dir(root))
+        .into_iter()
+        .map(|(name, dir)| ResolvedDependency {
+            name,
+            corpus_dir: dir.join("corpus"),
+            kind: DependencyKind::Fetched,
+        })
+        .collect();
+    // A name declared as a path dependency wins over an unpacked directory of the same
+    // name. The path form is the one someone is actively editing; silently preferring a
+    // stale unpacked copy would make an edit appear to have no effect, which is the one
+    // failure a development loop must not have.
+    fetched.retain(|f| !out.iter().any(|p| p.name == f.name));
+    out.extend(fetched);
 
     out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// Every unpacked copy under `tonpa_dir`, as its name and its directory, sorted by name
+/// (#1992).
+///
+/// Walks down from `tonpa_dir` to each directory holding a `manifest.yml`, and stops there: a
+/// `manifest.yml` deeper inside a copy is part of that copy, not a second dependency. A
+/// directory without one is descended into, so `org/up` installed at `org/up/` is read under
+/// that name. The name is the path below `tonpa_dir`, segments joined with `/` on every
+/// platform, spelled as the disk stores it.
+///
+/// Not dependencies: a file (`tonpa.lock` among them), a name that is not UTF-8, and a
+/// directory whose name starts with `.` at any depth — `.swap`, where an update stages, and
+/// every name #1986 refuses for that reason.
+///
+/// A symlink is read as a dependency when it leads to a directory holding a `manifest.yml`, as
+/// the one-level listing this replaces did, but never descended into. A walk that only
+/// descends real directories cannot loop, so it needs no depth bound.
+fn unpacked_names(tonpa_dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    let mut pending: Vec<(String, PathBuf)> = vec![(String::new(), tonpa_dir.to_path_buf())];
+    while let Some((prefix, dir)) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.filter_map(|e| e.ok()) {
+            let Some(segment) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let path = entry.path();
+            if segment.starts_with('.') || !path.is_dir() {
+                continue;
+            }
+            let name = if prefix.is_empty() {
+                segment
+            } else {
+                format!("{prefix}/{segment}")
+            };
+            if path.join("manifest.yml").is_file() {
+                out.push((name, path));
+            } else if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                pending.push((name, path));
+            }
+        }
+    }
+    out.sort();
     out
 }
 
@@ -1469,6 +1509,138 @@ mod tests {
                 path.display()
             )
         );
+    }
+
+    // ── nested unpacked copies (#1992) ────────────────────────────────────────
+
+    /// A directory under `tonpa` holding a `manifest.yml`, at `rel`.
+    fn unpacked_at(tonpa: &Path, rel: &str) {
+        let dir = tonpa.join(rel);
+        std::fs::create_dir_all(dir.join("corpus")).unwrap();
+        std::fs::write(dir.join("manifest.yml"), "name: x\n").unwrap();
+    }
+
+    fn names_under(tonpa: &Path) -> Vec<String> {
+        unpacked_names(tonpa).into_iter().map(|(n, _)| n).collect()
+    }
+
+    /// A copy is found at any depth and named by its path joined with `/`; a plain name still
+    /// is. Each name's directory is the one holding its `manifest.yml`.
+    #[test]
+    fn the_walk_names_a_copy_by_its_path_at_any_depth() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        for rel in ["up", "org/up", "a/b/c"] {
+            unpacked_at(&tonpa, rel);
+        }
+        assert_eq!(
+            unpacked_names(&tonpa),
+            vec![
+                ("a/b/c".to_string(), tonpa.join("a").join("b").join("c")),
+                ("org/up".to_string(), tonpa.join("org").join("up")),
+                ("up".to_string(), tonpa.join("up")),
+            ]
+        );
+    }
+
+    /// A `manifest.yml` inside a copy belongs to that copy: the walk stops at the first one.
+    #[test]
+    fn the_walk_stops_at_a_manifest() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        unpacked_at(&tonpa, "org");
+        unpacked_at(&tonpa, "org/up");
+        unpacked_at(&tonpa, "org/corpus/x");
+        assert_eq!(names_under(&tonpa), vec!["org"]);
+    }
+
+    /// A directory whose name starts with `.` is skipped at the top and below it, a tree with
+    /// no `manifest.yml` yields nothing, and a file is never a dependency.
+    #[test]
+    fn the_walk_skips_dot_directories_files_and_trees_without_a_manifest() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        unpacked_at(&tonpa, ".swap/up.new");
+        unpacked_at(&tonpa, ".hidden");
+        unpacked_at(&tonpa, "org/.hidden");
+        std::fs::create_dir_all(tonpa.join("empty/a/b")).unwrap();
+        std::fs::write(tonpa.join("tonpa.lock"), "").unwrap();
+        assert!(names_under(&tonpa).is_empty(), "{:?}", names_under(&tonpa));
+        assert!(unpacked_names(&tmp.path().join("absent")).is_empty());
+
+        unpacked_at(&tonpa, "org/up");
+        assert_eq!(names_under(&tonpa), vec!["org/up"]);
+    }
+
+    /// A symlink to a copy is read, as the one-level listing read it; a symlink to a directory
+    /// without a `manifest.yml` is not descended into, so a link back up cannot loop.
+    #[cfg(unix)]
+    #[test]
+    fn the_walk_reads_a_symlinked_copy_and_never_descends_a_symlink() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        unpacked_at(&tmp.path().join("elsewhere"), "copy");
+        std::fs::create_dir_all(&tonpa).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("elsewhere/copy"), tonpa.join("linked"))
+            .unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("elsewhere"), tonpa.join("parent")).unwrap();
+        std::os::unix::fs::symlink(&tonpa, tonpa.join("loop")).unwrap();
+        assert_eq!(names_under(&tonpa), vec!["linked"]);
+    }
+
+    /// The order is by name, whatever order the copies were written in.
+    #[test]
+    fn the_walk_orders_by_name() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        for rel in ["z", "b/z", "b/a", "a", "m/n/o"] {
+            unpacked_at(&tonpa, rel);
+        }
+        assert_eq!(names_under(&tonpa), vec!["a", "b/a", "b/z", "m/n/o", "z"]);
+    }
+
+    /// [`resolved`] reads a nested fetched copy under its nested name, and a live path
+    /// dependency of that name still wins over it.
+    #[test]
+    fn resolved_reads_a_nested_copy_and_a_path_dependency_still_wins() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        let tonpa = crate::paths::tonpa_dir(&root);
+        unpacked_at(&tonpa, "org/up");
+        unpacked_at(&tonpa, "org/down");
+        let found: Vec<_> = resolved(&root)
+            .into_iter()
+            .map(|d| (d.name, d.corpus_dir, d.kind))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "org/down".to_string(),
+                    tonpa.join("org").join("down").join("corpus"),
+                    DependencyKind::Fetched
+                ),
+                (
+                    "org/up".to_string(),
+                    tonpa.join("org").join("up").join("corpus"),
+                    DependencyKind::Fetched
+                ),
+            ]
+        );
+
+        let sibling = tmp.path().join("sib");
+        std::fs::create_dir_all(crate::paths::yidam_corpus_dir(&sibling)).unwrap();
+        std::fs::write(
+            crate::paths::tonpa_config_path(&root),
+            "[dependencies.\"org/up\"]\npath = \"../sib\"\n",
+        )
+        .unwrap();
+        let up: Vec<_> = resolved(&root)
+            .into_iter()
+            .filter(|d| d.name == "org/up")
+            .map(|d| d.kind)
+            .collect();
+        assert_eq!(up, vec![DependencyKind::Path]);
     }
 
     /// [`sha256_hex`] is the digest every lock hash, receipt field and vault key is written in
