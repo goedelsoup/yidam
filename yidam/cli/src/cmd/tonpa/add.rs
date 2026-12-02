@@ -3,6 +3,7 @@ use std::path::Path;
 
 use super::config::{
     load_config, load_lock, name_from_url, resolve_url, save_config, save_lock, Dependency,
+    LockFile, TonpaConfig,
 };
 use super::install::install_package;
 
@@ -58,6 +59,7 @@ pub async fn cmd_add(
         if config.dependencies.contains_key(&name) {
             bail!("dependency '{name}' already declared — remove it first with `yidam tonpa remove {name}`");
         }
+        refuse_overlap(&name, &config, &lock)?;
 
         // A pinned path is checked at its commit instead, by `materialize`: the working tree
         // may have moved on, or be mid-rewrite, and neither is the pin's business.
@@ -117,6 +119,7 @@ pub async fn cmd_add(
     if config.dependencies.contains_key(&name) {
         bail!("dependency '{name}' already declared — use `yidam tonpa update {name}` to refresh");
     }
+    refuse_overlap(&name, &config, &lock)?;
 
     println!("Adding {name}");
     let locked = install_package(&name, &url, tonpa_dir, None).await?;
@@ -139,6 +142,36 @@ fn refuse_name(name: &str) -> Result<()> {
         bail!(
             "dependency name '{name}' is refused: {why}\n  {}",
             crate::deps::DEPENDENCY_NAME_RULE
+        );
+    }
+    Ok(())
+}
+
+/// Refuse a name that would install inside the directory of one already in `tonpa.toml` or
+/// `tonpa.lock`, or hold one inside its own (#1991), before anything is fetched, resolved or
+/// written. The lock as well as the declarations: `add` writes a name only the lock holds
+/// back beside the new one, and [`load_lock`] refuses a lock holding such a pair.
+fn refuse_overlap(name: &str, config: &TonpaConfig, lock: &LockFile) -> Result<()> {
+    let declared = config
+        .dependencies
+        .keys()
+        .map(|n| (n.as_str(), "tonpa.toml"));
+    let locked = lock
+        .packages
+        .iter()
+        .map(|p| (p.name.as_str(), "tonpa.lock"));
+    if let Some((other, file)) = declared
+        .chain(locked)
+        .find(|(other, _)| crate::deps::dependency_names_overlap(name, other))
+    {
+        let (outer, inner) = if other.len() < name.len() {
+            (other, name)
+        } else {
+            (name, other)
+        };
+        bail!(
+            "dependency name '{name}' is refused: it overlaps '{other}', already in {file}: \
+             '{inner}' would install inside the directory of '{outer}'"
         );
     }
     Ok(())

@@ -131,12 +131,50 @@ pub fn dependency_name_refusal(name: &str) -> Option<&'static str> {
     None
 }
 
-/// `Err` naming `file` and the first refused name in `names`, on one line.
+/// Whether one of two names installs inside the other's directory (#1991): one is a strict
+/// prefix of the other by whole `/`-separated segments.
+///
+/// `a` and `a/b` overlap, so do `a` and `a/b/c`; `a` and `ab` do not, nor `a/b` and `a/c`, nor
+/// a name and itself. Segments are compared exactly. Every command that replaces or deletes
+/// `.yidam/tonpa/a/` takes `.yidam/tonpa/a/b/` with it, so two such names cannot both be
+/// declared: [`load_config`] and [`load_lock`] refuse a file holding a pair, and `tonpa add`
+/// refuses a name that would make one.
+pub fn dependency_names_overlap(a: &str, b: &str) -> bool {
+    let (mut a, mut b) = (a.split('/'), b.split('/'));
+    loop {
+        match (a.next(), b.next()) {
+            (Some(x), Some(y)) if x == y => continue,
+            // Diverged, or the same name.
+            (Some(_), Some(_)) | (None, None) => return false,
+            // One ran out first: it is a strict prefix of the other.
+            (Some(_), None) | (None, Some(_)) => return true,
+        }
+    }
+}
+
+/// `Err` naming `file` and the first refused name in `names`, on one line; then, when every
+/// name is one, the first overlapping pair in sorted order, the outer name first.
 fn refuse_names<'a>(file: &Path, names: impl IntoIterator<Item = &'a str>) -> anyhow::Result<()> {
-    for name in names {
+    let mut names: Vec<&str> = names.into_iter().collect();
+    for name in &names {
         if let Some(why) = dependency_name_refusal(name) {
             anyhow::bail!(
                 "{}: dependency name '{name}' is refused: {why}",
+                file.display()
+            );
+        }
+    }
+    // Sorted, a strict prefix comes before every name it is a prefix of.
+    names.sort_unstable();
+    for (i, outer) in names.iter().enumerate() {
+        if let Some(inner) = names
+            .iter()
+            .skip(i + 1)
+            .find(|inner| dependency_names_overlap(outer, inner))
+        {
+            anyhow::bail!(
+                "{}: dependency names '{outer}' and '{inner}' overlap: '{inner}' installs inside \
+                 the directory of '{outer}'",
                 file.display()
             );
         }
@@ -1190,6 +1228,102 @@ mod tests {
         assert!(e.contains(&path.display().to_string()), "{e}");
         assert!(e.contains("'.swap'"), "{e}");
         assert!(!e.contains('\n'), "{e}");
+    }
+
+    // ── overlapping dependency names (#1991) ──────────────────────────────────
+
+    /// Two names overlap when one is a strict prefix of the other by whole segments, compared
+    /// exactly, in either order.
+    #[test]
+    fn two_dependency_names_overlap_when_one_is_a_segment_prefix_of_the_other() {
+        for (a, b, overlap) in [
+            ("a", "a/b", true),
+            ("a", "a/b/c", true),
+            ("a/b", "a/b/c", true),
+            ("org/up", "org/up/x", true),
+            ("a", "ab", false),
+            ("a", "a-b", false),
+            ("a/b", "a/c", false),
+            ("a/b", "a/bc", false),
+            ("a/b", "ab", false),
+            ("a", "b/a", false),
+            ("a", "a", false),
+            ("a/b", "a/b", false),
+            ("a", "A/b", false),
+        ] {
+            assert_eq!(dependency_names_overlap(a, b), overlap, "{a:?} {b:?}");
+            assert_eq!(dependency_names_overlap(b, a), overlap, "{b:?} {a:?}");
+        }
+    }
+
+    /// A `tonpa.toml` declaring two overlapping names fails the loader on one line naming the
+    /// file and both names, the outer first, whatever form each dependency takes. Names that
+    /// only share a leading string still load.
+    #[test]
+    fn a_tonpa_toml_declaring_overlapping_names_is_an_error_on_one_line() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("tonpa.toml");
+        std::fs::write(
+            &path,
+            "[dependencies.a]\nurl = \"http://x/a.yiz\"\n\
+             [dependencies.ab]\nurl = \"http://x/ab.yiz\"\n\
+             [dependencies.\"a-b/c\"]\nurl = \"http://x/c.yiz\"\n",
+        )
+        .unwrap();
+        assert_eq!(load_config(&path).unwrap().dependencies.len(), 3);
+
+        for inner in [
+            "url = \"http://x/b.yiz\"",
+            "path = \"../b\"",
+            "path = \"../b\"\nrev = \"0123456789abcdef0123456789abcdef01234567\"",
+        ] {
+            // The inner name first in the file: the message is sorted, not in file order.
+            std::fs::write(
+                &path,
+                format!(
+                    "[dependencies.\"a/b\"]\n{inner}\n\
+                     [dependencies.ab]\nurl = \"http://x/ab.yiz\"\n\
+                     [dependencies.a]\nurl = \"http://x/a.yiz\"\n"
+                ),
+            )
+            .unwrap();
+            let e = format!("{:#}", load_config(&path).unwrap_err());
+            assert_eq!(
+                e,
+                format!(
+                    "{}: dependency names 'a' and 'a/b' overlap: 'a/b' installs inside the \
+                     directory of 'a'",
+                    path.display()
+                ),
+                "{inner}"
+            );
+        }
+    }
+
+    /// The same for two packages in `tonpa.lock`.
+    #[test]
+    fn a_tonpa_lock_naming_overlapping_packages_is_an_error_on_one_line() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("tonpa.lock");
+        let locked =
+            |name: &str| format!("[[package]]\nname = \"{name}\"\nurl = \"u\"\nsha256 = \"x\"\n");
+        std::fs::write(&path, format!("{}{}", locked("org/up"), locked("org/upx"))).unwrap();
+        assert_eq!(load_lock(&path).unwrap().packages.len(), 2);
+
+        std::fs::write(
+            &path,
+            format!("{}{}{}", locked("org/up/x"), locked("b"), locked("org")),
+        )
+        .unwrap();
+        let e = format!("{:#}", load_lock(&path).unwrap_err());
+        assert_eq!(
+            e,
+            format!(
+                "{}: dependency names 'org' and 'org/up/x' overlap: 'org/up/x' installs inside \
+                 the directory of 'org'",
+                path.display()
+            )
+        );
     }
 
     /// [`sha256_hex`] is the digest every lock hash, receipt field and vault key is written in
