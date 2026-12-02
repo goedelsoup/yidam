@@ -519,7 +519,8 @@ pub fn collect(roots: &[PathBuf], show_paths: bool) -> CohortReport {
                     reason: match show_paths {
                         true => first,
                         // The refusal quotes the directory as `resolve_root` read it, which
-                        // for a relative path is absolute (#1967), so that spelling goes first.
+                        // is absolute for a relative path (#1967) and normalized for any path
+                        // (#1975), so that spelling goes first.
                         false => first
                             .replace(
                                 &crate::paths::named_root(given).display().to_string(),

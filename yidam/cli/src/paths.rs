@@ -84,6 +84,11 @@ pub fn repo_root() -> Result<PathBuf> {
 /// the filesystem about a path below the working directory instead of in the repository named;
 /// a link that climbed past the root's parent into another directory named `repo` read as
 /// inside the corpus. A root that is printed is printed absolute under a relative spelling.
+///
+/// **An absolute root is normalized by the same rule** (#1975), so the walk up starts from the
+/// directory a `..` names. `<abs>/repo/../side` was walked as written, its lexical ancestors
+/// included `<abs>/repo`, and a directory holding no corpus read that repository and exited 0.
+/// A root that is printed is printed normalized under either spelling.
 pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
     let from_env = std::env::var_os(ROOT_VAR)
         .filter(|v| !v.is_empty())
@@ -101,8 +106,9 @@ pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
     Ok(resolved)
 }
 
-/// A named root as [`resolve_root`] reads it: an absolute path unchanged, byte for byte, and a
-/// relative one joined onto the working directory and normalized, lexically.
+/// A named root as [`resolve_root`] reads it: absolute, a relative one joined onto the working
+/// directory, and normalized lexically by [`crate::corpus::normalize`], whichever way it was
+/// spelled.
 ///
 /// **Normalized, so the walk up to a `.yidam/` only visits directories above the one named.**
 /// `Path::ancestors` is lexical. For `../nothing-here` as written it visited `..` and then the
@@ -110,21 +116,24 @@ pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
 /// ancestor of the named directory: run from inside a corpus, `--root ../nothing-here` read
 /// that corpus and exited 0, its JSON `root` an empty string, where #1000 refuses a named
 /// directory that holds no corpus. Joined and not normalized, `<cwd>/../nothing-here` would
-/// visit `<cwd>` itself the same way.
+/// visit `<cwd>` itself the same way, and so did an absolute `<abs>/repo/../side`, which read
+/// `<abs>/repo` until #1975.
+///
+/// What normalizing does to an absolute root: a `..` takes off the component before it, and
+/// one at the filesystem root stays there, as the kernel reads it; a `.`, a repeated separator
+/// and a trailing separator are dropped. An absolute root spelled with none of those comes
+/// back unchanged.
 ///
 /// **Lexical, never `canonicalize`**, so no symlink is resolved and a directory that is not
 /// there still gets [`require_yidam_repo`]'s refusal by name. The working directory is the
 /// process's own, which the platform reports with its symlinks resolved, so a `..` at the
-/// start of the value climbs where the kernel would climb. A `..` that follows a symlinked
-/// directory *inside* the value does not: `link/../repo` is `<cwd>/repo` here, and the kernel
-/// reads it as `repo` beside wherever `link` points.
+/// start of a relative value climbs where the kernel would climb. A `..` that follows a
+/// symlinked directory *inside* the value does not, absolute or relative: `link/../repo` is
+/// `<cwd>/repo` here, and the kernel reads it as `repo` beside wherever `link` points.
 ///
-/// If the working directory cannot be read the value is returned as written, which is how
-/// every named root was read before.
+/// If the working directory cannot be read a relative value is returned as written, which is
+/// how every named root was read before.
 pub fn named_root(dir: &Path) -> PathBuf {
-    if dir.is_absolute() {
-        return dir.to_path_buf();
-    }
     std::path::absolute(dir)
         .map(|abs| crate::corpus::normalize(&abs))
         .unwrap_or_else(|_| dir.to_path_buf())
@@ -1003,16 +1012,91 @@ mod resolve_root_tests {
         assert_eq!(named_root(&rel), root);
     }
 
-    /// An absolute root is returned as written, byte for byte: not normalized and not
-    /// resolved through a symlink, so every report under one prints what it printed before.
+    /// An absolute root spelled with no `.`, no `..` and no stray separator comes back as
+    /// written, byte for byte, and is not resolved through a symlink, so every report under one
+    /// prints what it printed before. One spelled with a `..` comes back as the directory it
+    /// names (#1975), as a relative one does.
     #[test]
-    fn an_absolute_root_is_unchanged() {
+    fn an_absolute_root_is_unchanged_unless_it_holds_dot_components() {
         let tmp = TempDir::new().unwrap();
         let root = corpus(tmp.path());
+        let plain = named_root(root);
+        assert_eq!(plain.as_os_str(), root.as_os_str());
+        assert_eq!(
+            resolve_root(Some(root)).unwrap().as_os_str(),
+            root.as_os_str()
+        );
+
         let spelled = root.join("sub/..");
-        assert_eq!(named_root(&spelled), spelled);
-        assert_eq!(named_root(root), root);
-        assert_eq!(resolve_root(Some(root)).unwrap(), root);
+        assert_eq!(named_root(&spelled).as_os_str(), root.as_os_str());
+        assert_eq!(
+            resolve_root(Some(&spelled)).unwrap().as_os_str(),
+            root.as_os_str()
+        );
+    }
+
+    /// What [`crate::corpus::normalize`] does to an absolute root, measured on the spellings
+    /// that are not a plain `..`: each lands where the kernel would read it, symlinks aside.
+    #[cfg(unix)]
+    #[test]
+    fn an_absolute_root_normalizes_as_the_kernel_reads_it() {
+        for (given, expect) in [
+            ("/a/b", "/a/b"),
+            ("/a/b/", "/a/b"),
+            ("/a//b", "/a/b"),
+            ("/a/./b/.", "/a/b"),
+            ("/a/b/../c", "/a/c"),
+            ("/a/b/../../c", "/c"),
+            ("/..", "/"),
+            ("/../../a", "/a"),
+            ("/a/../..", "/"),
+            ("/", "/"),
+        ] {
+            assert_eq!(
+                named_root(Path::new(given)).as_os_str(),
+                std::ffi::OsStr::new(expect),
+                "{given}"
+            );
+        }
+    }
+
+    /// The issue's table (#1975): an absolute root that passes through a corpus on its way to a
+    /// directory holding none is refused, naming the directory it lands on, whether that
+    /// directory is there or not. Walked as written, both read the corpus they passed through.
+    #[test]
+    fn an_absolute_root_walks_up_from_where_it_lands() {
+        let tmp = TempDir::new().unwrap();
+        let repo = corpus(&tmp.path().join("repo")).to_path_buf();
+        std::fs::create_dir_all(tmp.path().join("side")).unwrap();
+        for (spelled, lands) in [
+            (repo.join("../side"), tmp.path().join("side")),
+            (
+                repo.join(".yidam/corpus/../../../side"),
+                tmp.path().join("side"),
+            ),
+            (
+                repo.join("../nothing-here"),
+                tmp.path().join("nothing-here"),
+            ),
+        ] {
+            assert_eq!(named_root(&spelled), lands, "{}", spelled.display());
+            let err = resolve_root(Some(&spelled)).unwrap_err().to_string();
+            assert!(err.contains("not a yidam repository"), "{err}");
+            assert!(
+                err.contains(&format!("{} ", lands.display())),
+                "the refusal names the directory as resolved: {err}"
+            );
+        }
+        // Inside the corpus, a `..` still leaves the walk below it, and it walks up to it.
+        std::fs::create_dir_all(repo.join(".yidam/corpus")).unwrap();
+        for spelled in [repo.join(".yidam/../.yidam/corpus"), repo.join("x/..")] {
+            assert_eq!(
+                resolve_root(Some(&spelled)).unwrap(),
+                repo,
+                "{}",
+                spelled.display()
+            );
+        }
     }
 
     /// The walk up to a `.yidam/` visits only directories above the one named, because the
