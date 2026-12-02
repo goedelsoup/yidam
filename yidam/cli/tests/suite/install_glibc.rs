@@ -18,6 +18,11 @@
 //! a fixture upstream with that commit tagged as a release, through an `insteadOf` rewrite of
 //! the GitHub origin, and a stub `mise` records the hand-off to the source build. Each script
 //! holds its own copy of the probe and the band; the first #1805 test holds them equal.
+//!
+//! `[yidam-build-source]` (#1855) reads the host itself, with a third copy of the block, and
+//! chooses the feature set it compiles. It is driven from its `run` string against a fixture
+//! upstream that carries the real `yidam/cli/Cargo.toml`, with a stub `cargo` that records its
+//! arguments and compiles nothing, so the set it derives is checked against the real `default`.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -283,15 +288,19 @@ fn macos_is_not_probed() {
 
 // ── the same choice in `[yidam-build]` (#1805) ─────────────────────────────────────────────
 
-fn yidam_build_run() -> String {
+fn task_run(task: &str) -> String {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mise.yidam.toml");
     let text =
         std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{} unreadable: {e}", p.display()));
     let tasks: toml::Value = toml::from_str(&text).expect("mise.yidam.toml parses");
-    tasks["yidam-build"]["run"]
+    tasks[task]["run"]
         .as_str()
-        .expect("[yidam-build] has a run string")
+        .unwrap_or_else(|| panic!("[{task}] has a run string"))
         .to_string()
+}
+
+fn yidam_build_run() -> String {
+    task_run("yidam-build")
 }
 
 /// The lines between the GLIBC BAND markers, exclusive.
@@ -311,27 +320,30 @@ fn band_block(text: &str, whence: &str) -> Vec<String> {
         .collect()
 }
 
-/// The probe and the band are one program in two files.
+/// The probe and the band are one program in three files.
 ///
-/// `install.sh` is fetched by `curl | sh`, and `[yidam-build]` runs in a derived repository that
-/// does not carry install.sh, so neither can source the other. A floor moved in one and not the
-/// other sends a host an asset the other channel knows it cannot load. Compared on the task's
-/// parsed `run` string, so TOML's doubled backslashes are not a difference.
+/// `install.sh` is fetched by `curl | sh`, and the two tasks run in a derived repository that
+/// does not carry install.sh; one task cannot source another's body either. A floor moved in one
+/// and not the rest sends a host an asset, or a feature set, the other channel knows it cannot
+/// load. Compared on the tasks' parsed `run` strings, so TOML's doubled backslashes are not a
+/// difference.
 #[test]
-fn install_sh_and_yidam_build_hold_the_same_glibc_band() {
+fn install_sh_and_both_build_tasks_hold_the_same_glibc_band() {
     let installer = std::fs::read_to_string(script()).expect("install.sh reads");
     let ours = band_block(&installer, "install.sh");
-    let theirs = band_block(&yidam_build_run(), "[yidam-build] run");
     assert!(
         ours.iter().any(|l| l.contains("band=keyword"))
             && ours.iter().any(|l| l.contains("band=old")),
         "the band block no longer names both bands, so comparing it would prove nothing"
     );
-    assert_eq!(
-        ours, theirs,
-        "install.sh and mise.yidam.toml's [yidam-build] differ between the GLIBC BAND markers; \
-         change both, or one channel picks an asset the other knows the host cannot load"
-    );
+    for task in ["yidam-build", "yidam-build-source"] {
+        let theirs = band_block(&task_run(task), &format!("[{task}] run"));
+        assert_eq!(
+            ours, theirs,
+            "install.sh and mise.yidam.toml's [{task}] differ between the GLIBC BAND markers; \
+             change all three, or one channel picks an asset or a feature set the host cannot load"
+        );
+    }
 }
 
 const ORIGIN: &str = "https://github.com/goedelsoup/yidam";
@@ -524,5 +536,275 @@ fn yidam_build_skips_the_download_below_glibc_2_35() {
             run.stderr
         );
         assert_compiles(&run, &format!("glibc {v}"));
+    }
+}
+
+// ── the feature set `[yidam-build-source]` compiles (#1855) ────────────────────────────────
+
+/// What `cargo install` was handed and what the task printed.
+struct Source {
+    ok: bool,
+    stdout: String,
+    stderr: String,
+    /// The arguments of the one `cargo` call, with the two paths replaced by placeholders.
+    cargo: Vec<String>,
+}
+
+fn real_manifest() -> String {
+    std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+        .expect("the real manifest reads")
+}
+
+/// A fixture upstream whose one commit carries the real `yidam/cli/Cargo.toml`.
+fn upstream_with_real_manifest(dir: &Path) -> String {
+    let git = |args: &[&str]| common::git::git_at(dir, args, common::git::FIXTURE_DATE);
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.email", "fixture@yidam.test"]);
+    git(&["config", "user.name", "Fixture"]);
+    // The clone filters blobs, which a server must allow; unallowed, git warns on stderr.
+    git(&["config", "uploadpack.allowFilter", "true"]);
+    let cli = dir.join("yidam/cli");
+    std::fs::create_dir_all(&cli).expect("the fixture's cli directory");
+    std::fs::write(cli.join("Cargo.toml"), real_manifest()).expect("the fixture's manifest writes");
+    git(&["add", "-A"]);
+    git(&[
+        "commit",
+        "-q",
+        "-m",
+        "genesis: upstream with the real manifest",
+    ]);
+    common::git::out(dir, &["rev-parse", "HEAD"])
+}
+
+/// Runs `[yidam-build-source]` in a scratch repository, with `[build] features` as given.
+///
+/// The stub `cargo` records its arguments and compiles nothing. The clone reaches the fixture
+/// through an `insteadOf` rewrite and `GIT_ALLOW_PROTOCOL` admits only `file`, so a rewrite that
+/// failed would be refused rather than reach the network. A stub `mise` fails if anything calls it.
+fn yidam_build_source(os: &str, arch: &str, libc: Libc, features: Option<&[&str]>) -> Source {
+    let dir = tempfile::tempdir().expect("a scratch directory");
+    let root = dir.path();
+    let bin = root.join("bin");
+    stub_host(&bin, os, arch, libc, &root.join("curl.log"));
+    let cargo_log = root.join("cargo.log");
+    write_exe(
+        &bin.join("cargo"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n",
+            cargo_log.display()
+        ),
+    );
+    write_exe(
+        &bin.join("mise"),
+        "#!/bin/sh\necho 'mise must not run' >&2\nexit 99\n",
+    );
+    let upstream = root.join("upstream");
+    std::fs::create_dir_all(&upstream).expect("a fixture upstream");
+    let pinned = upstream_with_real_manifest(&upstream);
+    let repo = root.join("repo");
+    std::fs::create_dir_all(&repo).expect("a scratch repository");
+    let mut declared = format!("[upstream]\norigin = \"{ORIGIN}\"\ncommit = \"{pinned}\"\n");
+    if let Some(list) = features {
+        let quoted: Vec<String> = list.iter().map(|f| format!("\"{f}\"")).collect();
+        declared = format!("{declared}\n[build]\nfeatures = [{}]\n", quoted.join(", "));
+    }
+    std::fs::write(repo.join(".yidam.toml"), declared).expect(".yidam.toml writes");
+    let task = root.join("yidam-build-source.sh");
+    std::fs::write(&task, task_run("yidam-build-source")).expect("the task script writes");
+    let scratch = root.join("tmp");
+    std::fs::create_dir_all(&scratch).expect("a temp directory");
+
+    let out = Command::new("sh")
+        .arg(&task)
+        .current_dir(&repo)
+        .env("PATH", path_with(&bin))
+        .env("HOME", root)
+        .env("TMPDIR", &scratch)
+        .env("YIDAM_SOURCE_ORIGIN", ORIGIN)
+        .env("YIDAM_SOURCE_COMMIT", &pinned)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ALLOW_PROTOCOL", "file")
+        .env("GIT_CONFIG_COUNT", "1")
+        .env(
+            "GIT_CONFIG_KEY_0",
+            format!("url.file://{}.insteadOf", upstream.display()),
+        )
+        .env("GIT_CONFIG_VALUE_0", ORIGIN)
+        .output()
+        .expect("sh runs the [yidam-build-source] script");
+    let calls = logged(&cargo_log);
+    assert!(
+        calls.len() <= 1,
+        "the task calls cargo at most once, got {calls:?}"
+    );
+    let mut cargo: Vec<String> = calls
+        .first()
+        .map(|l| l.split(' ').map(str::to_string).collect())
+        .unwrap_or_default();
+    for (flag, tail) in [("--root", "/.yidam"), ("--path", "/yidam/yidam/cli")] {
+        if let Some(i) = cargo.iter().position(|a| a == flag) {
+            assert!(
+                cargo[i + 1].ends_with(tail),
+                "{flag} points at {tail}: {}",
+                cargo[i + 1]
+            );
+            cargo[i + 1] = format!("<{}>", flag.trim_start_matches('-'));
+        }
+    }
+    Source {
+        ok: out.status.success(),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        cargo,
+    }
+}
+
+/// The `cargo install` line every host ran before #1855, for a given `[build] features`.
+fn install_line(features: &[&str]) -> Vec<String> {
+    let mut line: Vec<String> = [
+        "install", "--force", "--root", "<root>", "--path", "<path>", "--locked",
+    ]
+    .map(str::to_string)
+    .to_vec();
+    if !features.is_empty() {
+        line.push("--features".into());
+        line.push(features.join(","));
+    }
+    line
+}
+
+/// The real manifest's `default`, minus `vector-read`: computed here with a TOML parser, not by
+/// the task's `sed`, so the two are independent answers to one question.
+fn keyword_set() -> Vec<String> {
+    let parsed: toml::Value = toml::from_str(&real_manifest()).expect("the manifest parses");
+    let default: Vec<String> = parsed["features"]["default"]
+        .as_array()
+        .expect("a default set")
+        .iter()
+        .map(|v| v.as_str().expect("a feature name").to_string())
+        .collect();
+    assert!(
+        default.iter().any(|f| f == "vector-read") && default.len() > 3,
+        "the default set no longer holds vector-read, so these tests prove nothing: {default:?}"
+    );
+    default.into_iter().filter(|f| f != "vector-read").collect()
+}
+
+/// `--no-default-features --features <keyword set>[,<declared>...]`.
+fn keyword_line(declared: &[&str]) -> Vec<String> {
+    let mut set = keyword_set();
+    set.extend(declared.iter().map(|f| f.to_string()));
+    let mut line = install_line(&[]);
+    line.push("--no-default-features".into());
+    line.push("--features".into());
+    line.push(set.join(","));
+    line
+}
+
+#[test]
+fn source_build_below_glibc_2_39_drops_vector_read_and_says_so() {
+    for libc in [
+        Libc::Getconf("2.36"),
+        Libc::Getconf("2.34"),
+        Libc::LddOnly("2.36"),
+    ] {
+        let v = match libc {
+            Libc::Getconf(v) | Libc::LddOnly(v) => v,
+            Libc::Musl => unreachable!(),
+        };
+        let run = yidam_build_source("Linux", "x86_64", libc, None);
+        assert!(run.ok, "glibc {v}: the task finishes\n{}", run.stderr);
+        assert_eq!(run.cargo, keyword_line(&[]), "glibc {v}: the keyword set");
+        assert!(
+            run.stderr
+                .contains(&format!("glibc {v} is older than 2.39"))
+                && run.stderr.contains("without vector-read"),
+            "glibc {v}: the notice names the host's glibc and the omission\n{}",
+            run.stderr
+        );
+        assert!(
+            run.stderr.lines().count() <= 3,
+            "glibc {v}: the notice is a line or two\n{}",
+            run.stderr
+        );
+    }
+}
+
+#[test]
+fn source_build_below_glibc_2_39_adds_declared_features_that_do_not_need_vector_read() {
+    for features in [&["symbol-pins"][..], &["symbol-pins", "export-sqlite"][..]] {
+        let run = yidam_build_source("Linux", "aarch64", Libc::Getconf("2.36"), Some(features));
+        assert!(run.ok, "{features:?}: the task finishes\n{}", run.stderr);
+        assert_eq!(run.cargo, keyword_line(features), "{features:?}");
+        assert!(
+            run.stderr.contains("without vector-read") && !run.stderr.contains("warning"),
+            "{features:?}: the notice, and no warning\n{}",
+            run.stderr
+        );
+    }
+}
+
+#[test]
+fn source_build_below_glibc_2_39_warns_then_compiles_what_a_declared_feature_asks_for() {
+    // `index` is an alias of `vector-read`, and `full` reaches it through `index`.
+    for (features, asked) in [
+        (&["vector-read"][..], "vector-read"),
+        (&["index"][..], "index"),
+        (&["full"][..], "full"),
+        (&["symbol-pins", "index"][..], "index"),
+    ] {
+        for v in ["2.36", "2.34"] {
+            let case = format!("{features:?} on glibc {v}");
+            let run = yidam_build_source("Linux", "x86_64", Libc::Getconf(v), Some(features));
+            assert!(run.ok, "{case}: warned, not refused\n{}", run.stderr);
+            assert_eq!(
+                run.cargo,
+                install_line(features),
+                "{case}: compiled exactly as asked, with the default set"
+            );
+            assert!(
+                run.stderr.contains(&format!("glibc {v}"))
+                    && run.stderr.contains("vector-read needs glibc 2.39")
+                    && run.stderr.contains("ONNX Runtime's prebuilt")
+                    && run.stderr.contains(&format!("declares {asked},")),
+                "{case}: the warning names the glibc, the floor and the declared feature\n{}",
+                run.stderr
+            );
+            assert!(
+                !run.stderr.contains("without vector-read"),
+                "{case}: it does not also say it left vector-read out\n{}",
+                run.stderr
+            );
+        }
+    }
+}
+
+/// Every other host runs the command line it ran before #1855, and prints nothing new.
+#[test]
+fn source_build_elsewhere_is_unchanged() {
+    for (os, arch, libc, case) in [
+        ("Linux", "x86_64", Libc::Getconf("2.39"), "glibc 2.39"),
+        ("Linux", "aarch64", Libc::Getconf("2.41"), "glibc 2.41"),
+        ("Linux", "x86_64", Libc::LddOnly("2.39"), "ldd glibc 2.39"),
+        ("Linux", "x86_64", Libc::Musl, "musl"),
+        ("Darwin", "arm64", Libc::Getconf("2.17"), "macOS"),
+    ] {
+        for features in [None, Some(&["symbol-pins"][..]), Some(&["full"][..])] {
+            let case = format!("{case}, features {features:?}");
+            let run = yidam_build_source(os, arch, libc, features);
+            assert!(run.ok, "{case}: the task finishes\n{}", run.stderr);
+            assert_eq!(
+                run.cargo,
+                install_line(features.unwrap_or(&[])),
+                "{case}: the command line of before"
+            );
+            assert_eq!(run.stderr, "", "{case}: nothing on stderr");
+            assert!(
+                !run.stdout.contains("glibc") && !run.stdout.contains("vector-read"),
+                "{case}: nothing new on stdout\n{}",
+                run.stdout
+            );
+        }
     }
 }

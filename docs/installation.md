@@ -225,6 +225,10 @@ builds: the install script, and `mise run yidam-build` in a derived repository. 
 only, so each needs glibc 2.39. On glibc 2.35 to 2.38, use the install script or `yidam-build`.
 Below glibc 2.35, build from source with the first command below.
 
+When `yidam-build` compiles on a Linux host below glibc 2.39, it builds that same keyword set. It
+says so. A repository whose `[build] features` asks for `vector-read`, or for `index` or `full`,
+gets a warning instead. It is compiled as asked, and the link may fail.
+
 **`tonpa` is a default even though it costs an HTTP stack**, because it is the only feature
 whose absence broke an instruction rather than removing a capability. Without it
 `yidam tonpa add …` answered `unrecognized subcommand`, and inside a script with output

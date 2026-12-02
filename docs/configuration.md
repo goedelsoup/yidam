@@ -58,6 +58,10 @@ The only part of this file you write. Every path that can produce a binary reads
 | `yidam-build-source` (compile) | passes it to `cargo install --features` |
 | `mise run yidam-vendor-update` | withholds the `[tools]` entry, so `mise install` cannot make the swap |
 
+On a Linux host below glibc 2.39, `yidam-build-source` compiles the default set without
+`vector-read` and adds these features to it. If a declared feature asks for `vector-read`, it
+warns and compiles what you asked for.
+
 Declare it here rather than editing `mise.yidam.toml`: that file is the inherited task layer
 and a re-vendor replaces it wholesale. This table survives the re-vendor that rewrites
 everything else in `.yidam.toml`.

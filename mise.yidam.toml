@@ -308,8 +308,22 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git clone --quiet --filter=blob:none "$origin" "$tmp/yidam"
 git -C "$tmp/yidam" checkout --quiet "$commit"
-# The light `reports` build: no fastembed, no ONNX runtime. Add
-# `--features full` if you need index-build or sqlite export. NOT tonpa,
+# What this compiles is `yidam/cli/Cargo.toml`'s `default` set, with one exception. That set
+# includes `vector-read`, which links ONNX Runtime's prebuilt, and that prebuilt needs glibc
+# 2.38 and a newer libstdc++ (release.yml builds the default Linux binary on a host that has
+# them, and says the binary needs glibc 2.39). So on a Linux host whose glibc is below 2.39 this
+# compiles the keyword set instead: `--no-default-features` and `default` minus `vector-read`,
+# read out of the tree just cloned the way release.yml reads it, and the same set the `-keyword`
+# release asset is built from. On glibc 2.39 or newer, on a host where no probe names glibc
+# (musl), and on macOS it is the `default` set, as it always was. The link failure on an older
+# host is inferred from that account and has not been observed.
+#
+# A repository whose `[build] features` asks for `vector-read`, by name or through a feature
+# that pulls it in (`index`, `full`), is warned on such a host and compiled exactly as asked.
+# Not refused: the failure is inferred, and this task is the path an older host is sent down
+# when no prebuilt binary loads.
+#
+# Add `--features full` if you need index-build or sqlite export. NOT tonpa,
 # vault-s3 or export-graph — each joined the `default` set (#203, #482, #532),
 # so the released binary carries them and so does this build.
 #
@@ -330,12 +344,114 @@ git -C "$tmp/yidam" checkout --quiet "$commit"
 # repository that needs a non-default feature says so once, here, rather than editing this
 # task — which a re-vendor would replace.
 features=""
+want=""
 if [ -f .yidam.toml ]; then
   want=$(sed -n 's/^ *features *= *\\[\\(.*\\)\\]/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
   if [ -n "$want" ]; then
     features="--features $(echo $want | tr ' ' ',')"
     echo "building with $features (from .yidam.toml [build] features)"
   fi
+fi
+
+# ── which feature set, on this host? ──────────────────────────────────
+#
+# The host is read here rather than handed over by [yidam-build], because this task can be run
+# by hand with the two variables set. The block between the markers is the third copy of the
+# one in [yidam-build] and install.sh; `suite/install_glibc.rs` holds all three equal. Linux
+# only, as in [yidam-build]: macOS has no glibc to read.
+# GLIBC BAND BEGIN
+glibc_version() {
+  v=$(getconf GNU_LIBC_VERSION 2>/dev/null) || v=""
+  case "$v" in
+    "glibc "*) printf '%s\\n' "${v#glibc }"; return 0 ;;
+  esac
+  v=$(ldd --version 2>&1 | head -n 1) || v=""
+  case "$v" in
+    *GLIBC*|*"GNU libc"*) printf '%s\\n' "${v##* }" ;;
+  esac
+}
+# Sets `glibc` to the host's version, or empty when no probe names one, and `band` to `old`
+# below 2.35, `keyword` from 2.35 to 2.38, and empty otherwise (2.39 or newer, or not judged).
+glibc_band() {
+  band=""
+  glibc=$(glibc_version)
+  case "$glibc" in *.*) ;; *) glibc="" ;; esac
+  major="${glibc%%.*}"
+  minor="${glibc#*.}"
+  minor="${minor%%.*}"
+  case "$major.$minor" in
+    *[!0-9.]*|.*|*.) ;;   # not a version this can compare: leave the choice as it was
+    *)
+      if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 35 ]; }; then
+        band=old
+      elif [ "$major" -eq 2 ] && [ "$minor" -lt 39 ]; then
+        band=keyword
+      fi
+      ;;
+  esac
+}
+# GLIBC BAND END
+band=""
+glibc=""
+if [ "$(uname -s)" = Linux ]; then
+  glibc_band
+fi
+cli_toml="$tmp/yidam/yidam/cli/Cargo.toml"
+if [ -n "$band" ] && [ -f "$cli_toml" ]; then
+  # The set the pin releases, read out of the tree just cloned, as [yidam-vendor-update] reads
+  # it. Not restated here: a copy would be a second answer.
+  released=$(sed -n 's/^default *= *\\[\\(.*\\)\\].*/\\1/p' "$cli_toml" | tr -d '" ' | tr ',' ' ')
+  case " $released " in
+    *" vector-read "*)
+      # Which declared feature reaches vector-read, directly or through others. Read from
+      # the [features] table of the same file, so a feature added there is followed without an
+      # edit here. Entries naming a dependency (`dep:x`, `x/y`) do not name a feature.
+      asked=$(awk -v want="$want" '
+        /^[[]/ { infeat = ($0 ~ /^[[]features[]]/); next }
+        infeat { sub(/#.*/, ""); text = text " " $0 }
+        function reaches(f,   n, i, t, p) {
+          if (f == "vector-read") return 1
+          if (f in seen) return 0
+          seen[f] = 1
+          n = split(feat[f], p, " ")
+          for (i = 1; i <= n; i++) {
+            t = p[i]
+            if (index(t, ":") || index(t, "/")) continue
+            if (reaches(t)) return 1
+          }
+          return 0
+        }
+        END {
+          while (match(text, /[A-Za-z0-9_-]+ *= *[[][^]]*[]]/)) {
+            entry = substr(text, RSTART, RLENGTH)
+            text = substr(text, RSTART + RLENGTH)
+            name = entry
+            sub(/ *=.*/, "", name)
+            sub(/^[^[]*[[]/, "", entry)
+            gsub("[^A-Za-z0-9_:/?-]", " ", entry)
+            feat[name] = entry
+          }
+          n = split(want, w, " ")
+          for (i = 1; i <= n; i++) {
+            split("", seen)
+            if (reaches(w[i])) { print w[i]; exit }
+          }
+        }' "$cli_toml")
+      if [ -n "$asked" ]; then
+        echo "warning: this host has glibc $glibc, and vector-read needs glibc 2.39 (it links" >&2
+        echo "  ONNX Runtime's prebuilt). .yidam.toml [build] features declares $asked, which" >&2
+        echo "  asks for it. Compiling exactly that anyway; the link may fail." >&2
+      else
+        keep=""
+        for f in $released; do
+          [ "$f" = vector-read ] || keep="${keep:+$keep,}$f"
+        done
+        features="--no-default-features --features $keep${want:+,$(echo $want | tr ' ' ',')}"
+        echo "glibc $glibc is older than 2.39: building without vector-read, which links" >&2
+        echo "  ONNX Runtime's prebuilt. Retrieval from this build is keyword-only." >&2
+      fi
+      ;;
+  esac
 fi
 cargo install --force --root "$PWD/.yidam" --path "$tmp/yidam/yidam/cli" --locked $features
 echo
