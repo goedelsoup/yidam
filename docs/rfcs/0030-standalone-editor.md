@@ -530,9 +530,10 @@ the phase shipped as two routes and one page. Three things it settled by being b
   reads the answer off stdout. [`a_one_shot_connection_answers_both_ids_and_exits_at_eof`](../../yidam/cli/tests/suite/mcp_act_tier.rs#L789)
   pins, on the CLI side, that a three-line frame followed by EOF is a conversation the server
   finishes.
-- **It did not need Phase 2.** `propose`'s whole input schema is `{ dry_run }`
-  ([`tools.rs:302`](../../yidam/cli/src/cmd/serve/tools.rs#L302)); it drafts from the gate's
-  findings on the committed corpus and refuses a dirty `.yidam/`
+- **It did not need Phase 2.** `propose`'s whole input schema is `{ dry_run }`, described there as
+  "Draft everything and write no branch"
+  ([`tools.json:2310-2320`](../../yidam/sdks/parity/mcp/tools.json#L2310-L2320));
+  it drafts from the gate's findings on the committed corpus and refuses a dirty `.yidam/`
   ([`write.rs:110`](../../yidam/cli/src/cmd/propose/write.rs#L110)). Nothing a form produces can
   reach it. The two phases were ordered by an assumption that a write takes content, and this one
   does not.
