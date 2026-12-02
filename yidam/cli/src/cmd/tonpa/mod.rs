@@ -1,5 +1,6 @@
 mod add;
 mod config;
+mod fetch_limits;
 pub(crate) mod install;
 mod pinned;
 mod query;
