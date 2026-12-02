@@ -172,7 +172,7 @@ Linux keyword build, below.
 |---|---|---|
 | `reports` *(default)* | Every pure-Rust command: reports, gates, queries, `clone`, `overlay`, `serve --mcp`, `serve --lsp`, export to graphml/llms | None |
 | `tonpa` *(default)* | Bundle dependency manager — `tonpa add`, `verify`, `update` | reqwest (rustls) + tokio; vendored C, no system library |
-| `vector-read` *(default)* | `index-build`, and upgrades `serve --mcp`'s `retrieve` from keyword to semantic | fastembed and ONNX Runtime. **+78 packages, +32.6 MB** — the largest cost in the default set. On an Intel Mac the runtime is loaded at run time rather than linked (see below) |
+| `vector-read` *(default)* | `index-build`, and makes `serve --mcp`'s `retrieve` fuse vector and keyword rankings | fastembed and ONNX Runtime. **+78 packages, +32.6 MB** — the largest cost in the default set. On an Intel Mac the runtime is loaded at run time rather than linked (see below) |
 | `index` | An alias for `vector-read`, kept so existing `--features index` installs still build | Same as `vector-read` |
 | `export-sqlite` | `export --format sqlite` | Bundled SQLite + sqlite-vec, compiled from C |
 | `vault-s3` *(default)* | The `s3://` transport for `yidam vault`. The rest of the vault — addressing, cache, `file://` — is ungated | hmac + reqwest (rustls) + tokio |
