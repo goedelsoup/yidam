@@ -5,7 +5,8 @@
 //! `--root ./repo`, `--root ../repo` or `YIDAM_ROOT=.` the strip failed: `graph` printed every
 //! link as written, its JSON carried an empty `resolved`, and `neighbors` found no neighbour,
 //! each with exit 0. The link is now inside the corpus by the model's rule, the normalized
-//! corpus directory.
+//! corpus directory, and `exists` is true under every spelling, `--root ../repo` included,
+//! since a named root is made absolute where it is read (#1967).
 //!
 //! The layout is the issue's: `<F>/repo` holds the corpus, `<F>/plain` is an empty directory
 //! beside it, and each spelling is run from the directory it is written from.
@@ -97,12 +98,10 @@ fn graph_resolves_a_link_under_every_spelling_of_the_root() {
             .unwrap_or_else(|| panic!("{what}: no node a/x.yml\n{}", run.stdout));
         let link = &x["links"][0];
         assert_eq!(link["resolved"], "a/y.yml", "{what}\n{}", run.stdout);
-        // `exists` is not this issue's: under a root that climbs, the resolved path has lost
-        // its leading `..` and the filesystem is asked about the wrong place. It is held for
-        // every spelling that does not climb.
-        if !what.contains("..") {
-            assert_eq!(link["exists"], true, "{what}\n{}", run.stdout);
-        }
+        // `exists` is held for every spelling, the one that climbs included: a named root is
+        // made absolute where it is read (#1967), so no resolved path loses a leading `..` and
+        // the filesystem is asked about the file in the repository named.
+        assert_eq!(link["exists"], true, "{what}\n{}", run.stdout);
         assert_eq!(link["target"], "./y.yml", "{what}\n{}", run.stdout);
 
         let text = ask(&from, root.as_deref(), env_root.as_deref(), &["graph"]);

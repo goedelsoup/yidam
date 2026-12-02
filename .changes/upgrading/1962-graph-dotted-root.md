@@ -9,7 +9,4 @@ Before, `graph` printed each link as written and its JSON carried an empty `reso
 Now each link resolves as it does under `--root repo` or an absolute root.
 A link is inside the corpus by the rule the model, `pack` and the exports use.
 That rule strips the corpus directory with its `.` and `..` resolved.
-
-One gap comes with that rule.
-A root that climbs, such as `../repo`, reads as `repo`.
-So a link that climbs past the root's parent into another directory named `repo` reads as inside.
+A root that climbs, such as `../repo`, is read as the absolute path it names (#1967).

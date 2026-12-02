@@ -244,10 +244,10 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
     // [`crate::corpus::link_target`]'s rule: its resolved path, which `resolve_target` has
     // normalized, under the *normalized* corpus directory. Stripping `corpus` as written lost
     // every link under a root spelled with a `.` or a `..` (`--root .`, `--root ../repo`), since
-    // a leading `.` is a path component the resolved path no longer has (#1962). The gap that
-    // rule carries comes with it: `normalize` drops a `..` it cannot pop, so under
-    // `--root ../repo` a link that climbs past the root's parent into another directory named
-    // `repo` reads as inside the corpus. The filesystem is not asked to settle that.
+    // a leading `.` is a path component the resolved path no longer has (#1962). `normalize`
+    // drops a `..` it cannot pop, and no root the CLI resolves has one: a named root is made
+    // absolute (#1967), so a link climbing past its parent into another directory named `repo`
+    // reads as outside the corpus, and `exists` asks about the file in the repository named.
     let lands_in = normalize(corpus);
     let nodes = read
         .nodes()
