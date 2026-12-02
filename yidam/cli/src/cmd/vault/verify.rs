@@ -13,7 +13,7 @@ use crate::vault::{Cache, ContentHash, Verdict};
 pub(super) fn verify() -> Result<()> {
     let cache = cache()?;
     let plan = plan_verify(&cache)?;
-    if plan.entries.is_empty() && plan.misplaced.is_empty() {
+    if plan.entries.is_empty() && plan.misplaced.is_empty() && plan.misnamed.is_empty() {
         println!("{}", verify_nothing(&cache));
         return Ok(());
     }
@@ -43,6 +43,9 @@ struct VerifyPlan<'a> {
     /// Every file named for a digest but filed under another shard (#1898): not an artifact,
     /// so neither counted nor hashed, and named in a line of its own.
     misplaced: Vec<PathBuf>,
+    /// Every file whose name parses as a digest without being exactly one, such as one with a
+    /// trailing space (#1928): not an artifact either, and named the same way.
+    misnamed: Vec<PathBuf>,
 }
 
 /// List the cache. Reads no artifact's bytes.
@@ -51,6 +54,7 @@ fn plan_verify(cache: &Cache) -> Result<VerifyPlan<'_>> {
         cache,
         entries: cache.entries()?,
         misplaced: cache.misplaced()?,
+        misnamed: cache.misnamed()?,
     })
 }
 
@@ -147,7 +151,8 @@ fn verify_nothing(cache: &Cache) -> String {
 
 /// The lines after the check, every newline included: how many artifacts the cache holds, and
 /// either that all are intact or each one that is not, with what its bytes hash to; then each
-/// misplaced file, whether or not the artifacts are intact (#1898).
+/// misplaced file (#1898), then each misnamed one (#1928), whether or not the artifacts are
+/// intact.
 fn verify_summary(plan: &VerifyPlan<'_>, outcome: &VerifyOutcome) -> String {
     let mut out = String::new();
     let n = plan.entries.len();
@@ -170,13 +175,27 @@ fn verify_summary(plan: &VerifyPlan<'_>, outcome: &VerifyOutcome) -> String {
             let _ = writeln!(out, "         hashes to {found}");
         }
     }
-    if !plan.misplaced.is_empty() {
+    if !plan.misplaced.is_empty() || !plan.misnamed.is_empty() {
         let _ = writeln!(out);
         for path in &plan.misplaced {
             let _ = writeln!(out, "{}", misplaced_line(plan.cache, path));
         }
+        for path in &plan.misnamed {
+            let _ = writeln!(out, "{}", misnamed_line(plan.cache, path));
+        }
     }
     out
+}
+
+/// The line for a file whose name parses as a digest without being exactly one, naming it
+/// relative to the cache, without its newline. Quoted, because what is wrong with the name is
+/// whitespace a bare name would hide, and a newline in it would break the line (#1928).
+fn misnamed_line(cache: &Cache, path: &Path) -> String {
+    let rel = path.strip_prefix(cache.root()).unwrap_or(path);
+    format!(
+        "misnamed   {:?}: not named exactly for a digest, so not counted as an artifact",
+        rel.display().to_string()
+    )
 }
 
 /// The line for a file named for a digest but filed under another shard, naming it relative to
@@ -331,6 +350,7 @@ mod tests {
             cache: &cache,
             entries: vec![x.clone()],
             misplaced: vec![],
+            misnamed: vec![],
         };
         let intact = VerifyOutcome {
             steps: vec![VerifyStep::Intact(x.clone())],
@@ -347,6 +367,7 @@ mod tests {
             cache: &cache,
             entries: vec![x.clone(), y.clone(), z.clone()],
             misplaced: vec![],
+            misnamed: vec![],
         };
         let vanished = VerifyOutcome {
             steps: vec![
@@ -371,6 +392,7 @@ mod tests {
             cache: &cache,
             entries: vec![w.clone(), x.clone(), y.clone()],
             misplaced: vec![],
+            misnamed: vec![],
         };
         let outcome = VerifyOutcome {
             steps: vec![
@@ -494,6 +516,39 @@ mod tests {
         assert_eq!(
             verify_summary(&plan, &outcome),
             format!("0 artifacts at {root}\n\n{first}{second}")
+        );
+        assert!(outcome.verdict().is_ok());
+    }
+
+    /// **A name that only parses as a digest is not an artifact (#1928).** Named quoted on a
+    /// line of its own after the misplaced ones, neither counted nor said to have disappeared,
+    /// and it does not decide the exit.
+    #[test]
+    fn a_verify_names_a_misnamed_digest_quoted_and_counts_only_artifacts() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let x = cache_bytes(&cache, tmp.path(), b"named exactly");
+        let lone = ContentHash::of_bytes(b"named with a space");
+        let spaced = format!("sha256/{}/{lone} ", lone.shard());
+        let at = cache.root().join(&spaced);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, b"named with a space").unwrap();
+        let misplaced = misfile(&cache, &lone, b"named with a space");
+
+        let plan = plan_verify(&cache).unwrap();
+        assert_eq!(plan.entries, [x.clone()]);
+        let outcome = run_verify(&plan);
+        assert_eq!(outcome.steps, [VerifyStep::Intact(x)]);
+        let root = cache.root().display().to_string();
+        assert_eq!(
+            verify_summary(&plan, &outcome),
+            format!(
+                "1 artifact at {root}\nAll intact.\n\n\
+                 misplaced  {misplaced}: not filed under its own shard, so not counted as an \
+                 artifact\n\
+                 misnamed   \"{spaced}\": not named exactly for a digest, so not counted as an \
+                 artifact\n"
+            )
         );
         assert!(outcome.verdict().is_ok());
     }
