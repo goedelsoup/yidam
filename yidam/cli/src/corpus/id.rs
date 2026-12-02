@@ -74,9 +74,9 @@ pub(crate) const CORPUS_DIR: &str = ".yidam/corpus";
 ///
 /// `node` is the node's own path, under `corpus_dir` and spelled from the same place, both
 /// relative or both absolute. The target is resolved by [`crate::corpus::resolve_target`], so
-/// an absolute target is that path, and a `..` past the start of a relative path is dropped.
-/// Landing on `corpus_dir` itself answers the empty id, and on a class file its id, `a.ont`
-/// for `a.ont.yml`. Neither is any node's id.
+/// an absolute target is that path; a `..` past the start of a relative path is dropped, which
+/// a root the CLI resolves never meets, being absolute (#1967). Landing on `corpus_dir` answers
+/// the empty id, and on a class file its id, `a.ont` for `a.ont.yml`: neither is a node's id.
 pub(crate) fn link_target(corpus_dir: &Path, node: &Path, target: &str) -> String {
     let lands = super::resolve_target(node, target);
     match lands.strip_prefix(super::normalize(corpus_dir)) {

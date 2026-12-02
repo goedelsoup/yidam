@@ -100,6 +100,7 @@ mod query_history;
 mod reading_surface;
 mod receipt_compat;
 mod regen_check;
+mod relative_root_links;
 mod release_script;
 mod repo_detection;
 mod report_goldens;

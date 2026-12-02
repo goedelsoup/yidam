@@ -75,6 +75,15 @@ pub fn repo_root() -> Result<PathBuf> {
 /// a producer's CI sets it per site and runs the same commands against each — so it is
 /// refused on the same terms. An empty value is unset, so `YIDAM_ROOT= yidam …` is the
 /// working directory again.
+///
+/// **A relative root is made absolute first, by [`named_root`]** (#1967), as the unnamed root
+/// already is: `repo_root` answers `git rev-parse --show-toplevel`, an absolute path. Every
+/// path built from the root is then absolute, so the lexical `..` resolution a link goes
+/// through ([`crate::corpus::resolve_target`]) has no leading `..` to drop. Under
+/// `--root ../repo` it dropped one from every link, and `graph`, `graph-check` and `lint` asked
+/// the filesystem about a path below the working directory instead of in the repository named;
+/// a link that climbed past the root's parent into another directory named `repo` read as
+/// inside the corpus. A root that is printed is printed absolute under a relative spelling.
 pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
     let from_env = std::env::var_os(ROOT_VAR)
         .filter(|v| !v.is_empty())
@@ -82,6 +91,7 @@ pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
     let Some(dir) = explicit.map(Path::to_path_buf).or(from_env) else {
         return repo_root();
     };
+    let dir = named_root(&dir);
     let resolved = dir
         .ancestors()
         .find(|d| d.join(".yidam").is_dir())
@@ -89,6 +99,35 @@ pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
         .to_path_buf();
     require_yidam_repo(&resolved)?;
     Ok(resolved)
+}
+
+/// A named root as [`resolve_root`] reads it: an absolute path unchanged, byte for byte, and a
+/// relative one joined onto the working directory and normalized, lexically.
+///
+/// **Normalized, so the walk up to a `.yidam/` only visits directories above the one named.**
+/// `Path::ancestors` is lexical. For `../nothing-here` as written it visited `..` and then the
+/// empty path, and `"".join(".yidam")` is the working directory's own `.yidam/`, which is no
+/// ancestor of the named directory: run from inside a corpus, `--root ../nothing-here` read
+/// that corpus and exited 0, its JSON `root` an empty string, where #1000 refuses a named
+/// directory that holds no corpus. Joined and not normalized, `<cwd>/../nothing-here` would
+/// visit `<cwd>` itself the same way.
+///
+/// **Lexical, never `canonicalize`**, so no symlink is resolved and a directory that is not
+/// there still gets [`require_yidam_repo`]'s refusal by name. The working directory is the
+/// process's own, which the platform reports with its symlinks resolved, so a `..` at the
+/// start of the value climbs where the kernel would climb. A `..` that follows a symlinked
+/// directory *inside* the value does not: `link/../repo` is `<cwd>/repo` here, and the kernel
+/// reads it as `repo` beside wherever `link` points.
+///
+/// If the working directory cannot be read the value is returned as written, which is how
+/// every named root was read before.
+pub fn named_root(dir: &Path) -> PathBuf {
+    if dir.is_absolute() {
+        return dir.to_path_buf();
+    }
+    std::path::absolute(dir)
+        .map(|abs| crate::corpus::normalize(&abs))
+        .unwrap_or_else(|_| dir.to_path_buf())
 }
 
 /// A repository `yidam clone` made, in which no bootstrap has run yet.
@@ -930,6 +969,69 @@ mod resolve_root_tests {
             "the refusal must quote the directory the caller named, not an ancestor: {err}"
         );
         assert!(err.contains("not a yidam repository"), "{err}");
+    }
+
+    /// `to`, spelled relative to the working directory by climbing to the filesystem root and
+    /// coming back down: a relative path that starts with `..`, as `--root ../repo` does, with
+    /// no test having to change the process's working directory.
+    #[cfg(unix)]
+    fn climbing_to(to: &Path) -> PathBuf {
+        let cwd = std::env::current_dir().unwrap();
+        let mut rel = PathBuf::new();
+        for _ in cwd.components().skip(1) {
+            rel.push("..");
+        }
+        assert!(
+            rel.starts_with(".."),
+            "the working directory is the filesystem root"
+        );
+        rel.join(to.strip_prefix("/").unwrap())
+    }
+
+    /// A relative root comes back absolute (#1967), as the root nobody named does, so a path
+    /// built from it has no leading `..` for a lexical resolver to drop.
+    #[cfg(unix)]
+    #[test]
+    fn a_relative_root_resolves_to_an_absolute_one() {
+        let tmp = TempDir::new().unwrap();
+        let root = corpus(tmp.path());
+        let rel = climbing_to(root);
+        assert!(rel.is_relative());
+        let resolved = resolve_root(Some(&rel)).unwrap();
+        assert!(resolved.is_absolute(), "{}", resolved.display());
+        assert_eq!(resolved, root);
+        assert_eq!(named_root(&rel), root);
+    }
+
+    /// An absolute root is returned as written, byte for byte: not normalized and not
+    /// resolved through a symlink, so every report under one prints what it printed before.
+    #[test]
+    fn an_absolute_root_is_unchanged() {
+        let tmp = TempDir::new().unwrap();
+        let root = corpus(tmp.path());
+        let spelled = root.join("sub/..");
+        assert_eq!(named_root(&spelled), spelled);
+        assert_eq!(named_root(root), root);
+        assert_eq!(resolve_root(Some(root)).unwrap(), root);
+    }
+
+    /// The walk up to a `.yidam/` visits only directories above the one named, because the
+    /// relative root is normalized before it is walked. `<corpus>/../nothing-here`, spelled
+    /// relative, has `<corpus>` among its lexical ancestors; walked as written it resolved to
+    /// that corpus, and a named directory holding none was read as one. It is refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_relative_root_walks_up_from_where_it_lands() {
+        let tmp = TempDir::new().unwrap();
+        let inside = corpus(&tmp.path().join("corpus")).to_path_buf();
+        let rel = climbing_to(&inside.join("../nothing-here"));
+        assert_eq!(named_root(&rel), tmp.path().join("nothing-here"));
+        let err = resolve_root(Some(&rel)).unwrap_err().to_string();
+        assert!(err.contains("not a yidam repository"), "{err}");
+        assert!(
+            err.contains(&tmp.path().join("nothing-here").display().to_string()),
+            "the refusal names the directory as resolved: {err}"
+        );
     }
 
     /// The refusal is [`require_yidam_repo`]'s, so the state `yidam clone` leaves behind is
