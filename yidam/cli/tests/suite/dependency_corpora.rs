@@ -1335,6 +1335,237 @@ fn derive_records_read_an_export_against_the_corpus_at_the_pin() {
     );
 }
 
+// ── a fetched copy, replaced whole and only once the bundle reads (#1982, #1983) ──
+//
+// `install`, `update` and `add` unpacked the fetched bytes over `.yidam/tonpa/<name>/` as they
+// read them. Bytes that were not a bundle replaced the cached `bundle.yiz` and failed, so the
+// copy no longer verified; a bundle that lacked a node left the old node's file, and the lock
+// counted it. The bundle is now unpacked under `.yidam/tonpa/.swap/` and moved into place.
+
+/// Every file under `.yidam/tonpa/`, the lock included, with its bytes.
+fn swap_tree(consumer: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let dir = consumer.join(".yidam/tonpa");
+    walkdir::WalkDir::new(&dir)
+        .into_iter()
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_type().is_file())
+        .map(|e| {
+            let rel = e.path().strip_prefix(&dir).unwrap();
+            (
+                rel.to_string_lossy().into_owned(),
+                std::fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// `.yidam/tonpa.toml` with the one url it declares replaced by `url`.
+fn swap_point_at(consumer: &Path, url: &str) {
+    let path = consumer.join(".yidam/tonpa.toml");
+    let toml = std::fs::read_to_string(&path).unwrap();
+    let at = toml.find("http://127.0.0.1:").unwrap();
+    let end = at + toml[at..].find('"').unwrap();
+    std::fs::write(&path, format!("{}{url}{}", &toml[..at], &toml[end..])).unwrap();
+}
+
+fn swap_assert_no_staging(consumer: &Path) {
+    assert!(
+        !consumer.join(".yidam/tonpa/.swap").exists(),
+        "{:?}",
+        swap_tree(consumer).keys().collect::<Vec<_>>()
+    );
+}
+
+/// `update` fetches `body` from a second address: it fails, and the copy, its cached bundle
+/// and the lock are byte for byte what they were, and still verify.
+fn swap_assert_a_failed_update_leaves_the_copy(body: Vec<u8>) {
+    let (_tmp, consumer, _) = fetched_added();
+    let before = swap_tree(&consumer);
+    swap_point_at(&consumer, &serve_bundle(body));
+
+    let r = run(&consumer, &["tonpa", "update", "upstream"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_eq!(swap_tree(&consumer), before);
+    swap_assert_no_staging(&consumer);
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+}
+
+/// The reproduction in #1982: a 200 answer that is a page, not a bundle.
+#[test]
+fn a_failed_update_on_a_body_that_is_not_a_bundle_leaves_the_copy_verifying() {
+    swap_assert_a_failed_update_leaves_the_copy(
+        b"<html><body>Down for maintenance</body></html>".to_vec(),
+    );
+}
+
+/// Gzip around a tar cut short: entries before the cut used to be written over the copy.
+#[test]
+fn a_failed_update_on_a_truncated_bundle_leaves_the_copy() {
+    use std::io::{Read, Write};
+    let (tmp, _, _) = fetched_added();
+    let whole = std::fs::read(tmp.path().join("producer/.yidam/bundle.yiz")).unwrap();
+    let mut tar = Vec::new();
+    flate2::read::GzDecoder::new(&whole[..])
+        .read_to_end(&mut tar)
+        .unwrap();
+    // Not on a block boundary, so the archive does not merely end early.
+    let cut = match tar.len() / 2 {
+        c if c % 512 == 0 => c + 100,
+        c => c,
+    };
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar[..cut]).unwrap();
+    swap_assert_a_failed_update_leaves_the_copy(gz.finish().unwrap());
+}
+
+/// A bundle whose second entry lies outside it, after a first that names a file of the copy.
+#[test]
+fn a_failed_update_on_a_bundle_with_an_entry_outside_itself_leaves_the_copy() {
+    let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut tar = tar::Builder::new(gz);
+    let mut first = tar::Header::new_gnu();
+    first.set_size(8);
+    first.set_mode(0o644);
+    tar.append_data(&mut first, "corpus/site/dam.yml", &b"spoiled\n"[..])
+        .unwrap();
+    let mut header = tar::Header::new_gnu();
+    header.set_size(1);
+    header.set_mode(0o644);
+    // `append_data` refuses `..`, so the name is written into the header by hand.
+    header.as_gnu_mut().unwrap().name[..9].copy_from_slice(b"../escape");
+    header.set_cksum();
+    tar.append(&header, &b"x"[..]).unwrap();
+    swap_assert_a_failed_update_leaves_the_copy(tar.into_inner().unwrap().finish().unwrap());
+}
+
+/// The producer of `fetched_added` with `site/dam` removed and bundled again, served at a
+/// second address the consumer is pointed at.
+fn swap_producer_drops_dam(tmp: &Path, consumer: &Path) {
+    let producer = tmp.join("producer");
+    std::fs::remove_file(producer.join(".yidam/corpus/site/dam.yml")).unwrap();
+    let r = run(&producer, &["bundle"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let url = serve_bundle(std::fs::read(producer.join(".yidam/bundle.yiz")).unwrap());
+    swap_point_at(consumer, &url);
+}
+
+/// The reproduction in #1983: the producer removes a node, and `update` removes its file and
+/// locks the bundle's count.
+#[test]
+fn update_removes_a_node_the_new_bundle_lacks_and_locks_its_count() {
+    let (tmp, consumer, _) = fetched_added();
+    let dam = consumer.join(".yidam/tonpa/upstream/corpus/site/dam.yml");
+    assert!(dam.is_file());
+    swap_producer_drops_dam(tmp.path(), &consumer);
+
+    let r = run(&consumer, &["tonpa", "update", "upstream"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(!dam.exists());
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains("\nnodes = 2\n"), "{lock}");
+    let mut names = node_names(&consumer);
+    names.sort();
+    assert_eq!(names, ["Canyon outlet", "Mill creek"]);
+    assert_eq!(
+        std::fs::read(consumer.join(".yidam/tonpa/upstream/bundle.yiz")).unwrap(),
+        std::fs::read(tmp.path().join("producer/.yidam/bundle.yiz")).unwrap()
+    );
+    swap_assert_no_staging(&consumer);
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+}
+
+/// The reinstall `install` does on a hash mismatch replaces the copy whole: a file the locked
+/// bundle does not carry is gone after it.
+#[test]
+fn install_on_a_hash_mismatch_leaves_no_file_the_bundle_lacks() {
+    let (tmp, consumer, written) = fetched_added();
+    let copy = consumer.join(".yidam/tonpa/upstream");
+    let stale = copy.join("corpus/site/stale.yml");
+    std::fs::write(&stale, "class: site\nlabel: Stale\n").unwrap();
+    std::fs::write(copy.join("bundle.yiz"), b"spoiled").unwrap();
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("reinstalling upstream"), "{}", r.stdout);
+    assert!(!stale.exists());
+    assert_eq!(
+        std::fs::read(copy.join("bundle.yiz")).unwrap(),
+        std::fs::read(tmp.path().join("producer/.yidam/bundle.yiz")).unwrap()
+    );
+    assert_eq!(
+        std::fs::read_to_string(consumer.join(LOCK)).unwrap(),
+        written
+    );
+    assert!(!node_names(&consumer).contains(&"Stale".to_string()));
+    swap_assert_no_staging(&consumer);
+}
+
+/// What a killed run left under `.yidam/tonpa/.swap/` is read as no dependency, and the next
+/// `update` clears it.
+#[test]
+fn a_staging_directory_a_killed_run_left_is_not_a_dependency_and_is_cleared() {
+    let (tmp, consumer, _) = fetched_added();
+    for left in ["upstream.new", "upstream.old"] {
+        let dir = consumer.join(".yidam/tonpa/.swap").join(left);
+        std::fs::create_dir_all(dir.join("corpus/site")).unwrap();
+        std::fs::write(dir.join("manifest.yml"), "instances: 1\n").unwrap();
+        std::fs::write(
+            dir.join("corpus/site/stale.yml"),
+            "class: site\nlabel: Stale\n",
+        )
+        .unwrap();
+    }
+    assert!(!node_names(&consumer).contains(&"Stale".to_string()));
+    assert_eq!(yidam::model::dependency_names(&consumer), ["upstream"]);
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+
+    swap_producer_drops_dam(tmp.path(), &consumer);
+    let r = run(&consumer, &["tonpa", "update", "upstream"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains("\nnodes = 2\n"), "{lock}");
+    swap_assert_no_staging(&consumer);
+}
+
+/// A name with a separator installs at `.yidam/tonpa/org/up/`, is replaced whole by `update`,
+/// keeps its copy through a failed one, and leaves no staging after any of them.
+#[test]
+fn a_name_with_a_separator_is_added_updated_and_kept_through_a_failed_update() {
+    let (tmp, _, _) = fetched_added();
+    let bundle = std::fs::read(tmp.path().join("producer/.yidam/bundle.yiz")).unwrap();
+    let consumer = tmp.path().join("org-consumer");
+    std::fs::create_dir_all(consumer.join(".yidam/corpus")).unwrap();
+    common::git::git(&consumer, &["init", "-q"]);
+    let r = run(
+        &consumer,
+        &["tonpa", "add", &serve_bundle(bundle), "--name", "org/up"],
+    );
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let dam = consumer.join(".yidam/tonpa/org/up/corpus/site/dam.yml");
+    assert!(dam.is_file());
+    swap_assert_no_staging(&consumer);
+
+    swap_producer_drops_dam(tmp.path(), &consumer);
+    let r = run(&consumer, &["tonpa", "update", "org/up"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(!dam.exists());
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains("\nnodes = 2\n"), "{lock}");
+    swap_assert_no_staging(&consumer);
+
+    let before = swap_tree(&consumer);
+    swap_point_at(&consumer, &serve_bundle(b"<html>Down</html>".to_vec()));
+    let r = run(&consumer, &["tonpa", "update", "org/up"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_eq!(swap_tree(&consumer), before);
+    swap_assert_no_staging(&consumer);
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+}
+
 // ── a lock's node count, corrected where the copy is already right (#1960) ────
 //
 // Since #1945 the lock's `nodes` is what the model reads from the installed copy. A lock written
