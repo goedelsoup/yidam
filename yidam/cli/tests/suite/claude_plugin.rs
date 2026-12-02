@@ -334,6 +334,47 @@ fn every_name_a_skill_writes_in_code_font_is_one_the_contract_defines() {
     );
 }
 
+/// A skill describes how a tool ranks only in words the contract uses for it.
+///
+/// `retrieve` fuses a vector ranking with a keyword ranking and degrades to keyword search
+/// alone, so a skill that calls it "semantic search" tells an agent the wrong thing to read
+/// `degraded` for (#1977). The word is gated against the contract rather than banned outright:
+/// no tool description says "semantic" today, so no skill may; the day one does, a skill may
+/// follow it.
+#[test]
+fn no_skill_calls_retrieval_semantic_unless_the_contract_does() {
+    let contract = json("yidam/cli/mcp-contract.json");
+    let tools = contract["tools"].as_array().expect("tools is an array");
+    assert!(
+        !tools.is_empty(),
+        "the contract parse found no tools, so the check below is vacuous"
+    );
+    let contract_says = tools.iter().any(|t| {
+        t["description"]
+            .as_str()
+            .is_some_and(|d| d.to_lowercase().contains("semantic"))
+    });
+
+    let mut read = 0;
+    let mut offenders = Vec::new();
+    for (_, dir) in marketplace_plugins() {
+        for (name, text) in skills(&dir) {
+            read += 1;
+            if !contract_says && text.to_lowercase().contains("semantic") {
+                offenders.push(format!("  skills/{name}/SKILL.md"));
+            }
+        }
+    }
+    assert!(read > 0, "no skill was read, so the check above is vacuous");
+    assert!(
+        offenders.is_empty(),
+        "a skill says \"semantic\" and no tool description in the MCP contract does:\n{}\n\
+         `retrieve` fuses vector and keyword rankings and degrades to keyword search alone. \
+         Check the wording against the `retrieve` description in yidam/cli/mcp-contract.json.",
+        offenders.join("\n")
+    );
+}
+
 /// The other direction: a tool nothing tells an agent when to reach for.
 ///
 /// The plugin's premise is that the practice is callable *at the point the decision is made*,
