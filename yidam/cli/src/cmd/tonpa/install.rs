@@ -57,7 +57,7 @@ pub async fn install_package(
 
     let dest = tonpa_dir.join(name);
     println!("  extracting {name} ({} bytes) …", data.len());
-    let (manifest, malformed) = extract_bundle(&data, &dest)?;
+    let (manifest, malformed) = swap_in_bundle(&data, tonpa_dir, name)?;
 
     // Said, not swallowed. The install still proceeds — the corpus files are on disk and
     // readable, which is what a dependency is for — but the three lock fields below are about
@@ -102,10 +102,138 @@ pub fn reinstall_from_cache(name: &str, tonpa_dir: &Path) -> Result<()> {
         bail!("no cached bundle for '{name}' — run `yidam tonpa install` to fetch");
     }
     let data = std::fs::read(&bundle_path)?;
-    let dest = tonpa_dir.join(name);
-    extract_bundle(&data, &dest)?;
+    swap_in_bundle(&data, tonpa_dir, name)?;
     println!("  reinstalled {name} from cache");
     Ok(())
+}
+
+// ── swap ──────────────────────────────────────────────────────────────────────
+
+/// Where a bundle is unpacked before it replaces an installed copy: `.yidam/tonpa/.swap/`.
+///
+/// Inside the tonpa directory, so each move below is a rename on one filesystem. Not a
+/// dependency: `deps::resolved` lists a directory under `.yidam/tonpa/` only when a
+/// `manifest.yml` sits directly in it, and this one holds only `<name>.new` and `<name>.old`.
+/// Every other reader asks for a name `tonpa.toml` or the lock declares.
+const SWAP_DIR: &str = ".swap";
+
+/// Unpack `data` as `<tonpa_dir>/<name>/`, replacing the whole installed copy, and only once
+/// every entry of the bundle has been read.
+///
+/// `extract_bundle` writes as it reads, and over a directory that already held a copy it
+/// overwrote the cached `bundle.yiz` with bytes that then failed to read (#1982), and left
+/// every file the new bundle no longer carries (#1983). Here the bundle is unpacked into
+/// `.swap/<name>.new`; a failure removes that and leaves the copy as it was. Then the copy
+/// is moved to `.swap/<name>.old`, the new one into its place, and the old one removed.
+///
+/// A run killed in between leaves its directories under `.swap/`, which the next run for the
+/// name clears first: a `.new` is dropped, and an `.old` is dropped beside a copy, or moved
+/// back into place when the kill fell between the two renames and there is no copy.
+///
+/// A name with a separator, `org/up`, stages as `.swap/org/up.new` and installs as `org/up/`:
+/// the copy's parent is made before the move in, and the staging parents emptied by this run
+/// are removed after it, `.swap` itself last.
+fn swap_in_bundle(
+    data: &[u8],
+    tonpa_dir: &Path,
+    name: &str,
+) -> Result<(crate::deps::BundleManifest, Option<String>)> {
+    let dest = tonpa_dir.join(name);
+    let swap = tonpa_dir.join(SWAP_DIR);
+    let fresh = swap.join(format!("{name}.new"));
+    let old = swap.join(format!("{name}.old"));
+    if let Err(e) = recover_swap(name, &dest, &fresh, &old) {
+        prune_swap(&swap, name);
+        return Err(e);
+    }
+
+    let unpacked = match extract_bundle(data, &fresh) {
+        Ok(unpacked) => unpacked,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&fresh);
+            prune_swap(&swap, name);
+            return Err(e);
+        }
+    };
+    if dest.exists() {
+        if let Err(e) = std::fs::rename(&dest, &old) {
+            let _ = std::fs::remove_dir_all(&fresh);
+            prune_swap(&swap, name);
+            return Err(e).with_context(|| format!("moving {} aside", dest.display()));
+        }
+    }
+    make_parent(name, &dest);
+    if let Err(e) = std::fs::rename(&fresh, &dest) {
+        // The old copy goes back. Should that fail too it stays at `.old`, which the next run
+        // for this name moves back before anything else.
+        if old.exists() {
+            let _ = std::fs::rename(&old, &dest);
+        }
+        let _ = std::fs::remove_dir_all(&fresh);
+        prune_swap(&swap, name);
+        return Err(e).with_context(|| format!("moving the new {name} into {}", dest.display()));
+    }
+    // The new copy is in place; an `.old` this cannot remove is cleared by the next run.
+    let _ = std::fs::remove_dir_all(&old);
+    prune_swap(&swap, name);
+    Ok(unpacked)
+}
+
+/// Clear what a killed run left under `.swap/` for one name, as [`swap_in_bundle`] says.
+fn recover_swap(name: &str, dest: &Path, fresh: &Path, old: &Path) -> Result<()> {
+    if fresh.exists() {
+        std::fs::remove_dir_all(fresh).with_context(|| format!("clearing {}", fresh.display()))?;
+    }
+    if old.exists() {
+        if dest.exists() {
+            std::fs::remove_dir_all(old).with_context(|| format!("clearing {}", old.display()))?;
+        } else {
+            make_parent(name, dest);
+            std::fs::rename(old, dest)
+                .with_context(|| format!("restoring {} from {}", dest.display(), old.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// The directories a name's separators put between the tonpa directory and its copy, or
+/// `None` when the name is not plain path segments (`..`, a root): such a name is left to
+/// fail as the moves make it, and nothing is made or removed for it outside `.swap`.
+fn name_parents(name: &str) -> Option<Vec<&Path>> {
+    let rel = Path::new(name);
+    if !rel
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(
+        rel.ancestors()
+            .skip(1)
+            .filter(|a| !a.as_os_str().is_empty())
+            .collect(),
+    )
+}
+
+/// Make the directory `org/` that the copy of `org/up` goes into. A failure surfaces as the
+/// rename's own.
+fn make_parent(name: &str, dest: &Path) {
+    if name_parents(name).is_some_and(|p| !p.is_empty()) {
+        if let Some(parent) = dest.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+    }
+}
+
+/// Remove the staging parents of `name` that are now empty, deepest first, then `.swap` when
+/// nothing else is in it. A directory that still holds something stops the climb.
+fn prune_swap(swap: &Path, name: &str) {
+    for parent in name_parents(name).unwrap_or_default() {
+        if std::fs::remove_dir(swap.join(parent)).is_err() {
+            return;
+        }
+    }
+    let _ = std::fs::remove_dir(swap);
 }
 
 // ── verify ────────────────────────────────────────────────────────────────────
@@ -158,5 +286,214 @@ mod tests {
             crate::model::dependency_nodes(tmp.path(), "upstream").len(),
             3
         );
+    }
+
+    // ── swap ──────────────────────────────────────────────────────────────────
+
+    /// A bundle holding `files` under its root, gzipped, as `yidam bundle` lays one out.
+    fn swap_bundle(files: &[(&str, &str)]) -> Vec<u8> {
+        let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut tar = tar::Builder::new(gz);
+        for (path, body) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(body.len() as u64);
+            header.set_mode(0o644);
+            tar.append_data(&mut header, path, body.as_bytes()).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+
+    /// A bundle whose second entry lies outside it, after a first entry that would overwrite
+    /// a file of the installed copy.
+    fn swap_escaping_bundle() -> Vec<u8> {
+        let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut tar = tar::Builder::new(gz);
+        let mut first = tar::Header::new_gnu();
+        first.set_size(7);
+        first.set_mode(0o644);
+        tar.append_data(&mut first, "corpus/site/dam.yml", &b"spoiled"[..])
+            .unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.set_size(1);
+        header.set_mode(0o644);
+        // `append_data` refuses `..`, so the name is written into the header by hand.
+        header.as_gnu_mut().unwrap().name[..9].copy_from_slice(b"../escape");
+        header.set_cksum();
+        tar.append(&header, &b"x"[..]).unwrap();
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+
+    const SWAP_FIRST: &[(&str, &str)] = &[
+        ("manifest.yml", "instances: 2\n"),
+        ("corpus/gage/mill-creek.yml", "label: Mill creek\n"),
+        ("corpus/site/dam.yml", "label: Dam\n"),
+    ];
+
+    /// Every file under `dir`, by its path relative to `dir`, with its bytes.
+    fn swap_files(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+        walkdir::WalkDir::new(dir)
+            .into_iter()
+            .map(|e| e.unwrap())
+            .filter(|e| e.file_type().is_file())
+            .map(|e| {
+                let rel = e.path().strip_prefix(dir).unwrap();
+                (
+                    rel.to_string_lossy().into_owned(),
+                    std::fs::read(e.path()).unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    /// A tonpa directory with `upstream` installed from [`SWAP_FIRST`].
+    fn swap_installed() -> (tempfile::TempDir, std::path::PathBuf) {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = crate::paths::tonpa_dir(tmp.path());
+        swap_in_bundle(&swap_bundle(SWAP_FIRST), &tonpa, "upstream").unwrap();
+        assert!(!tonpa.join(SWAP_DIR).exists());
+        (tmp, tonpa)
+    }
+
+    /// Bytes that do not read whole as a bundle leave the copy byte for byte as it was, the
+    /// cached `bundle.yiz` included, and nothing under `.swap/` (#1982).
+    #[test]
+    fn swap_a_bundle_that_does_not_read_leaves_the_copy() {
+        let (_tmp, tonpa) = swap_installed();
+        let before = swap_files(&tonpa);
+        assert!(before.contains_key("upstream/bundle.yiz"), "{before:?}");
+
+        let whole = swap_bundle(&[
+            ("corpus/site/dam.yml", "spoiled\n"),
+            ("manifest.yml", "instances: 9\n"),
+        ]);
+        let truncated = {
+            use std::io::Read;
+            let mut tar = Vec::new();
+            flate2::read::GzDecoder::new(&whole[..])
+                .read_to_end(&mut tar)
+                .unwrap();
+            // The first entry whole (a header and one padded block), then part of a header.
+            let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            std::io::Write::write_all(&mut gz, &tar[..1024 + 100]).unwrap();
+            gz.finish().unwrap()
+        };
+        for (what, data) in [
+            (
+                "not gzip",
+                b"<html><body>Down for maintenance</body></html>".to_vec(),
+            ),
+            ("a truncated tar", truncated),
+            ("an entry outside the bundle", swap_escaping_bundle()),
+        ] {
+            assert!(
+                swap_in_bundle(&data, &tonpa, "upstream").is_err(),
+                "{what} unpacked"
+            );
+            assert_eq!(swap_files(&tonpa), before, "{what}");
+            assert!(!tonpa.join(SWAP_DIR).exists(), "{what}");
+        }
+    }
+
+    /// A bundle that lacks a file the copy holds leaves the copy without it (#1983).
+    #[test]
+    fn swap_replaces_the_whole_copy() {
+        let (_tmp, tonpa) = swap_installed();
+        let next = [
+            ("manifest.yml", "instances: 1\n"),
+            ("corpus/gage/mill-creek.yml", "label: Mill creek\n"),
+        ];
+        let data = swap_bundle(&next);
+        swap_in_bundle(&data, &tonpa, "upstream").unwrap();
+
+        let after = swap_files(&tonpa);
+        let names: Vec<&str> = after.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            [
+                "upstream/bundle.yiz",
+                "upstream/corpus/gage/mill-creek.yml",
+                "upstream/manifest.yml"
+            ]
+        );
+        assert_eq!(after["upstream/bundle.yiz"], data);
+        assert_eq!(corpus_nodes("upstream", &tonpa.join("upstream")), 1);
+        assert!(!tonpa.join(SWAP_DIR).exists());
+    }
+
+    /// A name with a separator installs at `<tonpa>/org/up/` as it did before the swap, is
+    /// replaced whole, keeps its copy when a bundle does not read, and leaves no `.swap`.
+    #[test]
+    fn swap_a_name_with_a_separator_installs_under_its_parent() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = crate::paths::tonpa_dir(tmp.path());
+        swap_in_bundle(&swap_bundle(SWAP_FIRST), &tonpa, "org/up").unwrap();
+        assert!(tonpa.join("org/up/corpus/site/dam.yml").is_file());
+        assert!(!tonpa.join(SWAP_DIR).exists());
+
+        let before = swap_files(&tonpa);
+        assert!(swap_in_bundle(b"not a bundle", &tonpa, "org/up").is_err());
+        assert_eq!(swap_files(&tonpa), before);
+        assert!(!tonpa.join(SWAP_DIR).exists());
+
+        let data = swap_bundle(&[("manifest.yml", "instances: 1\n")]);
+        swap_in_bundle(&data, &tonpa, "org/up").unwrap();
+        let names: Vec<String> = swap_files(&tonpa).into_keys().collect();
+        assert_eq!(names, ["org/up/bundle.yiz", "org/up/manifest.yml"]);
+        assert!(!tonpa.join(SWAP_DIR).exists());
+    }
+
+    /// A copy that cannot be moved aside is left as it was, and the unpacked bundle with it
+    /// removed. An installed directory named `.swap` is the staging directory itself, which
+    /// cannot be renamed into its own child.
+    #[test]
+    fn swap_a_copy_that_cannot_be_moved_aside_is_left() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = crate::paths::tonpa_dir(tmp.path());
+        let installed = tonpa.join(SWAP_DIR);
+        std::fs::create_dir_all(installed.join("corpus/site")).unwrap();
+        std::fs::write(installed.join("manifest.yml"), "instances: 1\n").unwrap();
+        std::fs::write(installed.join("corpus/site/dam.yml"), "label: Dam\n").unwrap();
+        let before = swap_files(&tonpa);
+
+        let err = swap_in_bundle(&swap_bundle(SWAP_FIRST), &tonpa, SWAP_DIR).unwrap_err();
+        assert!(format!("{err:#}").contains("aside"), "{err:#}");
+        assert_eq!(swap_files(&tonpa), before);
+    }
+
+    /// What a killed run left under `.swap/` is cleared by the next one, and is not read as
+    /// a dependency meanwhile.
+    #[test]
+    fn swap_a_killed_runs_leftovers_are_cleared() {
+        let (tmp, tonpa) = swap_installed();
+        for left in ["upstream.new", "upstream.old"] {
+            let dir = tonpa.join(SWAP_DIR).join(left);
+            std::fs::create_dir_all(dir.join("corpus/site")).unwrap();
+            std::fs::write(dir.join("manifest.yml"), "instances: 1\n").unwrap();
+            std::fs::write(dir.join("corpus/site/stale.yml"), "label: Stale\n").unwrap();
+        }
+        assert_eq!(crate::model::dependency_names(tmp.path()), ["upstream"]);
+
+        let before = swap_files(&tonpa.join("upstream"));
+        assert!(swap_in_bundle(b"not a bundle", &tonpa, "upstream").is_err());
+        assert_eq!(swap_files(&tonpa.join("upstream")), before);
+        assert!(!tonpa.join(SWAP_DIR).exists());
+    }
+
+    /// A run killed between moving the copy aside and moving the new one in leaves no copy and
+    /// an `.old`: the next run puts it back before unpacking, so a failure there keeps it.
+    #[test]
+    fn swap_a_copy_moved_aside_by_a_killed_run_is_put_back() {
+        let (_tmp, tonpa) = swap_installed();
+        let before = swap_files(&tonpa.join("upstream"));
+        std::fs::create_dir_all(tonpa.join(SWAP_DIR)).unwrap();
+        std::fs::rename(
+            tonpa.join("upstream"),
+            tonpa.join(SWAP_DIR).join("upstream.old"),
+        )
+        .unwrap();
+
+        assert!(swap_in_bundle(b"not a bundle", &tonpa, "upstream").is_err());
+        assert_eq!(swap_files(&tonpa.join("upstream")), before);
+        assert!(!tonpa.join(SWAP_DIR).exists());
     }
 }
