@@ -103,7 +103,7 @@ The named accent themes (`sid`, `tara`, `kal`, `manny`) are light themes. On `<h
 
 The set is written twice in `tokens/semantic.css` and `tokens/borders.css`, once per route. `cli/tests/gates/design_tokens.rs` fails if the two copies differ or if a colour token at `:root` has no dark value.
 
-A component that pairs a raw primitive (`--ink-100`, `--gold-50`) with a semantic token does not follow the set, because primitives do not change. Pair semantic tokens with semantic tokens. `cli/tests/gates/primitive_colours.rs` fails on a primitive colour token read in `components/` or in the exported page's `assets/web/` outside its short, reasoned exception list. The `--tone-gold-*`, `--tone-rigpa-*` and `--tone-ma-*` tokens are the brand-hue chip colours for that reason; unlike `--phase-*` they do not follow the accent theme.
+A component that pairs a raw primitive (`--ink-100`, `--gold-50`) with a semantic token does not follow the set, because primitives do not change. Pair semantic tokens with semantic tokens. `cli/tests/gates/primitive_colours.rs` fails on a primitive colour token read in `components/` or in the exported page's `assets/web/`, or in the docs site's `web/docs/src/styles/` outside its two theme blocks, beyond its short, reasoned exception list. The guideline previews are not scanned. The `--tone-gold-*`, `--tone-rigpa-*` and `--tone-ma-*` tokens are the brand-hue chip colours for that reason; unlike `--phase-*` they do not follow the accent theme.
 
 Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `--surface-base`, `--surface-raised` and `--surface-overlay` where a row names "surfaces"):
 
@@ -175,7 +175,7 @@ Slow and deliberate. Standard transitions: `var(--duration-base)` (200ms) with `
 - **Ghost/subtle buttons:** background fills to `--ink-50` on hover, `--ink-100` on press
 - **Primary (gold) buttons:** background lightens to `--gold-400` on hover
 - **Links:** color deepens (rigpa-700) — no underline on hover unless inline text link
-- **Cards (interactive):** border color strengthens to `--ink-300`; no transform/lift
+- **Cards (interactive):** border color strengthens from `--border-ui` to `--border-strong` (`--ink-300` in light); no transform/lift
 
 ### Cards
 
