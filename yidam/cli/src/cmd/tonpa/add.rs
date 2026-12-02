@@ -150,8 +150,10 @@ fn refuse_name(name: &str) -> Result<()> {
 /// Refuse a name that would install inside the directory of one already in `tonpa.toml` or
 /// `tonpa.lock`, or hold one inside its own (#1991), before anything is fetched, resolved or
 /// written. The lock as well as the declarations: `add` writes a name only the lock holds
-/// back beside the new one, and [`load_lock`] refuses a lock holding such a pair.
+/// back beside the new one, and [`load_lock`] refuses a lock holding such a pair. A name that
+/// differs from one of those only in letter case is the same directory (#1994), and refused too.
 fn refuse_overlap(name: &str, config: &TonpaConfig, lock: &LockFile) -> Result<()> {
+    use crate::deps::{dependency_names_differ_only_in_case, dependency_names_overlap};
     let declared = config
         .dependencies
         .keys()
@@ -160,11 +162,18 @@ fn refuse_overlap(name: &str, config: &TonpaConfig, lock: &LockFile) -> Result<(
         .packages
         .iter()
         .map(|p| (p.name.as_str(), "tonpa.lock"));
-    if let Some((other, file)) = declared
-        .chain(locked)
-        .find(|(other, _)| crate::deps::dependency_names_overlap(name, other))
-    {
-        let (outer, inner) = if other.len() < name.len() {
+    if let Some((other, file)) = declared.chain(locked).find(|(other, _)| {
+        dependency_names_differ_only_in_case(name, other) || dependency_names_overlap(name, other)
+    }) {
+        if dependency_names_differ_only_in_case(name, other) {
+            bail!(
+                "dependency name '{name}' is refused: it differs only in letter case from \
+                 '{other}', already in {file}: on a disk that folds case they install in one \
+                 directory"
+            );
+        }
+        // By segment count: lowercasing can change a name's length in bytes.
+        let (outer, inner) = if other.split('/').count() < name.split('/').count() {
             (other, name)
         } else {
             (name, other)
