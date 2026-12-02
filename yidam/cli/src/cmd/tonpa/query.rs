@@ -4,7 +4,7 @@ use std::path::Path;
 use super::config::{
     load_config, load_lock, resolve_url, save_lock, Dependency, LockFile, LockedPackage,
 };
-use super::install::{install_package, verify_installed};
+use super::install::{corpus_nodes, install_package, verify_installed};
 
 // ── list ──────────────────────────────────────────────────────────────────────
 
@@ -245,6 +245,13 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
                         "  ok  {name} (pinned path → {rel} @ {}, already installed)",
                         short(rev)
                     );
+                    if let Some(p) = lock
+                        .packages
+                        .iter_mut()
+                        .find(|p| &p.name == name && p.rev.as_deref() == Some(rev))
+                    {
+                        changed |= correct_nodes(p, corpus_nodes(name, &tonpa_dir.join(name)));
+                    }
                     continue;
                 }
             }
@@ -288,6 +295,9 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
             Some(ref lk) if tonpa_dir.join(name).exists() => {
                 if verify_installed(name, tonpa_dir, lk)? {
                     println!("  ok  {name} (already installed)");
+                    if let Some(p) = lock.packages.iter_mut().find(|p| &p.name == name) {
+                        changed |= correct_nodes(p, corpus_nodes(name, &tonpa_dir.join(name)));
+                    }
                     continue;
                 }
                 // Files present but hash wrong — re-fetch at the pinned hash
@@ -385,6 +395,9 @@ pub async fn cmd_update(
 
     let mut changed = false;
     let mut config_changed = false;
+    // A node count corrected in the lock (#1960). It saves the lock, but it is not an update:
+    // nothing was moved, so it does not print the citation survey below.
+    let mut counted = false;
     // Refusals on a pinned path are collected rather than `?`-ed, as `install` collects them:
     // one dependency whose export is stale must not leave the pins already moved on disk
     // without the lock and declaration that record them.
@@ -405,7 +418,20 @@ pub async fn cmd_update(
         }
         if let Some((rel, rev)) = dep.pinned_path() {
             match update_pinned(n, &dep, rel, rev, tonpa_dir, &lock) {
-                Ok(None) => println!("  {n} is already at {}", short(rev)),
+                Ok(None) => {
+                    println!("  {n} is already at {}", short(rev));
+                    // Only a copy that verifies is counted: `update` does not reinstall one
+                    // that is missing, and a missing copy would count as 0.
+                    if let Some(p) = lock
+                        .packages
+                        .iter_mut()
+                        .find(|p| &p.name == n && p.rev.as_deref() == Some(rev))
+                    {
+                        if verify_installed(n, tonpa_dir, p).unwrap_or(false) {
+                            counted |= correct_nodes(p, corpus_nodes(n, &tonpa_dir.join(n)));
+                        }
+                    }
+                }
                 Ok(Some((locked, head))) => {
                     println!("  {n}: {} → {}", short(rev), short(&head));
                     lock.packages.retain(|p| &p.name != n);
@@ -437,6 +463,14 @@ pub async fn cmd_update(
         match old_hash {
             Some(h) if h == locked.sha256 => {
                 println!("  {n} is already up to date");
+                // The entry just made is dropped, all but its count: the bundle is the locked
+                // one, and only a lock written before #1945 counted it differently.
+                if let (Some(p), Some(nodes)) = (
+                    lock.packages.iter_mut().find(|p| &p.name == n),
+                    locked.nodes,
+                ) {
+                    counted |= correct_nodes(p, nodes);
+                }
                 continue;
             }
             Some(_) => println!("  {n} updated"),
@@ -448,7 +482,7 @@ pub async fn cmd_update(
         changed = true;
     }
 
-    if changed {
+    if changed || counted {
         save_lock(&lock, lock_path)?;
     }
     if config_changed {
@@ -477,6 +511,22 @@ pub async fn cmd_update(
         bail!("could not update: {}", failed.join(", "));
     }
     Ok(())
+}
+
+/// Set a locked entry's `nodes` to `nodes`, the count the model reads from its installed copy,
+/// saying so when that changes it. `true` when it did.
+///
+/// A lock written before #1945 counted the class files too. `install` and `update` wrote the
+/// count only when they unpacked a copy, so a dependency whose copy verified kept the old
+/// number (#1960). Only `nodes` changes here: every other field is the lock's.
+fn correct_nodes(locked: &mut LockedPackage, nodes: u64) -> bool {
+    match locked.nodes {
+        Some(old) if old == nodes => return false,
+        Some(old) => println!("  {}: tonpa.lock nodes {old} → {nodes}", locked.name),
+        None => println!("  {}: tonpa.lock nodes (none) → {nodes}", locked.name),
+    }
+    locked.nodes = Some(nodes);
+    true
 }
 
 /// One pinned path moved to its latest commit: `None` when it is already there, else the new

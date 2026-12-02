@@ -9,8 +9,5 @@ The `add` line and `tonpa list` show the new number, as does `tonpa status` for 
 
 **What changes for you: nothing needs doing.**
 Nothing but `tonpa list` and `tonpa status` reads the number, and `tonpa verify` does not check it.
-A committed `tonpa.lock` keeps its old number until the dependency is next written.
-`tonpa install` writes it when the unpacked copy is missing, as in a fresh clone.
-`tonpa update` writes it when the dependency has moved.
-An installed copy that verifies, or an update with nothing new, leaves the old number.
-To correct it now, delete `.yidam/tonpa/<name>/` and run `yidam tonpa install`.
+A committed `tonpa.lock` keeps its old number until the next `tonpa install` or `tonpa update`.
+Either one corrects it, as the note for #1960 says.

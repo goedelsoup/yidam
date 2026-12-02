@@ -994,3 +994,323 @@ fn derive_records_read_an_export_against_the_corpus_at_the_pin() {
         "derive-record-unmatched"
     );
 }
+
+// ── a lock's node count, corrected where the copy is already right (#1960) ────
+//
+// Since #1945 the lock's `nodes` is what the model reads from the installed copy. A lock written
+// before it counted the class files too, and `install` and `update` wrote the count only when
+// they unpacked a copy. On the four routes that keep a copy that verifies, the old number stayed.
+
+const LOCK: &str = ".yidam/tonpa/tonpa.lock";
+
+/// The lock with its one `nodes = ` line set to `to`, or removed for `None`.
+fn set_locked_nodes(consumer: &Path, to: Option<u64>) {
+    let path = consumer.join(LOCK);
+    let lock = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(lock.matches("\nnodes = ").count(), 1, "{lock}");
+    let edited: String = lock
+        .lines()
+        .filter_map(|l| match (l.starts_with("nodes = "), to) {
+            (false, _) => Some(format!("{l}\n")),
+            (true, Some(n)) => Some(format!("nodes = {n}\n")),
+            (true, None) => None,
+        })
+        .collect();
+    assert_ne!(edited, lock);
+    std::fs::write(&path, edited).unwrap();
+}
+
+/// Run `args` again on a lock already corrected: no correction line, and the same bytes.
+fn assert_settled(consumer: &Path, args: &[&str]) {
+    let before = std::fs::read(consumer.join(LOCK)).unwrap();
+    let r = run(consumer, args);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("tonpa.lock nodes"), "{}", r.stdout);
+    assert!(!r.stdout.contains("tonpa.lock updated."), "{}", r.stdout);
+    assert_eq!(std::fs::read(consumer.join(LOCK)).unwrap(), before);
+}
+
+/// `update`'s citation survey, which a corrected count is not a reason to print.
+fn assert_no_survey(stdout: &str) {
+    assert!(
+        !stdout.contains("Nothing your corpus cites moved.")
+            && !stdout.contains("opened by this update"),
+        "{stdout}"
+    );
+}
+
+/// A consumer with `producer` added at its commit: one node, so the lock says `nodes = 1`.
+/// Returns the lock as `add` wrote it.
+fn pinned_added() -> (tempfile::TempDir, std::path::PathBuf, String) {
+    let (tmp, consumer, _, sha) = pinned_fixture();
+    let r = run(&consumer, &["tonpa", "add", &format!("../producer@{sha}")]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains("\nnodes = 1\n"), "{lock}");
+    (tmp, consumer, lock)
+}
+
+/// Serve `body` for every GET on a loopback port, for as long as the test runs.
+fn serve_bundle(body: Vec<u8>) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for sock in listener.incoming() {
+            let Ok(mut sock) = sock else { continue };
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !String::from_utf8_lossy(&got).contains("\r\n\r\n") {
+                match sock.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => got.extend_from_slice(&buf[..n]),
+                }
+            }
+            let mut answer = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/gzip\r\ncontent-length: {}\r\n\
+                 connection: close\r\n\r\n",
+                body.len()
+            )
+            .into_bytes();
+            answer.extend_from_slice(&body);
+            let _ = sock.write_all(&answer);
+        }
+    });
+    format!("http://127.0.0.1:{port}/upstream/bundle.yiz")
+}
+
+/// A consumer with `upstream` added from a bundle `yidam bundle` wrote and a loopback server
+/// serves: three nodes in two classes, so the lock says `nodes = 3` where an old one said 5.
+/// Returns the lock as `add` wrote it.
+fn fetched_added() -> (tempfile::TempDir, std::path::PathBuf, String) {
+    let tmp = tempfile::tempdir().unwrap();
+    let producer = tmp.path().join("producer");
+    let corpus = producer.join(".yidam/corpus");
+    for (file, body) in [
+        ("gage.ont.yml", "class: gage\nlabel: gage\n"),
+        (
+            "gage/canyon-outlet.yml",
+            "class: gage\nlabel: Canyon outlet\n",
+        ),
+        ("gage/mill-creek.yml", "class: gage\nlabel: Mill creek\n"),
+        ("site.ont.yml", "class: site\nlabel: site\n"),
+        ("site/dam.yml", "class: site\nlabel: Dam\n"),
+    ] {
+        let path = corpus.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+    let r = run(&producer, &["bundle"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let url = serve_bundle(std::fs::read(producer.join(".yidam/bundle.yiz")).unwrap());
+
+    let consumer = tmp.path().join("consumer");
+    std::fs::create_dir_all(consumer.join(".yidam/corpus")).unwrap();
+    common::git::git(&consumer, &["init", "-q"]);
+    let r = run(&consumer, &["tonpa", "add", &url, "--name", "upstream"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains("\nnodes = 3\n"), "{lock}");
+    (tmp, consumer, lock)
+}
+
+/// `install` on a pinned path whose copy verifies corrects the count, and nothing else.
+#[test]
+fn install_corrects_a_pinned_paths_locked_node_count() {
+    let (_tmp, consumer, written) = pinned_added();
+    set_locked_nodes(&consumer, Some(5));
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("already installed)\n"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("\n  producer: tonpa.lock nodes 5 → 1\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("\ntonpa.lock updated.\n"), "{}", r.stdout);
+    assert_eq!(
+        std::fs::read_to_string(consumer.join(LOCK)).unwrap(),
+        written
+    );
+
+    assert_settled(&consumer, &["tonpa", "install"]);
+}
+
+/// `install` on a fetched dependency whose copy verifies corrects the count, and nothing else.
+#[test]
+fn install_corrects_a_fetched_dependencys_locked_node_count() {
+    let (_tmp, consumer, written) = fetched_added();
+    set_locked_nodes(&consumer, Some(5));
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("  ok  upstream (already installed)\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("\n  upstream: tonpa.lock nodes 5 → 3\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("\ntonpa.lock updated.\n"), "{}", r.stdout);
+    assert_eq!(
+        std::fs::read_to_string(consumer.join(LOCK)).unwrap(),
+        written
+    );
+
+    assert_settled(&consumer, &["tonpa", "install"]);
+}
+
+/// `update` on a pinned path already at the sibling's HEAD corrects the count, without the
+/// citation survey an update prints.
+#[test]
+fn update_corrects_a_pinned_paths_locked_node_count() {
+    let (_tmp, consumer, written) = pinned_added();
+    set_locked_nodes(&consumer, Some(5));
+
+    let r = run(&consumer, &["tonpa", "update", "producer"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("  producer is already at "),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("\n  producer: tonpa.lock nodes 5 → 1\n"),
+        "{}",
+        r.stdout
+    );
+    assert_no_survey(&r.stdout);
+    assert_eq!(
+        std::fs::read_to_string(consumer.join(LOCK)).unwrap(),
+        written
+    );
+
+    assert_settled(&consumer, &["tonpa", "update", "producer"]);
+}
+
+/// `update` on a fetched dependency with nothing new still says what it fetched, and corrects
+/// the count without the citation survey an update prints.
+#[test]
+fn update_corrects_a_fetched_dependencys_locked_node_count() {
+    let (_tmp, consumer, written) = fetched_added();
+    set_locked_nodes(&consumer, Some(5));
+
+    let r = run(&consumer, &["tonpa", "update", "upstream"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("  installed upstream — 3 nodes, model: "),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("  upstream is already up to date\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("\n  upstream: tonpa.lock nodes 5 → 3\n"),
+        "{}",
+        r.stdout
+    );
+    assert_no_survey(&r.stdout);
+    assert_eq!(
+        std::fs::read_to_string(consumer.join(LOCK)).unwrap(),
+        written
+    );
+
+    assert_settled(&consumer, &["tonpa", "update", "upstream"]);
+}
+
+/// An entry with no count at all gets one, and the line does not invent the old number.
+#[test]
+fn install_writes_a_node_count_the_lock_does_not_have() {
+    let (_tmp, consumer, written) = pinned_added();
+    set_locked_nodes(&consumer, None);
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout
+            .contains("\n  producer: tonpa.lock nodes (none) → 1\n"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(
+        std::fs::read_to_string(consumer.join(LOCK)).unwrap(),
+        written
+    );
+
+    assert_settled(&consumer, &["tonpa", "install"]);
+}
+
+/// A lock whose counts are right is not rewritten by `install` or `update`, on either route:
+/// the same bytes, and the same modification time.
+#[test]
+fn a_lock_with_the_right_counts_is_not_rewritten() {
+    let (_tmp, fetched, _) = fetched_added();
+    let (_ptmp, pinned, _) = pinned_added();
+    let cases: [(&Path, &[&str]); 4] = [
+        (&fetched, &["tonpa", "install"]),
+        (&fetched, &["tonpa", "update", "upstream"]),
+        (&pinned, &["tonpa", "install"]),
+        (&pinned, &["tonpa", "update", "producer"]),
+    ];
+    for (dir, args) in cases {
+        let modified = std::fs::metadata(dir.join(LOCK))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_settled(dir, args);
+        assert_eq!(
+            std::fs::metadata(dir.join(LOCK))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            modified,
+            "{args:?} rewrote the lock with the same bytes"
+        );
+    }
+}
+
+/// `update producer` on a pinned path already at its commit, whose copy `spoil` left unable to
+/// verify: it says so, prints no correction, and leaves the lock's bytes as they were.
+fn assert_update_leaves_the_count(spoil: impl Fn(&Path)) {
+    let (_tmp, consumer, _) = pinned_added();
+    set_locked_nodes(&consumer, Some(5));
+    spoil(&consumer);
+    let before = std::fs::read(consumer.join(LOCK)).unwrap();
+
+    let r = run(&consumer, &["tonpa", "update", "producer"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("  producer is already at "),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("tonpa.lock nodes"), "{}", r.stdout);
+    assert_eq!(std::fs::read(consumer.join(LOCK)).unwrap(), before);
+}
+
+/// `update` counts a pinned copy only when it verifies: an edited copy keeps the old count,
+/// where counting it would write 1.
+#[test]
+fn update_leaves_the_count_of_an_edited_pinned_copy() {
+    assert_update_leaves_the_count(|consumer| {
+        let node = consumer.join(".yidam/tonpa/producer/corpus/gauge-station/alpha.yml");
+        let body = std::fs::read_to_string(&node).unwrap();
+        std::fs::write(&node, format!("{body}# edited by hand\n")).unwrap();
+    });
+}
+
+/// `update` counts a pinned copy only when it verifies: a missing copy keeps the old count,
+/// where counting it would write 0.
+#[test]
+fn update_leaves_the_count_of_a_missing_pinned_copy() {
+    assert_update_leaves_the_count(|consumer| {
+        std::fs::remove_dir_all(consumer.join(".yidam/tonpa/producer")).unwrap();
+    });
+}
