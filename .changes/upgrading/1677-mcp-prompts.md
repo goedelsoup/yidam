@@ -8,5 +8,5 @@ Each prompt takes the name of its `yidam://skills/{name}` resource, and the skil
 A skill takes no arguments, and a call that passes one is refused with `-32602`.
 `initialize` now declares the `prompts` capability.
 The plugin's skills are not served, since a derived corpus holds no copy of them.
-The MCP contract stays at 0.39.0, since `tools.json` is unchanged.
+This change does not move the MCP contract, since `tools.json` is unchanged.
 A client that never calls the methods needs no change.
