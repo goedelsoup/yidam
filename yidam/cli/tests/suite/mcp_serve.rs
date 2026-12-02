@@ -2075,3 +2075,33 @@ fn with_transforms_the_source_tools_carry_the_describe() {
         );
     }
 }
+
+/// `retrieve` does not call itself semantic search (#1853).
+///
+/// With a local index the tool answers a ranking fused from the vector and keyword rankings,
+/// and without one a keyword ranking. The description said so in its second sentence and
+/// opened by calling the whole thing semantic search. The opening sentence is the one a client
+/// shows, so the server's listed description is held to the contract's wording here.
+#[test]
+fn retrieve_is_described_as_a_search_not_a_semantic_one() {
+    let example = repo_root().join("examples/streamflow");
+    let mut client = McpClient::spawn_root(&example);
+    client.initialize();
+    let tools = client.request("tools/list", json!({}));
+    let retrieve = tools["tools"]
+        .as_array()
+        .expect("tools/list returns an array")
+        .iter()
+        .find(|t| t["name"] == "retrieve")
+        .expect("the example corpus lists `retrieve`");
+    let description = retrieve["description"].as_str().expect("a description");
+    assert!(
+        description.starts_with("Search over corpus nodes."),
+        "`retrieve` opens {:?}",
+        &description[..description.len().min(60)]
+    );
+    assert!(
+        !description.starts_with("Semantic"),
+        "`retrieve` opens by calling itself semantic search"
+    );
+}
