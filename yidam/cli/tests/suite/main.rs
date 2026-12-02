@@ -22,6 +22,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod absolute_root_dotdot;
 mod apt_install;
 mod asks;
 mod backslash_link_target;
