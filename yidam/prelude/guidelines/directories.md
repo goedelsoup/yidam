@@ -670,7 +670,7 @@ naming both paths, and an unrecognized subcommand adds which binary refused it. 
 What a pipeline may do in this repository, and the record that it did it.
 
 The commit vocabulary in [GRAPH.md](../GRAPH.md) names acts a *pipeline* performs rather than
-acts a person performs — `extract`, `refresh`, `compute`, `reconcile`. A repository with no
+acts a person performs, e.g. `extract`, `refresh`, `compute`, `reconcile`. A repository with no
 manifest has none of them, which is the ordinary state: the agent invokes a calculator by hand
 and a person writes the subject line afterwards. **That is the moment provenance is invented
 rather than recorded**, and a manifest is how a repository says which of those acts it can
@@ -810,9 +810,9 @@ the age is measured from the commit that last carried the receipt.
 the binary. A capability with no `ageing_days` is decided by its input state alone, which is
 right for anything that is a function of what it reads.
 
-**The verb decides where a run's commit goes, and nothing else does.** An operational verb —
-`compute`, `extract`, `refresh`, `reconcile` — advances the branch you invoked the run from. An
-epistemic verb — `establish`, `revise`, `resolve` — lands on `propose/<head>` instead, and your
+**The verb decides where a run's commit goes, and nothing else does.** An operational verb, e.g.
+`compute` or `extract` (GRAPH.md lists all), advances the branch you invoked the run from. An
+epistemic verb, e.g. `establish` or `revise`, lands on `propose/<head>` instead, and your
 branch does not move. So a run *can* open a question about a number, and the proposal branch is
 where to look for what it produced: merge it to accept it, delete it to reject it. Nothing merges
 itself.
