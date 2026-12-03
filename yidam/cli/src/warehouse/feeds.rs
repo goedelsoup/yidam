@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::contract::{ident, ColumnType, Contract, Table, TableKind, PRECISION_SUFFIX};
+use super::Dialect;
 
 /// The parameter a feed's `landing:` defines, and the one this module expands.
 const LANDING: &str = "landing";
@@ -30,6 +31,9 @@ pub(crate) struct FeedSource {
 #[serde(deny_unknown_fields)]
 struct FeedFile {
     feed: String,
+    /// The engine the expressions are written for (RFC-0074 §5). Absent is BigQuery.
+    #[serde(default)]
+    dialect: Dialect,
     #[serde(default)]
     description: String,
     mode: Mode,
@@ -83,6 +87,7 @@ pub(crate) enum Mode {
 #[derive(Debug)]
 pub(crate) struct Feed {
     pub name: String,
+    pub dialect: Dialect,
     pub description: String,
     pub mode: Mode,
     pub parameters: BTreeMap<String, String>,
@@ -323,7 +328,7 @@ fn resolve_one(
                         .strip_suffix(PRECISION_SUFFIX)
                         .is_some_and(|date| mapped.contains_key(date)) =>
                 {
-                    format!("\"{DEFAULT_PRECISION}\"")
+                    file.dialect.string_literal(DEFAULT_PRECISION)
                 }
                 None => {
                     if column.required {
@@ -397,6 +402,7 @@ fn resolve_one(
     }
     Ok(Feed {
         name: file.feed,
+        dialect: file.dialect,
         description: file.description.trim().to_string(),
         mode: file.mode,
         parameters: file.parameters,

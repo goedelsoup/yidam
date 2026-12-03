@@ -104,6 +104,7 @@ re-deriving it.
 | [0071](0071-a-class-declares-its-metrics.md) | I54 | A class declares its metrics | Implemented |
 | [0072](0072-an-edge-declares-how-many.md) | I55 | An edge declares how many | Implemented |
 | [0073](0073-a-profile-drafts-a-table-declaration.md) | I56 | A profile drafts a table's declaration, printed for a person to paste (`yidam catalog-profile`) | Implemented |
+| [0074](0074-duckdb-is-the-second-warehouse-dialect.md) | I57 | DuckDB is the second warehouse dialect (`export --format warehouse --dialect duckdb`) | Implemented |
 
 ## Reading order
 

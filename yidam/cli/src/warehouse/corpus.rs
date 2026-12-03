@@ -1,7 +1,7 @@
 //! RFC-0049 §3.4: the corpus as one more feed.
 //!
 //! `--with-corpus` reads the nodes and writes, per contract table, the rows they become as
-//! NDJSON beside a BigQuery schema file. The SQL that merges them is the feed SQL's, so the
+//! NDJSON, beside a schema file where the dialect's loader needs one. The SQL that merges them is the feed SQL's, so the
 //! corpus takes the same checks as any other origin. A node the contract cannot place exactly
 //! is a refusal naming it, since a row that fails at `bq load` names nothing.
 
@@ -10,6 +10,7 @@ use std::path::Path;
 
 use super::contract::{ColumnType, Contract, Table, TableKind, PRECISION_SUFFIX};
 use super::feeds::CORPUS_ORIGIN;
+use super::Dialect;
 use crate::corpus::value::{
     declared_value_violation, iso_date_parts, numeric_value, property_type_violation,
 };
@@ -389,25 +390,32 @@ pub(crate) fn schema(table: &Table) -> String {
     out
 }
 
-/// Every file `--with-corpus` adds, under `feeds/corpus/`.
-pub(crate) fn render(rows: &CorpusRows) -> Vec<(String, String)> {
+/// Every file `--with-corpus` adds, under `feeds/corpus/`: each table's NDJSON and its script
+/// in `dialect`, and `load.sh`. BigQuery's `bq load` also reads a schema file; DuckDB's
+/// script reads the NDJSON itself and needs none (RFC-0074 §6).
+pub(crate) fn render(rows: &CorpusRows, dialect: Dialect) -> Vec<(String, String)> {
     let dir = format!("feeds/{CORPUS_ORIGIN}");
     let mut files = Vec::new();
     for t in &rows.tables {
         let name = &t.table.name;
-        if !t.rows.is_empty() {
+        let has_rows = !t.rows.is_empty();
+        if has_rows {
             files.push((format!("{dir}/{name}.ndjson"), ndjson(t)));
-            files.push((format!("{dir}/{name}.schema.json"), schema(t.table)));
+            if dialect == Dialect::BigQuery {
+                files.push((format!("{dir}/{name}.schema.json"), schema(t.table)));
+            }
         }
-        files.push((
-            format!("{dir}/{name}.sql"),
-            super::bigquery::corpus_script(t.table, &rows.commit, !t.rows.is_empty()),
-        ));
+        let script = match dialect {
+            Dialect::BigQuery => super::bigquery::corpus_script(t.table, &rows.commit, has_rows),
+            Dialect::DuckDb => super::duckdb::corpus_script(t.table, &rows.commit, has_rows),
+        };
+        files.push((format!("{dir}/{name}.sql"), script));
     }
-    files.push((
-        format!("{dir}/load.sh"),
-        super::bigquery::corpus_runner(&rows.tables),
-    ));
+    let runner = match dialect {
+        Dialect::BigQuery => super::bigquery::corpus_runner(&rows.tables),
+        Dialect::DuckDb => super::duckdb::corpus_runner(&rows.tables),
+    };
+    files.push((format!("{dir}/load.sh"), runner));
     files
 }
 
@@ -470,7 +478,7 @@ edges:
         let classes = crate::warehouse::classes(&m);
         let contract = derive(&classes).unwrap();
         let r = rows(&m, &classes, &contract)?;
-        Ok(render(&r).into_iter().collect())
+        Ok(render(&r, Dialect::BigQuery).into_iter().collect())
     }
 
     fn lines(files: &BTreeMap<String, String>, table: &str) -> Vec<serde_json::Value> {
@@ -674,9 +682,10 @@ links:
         let m = nested(None);
         let classes = crate::warehouse::classes(&m);
         let contract = derive(&classes).unwrap();
-        let files: BTreeMap<String, String> = render(&rows(&m, &classes, &contract).unwrap())
-            .into_iter()
-            .collect();
+        let files: BTreeMap<String, String> =
+            render(&rows(&m, &classes, &contract).unwrap(), Dialect::BigQuery)
+                .into_iter()
+                .collect();
         let node = |id: &str| format!("yidam://0123456789ab/node/{id}");
         let ids = |table: &str| -> Vec<String> {
             lines(&files, table)
@@ -716,9 +725,10 @@ links:
         .collect();
         let classes = crate::warehouse::classes(&m);
         let contract = derive(&classes).unwrap();
-        let files: BTreeMap<String, String> = render(&rows(&m, &classes, &contract).unwrap())
-            .into_iter()
-            .collect();
+        let files: BTreeMap<String, String> =
+            render(&rows(&m, &classes, &contract).unwrap(), Dialect::BigQuery)
+                .into_iter()
+                .collect();
         let node = |id: &str| format!("yidam://0123456789ab/node/{id}");
         let edges = lines(&files, "edge_a__cites");
         assert!(

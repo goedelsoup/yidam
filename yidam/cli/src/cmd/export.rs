@@ -36,6 +36,8 @@ pub struct ExportOptions {
     pub allow_breaking: bool,
     /// Add the `corpus` feed: the nodes as NDJSON rows and their load scripts (warehouse).
     pub with_corpus: bool,
+    /// The SQL dialect the warehouse format writes (RFC-0074).
+    pub dialect: crate::warehouse::Dialect,
 }
 
 /// Available export formats.
@@ -50,7 +52,8 @@ pub enum ExportFormat {
     GraphMl,
     Sqlite,
     Llms,
-    /// RFC-0049: the ontology as a BigQuery contract (DDL and `contract.json`).
+    /// RFC-0049: the ontology as a warehouse contract (DDL and `contract.json`), in
+    /// BigQuery's dialect or, with `--dialect duckdb`, DuckDB's (RFC-0074).
     Warehouse,
     /// RFC-0049: Markdown and CSV for TextQL's git-synced Ontology folder.
     Textql,
@@ -247,6 +250,7 @@ pub fn export(
                 model,
                 &inputs,
                 out,
+                options.dialect,
                 options.allow_breaking,
                 options.with_corpus,
             )?;
@@ -255,7 +259,7 @@ pub fn export(
                 crate::warehouse::GENERATOR,
                 crate::warehouse::MARKER_PREFIX,
                 &rendered.files,
-                Some(crate::warehouse::HISTORY),
+                Some(options.dialect.history()),
                 options.force,
             )?;
             println!(
@@ -280,7 +284,7 @@ pub fn export(
             if !rendered.breaking.is_empty() {
                 println!(
                     "  breaking, written for review and not run: {}breaking/",
-                    crate::warehouse::HISTORY
+                    options.dialect.history()
                 );
                 for change in &rendered.breaking {
                     println!("    {change}");
@@ -296,6 +300,12 @@ pub fn export(
                 if !rendered.unmapped.is_empty() {
                     println!("  classes no feed maps: {}", rendered.unmapped.join(", "));
                 }
+            }
+            if !rendered.other_dialect.is_empty() {
+                println!(
+                    "  feeds for another dialect, not rendered: {}",
+                    rendered.other_dialect.join(", ")
+                );
             }
             for line in &rendered.skipped {
                 println!("  not exported: {line}");
@@ -505,13 +515,16 @@ pub struct ExportArgs {
     #[arg(long, value_name = "DIR")]
     prefix: Option<String>,
     /// Write a breaking contract change (a removed or retyped column, a removed value) to
-    /// ddl/bigquery/breaking/ for review instead of refusing it (warehouse)
+    /// ddl/<dialect>/breaking/ for review instead of refusing it (warehouse)
     #[arg(long)]
     allow_breaking: bool,
-    /// Add the corpus's own nodes as the feed `corpus`: NDJSON rows, their BigQuery schemas
-    /// and a load script, under feeds/corpus/ (warehouse)
+    /// Add the corpus's own nodes as the feed `corpus`: NDJSON rows, their load scripts and
+    /// load.sh, under feeds/corpus/ (warehouse)
     #[arg(long)]
     with_corpus: bool,
+    /// SQL dialect for the warehouse format: bigquery or duckdb (default: bigquery)
+    #[arg(long, value_enum, value_name = "DIALECT")]
+    dialect: Option<crate::warehouse::Dialect>,
     /// List available export formats and their implementation status
     #[arg(long)]
     list: bool,
@@ -559,6 +572,7 @@ impl ExportArgs {
                     prefix: self.prefix,
                     allow_breaking: self.allow_breaking,
                     with_corpus: self.with_corpus,
+                    dialect: self.dialect.unwrap_or_default(),
                 };
                 run_export(self.root.as_deref(), format, self.out.as_deref(), &options)
             }

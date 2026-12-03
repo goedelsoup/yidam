@@ -131,8 +131,8 @@ impl Breaking {
                 to,
             } => format!(
                 "column `{table}.{column}` changes type from {} to {}",
-                super::bigquery::type_name(*from),
-                super::bigquery::type_name(*to)
+                from.name(),
+                to.name()
             ),
             Self::Tightened { table, column } => {
                 format!("column `{table}.{column}` becomes required")
@@ -500,7 +500,7 @@ mod tests {
         let d = changed(&BASE.replace("type: number", "type: string"));
         assert_eq!(
             described(&d).1,
-            ["column `instance.vcpus` changes type from FLOAT64 to STRING"]
+            ["column `instance.vcpus` changes type from float to string"]
         );
     }
 
