@@ -176,7 +176,9 @@ fn kept_metrics(class: &crate::corpus::Class) -> Vec<OntMetric> {
         entry
             .get(key)
             .and_then(serde_yaml::Value::as_str)
-            .filter(|s| !s.is_empty())
+            // Blank reads as absent, as `reference` reads it for the lint; a value that is
+            // not blank is kept exactly as written.
+            .filter(|s| !s.trim().is_empty())
             .map(str::to_string)
     };
     class
@@ -402,6 +404,7 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
                         .cardinality
                         .as_ref()
                         .and_then(serde_yaml::Value::as_str)
+                        .filter(|s| !s.is_empty())
                         .map(str::to_string),
                 })
                 .collect(),
@@ -884,8 +887,10 @@ mod tests {
              description: A share.\n\
              edges:\n  - relationship: cites\n    target: source\n    cardinality: several\n\
              \x20 - relationship: cites\n    target: report\n    cardinality: [one]\n\
+             \x20 - relationship: cites\n    target: memo\n    cardinality: \"\"\n\
              metrics:\n  - name: total_share\n    aggregate: sum\n    over: share\n\
              \x20 - name: guess\n    aggregate: median\n    over: nothing\n    by: [region]\n\
+             \x20 - name: blank_over\n    aggregate: sum\n    over: \"  \"\n    by: \" \"\n\
              \x20 - aggregate: count\n\
              \x20 - name: \"  \"\n    aggregate: count\n\
              \x20 - just a string\n",
@@ -897,10 +902,15 @@ mod tests {
             serde_json::json!([
                 {"name": "total_share", "aggregate": "sum", "over": "share", "unit": "percent"},
                 {"name": "guess", "aggregate": "median", "over": "nothing"},
+                {"name": "blank_over", "aggregate": "sum"},
             ])
         );
         assert_eq!(c["edges"][0]["cardinality"], "several", "shown as written");
         assert!(c["edges"][1].get("cardinality").is_none(), "not a string");
+        assert!(
+            c["edges"][2].get("cardinality").is_none(),
+            "an empty bound declares none, as `licensed_edges` reads it"
+        );
     }
 
     /// The distinction `missing-property` gates on has to survive into the report, or the
