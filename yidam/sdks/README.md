@@ -61,7 +61,7 @@ Each SDK exports the same eight modules.
 
 | Module | What it holds |
 |---|---|
-| `corpus` | `CorpusInstance`, `CorpusLink`, `ExternalCitation`, `Refusal`, `NotRefusal`; `parse_instance` and the JSON form |
+| `corpus` | `CorpusInstance`, `CorpusLink`, `ExternalCitation`, `Refusal`, `NotRefusal`, `Withheld`; `parse_instance` and the JSON form |
 | `embed` | `EmbedFields`; the text a node is embedded as, and its split into passages |
 | `git` | `CommitKind`, `CommitEvent`; commit classification and the verb vocabulary |
 | `graph` | `GraphEdge`; reachability and citation over a list of edges |
@@ -105,6 +105,8 @@ CorpusInstance
                                    each {span, inference?} quoted from that prose
   not_refusals: NotRefusal[]?    — RFC-0057: each paragraph a person ruled is not a
                                    refusal, as {span}, so a proposer does not flag it again
+  withholds   : Withheld[]?      — #2052: each relationship its class authors that the node
+                                   leaves unwritten, as {relationship, span}, the span its reason
   extra       : map              — every other top-level key, KEPT. Corpora coin prose keys
                                    (`summary`, `findings`), and dropping them made one
                                    corpus measure 21 lines where it had written 118
@@ -363,11 +365,13 @@ cannot publish until it is there. See `VERSIONING.md`, Layer 2. The crate is a l
 ```rust
 // yidam_core::corpus
 pub struct CorpusInstance { pub class, pub label, pub description, pub properties, pub links,
-                            pub cites, pub references, pub refuses, pub not_refusals, pub extra }
+                            pub cites, pub references, pub refuses, pub not_refusals,
+                            pub withholds, pub extra }
 pub struct CorpusLink { pub target, pub relationship, pub claim_tag, pub source }
 pub struct ExternalCitation { pub package, pub node, pub commit, pub tag, pub span }
 pub struct Refusal { pub span, pub inference }
 pub struct NotRefusal { pub span }
+pub struct Withheld { pub relationship, pub span }
 pub fn parse_instance(text: &str) -> CorpusInstance
 impl CorpusInstance { pub fn to_json(&self) -> serde_json::Value }
 
@@ -457,11 +461,12 @@ The package ships TypeScript source. `package.json` maps each module to its `.ts
 ```typescript
 // @yidam/core/corpus
 export interface CorpusInstance { class, label, description, properties, links, cites,
-                                  references, refuses, not_refusals, extra }
+                                  references, refuses, not_refusals, withholds, extra }
 export interface CorpusLink { target, relationship, claim_tag, source }
 export interface ExternalCitation { package, node, commit, tag, span }
 export interface Refusal { span, inference }
 export interface NotRefusal { span }
+export interface Withheld { relationship, span }
 export function emptyInstance(): CorpusInstance
 export function parseInstance(text: string): CorpusInstance
 export function instanceToJson(i: CorpusInstance): Record<string, unknown>
@@ -547,7 +552,7 @@ later.
 def parse_instance(text: str) -> CorpusInstance: ...
 def instance_to_json(inst: CorpusInstance) -> dict: ...
 # `CorpusInstance.cls`, because `class` is a Python keyword. The wire name is `class`.
-# Also CorpusLink, ExternalCitation, Refusal and NotRefusal dataclasses.
+# Also CorpusLink, ExternalCitation, Refusal, NotRefusal and Withheld dataclasses.
 
 # yidam_core.git
 def classify_commit(hash: str, message: str) -> CommitEvent: ...

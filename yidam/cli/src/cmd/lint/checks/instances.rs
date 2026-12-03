@@ -424,7 +424,11 @@ pub const ONLY_INSTANCE_OF: CheckSpec = CheckSpec {
          relating it to anything — a stub, or what a bulk import left behind. Instances of a \
          class the ontology names only as a target are exempt: a leaf there is the model \
          working. What remains is a class that declares relationships its instances author, \
-         and a node carrying none of them.",
+         and a node carrying none of them. A node may say under `withholds:` that one of them \
+         is left unwritten on purpose, quoting the sentence of its own prose that says why, and \
+         a relationship withheld that way is not named. The quote is the price: an entry whose \
+         span the prose does not hold withholds nothing, so a stub or a bulk import, which \
+         argue nothing, are reported as before.",
 };
 
 /// A node whose every link is its own class membership (#1072).
@@ -450,6 +454,15 @@ pub const ONLY_INSTANCE_OF: CheckSpec = CheckSpec {
 /// `target:` or pointing at nothing is `dangling-edge`'s; neither is reported twice here. A
 /// citation into the catalog is a link to something other than the class, so a node that
 /// cites a source is not reported.
+///
+/// **A missing edge may be argued, per instance (#2052).** `edges:` is per class and the reason
+/// an edge would be false is per node: the officer of a district larger than the county is a
+/// `person` beside persons who reside in it, and the one edge the class offers is the one the
+/// corpus refused to research. Such a node lists the relationship under `withholds:` with a
+/// `span:` quoting its own reason, and the finding stops naming it; once every relationship the
+/// class authors is withheld, there is no finding. An entry counts only while its span is in the
+/// node's prose — the [`in_prose`] comparison `refusal-span-drift` makes — so an entry that
+/// argues nothing silences nothing, and the finding says which entries did not count.
 ///
 /// Warn rather than Error: a node authored this morning may not have its edges yet, and the
 /// ratchet in [`super::super::baseline`] already tells an inherited finding from a new one.
@@ -477,20 +490,76 @@ pub fn only_instance_of(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Che
             if exempt.contains(&class) {
                 return None;
             }
-            let detail = match authored.get(class.as_str()) {
-                Some(rels) => format!(
-                    "links only to its class; `{class}` declares {}",
-                    rels.iter()
-                        .map(|r| format!("`{r}`"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-                None => "links only to its class".to_string(),
+            let Some(rels) = authored.get(class.as_str()) else {
+                return Some(Violation::new(&n.rel, "links only to its class"));
             };
+            let (argued, unargued) = withheld(n);
+            let missing: Vec<&str> = rels
+                .iter()
+                .copied()
+                .filter(|r| !argued.contains(r))
+                .collect();
+            if missing.is_empty() {
+                return None;
+            }
+            let quote = |rs: &[&str]| {
+                rs.iter()
+                    .map(|r| format!("`{r}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let mut detail = format!(
+                "links only to its class; `{class}` declares {}",
+                quote(&missing)
+            );
+            let unheld: Vec<&str> = missing
+                .iter()
+                .copied()
+                .filter(|r| unargued.contains(r))
+                .collect();
+            if !unheld.is_empty() {
+                detail = format!(
+                    "{detail} — `withholds:` names {} with no `span:` its prose holds, so it \
+                     withholds nothing; quote the sentence that says why the edge is not there",
+                    quote(&unheld)
+                );
+            }
             Some(Violation::new(&n.rel, detail))
         })
         .collect();
     Check::new(&ONLY_INSTANCE_OF, violations)
+}
+
+/// A node's `withholds:` relationships, split into those whose `span:` its prose holds and those
+/// it does not. Only the first withholds anything; the second is named so the finding can say why.
+fn withheld(n: &Node) -> (BTreeSet<&str>, BTreeSet<&str>) {
+    let entries = n.inst.withholds.as_deref().unwrap_or_default();
+    if entries.is_empty() {
+        return Default::default();
+    }
+    let fields = crate::derive::prose_fields(&n.text);
+    let (argued, unargued): (Vec<_>, Vec<_>) = entries
+        .iter()
+        .filter_map(|w| {
+            let rel = w
+                .relationship
+                .as_deref()
+                .map(str::trim)
+                .filter(|r| !r.is_empty())?;
+            let held = w
+                .span
+                .as_deref()
+                .is_some_and(|s| crate::derive::in_prose(&fields, s));
+            Some((rel, held))
+        })
+        .partition(|(_, held)| *held);
+    let argued: BTreeSet<&str> = argued.into_iter().map(|(r, _)| r).collect();
+    let unargued = unargued
+        .into_iter()
+        .map(|(r, _)| r)
+        .filter(|r| !argued.contains(r))
+        .collect();
+    (argued, unargued)
 }
 
 #[cfg(test)]
@@ -1031,6 +1100,98 @@ mod tests {
             ),
         ];
         assert!(only_instance_of_findings(&nodes, &[class_from("venue", VENUE)]).is_empty());
+    }
+
+    /// #2052: two relationships the class authors, so withholding one and arguing it leaves the
+    /// other named, and withholding both with reasons the prose holds clears the node.
+    const OFFICE: &str = "edges:\n  - relationship: resides-in\n    target: place\n    direction: out\n  - relationship: holds-office-in\n    target: place\n    direction: out\n";
+
+    const JUDGE: &str = "class: person\ndescription: |\n  Sits on a bench whose district reaches the county.\n\n  Where the judge lives is not in the public register.\n\n  The seat is in another county, which this corpus does not model.\nlinks:\n  - target: ../person.ont.yml\n    relationship: instance-of\n";
+
+    fn judge(withholds: &str) -> Vec<Node> {
+        vec![node(
+            ".yidam/corpus/person/judge.yml",
+            &format!("{JUDGE}withholds:\n{withholds}"),
+        )]
+    }
+
+    /// The issue's case: every relationship the class authors is withheld, each with the
+    /// sentence of the node's prose that says why. Nothing is left to report.
+    #[test]
+    fn a_node_withholding_every_authored_edge_with_its_reason_is_not_reported() {
+        let nodes = judge(
+            "  - relationship: resides-in\n    span: Where the judge lives is not in the public register.\n  - relationship: holds-office-in\n    span: The seat is in another county, which this corpus does not model.\n",
+        );
+        assert!(only_instance_of_findings(&nodes, &[class_from("person", OFFICE)]).is_empty());
+    }
+
+    /// Withholding one of two names only the other: the declaration narrows the finding, it
+    /// does not end it.
+    #[test]
+    fn a_withheld_edge_is_dropped_from_the_finding_and_the_rest_are_named() {
+        let nodes = judge(
+            "  - relationship: resides-in\n    span: Where the judge lives is not in the public register.\n",
+        );
+        assert_eq!(
+            only_instance_of_findings(&nodes, &[class_from("person", OFFICE)]),
+            vec![(
+                ".yidam/corpus/person/judge.yml".to_string(),
+                "links only to its class; `person` declares `holds-office-in`".to_string()
+            )]
+        );
+    }
+
+    /// The span is the price. One the prose does not hold, or none at all, withholds nothing,
+    /// and the finding says which entry did not count — so the declaration cannot be a mute
+    /// button for a stub.
+    #[test]
+    fn a_withholding_whose_span_the_prose_does_not_hold_withholds_nothing() {
+        for entry in [
+            "  - relationship: resides-in\n    span: The judge declined to say.\n",
+            "  - relationship: resides-in\n",
+            "  - relationship: resides-in\n    span: \"\"\n",
+        ] {
+            let found = only_instance_of_findings(&judge(entry), &[class_from("person", OFFICE)]);
+            assert_eq!(found.len(), 1, "{entry}");
+            let detail = &found[0].1;
+            assert!(
+                detail.starts_with(
+                    "links only to its class; `person` declares `holds-office-in`, `resides-in`"
+                ) && detail.contains("`withholds:` names `resides-in` with no `span:`"),
+                "{entry}: {detail}"
+            );
+        }
+    }
+
+    /// A span is found in the prose, never in the declaration that quotes it: a node whose only
+    /// copy of the reason is the `withholds:` entry has argued nothing.
+    #[test]
+    fn a_span_found_only_in_the_withholds_entry_is_not_in_the_prose() {
+        let nodes = vec![node(
+            ".yidam/corpus/person/judge.yml",
+            "class: person\nlinks:\n  - target: ../person.ont.yml\n    relationship: instance-of\nwithholds:\n  - relationship: resides-in\n    span: Not in the public register.\n  - relationship: holds-office-in\n    span: Not in the public register.\n",
+        )];
+        assert_eq!(
+            only_instance_of_findings(&nodes, &[class_from("person", OFFICE)]).len(),
+            1
+        );
+    }
+
+    /// A relationship the class does not author is nothing to withhold: it neither clears the
+    /// node nor appears in the finding.
+    #[test]
+    fn withholding_a_relationship_the_class_does_not_author_changes_nothing() {
+        let nodes = judge(
+            "  - relationship: married-to\n    span: Where the judge lives is not in the public register.\n",
+        );
+        assert_eq!(
+            only_instance_of_findings(&nodes, &[class_from("person", OFFICE)]),
+            vec![(
+                ".yidam/corpus/person/judge.yml".to_string(),
+                "links only to its class; `person` declares `holds-office-in`, `resides-in`"
+                    .to_string()
+            )]
+        );
     }
 
     /// A class declaring no `direction: in` edge says nothing points at its instances, so

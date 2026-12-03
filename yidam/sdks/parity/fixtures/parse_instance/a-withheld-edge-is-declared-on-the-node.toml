@@ -1,0 +1,47 @@
+function = "parse_instance"
+description = "#2052: `withholds:` is where a node declares a relationship its class authors and it leaves unwritten on purpose — `{relationship, span}` per entry, the span quoting the node's own reason, read as a named field rather than left in `extra`. An entry that is not a mapping, or a key that is not a string, is an entry with that key absent, never an unreadable node"
+
+[input]
+content = """
+class: person
+label: District court of appeals judge
+description: |
+  Sits on a bench whose district reaches the county.
+
+  Where the judge lives is not in the public register, and this corpus does not research the
+  residence of a living officeholder.
+links:
+  - target: ../person.ont.yml
+    relationship: instance-of
+withholds:
+  - relationship: resides-in
+    span: this corpus does not research the residence of a living officeholder.
+  - {}
+  - resides-in
+  - relationship: 7
+    span: Where the judge lives is not in the public register
+"""
+
+[expected]
+instance = """
+{
+  "class": "person",
+  "label": "District court of appeals judge",
+  "description": "Sits on a bench whose district reaches the county.\\n\\nWhere the judge lives is not in the public register, and this corpus does not research the\\nresidence of a living officeholder.\\n",
+  "properties": null,
+  "links": [
+    { "target": "../person.ont.yml", "relationship": "instance-of", "claim_tag": null, "source": null }
+  ],
+  "references": null,
+  "refuses": null,
+  "not_refusals": null,
+  "withholds": [
+    { "relationship": "resides-in", "span": "this corpus does not research the residence of a living officeholder." },
+    { "relationship": null, "span": null },
+    { "relationship": null, "span": null },
+    { "relationship": null, "span": "Where the judge lives is not in the public register" }
+  ],
+  "cites": null,
+  "extra": {}
+}
+"""

@@ -137,6 +137,40 @@ impl<'de> Deserialize<'de> for NotRefusal {
     }
 }
 
+/// A relationship the node's class authors that this node leaves unwritten on purpose (#2052).
+///
+/// `relationship` names the edge, and `span` quotes the sentence of the node's own prose that
+/// says why it is not there. A class's `edges:` are per class and the reason an edge would be
+/// false is per instance: the officer of a district larger than the county, whose residence the
+/// corpus declined to research, is a `person` beside persons who do reside in it.
+///
+/// **The span is the price of the declaration.** `only-instance-of` honours an entry only while
+/// its span is in the prose, so an entry that argues nothing silences nothing, and a stub or a
+/// bulk import, which declare nothing, are reported as before.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Withheld {
+    pub relationship: Option<String>,
+    pub span: Option<String>,
+}
+
+/// Read leniently, as [`NotRefusal`] is and for its reason: an entry that is not a mapping, or a
+/// key that is not a string, is an entry with that key absent, never an unreadable node.
+impl<'de> Deserialize<'de> for Withheld {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let entry = serde_yaml::Value::deserialize(d)?;
+        let key = |k: &str| {
+            entry
+                .get(k)
+                .and_then(serde_yaml::Value::as_str)
+                .map(str::to_string)
+        };
+        Ok(Self {
+            relationship: key("relationship"),
+            span: key("span"),
+        })
+    }
+}
+
 /// A corpus node: `.yidam/corpus/<class>/<name>.yml`.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct CorpusInstance {
@@ -187,6 +221,10 @@ pub struct CorpusInstance {
     /// paragraph holding one of these spans, so a ruling made once stays made.
     #[serde(default)]
     pub not_refusals: Option<Vec<NotRefusal>>,
+    /// The relationships its class authors that this node leaves unwritten, each with the span
+    /// of its own prose that says why (#2052). `only-instance-of` reads it.
+    #[serde(default)]
+    pub withholds: Option<Vec<Withheld>>,
     /// Every other top-level key, kept rather than dropped. See the module note.
     #[serde(flatten)]
     pub extra: serde_yaml::Mapping,
@@ -251,6 +289,12 @@ impl CorpusInstance {
                 rulings
                     .iter()
                     .map(|r| serde_json::json!({ "span": r.span }))
+                    .collect::<Vec<_>>()
+            }),
+            "withholds": self.withholds.as_ref().map(|withheld| {
+                withheld
+                    .iter()
+                    .map(|w| serde_json::json!({ "relationship": w.relationship, "span": w.span }))
                     .collect::<Vec<_>>()
             }),
             "cites": self.cites.as_ref().map(|cites| {

@@ -277,7 +277,7 @@
   },
   {
     "id": "only-instance-of",
-    "rationale": "A node whose only link is to its own class records that something exists without relating it to anything — a stub, or what a bulk import left behind. Instances of a class the ontology names only as a target are exempt: a leaf there is the model working. What remains is a class that declares relationships its instances author, and a node carrying none of them."
+    "rationale": "A node whose only link is to its own class records that something exists without relating it to anything — a stub, or what a bulk import left behind. Instances of a class the ontology names only as a target are exempt: a leaf there is the model working. What remains is a class that declares relationships its instances author, and a node carrying none of them. A node may say under `withholds:` that one of them is left unwritten on purpose, quoting the sentence of its own prose that says why, and a relationship withheld that way is not named. The quote is the price: an entry whose span the prose does not hold withholds nothing, so a stub or a bulk import, which argue nothing, are reported as before."
   },
   {
     "id": "catalog-uncited",

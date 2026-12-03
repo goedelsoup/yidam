@@ -52,6 +52,16 @@ export interface NotRefusal {
   span: string | null
 }
 
+/**
+ * A relationship the node's class authors that this node leaves unwritten on purpose (#2052).
+ * `span` quotes the sentence of the node's own prose that says why the edge is not there;
+ * `only-instance-of` honours an entry only while its span is in the prose.
+ */
+export interface Withheld {
+  relationship: string | null
+  span: string | null
+}
+
 /** A corpus node: `.yidam/corpus/<class>/<name>.yml`. */
 export interface CorpusInstance {
   class: string | null
@@ -78,13 +88,18 @@ export interface CorpusInstance {
   refuses: Refusal[] | null
   /** The paragraphs a person ruled are not refusals, each quoted verbatim (RFC-0057). */
   not_refusals: NotRefusal[] | null
+  /**
+   * The relationships its class authors that this node leaves unwritten, each with the span of
+   * its own prose that says why (#2052).
+   */
+  withholds: Withheld[] | null
   /** Every other top-level key, kept rather than dropped. */
   extra: Record<string, unknown>
 }
 
 const DECLARED = new Set([
   'class', 'label', 'description', 'properties', 'links', 'cites', 'references', 'refuses',
-  'not_refusals',
+  'not_refusals', 'withholds',
 ])
 
 function str(v: unknown): string | null {
@@ -106,6 +121,7 @@ export function emptyInstance(): CorpusInstance {
     references: null,
     refuses: null,
     not_refusals: null,
+    withholds: null,
     extra: {},
   }
 }
@@ -173,6 +189,15 @@ export function parseInstance(text: string): CorpusInstance {
     ? doc.not_refusals.map((r): NotRefusal => ({ span: str(isRecord(r) ? r.span : undefined) }))
     : null
 
+  const withholds = Array.isArray(doc.withholds)
+    ? doc.withholds.map(
+        (w): Withheld => ({
+          relationship: str(isRecord(w) ? w.relationship : undefined),
+          span: str(isRecord(w) ? w.span : undefined),
+        }),
+      )
+    : null
+
   const extra: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(doc)) {
     if (!DECLARED.has(k)) extra[k] = v
@@ -187,6 +212,7 @@ export function parseInstance(text: string): CorpusInstance {
     references,
     refuses,
     not_refusals,
+    withholds,
     cites,
     extra,
   }
@@ -209,6 +235,7 @@ export function instanceToJson(i: CorpusInstance): Record<string, unknown> {
     references: i.references,
     refuses: i.refuses,
     not_refusals: i.not_refusals,
+    withholds: i.withholds,
     cites: i.cites,
     extra: i.extra,
   }
