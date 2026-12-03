@@ -664,6 +664,10 @@ fn next_acts(
 /// describes.
 pub(crate) fn read_cycle(root: &Path, strict: bool, today: i64) -> Result<CycleReport> {
     let cfg = crate::config::load_yidam_config(root)?;
+    // `lint`'s own refusal, before the blocked half runs its checks (#2007). Beside a
+    // `tonpa.toml` or `tonpa.lock` that does not load they report every citation into a
+    // dependency as introduced, and a round would record findings the corpus does not have.
+    crate::cmd::lint::refuse_unloadable(root)?;
     let owed = crate::cmd::due::read_clocks(root, &cfg.due, today);
     let due = owed.iter().filter(|c| c.state == State::Due).count();
     let (stale_steps, stale_steps_unread) = stale_steps(root);

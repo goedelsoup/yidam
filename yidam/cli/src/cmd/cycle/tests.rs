@@ -686,3 +686,33 @@ fn tree(root: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
     }
     out
 }
+
+// ── a file `lint` refuses (#2007) ─────────────────────────────────────────────
+
+/// `cycle` stops on each file `lint` refuses, naming it, before the blocked half runs checks
+/// that read the file as empty. The control is the same repository before the file is written.
+#[test]
+fn a_file_lint_refuses_stops_the_report() {
+    for (rel, broken) in [
+        (".yidam/tonpa.toml", "[broken\n"),
+        (".yidam/tonpa/tonpa.lock", "[[package]\nname = \n"),
+        (crate::authorship::MANIFEST, "generated: [\n"),
+    ] {
+        let tmp = repo();
+        let root = tmp.path();
+        read(root);
+
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, broken).unwrap();
+        let said = match read_cycle(root, false, today()) {
+            Ok(r) => panic!("{rel}: reported {} blocked", r.blocked.len()),
+            Err(e) => format!("{e:#}"),
+        };
+        let name = rel.rsplit('/').next().unwrap();
+        assert!(
+            said.contains("parsing") && said.contains(name),
+            "{rel}: {said}"
+        );
+    }
+}
