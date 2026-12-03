@@ -11,8 +11,9 @@
   - RFC-0044 (a declared value set), the `values:` a low-cardinality column is offered
   - RFC-0020 (the proposal surface), weighed as the draft's channel and declined (§"Alternatives")
   - RFC-0032 (the reference grammar), the resolution a `ref` column is held to
-  - #2033 (a table that opens with `#` lines cannot be declared), the refusal that covers 127 of
-    the 281 measured tables
+  - #2033 (a table that opens with `#` lines cannot be declared), which covered 127 of the 281
+    measured tables. RFC-0059's amendment answered it: every reader skips a leading `#`
+    prelude, and this command's refusal is gone
 - **Versioning layers touched:**
   - **CLI.** One new top-level command, `yidam catalog-profile`. It reads and prints; it
     writes nothing. No lint check, report field or flag of another command changes.
@@ -127,10 +128,11 @@ only if the data agrees. Applied inside one corpus, the data agrees when every c
 
 127 of the 281 files (45%) open with `#` lines, 3,533 lines in all. They hold provenance, column
 notes and digests. 24 of them have `#` lines inside the body as well. RFC-0059's reader in `table::read`
-takes line 1 as the header and has no notion of a comment, so none of these files can take a
-declaration today. #2033 records this and asks whether the reader should skip them. Until it is
-answered, a draft for such a file would describe columns named `# Adjudicated corpus
-paragraphs…`, and the profiler can only refuse it.
+took line 1 as the header and had no notion of a comment, so none of these files could take a
+declaration when this was measured. #2033 recorded this and asked whether the reader should skip
+them. Until it was answered, a draft for such a file would have described columns named
+`# Adjudicated corpus paragraphs…`, and the profiler refused it. RFC-0059's amendment answered
+it: every reader now skips a leading `#` prelude, and the header is the first line after it.
 
 ### 1.5 Keys
 
@@ -191,7 +193,6 @@ Each refusal names its reason and the rule behind it.
 - The entry does not have exactly one `kind: file` location, or the file is missing, untracked,
   or does not end `.tsv` or `.csv`. A vaulted artifact and a Parquet file are refused here, with
   the reason that RFC-0059 declares only a tracked TSV or CSV.
-- The file's first line begins with `#`. The refusal names #2033.
 - The self-check fails (§2.6). The refusal prints the first departures.
 
 Four refusals guard the reading itself: a stem that two entries share (the refusal lists their
@@ -283,11 +284,16 @@ columns:
 When the entry already declares `columns:`, the profile is still printed. A header comment says
 that the entry declares a table and that `lint` compares the file with the existing declaration.
 
+When the file opens with a `#` prelude, a header comment says which line the header is and how
+many prelude lines sit above it, which every reader skips. A file whose real header is
+commented out shows a data line there, and the person uncomments the header.
+
 ### 2.8 Tests
 
 - Each refusal of §2.2 exits non-zero with its reason: no entry, a non-`dataset` entry, two
-  `file` locations, a missing file, an untracked file, a `.parquet` file, a vault location and a
-  file whose first line begins with `#`, which names #2033.
+  `file` locations, a missing file, an untracked file, a `.parquet` file and a vault location.
+- A file that opens with a `#` prelude is profiled from the header after it, the draft passes
+  its self-check, and a header comment names the header's line.
 - A column of years drafts `number` with the date note. A column of `YYYY-MM-DD` drafts `date`.
   A column of numbers and `NA` drafts `string` with the note naming `NA`.
 - A column whose every cell is a `<class>/<name>` of a node in the fixture corpus drafts `ref`.
@@ -314,8 +320,8 @@ that the entry declares a table and that `lint` compares the file with the exist
   nowhere to go.
 - **Parquet and vaulted artifacts.** RFC-0059 declares only a tracked TSV or CSV, and a draft
   for another format would describe a declaration that cannot exist.
-- **`#` comment lines.** #2033 decides how the reader treats them. This command refuses such a
-  file until it does.
+- **`#` comment lines.** RFC-0059's amendment decides how the reader treats them (#2033). This
+  command reads the file as every reader does.
 - **A missing-value token.** 159 columns are numeric but for sentinels. RFC-0059 has no token
   that says "this cell is absent", so the draft types them `string` and says why (Open
   questions, 2).
@@ -384,14 +390,16 @@ rejects. Declined, with the refusal saying why.
 
 The profiler could skip the comment lines and draft the columns below them. `lint` would then
 read the same file with the `#` line as its header and reject the declaration. The skip belongs
-in `table::read`, where every reader gets it, and that is #2033's decision.
+in `table::read`, where every reader gets it, and that is #2033's decision. It is where the skip
+went: RFC-0059's amendment puts it in `table::read` and both kits, and the profiler gained
+nothing of its own.
 
 ## Expected effect, and the falsifier
 
 **Expected.** The 154 measured files that open with a header line can each be profiled in one
-command. One of them has rows of the wrong width, and the self-check refuses it with the lines. ohio-campaign-finance-2025-2026, whose calculators read 17 tables, declares them from
-drafts. When #2033 lets the reader skip a leading `#` run, the three columns of §1.3 that name
-nodes in RFC-0032's grammar draft as `ref` with no further change.
+command, and since RFC-0059's amendment so can the 101 whose header follows a `#` prelude. One of them has rows of the wrong width, and the self-check refuses it with the lines. ohio-campaign-finance-2025-2026, whose calculators read 17 tables, declares them from
+drafts. Since RFC-0059's amendment (#2033) the reader skips a leading `#` prelude, so the three
+columns of §1.3 that name nodes in RFC-0032's grammar draft as `ref` with no further change.
 
 **The falsifier.** Ninety days after the release, count `dataset` entries with `columns:` across
 the local corpora. If the count is still zero, the cost of writing a declaration was not what

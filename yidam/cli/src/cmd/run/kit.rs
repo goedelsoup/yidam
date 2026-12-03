@@ -656,6 +656,88 @@ fn both_kits_read_a_byte_order_mark_and_a_large_cell_as_yidam_does() {
     }
 }
 
+/// A file that opens with a `#` prelude, as RFC-0059's amendment reads one (#2033): `#` lines and
+/// a blank line, skipped by both kits as `yidam` skips them, with a TSV row numbered by its line
+/// in the file. A `,"` in a CSV prelude opens no quoted field that would swallow the header, a
+/// commented-out header is not read, and a `#` line after the header is a row.
+#[test]
+fn both_kits_read_a_prelude_as_yidam_does() {
+    let cases = [
+        (
+            "data/receipts.tsv",
+            "# receipts, as filed\n\n# id\tamount\tnote\n#\nid\tamount\tnote\nA\t1\tx\nB\t2\ty\n",
+        ),
+        (
+            "data/receipts.csv",
+            "# receipts,\"as filed\r\n\r\n# id,amount,note\r\n#\r\nid,amount,note\r\nA,1,x\r\nB,2,y\r\n",
+        ),
+    ];
+    for (path, text) in cases {
+        let (decl, doc) = tables_document(path);
+        let held = crate::table::read(text, decl.format).expect("yidam reads it");
+        assert!(crate::table::shape(&decl, &held).is_empty(), "{path}");
+        assert_eq!(held.header_line, 5, "{path}");
+        let rust = rust_table(&doc, path, text);
+        assert_eq!(rust, python_table(&doc, path, text), "{path}");
+        let rows = rust.as_array().expect("rows");
+        assert_eq!(rows.len(), 2, "{path}: no prelude line is a row");
+        assert_eq!(rows[0][0], json!(["id", "A"]), "{path}");
+        assert_eq!(rows[1][1], json!(["amount", { "float": "2.0" }]), "{path}");
+        assert_eq!(rows[1][2], json!(["note", "y"]), "{path}");
+    }
+
+    // A `#` line after the header is a row: refused by both kits, and reported by `shape`.
+    for (path, text) in [
+        (
+            "data/receipts.tsv",
+            "# note\nid\tamount\tnote\nA\t1\tx\n# later\n",
+        ),
+        (
+            "data/receipts.csv",
+            "# note\nid,amount,note\nA,1,x\n# later\n",
+        ),
+    ] {
+        let (decl, doc) = tables_document(path);
+        let held = crate::table::read(text, decl.format).expect("yidam reads it");
+        let got: Vec<String> = crate::table::shape(&decl, &held)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(
+            got,
+            vec!["line 4: has 1 cells, and the table has 3 columns"],
+            "{path}"
+        );
+        let rust = rust_table(&doc, path, text);
+        assert_eq!(rust, python_table(&doc, path, text), "{path}");
+        let error = rust["error"].as_str().expect("refused");
+        assert!(error.contains("row 4 has 1 cells"), "{path}: {error}");
+    }
+
+    // A commented-out header, with no uncommented one: the first data line is the header.
+    for (path, text) in [
+        (
+            "data/receipts.tsv",
+            "# source\n#id\tamount\tnote\nA\t1\tx\n",
+        ),
+        ("data/receipts.csv", "# source\n#id,amount,note\nA,1,x\n"),
+    ] {
+        let (decl, doc) = tables_document(path);
+        let held = crate::table::read(text, decl.format).expect("yidam reads it");
+        let got = crate::table::shape(&decl, &held);
+        assert_eq!(got.len(), 1, "{path}");
+        assert_eq!(got[0].line, 3, "{path}");
+        assert!(got[0].detail.contains("the header reads `A 1 x`"), "{path}");
+        let rust = rust_table(&doc, path, text);
+        assert_eq!(rust, python_table(&doc, path, text), "{path}");
+        let error = rust["error"].as_str().expect("refused");
+        assert!(
+            error.contains("line 3: the header reads `A 1 x`"),
+            "{path}: {error}"
+        );
+    }
+}
+
 /// A file no declaration names, a header the declaration does not describe, a short row and a
 /// cell that is not a number are refused by both kits, in the same words.
 #[test]

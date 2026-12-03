@@ -175,9 +175,10 @@ derived corpus may already use either word for its own purposes. So both are typ
 `serde_yaml::Value`, as `status:` is. A value of another shape then cannot fail the rest of the
 header, and the keys are interpreted only on the entries this RFC defines.
 
-The first line of the file is its header. The header must list the declared columns in the
-declared order. An extra column is a finding, so a column added by an extract is noticed and
-declared.
+The header is the first line of the file after its `#` prelude, the blank and `#` lines a file
+may open with, and the first line of a file with none. The amendment at the end of this RFC
+gives the rule (#2033). The header must list the declared columns in the declared order. An
+extra column is a finding, so a column added by an extract is noticed and declared.
 
 **Why the catalog.** A table here is evidence the corpus draws on, which is what a catalog entry
 is. An entry already has a name that nodes link to, a description, a `file` location and an
@@ -203,8 +204,8 @@ asks git only whether the file is tracked.
   file.
 - **`table-shape`** (Error), on the table file. It reports a header that does not match, a row
   with the wrong number of cells, a missing required cell, a cell that does not parse as its
-  type, a value outside `values:`, and a repeated key. It names the file, the line and the
-  column. After 20 findings in one file it reports a count instead of each one.
+  type, a value outside `values:`, and a repeated key. It names the file, the line of the file
+  and the column. After 20 findings in one file it reports a count instead of each one.
 - **`table-ref-unresolved`** (Warn), on the table file. It reports a `ref` cell naming a node
   the corpus does not hold. It is a warning because an extract may run ahead of the corpus, and
   the cell is still a fact about the source.
@@ -402,3 +403,48 @@ and the declaration is kept only if its checks found a defect.
    Rust calculator's input only?
 4. **A size ceiling.** watermark-directory tracks 60.9 MB of tabular files. Should `lint` report
    a declared table above some size, and point it at the vault?
+
+## Amendment — a table may open with a `#` prelude (2026-12-03)
+
+#2033 found that a table opening with `#` lines could not be declared. §2.1 took line 1 as the
+header, so a file whose first lines were notes about its source had a note for a header, and
+`table-shape` reported it. Three readers shared the rule. One is `table::read`, which `lint`,
+`yidam run`, the `#row=` citation and `catalog-profile` read through; the others are the two
+kits. RFC-0073's `catalog-profile` refused such a file and named the issue.
+
+**What was measured.** 281 tracked tables in five derived corpora, read from git on 2026-12-03.
+127 open with `#`, and every one is a TSV; no CSV holds a record that begins with `#`. The
+leading run is 1 to 131 lines, median 23. In 9 files it holds blank lines, mostly one blank
+between the comment block and the header. In 101 of the 127 the first line after the run is the
+real header. In 8 the header is commented out, the last `#` line of the run, and the first
+uncommented line is data. The other 18 are not tables: 16 multi-section files of ragged width
+and 2 with no header. 22 files, all in one corpus, hold `#` lines after the first uncommented
+line, 1,298 of them, and every one is a note, a divider or a commented-out row. No header cell
+begins with `#`.
+
+**1. A table may open with a prelude, and every reader skips it.** The prelude is the longest run
+of lines from the start of the file in which every line is empty or begins with `#` at its first
+byte. It is found after the byte-order mark is stripped, and a trailing `\r` is not part of a
+line. The header is the first line after it. The rule is one for TSV and CSV, and it is applied
+to the raw lines before a CSV reader sees them, so a quote inside a comment cannot open a field.
+Blank lines are in the prelude because 9 files separate their notes from their header with one.
+
+**2. A `#` line is never the header.** A commented-out header is not read. Only 4 of the 8 files
+that comment theirs out separate its names with a tab; one writes a literal `\t` and three use
+runs of spaces. Reading it would be a guess that holds for half of them. Such a file declares by
+uncommenting that one line. Until then its first data line is the header, and `table-shape`
+reports the mismatch on that line.
+
+**3. After the header, a `#` line is a row, as before.** A CSV or TSV cell may begin with `#`, as
+`#1` or `#fff` does, and a row dropped in silence is worse than a finding. `table-shape` reports
+the line by its width or its cells. Most of the 22 files with `#` lines in the body are the 16
+multi-section files, which are not tables. The rest move their notes into the prelude or into
+the catalog entry. A blank line after the header is unchanged too.
+
+**Line numbers are lines of the file.** The reader records the header's line, and a header
+mismatch is reported there rather than at line 1. A row's line counts the prelude, in TSV and in
+CSV. Both kits apply the same rule. A kit's header refusal names the header's line, and a kit
+numbers a row from the header's line, so a TSV row's number is its line in the file.
+`catalog-profile` drops its refusal. When the file has a prelude, the draft's header comments
+say which line the header is and how many prelude lines sit above it, so a person profiling
+one of the 8 files sees that the line read as the header is data.

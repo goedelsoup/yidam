@@ -327,24 +327,50 @@ def read(path=None):
 # -- tables ----------------------------------------------------------------------------------
 
 
+def _prelude(text):
+    """How many lines the `#` prelude a table file may open with is, and the text after it.
+
+    The longest run of lines from the start in which every line is empty or begins with `#`,
+    a trailing `\\r` not counted. Found in the raw lines, before a CSV reader sees them, as
+    `yidam`'s reader finds it. A `#` line after the header is a row.
+    """
+    count = 0
+    while text:
+        end = text.find("\n")
+        line, rest = (text, "") if end < 0 else (text[:end], text[end + 1 :])
+        if line.endswith("\r"):
+            line = line[:-1]
+        if line and not line.startswith("#"):
+            break
+        count += 1
+        text = rest
+    return count, text
+
+
 def _table_lines(text, fmt):
-    """The rows of a table file, the header first, read as `yidam`'s own reader reads them."""
+    """The rows of a table file, the header first, read as `yidam`'s own reader reads them.
+
+    With them, how many prelude lines come before the header.
+    """
     # A leading byte-order mark is not part of the first cell, to `yidam` either.
     if text.startswith("\ufeff"):
         text = text[1:]
+    skipped, text = _prelude(text)
+    if not text:
+        return skipped, []
     if fmt == "csv":
         # `yidam`'s reader has no cap on a cell, and Python's is 128 KiB unless raised.
         if csv.field_size_limit() <= len(text):
             csv.field_size_limit(min(len(text) + 1, 2**31 - 1))
         # A blank line is no record, as it is to `yidam`'s reader.
         try:
-            return [r for r in csv.reader(io.StringIO(text, newline="")) if r]
+            return skipped, [r for r in csv.reader(io.StringIO(text, newline="")) if r]
         except csv.Error as e:
             raise KitError("not readable as csv: %s" % e) from None
     rows = text.split("\n")
     if text.endswith("\n"):
         rows.pop()
-    return [(r[:-1] if r.endswith("\r") else r).split("\t") for r in rows]
+    return skipped, [(r[:-1] if r.endswith("\r") else r).split("\t") for r in rows]
 
 
 def _table_number(v):
@@ -374,15 +400,16 @@ def parse_table(declarations, path, text):
         )
     columns = decl["columns"]
     names = [c["name"] for c in columns]
-    lines = _table_lines(text, decl["format"])
+    skipped, lines = _table_lines(text, decl["format"])
     header = [h.strip() for h in lines[0]] if lines else []
     if header != names:
         raise KitError(
-            "%s: the header reads `%s`, and `%s` declares `%s`"
-            % (path, " ".join(header), decl["entry"], " ".join(names))
+            "%s: line %d: the header reads `%s`, and `%s` declares `%s`"
+            % (path, skipped + 1, " ".join(header), decl["entry"], " ".join(names))
         )
     rows = []
-    for number, cells in enumerate(lines[1:], 2):
+    # A row is numbered from the header's line, so a TSV row's number is its line in the file.
+    for number, cells in enumerate(lines[1:], skipped + 2):
         if len(cells) != len(columns):
             raise KitError(
                 "%s: row %d has %d cells, and `%s` declares %d columns"
