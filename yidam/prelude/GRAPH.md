@@ -189,6 +189,11 @@ the author. Its instances link only to their class by design. `only-instance-of`
 only link is to its class, and names the relationships its class says it authors.
 [why](GRAPH.evidence.md#sink-classes)
 
+A node may leave one of those relationships unwritten on purpose. It lists it under
+`withholds:`, each entry a `relationship:` and a `span:` quoting the sentence of its own prose
+that says why the edge would be false. The check stops naming it. A span the prose does not
+hold withholds nothing. [why](GRAPH.evidence.md#withheld-edges)
+
 **A non-empty `edges:` is not a contract either.** Naming the relationships a class enters
 into says *these exist*; on its own it never said *and no others may*. `edge_policy:` is what
 makes the difference sayable:

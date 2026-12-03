@@ -56,7 +56,7 @@ declaration anywhere that says there should have been one.**
 ### The only coverage prose in the model is about a search
 
 The word occurs once, in `GRAPH.md`'s description of the `scope` verb
-([`GRAPH.md:699-700`](../../yidam/prelude/GRAPH.md#L699-L700)):
+([`GRAPH.md:704-705`](../../yidam/prelude/GRAPH.md#L704-L705)):
 
 > a negative result about coverage is the only durable record that the coverage was checked
 

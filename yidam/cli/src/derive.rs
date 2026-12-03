@@ -22,12 +22,13 @@
 //!
 //! # A paragraph is a blank-line block of one string
 //!
-//! Every string the node holds except its `refuses:`, `not_refusals:` and `cites:` entries, split
-//! on a blank line.
+//! Every string the node holds except its `refuses:`, `not_refusals:`, `withholds:` and `cites:`
+//! entries, split on a blank line.
 //! That is the split corpus A and `allen-county-ohio` already make, and the one RFC-0045's
 //! measurement used: 0 of 1,552 citations cross one. `refuses:` is excluded because a refusal's
 //! own declaration quotes it, and a span found only there would be found in the declaration
-//! rather than the prose; `not_refusals:` (RFC-0057) is excluded for the same reason. `cites:` is
+//! rather than the prose; `not_refusals:` (RFC-0057) and `withholds:` (#2052) are excluded for the
+//! same reason. `cites:` is
 //! excluded because its spans are another node's words.
 //!
 //! # A refusal is declared, and only a declaration gates
@@ -78,7 +79,7 @@ pub const REACHES: [(&str, &str); 3] = [
 // ── a node's prose, as paragraphs ─────────────────────────────────────────────
 
 /// Keys whose strings are not this node's prose. See the module note.
-const NOT_PROSE: [&str; 3] = ["refuses", "not_refusals", "cites"];
+const NOT_PROSE: [&str; 4] = ["refuses", "not_refusals", "withholds", "cites"];
 
 /// One string the node holds, whole and split into its blank-line paragraphs.
 pub(crate) struct Field {

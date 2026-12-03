@@ -29,6 +29,7 @@ instance = """
     { "span": "a refusal declared with no inference", "inference": null }
   ],
   "not_refusals": null,
+  "withholds": null,
   "cites": null,
   "extra": {}
 }

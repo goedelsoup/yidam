@@ -87,6 +87,11 @@ proposer skip a paragraph holding one, so the same false flag is not raised on e
 `parse_instance/a-ruled-non-refusal-is-declared-on-the-node.toml` pins the shape. It is its own
 list, not a flag on a `refuses:` entry, because an entry there is one an artifact must answer.
 
+**`withholds:` is named for a check's reason (#2052).** A node declares a relationship its class
+authors and it leaves unwritten on purpose, as `{relationship, span}`, the span quoting the
+node's own reason. `lint`'s `only-instance-of` stops naming a relationship withheld that way.
+`parse_instance/a-withheld-edge-is-declared-on-the-node.toml` pins the shape.
+
 **Two kinds arrived by measurement, not by design (#783).** Across the five corpora that write
 evidence-tag details, 496 references sit inside brackets where nothing can read them, and the two
 largest shapes had no form in the grammar:

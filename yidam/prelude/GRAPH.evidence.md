@@ -193,6 +193,20 @@ A sink may be named from the other end. `examples/property`'s `party` writes `ed
 non-empty reported a party the ontology says is only pointed at. Reading both ends changed
 nothing in the sixteen corpora.
 
+## withheld-edges
+
+The sink-class figures count nodes by class. They do not say how many of the 51 were stubs and
+how many were left bare on purpose. A derived civic corpus for one county found seven of the
+second kind (#2052). They were officers of a district larger than the county, whose residence
+it had refused to research, and organizations whose seat lies outside the county. Each said in
+its prose why the edge was absent. The only edit that would silence the check was a false or
+refused edge.
+
+The class exemption cannot reach them, because the same class holds nodes that author the
+edge. So the statement is made per node. It must quote the reason, because an entry with no
+argument behind it would mute the check for exactly the stubs and bulk imports it exists to
+find.
+
 ## edge-policy
 
 **This is the part that was got wrong.** Reading a non-empty `edges:` as *and no others may*

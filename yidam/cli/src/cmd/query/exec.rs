@@ -484,6 +484,7 @@ mod tests {
                 references: None,
                 refuses: None,
                 not_refusals: None,
+                withholds: None,
                 cites: None,
                 extra: Default::default(),
             },

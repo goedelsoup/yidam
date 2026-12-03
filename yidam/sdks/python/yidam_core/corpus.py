@@ -19,7 +19,7 @@ import yaml
 
 _DECLARED = {
     "class", "label", "description", "properties", "links", "cites", "references", "refuses",
-    "not_refusals",
+    "not_refusals", "withholds",
 }
 
 _TIMESTAMP = "tag:yaml.org,2002:timestamp"
@@ -98,6 +98,19 @@ class NotRefusal:
 
 
 @dataclass
+class Withheld:
+    """A relationship the node's class authors that this node leaves unwritten on purpose (#2052).
+
+    ``span`` quotes the sentence of the node's own prose that says why the edge is not there.
+    ``only-instance-of`` honours an entry only while its span is in the prose, so an entry that
+    argues nothing silences nothing.
+    """
+
+    relationship: str | None = None
+    span: str | None = None
+
+
+@dataclass
 class CorpusInstance:
     """A corpus node: ``.yidam/corpus/<class>/<name>.yml``."""
 
@@ -117,6 +130,9 @@ class CorpusInstance:
     refuses: list[Refusal] | None = None
     #: The paragraphs a person ruled are not refusals, each quoted verbatim (RFC-0057).
     not_refusals: list[NotRefusal] | None = None
+    #: The relationships its class authors that this node leaves unwritten, each with the
+    #: span of its own prose that says why (#2052).
+    withholds: list[Withheld] | None = None
     cites: list[ExternalCitation] | None = None
     #: Every other top-level key, kept rather than dropped.
     extra: dict[str, Any] = field(default_factory=dict)
@@ -191,6 +207,15 @@ def parse_instance(text: str) -> CorpusInstance:
             m = item if isinstance(item, dict) else {}
             not_refusals.append(NotRefusal(span=_str(m.get("span"))))
 
+    withholds = None
+    if isinstance(doc.get("withholds"), list):
+        withholds = []
+        for item in doc["withholds"]:
+            m = item if isinstance(item, dict) else {}
+            withholds.append(
+                Withheld(relationship=_str(m.get("relationship")), span=_str(m.get("span")))
+            )
+
     props = doc.get("properties")
     return CorpusInstance(
         cls=_str(doc.get("class")),
@@ -201,6 +226,7 @@ def parse_instance(text: str) -> CorpusInstance:
         references=references,
         refuses=refuses,
         not_refusals=not_refusals,
+        withholds=withholds,
         cites=cites,
         extra={k: v for k, v in doc.items() if k not in _DECLARED},
     )
@@ -244,6 +270,11 @@ def instance_to_json(inst: CorpusInstance) -> dict[str, Any]:
             None
             if inst.not_refusals is None
             else [{"span": r.span} for r in inst.not_refusals]
+        ),
+        "withholds": (
+            None
+            if inst.withholds is None
+            else [{"relationship": w.relationship, "span": w.span} for w in inst.withholds]
         ),
         "cites": (
             None

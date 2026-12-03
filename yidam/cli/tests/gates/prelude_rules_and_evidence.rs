@@ -279,20 +279,26 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// (#2051).** The deltas are **25 words in `GRAPH.md`**, the sentence skipping a `?` endpoint in
 /// the `edge-standing-unheld` paragraph, and **10 in `agent-conduct.md`**, the same clause in its
 /// bullet. Only the node route reads `agent-conduct.md`, so it moved by both.
+///
+/// **Raised by 53 on *Before you write or revise a node* and *Before you change a class*, on
+/// both routes, when a node could withhold an edge its class authors (#2052).** The delta is
+/// **53 words in `GRAPH.md`**: the paragraph after the sink classes naming `withholds:`, its
+/// `relationship:` and `span:`, and that a span the prose does not hold withholds nothing. All
+/// four moved by the same 53, so nothing else did.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_119),
+    ("AGENTS.md", "Before you write or revise a node", 7_172),
     ("AGENTS.md", "Before you run a phase", 4_650),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_697,
     ),
-    ("AGENTS.md", "Before you change a class", 5_342),
+    ("AGENTS.md", "Before you change a class", 5_395),
     ("AGENTS.md", "Before you retrieve", 3_039),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_096,
+        8_149,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_627),
     (
@@ -300,7 +306,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_674,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_319),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_372),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_016),
 ];
 
@@ -557,7 +563,12 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// (#2051).** The delta is **25 words in `GRAPH.md`** and **10 in `agent-conduct.md`**, the same
 /// two the node route moved by. 21,302 + 35 is this figure exactly. The argument is in
 /// `GRAPH.evidence.md` and charged to [`PAIR_FLOOR`].
-const BOOTSTRAP_CEILING: usize = 21_337;
+///
+/// **Raised to 21,390 when a node could withhold an edge its class authors (#2052).** The delta
+/// is **53 words in `GRAPH.md`**, the `withholds:` paragraph, the same 53 the node and class
+/// routes moved by. 21,337 + 53 is this figure exactly. The seven nodes that asked for it are in
+/// `GRAPH.evidence.md` and charged to [`PAIR_FLOOR`].
+const BOOTSTRAP_CEILING: usize = 21_390;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
