@@ -1081,8 +1081,10 @@ fn check_case(case: &Value, response: &Value) {
     if let Some(fields) = expect["fields"].as_array() {
         for f in fields {
             let name = f.as_str().unwrap();
+            let there = present(response, name)
+                .unwrap_or_else(|e| panic!("{tool}.{name}: {e}\n{why}\n{response}"));
             assert!(
-                !at(response, name).is_null() || response.get(name).is_some(),
+                there,
                 "{tool}: response has no `{name}`.\n{why}\n{response}"
             );
         }
@@ -1270,6 +1272,43 @@ fn present_at_fails_on_a_missing_key_and_passes_on_a_present_null() {
     let one = json!({"results": [{"origin": null}]});
     assert!(check_case_fails(&indexed, &one).is_some());
     let top = json!({"tool": "t", "why": "", "expect": {"presentAt": ["note"]}});
+    assert_eq!(check_case_fails(&top, &json!({"note": null})), None);
+    assert!(check_case_fails(&top, &json!({"class": "c"})).is_some());
+}
+
+/// `fields` is the presence assertion, so a dotted name holding null passes it, as a top-level
+/// one always did (#2048). It once looked the whole name up as one top-level key.
+#[test]
+fn fields_passes_on_a_dotted_path_holding_null_and_fails_on_a_missing_one() {
+    let case = json!({
+        "tool": "budgeted",
+        "why": "",
+        "call": {},
+        "expect": {"fields": ["budget.tokens"]}
+    });
+    for held in [Value::Null, json!(0), json!(512)] {
+        assert_eq!(
+            check_case_fails(&case, &json!({"budget": {"tokens": held.clone()}})),
+            None,
+            "`fields` failed a nested `tokens` holding {held}"
+        );
+    }
+    let failure = check_case_fails(&case, &json!({"budget": {"spent": 1}}))
+        .expect("`fields` passed a missing nested key");
+    assert!(
+        failure.contains("response has no `budget.tokens`"),
+        "{failure}"
+    );
+
+    // A missing, or null, parent names no key: a failure carrying the reason.
+    for parent in [json!({"class": "c"}), json!({"budget": null})] {
+        let failure =
+            check_case_fails(&case, &parent).expect("`fields` passed under a missing parent");
+        assert!(failure.contains("asserts nothing"), "{failure}");
+    }
+
+    // A top-level null is present, and a missing top-level key is not.
+    let top = json!({"tool": "t", "why": "", "expect": {"fields": ["note"]}});
     assert_eq!(check_case_fails(&top, &json!({"note": null})), None);
     assert!(check_case_fails(&top, &json!({"class": "c"})).is_some());
 }
