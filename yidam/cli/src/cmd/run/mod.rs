@@ -1561,7 +1561,7 @@ fn build_group(root: &Path, base: &str, short_base: &str, group: &Group) -> Resu
         }
         members => {
             let subject = format!(
-                "{}: {} steps — {} file{} at {short_base}",
+                "{}: {} steps — {} file{} written at {short_base}",
                 group.verb,
                 members.len(),
                 landing.len(),
@@ -1662,7 +1662,7 @@ fn build(
     if !folded.is_empty() {
         let _ = write!(
             message,
-            "\nREGEN blocks this commit made stale, refreshed in it:\n\n{}\n",
+            "\nREGEN blocks stale against this commit, refreshed in it:\n\n{}\n",
             folded
                 .iter()
                 .map(|l| format!("  {l}"))
@@ -1787,7 +1787,7 @@ fn commit(
 /// by a second check here agreeing with the first.
 fn subject(verb: &str, step: &str, files: usize, short_parent: &str) -> String {
     format!(
-        "{verb}: {step} — {files} file{} at {short_parent}",
+        "{verb}: {step} — {files} file{} written at {short_parent}",
         if files == 1 { "" } else { "s" }
     )
 }
@@ -2088,7 +2088,7 @@ mod tests {
     fn one_file_is_not_pluralized() {
         assert_eq!(
             subject("compute", "low-flow", 1, "abc1234"),
-            "compute: low-flow — 1 file at abc1234"
+            "compute: low-flow — 1 file written at abc1234"
         );
     }
 
@@ -2119,7 +2119,7 @@ mod tests {
                     Route::Proposal => "propose/abc1234".into(),
                 },
                 commit: "def5678".into(),
-                subject: format!("{verb}: {name} — 2 files at abc1234"),
+                subject: format!("{verb}: {name} — 2 files written at abc1234"),
             }),
             noted: None,
             unchanged_outputs: false,

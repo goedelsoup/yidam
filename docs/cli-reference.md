@@ -493,7 +493,7 @@ committing; `yidam regen --check` is what CI runs.
 `yidam regen --fold` amends the refreshed blocks into HEAD. The author, the date and the subject
 stay. The body gains a `Regen:` trailer naming the generators. It refuses a merge, a commit another
 ref holds, and a block file with uncommitted edits. A pushed commit gets `--commit` instead.
-`yidam run` folds on its own: each `compute:` commit carries the blocks it made stale.
+`yidam run` folds on its own: each `compute:` commit carries the blocks stale against it.
 
 The practice block reads the history before the commit that carries it. Folded into HEAD, it reads
 HEAD's parents. Written but not committed, it reads HEAD.
@@ -993,7 +993,7 @@ whole manifest.
 
 **One invocation moves the branch once.** Each step is checked out from what the steps before it
 wrote. The operational steps then land together, one commit per run of consecutive steps with one
-verb. Eight `compute` steps land as `compute: 8 steps — 23 files at <parent>`, whose body names
+verb. Eight `compute` steps land as `compute: 8 steps — 23 files written at <parent>`, whose body names
 each step. A step's receipt names that parent, which is on the branch. If any operational step
 fails, or the branch moves meanwhile, nothing lands and no note is written.
 [RFC-0067](rfcs/0067-one-landing-per-plan.md) has the design. An `after` that forms a cycle is refused with the cycle named, and nothing runs.
