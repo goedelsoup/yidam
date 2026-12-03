@@ -1831,6 +1831,19 @@ fn claim_tags() -> Value {
     })
 }
 
+/// The handshake's `instructions` (contract 0.42.0): the contract's own top-level string,
+/// verbatim. One constant for every corpus and tier — it points at `capabilities.yidam`
+/// rather than restating it.
+#[expect(
+    clippy::expect_used,
+    reason = "`instructions` is a required string in the compiled-in contract, which the conformance tests check; an empty fallback would send every client a blank handshake and fail nothing"
+)]
+pub(crate) fn instructions() -> &'static str {
+    contract()["instructions"]
+        .as_str()
+        .expect("the compiled-in contract carries a top-level `instructions` string")
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

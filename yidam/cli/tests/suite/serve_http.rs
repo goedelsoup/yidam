@@ -223,6 +223,16 @@ fn initialize_answers_over_http_with_the_capability_block() {
     let caps = &v["result"]["capabilities"]["yidam"];
     assert!(caps["contract"].is_string(), "no contract version: {v}");
     assert_eq!(caps["ontology"], true, "the fixture corpus declares one");
+    // The contract's `instructions` (contract 0.42.0) ride the same result, verbatim.
+    let contract: Value = serde_json::from_str(
+        &std::fs::read_to_string(contract_dir().join("tools.json")).expect("tools.json reads"),
+    )
+    .expect("tools.json parses");
+    assert_eq!(
+        v["result"]["instructions"], contract["instructions"],
+        "the HTTP handshake does not carry the contract's `instructions`: {v}"
+    );
+    assert!(contract["instructions"].is_string());
 }
 
 /// The banner's content arrives over HTTP, where the banner itself cannot (#424).
