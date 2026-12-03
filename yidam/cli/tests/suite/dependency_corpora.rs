@@ -1665,6 +1665,11 @@ fn serve_bundle_counted(body: Vec<u8>) -> (String, std::sync::Arc<std::sync::ato
 /// serves: three nodes in two classes, so the lock says `nodes = 3` where an old one said 5.
 /// Returns the lock as `add` wrote it.
 fn fetched_added() -> (tempfile::TempDir, std::path::PathBuf, String) {
+    fetched_added_as("upstream")
+}
+
+/// [`fetched_added`], with the dependency added under `name`.
+fn fetched_added_as(name: &str) -> (tempfile::TempDir, std::path::PathBuf, String) {
     let tmp = tempfile::tempdir().unwrap();
     let producer = tmp.path().join("producer");
     let corpus = producer.join(".yidam/corpus");
@@ -1689,7 +1694,7 @@ fn fetched_added() -> (tempfile::TempDir, std::path::PathBuf, String) {
     let consumer = tmp.path().join("consumer");
     std::fs::create_dir_all(consumer.join(".yidam/corpus")).unwrap();
     common::git::git(&consumer, &["init", "-q"]);
-    let r = run(&consumer, &["tonpa", "add", &url, "--name", "upstream"]);
+    let r = run(&consumer, &["tonpa", "add", &url, "--name", name]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
     assert!(lock.contains("\nnodes = 3\n"), "{lock}");
@@ -2334,8 +2339,7 @@ fn a_tonpa_lock_naming_a_package_that_leaves_the_tonpa_directory_is_refused() {
 // anything is fetched or written, and by the loaders when a file already holds them.
 
 /// `args` fails with the whole refusal of `name` for overlapping `other`, already in `file`,
-/// and the consumer's `.yidam/` is byte for byte what it was. Given `fetched`, the server it
-/// counts sees no request.
+/// as [`assert_add_line_refused`] holds it.
 fn assert_add_overlap_refused(
     consumer: &Path,
     args: &[&str],
@@ -2344,25 +2348,56 @@ fn assert_add_overlap_refused(
     file: &str,
     fetched: Option<&std::sync::atomic::AtomicUsize>,
 ) {
-    // The inner name is the one that continues the other past a `/`.
-    let (inner, outer) = if name.starts_with(&format!("{other}/")) {
+    // The inner name is the one that continues the other past a `/`, in lowercase (#1994).
+    let continues = |a: &str, b: &str| {
+        a.to_lowercase()
+            .starts_with(&format!("{}/", b.to_lowercase()))
+    };
+    let (inner, outer) = if continues(name, other) {
         (name, other)
     } else {
-        assert!(
-            other.starts_with(&format!("{name}/")),
-            "{name}, {other}: no overlap"
-        );
+        assert!(continues(other, name), "{name}, {other}: no overlap");
         (other, name)
     };
+    let expected = format!(
+        "Error: dependency name '{name}' is refused: it overlaps '{other}', already in {file}: \
+         '{inner}' would install inside the directory of '{outer}'"
+    );
+    assert_add_line_refused(consumer, args, &expected, fetched);
+}
+
+/// `args` fails with the whole refusal of `name` for `other`, already in `file`, that differs
+/// from it only in letter case (#1994), as [`assert_add_line_refused`] holds it.
+fn assert_add_case_refused(
+    consumer: &Path,
+    args: &[&str],
+    name: &str,
+    other: &str,
+    file: &str,
+    fetched: Option<&std::sync::atomic::AtomicUsize>,
+) {
+    assert!(name != other && name.to_lowercase() == other.to_lowercase());
+    let expected = format!(
+        "Error: dependency name '{name}' is refused: it differs only in letter case from \
+         '{other}', already in {file}: on a disk that folds case they install in one directory"
+    );
+    assert_add_line_refused(consumer, args, &expected, fetched);
+}
+
+/// `args` fails with `expected` as one whole line of stderr, fetching nothing, and the
+/// consumer's `.yidam/` is byte for byte what it was. Given `fetched`, the server it counts
+/// sees no request.
+fn assert_add_line_refused(
+    consumer: &Path,
+    args: &[&str],
+    expected: &str,
+    fetched: Option<&std::sync::atomic::AtomicUsize>,
+) {
     let before = name_tree(&consumer.join(".yidam"));
     let requests = fetched.map(|f| f.load(std::sync::atomic::Ordering::SeqCst));
     let r = run(consumer, args);
     assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     assert!(!r.stdout.contains("fetching"), "{}", r.stdout);
-    let expected = format!(
-        "Error: dependency name '{name}' is refused: it overlaps '{other}', already in {file}: \
-         '{inner}' would install inside the directory of '{outer}'"
-    );
     assert!(
         r.stderr.lines().any(|line| line == expected),
         "{args:?}: no line is {expected:?}:\n{}",
@@ -2562,4 +2597,273 @@ fn a_tonpa_lock_naming_overlapping_packages_is_refused() {
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     assert_verifies(&consumer);
     assert!(consumer.join(".yidam/tonpa/other/bundle.yiz").is_file());
+}
+
+// ── dependency names that differ only in letter case (#1994) ──────────────────────────────
+//
+// `up` and `Up` are one directory on a disk that folds case, and `remove` of either deleted
+// the copy the other declared. Names are now compared in Unicode lowercase on every platform,
+// so each refusal below happens before a write and holds whatever the test machine's disk does.
+
+/// `upstream` is declared, and `add` of the same name in another case is refused before the
+/// server sees a request; so is a name inside it that differs in case.
+#[test]
+fn add_refuses_a_name_that_differs_only_in_case_before_fetching() {
+    let (tmp, consumer, _) = fetched_added();
+    let bundle = std::fs::read(tmp.path().join("producer/.yidam/bundle.yiz")).unwrap();
+    let (url, fetched) = serve_bundle_counted(bundle);
+    for name in ["Upstream", "UPSTREAM"] {
+        assert_add_case_refused(
+            &consumer,
+            &["tonpa", "add", &url, "--name", name],
+            name,
+            "upstream",
+            "tonpa.toml",
+            Some(&fetched),
+        );
+    }
+    assert_add_overlap_refused(
+        &consumer,
+        &["tonpa", "add", &url, "--name", "Upstream/x"],
+        "Upstream/x",
+        "upstream",
+        "tonpa.toml",
+        Some(&fetched),
+    );
+    assert_eq!(fetched.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_verifies(&consumer);
+}
+
+/// A name only `tonpa.lock` holds, in another case, is refused as well.
+#[test]
+fn add_refuses_a_name_that_differs_only_in_case_from_one_only_the_lock_holds() {
+    let (tmp, consumer, _) = fetched_added();
+    std::fs::write(consumer.join(".yidam/tonpa.toml"), "").unwrap();
+    let bundle = std::fs::read(tmp.path().join("producer/.yidam/bundle.yiz")).unwrap();
+    let (url, fetched) = serve_bundle_counted(bundle);
+    assert_add_case_refused(
+        &consumer,
+        &["tonpa", "add", &url, "--name", "UPSTREAM"],
+        "UPSTREAM",
+        "upstream",
+        "tonpa.lock",
+        Some(&fetched),
+    );
+    assert_eq!(fetched.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+/// A path dependency, live or pinned, below the first segment too: refused before
+/// `tonpa.toml` changes.
+#[test]
+fn add_refuses_a_path_dependency_name_that_differs_only_in_case_before_writing() {
+    let (_tmp, consumer, _, sha) = pinned_fixture();
+    let pinned = format!("../producer@{sha}");
+    let r = run(&consumer, &["tonpa", "add", &pinned, "--name", "org/up"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    for source in ["../producer", pinned.as_str()] {
+        assert_add_case_refused(
+            &consumer,
+            &["tonpa", "add", source, "--name", "Org/UP"],
+            "Org/UP",
+            "org/up",
+            "tonpa.toml",
+            None,
+        );
+        assert_add_overlap_refused(
+            &consumer,
+            &["tonpa", "add", source, "--name", "ORG"],
+            "ORG",
+            "org/up",
+            "tonpa.toml",
+            None,
+        );
+    }
+    assert_verifies(&consumer);
+}
+
+/// The outer name is the one with fewer segments, not fewer bytes: two U+212A KELVIN SIGN
+/// characters are six bytes and one segment, and lowercase to `kk`, so `kk/x`, four bytes and
+/// two segments, installs inside them.
+#[test]
+fn add_names_the_outer_name_by_segments_not_bytes() {
+    let (_tmp, consumer, _, _) = pinned_fixture();
+    let kelvin = "\u{212A}\u{212A}";
+    assert!(kelvin.len() > "kk/x".len());
+    let r = run(
+        &consumer,
+        &["tonpa", "add", "../producer", "--name", kelvin],
+    );
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let expected = format!(
+        "Error: dependency name 'kk/x' is refused: it overlaps '{kelvin}', already in \
+         tonpa.toml: 'kk/x' would install inside the directory of '{kelvin}'"
+    );
+    assert_add_line_refused(
+        &consumer,
+        &["tonpa", "add", "../producer", "--name", "kk/x"],
+        &expected,
+        None,
+    );
+}
+
+/// `args` fails with `expected`, after `Error: <file>: `, as one whole line of stderr, and
+/// nothing under the consumer's `.yidam/` is written or deleted.
+fn assert_loader_line_refused(consumer: &Path, args: &[&str], file: &Path, expected: &str) {
+    // Canonical, as the command finds the repository: a temp dir can sit behind a symlink.
+    let line = format!(
+        "Error: {}: {expected}",
+        file.canonicalize().unwrap().display()
+    );
+    let before = name_tree(&consumer.join(".yidam"));
+    let r = run(consumer, args);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.lines().any(|l| l == line),
+        "{args:?}: no line is {line:?}:\n{}",
+        r.stderr
+    );
+    assert_eq!(name_tree(&consumer.join(".yidam")), before, "{args:?}");
+}
+
+#[test]
+fn a_tonpa_toml_declaring_names_that_differ_only_in_case_is_refused() {
+    let (_tmp, consumer, _) = fetched_added();
+    let path = consumer.join(".yidam/tonpa.toml");
+    let toml = std::fs::read_to_string(&path).unwrap();
+    let at = toml.find("http://127.0.0.1:").unwrap();
+    let url = &toml[at..at + toml[at..].find('"').unwrap()];
+    std::fs::write(
+        &path,
+        format!("{toml}\n[dependencies.Upstream]\nurl = \"{url}\"\n"),
+    )
+    .unwrap();
+    for args in [
+        &["tonpa", "remove", "upstream"][..],
+        &["tonpa", "remove", "Upstream"],
+        &["tonpa", "install"],
+        &["tonpa", "update"],
+        &["tonpa", "verify"],
+    ] {
+        assert_loader_line_refused(
+            &consumer,
+            args,
+            &path,
+            "dependency names 'Upstream' and 'upstream' differ only in letter case: on a disk \
+             that folds case they install in one directory",
+        );
+    }
+
+    // Renamed by hand, as the upgrade note says, both install and verify.
+    let toml = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        toml.replace("[dependencies.Upstream]", "[dependencies.other]"),
+    )
+    .unwrap();
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_verifies(&consumer);
+    assert!(consumer.join(".yidam/tonpa/other/bundle.yiz").is_file());
+}
+
+#[test]
+fn a_tonpa_lock_naming_packages_that_differ_only_in_case_is_refused() {
+    let (_tmp, consumer, lock) = fetched_added();
+    let entry = locked_entry(&lock, "upstream").replacen("upstream", "UPSTREAM", 1);
+    std::fs::write(
+        consumer.join(LOCK),
+        format!("{lock}\n[[package]]\n{entry}\n"),
+    )
+    .unwrap();
+    for args in [
+        &["tonpa", "remove", "upstream"][..],
+        &["tonpa", "install"],
+        &["tonpa", "update"],
+        &["tonpa", "verify"],
+        &["tonpa", "list"],
+    ] {
+        assert_loader_line_refused(
+            &consumer,
+            args,
+            &consumer.join(LOCK),
+            "dependency names 'UPSTREAM' and 'upstream' differ only in letter case: on a disk \
+             that folds case they install in one directory",
+        );
+    }
+}
+
+// ── a fetched dependency under a nested name (#1992) ──────────────────────────
+//
+// `tonpa add --name org/up` installed at `.yidam/tonpa/org/up/`, and the graph listed only
+// the direct children of `.yidam/tonpa/`. `org` has no `manifest.yml`, so the copy was
+// installed, locked and verified, and nothing read it.
+
+#[test]
+fn query_across_reads_a_fetched_dependency_under_a_nested_name() {
+    let (_tmp, consumer, _) = fetched_added_as("org/up");
+    assert!(consumer.join(".yidam/tonpa/org/up/manifest.yml").is_file());
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    for node in ["org/up::gage/canyon-outlet", "org/up::site/dam"] {
+        assert!(r.stdout.contains(node), "{node}: {}", r.stdout);
+    }
+}
+
+#[test]
+fn lint_resolves_a_citation_into_a_nested_fetched_dependency() {
+    let (_tmp, consumer, _) = fetched_added_as("org/up");
+    let cite = |node: &str| {
+        format!(
+            "class: reach\nlabel: Tailwater\ncites:\n  - package: org/up\n    node: {node}\n    \
+             span: Dam\n"
+        )
+    };
+    let reach = consumer.join(".yidam/corpus/reach");
+    std::fs::create_dir_all(&reach).unwrap();
+    std::fs::write(reach.join("tailwater.yml"), cite("site/dam")).unwrap();
+    let r = run(&consumer, &["lint"]);
+    assert!(
+        !r.stdout.contains("external-citation") && !r.stderr.contains("external-citation"),
+        "stdout: {}\nstderr: {}",
+        r.stdout,
+        r.stderr
+    );
+
+    // The control: the same package, a node it does not hold, is found and then refused.
+    std::fs::write(reach.join("tailwater.yml"), cite("site/gone")).unwrap();
+    let r = run(&consumer, &["lint"]);
+    assert!(
+        r.stdout.contains("`org/up` has no such node"),
+        "stdout: {}\nstderr: {}",
+        r.stdout,
+        r.stderr
+    );
+}
+
+#[test]
+fn a_path_dependency_named_like_a_nested_fetched_copy_still_wins() {
+    let (tmp, consumer, _) = fetched_added_as("org/up");
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert!(r.stdout.contains("org/up::site/dam"), "{}", r.stdout);
+
+    let sibling = tmp.path().join("sibling");
+    sibling_repo(&sibling, "concept", "weir", "Weir");
+    std::fs::write(
+        sibling.join(".yidam/corpus/concept.ont.yml"),
+        "class: concept\nlabel: concept\n",
+    )
+    .unwrap();
+    declare(
+        &consumer,
+        "[dependencies.\"org/up\"]\npath = \"../sibling\"\n",
+    );
+    assert_eq!(yidam::model::dependency_names(&consumer), vec!["org/up"]);
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("org/up::concept/weir"), "{}", r.stdout);
+    assert!(
+        !r.stdout.contains("org/up::site/dam"),
+        "the shadowed fetched copy must contribute no nodes: {}",
+        r.stdout
+    );
 }

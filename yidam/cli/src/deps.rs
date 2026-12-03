@@ -131,20 +131,32 @@ pub fn dependency_name_refusal(name: &str) -> Option<&'static str> {
     None
 }
 
-/// Whether one of two names installs inside the other's directory (#1991): one is a strict
-/// prefix of the other by whole `/`-separated segments.
+/// The `/`-separated segments of a dependency name, each in Unicode lowercase, as two names
+/// are compared for sharing a directory (#1994).
 ///
-/// `a` and `a/b` overlap, so do `a` and `a/b/c`; `a` and `ab` do not, nor `a/b` and `a/c`, nor
-/// a name and itself. Segments are compared exactly. Every command that replaces or deletes
-/// `.yidam/tonpa/a/` takes `.yidam/tonpa/a/b/` with it, so two such names cannot both be
-/// declared: [`load_config`] and [`load_lock`] refuse a file holding a pair, and `tonpa add`
-/// refuses a name that would make one.
+/// Folded on every platform, not only where the disk folds case, so a `tonpa.toml` that loads
+/// on one machine loads on every other. Unicode lowercase is an approximation of a disk's
+/// folding rule, not that rule: a volume can fold a pair this keeps apart, or the reverse.
+/// Unicode normalization (NFC/NFD) is not compared, so `é` as one code point and as `e` plus
+/// a combining accent are two names here, though some volumes store them as one.
+fn folded_segments(name: &str) -> impl Iterator<Item = String> + '_ {
+    name.split('/').map(str::to_lowercase)
+}
+
+/// Whether one of two names installs inside the other's directory (#1991): one is a strict
+/// prefix of the other by whole `/`-separated segments, compared after [`folded_segments`].
+///
+/// `a` and `a/b` overlap, so do `a` and `a/b/c`, and `a` and `A/b`; `a` and `ab` do not, nor
+/// `a/b` and `a/c`, nor `Org/x` and `org/y`, nor two names that fold to one. Every command that
+/// replaces or deletes `.yidam/tonpa/a/` takes `.yidam/tonpa/a/b/` with it, so two such names
+/// cannot both be declared: [`load_config`] and [`load_lock`] refuse a file holding a pair, and
+/// `tonpa add` refuses a name that would make one.
 pub fn dependency_names_overlap(a: &str, b: &str) -> bool {
-    let (mut a, mut b) = (a.split('/'), b.split('/'));
+    let (mut a, mut b) = (folded_segments(a), folded_segments(b));
     loop {
         match (a.next(), b.next()) {
             (Some(x), Some(y)) if x == y => continue,
-            // Diverged, or the same name.
+            // Diverged, or the same name once folded.
             (Some(_), Some(_)) | (None, None) => return false,
             // One ran out first: it is a strict prefix of the other.
             (Some(_), None) | (None, Some(_)) => return true,
@@ -152,8 +164,17 @@ pub fn dependency_names_overlap(a: &str, b: &str) -> bool {
     }
 }
 
+/// Whether two names that are not identical are one name after [`folded_segments`] (#1994):
+/// `up` and `Up`, `org/up` and `Org/UP`. On a disk that folds case they are one directory, so
+/// both are refused where [`dependency_names_overlap`] refuses a pair. A name is never this
+/// with itself.
+pub fn dependency_names_differ_only_in_case(a: &str, b: &str) -> bool {
+    a != b && folded_segments(a).eq(folded_segments(b))
+}
+
 /// `Err` naming `file` and the first refused name in `names`, on one line; then, when every
-/// name is one, the first overlapping pair in sorted order, the outer name first.
+/// name is one, the first pair that shares a directory, in folded order with ties by the exact
+/// name, the outer name first.
 fn refuse_names<'a>(file: &Path, names: impl IntoIterator<Item = &'a str>) -> anyhow::Result<()> {
     let mut names: Vec<&str> = names.into_iter().collect();
     for name in &names {
@@ -164,19 +185,25 @@ fn refuse_names<'a>(file: &Path, names: impl IntoIterator<Item = &'a str>) -> an
             );
         }
     }
-    // Sorted, a strict prefix comes before every name it is a prefix of.
-    names.sort_unstable();
+    // Sorted by the folded name, a strict prefix comes before every name it is a prefix of,
+    // `a` before `A/b` included. An exact sort puts `A/b` first. Ties go by the exact name.
+    names.sort_by_cached_key(|name| (name.to_lowercase(), *name));
     for (i, outer) in names.iter().enumerate() {
-        if let Some(inner) = names
-            .iter()
-            .skip(i + 1)
-            .find(|inner| dependency_names_overlap(outer, inner))
-        {
-            anyhow::bail!(
-                "{}: dependency names '{outer}' and '{inner}' overlap: '{inner}' installs inside \
-                 the directory of '{outer}'",
-                file.display()
-            );
+        for inner in names.iter().skip(i + 1) {
+            if dependency_names_differ_only_in_case(outer, inner) {
+                anyhow::bail!(
+                    "{}: dependency names '{outer}' and '{inner}' differ only in letter case: \
+                     on a disk that folds case they install in one directory",
+                    file.display()
+                );
+            }
+            if dependency_names_overlap(outer, inner) {
+                anyhow::bail!(
+                    "{}: dependency names '{outer}' and '{inner}' overlap: '{inner}' installs \
+                     inside the directory of '{outer}'",
+                    file.display()
+                );
+            }
         }
     }
     Ok(())
@@ -643,30 +670,70 @@ pub fn resolved(root: &Path) -> Vec<ResolvedDependency> {
         }
     }
 
-    // Fetched dependencies, unpacked under .yidam/tonpa/<name>/.
-    let dir = crate::paths::tonpa_dir(root);
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        let mut fetched: Vec<ResolvedDependency> = entries
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_dir() && e.path().join("manifest.yml").is_file())
-            .filter_map(|e| {
-                let name = e.file_name().to_str()?.to_string();
-                Some(ResolvedDependency {
-                    name,
-                    corpus_dir: e.path().join("corpus"),
-                    kind: DependencyKind::Fetched,
-                })
-            })
-            .collect();
-        // A name declared as a path dependency wins over an unpacked directory of the same
-        // name. The path form is the one someone is actively editing; silently preferring a
-        // stale unpacked copy would make an edit appear to have no effect, which is the one
-        // failure a development loop must not have.
-        fetched.retain(|f| !out.iter().any(|p| p.name == f.name));
-        out.extend(fetched);
-    }
+    // Fetched dependencies, unpacked under .yidam/tonpa/<name>/, `<name>` nested or not.
+    let mut fetched: Vec<ResolvedDependency> = unpacked_names(&crate::paths::tonpa_dir(root))
+        .into_iter()
+        .map(|(name, dir)| ResolvedDependency {
+            name,
+            corpus_dir: dir.join("corpus"),
+            kind: DependencyKind::Fetched,
+        })
+        .collect();
+    // A name declared as a path dependency wins over an unpacked directory of the same
+    // name. The path form is the one someone is actively editing; silently preferring a
+    // stale unpacked copy would make an edit appear to have no effect, which is the one
+    // failure a development loop must not have.
+    fetched.retain(|f| !out.iter().any(|p| p.name == f.name));
+    out.extend(fetched);
 
     out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// Every unpacked copy under `tonpa_dir`, as its name and its directory, sorted by name
+/// (#1992).
+///
+/// Walks down from `tonpa_dir` to each directory holding a `manifest.yml`, and stops there: a
+/// `manifest.yml` deeper inside a copy is part of that copy, not a second dependency. A
+/// directory without one is descended into, so `org/up` installed at `org/up/` is read under
+/// that name. The name is the path below `tonpa_dir`, segments joined with `/` on every
+/// platform, spelled as the disk stores it.
+///
+/// Not dependencies: a file (`tonpa.lock` among them), a name that is not UTF-8, and a
+/// directory whose name starts with `.` at any depth — `.swap`, where an update stages, and
+/// every name #1986 refuses for that reason.
+///
+/// A symlink is read as a dependency when it leads to a directory holding a `manifest.yml`, as
+/// the one-level listing this replaces did, but never descended into. A walk that only
+/// descends real directories cannot loop, so it needs no depth bound.
+fn unpacked_names(tonpa_dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    let mut pending: Vec<(String, PathBuf)> = vec![(String::new(), tonpa_dir.to_path_buf())];
+    while let Some((prefix, dir)) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.filter_map(|e| e.ok()) {
+            let Some(segment) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let path = entry.path();
+            if segment.starts_with('.') || !path.is_dir() {
+                continue;
+            }
+            let name = if prefix.is_empty() {
+                segment
+            } else {
+                format!("{prefix}/{segment}")
+            };
+            if path.join("manifest.yml").is_file() {
+                out.push((name, path));
+            } else if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                pending.push((name, path));
+            }
+        }
+    }
+    out.sort();
     out
 }
 
@@ -1233,7 +1300,7 @@ mod tests {
     // ── overlapping dependency names (#1991) ──────────────────────────────────
 
     /// Two names overlap when one is a strict prefix of the other by whole segments, compared
-    /// exactly, in either order.
+    /// in Unicode lowercase (#1994), in either order.
     #[test]
     fn two_dependency_names_overlap_when_one_is_a_segment_prefix_of_the_other() {
         for (a, b, overlap) in [
@@ -1249,11 +1316,129 @@ mod tests {
             ("a", "b/a", false),
             ("a", "a", false),
             ("a/b", "a/b", false),
-            ("a", "A/b", false),
+            // Folded (#1994): a name is inside another that differs from its first segments
+            // only in letter case, at any depth, ASCII or not.
+            ("a", "A/b", true),
+            ("A", "a/b", true),
+            ("org/up", "Org/up/x", true),
+            ("org/UP", "Org/up/x/y", true),
+            ("é", "É/x", true),
+            ("Org/x", "org/y", false),
+            ("é", "Éx/y", false),
+            // Folding to one name is the same directory, not one inside the other.
+            ("up", "Up", false),
+            ("org/up", "Org/UP", false),
         ] {
             assert_eq!(dependency_names_overlap(a, b), overlap, "{a:?} {b:?}");
             assert_eq!(dependency_names_overlap(b, a), overlap, "{b:?} {a:?}");
         }
+    }
+
+    /// Two names differ only in letter case when they are one name in Unicode lowercase and are
+    /// not identical, in either order (#1994).
+    #[test]
+    fn two_dependency_names_differ_only_in_case_when_they_fold_to_one() {
+        for (a, b, same) in [
+            ("up", "Up", true),
+            ("up", "UP", true),
+            ("org/up", "Org/UP", true),
+            ("org/up/x", "ORG/up/X", true),
+            ("é", "É", true),
+            // U+212A KELVIN SIGN lowercases to `k`.
+            ("k", "\u{212A}", true),
+            ("up", "up", false),
+            ("org/up", "org/up", false),
+            ("up", "Up/x", false),
+            ("Org/x", "org/y", false),
+            ("up", "upx", false),
+            // Normalization is not compared: a precomposed `é` and `e` with U+0301.
+            ("\u{e9}", "e\u{301}", false),
+        ] {
+            assert_eq!(
+                dependency_names_differ_only_in_case(a, b),
+                same,
+                "{a:?} {b:?}"
+            );
+            assert_eq!(
+                dependency_names_differ_only_in_case(b, a),
+                same,
+                "{b:?} {a:?}"
+            );
+        }
+    }
+
+    /// A `tonpa.toml` declaring two names that differ only in letter case fails the loader on
+    /// one line naming the file and both names, in exact order; one declaring a name inside
+    /// another that differs in case fails as an overlap, the outer first although an exact
+    /// sort puts it second (#1994). Two directories under one parent still load.
+    #[test]
+    fn a_tonpa_toml_declaring_names_that_differ_only_in_case_is_an_error_on_one_line() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("tonpa.toml");
+        let declared = |names: &[&str]| {
+            names
+                .iter()
+                .map(|n| format!("[dependencies.\"{n}\"]\nurl = \"http://x/a.yiz\"\n"))
+                .collect::<String>()
+        };
+        std::fs::write(&path, declared(&["Org/x", "org/y"])).unwrap();
+        assert_eq!(load_config(&path).unwrap().dependencies.len(), 2);
+
+        std::fs::write(&path, declared(&["up", "b", "Up"])).unwrap();
+        let e = format!("{:#}", load_config(&path).unwrap_err());
+        assert_eq!(
+            e,
+            format!(
+                "{}: dependency names 'Up' and 'up' differ only in letter case: on a disk that \
+                 folds case they install in one directory",
+                path.display()
+            )
+        );
+
+        std::fs::write(&path, declared(&["A/b", "a"])).unwrap();
+        let e = format!("{:#}", load_config(&path).unwrap_err());
+        assert_eq!(
+            e,
+            format!(
+                "{}: dependency names 'a' and 'A/b' overlap: 'A/b' installs inside the \
+                 directory of 'a'",
+                path.display()
+            )
+        );
+    }
+
+    /// The same for two packages in `tonpa.lock`, below the first segment. One name repeated
+    /// exactly is not this check's business.
+    #[test]
+    fn a_tonpa_lock_naming_packages_that_differ_only_in_case_is_an_error_on_one_line() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("tonpa.lock");
+        let locked =
+            |name: &str| format!("[[package]]\nname = \"{name}\"\nurl = \"u\"\nsha256 = \"x\"\n");
+        std::fs::write(&path, format!("{}{}", locked("org/up"), locked("org/up"))).unwrap();
+        assert_eq!(load_lock(&path).unwrap().packages.len(), 2);
+
+        std::fs::write(&path, format!("{}{}", locked("org/up"), locked("Org/UP"))).unwrap();
+        let e = format!("{:#}", load_lock(&path).unwrap_err());
+        assert_eq!(
+            e,
+            format!(
+                "{}: dependency names 'Org/UP' and 'org/up' differ only in letter case: on a \
+                 disk that folds case they install in one directory",
+                path.display()
+            )
+        );
+
+        std::fs::write(&path, format!("{}{}", locked("Org/up/x"), locked("org/up"))).unwrap();
+        let e = format!("{:#}", load_lock(&path).unwrap_err());
+        assert_eq!(
+            e,
+            format!(
+                "{}: dependency names 'org/up' and 'Org/up/x' overlap: 'Org/up/x' installs \
+                 inside the directory of 'org/up'",
+                path.display()
+            )
+        );
     }
 
     /// A `tonpa.toml` declaring two overlapping names fails the loader on one line naming the
@@ -1324,6 +1509,138 @@ mod tests {
                 path.display()
             )
         );
+    }
+
+    // ── nested unpacked copies (#1992) ────────────────────────────────────────
+
+    /// A directory under `tonpa` holding a `manifest.yml`, at `rel`.
+    fn unpacked_at(tonpa: &Path, rel: &str) {
+        let dir = tonpa.join(rel);
+        std::fs::create_dir_all(dir.join("corpus")).unwrap();
+        std::fs::write(dir.join("manifest.yml"), "name: x\n").unwrap();
+    }
+
+    fn names_under(tonpa: &Path) -> Vec<String> {
+        unpacked_names(tonpa).into_iter().map(|(n, _)| n).collect()
+    }
+
+    /// A copy is found at any depth and named by its path joined with `/`; a plain name still
+    /// is. Each name's directory is the one holding its `manifest.yml`.
+    #[test]
+    fn the_walk_names_a_copy_by_its_path_at_any_depth() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        for rel in ["up", "org/up", "a/b/c"] {
+            unpacked_at(&tonpa, rel);
+        }
+        assert_eq!(
+            unpacked_names(&tonpa),
+            vec![
+                ("a/b/c".to_string(), tonpa.join("a").join("b").join("c")),
+                ("org/up".to_string(), tonpa.join("org").join("up")),
+                ("up".to_string(), tonpa.join("up")),
+            ]
+        );
+    }
+
+    /// A `manifest.yml` inside a copy belongs to that copy: the walk stops at the first one.
+    #[test]
+    fn the_walk_stops_at_a_manifest() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        unpacked_at(&tonpa, "org");
+        unpacked_at(&tonpa, "org/up");
+        unpacked_at(&tonpa, "org/corpus/x");
+        assert_eq!(names_under(&tonpa), vec!["org"]);
+    }
+
+    /// A directory whose name starts with `.` is skipped at the top and below it, a tree with
+    /// no `manifest.yml` yields nothing, and a file is never a dependency.
+    #[test]
+    fn the_walk_skips_dot_directories_files_and_trees_without_a_manifest() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        unpacked_at(&tonpa, ".swap/up.new");
+        unpacked_at(&tonpa, ".hidden");
+        unpacked_at(&tonpa, "org/.hidden");
+        std::fs::create_dir_all(tonpa.join("empty/a/b")).unwrap();
+        std::fs::write(tonpa.join("tonpa.lock"), "").unwrap();
+        assert!(names_under(&tonpa).is_empty(), "{:?}", names_under(&tonpa));
+        assert!(unpacked_names(&tmp.path().join("absent")).is_empty());
+
+        unpacked_at(&tonpa, "org/up");
+        assert_eq!(names_under(&tonpa), vec!["org/up"]);
+    }
+
+    /// A symlink to a copy is read, as the one-level listing read it; a symlink to a directory
+    /// without a `manifest.yml` is not descended into, so a link back up cannot loop.
+    #[cfg(unix)]
+    #[test]
+    fn the_walk_reads_a_symlinked_copy_and_never_descends_a_symlink() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        unpacked_at(&tmp.path().join("elsewhere"), "copy");
+        std::fs::create_dir_all(&tonpa).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("elsewhere/copy"), tonpa.join("linked"))
+            .unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("elsewhere"), tonpa.join("parent")).unwrap();
+        std::os::unix::fs::symlink(&tonpa, tonpa.join("loop")).unwrap();
+        assert_eq!(names_under(&tonpa), vec!["linked"]);
+    }
+
+    /// The order is by name, whatever order the copies were written in.
+    #[test]
+    fn the_walk_orders_by_name() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tonpa = tmp.path().join("tonpa");
+        for rel in ["z", "b/z", "b/a", "a", "m/n/o"] {
+            unpacked_at(&tonpa, rel);
+        }
+        assert_eq!(names_under(&tonpa), vec!["a", "b/a", "b/z", "m/n/o", "z"]);
+    }
+
+    /// [`resolved`] reads a nested fetched copy under its nested name, and a live path
+    /// dependency of that name still wins over it.
+    #[test]
+    fn resolved_reads_a_nested_copy_and_a_path_dependency_still_wins() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        let tonpa = crate::paths::tonpa_dir(&root);
+        unpacked_at(&tonpa, "org/up");
+        unpacked_at(&tonpa, "org/down");
+        let found: Vec<_> = resolved(&root)
+            .into_iter()
+            .map(|d| (d.name, d.corpus_dir, d.kind))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "org/down".to_string(),
+                    tonpa.join("org").join("down").join("corpus"),
+                    DependencyKind::Fetched
+                ),
+                (
+                    "org/up".to_string(),
+                    tonpa.join("org").join("up").join("corpus"),
+                    DependencyKind::Fetched
+                ),
+            ]
+        );
+
+        let sibling = tmp.path().join("sib");
+        std::fs::create_dir_all(crate::paths::yidam_corpus_dir(&sibling)).unwrap();
+        std::fs::write(
+            crate::paths::tonpa_config_path(&root),
+            "[dependencies.\"org/up\"]\npath = \"../sib\"\n",
+        )
+        .unwrap();
+        let up: Vec<_> = resolved(&root)
+            .into_iter()
+            .filter(|d| d.name == "org/up")
+            .map(|d| d.kind)
+            .collect();
+        assert_eq!(up, vec![DependencyKind::Path]);
     }
 
     /// [`sha256_hex`] is the digest every lock hash, receipt field and vault key is written in
