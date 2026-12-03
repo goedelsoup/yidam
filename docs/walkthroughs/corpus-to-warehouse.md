@@ -231,3 +231,9 @@ generator writes is unit-tested statement by statement. The scripts have **not**
 from this repository, and the feeds have not been run against a live Cloud Asset Inventory
 export or AWS Config snapshot. They follow each provider's documented schema field for field;
 the first run against a real one is where a mismatch would show.
+
+`--dialect duckdb` writes the same contract in DuckDB's SQL, and that SQL is run. The suite
+exports a small corpus to DuckDB and runs every file against a fresh database: the DDL, a
+migration, a breaking file, two feeds and the corpus load. This example's two feeds are written
+for BigQuery, so a DuckDB export lists them as not rendered. See
+[RFC-0074](../rfcs/0074-duckdb-is-the-second-warehouse-dialect.md).

@@ -1,12 +1,14 @@
 //! RFC-0049: the ontology as the schema a pipeline loads into and a semantic layer reads.
 //!
 //! [`contract`] derives one dialect-free model from the classes, the dialect renderers read
-//! it, and [`ownership`] decides what a re-export may overwrite. yidam writes text here and
+//! it ([`bigquery`], [`duckdb`], chosen by [`Dialect`]), and [`ownership`] decides what a
+//! re-export may overwrite. yidam writes text here and
 //! runs none of it: no connection to a warehouse is opened.
 
 pub(crate) mod bigquery;
 pub(crate) mod contract;
 pub(crate) mod corpus;
+pub(crate) mod duckdb;
 pub(crate) mod evolution;
 pub(crate) mod feeds;
 pub(crate) mod ownership;
@@ -121,9 +123,74 @@ impl Inputs {
     }
 }
 
-/// Where the migrations live. A migration an earlier export wrote is kept, since a pipeline
-/// may already have run it (§6).
-pub(crate) const HISTORY: &str = "ddl/bigquery/";
+/// The SQL a warehouse export writes (RFC-0074). The contract, its diff and the feed plan are
+/// the same in each; only the text differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Dialect {
+    #[default]
+    #[value(name = "bigquery")]
+    BigQuery,
+    #[value(name = "duckdb")]
+    DuckDb,
+}
+
+impl Dialect {
+    pub(crate) const ALL: [Self; 2] = [Self::BigQuery, Self::DuckDb];
+
+    /// The name `--dialect` and a feed's `dialect:` take.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::BigQuery => "bigquery",
+            Self::DuckDb => "duckdb",
+        }
+    }
+
+    /// Where the migrations live. A migration an earlier export wrote is kept, since a
+    /// pipeline may already have run it (§6).
+    pub(crate) fn history(self) -> &'static str {
+        match self {
+            Self::BigQuery => "ddl/bigquery/",
+            Self::DuckDb => "ddl/duckdb/",
+        }
+    }
+
+    fn render_init(self, c: &contract::Contract) -> String {
+        match self {
+            Self::BigQuery => bigquery::render_init(c),
+            Self::DuckDb => duckdb::render_init(c),
+        }
+    }
+
+    fn render_migration(self, name: &str, diff: &evolution::Diff) -> String {
+        match self {
+            Self::BigQuery => bigquery::render_migration(name, diff),
+            Self::DuckDb => duckdb::render_migration(name, diff),
+        }
+    }
+
+    fn render_breaking(self, name: &str, breaking: &[evolution::Breaking]) -> String {
+        match self {
+            Self::BigQuery => bigquery::render_breaking(name, breaking),
+            Self::DuckDb => duckdb::render_breaking(name, breaking),
+        }
+    }
+
+    /// `s` as a string literal in this dialect: double-quoted in BigQuery, single in DuckDB.
+    pub(crate) fn string_literal(self, s: &str) -> String {
+        match self {
+            Self::BigQuery => bigquery::string_literal(s),
+            Self::DuckDb => duckdb::string_literal(s),
+        }
+    }
+
+    fn render_feeds(self, feeds: &[feeds::Feed]) -> Vec<(String, String)> {
+        match self {
+            Self::BigQuery => bigquery::render_feeds(feeds),
+            Self::DuckDb => duckdb::render_feeds(feeds),
+        }
+    }
+}
 
 /// What the last export left in `out`: its contract, and the next migration number.
 struct Previous {
@@ -140,7 +207,27 @@ fn migration_number(name: &str) -> Option<u32> {
     matches!(name.as_bytes().get(4), Some(b'_' | b'.')).then(|| digits.parse().ok())?
 }
 
-fn previous(out: &Path) -> Result<Previous> {
+/// Refuse a folder whose history is another dialect's: its next number would continue a
+/// history this dialect never wrote (RFC-0074 §1).
+fn one_dialect(out: &Path, dialect: Dialect) -> Result<()> {
+    for other in Dialect::ALL.into_iter().filter(|d| *d != dialect) {
+        if out.join(other.history()).is_dir() {
+            bail!(
+                "{} holds a {} contract's history under {}, and this export is {}. A folder \
+                 holds one dialect: export to another --out, or move the folder aside.",
+                out.display(),
+                other.name(),
+                other.history(),
+                dialect.name()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn previous(out: &Path, dialect: Dialect) -> Result<Previous> {
+    one_dialect(out, dialect)?;
+    let history = dialect.history();
     #[derive(serde::Deserialize)]
     struct Envelope {
         format_version: u32,
@@ -167,7 +254,7 @@ fn previous(out: &Path) -> Result<Previous> {
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
     let mut last = 0;
-    for dir in [out.join(HISTORY), out.join(HISTORY).join("breaking")] {
+    for dir in [out.join(history), out.join(history).join("breaking")] {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -194,8 +281,10 @@ pub(crate) struct Rendered {
     pub changes: Vec<String>,
     /// The breaking changes `--allow-breaking` wrote for review, one line each.
     pub breaking: Vec<String>,
-    /// The feeds that were resolved, by name.
+    /// The feeds that were rendered, by name.
     pub feeds: Vec<String>,
+    /// Feeds written for another dialect: checked, and not rendered (RFC-0074 §5).
+    pub other_dialect: Vec<String>,
     /// Classes no feed maps: coverage, reported and never refused (§3.2).
     pub unmapped: Vec<String>,
     /// What `--with-corpus` wrote, when it was given (§3.4).
@@ -231,16 +320,27 @@ fn resolve_feeds(contract: &contract::Contract, inputs: &Inputs) -> Result<Vec<f
 ///
 /// `with_corpus` adds the `corpus` feed: the nodes as rows (§3.4). Without it no instance
 /// data is written, and a re-export removes what an earlier `--with-corpus` left.
+///
+/// Every file is in `dialect`'s SQL, and a feed written for another is checked and listed,
+/// not rendered (RFC-0074 §5).
 pub(crate) fn render_warehouse(
     model: &DomainModel,
     inputs: &Inputs,
     out: &Path,
+    dialect: Dialect,
     allow_breaking: bool,
     with_corpus: bool,
 ) -> Result<Rendered> {
     let contract = contract(model)?;
-    let resolved = resolve_feeds(&contract, inputs)?;
-    let previous = previous(out)?;
+    let (resolved, other): (Vec<_>, Vec<_>) = resolve_feeds(&contract, inputs)?
+        .into_iter()
+        .partition(|f| f.dialect == dialect);
+    let other_dialect = other
+        .iter()
+        .map(|f| format!("{} ({})", f.name, f.dialect.name()))
+        .collect();
+    let previous = previous(out, dialect)?;
+    let history = dialect.history();
     let skipped = contract::skipped(&classes(model));
     let mut files = vec![(
         "contract.json".to_string(),
@@ -250,8 +350,8 @@ pub(crate) fn render_warehouse(
     let (mut migration, mut changes, mut breaking) = (None, Vec::new(), Vec::new());
     match &previous.contract {
         None => {
-            let rel = format!("{HISTORY}{n}_init.sql");
-            files.push((rel.clone(), bigquery::render_init(&contract).into_bytes()));
+            let rel = format!("{history}{n}_init.sql");
+            files.push((rel.clone(), dialect.render_init(&contract).into_bytes()));
             migration = Some(rel);
         }
         Some(old) => {
@@ -279,29 +379,30 @@ pub(crate) fn render_warehouse(
                      without losing or altering rows. Nothing was written:\n  - {}\n\
                      A rename shows as a removal and an addition. Revert the change, or pass \
                      --allow-breaking to write the breaking statements to \
-                     {HISTORY}breaking/{n}.sql for review.{not_exported}",
+                     {history}breaking/{n}.sql for review.{not_exported}",
                     lines.join("\n  - ")
                 );
             }
             if !diff.additive.is_empty() {
-                let rel = format!("{HISTORY}{n}_{}.sql", diff.slug());
+                let rel = format!("{history}{n}_{}.sql", diff.slug());
                 files.push((
                     rel.clone(),
-                    bigquery::render_migration(&n, &diff).into_bytes(),
+                    dialect.render_migration(&n, &diff).into_bytes(),
                 ));
                 migration = Some(rel);
                 changes = diff.additive.iter().map(|a| a.describe()).collect();
             }
             if !diff.breaking.is_empty() {
                 files.push((
-                    format!("{HISTORY}breaking/{n}.sql"),
-                    bigquery::render_breaking(&n, &diff.breaking).into_bytes(),
+                    format!("{history}breaking/{n}.sql"),
+                    dialect.render_breaking(&n, &diff.breaking).into_bytes(),
                 ));
             }
         }
     }
     files.extend(
-        bigquery::render_feeds(&resolved)
+        dialect
+            .render_feeds(&resolved)
             .into_iter()
             .map(|(p, s)| (p, s.into_bytes())),
     );
@@ -315,7 +416,7 @@ pub(crate) fn render_warehouse(
             ),
         };
         files.extend(
-            corpus::render(&rows)
+            corpus::render(&rows, dialect)
                 .into_iter()
                 .map(|(p, s)| (p, s.into_bytes())),
         );
@@ -339,6 +440,7 @@ pub(crate) fn render_warehouse(
         breaking,
         unmapped: feeds::unmapped(&contract, &resolved),
         feeds: resolved.into_iter().map(|f| f.name).collect(),
+        other_dialect,
     })
 }
 
@@ -426,12 +528,19 @@ mod tests {
     }
 
     fn rendered() -> Vec<(String, String)> {
-        render_warehouse(&fixture(), &inputs(), NO_EXPORT.as_ref(), false, false)
-            .unwrap()
-            .files
-            .into_iter()
-            .map(|(p, b)| (p, String::from_utf8(b).unwrap()))
-            .collect()
+        render_warehouse(
+            &fixture(),
+            &inputs(),
+            NO_EXPORT.as_ref(),
+            Dialect::BigQuery,
+            false,
+            false,
+        )
+        .unwrap()
+        .files
+        .into_iter()
+        .map(|(p, b)| (p, String::from_utf8(b).unwrap()))
+        .collect()
     }
 
     #[test]
@@ -561,6 +670,7 @@ mod tests {
                 catalog: BTreeSet::new(),
             },
             NO_EXPORT.as_ref(),
+            Dialect::BigQuery,
             false,
             false,
         )
@@ -574,7 +684,15 @@ mod tests {
 
     #[test]
     fn the_export_reports_the_classes_no_feed_maps() {
-        let r = render_warehouse(&fixture(), &inputs(), NO_EXPORT.as_ref(), false, false).unwrap();
+        let r = render_warehouse(
+            &fixture(),
+            &inputs(),
+            NO_EXPORT.as_ref(),
+            Dialect::BigQuery,
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(r.feeds, ["gcp-cai"]);
         assert_eq!(r.unmapped, ["network"]);
     }
@@ -585,10 +703,17 @@ mod tests {
         i.feeds[0].text = i.feeds[0]
             .text
             .replace("source: gcp-cloud-asset-inventory", "source: x");
-        let err = render_warehouse(&fixture(), &i, NO_EXPORT.as_ref(), false, false)
-            .err()
-            .unwrap()
-            .to_string();
+        let err = render_warehouse(
+            &fixture(),
+            &i,
+            NO_EXPORT.as_ref(),
+            Dialect::BigQuery,
+            false,
+            false,
+        )
+        .err()
+        .unwrap()
+        .to_string();
         assert!(err.contains("Nothing was written"), "{err}");
         assert!(
             err.contains(".yidam/warehouse/feeds/gcp-cai.yml: classes.compute-instance.source"),
@@ -598,13 +723,13 @@ mod tests {
 
     /// Render into `out` as the export does, and write what was rendered.
     fn export_into(out: &Path, m: &DomainModel, allow_breaking: bool) -> Result<Rendered> {
-        let r = render_warehouse(m, &inputs(), out, allow_breaking, false)?;
+        let r = render_warehouse(m, &inputs(), out, Dialect::BigQuery, allow_breaking, false)?;
         ownership::write_owned(
             out,
             GENERATOR,
             MARKER_PREFIX,
             &r.files,
-            Some(HISTORY),
+            Some(Dialect::BigQuery.history()),
             false,
         )?;
         Ok(r)
@@ -621,7 +746,7 @@ mod tests {
     }
 
     fn migrations(out: &Path) -> Vec<String> {
-        let dir = out.join(HISTORY);
+        let dir = out.join(Dialect::BigQuery.history());
         let mut names = Vec::new();
         for sub in ["", "breaking"] {
             let Ok(entries) = std::fs::read_dir(dir.join(sub)) else {
@@ -781,10 +906,17 @@ mod tests {
             .unwrap()
             .replace("\"format_version\": 1", "\"format_version\": 2");
         std::fs::write(&path, text).unwrap();
-        let err = render_warehouse(&fixture(), &inputs(), out.path(), false, false)
-            .err()
-            .unwrap()
-            .to_string();
+        let err = render_warehouse(
+            &fixture(),
+            &inputs(),
+            out.path(),
+            Dialect::BigQuery,
+            false,
+            false,
+        )
+        .err()
+        .unwrap()
+        .to_string();
         assert!(err.contains("is contract format 2"), "{err}");
     }
 
@@ -851,13 +983,20 @@ mod tests {
 
     /// [`export_into`] for a model with no feed declared.
     fn export_declared(out: &Path, m: &DomainModel, allow_breaking: bool) -> Result<Rendered> {
-        let r = render_warehouse(m, &no_feeds(), out, allow_breaking, false)?;
+        let r = render_warehouse(
+            m,
+            &no_feeds(),
+            out,
+            Dialect::BigQuery,
+            allow_breaking,
+            false,
+        )?;
         ownership::write_owned(
             out,
             GENERATOR,
             MARKER_PREFIX,
             &r.files,
-            Some(HISTORY),
+            Some(Dialect::BigQuery.history()),
             false,
         )?;
         Ok(r)
@@ -876,6 +1015,7 @@ mod tests {
             &declared(COST_REPORT),
             &no_feeds(),
             NO_EXPORT.as_ref(),
+            Dialect::BigQuery,
             false,
             false,
         )
@@ -905,6 +1045,7 @@ mod tests {
             &declared(COST_REPORT),
             &no_feeds(),
             NO_EXPORT.as_ref(),
+            Dialect::BigQuery,
             false,
             false,
         )
@@ -955,6 +1096,7 @@ mod tests {
             &declared(COST_REPORT),
             &no_feeds(),
             NO_EXPORT.as_ref(),
+            Dialect::BigQuery,
             false,
             false,
         )
@@ -968,7 +1110,14 @@ mod tests {
         for (path, body) in &folder.files {
             assert!(!body.contains("broken"), "{path}");
         }
-        let plain = render_warehouse(&fixture(), &inputs(), NO_EXPORT.as_ref(), false, false);
+        let plain = render_warehouse(
+            &fixture(),
+            &inputs(),
+            NO_EXPORT.as_ref(),
+            Dialect::BigQuery,
+            false,
+            false,
+        );
         assert!(plain.unwrap().skipped.is_empty());
     }
 
@@ -990,6 +1139,7 @@ mod tests {
             &declared(COST_REPORT),
             &no_feeds(),
             out.path(),
+            Dialect::BigQuery,
             false,
             false,
         )

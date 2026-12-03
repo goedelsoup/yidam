@@ -19,6 +19,19 @@ pub(crate) enum ColumnType {
     Timestamp,
 }
 
+impl ColumnType {
+    /// The contract's own name for the type, as `contract.json` writes it: the one name a
+    /// message can use whatever the dialect (RFC-0074 §7).
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::String => "string",
+            Self::Float => "float",
+            Self::Date => "date",
+            Self::Timestamp => "timestamp",
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Column {
     pub name: String,
@@ -672,6 +685,21 @@ pub(crate) mod tests {
                 column(table(&c, "thing"), "p").ty,
                 ColumnType::String,
                 "{ty}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_type_is_named_as_contract_json_writes_it() {
+        for ty in [
+            ColumnType::String,
+            ColumnType::Float,
+            ColumnType::Date,
+            ColumnType::Timestamp,
+        ] {
+            assert_eq!(
+                serde_json::to_value(ty).unwrap(),
+                serde_json::Value::from(ty.name())
             );
         }
     }

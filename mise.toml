@@ -40,6 +40,11 @@ node = "lts"
 # step with them. A single binary of about 15MB. 5.7.1 is the version kubectl 1.34 embeds, so
 # `kubectl apply -k` builds what the test built.
 "aqua:kubernetes-sigs/kustomize" = "5.7.1"
+# duckdb — `warehouse_duckdb.rs` runs every file `export --format warehouse --dialect duckdb`
+# writes (RFC-0074 §8): the DDL, a migration, the breaking file, two feeds and the corpus load.
+# Here for kustomize's reason. The CLI is one binary of about 65MB, and the test fails without
+# it rather than skip, so a machine missing it cannot read as a pass.
+"aqua:duckdb/duckdb" = "2.0.1"
 # dafny and LEAN are NOT here on purpose — see [tasks.verify]. Neither is in the mise
 # registry, both are large, and both are needed by exactly one task. `mise install` runs in
 # every derived repository, so a tool pinned here is a download every corpus pays for.
