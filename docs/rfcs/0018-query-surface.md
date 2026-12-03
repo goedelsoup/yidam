@@ -52,7 +52,7 @@ Three things in it are not obvious and are the reason the RFC is longer than the
 
 `walk_neighbors` chains outbound and inbound edges unconditionally and filters on neither
 relationship nor direction
-([`graph.rs:283-292`](../../yidam/cli/src/cmd/graph.rs#L283-L292)):
+([`graph.rs:285-294`](../../yidam/cli/src/cmd/graph.rs#L285-L294)):
 
 ```rust
 let outward = edges.iter().filter(|(from, _, _)| *from == current) …
