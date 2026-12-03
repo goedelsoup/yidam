@@ -556,7 +556,7 @@ pub(crate) fn corpus_runner(tables: &[TableRows]) -> String {
          # Each table's NDJSON is staged by `bq load` and merged by its .sql, which drops the\n\
          # staging table. A table with no .ndjson has no corpus rows, and its .sql deletes them.\n\
          set -eu\n\
-         : \"${DATASET:?set DATASET to the contract's dataset, as project:dataset}\"\n\
+         : \"${DATASET:?set DATASET to the dataset the contract lives in, as project:dataset}\"\n\
          cd \"$(dirname \"$0\")\"\n",
     );
     for t in tables {
