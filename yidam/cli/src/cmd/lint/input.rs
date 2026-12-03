@@ -281,8 +281,8 @@ impl<'a> Input<'a> {
     /// would never run where it counts.
     ///
     /// A `tonpa.lock` or `tonpa.toml` that does not load degrades to no dependencies here, so
-    /// the editor keeps answering mid-edit. `lint` refuses either file before it runs a check
-    /// (#1995, #1616), so the gate never reports from the empty set.
+    /// the editor keeps answering mid-edit. `lint`, `propose` and `cycle` refuse either file
+    /// first (#1995, #1616, #2007), so no gate, draft or report is made from the empty set.
     pub(crate) fn deps(&self) -> &std::collections::BTreeMap<String, citations::Installed> {
         self.deps
             .get_or_init(|| citations::installed(self.root).unwrap_or_default())
