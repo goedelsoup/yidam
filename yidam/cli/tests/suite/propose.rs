@@ -548,3 +548,103 @@ fn a_run_at_the_proposal_cap_opens_no_new_branch() {
         "a dry run writes nothing, so is not capped"
     );
 }
+
+// ── a dependency file that does not load (#2007) ──────────────────────────────
+//
+// `propose` and `cycle` ran lint's checks without lint's refusal. Beside a `tonpa.toml` or a
+// `tonpa.lock` that does not load the checks read no dependencies, so `propose` drafted a
+// proposal saying a dependency on disk "is not installed".
+
+/// A committed consumer citing one node of `sib`, a sibling it declares as a path dependency.
+fn citing_a_sibling() -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let weir = tmp.path().join("sib/.yidam/corpus/concept");
+    std::fs::create_dir_all(&weir).unwrap();
+    std::fs::write(
+        weir.join("weir.yml"),
+        "class: concept\nlabel: Weir\ndescription: about Weir\n",
+    )
+    .unwrap();
+
+    let consumer = tmp.path().join("consumer");
+    let reach = consumer.join(".yidam/corpus/reach");
+    std::fs::create_dir_all(&reach).unwrap();
+    std::fs::write(
+        consumer.join(".yidam/tonpa.toml"),
+        "[dependencies.sib]\npath = \"../sib\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        reach.join("tailwater.yml"),
+        "class: reach\nlabel: Tailwater\ncites:\n  - package: sib\n    node: concept/weir\n    \
+         span: Weir\n",
+    )
+    .unwrap();
+    git(&consumer, &["init", "-q", "-b", "main"]);
+    git(&consumer, &["config", "user.email", "tester@example.org"]);
+    git(&consumer, &["config", "user.name", "Tester"]);
+    commit(&consumer, "genesis: consumer");
+    (tmp, consumer)
+}
+
+/// The issue's reproduction, each state committed first as `propose` requires. Beside either
+/// file, `propose --dry-run` and `cycle` exit nonzero on the line `lint` prints, and draft
+/// nothing. With both files loading, neither names a file nor says `sib` is not installed.
+#[test]
+fn propose_and_cycle_refuse_a_dependency_file_that_does_not_load_as_lint_does() {
+    let (_tmp, consumer) = citing_a_sibling();
+    let commands: [&[&str]; 2] = [&["propose", "--dry-run"], &["cycle"]];
+    for args in commands {
+        let r = common::run(&consumer, args);
+        assert_eq!(
+            r.code, 0,
+            "control, {args:?}: stdout: {}\nstderr: {}",
+            r.stdout, r.stderr
+        );
+        assert!(
+            !r.said().contains("tonpa.") && !r.said().contains("is not installed"),
+            "control, {args:?}: stdout: {}\nstderr: {}",
+            r.stdout,
+            r.stderr
+        );
+    }
+
+    let toml = ".yidam/tonpa.toml";
+    let lock = ".yidam/tonpa/tonpa.lock";
+    let declared = std::fs::read_to_string(consumer.join(toml)).unwrap();
+    let states: [(&str, &str, String, &str); 2] = [
+        ("tonpa.toml", toml, format!("{declared}\n[broken\n"), toml),
+        (
+            "tonpa.lock",
+            lock,
+            "[[package]\nname = \n".to_string(),
+            toml,
+        ),
+    ];
+    for (name, rel, broken, restore) in states {
+        // One file is broken at a time: `tonpa.toml` is whole again before the lock is written.
+        std::fs::write(consumer.join(restore), &declared).unwrap();
+        std::fs::create_dir_all(consumer.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(consumer.join(rel), broken).unwrap();
+        commit(&consumer, "a dependency file that does not load");
+
+        let lint = common::run(&consumer, &["lint"]);
+        assert_ne!(lint.code, 0, "{name}: stdout: {}", lint.stdout);
+        let line = lint.stderr.trim();
+        assert!(
+            line.lines().count() == 1 && line.contains("parsing") && line.contains(name),
+            "{name}: lint's stderr: {}",
+            lint.stderr
+        );
+        for args in commands {
+            let r = common::run(&consumer, args);
+            assert_ne!(r.code, 0, "{name}, {args:?}: stdout: {}", r.stdout);
+            assert_eq!(r.stderr.trim(), line, "{name}, {args:?}");
+            assert!(
+                !r.stdout.contains("is not installed") && !r.stdout.contains("proposal(s)"),
+                "{name}, {args:?}: stdout: {}",
+                r.stdout
+            );
+        }
+    }
+}

@@ -1119,23 +1119,34 @@ fn carried_line(d: &baseline::Diff) -> Option<String> {
     ))
 }
 
+/// Refuse the three files [`run_checks`] reads as empty when they do not load.
+///
+/// The checks degrade on each, so the editor keeps answering mid-edit. A command with an error
+/// channel calls this before it runs them, so a typo is reported as the file it is in and not
+/// as whatever the checks find without that file. `lint` gates on the result, `propose` drafts
+/// commits from it and `cycle` lists it as blocked (#2007). The language server does not call
+/// this: it is the caller the degrade is for.
+pub(crate) fn refuse_unloadable(root: &Path) -> Result<()> {
+    // The manifest degrades to the built-ins. A gate reading that would re-scan every region
+    // the file declares and report the flood as a corpus that got worse, rather than as a
+    // file with a typo in it.
+    crate::authorship::Authorship::load(root)?;
+    // `.yidam/tonpa.toml` likewise (#1616). The pin, ask and prose-commit checks degrade to
+    // no dependencies, so a typo in it would read as a corpus that depends on nothing.
+    crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
+    // `.yidam/tonpa/tonpa.lock` too (#1995): it names every fetched dependency the citation
+    // checks read, and they degrade to none, so a lock that does not load would report every
+    // citation into one as unresolved rather than report the lock.
+    crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
+    Ok(())
+}
+
 pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     // Same reason as `graph_check`: `lint` reported "0 finding(s), no errors" from an empty
     // directory that was not a repository at all.
     crate::paths::require_yidam_repo(&root)?;
-    // Read the manifest here, where there is an error channel. `run_checks` degrades to the
-    // built-ins so the editor keeps answering mid-edit; a gate that did the same would
-    // re-scan every region the file declares and report the flood as a corpus that got
-    // worse, rather than as a file with a typo in it.
-    crate::authorship::Authorship::load(&root)?;
-    // `.yidam/tonpa.toml` likewise (#1616). The pin, ask and prose-commit checks degrade to
-    // no dependencies, so a typo in it would read as a corpus that depends on nothing.
-    crate::deps::load_config(&crate::paths::tonpa_config_path(&root))?;
-    // `.yidam/tonpa/tonpa.lock` too (#1995): it names every fetched dependency the citation checks
-    // read, and they degrade to none, so a lock that does not load would report every
-    // citation into one as unresolved rather than report the lock.
-    crate::deps::load_lock(&crate::paths::tonpa_lock_path(&root))?;
+    refuse_unloadable(&root)?;
     let all = run_checks(&root, &opts);
 
     // JSON short-circuits the prose path entirely rather than interleaving with it: the

@@ -85,19 +85,6 @@ fn read(root: &Path) -> CycleReport {
     read_cycle(root, false, today()).unwrap()
 }
 
-/// `due`'s clocks are not read beside a `tonpa.toml` that does not load (#2009), and the round
-/// that reads them stops on the same line rather than reporting a half with nothing owed.
-#[test]
-fn a_tonpa_toml_that_does_not_load_stops_the_round() {
-    let tmp = repo();
-    let root = tmp.path();
-    std::fs::write(root.join(".yidam/tonpa.toml"), "[dependencies.up\n").unwrap();
-    let err = read_cycle(root, false, today()).expect_err("the clocks were read");
-    let line = format!("{err:#}");
-    assert!(line.contains(".yidam/tonpa.toml"), "{line}");
-    assert!(!line.contains('\n'), "one line: {line}");
-}
-
 // ── it is not a gate ──────────────────────────────────────────────────────────
 
 /// Being owed never fails a run, which is `due`'s rule and the reason this command exists
@@ -698,4 +685,34 @@ fn tree(root: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
         }
     }
     out
+}
+
+// ── a file `lint` refuses (#2007) ─────────────────────────────────────────────
+
+/// `cycle` stops on each file `lint` refuses, naming it, before the blocked half runs checks
+/// that read the file as empty. The control is the same repository before the file is written.
+#[test]
+fn a_file_lint_refuses_stops_the_report() {
+    for (rel, broken) in [
+        (".yidam/tonpa.toml", "[broken\n"),
+        (".yidam/tonpa/tonpa.lock", "[[package]\nname = \n"),
+        (crate::authorship::MANIFEST, "generated: [\n"),
+    ] {
+        let tmp = repo();
+        let root = tmp.path();
+        read(root);
+
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, broken).unwrap();
+        let said = match read_cycle(root, false, today()) {
+            Ok(r) => panic!("{rel}: reported {} blocked", r.blocked.len()),
+            Err(e) => format!("{e:#}"),
+        };
+        let name = rel.rsplit('/').next().unwrap();
+        assert!(
+            said.contains("parsing") && said.contains(name),
+            "{rel}: {said}"
+        );
+    }
 }

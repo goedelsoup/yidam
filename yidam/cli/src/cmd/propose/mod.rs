@@ -366,6 +366,10 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
 
     let (_, head) = write::head(root)?;
     let cfg = crate::config::load_yidam_config(root)?;
+    // `lint`'s own refusal, before its checks (#2007). They read a `tonpa.toml` or `tonpa.lock`
+    // that does not load as no dependencies, and a proposal drafted from that says a
+    // dependency on disk is not installed.
+    lint::refuse_unloadable(root)?;
     let checks = lint::run_checks(
         root,
         &lint::Options {

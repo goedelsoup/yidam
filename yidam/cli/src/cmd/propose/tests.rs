@@ -622,3 +622,39 @@ fn subjects(p: &[Proposal]) -> Vec<String> {
         .map(|x| format!("{}: {}", x.verb.as_str(), x.subject))
         .collect()
 }
+
+// ── a file `lint` refuses (#2007) ─────────────────────────────────────────────
+
+/// `run` stops on each file `lint` refuses, naming it, before it drafts from what the checks
+/// read without that file. The control is the same repository before the file is written.
+#[test]
+fn a_file_lint_refuses_stops_the_run_before_anything_is_drafted() {
+    let opts = Options {
+        dry_run: true,
+        force: false,
+        format: crate::report::Format::Text,
+    };
+    for (rel, broken) in [
+        (".yidam/tonpa.toml", "[broken\n"),
+        (".yidam/tonpa/tonpa.lock", "[[package]\nname = \n"),
+        (crate::authorship::MANIFEST, "generated: [\n"),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        run(root, &opts).unwrap_or_else(|e| panic!("control, {rel}: {e:#}"));
+
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, broken).unwrap();
+        commit(root, "a file that does not load");
+        let said = match run(root, &opts) {
+            Ok(r) => panic!("{rel}: drafted {} proposal(s)", r.proposals.len()),
+            Err(e) => format!("{e:#}"),
+        };
+        let name = rel.rsplit('/').next().unwrap();
+        assert!(
+            said.contains("parsing") && said.contains(name),
+            "{rel}: {said}"
+        );
+    }
+}
