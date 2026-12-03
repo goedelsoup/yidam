@@ -151,6 +151,15 @@ enum Command {
     /// `member:` and `by: unzip`.
     #[command(name = "catalog-extract")]
     CatalogExtract(yidam::CatalogExtractArgs),
+    /// Read a dataset's table whole and print a draft of its `columns:` and `key:`.
+    ///
+    /// The entry is named by its stem or its path. Its one `file` location must be a tracked
+    /// `.tsv` or `.csv`. Every row is read; each column's type, `required`, closed `values:` and
+    /// a key are inferred, and each line carries the counts behind it as a comment. The draft is
+    /// read back as a declaration and the rows held to it before it is printed; a draft `lint`
+    /// would reject is refused instead. It writes nothing (RFC-0073).
+    #[command(name = "catalog-profile")]
+    CatalogProfile(yidam::CatalogProfileArgs),
     /// Retired: writes nothing, and the next release removes it.
     ///
     /// It rewrote a catalog entry's `used-by` list to match the citations. An entry no longer
@@ -704,6 +713,7 @@ fn run() -> Result<()> {
         Command::CatalogAudit(args) => args.run(),
         Command::CatalogFetch(args) => args.run(),
         Command::CatalogExtract(args) => args.run(),
+        Command::CatalogProfile(args) => args.run(),
         Command::CatalogReconcile(args) => args.run(),
         Command::Gates(args) => args.run(),
         Command::Routes(args) => args.run(),

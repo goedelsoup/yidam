@@ -155,11 +155,7 @@ pub(crate) fn checks(tables: &[Table], nodes: &[Node]) -> Checks {
     let mut invalid = Vec::new();
     let mut shape = Vec::new();
     let mut refs = Vec::new();
-    let held: HashSet<String> = nodes
-        .iter()
-        .filter_map(|n| crate::corpus::NodeId::of_rel(&n.rel))
-        .map(crate::corpus::NodeId::into_string)
-        .collect();
+    let held = held(nodes);
     for t in tables {
         match t {
             Table::Invalid { entry_rel, why } => {
@@ -186,9 +182,7 @@ pub(crate) fn checks(tables: &[Table], nodes: &[Node]) -> Checks {
                     ));
                 }
                 for (line, column, cell) in table::refs(decl, rows) {
-                    let resolved = crate::computed::node_reference(cell)
-                        .is_some_and(|r| held.contains(r.as_str()));
-                    if !resolved {
+                    if !resolves(&held, cell) {
                         refs.push(Violation::new(
                             decl.path.clone(),
                             format!("line {line}, column `{column}`: `{cell}` names no node in this corpus"),
@@ -203,6 +197,21 @@ pub(crate) fn checks(tables: &[Table], nodes: &[Node]) -> Checks {
         shape: Check::new(&SHAPE, shape),
         ref_unresolved: Check::new(&REF_UNRESOLVED, refs),
     }
+}
+
+/// The id of every node `nodes` holds: what a `ref` cell is resolved against.
+pub(crate) fn held(nodes: &[Node]) -> HashSet<String> {
+    nodes
+        .iter()
+        .filter_map(|n| crate::corpus::NodeId::of_rel(&n.rel))
+        .map(crate::corpus::NodeId::into_string)
+        .collect()
+}
+
+/// Whether a `ref` cell names a node in `held`. The one resolution `table-ref-unresolved`
+/// makes, and the one `catalog-profile` drafts a `ref` column by.
+pub(crate) fn resolves(held: &HashSet<String>, cell: &str) -> bool {
+    crate::computed::node_reference(cell).is_some_and(|r| held.contains(r.as_str()))
 }
 
 #[cfg(test)]

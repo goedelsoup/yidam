@@ -212,7 +212,7 @@ pub(crate) fn declaration(source: &Source) -> Option<Result<Declaration, Vec<Str
 
 /// `path` as the repository's file list writes it: no `./` segment, no doubled `/`. `None` for
 /// an absolute path or one that climbs out with `..`, which no tracked file matches.
-fn canonical(path: &str) -> Option<String> {
+pub(crate) fn canonical(path: &str) -> Option<String> {
     let path = path.trim();
     if path.starts_with('/') {
         return None;
@@ -431,7 +431,7 @@ pub(crate) fn shape(decl: &Declaration, rows: &Rows) -> Vec<Departure> {
             }
         }
         if !key.is_empty() {
-            let k: Vec<&str> = key.iter().map(|&i| row.cells[i].trim()).collect();
+            let k: Vec<&str> = key.iter().map(|&i| cell_text(&row.cells[i])).collect();
             if k.iter().all(|v| !v.is_empty()) {
                 if let Some(first) = seen.get(&k) {
                     out.push(Departure {
@@ -451,14 +451,21 @@ pub(crate) fn shape(decl: &Declaration, rows: &Rows) -> Vec<Departure> {
     out
 }
 
+/// What a cell holds, as every reader of a table reads it: trimmed. The empty cell is the
+/// absence of a value, a value is compared to `values:` as this, and a key cell is compared as
+/// this, by `shape`, by the `#row=` citation and by `catalog-profile`.
+pub(crate) fn cell_text(cell: &str) -> &str {
+    cell.trim()
+}
+
 /// Why `cell` is not a value of `col`, or `None` when it is one.
 ///
 /// The property grammar applied to text: a `number` reads through
 /// [`crate::corpus::value::numeric_value`] and a `date` through
 /// [`crate::corpus::value::iso_date_parts`], so a cell and a property of the same type
 /// admit the same values. The empty cell is the absence of a value.
-fn cell_departure(col: &Column, cell: &str) -> Option<String> {
-    let v = cell.trim();
+pub(crate) fn cell_departure(col: &Column, cell: &str) -> Option<String> {
+    let v = cell_text(cell);
     if v.is_empty() {
         return col
             .required
@@ -512,7 +519,10 @@ pub(crate) fn has_row(decl: &Declaration, rows: &Rows, values: &[String]) -> boo
     rows.rows.iter().any(|r| {
         r.cells.len() == decl.columns.len()
             && key.len() == values.len()
-            && key.iter().zip(values).all(|(&i, v)| r.cells[i].trim() == v)
+            && key
+                .iter()
+                .zip(values)
+                .all(|(&i, v)| cell_text(&r.cells[i]) == v)
     })
 }
 

@@ -21,6 +21,7 @@ mod fetch;
 pub(crate) mod location;
 pub(crate) mod member;
 pub(crate) mod paging;
+pub(crate) mod profile;
 mod reconcile;
 pub(crate) mod record;
 pub(crate) mod superseded;
@@ -48,4 +49,5 @@ pub(crate) use fetch::{
     fetch_in, render as render_fetched, select as select_entries, EntryOutcome,
 };
 pub use location::parse_binding;
+pub use profile::CatalogProfileArgs;
 pub use reconcile::CatalogReconcileArgs;

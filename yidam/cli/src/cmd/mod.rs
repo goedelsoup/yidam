@@ -107,7 +107,9 @@ pub use bench::{parse_goals as parse_bench_goals, Goal as BenchGoal, GoalSet as 
 pub use build::{crates_index, packages_index, CratesIndexArgs, PackagesIndexArgs};
 pub use bundle::BundleArgs;
 pub use catalog::args::CatalogFetchArgs;
-pub use catalog::{catalog_audit, CatalogAuditArgs, CatalogExtractArgs, CatalogReconcileArgs};
+pub use catalog::{
+    catalog_audit, CatalogAuditArgs, CatalogExtractArgs, CatalogProfileArgs, CatalogReconcileArgs,
+};
 pub use check_diff::CheckDiffArgs;
 pub use clone::{CloneArgs, NOT_INHERITED, TEMPLATE_MARKERS};
 pub use cohort::{CohortArgs, Norm as PreludeNorm, NORMS as PRELUDE_NORMS};
