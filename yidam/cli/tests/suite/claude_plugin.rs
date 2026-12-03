@@ -640,17 +640,32 @@ fn every_skill_says_which_of_the_two_states_it_is_for() {
         for (name, text) in skills(&dir) {
             let fm = frontmatter(&text);
             let description = field(&fm, "description").unwrap_or("");
-            match (
+            let says = match (
                 description.contains(WITH_CORPUS),
                 description.contains(WITHOUT_CORPUS),
             ) {
-                (true, false) => with.push(name),
-                (false, true) => without.push(name),
+                (true, false) => State::Corpus,
+                (false, true) => State::NoCorpus,
                 (true, true) => panic!(
                     "`{plugin}`'s `{name}` description claims both states at once. Claude Code \
                      loads a skill from that sentence; one that says both says nothing."
                 ),
-                (false, false) => silent.push(name),
+                (false, false) => {
+                    silent.push(name);
+                    continue;
+                }
+            };
+            // RFC-0075 §3 check 2. The sentence stays, because Claude Code matches on the
+            // description and never reads the declaration; the two must say the same state.
+            let declared = declaration(&dir, &name).state;
+            assert_eq!(
+                says, declared,
+                "`{plugin}`'s `{name}` description is for {says:?} and its skill.toml declares \
+                 {declared:?}. One of them is wrong, and Claude Code acts on the description."
+            );
+            match says {
+                State::Corpus => with.push(name),
+                State::NoCorpus => without.push(name),
             }
         }
         assert!(
@@ -1240,5 +1255,343 @@ fn the_launcher_serves_the_root_yidam_root_names() {
         "project build\n",
         "the launcher did not run the project's local build: {}",
         String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+// ── what each skill declares ──────────────────────────────────────────────────
+//
+// #1913, RFC-0075: a skill said where it stops only in prose. An edit that dropped "Stop when
+// the first `next` item is a `person` act" left a skill that loaded and passed every test
+// above, and an agent that stopped somewhere else or nowhere. Each skill now has a
+// `skill.toml` beside its SKILL.md, and these tests hold the prose, the README's `Calls`
+// column and the contract to it. Nothing reads the file at runtime: Claude Code loads only
+// SKILL.md, and no skill links the declaration.
+//
+// | mutation | caught by |
+// |---|---|
+// | a skill directory without a skill.toml | `every_skill_declares_where_it_stops` |
+// | a misspelt key, a third state, `ends = "done"` | `a_declaration_refuses_what_it_does_not_define` |
+// | a stop sentence edited out of SKILL.md | `every_declared_stop_is_a_sentence_the_skill_says` |
+// | a declared call SKILL.md never names, or no contract tool | `every_declared_call_is_a_contract_tool_the_skill_names` |
+// | a README `Calls` cell naming a tool the skill does not declare | `the_readme_calls_column_names_only_declared_calls` |
+// | the last stop removed from a skill that calls `cycle` or `propose` | `every_skill_that_calls_an_act_tool_declares_a_stop` |
+// | the description and the declaration disagree on the state | `every_skill_says_which_of_the_two_states_it_is_for` |
+
+/// The corpus state a skill is for: the fact its description's sentence states in words.
+#[derive(serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum State {
+    Corpus,
+    NoCorpus,
+}
+
+/// Where a run ends short of done (RFC-0075 §2). The set is closed. A run that meets no
+/// declared stop ends `done`, and `done` is not a variant: a stop is a place a run ends
+/// *short* of it.
+#[derive(serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Ends {
+    HandedBack,
+    Asked,
+    Refused,
+    Undone,
+}
+
+#[derive(serde::Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct Stop {
+    /// A sentence quoted from SKILL.md.
+    when: String,
+    ends: Ends,
+}
+
+/// A skill's `skill.toml`. `calls` is required, and a skill that calls nothing writes `[]`.
+#[derive(serde::Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct Declaration {
+    state: State,
+    calls: Vec<String>,
+    #[serde(default)]
+    stop: Vec<Stop>,
+}
+
+fn declaration(plugin: &Path, skill: &str) -> Declaration {
+    let path = plugin.join("skills").join(skill).join("skill.toml");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "{} is missing. Every skill declares the state it is for, the tools it calls and \
+             where a run of it stops (RFC-0075); start from a sibling skill's and edit it.",
+            path.display()
+        )
+    });
+    toml::from_str(&text)
+        .unwrap_or_else(|e| panic!("{} is not a skill declaration: {e}", path.display()))
+}
+
+/// The contract's tools by name, with the tier each is served in.
+fn contract_tools() -> BTreeMap<String, String> {
+    json("yidam/cli/mcp-contract.json")["tools"]
+        .as_array()
+        .expect("tools is an array")
+        .iter()
+        .map(|t| {
+            (
+                t["name"].as_str().expect("a tool has a name").to_string(),
+                t["tier"].as_str().expect("a tool has a tier").to_string(),
+            )
+        })
+        .collect()
+}
+
+/// Runs of whitespace collapsed to one space, so a quoted sentence still matches where the
+/// prose wraps it across a line break.
+fn collapsed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The `Calls` cell of each three-column table row whose first cell is a backticked name, as
+/// (name, cell). Rows of other tables come back too, and the caller asks only for skills.
+fn readme_calls(readme: &str) -> BTreeMap<String, String> {
+    readme
+        .lines()
+        .filter_map(|line| {
+            let inner = line.trim().strip_prefix('|')?.strip_suffix('|')?;
+            let cells: Vec<&str> = inner.split('|').map(str::trim).collect();
+            let [skill, _, calls] = cells.as_slice() else {
+                return None;
+            };
+            let skill = skill.strip_prefix('`')?.strip_suffix('`')?;
+            Some((skill.to_string(), (*calls).to_string()))
+        })
+        .collect()
+}
+
+/// RFC-0075 §3 check 1: every skill directory holds a `skill.toml`, and it parses.
+///
+/// A missing file panics in `declaration` with the directory named, the way a missing
+/// SKILL.md panics in `skills`. A call listed twice or a stop declared twice is a copy that
+/// went wrong. A `when` shorter than three words is a fragment that matches almost any body,
+/// so check 6 would pass it without holding anything.
+#[test]
+fn every_skill_declares_where_it_stops() {
+    let mut read = 0;
+    for (_, dir) in marketplace_plugins() {
+        for (name, _) in skills(&dir) {
+            let d = declaration(&dir, &name);
+            read += 1;
+            let calls: BTreeSet<&String> = d.calls.iter().collect();
+            assert_eq!(
+                calls.len(),
+                d.calls.len(),
+                "skills/{name}/skill.toml lists a call twice: {:?}",
+                d.calls
+            );
+            let whens: BTreeSet<String> = d.stop.iter().map(|s| collapsed(&s.when)).collect();
+            assert_eq!(
+                whens.len(),
+                d.stop.len(),
+                "skills/{name}/skill.toml declares the same stop twice"
+            );
+            for w in &whens {
+                assert!(
+                    w.split(' ').count() >= 3,
+                    "skills/{name}/skill.toml declares a stop at \"{w}\", which is too short to \
+                     be a sentence the body says rather than a fragment any body contains"
+                );
+            }
+        }
+    }
+    assert!(read > 0, "no skill was read, so the check above is vacuous");
+}
+
+/// RFC-0075 §1 and §3 check 7: the declaration admits what it defines and nothing else.
+///
+/// Every real declaration parses, so without these cases nothing shows that a misspelt key,
+/// a third state or a stop that ends `done` would fail.
+#[test]
+fn a_declaration_refuses_what_it_does_not_define() {
+    let parse = |s: &str| toml::from_str::<Declaration>(s);
+    assert!(
+        parse("state = \"no-corpus\"\ncalls = []\n").is_ok(),
+        "the smallest declaration did not parse, so every refusal below is vacuous"
+    );
+    for (text, what) in [
+        (
+            "state = \"corpus\"\ncalls = []\n[[stop]]\nwhen = \"a b c\"\nends = \"done\"\n",
+            "a stop that ends `done`",
+        ),
+        (
+            "state = \"corpus\"\ncalls = []\n[[stop]]\nwhen = \"a b c\"\nends = \"stopped\"\n",
+            "a status outside the four",
+        ),
+        (
+            "state = \"corpus\"\ncalls = []\nstops = []\n",
+            "a misspelt key",
+        ),
+        (
+            "state = \"corpus\"\ncalls = []\n[[stop]]\nwhen = \"a b c\"\nends = \"asked\"\n\
+             why = \"x\"\n",
+            "an unknown key in a stop",
+        ),
+        ("state = \"corpus\"\n", "no `calls`"),
+        ("state = \"maybe\"\ncalls = []\n", "a third state"),
+    ] {
+        assert!(parse(text).is_err(), "a declaration with {what} parsed");
+    }
+}
+
+/// RFC-0075 §3 check 6, the one #1913 asks for: every declared stop is a sentence the skill
+/// says.
+///
+/// Compared with whitespace collapsed, because the prose wraps and a quoted sentence can cross
+/// a line break. Removing a stop sentence from SKILL.md fails here until the declaration loses
+/// the same stop, and that edit shows in review as a deleted promise.
+#[test]
+fn every_declared_stop_is_a_sentence_the_skill_says() {
+    let mut stops = 0;
+    let mut missing = Vec::new();
+    for (_, dir) in marketplace_plugins() {
+        for (name, text) in skills(&dir) {
+            let body = collapsed(&text);
+            for stop in declaration(&dir, &name).stop {
+                stops += 1;
+                if !body.contains(&collapsed(&stop.when)) {
+                    missing.push(format!(
+                        "  skills/{name}, ending {:?}: \"{}\"",
+                        stop.ends, stop.when
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        stops > 0,
+        "no skill declares a stop, so the check above is vacuous"
+    );
+    assert!(
+        missing.is_empty(),
+        "a skill.toml declares a stop its SKILL.md no longer says:\n{}\n\
+         An agent follows the prose, so a stop missing from it is a place the run no longer \
+         ends. Put the sentence back, or remove the stop from skill.toml in the same change.",
+        missing.join("\n")
+    );
+}
+
+/// RFC-0075 §3 checks 3 and 4: every declared call is a contract tool, and one the skill's
+/// prose names in code font.
+///
+/// A declared call SKILL.md never mentions is a call no agent was told to make. The converse
+/// is not asserted: a body may name a tool to contrast it, as `citing-a-dependency` does with
+/// `retrieve`, and that mention is not a call.
+#[test]
+fn every_declared_call_is_a_contract_tool_the_skill_names() {
+    let tools = contract_tools();
+    assert!(
+        tools.contains_key("cycle"),
+        "the contract parse came back without `cycle`, so every check below is vacuous"
+    );
+    let mut declared = 0;
+    let mut wrong = Vec::new();
+    for (_, dir) in marketplace_plugins() {
+        for (name, text) in skills(&dir) {
+            let named = code_identifiers(&text);
+            for call in declaration(&dir, &name).calls {
+                declared += 1;
+                if !tools.contains_key(&call) {
+                    wrong.push(format!(
+                        "  skills/{name}: `{call}` is not a tool in mcp-contract.json"
+                    ));
+                } else if !named.contains(&call) {
+                    wrong.push(format!(
+                        "  skills/{name}: `{call}` is declared and SKILL.md never names it"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        declared > 0,
+        "no skill declares a call, so the check above is vacuous"
+    );
+    assert!(
+        wrong.is_empty(),
+        "a skill.toml declares a call that does not hold:\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// RFC-0075 §3 check 5: the plugin README's `Calls` cell names only tools the skill declares.
+///
+/// The cell may name fewer, since `reading-a-corpus`'s ends in `…`. It may not name one the
+/// declaration lacks: that table was a second hand-kept copy of what each skill calls, and
+/// five of its rows disagreed with their bodies before the declaration existed.
+#[test]
+fn the_readme_calls_column_names_only_declared_calls() {
+    let tools = contract_tools();
+    for (plugin, dir) in marketplace_plugins() {
+        let readme = dir.join("README.md");
+        let rows = readme_calls(
+            &std::fs::read_to_string(&readme)
+                .unwrap_or_else(|e| panic!("{} is unreadable ({e})", readme.display())),
+        );
+        for (name, _) in skills(&dir) {
+            let cell = rows.get(&name).unwrap_or_else(|| {
+                panic!(
+                    "`{plugin}`'s {} has no `| `{name}` | … | Calls |` row, so nothing says \
+                     what the skill calls",
+                    readme.display()
+                )
+            });
+            let declared: BTreeSet<String> = declaration(&dir, &name).calls.into_iter().collect();
+            let undeclared: Vec<String> = code_identifiers(cell)
+                .into_iter()
+                .filter(|w| tools.contains_key(w) && !declared.contains(w))
+                .collect();
+            assert!(
+                undeclared.is_empty(),
+                "{}'s `Calls` cell for `{name}` names {undeclared:?}, which \
+                 skills/{name}/skill.toml does not declare. Add the call to the declaration, or \
+                 take it out of the cell.",
+                readme.display()
+            );
+        }
+    }
+}
+
+/// RFC-0075 §3 check 8: a skill that calls an `act`-tier tool declares at least one stop.
+///
+/// Those are the skills whose next sentence writes, so a stop that silently goes missing costs
+/// the most there. The tier is read from the contract, so a tool moved into `act` brings every
+/// skill that calls it under this check.
+#[test]
+fn every_skill_that_calls_an_act_tool_declares_a_stop() {
+    let act: BTreeSet<String> = contract_tools()
+        .into_iter()
+        .filter(|(_, tier)| tier == "act")
+        .map(|(tool, _)| tool)
+        .collect();
+    assert!(
+        !act.is_empty(),
+        "the contract has no `act`-tier tool, so the check below is vacuous"
+    );
+    let mut callers = 0;
+    for (_, dir) in marketplace_plugins() {
+        for (name, _) in skills(&dir) {
+            let d = declaration(&dir, &name);
+            let writes: Vec<&String> = d.calls.iter().filter(|c| act.contains(*c)).collect();
+            if writes.is_empty() {
+                continue;
+            }
+            callers += 1;
+            assert!(
+                !d.stop.is_empty(),
+                "skills/{name} calls {writes:?}, which are `act`-tier, and declares no stop. A \
+                 skill that can write says where it stops writing."
+            );
+        }
+    }
+    assert!(
+        callers > 0,
+        "no skill declares an `act`-tier call, so the check above is vacuous"
     );
 }

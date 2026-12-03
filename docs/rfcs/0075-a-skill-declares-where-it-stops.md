@@ -1,6 +1,6 @@
 # RFC-0075 — A skill declares where it stops
 
-- **Status:** Draft
+- **Status:** Implemented
 - **Surface:** `path yidam/plugin/skills/running-a-round/skill.toml`
 - **Track:** I58
 - **Relates to:**
@@ -188,6 +188,13 @@ Check 5 makes the table a summary of the declaration, not a second source. The f
 disagree today get fixed when the declarations are written. In each case the fix is one of two
 edits: add the missing call to the cell, or decide the body's word was a mention and leave both
 alone.
+
+As built, two cells gained calls. `running-a-round` drafts commits through `propose` and checks
+their subjects with `check_subject`. `linking-a-node` tells an agent to read `neighbors` when the
+class contract is absent. The other three rows are mentions. `citing-a-dependency` contrasts its
+tool with `retrieve` and `get_node`. `tagging-a-claim` says which tools list a tagged edge.
+`reading-a-corpus` names `licensed_edges` only among the tools a server without class
+declarations refuses.
 
 ### 5. Build order
 
