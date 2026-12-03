@@ -2131,37 +2131,56 @@ fn the_handshake_carries_the_contracts_instructions() {
     assert_eq!(init["instructions"].as_str(), Some(expected));
 
     // Words the string may put in backticks that are not tools: the standings, the response
-    // key it points at, the refusal token and the capability block it tells a client to read.
+    // keys it points at, the refusal token and the capability block it tells a client to read.
     let not_tools = [
         "verified",
         "inference",
         "open",
         "absence",
+        "degraded",
+        "reason",
         "capability-not-supported",
         "capabilities.yidam",
         "capabilities.yidam.ontology",
         "capabilities.yidam.act",
+        "capabilities.yidam.retrieve.vector",
         "corpus",
         "nodes: 0",
         "propose/<head>",
     ];
-    let mut named = 0;
+    // The allowance is only for words that are not tools. One that is, or becomes one by a
+    // rename, would let a misnamed tool through as an allowed word.
+    for word in not_tools {
+        assert!(
+            !tools.contains(&word),
+            "`{word}` is a tool in tools.json and cannot also be an allowed non-tool word"
+        );
+    }
     for token in expected.split('`').skip(1).step_by(2) {
-        if tools.contains(&token) {
-            named += 1;
-        } else {
+        assert!(
+            tools.contains(&token) || not_tools.contains(&token),
+            "`instructions` puts `{token}` in backticks and it is neither a tool in tools.json \
+             nor a word this test allows"
+        );
+    }
+    // A tool named outside backticks escapes the check above. Tool names are snake_case
+    // identifiers, so no bare word may carry an underscore: every such name goes in backticks.
+    for prose in expected.split('`').step_by(2) {
+        for word in prose.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
             assert!(
-                not_tools.contains(&token),
-                "`instructions` puts `{token}` in backticks and it is neither a tool in tools.json \
-                 nor a word this test allows"
+                !word.contains('_'),
+                "`instructions` names `{word}` outside backticks, where the tool check cannot see it"
             );
         }
     }
     for must in ["retrieve", "estimate", "propose"] {
         assert!(
+            tools.contains(&must),
+            "`{must}` is no longer a tool in tools.json"
+        );
+        assert!(
             expected.contains(&format!("`{must}`")),
             "`{must}` is not named"
         );
     }
-    assert!(named >= 3);
 }
