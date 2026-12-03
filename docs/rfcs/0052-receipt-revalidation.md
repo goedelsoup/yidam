@@ -84,7 +84,7 @@ be a field a person can write.
 
 ### 1.4 An output that stamps its own input commit
 
-The step's environment carries [`YIDAM_INPUT_COMMIT`](../../yidam/cli/src/cmd/run/exec.rs#L470), the commit the step read. city-engine's
+The step's environment carries [`YIDAM_INPUT_COMMIT`](../../yidam/cli/src/cmd/run/exec.rs#L491), the commit the step read. city-engine's
 `engine-state` calculator writes it into the output it produces, as `input_commit:`. Measured
 over the whole of city-engine's history on 2026-11-20:
 
@@ -144,7 +144,7 @@ A step that is not fresh runs. It reproduced the committed receipt when all thre
 - the parent holds a receipt for the step;
 - `outputs_already_committed` is true, so every file it produced is the parent's bytes;
 - the receipt it would write equals the parent's receipt in every field outside `input_state`
-  and `input`.
+  and `input`, and in `input.reads`, the declaration.
 
 The third test is the one that matters. Identical bytes are not enough. A receipt also records
 what produced the output and which files it wrote: `format_version`, `outputs`, `version`,

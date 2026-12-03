@@ -51,6 +51,11 @@ Corpus nodes represent derived knowledge; catalog nodes represent its provenance
 from a corpus node to a catalog node reads as "this concept draws on this source." Catalog
 nodes do not contain derived knowledge — only enough to locate and characterize the source.
 
+**A label tells a node from its siblings.** `label-shared` warns on two instances of one class,
+or two classes, whose labels match once case and prose punctuation are folded. Signs, digits,
+decimal points and a leading `?` are kept. A pair is not reported once either links the other,
+by a `links:` entry or, between classes, an `edges:` target. [why](GRAPH.evidence.md#label-shared)
+
 ### An open question is marked in its label
 
 **A node whose `label` begins with `?` is a question the corpus has not closed:**
@@ -155,6 +160,11 @@ that entry's standing, not the node's. Beside one, `source` must resolve as a li
 said nothing about properties and none are checked; a class with no `edges:` has said nothing
 about edges and none are licensed. The same rule decides which classes are source classes for
 `orphan-in`. [why](GRAPH.evidence.md#silence-is-not-a-contract)
+
+**Two classes of one shape cannot be told apart by their instances.** `class-shape-shared`
+warns on each when both declare the same properties, by name and `type`, and the same edges, by
+relationship, target and direction, a self-edge counting as self. A class with no `properties:`
+is not compared. Declaring what differs clears it. [why](GRAPH.evidence.md#class-shape-shared)
 
 ### Which classes are source classes, and which end declares it
 

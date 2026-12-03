@@ -1455,6 +1455,46 @@ fn doctor_warns_about_a_notes_ref_no_remote_fetches() {
         "{c}"
     );
 
+    // Follow the printed remedy (#2077) against a remote that has never held the ref: its
+    // leading `git` steps, run as printed, must clear the warning and must not fail.
+    let remedy = c["remedy"].as_str().expect("a warning with a remedy");
+    let remote = tempfile::tempdir().unwrap();
+    common::git::git(remote.path(), &["init", "-q", "--bare"]);
+    common::git::git(
+        &e.path(),
+        &[
+            "remote",
+            "set-url",
+            "shared",
+            remote.path().to_str().unwrap(),
+        ],
+    );
+    let steps: Vec<&str> = remedy
+        .split("; ")
+        .take_while(|s| s.starts_with("git "))
+        .collect();
+    assert_eq!(steps.len(), 2, "{remedy}");
+    for step in steps {
+        let argv: Vec<&str> = step
+            .split_whitespace()
+            .skip(1)
+            .map(|w| w.trim_matches('\''))
+            .collect();
+        let o = common::git::raw(&e.path(), &argv);
+        assert!(
+            o.status.success(),
+            "`{step}` failed: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+    assert!(
+        !doctor_check(&e, "computed")["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("refs/notes/yidam-runs"),
+        "the remedy was followed, and the warning stayed"
+    );
+    git(&e.path(), &["config", "--unset-all", "remote.shared.fetch"]);
     git(
         &e.path(),
         &[
@@ -1581,6 +1621,64 @@ fn a_manifest_that_tries_to_declare_a_destination_does_not_run() {
                  executor does not read:\n{out}{err}"
             );
         }
+    }
+}
+
+/// A script that is on disk and not committed stops the dry run as well as the real run (#2071).
+///
+/// The manifest is read from the working tree and the step's files from the commit, so an
+/// uncommitted script used to be planned and then exit 127 blaming the shell.
+#[test]
+fn an_uncommitted_script_stops_the_dry_run_and_the_real_run() {
+    // A step with no `after`: the dry run reports one that waits on another as `unknown`
+    // without materializing it, so only a root step reaches the guard there.
+    let (example, step) = every_argv_capability()
+        .into_iter()
+        .find(|(example, step)| {
+            let e = Example::materialize_runnable(example);
+            let text = std::fs::read_to_string(e.path().join(".yidam/capabilities.toml"))
+                .expect("the manifest");
+            let has_after = std::cell::Cell::new(false);
+            in_table(&text, step, |t| {
+                has_after.set(t.lines().any(|l| l.starts_with("after")));
+                t.to_string()
+            });
+            !has_after.get()
+        })
+        .expect("an example declares an argv capability with no `after`");
+    let e = Example::materialize_runnable(&example);
+    let script = ".yidam/capabilities/uncommitted-probe.sh";
+    std::fs::write(e.path().join(script), "exit 0\n").expect("writing the script");
+    let manifest = e.path().join(".yidam/capabilities.toml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest");
+    let rewritten = in_table(&text, &step, |t| {
+        with_run(t, &format!("run    = [\"sh\", \"{script}\"]"))
+    });
+    assert_ne!(
+        rewritten, text,
+        "`{step}` in {example} spells its `run` differently"
+    );
+    std::fs::write(&manifest, rewritten).expect("rewriting the manifest");
+    git(&e.path(), &["add", ".yidam/capabilities.toml"]);
+    git(
+        &e.path(),
+        &[
+            "commit",
+            "-m",
+            "scaffold: a manifest naming an uncommitted script",
+        ],
+    );
+
+    for args in [vec!["run", "--dry-run", &step], vec!["run", &step]] {
+        let (out, err, code) = e.run(&args);
+        assert_ne!(
+            code, 0,
+            "{args:?} accepted an uncommitted script:\n{out}{err}"
+        );
+        assert!(
+            err.contains("Commit it") && err.contains(script),
+            "{args:?} did not say to commit the script:\n{out}{err}"
+        );
     }
 }
 
