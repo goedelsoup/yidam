@@ -229,6 +229,10 @@ pub struct Committed {
     pub branch: String,
     pub commit: String,
     pub subject: String,
+    /// The REGEN files the commit refreshed beyond the outputs and the receipt. The restore
+    /// line names them: they differ from HEAD in the checkout as much as the outputs do.
+    #[serde(skip)]
+    pub folded: Vec<String>,
 }
 
 /// `yidam run`'s arguments (#1629).
@@ -861,6 +865,7 @@ impl Batch {
                         branch: branch.to_string(),
                         commit: commit.clone(),
                         subject: built.subject.clone(),
+                        folded: built.folded.clone(),
                     });
                 }
             }
@@ -1461,6 +1466,8 @@ pub(crate) fn digest_of(root: &Path, rel: &str) -> String {
 pub(crate) struct Built {
     pub sha: String,
     pub subject: String,
+    /// The paths `fold_blocks` refreshed.
+    pub folded: Vec<String>,
 }
 
 /// Build the outputs and the receipt as one commit object on `parent`, writing no ref.
@@ -1648,8 +1655,8 @@ fn build(
         return Ok(None);
     }
 
-    let folded = if fold == Fold::Off {
-        Vec::new()
+    let (folded, folded_paths) = if fold == Fold::Off {
+        (Vec::new(), Vec::new())
     } else {
         fold_blocks(root, &index, parent, landing, fold == Fold::Said)?
     };
@@ -1671,7 +1678,11 @@ fn build(
         );
     }
     let sha = commit_tree(root, &tree, parent, &message, (AUTHOR_NAME, AUTHOR_EMAIL))?;
-    Ok(Some(Built { sha, subject }))
+    Ok(Some(Built {
+        sha,
+        subject,
+        folded: folded_paths,
+    }))
 }
 
 /// Refresh the REGEN blocks `landing` makes stale into `index`, and return one line per block.
@@ -1684,25 +1695,25 @@ fn fold_blocks(
     parent: &str,
     landing: &[(String, Vec<u8>)],
     say: bool,
-) -> Result<Vec<String>> {
+) -> Result<(Vec<String>, Vec<String>)> {
     let fold = match crate::cmd::fold_for(root, parent, landing) {
         Ok(Some(fold)) => fold,
-        Ok(None) if !say => return Ok(Vec::new()),
-        Err(_) if !say => return Ok(Vec::new()),
+        Ok(None) if !say => return Ok((Vec::new(), Vec::new())),
+        Err(_) if !say => return Ok((Vec::new(), Vec::new())),
         Ok(None) => {
             eprintln!(
                 "note: a shallow clone cannot generate REGEN blocks, so this step landed without \
                  them. After `git fetch --unshallow`, sync the checkout and run \
                  `yidam regen --fold`."
             );
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         Err(e) => {
             eprintln!(
                 "note: the REGEN blocks could not be refreshed for this step ({e:#}), so it \
                  landed without them. Sync the checkout and run `yidam regen --fold`."
             );
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
     };
     for (path, bytes) in &fold.files {
@@ -1726,7 +1737,8 @@ fn fold_blocks(
             None,
         )?;
     }
-    Ok(fold.lines)
+    let paths = fold.files.iter().map(|(p, _)| p.clone()).collect();
+    Ok((fold.lines, paths))
 }
 
 /// Land the outputs and the receipt as one commit on `branch`.
@@ -1777,6 +1789,7 @@ fn commit(
         branch: target.to_string(),
         commit: short_of(root, &built.sha),
         subject: built.subject,
+        folded: built.folded,
     }))
 }
 
@@ -1942,7 +1955,7 @@ fn render(r: &RunReport) -> String {
             .any(|s| s.route == route.as_str() && s.committed.is_some())
     };
     if landed_on(Route::Branch) {
-        let taken: Vec<&str> = r
+        let mut taken: Vec<&str> = r
             .steps
             .iter()
             .filter(|s| s.route == Route::Branch.as_str() && s.committed.is_some())
@@ -1951,12 +1964,18 @@ fn render(r: &RunReport) -> String {
                     .iter()
                     .map(String::as_str)
                     .chain(std::iter::once(s.receipt.as_str()))
+                    .chain(
+                        s.committed
+                            .iter()
+                            .flat_map(|c| c.folded.iter().map(String::as_str)),
+                    )
             })
             .collect();
+        taken.dedup();
         let _ = write!(
             out,
             "\n\nYour working tree and index were not touched, which means they are now behind \
-             HEAD —\nthe paths above will read as deleted until you take them:\n\n    \
+             HEAD —\nthe paths below differ from HEAD until you take them:\n\n    \
              git restore --source=HEAD --worktree --staged -- {}\n\n\
              Nothing was synthesized, no node was authored, and no claim was re-tagged.",
             taken.join(" ")
@@ -2120,6 +2139,7 @@ mod tests {
                 },
                 commit: "def5678".into(),
                 subject: format!("{verb}: {name} — 2 files at abc1234"),
+                folded: vec![],
             }),
             noted: None,
             unchanged_outputs: false,
@@ -2182,6 +2202,28 @@ mod tests {
         ));
         assert!(out.contains("git restore"), "{out}");
         assert!(!out.contains("Nothing merges itself"), "{out}");
+    }
+
+    /// The restore line names the REGEN files the commit refreshed, and does not say "deleted"
+    /// of paths that were only modified (#2076).
+    #[test]
+    fn the_restore_line_names_the_folded_files_and_does_not_say_deleted() {
+        let mut s = step(
+            "feeds",
+            Route::Branch,
+            "compute",
+            Outcome::Ran,
+            Freshness::Stale,
+        );
+        s.committed.as_mut().unwrap().folded = vec![".yidam/corpus/README.md".into()];
+        let out = render(&plan(false, vec![s]));
+        assert!(
+            out.contains(
+                "-- .yidam/computed/feeds.yml .yidam/runs/feeds.yml .yidam/corpus/README.md"
+            ),
+            "the restore line leaves out the folded file:\n{out}"
+        );
+        assert!(!out.contains("read as deleted"), "{out}");
     }
 
     /// A plan that landed on both routes says both things, and the `git restore` names only
