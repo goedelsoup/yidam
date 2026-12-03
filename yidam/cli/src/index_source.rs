@@ -146,14 +146,21 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 /// How many corpus files in `root` differ from `commit`: tracked files changed since it,
 /// committed or not, and files git has not been told about. `None` when git cannot say.
 ///
-/// The freshness count for a shared index. The local count compares file mtimes against the
-/// build time, which a main checkout's history makes meaningful and a worktree's does not:
+/// The freshness count for a shared index. A local index's count also asks whether each of
+/// these was written after the build (#2064), which in a worktree means nothing:
 /// `git worktree add` writes every file after the main index was built, so by mtime a worktree
 /// checked out a minute ago has changed everything.
 pub fn corpus_changed_since(root: &Path, commit: &str) -> Option<usize> {
+    corpus_paths_changed_since(root, commit).map(|paths| paths.len())
+}
+
+/// The corpus files [`corpus_changed_since`] counts, relative to `root`. A file deleted since
+/// `commit` is among them, and is no longer on disk.
+pub fn corpus_paths_changed_since(root: &Path, commit: &str) -> Option<Vec<PathBuf>> {
     let corpus = Path::new(".yidam").join("corpus");
+    // `--relative`, so both lists name a path from `root` and not from the repository's top.
     let changed = Git::new(root)
-        .args(["diff", "--name-only"])
+        .args(["diff", "--name-only", "--relative"])
         .rev(commit)
         .paths([&corpus])
         .lines()?;
@@ -161,7 +168,13 @@ pub fn corpus_changed_since(root: &Path, commit: &str) -> Option<usize> {
         .args(["ls-files", "--others", "--exclude-standard"])
         .paths([&corpus])
         .lines()?;
-    Some(changed.len() + untracked.len())
+    Some(
+        changed
+            .into_iter()
+            .chain(untracked)
+            .map(PathBuf::from)
+            .collect(),
+    )
 }
 
 /// `indexed_commit` out of `dir/meta.json`, when there is an index there that says one.

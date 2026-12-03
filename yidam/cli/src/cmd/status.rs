@@ -440,8 +440,17 @@ pub fn index_status(root: Option<&std::path::Path>, format: crate::report::Forma
 ///
 /// For a shared index, by commit: every file in a linked worktree was written when the
 /// worktree was checked out, after the main index was built, so by mtime a fresh worktree has
-/// changed all of them (RFC-0069). For a local index, and wherever git cannot answer, by mtime
-/// as before.
+/// changed all of them (RFC-0069).
+///
+/// For a local index, by commit *and* by mtime (#2064). By mtime alone, a file restored byte
+/// for byte, or rewritten by a branch switched away and back, counted as changed. By commit
+/// alone, a file the index was built from while it was uncommitted counted as changed until
+/// the next build. So a file counts when it differs from the indexed commit and was written
+/// after the build, or is gone. A file that differs and was not written since is what the
+/// index read; a file written since that matches the commit is what the index read too.
+///
+/// By mtime as before wherever git cannot answer: no `indexed_commit`, a commit this
+/// repository no longer has, or a corpus that is not a git repository.
 fn stale_corpus_files(
     root: &Path,
     source: Option<&str>,
@@ -450,9 +459,34 @@ fn stale_corpus_files(
 ) -> usize {
     let by_commit = match (source, meta["indexed_commit"].as_str()) {
         (Some("shared"), Some(commit)) => crate::index_source::corpus_changed_since(root, commit),
+        (_, Some(commit)) => {
+            crate::index_source::corpus_paths_changed_since(root, commit).map(|paths| {
+                paths
+                    .iter()
+                    .filter(|p| written_since(&root.join(p), generated_at))
+                    .count()
+            })
+        }
         _ => None,
     };
     by_commit.unwrap_or_else(|| count_stale_corpus_files(&yidam_corpus_dir(root), generated_at))
+}
+
+/// Was `path` written after `generated_at`, or is it gone? A deletion has no mtime to read, and
+/// an index that still holds the file is behind either way.
+fn written_since(path: &Path, generated_at: u64) -> bool {
+    match std::fs::metadata(path) {
+        Err(_) => true,
+        Ok(m) => modified_after(&m, generated_at),
+    }
+}
+
+fn modified_after(m: &std::fs::Metadata, generated_at: u64) -> bool {
+    m.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() > generated_at)
+        .unwrap_or(false)
 }
 
 fn count_stale_corpus_files(corpus: &Path, generated_at: u64) -> usize {
@@ -465,10 +499,7 @@ fn count_stale_corpus_files(corpus: &Path, generated_at: u64) -> usize {
         .filter(|e| e.file_type().is_file())
         .filter(|e| {
             e.metadata()
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() > generated_at)
+                .map(|m| modified_after(&m, generated_at))
                 .unwrap_or(false)
         })
         .count()
@@ -525,6 +556,99 @@ impl IndexStatusArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod local_index_staleness {
+        use super::*;
+        use crate::git::fixture::{commit, git, git_out, init, write};
+
+        const BUILT: u64 = 1_800_000_000;
+
+        /// Set `rel`'s mtime to before or after the build, whatever the clock says.
+        fn stamp(root: &Path, rel: &str, secs: u64) {
+            let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+            std::fs::File::options()
+                .write(true)
+                .open(root.join(rel))
+                .unwrap()
+                .set_modified(t)
+                .unwrap();
+        }
+
+        fn stale(root: &Path, commit: Option<&str>) -> usize {
+            let meta = match commit {
+                Some(c) => serde_json::json!({ "indexed_commit": c }),
+                None => serde_json::json!({}),
+            };
+            stale_corpus_files(root, Some("local"), &meta, BUILT)
+        }
+
+        /// A corpus with one committed node, indexed at its commit, every file older than the
+        /// build.
+        fn built(tmp: &Path) -> String {
+            init(tmp);
+            write(tmp, ".yidam/corpus/a/x.yml", "id: x");
+            write(tmp, ".yidam/corpus/a/y.yml", "id: y");
+            commit(tmp, "genesis: test");
+            stamp(tmp, ".yidam/corpus/a/x.yml", BUILT - 100);
+            stamp(tmp, ".yidam/corpus/a/y.yml", BUILT - 100);
+            git_out(tmp, &["rev-parse", "--short", "HEAD"])
+        }
+
+        /// The issue's table, step for step (#2064).
+        #[test]
+        fn a_file_restored_byte_for_byte_has_not_changed() {
+            let tmp = tempfile::tempdir().unwrap();
+            let c = built(tmp.path());
+            assert_eq!(stale(tmp.path(), Some(&c)), 0);
+
+            write(tmp.path(), ".yidam/corpus/a/x.yml", "id: x\nedited: true");
+            stamp(tmp.path(), ".yidam/corpus/a/x.yml", BUILT + 100);
+            assert_eq!(stale(tmp.path(), Some(&c)), 1);
+
+            git(tmp.path(), &["checkout", "--", ".yidam/corpus/a/x.yml"]);
+            stamp(tmp.path(), ".yidam/corpus/a/x.yml", BUILT + 200);
+            assert_eq!(stale(tmp.path(), Some(&c)), 0);
+            // By mtime, the count this replaced, the same tree reads as one change.
+            assert_eq!(stale(tmp.path(), None), 1);
+        }
+
+        /// An index built while a file was uncommitted read that file as it is.
+        #[test]
+        fn a_file_uncommitted_at_the_build_and_untouched_since_has_not_changed() {
+            let tmp = tempfile::tempdir().unwrap();
+            let c = built(tmp.path());
+            write(tmp.path(), ".yidam/corpus/a/x.yml", "id: x\nedited: true");
+            stamp(tmp.path(), ".yidam/corpus/a/x.yml", BUILT - 50);
+            write(tmp.path(), ".yidam/corpus/a/z.yml", "id: z");
+            stamp(tmp.path(), ".yidam/corpus/a/z.yml", BUILT - 50);
+            assert_eq!(stale(tmp.path(), Some(&c)), 0);
+
+            stamp(tmp.path(), ".yidam/corpus/a/z.yml", BUILT + 50);
+            assert_eq!(stale(tmp.path(), Some(&c)), 1);
+        }
+
+        /// A commit since the build counts, and so does a deletion, which has no mtime.
+        #[test]
+        fn a_committed_change_and_a_deletion_both_count() {
+            let tmp = tempfile::tempdir().unwrap();
+            let c = built(tmp.path());
+            write(tmp.path(), ".yidam/corpus/a/x.yml", "id: x\nedited: true");
+            commit(tmp.path(), "refine: x");
+            stamp(tmp.path(), ".yidam/corpus/a/x.yml", BUILT + 100);
+            std::fs::remove_file(tmp.path().join(".yidam/corpus/a/y.yml")).unwrap();
+            assert_eq!(stale(tmp.path(), Some(&c)), 2);
+        }
+
+        /// A commit git cannot find falls back to mtime rather than reading as nothing changed.
+        #[test]
+        fn an_unknown_commit_falls_back_to_mtime() {
+            let tmp = tempfile::tempdir().unwrap();
+            built(tmp.path());
+            stamp(tmp.path(), ".yidam/corpus/a/x.yml", BUILT + 100);
+            assert_eq!(stale(tmp.path(), Some("0000000")), 1);
+            assert_eq!(stale(tmp.path(), Some(crate::git::UNKNOWN_COMMIT)), 1);
+        }
+    }
 
     #[test]
     fn unix_epoch_is_1970_01_01() {
