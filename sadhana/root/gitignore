@@ -81,6 +81,13 @@ dist/
 # the index in git, and `.yidam/index.lock` is the only part that travels (#895).
 .yidam/index/
 
+# The other half of the same build. `yidam embed` writes one JSON record per node and per
+# catalog source here, and `index-build` reads all of it; `directories.md` calls this and
+# `.yidam/index/` "a re-encoding of the corpus". The reason the index is ignored whole holds
+# here unchanged: a `git add -A` after an embed would stage hundreds of records (897 files,
+# 5.4 MB in one derived repository) that are stale as soon as a node changes (#2066).
+.yidam/embeddings/
+
 # Dependencies `yidam tonpa` unpacks, one directory per name, fetched or pinned. A build
 # product: `.yidam/tonpa.toml` and `.yidam/tonpa/tonpa.lock` beside them are the record, and
 # `yidam tonpa install` rebuilds the directories from it. One pinned corpus left 813 untracked
