@@ -1031,8 +1031,14 @@ do, cannot tell `"cardinality": null` from no `cardinality` at all, so a case co
 was absent and check nothing. A key holding null is present, and so is one holding `""`. The
 parent must exist: `edges.9.cardinality` against two edges is a failure, not an absence.
 
+**`presentAt` is the counterpart: dotted paths whose last key must be present, null allowed**
+(#2044). It is how a case holds a key the contract makes null rather than absent below the top
+level, as `origin` is on a `query` result. `equalsAt` cannot, for the same reason: its null
+passes on a missing key. The parent must exist here too. Over every item of an array, `each`
+already asserts presence.
+
 **An `expect` block holds these keys and no others:** `fields`, `equals`, `equalsAt`,
-`nonEmpty`, `count`, `each`, `everyItemHas`, `absentAt` and `refused`. A harness MUST fail a
+`nonEmpty`, `count`, `each`, `everyItemHas`, `absentAt`, `presentAt` and `refused`. A harness MUST fail a
 case carrying any other, rather than skip it. A case whose assertion the harness does not read
 passes there while saying more than anything checks.
 
