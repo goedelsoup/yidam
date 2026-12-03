@@ -210,6 +210,7 @@ const sidebar = [
       { slug: 'rfcs/0070-a-gate-reads-the-staged-tree', label: '0070 · a gate reads the staged tree' },
       { slug: 'rfcs/0071-a-class-declares-its-metrics', label: '0071 · a class declares its metrics' },
       { slug: 'rfcs/0072-an-edge-declares-how-many', label: '0072 · an edge declares how many' },
+      { slug: 'rfcs/0073-a-profile-drafts-a-table-declaration', label: '0073 · a profile drafts a table declaration' },
     ],
   },
   {
