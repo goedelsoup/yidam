@@ -1470,8 +1470,9 @@ Every pin in one repository goes to one `git cat-file` process.
 
 `prose-commit-unpinned` (Warn) reads node and catalog prose under `.yidam/` for "at <hex>". It
 reports a commit that this repository does not have, and names the `path` dependency it resolves
-in. A commit in this repository is left alone, and `docs/` is not read. Move the read into a
-`file` location with `commit` and `repo`.
+in. A commit in this repository is left alone, and `docs/` is not read. A number found nowhere,
+such as a site number or a date, is not reported. Move the read into a `file` location with
+`commit` and `repo`.
 
 ### Where a fetch stops
 

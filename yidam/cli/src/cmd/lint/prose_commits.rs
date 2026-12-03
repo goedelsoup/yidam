@@ -92,7 +92,7 @@ fn detail(hex: &str, owners: &[String]) -> String {
 ///
 /// `None` when git cannot run here, which reports nothing rather than every commit foreign.
 /// In a shallow clone a commit found nowhere has not shown it is missing, so only the ones a
-/// dependency has are kept.
+/// dependency has are kept. A token of decimal digits found nowhere is dropped in any clone.
 fn foreign(root: &Path, sightings: &[(&str, String)]) -> Option<BTreeMap<String, Vec<String>>> {
     let mut hexes: Vec<String> = sightings.iter().map(|(_, h)| h.clone()).collect();
     hexes.sort();
@@ -127,6 +127,9 @@ fn foreign(root: &Path, sightings: &[(&str, String)]) -> Option<BTreeMap<String,
     if crate::git::is_shallow(root) {
         owners.retain(|_, o| !o.is_empty());
     }
+    // A number found nowhere has not shown it is a commit: "at 04187100" is a stream gauge's
+    // site number as readily (#2050). One a dependency has is still kept, with its owner.
+    owners.retain(|hex, o| !o.is_empty() || hex.bytes().any(|b| b.is_ascii_alphabetic()));
     Some(owners)
 }
 
@@ -252,6 +255,16 @@ mod tests {
             "{}",
             c.violations[0].detail
         );
+    }
+
+    #[test]
+    fn a_number_found_nowhere_is_not_reported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (here, _, _) = pair(tmp.path());
+        let text = "Gauged at 04187100, read at 19920713 and At 123456789012.\n";
+        let nodes = [node(".yidam/nodes/n.md", text)];
+        let c = check(&here, &nodes, &[]);
+        assert!(c.passed(), "{:?}", c.violations);
     }
 
     #[test]
