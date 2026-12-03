@@ -491,6 +491,14 @@
       "violations": []
     },
     {
+      "id": "label-shared",
+      "title": "Two instances of one class, or two classes, under one label",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "missing-description",
       "title": "Instance with no description",
       "severity": "warn",
@@ -689,6 +697,14 @@
     {
       "id": "class-asserts-purpose",
       "title": "Class definition asserts a purpose rather than describing a kind",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "class-shape-shared",
+      "title": "Two classes that declare the same properties and edges",
       "severity": "warn",
       "rationale": "<RATIONALE>",
       "escalation_eligible": false,
