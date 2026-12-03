@@ -116,6 +116,42 @@ pub struct OntEdge {
     pub direction: String,
     #[serde(default)]
     pub description: String,
+    /// The edge's `cardinality:` as written, absent when the edge declares none (RFC-0072 §5).
+    ///
+    /// **What the file says, not what `lint` thinks of it.** A value outside the four, or one
+    /// that disagrees with another entry of its group, is shown as written; whether it bounds
+    /// anything is `edge-cardinality-invalid`'s answer. A value that is not a string reads as
+    /// absent, as every reader of the key reads it (RFC-0072 §2). Omitted rather than empty, so
+    /// a class that declares no bound serialises exactly as it did before the key existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cardinality: Option<String>,
+}
+
+/// One `metrics:` entry the reader kept, as this report serialises it (RFC-0071 §5).
+///
+/// **Kept, not valid.** An entry is here when it is a mapping with a usable `name` — a string,
+/// not empty after trimming — whether or not `metric-declaration-invalid` reports it, so a
+/// consumer of this report sees what the lint sees (RFC-0071, Open questions 4). Every other
+/// key is the entry's own, as written, and is omitted when the entry does not declare it or
+/// declares it with a value that is not a string: an empty `over` would read as a property
+/// named nothing.
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+pub struct OntMetric {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The `unit:` of the property `over` names, inherited rather than restated (RFC-0071 §1).
+    /// Absent on a `count`, which counts instances, and when `over` names no property that
+    /// declares a unit. The report's property carries no unit, so this is where a reader of
+    /// the report first sees one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -125,6 +161,49 @@ pub struct GraphClass {
     pub description: String,
     pub properties: Vec<OntProperty>,
     pub edges: Vec<OntEdge>,
+    /// The class's metrics, in declaration order, or absent when the reader kept none — so a
+    /// class with no `metrics:` serialises exactly as it did before the key existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metrics: Vec<OntMetric>,
+}
+
+/// The metrics `class` declares, as [`OntMetric`] describes them.
+///
+/// The `name` rule is [`crate::corpus::Class::metric_verdicts`]'s, so an entry this report
+/// leaves out is exactly one `lint` names by position rather than by name.
+fn kept_metrics(class: &crate::corpus::Class) -> Vec<OntMetric> {
+    let text = |entry: &serde_yaml::Mapping, key: &str| {
+        entry
+            .get(key)
+            .and_then(serde_yaml::Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    class
+        .metric_verdicts()
+        .into_iter()
+        .zip(&class.metrics)
+        .filter_map(|(verdict, entry)| {
+            let name = verdict.name?;
+            let entry = entry.as_mapping()?;
+            let aggregate = text(entry, "aggregate");
+            let over = text(entry, "over");
+            let unit = over
+                .as_deref()
+                .filter(|_| aggregate.as_deref() != Some("count"))
+                .and_then(|o| class.properties.iter().find(|p| p.name == o))
+                .map(|p| p.unit.clone())
+                .filter(|u| !u.is_empty());
+            Some(OntMetric {
+                name,
+                aggregate,
+                over,
+                by: text(entry, "by"),
+                description: text(entry, "description"),
+                unit,
+            })
+        })
+        .collect()
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -319,8 +398,14 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
                     target: e.target.clone(),
                     direction: e.direction.clone().unwrap_or_default(),
                     description: e.description.clone(),
+                    cardinality: e
+                        .cardinality
+                        .as_ref()
+                        .and_then(serde_yaml::Value::as_str)
+                        .map(str::to_string),
                 })
                 .collect(),
+            metrics: kept_metrics(c),
         })
         .collect();
 
@@ -726,6 +811,96 @@ mod tests {
         assert_eq!(c.edges[0].relationship, "reads");
         assert_eq!(c.edges[0].target, "gauge");
         assert_eq!(c.edges[0].direction, "out");
+    }
+
+    /// RFC-0071 §5 and RFC-0072 §5: a class's metrics, each with the unit it inherits, and an
+    /// edge's bound reach the report as written.
+    #[test]
+    fn a_class_carries_its_metrics_and_its_edge_bounds() {
+        let (_t, root, corpus) = corpus();
+        write(
+            &corpus.join("case_report.ont.yml"),
+            "class: case_report\nlabel: Case report\ndescription: A report.\n\
+             properties:\n  - name: cases\n    type: integer\n    unit: cases\n    \
+             description: Cases.\n\
+             \x20 - name: region\n    type: string\n    description: Where.\n\
+             edges:\n  - relationship: reported-in\n    target: region\n    cardinality: one\n\
+             \x20 - relationship: cites\n    target: source\n\
+             metrics:\n  - name: total_cases\n    aggregate: sum\n    over: cases\n    \
+             by: region\n    description: Cases per region.\n\
+             \x20 - name: reports\n    aggregate: count\n    over: cases\n",
+        );
+        let r = graph_data(&Corpus::open(&root));
+        let c = serde_json::to_value(&r.classes[0]).unwrap();
+        assert_eq!(
+            c["metrics"],
+            serde_json::json!([
+                {"name": "total_cases", "aggregate": "sum", "over": "cases", "by": "region",
+                 "description": "Cases per region.", "unit": "cases"},
+                {"name": "reports", "aggregate": "count", "over": "cases"},
+            ]),
+            "a count inherits no unit; a sum inherits its property's"
+        );
+        assert_eq!(c["edges"][0]["cardinality"], "one");
+        assert!(
+            c["edges"][1].get("cardinality").is_none(),
+            "an edge that declares no bound has no key: {}",
+            c["edges"][1]
+        );
+    }
+
+    /// A class that declares neither serialises exactly as it did before either key existed.
+    #[test]
+    fn a_class_without_metrics_or_bounds_is_unchanged() {
+        let (_t, root, corpus) = corpus();
+        write(
+            &corpus.join("concept.ont.yml"),
+            "class: concept\nlabel: Concept\ndescription: A unit.\n\
+             edges:\n  - relationship: reads\n    target: gauge\n",
+        );
+        let r = graph_data(&Corpus::open(&root));
+        let c = serde_json::to_value(&r.classes[0]).unwrap();
+        assert_eq!(
+            c,
+            serde_json::json!({
+                "class": "concept", "label": "Concept", "description": "A unit.",
+                "properties": [],
+                "edges": [{"relationship": "reads", "target": "gauge", "direction": "",
+                           "description": ""}],
+            })
+        );
+    }
+
+    /// RFC-0071, Open questions 4: an entry is kept when it has a usable name, whether or not
+    /// the lint reports it. One without a name, or not a mapping, is left out; a key of the
+    /// wrong shape reads as absent, and so does a bound that is not a string (RFC-0072 §2).
+    #[test]
+    fn an_invalid_metric_with_a_name_is_kept_as_written() {
+        let (_t, root, corpus) = corpus();
+        write(
+            &corpus.join("case_report.ont.yml"),
+            "class: case_report\nlabel: Case report\ndescription: A report.\n\
+             properties:\n  - name: share\n    type: number\n    unit: percent\n    \
+             description: A share.\n\
+             edges:\n  - relationship: cites\n    target: source\n    cardinality: several\n\
+             \x20 - relationship: cites\n    target: report\n    cardinality: [one]\n\
+             metrics:\n  - name: total_share\n    aggregate: sum\n    over: share\n\
+             \x20 - name: guess\n    aggregate: median\n    over: nothing\n    by: [region]\n\
+             \x20 - aggregate: count\n\
+             \x20 - name: \"  \"\n    aggregate: count\n\
+             \x20 - just a string\n",
+        );
+        let r = graph_data(&Corpus::open(&root));
+        let c = serde_json::to_value(&r.classes[0]).unwrap();
+        assert_eq!(
+            c["metrics"],
+            serde_json::json!([
+                {"name": "total_share", "aggregate": "sum", "over": "share", "unit": "percent"},
+                {"name": "guess", "aggregate": "median", "over": "nothing"},
+            ])
+        );
+        assert_eq!(c["edges"][0]["cardinality"], "several", "shown as written");
+        assert!(c["edges"][1].get("cardinality").is_none(), "not a string");
     }
 
     /// The distinction `missing-property` gates on has to survive into the report, or the

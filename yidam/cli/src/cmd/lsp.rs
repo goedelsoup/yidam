@@ -2036,6 +2036,113 @@ mod tests {
         assert_eq!(on_disk(&root, "concept/a.yml"), saved);
     }
 
+    /// RFC-0072 §6: link completion is unchanged for edges that declare a bound. The same
+    /// fixture with `cardinality:` on every edge answers both positions exactly as without.
+    #[test]
+    fn a_declared_cardinality_leaves_completion_as_it_was() {
+        let answers = |root: &Path| {
+            let text = on_disk(root, "concept/a.yml");
+            let typed = format!("{text}  - relationship: measured-by\n    target: \n");
+            (
+                complete(root, "concept/a.yml", &text, 4, 20),
+                complete(root, "concept/a.yml", &text, 5, 14),
+                complete(root, "concept/a.yml", &typed, 7, 12),
+            )
+        };
+        let (_t, plain) = completion_fixture();
+        let (_u, bounded) = completion_fixture();
+        let class = bounded.join(".yidam/corpus/concept.ont.yml");
+        let text = std::fs::read_to_string(&class).unwrap();
+        let with = text
+            .replace(
+                "direction: out\n    description: A bare association.\n",
+                "direction: out\n    description: A bare association.\n    cardinality: one\n",
+            )
+            .replace(
+                "direction: out\n    description: A gauge measures this.\n",
+                "direction: out\n    cardinality: zero-or-one\n    description: A gauge measures this.\n",
+            )
+            .replace(
+                "direction: in\n",
+                "direction: in\n    cardinality: many\n",
+            );
+        assert_eq!(with.matches("cardinality:").count(), 3, "{with}");
+        std::fs::write(&class, with).unwrap();
+
+        let (bounded_answers, plain_answers) = (answers(&bounded), answers(&plain));
+        assert_eq!(
+            labels(&bounded_answers.0),
+            ["measured-by", "relates-to", "mentions"]
+        );
+        assert_eq!(bounded_answers, plain_answers);
+    }
+
+    /// `declared_out` reads an edge that declares a bound as it reads one that does not: by
+    /// its direction alone, with no direction meaning `out`.
+    #[test]
+    fn declared_out_reads_an_edge_that_declares_a_bound() {
+        let (_t, root) = completion_fixture();
+        std::fs::write(
+            root.join(".yidam/corpus/concept.ont.yml"),
+            "class: concept\nlabel: Concept\ndescription: A unit.\nedges:\n\
+             \x20 - relationship: relates-to\n    target: concept\n    cardinality: one\n\
+             \x20 - relationship: measured-by\n    target: gauge\n    direction: out\n    \
+             cardinality: many\n\
+             \x20 - relationship: observed-by\n    target: gauge\n    direction: in\n    \
+             cardinality: one\n",
+        )
+        .unwrap();
+        let graph = graph_data(&crate::corpus::Corpus::open(&root));
+        let out: Vec<(&str, Option<&str>)> = declared_out(&graph, "concept", None)
+            .iter()
+            .map(|e| (e.relationship.as_str(), e.cardinality.as_deref()))
+            .collect();
+        assert_eq!(
+            out,
+            [("relates-to", Some("one")), ("measured-by", Some("many"))]
+        );
+        assert_eq!(
+            declared_out(&graph, "concept", Some("relates-to")).len(),
+            1,
+            "a bound does not hide the edge from the relationship filter"
+        );
+    }
+
+    /// RFC-0071 §6 and RFC-0072 §6: the three class checks reach the editor as diagnostics on
+    /// the class file, as every lint check does, with each check's own level.
+    #[test]
+    fn the_metric_and_cardinality_checks_are_diagnostics_on_the_class_file() {
+        let (_t, root) = fixture();
+        let class = "class: concept\nlabel: Concept\ndescription: A unit of understanding.\n\
+                     properties:\n  - name: share\n    type: number\n    unit: percent\n    \
+                     description: A share.\n\
+                     edges:\n  - relationship: relates-to\n    target: concept\n    \
+                     cardinality: one\n\
+                     \x20 - relationship: relates-to\n    target: concept\n    \
+                     direction: out\n    cardinality: many\n\
+                     metrics:\n  - name: total_share\n    aggregate: sum\n    over: share\n\
+                     \x20 - name: middle\n    aggregate: median\n    over: share\n";
+        std::fs::write(root.join(".yidam/corpus/concept.ont.yml"), class).unwrap();
+        let out = exchange(&root, vec![open(&root, "concept.ont.yml", class)]);
+        let mine = out
+            .iter()
+            .filter(|m| m["method"] == "textDocument/publishDiagnostics")
+            .find(|m| m["params"]["uri"] == uri(&root, "concept.ont.yml"))
+            .unwrap_or_else(|| panic!("no diagnostics for the class file: {out:#?}"));
+        let diagnostics = mine["params"]["diagnostics"].as_array().unwrap();
+        for (code, severity) in [
+            ("metric-declaration-invalid", ERROR),
+            ("metric-sums-a-ratio", WARNING),
+            ("edge-cardinality-invalid", ERROR),
+        ] {
+            let d = diagnostics
+                .iter()
+                .find(|d| d["code"] == code)
+                .unwrap_or_else(|| panic!("no `{code}`: {diagnostics:#?}"));
+            assert_eq!(d["severity"], severity, "{d:#}");
+        }
+    }
+
     /// The ranking, read from the files `graph.test.ts` reads, so the server and the
     /// extension cannot each be right about a different list.
     #[test]

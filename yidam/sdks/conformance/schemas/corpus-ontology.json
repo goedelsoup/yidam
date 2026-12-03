@@ -25,6 +25,16 @@
       "items": {
         "additionalProperties": false,
         "properties": {
+          "cardinality": {
+            "description": "How many nodes each instance links to through this relationship in this direction (RFC-0072). The bound is on the relationship and direction, not the target: every entry of one relationship and direction declares the same value, or none does, and `edge-cardinality-invalid` reports a group that disagrees. Absent bounds nothing.",
+            "enum": [
+              "one",
+              "zero-or-one",
+              "one-or-more",
+              "many"
+            ],
+            "type": "string"
+          },
           "description": {
             "minLength": 1,
             "type": "string"
@@ -124,6 +134,49 @@
       "description": "The longest an instance of this class may be, in lines. `node-too-long` reports an instance over it and does not gate; a class that omits the field is not checked at all. There is no default, and that is measured rather than timid: the bootstrap rubric caps a node at 40 lines and 335 of 410 nodes across five real corpora exceed it once they have grown, while the same corpora at genesis run to a median of 35. The length an instance should be is a question about the class — a statutory obligation quoting the text it arises from is not the length of a person — so the class is where the number lives. Declared here so a misspelling is underlined as it is typed rather than silently read as no ceiling at all.",
       "minimum": 1,
       "type": "integer"
+    },
+    "metrics": {
+      "default": [],
+      "description": "The figures this class's instances are aggregated into (RFC-0071): a `count` of instances, or the `sum`, `avg`, `min` or `max` of one `number` property, optionally split `by` one `string` property. A declaration about the class's instances, not a node class of its own. `metric-declaration-invalid` reports an entry that cannot be computed, and only that entry.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregate": {
+            "enum": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ],
+            "type": "string"
+          },
+          "by": {
+            "description": "The `string` property the figure is split by. Absent is one figure for the whole class.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "description": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "over": {
+            "description": "The `number` property reduced. Required on every aggregate but `count`, and refused on `count`.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "aggregate"
+        ],
+        "type": "object"
+      },
+      "type": "array"
     },
     "outgoing": {
       "default": "required",
@@ -236,7 +289,7 @@
             "type": "string"
           },
           "unit": {
-            "description": "The unit a `number` is written in — `km`, `cfs`, `USD` — or absent for a dimensionless quantity. A unit is a fact about the column, not the cell: instances carry bare numbers, and the compiled class schema publishes this as `x-yidam-unit`, an annotation like `x-yidam-edges` that an editor can show and no validator treats as a constraint. Meaningful on `number` only; a unit on any other type is carried and ignored.",
+            "description": "The unit a `number` is written in — `km`, `cfs`, `USD` — or absent for a dimensionless quantity. A unit is a fact about the column, not the cell: instances carry bare numbers, and the compiled class schema publishes this as `x-yidam-unit`, an annotation like `x-yidam-edges` that an editor can show and no validator treats as a constraint. Meaningful on `number` only; a unit on any other type is carried and ignored. `metric-sums-a-ratio` reads it: a `sum` metric over a property whose unit is `percent`, `%` or `ratio` is warned on.",
             "type": "string"
           },
           "values": {

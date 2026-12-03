@@ -1,0 +1,113 @@
+//! RFC-0071 §5 and RFC-0072 §5 end to end: `yidam graph --format json` carries a class's
+//! `metrics:` and an edge's `cardinality:`, and a class declaring neither reads as it did.
+//!
+//! The basic fixture's ontology declares neither, and declaring them there would move every
+//! golden graded against its commit — `log`, `replay` and the runners reading them — for two
+//! fields only `graph` emits. So this file stages the fixture, adds them to one class, and
+//! holds every emitted path to the committed report schema. `report_goldens.rs` lists both
+//! fields in `UNREACHED` and names this file.
+
+use std::path::{Path, PathBuf};
+
+use crate::common;
+
+fn graph(root: &Path) -> serde_json::Value {
+    let out = common::yidam()
+        .current_dir(root)
+        .args(["graph", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn basic() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sdks/parity/fixtures/reports/basic")
+}
+
+fn schema() -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(basic().join("../report.schema.json")).unwrap())
+        .unwrap()
+}
+
+fn class<'a>(doc: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    doc["classes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["class"] == name)
+        .unwrap_or_else(|| panic!("no class `{name}`: {doc:#}"))
+}
+
+#[test]
+fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() {
+    let tmp = common::stage(&basic().join("repo"), "genesis: graph declarations fixture");
+    let root = tmp.path();
+    let gauge = root.join(".yidam/corpus/gauge.ont.yml");
+    let mut text = std::fs::read_to_string(&gauge).unwrap();
+    text = text.replace(
+        "    type: string\n    description: The operator's identifier for this station.\n",
+        "    type: string\n    description: The operator's identifier for this station.\n\
+         \x20 - name: discharge\n    type: number\n    unit: m3/s\n    \
+         description: Flow through the section.\n",
+    );
+    text = text.replace(
+        "    target: concept\n    direction: out\n",
+        "    target: concept\n    direction: out\n    cardinality: one\n",
+    );
+    text.push_str(
+        "metrics:\n  - name: peak_discharge\n    aggregate: max\n    over: discharge\n    \
+         by: station\n    description: The highest flow each station read.\n\
+         \x20 - name: readings\n    aggregate: count\n",
+    );
+    std::fs::write(&gauge, text).unwrap();
+
+    let doc = graph(root);
+    let g = class(&doc, "gauge");
+    assert_eq!(
+        g["metrics"],
+        serde_json::json!([
+            {"name": "peak_discharge", "aggregate": "max", "over": "discharge",
+             "by": "station", "description": "The highest flow each station read.",
+             "unit": "m3/s"},
+            {"name": "readings", "aggregate": "count"},
+        ]),
+        "{g:#}"
+    );
+    assert_eq!(g["edges"][0]["cardinality"], "one", "{g:#}");
+
+    let golden: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(basic().join("expected/graph.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        class(&doc, "concept"),
+        class(&golden, "concept"),
+        "a class declaring neither key is what the golden pins"
+    );
+
+    let schema = schema();
+    let mut emitted = std::collections::BTreeSet::new();
+    common::paths_of(&doc, "", &mut emitted);
+    for path in emitted.iter().filter(|p| p.starts_with("classes")) {
+        assert!(
+            common::declares(&schema, path),
+            "`graph` emits `{path}`, which report.schema.json does not declare"
+        );
+    }
+    for witness in [
+        "classes[].metrics[].name",
+        "classes[].metrics[].aggregate",
+        "classes[].metrics[].over",
+        "classes[].metrics[].by",
+        "classes[].metrics[].description",
+        "classes[].metrics[].unit",
+        "classes[].edges[].cardinality",
+    ] {
+        assert!(emitted.contains(witness), "never emitted `{witness}`");
+    }
+}

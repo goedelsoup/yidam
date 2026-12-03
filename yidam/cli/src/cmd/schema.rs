@@ -349,7 +349,9 @@ pub fn corpus_ontology_schema() -> Value {
                                             `x-yidam-edges` that an editor can show and no \
                                             validator treats as a constraint. Meaningful on \
                                             `number` only; a unit on any other type is \
-                                            carried and ignored."
+                                            carried and ignored. `metric-sums-a-ratio` \
+                                            reads it: a `sum` metric over a property whose \
+                                            unit is `percent`, `%` or `ratio` is warned on."
                         },
                         "values": {
                             "type": "array",
@@ -485,9 +487,57 @@ pub fn corpus_ontology_schema() -> Value {
                         "relationship": non_empty_string(),
                         "target": non_empty_string(),
                         "direction": { "type": "string", "enum": ["out", "in"] },
+                        "cardinality": {
+                            "type": "string",
+                            "enum": ["one", "zero-or-one", "one-or-more", "many"],
+                            "description": "How many nodes each instance links to through \
+                                            this relationship in this direction (RFC-0072). \
+                                            The bound is on the relationship and direction, \
+                                            not the target: every entry of one relationship \
+                                            and direction declares the same value, or none \
+                                            does, and `edge-cardinality-invalid` reports a \
+                                            group that disagrees. Absent bounds nothing."
+                        },
                         "description": non_empty_string()
                     },
                     "required": ["relationship", "target", "direction"],
+                    "additionalProperties": false
+                }
+            },
+            "metrics": {
+                "type": "array",
+                "default": [],
+                "description": "The figures this class's instances are aggregated into \
+                                (RFC-0071): a `count` of instances, or the `sum`, `avg`, \
+                                `min` or `max` of one `number` property, optionally split \
+                                `by` one `string` property. A declaration about the class's \
+                                instances, not a node class of its own. \
+                                `metric-declaration-invalid` reports an entry that cannot \
+                                be computed, and only that entry.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": non_empty_string(),
+                        "aggregate": {
+                            "type": "string",
+                            "enum": ["count", "sum", "avg", "min", "max"]
+                        },
+                        "over": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The `number` property reduced. Required on \
+                                            every aggregate but `count`, and refused on \
+                                            `count`."
+                        },
+                        "by": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The `string` property the figure is split by. \
+                                            Absent is one figure for the whole class."
+                        },
+                        "description": non_empty_string()
+                    },
+                    "required": ["name", "aggregate"],
                     "additionalProperties": false
                 }
             }

@@ -66,7 +66,7 @@ Each SDK exports the same eight modules.
 | `git` | `CommitKind`, `CommitEvent`; commit classification and the verb vocabulary |
 | `graph` | `GraphEdge`; reachability and citation over a list of edges |
 | `markers` | `Marker`, `MalformedBlock`, `Fault`, `RegenSpan`, `Scan`; marker parsing and `update_regen` |
-| `ontology` | `OntologyClass`, `OntologyProperty`, `OntologyEdge`, `ClassParseError`; `parse_class`, `source_classes`, `compile_class_schema` |
+| `ontology` | `OntologyClass`, `OntologyProperty`, `OntologyEdge`, `OntologyMetric`, `ClassParseError`; `parse_class`, `source_classes`, `compile_class_schema` |
 | `prose` | `ALWAYS`; what a node says, given the keys its class declared |
 | `uri` | `Kind`, `Reference`; the reference grammar of RFC-0032 |
 
@@ -136,6 +136,7 @@ OntologyClass
   description : string
   properties  : OntologyProperty[]
   edges       : OntologyEdge[]
+  metrics     : OntologyMetric[]   — RFC-0071: named aggregates over the class's instances
 
 source_classes(classes) : set of class names
                                    — a free function, not a method: which classes are source
@@ -170,6 +171,16 @@ OntologyEdge
   target       : string            — the class at the OTHER end, whichever end authors it
   direction    : string            — out | in
   description  : string
+  cardinality  : string            — RFC-0072: one | zero-or-one | one-or-more | many, as
+                                     written; empty when the edge does not say
+
+OntologyMetric
+  name        : string             — never empty: an entry without one is not a metric
+  aggregate   : string             — count | sum | avg | min | max, as written
+  over        : string             — the property aggregated; empty for a count
+  by          : string             — the property instances are grouped by; empty for one
+                                     value over the whole class
+  description : string
 ```
 
 `parse_class(name, content)` reads one `.ont.yml` into an `OntologyClass`. `name` is the
@@ -184,7 +195,11 @@ for exactly those the class declared `required: true` — the same declaration
 is closed only when the class declared any, matching `undeclared-property`, which does gate.
 `links[].relationship` is not constrained at all: the gate licenses a relationship only for
 edges landing on another instance, and JSON Schema cannot resolve a path. The declared
-relationships are published as `x-yidam-edges` for completion instead of as a rule.
+relationships are published as `x-yidam-edges` for completion instead of as a rule, each
+with its `cardinality` when the edge declares one. The metrics are published beside them as
+`x-yidam-metrics`, `name`, `aggregate`, `over` and `by` each, and omitted when there are none.
+Neither is a constraint. The reader keeps a metric as written: whether its aggregate is one of
+the five, or its `over` is a declared property, is `lint`'s to say.
 
 A consumer that rejected what the gate accepts would fail somebody's build on a file that
 looked fine everywhere else. That is the failure RFC-0002 documents at the node-model layer
@@ -380,10 +395,13 @@ pub fn parse_markers(text: &str) -> Vec<Marker>
 pub fn update_regen(text: &str, command: &str, new_content: &str) -> String
 
 // yidam_core::ontology
-pub struct OntologyClass { pub name, pub label, pub description, pub properties, pub edges }
+pub struct OntologyClass { pub name, pub label, pub description, pub properties, pub edges,
+                           pub metrics }
 pub struct OntologyProperty { pub name, pub property_type, pub description, pub required,
                               pub unit, pub values, pub items, pub fields }
-pub struct OntologyEdge { pub relationship, pub target, pub direction, pub description }
+pub struct OntologyEdge { pub relationship, pub target, pub direction, pub description,
+                          pub cardinality }
+pub struct OntologyMetric { pub name, pub aggregate, pub over, pub by, pub description }
 pub struct ClassParseError  // .reason() -> &str
 pub const LIST_ITEM_TYPES: [&str; 6]
 pub const CLAIM_TOKENS: [&str; 6]
@@ -472,9 +490,10 @@ export function parseMarkers(text: string): Marker[]
 export function updateRegen(text: string, command: string, newContent: string): string
 
 // @yidam/core/ontology
-export interface OntologyClass { name, label, description, properties, edges }
+export interface OntologyClass { name, label, description, properties, edges, metrics }
 export interface OntologyProperty { name, type, description, required, unit, values, items, fields }
-export interface OntologyEdge { relationship, target, direction, description }
+export interface OntologyEdge { relationship, target, direction, description, cardinality }
+export interface OntologyMetric { name, aggregate, over, by, description }
 export const LIST_ITEM_TYPES, CLAIM_TOKENS
 export class ClassParseError extends Error
 export function parseClass(name: string, content: string): OntologyClass  // throws ClassParseError
@@ -549,8 +568,8 @@ def update_regen(text: str, command: str, new_content: str) -> str: ...
 def parse_class(name: str, content: str) -> OntologyClass: ...  # raises ClassParseError
 def source_classes(classes: list[OntologyClass]) -> set[str]: ...
 def compile_class_schema(cls: OntologyClass) -> dict: ...
-# Also OntologyClass, OntologyProperty, OntologyEdge, ClassParseError (a ValueError),
-# LIST_ITEM_TYPES and CLAIM_TOKENS.
+# Also OntologyClass, OntologyProperty, OntologyEdge, OntologyMetric,
+# ClassParseError (a ValueError), LIST_ITEM_TYPES and CLAIM_TOKENS.
 
 # yidam_core.prose — what a node says, given the keys its class declared
 ALWAYS = "description"

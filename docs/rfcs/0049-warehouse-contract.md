@@ -376,7 +376,7 @@ case. The feature is pure text generation with no new dependency, so it ships in
 ## Open questions
 
 1. **Should the corpus's row and a feed's row for the same resource be joined?** If both carry one provider-native `id`, a view could put the corpus's account beside the inventory's facts. That needs a precedence rule per column, and the corpus would have to carry provider ids on its nodes.
-2. **Should `.ont.yml` declare cardinality?** A `cardinality: one` on an edge would let §2.3 emit a column instead of a link table. It is not needed for correctness.
-3. **Should `.ont.yml` declare metrics?** A `metrics:` block (`name`, `aggregate`, `over`, `description`) would make §5.3 emit real measures. It is the one place this RFC most wants a declaration it does not have.
+2. **Should `.ont.yml` declare cardinality?** A `cardinality: one` on an edge would let §2.3 emit a column instead of a link table. It is not needed for correctness. RFC-0072 adds the declaration, without the column.
+3. **Should `.ont.yml` declare metrics?** A `metrics:` block (`name`, `aggregate`, `over`, `description`) would make §5.3 emit real measures. It is the one place this RFC most wants a declaration it does not have. RFC-0071 adds it.
 4. **Should dialects beyond BigQuery follow?** The contract is dialect-free and the DDL and feed renderers are per dialect. Snowflake and Postgres are the obvious next two, and nobody has asked for either yet.
 5. **Should a second semantic layer follow?** A dbt `schema.yml` with tests generated from the contract is the cheapest candidate.

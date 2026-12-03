@@ -1,0 +1,13 @@
+class: report
+label: Report
+description: A dated count in the edge-cardinality-invalid conformance case.
+properties:
+  - name: cases
+    type: number
+    description: Cases the report counts.
+edges:
+  - relationship: follows
+    target: report
+    direction: out
+    cardinality: exactly-one
+    description: The report this one supersedes, under a bound outside the four.

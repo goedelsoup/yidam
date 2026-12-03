@@ -16,11 +16,13 @@
 //! Before it there was only a walk, called from twenty-five sites, and each caller
 //! reassembled from paths whatever part of a corpus it needed.
 
+pub(crate) mod cardinality;
 pub(crate) mod class;
 pub(crate) mod decision;
 pub(crate) mod edges;
 pub(crate) mod id;
 pub(crate) mod load;
+pub(crate) mod metric;
 pub(crate) mod node;
 pub(crate) mod overlay;
 pub(crate) mod quotation;
@@ -38,11 +40,13 @@ pub(crate) mod views;
 // `crate::corpus::` — where a curated list would go stale the moment a field type is added,
 // and would emit an unused-import warning (a denied lint here) for every name the non-test
 // build happens not to mention.
+pub(crate) use cardinality::*;
 pub(crate) use class::*;
 pub(crate) use decision::*;
 pub(crate) use edges::*;
 pub(crate) use id::*;
 pub(crate) use load::*;
+pub(crate) use metric::*;
 pub(crate) use node::*;
 pub(crate) use overlay::*;
 pub(crate) use read::*;

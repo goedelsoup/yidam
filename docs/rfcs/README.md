@@ -101,6 +101,8 @@ re-deriving it.
 | [0068](0068-a-spec-asset.md) | I51 | A release ships the spec a producer writes against | Implemented |
 | [0069](0069-a-worktree-reads-the-main-index.md) | I52 | A worktree reads the main checkout's index, and says it did | Implemented |
 | [0070](0070-a-gate-reads-the-staged-tree.md) | I53 | A corpus gate can read what is staged | Implemented |
+| [0071](0071-a-class-declares-its-metrics.md) | I54 | A class declares its metrics | Implemented |
+| [0072](0072-an-edge-declares-how-many.md) | I55 | An edge declares how many | Implemented |
 
 ## Reading order
 

@@ -56,6 +56,18 @@
     "rationale": "A `type:` the tooling does not define is read by nothing: `property-type` leaves its values alone, the compiled schema admits anything, and a standing or a `source` inside it is neither graded nor resolved. A corpus that coins `type: effect` for a list of evidenced entries gets no finding, and its entries no checks. Reported so the choice is made knowingly: a known type, or a `list` with `fields:` for a value that holds records. Not a gate, because a coined type is unread, not wrong."
   },
   {
+    "id": "metric-declaration-invalid",
+    "rationale": "A `metrics:` entry names a `count` of the class's instances, or the `sum`, `avg`, `min` or `max` of one `number` property, optionally split `by` one `string` property. An entry with no name, an aggregate outside the five, an `over` or `by` naming no property of the right type, or a name a property or another metric already has, is a figure nobody can compute or tell apart. Each entry is judged alone, and a reported entry is not exported; the rest of the class is unaffected (RFC-0071)."
+  },
+  {
+    "id": "metric-sums-a-ratio",
+    "rationale": "A sum of percentages or ratios is almost always a number with no meaning: two regions at 40% are not at 80%. A `sum` metric whose `over` property declares `unit: percent`, `%` or `ratio` is reported; `avg`, `min` and `max` over one are not. A warning, not an error, because a closed list of units can be wrong both ways: it cannot see a ratio declared with no unit, and the metric it reports is still valid and still exported (RFC-0071)."
+  },
+  {
+    "id": "edge-cardinality-invalid",
+    "rationale": "An edge's `cardinality:` is one of `one`, `zero-or-one`, `one-or-more` or `many`, and bounds a group: every entry of one relationship in one direction, whatever its target. A value outside the four, two entries of a group declaring different values, or one declaring a value where another declares none, leaves nothing saying which bound the class meant. Such a group is not checked on instances and not exported with a bound. A declaration with no direction counts as `out` (RFC-0072)."
+  },
+  {
     "id": "unimplemented-class",
     "rationale": "A class declaring `implemented_by:` has stated a fact about `crates/`, and a tree with no type of that name contradicts it — which is what this check's siblings gate on, and an omission is not. A class that declares nothing is not checked, and that silence is measured rather than timid: across twelve derived corpora 129 of 157 declared classes have no type bearing their name, and matching every language in the tree raises it to 88%. Their ontologies model a domain and their code models the pipeline that gathers evidence about it, so a class without a type is the normal case and reporting it would call four fifths of every ontology debt. A rename is invisible: the tree is scanned rather than a diff, so a class implemented under a new name is simply found."
   },
@@ -66,6 +78,14 @@
   {
     "id": "edge-target-class",
     "rationale": "`dangling-edge` catches an edge to nothing. This catches an edge to the wrong thing — which resolves, traverses, and exports, and is simply false. The class names the target class for each relationship it declares; a declaration that names none licenses any target."
+  },
+  {
+    "id": "edge-cardinality-exceeded",
+    "rationale": "A class that declares `cardinality: one` or `zero-or-one` on a relationship and direction has said each instance reaches at most one node by it. An instance that reaches two is making a statement the class rules out, and a warehouse join through that relationship fans out where it was promised it would not. The count is of distinct nodes at the other end that are instances of a declared target class: for `out`, the nodes the instance links to; for `in`, the nodes linking to it. Two links to one node count once (RFC-0072)."
+  },
+  {
+    "id": "edge-cardinality-unmet",
+    "rationale": "A class that declares `cardinality: one` or `one-or-more` on a relationship and direction has said each instance reaches at least one node by it. An instance that reaches none is incomplete rather than false: a corpus is written over time, and a node not yet linked would fail the gate until its links were written. So it warns and does not gate. The count is the one `edge-cardinality-exceeded` makes (RFC-0072)."
   },
   {
     "id": "interval-overlap",

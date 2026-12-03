@@ -53,6 +53,12 @@ dataset. A later change to the ontology does not rewrite it. The next export wri
 `0002_*.sql` beside it, or refuses and writes the change to `ddl/bigquery/breaking/` if
 running it would lose data — see [RFC-0049 §6](../rfcs/0049-warehouse-contract.md#6-schema-evolution).
 
+A class that declares `metrics:`, or a `cardinality:` on its edges, carries them on its table
+in `contract.json` as `metrics` and `cardinality`. They add no column and change no DDL. A
+declaration `yidam lint` rejects is left out, and the export prints it as `not exported`.
+Removing a metric, changing its `aggregate`, `over` or `by`, or loosening a bound is breaking
+in the same way, because a query or a join that relied on it would now answer differently.
+
 ## Feeds: the pipelines fill the contract
 
 [`decisions/the-fleet-arrives-by-feed`](../../examples/cloud-inventory/.yidam/decisions/the-fleet-arrives-by-feed.yml)
@@ -213,6 +219,9 @@ TextQL folder written → textql: 8 written, 0 unchanged, 0 removed
 Commit the folder to the repository TextQL syncs. The class pages carry each class's
 description from the ontology, so the meaning an analyst's question is answered in is the one
 the corpus settled, not one reconstructed from column names.
+A class's metrics follow its columns, each with how two of its figures combine, and a
+**Bound** column on its links says how many links each of its rows has, where the class
+declared it.
 
 ## What has and has not been run
 

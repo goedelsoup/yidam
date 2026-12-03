@@ -314,7 +314,7 @@ node model that products would, for the first time, actually run.
    > The catalog schema describes frontmatter inside markdown, which yaml-language-server cannot
    > apply to a .md file
    >
-   > — [`schema.rs:912-913`](../../yidam/cli/src/cmd/schema.rs#L912-L913)
+   > — [`schema.rs:962-963`](../../yidam/cli/src/cmd/schema.rs#L962-L963)
 
    Every compiled per-class schema is delivered through `yaml.schemas`. Under Markdown nodes,
    none of them reaches a node in a third-party editor. This is the strongest argument against,
@@ -535,7 +535,7 @@ properties:
 
 `prose: true`, absent meaning false, inheriting `required`'s argument verbatim — *"every corpus
 written before this field existed was written under a schema where the question could not be
-asked"* — [`ontology.rs:92-101`](../../yidam/sdks/rust/src/ontology.rs#L92-L101).
+asked"* — [`ontology.rs:148-157`](../../yidam/sdks/rust/src/ontology.rs#L148-L157).
 `ProseFields` gains a second axis, `prose::of` walks `properties` for the names a class flagged,
 and every consumer above gets the same answer without learning a new shape.
 

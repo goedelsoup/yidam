@@ -765,6 +765,7 @@ mod tests {
             relationship: relationship.into(),
             target: target.into(),
             direction: Some(direction.into()),
+            cardinality: None,
             description: String::new(),
         }
     }
@@ -1056,6 +1057,7 @@ mod tests {
             implemented_by: None,
             foundational_type: None,
             dead_alignment_fields: vec![],
+            metrics: vec![],
             malformed: None,
         };
         let instance = |class: &str, file: &str| {
@@ -1103,6 +1105,7 @@ mod tests {
             implemented_by: None,
             foundational_type: None,
             dead_alignment_fields: vec![],
+            metrics: vec![],
             malformed: None,
         };
         let concept = Class {
@@ -1121,6 +1124,7 @@ mod tests {
             implemented_by: None,
             foundational_type: None,
             dead_alignment_fields: vec![],
+            metrics: vec![],
             malformed: None,
         };
         let classes = [gage, concept];
@@ -1159,6 +1163,7 @@ mod tests {
             implemented_by: None,
             foundational_type: None,
             dead_alignment_fields: vec![],
+            metrics: vec![],
             malformed: None,
         };
         let classes = [reach];
@@ -1179,6 +1184,7 @@ mod tests {
                 relationship: "relates-to".into(),
                 target: "b".into(),
                 direction: None,
+                cardinality: None,
                 description: String::new(),
             }],
             label: String::new(),
@@ -1190,6 +1196,7 @@ mod tests {
             implemented_by: None,
             foundational_type: None,
             dead_alignment_fields: vec![],
+            metrics: vec![],
             malformed: None,
         };
         let b = Class {
@@ -1208,6 +1215,7 @@ mod tests {
             implemented_by: None,
             foundational_type: None,
             dead_alignment_fields: vec![],
+            metrics: vec![],
             malformed: None,
         };
         let classes = [a, b];
@@ -1236,6 +1244,7 @@ mod tests {
             implemented_by: None,
             foundational_type: None,
             dead_alignment_fields: vec![],
+            metrics: vec![],
             malformed: None,
         };
         assert!(

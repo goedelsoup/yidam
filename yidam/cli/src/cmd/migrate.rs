@@ -377,6 +377,28 @@ pub(super) fn unquoted(value: &str) -> Option<&str> {
     Some(&value[1..value.len() - 1])
 }
 
+/// For each line of a class file, the top-level key it sits under: `properties`, `edges`,
+/// `metrics`, or empty before the first.
+///
+/// A line at column 0 that is not blank, a comment, or a `- ` list item opens a new key. A
+/// block list may sit at column 0 under its key, so an item there continues the block. A
+/// quoted key is its inside: `"metrics":` is the `metrics` block, as YAML reads it.
+fn top_level_blocks(text: &str) -> Vec<&str> {
+    let mut current = "";
+    text.lines()
+        .map(|line| {
+            let opens = !line.is_empty()
+                && !line.starts_with([' ', '\t', '#', '-'])
+                && !line.trim().is_empty();
+            if opens {
+                let key = line.split(':').next().unwrap_or_default().trim();
+                current = unquoted(key).unwrap_or(key);
+            }
+            current
+        })
+        .collect()
+}
+
 /// A mapping key line — `  <name>:` — with the key's byte range.
 ///
 /// Used for the instance side of a property rename, where the property *is* the key.
@@ -807,20 +829,65 @@ fn plan_property_rename(
             "`{class}` already declares `{new}` — renaming onto it would merge two properties"
         ));
     }
+    // A property and a metric may not share a name (RFC-0071 §3), so a rename onto a
+    // metric's name is refused as one onto a property's is.
+    if contract.metrics.iter().any(|m| m.name == new) {
+        report.blocked.push(format!(
+            "`{class}` declares a metric `{new}` — a property and a metric may not share a name"
+        ));
+    }
     if !report.blocked.is_empty() {
         return;
     }
 
-    // The declaration.
+    // The declaration, and each metric's `over:` and `by:` that names it (RFC-0071 §6). A
+    // metric's own `name:` is not a property's name and is never rewritten, even when it
+    // happens to spell the old one.
     let ont = ont_path(corpus, class);
     let ont_rel = rel(root, &ont);
     let text = std::fs::read_to_string(&ont).unwrap_or_default();
-    for (i, line) in text.lines().enumerate() {
-        if let Some((_, _, value)) = scalar_on(line, "name") {
-            if value == old {
-                push_edit(&mut report.edits, &ont_rel, i + 1, old, new);
-            }
+    let mut lines = vec![];
+    let mut references = 0;
+    for (i, (line, block)) in text.lines().zip(top_level_blocks(&text)).enumerate() {
+        let keys: &[&str] = if block == "metrics" {
+            &["over", "by"]
+        } else {
+            &["name"]
+        };
+        if keys
+            .iter()
+            .any(|key| scalar_on(line, key).is_some_and(|(_, _, v)| v == old))
+        {
+            lines.push(i + 1);
+            references += usize::from(block == "metrics");
         }
+    }
+    // The rewrite is one scalar per line, so a metric written in flow style — `- {name: t,
+    // aggregate: sum, over: amount}` — has no line it can rewrite. Renaming the property out
+    // from under it would leave the metric naming nothing, which `metric-declaration-invalid`
+    // reports at Error: refused, with nothing written, rather than reported as done.
+    let named = contract
+        .metrics
+        .iter()
+        .flat_map(|m| [&m.over, &m.by])
+        .filter(|n| *n == old)
+        .count();
+    if references < named {
+        let metrics: Vec<String> = contract
+            .metrics
+            .iter()
+            .filter(|m| m.over == old || m.by == old)
+            .map(|m| format!("`{}`", m.name))
+            .collect();
+        report.blocked.push(format!(
+            "metric {} names `{old}` on a line migrate cannot rewrite — write each metric as a \
+             block mapping, one key per line, and migrate again",
+            metrics.join(", ")
+        ));
+        return;
+    }
+    for line in lines {
+        push_edit(&mut report.edits, &ont_rel, line, old, new);
     }
 
     // Every instance carrying it. The property is a mapping *key* on the instance and a
@@ -1109,6 +1176,23 @@ fn plan_property_retype(
         report
             .blocked
             .push(format!("`{class}.{property}` is already `{new_type}`"));
+        return;
+    }
+    // A metric aggregates over a `number` and groups by a `string` (RFC-0071 §3). A retype
+    // that took its property off that type would leave the metric invalid, so it is refused
+    // by name: the author removes or redefines the metric first (RFC-0071 §6).
+    for m in &contract.metrics {
+        for (key, named, needs) in [("over", &m.over, "number"), ("by", &m.by, "string")] {
+            if named == property && new_type != needs {
+                report.blocked.push(format!(
+                    "metric `{}` names `{property}` in `{key}:`, which must be a `{needs}` — \
+                     remove or redefine the metric first",
+                    m.name
+                ));
+            }
+        }
+    }
+    if !report.blocked.is_empty() {
         return;
     }
 
@@ -1578,48 +1662,56 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
         // Re-locate rather than trusting a recorded span: the plan and the apply are two
         // reads of the same file, and rewriting a range that has moved would corrupt it.
         let (out, missed) = super::rename::apply_edits(&text, edits, |line, e| {
-            ["target", "class", "name", "type", "relationship"]
-                .iter()
-                .find_map(|key| scalar_on(line, key).filter(|(_, _, v)| *v == e.from))
-                .map(|(s, t, _)| (s, t))
-                .or_else(|| {
-                    // A retype's instance edits change the *quoting* of a value, on a key the
-                    // class names rather than one of the five above: `length_km: "24"` becomes
-                    // `length_km: 24`. The span is the value as written, quotes included —
-                    // `scalar_on` reports the value inside them, and rewriting that range puts
-                    // the same bytes back.
-                    let Operation::PropertyRetype { property, .. } = op else {
-                        return None;
-                    };
-                    raw_scalar_on(line, property)
+            [
+                "target",
+                "class",
+                "name",
+                "type",
+                "relationship",
+                "over",
+                "by",
+            ]
+            .iter()
+            .find_map(|key| scalar_on(line, key).filter(|(_, _, v)| *v == e.from))
+            .map(|(s, t, _)| (s, t))
+            .or_else(|| {
+                // A retype's instance edits change the *quoting* of a value, on a key the
+                // class names rather than one of the seven above: `length_km: "24"` becomes
+                // `length_km: 24`. The span is the value as written, quotes included —
+                // `scalar_on` reports the value inside them, and rewriting that range puts
+                // the same bytes back.
+                let Operation::PropertyRetype { property, .. } = op else {
+                    return None;
+                };
+                raw_scalar_on(line, property)
+                    .filter(|(_, _, v)| *v == e.from)
+                    .map(|(s, t, _)| (s, t))
+            })
+            .or_else(|| {
+                // A value rename's edits are all whole tokens: the instance value as
+                // written, or one item of the declaration's list in either spelling.
+                let Operation::ValueRename { property, .. } = op else {
+                    return None;
+                };
+                raw_scalar_on(line, property)
+                    .filter(|(_, _, v)| *v == e.from)
+                    .map(|(s, t, _)| (s, t))
+                    .or_else(|| values_item_on(line, &e.from))
+                    .or_else(|| list_item_on(line, &e.from))
+            })
+            .or_else(|| {
+                // A location's edits are its `kind:` and its `value:`, as written — quotes
+                // included, so a quoted value keeps its quotes around the new one.
+                if !matches!(op, Operation::Locations) {
+                    return None;
+                }
+                ["kind", "value"].iter().find_map(|key| {
+                    raw_scalar_on(line, key)
                         .filter(|(_, _, v)| *v == e.from)
                         .map(|(s, t, _)| (s, t))
                 })
-                .or_else(|| {
-                    // A value rename's edits are all whole tokens: the instance value as
-                    // written, or one item of the declaration's list in either spelling.
-                    let Operation::ValueRename { property, .. } = op else {
-                        return None;
-                    };
-                    raw_scalar_on(line, property)
-                        .filter(|(_, _, v)| *v == e.from)
-                        .map(|(s, t, _)| (s, t))
-                        .or_else(|| values_item_on(line, &e.from))
-                        .or_else(|| list_item_on(line, &e.from))
-                })
-                .or_else(|| {
-                    // A location's edits are its `kind:` and its `value:`, as written — quotes
-                    // included, so a quoted value keeps its quotes around the new one.
-                    if !matches!(op, Operation::Locations) {
-                        return None;
-                    }
-                    ["kind", "value"].iter().find_map(|key| {
-                        raw_scalar_on(line, key)
-                            .filter(|(_, _, v)| *v == e.from)
-                            .map(|(s, t, _)| (s, t))
-                    })
-                })
-                .or_else(|| mapping_key_on(line, &e.from))
+            })
+            .or_else(|| mapping_key_on(line, &e.from))
         });
         skipped.extend(missed.into_iter().map(super::rename::unplaced));
         written.push((path, out));
@@ -2939,5 +3031,201 @@ mod tests {
     fn a_key_outside_the_properties_block_is_not_read() {
         let text = "class: reach\nlinks:\n  - target: ../x.yml\n    length_km: 9\n";
         assert_eq!(property_value_line(text, "length_km"), None);
+    }
+
+    // ── metrics (RFC-0071 §6) ────────────────────────────────────────────────────────
+
+    /// A `gauge` declaring `amount` and `region`, and two metrics over them. The second
+    /// metric's name spells a property name nothing declares, which §3 permits.
+    const METERED: &str = "class: gauge\nproperties:\n  - name: amount\n    type: number\n  \
+                           - name: region\n    type: string\nmetrics:\n  - name: total\n    \
+                           aggregate: sum\n    over: amount\n    by: region\n  - name: flow\n    \
+                           aggregate: max\n    over: amount\n";
+
+    fn metered() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let (t, root, corpus) = corpus();
+        std::fs::write(corpus.join("gauge.ont.yml"), METERED).unwrap();
+        std::fs::write(
+            corpus.join("gauge/a.yml"),
+            "class: gauge\nproperties:\n  amount: 4\n  region: north\n",
+        )
+        .unwrap();
+        (t, root, corpus)
+    }
+
+    fn property_rename(old: &str, new: &str) -> Operation {
+        Operation::PropertyRename {
+            class: "gauge".into(),
+            old: old.into(),
+            new: new.into(),
+        }
+    }
+
+    fn property_retype(property: &str, new_type: &str) -> Operation {
+        Operation::PropertyRetype {
+            class: "gauge".into(),
+            property: property.into(),
+            new_type: new_type.into(),
+        }
+    }
+
+    #[test]
+    fn the_blocks_of_a_class_file_are_its_top_level_keys() {
+        let text = "class: gauge\nmetrics:\n- name: total\n# a note\n\n  over: amount\nedges:\n";
+        assert_eq!(
+            top_level_blocks(text),
+            ["class", "metrics", "metrics", "metrics", "metrics", "metrics", "edges"]
+        );
+    }
+
+    #[test]
+    fn a_property_rename_rewrites_each_metric_naming_it_and_no_metric_name() {
+        let (_t, root, corpus) = metered();
+        let op = property_rename("amount", "flow_cfs");
+        let mut r = plan(&root, &corpus, &op);
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &corpus, &op, &mut r).unwrap();
+        let ont = std::fs::read_to_string(corpus.join("gauge.ont.yml")).unwrap();
+        assert_eq!(ont, METERED.replace("amount", "flow_cfs"));
+
+        let op = property_rename("region", "basin");
+        let mut r = plan(&root, &corpus, &op);
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &corpus, &op, &mut r).unwrap();
+        let ont = std::fs::read_to_string(corpus.join("gauge.ont.yml")).unwrap();
+        assert!(ont.contains("    by: basin\n"), "{ont}");
+        assert!(ont.contains("  - name: basin\n"), "{ont}");
+    }
+
+    /// A metric whose name spells the renamed property is a metric, not the property. (§3
+    /// forbids the pair; the rename does not make it worse by renaming the metric with it.)
+    #[test]
+    fn a_property_rename_leaves_a_metric_of_the_same_name_alone() {
+        let (_t, root, corpus) = metered();
+        let clash = METERED.replace("name: flow", "name: amount");
+        std::fs::write(corpus.join("gauge.ont.yml"), &clash).unwrap();
+        let op = property_rename("amount", "flow_cfs");
+        let mut r = plan(&root, &corpus, &op);
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &corpus, &op, &mut r).unwrap();
+        let ont = std::fs::read_to_string(corpus.join("gauge.ont.yml")).unwrap();
+        assert!(ont.contains("  - name: amount\n    aggregate: max\n    over: flow_cfs\n"));
+        assert!(
+            ont.contains("  - name: flow_cfs\n    type: number\n"),
+            "{ont}"
+        );
+    }
+
+    #[test]
+    fn a_quoted_top_level_key_names_its_block() {
+        let text = "\"metrics\":\n  - over: amount\n'edges':\n";
+        assert_eq!(top_level_blocks(text), ["metrics", "metrics", "edges"]);
+    }
+
+    /// `"metrics":` is the metrics block: its `over:` is rewritten and its metric's `name:`
+    /// is not read as a property's.
+    #[test]
+    fn a_property_rename_reads_a_quoted_metrics_key() {
+        let (_t, root, corpus) = metered();
+        let quoted = METERED
+            .replace("metrics:", "\"metrics\":")
+            .replace("name: flow", "name: amount");
+        std::fs::write(corpus.join("gauge.ont.yml"), &quoted).unwrap();
+        let op = property_rename("amount", "flow_cfs");
+        let mut r = plan(&root, &corpus, &op);
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &corpus, &op, &mut r).unwrap();
+        let ont = std::fs::read_to_string(corpus.join("gauge.ont.yml")).unwrap();
+        assert!(ont.contains("  - name: amount\n    aggregate: max\n    over: flow_cfs\n"));
+        assert!(
+            ont.contains("    aggregate: sum\n    over: flow_cfs\n"),
+            "{ont}"
+        );
+    }
+
+    /// A flow-style metric has no line the rewrite can reach, so the rename is refused with
+    /// nothing written rather than leaving the metric naming a property that is gone.
+    #[test]
+    fn a_property_rename_under_a_flow_style_metric_is_refused() {
+        let (_t, root, corpus) = metered();
+        let flow = METERED.replace(
+            "  - name: flow\n    aggregate: max\n    over: amount\n",
+            "  - {name: flow, aggregate: max, over: amount}\n",
+        );
+        assert_ne!(flow, METERED);
+        std::fs::write(corpus.join("gauge.ont.yml"), &flow).unwrap();
+        let r = plan(&root, &corpus, &property_rename("amount", "flow_cfs"));
+        assert!(
+            r.blocked
+                .iter()
+                .any(|b| b.contains("`flow`") && b.contains("cannot rewrite")),
+            "{:?}",
+            r.blocked
+        );
+        assert!(r.edits.is_empty());
+
+        // A flow sequence under the key is refused the same way.
+        let inline = "class: gauge\nproperties:\n  - name: amount\n    type: number\n\
+                      metrics: [{name: flow, aggregate: max, over: amount}]\n";
+        std::fs::write(corpus.join("gauge.ont.yml"), inline).unwrap();
+        let r = plan(&root, &corpus, &property_rename("amount", "flow_cfs"));
+        assert!(!r.blocked.is_empty());
+        assert!(r.edits.is_empty());
+    }
+
+    #[test]
+    fn a_property_rename_onto_a_metric_name_is_refused() {
+        let (_t, root, corpus) = metered();
+        let r = plan(&root, &corpus, &property_rename("amount", "total"));
+        assert!(
+            r.blocked
+                .iter()
+                .any(|b| b.contains("declares a metric `total`")),
+            "{:?}",
+            r.blocked
+        );
+        assert!(r.edits.is_empty());
+    }
+
+    #[test]
+    fn a_retype_off_number_under_an_over_is_refused_by_metric_name() {
+        let (_t, root, corpus) = metered();
+        let r = plan(&root, &corpus, &property_retype("amount", "string"));
+        for metric in ["total", "flow"] {
+            assert!(
+                r.blocked
+                    .iter()
+                    .any(|b| b.contains(&format!("metric `{metric}` names `amount` in `over:`"))),
+                "{:?}",
+                r.blocked
+            );
+        }
+        assert!(r.edits.is_empty());
+    }
+
+    #[test]
+    fn a_retype_off_string_under_a_by_is_refused_by_metric_name() {
+        let (_t, root, corpus) = metered();
+        let r = plan(&root, &corpus, &property_retype("region", "date"));
+        assert!(
+            r.blocked
+                .iter()
+                .any(|b| b.contains("metric `total` names `region` in `by:`")),
+            "{:?}",
+            r.blocked
+        );
+        assert!(r.edits.is_empty());
+    }
+
+    /// The guard is on the metrics that name the property, not on every retype of a class
+    /// that declares metrics.
+    #[test]
+    fn a_retype_no_metric_names_is_not_held_by_the_metrics() {
+        let (_t, root, corpus) = metered();
+        let ont = METERED.replace("metrics:", "  - name: note\n    type: number\nmetrics:");
+        std::fs::write(corpus.join("gauge.ont.yml"), ont).unwrap();
+        let r = plan(&root, &corpus, &property_retype("note", "string"));
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        assert_eq!(r.edits.len(), 1);
     }
 }

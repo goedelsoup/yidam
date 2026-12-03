@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "metric-declaration-invalid",
+      "node": ".yidam/corpus/report.ont.yml",
+      "severity": "error"
+    }
+  ]
+}

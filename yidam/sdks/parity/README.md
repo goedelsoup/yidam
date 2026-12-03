@@ -261,6 +261,28 @@ Each runner then asserts `parse_class` failed — an `Err` in Rust, a `ClassPars
 Python and thrown in TypeScript — and compiles nothing. An empty document is not refused: it
 declares nothing, and compiles to the open schema.
 
+### `compile_class_schema` and what a fixture cannot see
+
+A fixture sees only the compiled schema, so a key `parse_class` reads reaches the contract only
+if the schema publishes it. Since 0.26.0 two do. A class's `metrics:` (RFC-0071) is published
+as `x-yidam-metrics`, one `{name, aggregate, over, by}` per metric, and an edge's
+`cardinality:` (RFC-0072) rides on its `x-yidam-edges` entry. Both are annotations, like
+`x-yidam-unit`: no instance is held to either. A key a metric or edge does not declare is
+omitted, never written empty, and `x-yidam-metrics` is omitted when the class keeps no
+metric. That is what lets every fixture written before 0.26.0 pass unchanged.
+
+The reader keeps a metric when it is a mapping whose `name` is a non-empty string, read as
+written and untrimmed. It does not judge the aggregate, the `over` or a repeated name; `lint`
+does. Five fixtures pin the read:
+
+| Fixture | What it holds the three to |
+|---|---|
+| `a-metric-is-published-beside-the-edges.toml` | a sum `over` one property `by` another, and a count over nothing |
+| `a-metric-is-published-as-written.toml` | an unknown aggregate, an undeclared `over` and a repeated name, all carried through |
+| `metrics-that-are-not-a-list-declare-none.toml` | a `metrics:` mapping declares no metric and leaves properties and edges alone |
+| `a-malformed-metric-is-read-alone.toml` | a nameless or non-mapping entry skipped beside kept ones, and a wrongly shaped key absent |
+| `an-edge-declares-its-cardinality.toml` | a cardinality on some edges, absent on one, and a list read as absent |
+
 ## The MUST rule
 
 **Every parity function must have at least one fixture.** There is no grace period.

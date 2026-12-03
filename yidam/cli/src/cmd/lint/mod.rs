@@ -383,6 +383,21 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::property_type_unknown(i.classes()),
     },
     Entry {
+        spec: &checks::METRIC_DECLARATION_INVALID,
+        asked: Asked::Always,
+        run: |i| checks::metric_declaration_invalid(i.classes()),
+    },
+    Entry {
+        spec: &checks::METRIC_SUMS_A_RATIO,
+        asked: Asked::Always,
+        run: |i| checks::metric_sums_a_ratio(i.classes()),
+    },
+    Entry {
+        spec: &checks::EDGE_CARDINALITY_INVALID,
+        asked: Asked::Always,
+        run: |i| checks::edge_cardinality_invalid(i.classes()),
+    },
+    Entry {
         spec: &checks::UNIMPLEMENTED_CLASS,
         asked: Asked::Always,
         run: |i| checks::unimplemented_class(i.classes(), i.types()),
@@ -396,6 +411,16 @@ const ROSTER: &[Entry] = &[
         spec: &checks::EDGE_TARGET_CLASS,
         asked: Asked::Always,
         run: |i| checks::edge_target_class(i.nodes(), i.edges(), i.classes()),
+    },
+    Entry {
+        spec: &checks::EDGE_CARDINALITY_EXCEEDED,
+        asked: Asked::Always,
+        run: |i| checks::edge_cardinality_exceeded(i.nodes(), i.edges(), i.classes()),
+    },
+    Entry {
+        spec: &checks::EDGE_CARDINALITY_UNMET,
+        asked: Asked::Always,
+        run: |i| checks::edge_cardinality_unmet(i.nodes(), i.edges(), i.classes()),
     },
     Entry {
         spec: &checks::INTERVAL_OVERLAP,

@@ -1003,6 +1003,33 @@ export interface YidamReportEnvelope {
        */
       direction: string;
       description: string;
+      /**
+       * The edge's `cardinality:` as written, emitted only when the edge declares one (RFC-0072 §5). What the file says, not what `lint` thinks of it: a value outside `one`, `zero-or-one`, `one-or-more` and `many`, or one that disagrees with another entry of its group, is shown as written, and whether it bounds anything is `edge-cardinality-invalid`'s answer. A value that is not a string is not emitted, as every reader of the key reads it as absent.
+       */
+      cardinality?: string;
+    }[];
+    /**
+     * The class's `metrics:` entries the reader kept, in declaration order, emitted only when there is at least one (RFC-0071 §5). Kept is not valid: an entry is here when it is a mapping whose `name` is a string not empty after trimming, whether or not `metric-declaration-invalid` reports it, so a consumer sees what the lint sees. Every key but `unit` is the entry's own, as written, and is omitted when the entry does not declare it as a string.
+     */
+    metrics?: {
+      name: string;
+      /**
+       * As written. `count`, `sum`, `avg`, `min` and `max` are the ones the lint accepts.
+       */
+      aggregate?: string;
+      /**
+       * As written: the property the metric aggregates, which need not exist.
+       */
+      over?: string;
+      /**
+       * As written: the property the metric is grouped by.
+       */
+      by?: string;
+      description?: string;
+      /**
+       * Inherited from the `unit:` of the property `over` names, not written on the metric (RFC-0071 §1). Absent on a `count`, which counts instances, and when `over` names no property declaring a unit.
+       */
+      unit?: string;
     }[];
   }[];
   /**

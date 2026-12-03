@@ -22,6 +22,9 @@ directory its instances live in — before you write the link.
   the licensing check ignores direction — so a relationship listed as `direction: in` on your
   class is still the answer to "what may this link to".
 - An **empty `target` licenses any target class**, rather than none.
+- An edge that declares a bound carries `cardinality`, as written: how many nodes each instance
+  links to through that relationship. An edge without the key declares no bound. Whether the
+  value is one the gate reads is for `yidam lint` to say.
 
 ## What licensing is not about
 

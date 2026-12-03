@@ -1652,13 +1652,23 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
         .edges
         .iter()
         .map(|e| {
-            json!({
+            let mut edge = json!({
                 "relationship": e.relationship,
                 // An empty target licenses ANY target class, rather than none.
                 "target": if e.target.is_empty() { Value::Null } else { json!(e.target) },
                 "direction": e.direction,
                 "description": e.description,
-            })
+            });
+            // The bound as written, only when the edge declares one (RFC-0072 §6). Absent
+            // rather than null, so an edge that declares none answers as it did before the key
+            // existed. Whether it bounds anything is `edge-cardinality-invalid`'s answer, so a
+            // value outside the four is still shown; one that is not a string reads as absent,
+            // as every reader of the key reads it (RFC-0072 §2). yidam-core's reader holds
+            // both as an empty string, which no bound is spelled as.
+            if !e.cardinality.is_empty() {
+                edge["cardinality"] = json!(e.cardinality);
+            }
+            edge
         })
         .collect();
 
@@ -2346,6 +2356,50 @@ mod tests {
         assert_eq!(silent["declares_edges"], false);
         let concept = call_ok(&mut state, "licensed_edges", json!({"class": "concept"}));
         assert_eq!(concept["edges"][0]["relationship"], "enables");
+    }
+
+    /// RFC-0072 §6: an edge that declares a bound carries it as written, and one that declares
+    /// none, or one that is not a string, carries no key at all — the shape it had before.
+    #[test]
+    fn licensed_edges_carries_a_declared_cardinality_and_omits_an_absent_one() {
+        let mut state = test_state();
+        state.classes.push((
+            "case_report".to_string(),
+            crate::corpus::Class::parse(
+                "case_report.ont.yml",
+                "class: case_report\nedges:\n\
+                 \x20 - relationship: reported-in\n    target: region\n    cardinality: one\n\
+                 \x20 - relationship: cites\n    target: source\n    direction: out\n\
+                 \x20 - relationship: tags\n    target: topic\n    cardinality: [one]\n\
+                 \x20 - relationship: about\n    target: topic\n    cardinality: several\n",
+            )
+            .contract(),
+        ));
+        let r = call_ok(
+            &mut state,
+            "licensed_edges",
+            json!({"class": "case_report"}),
+        );
+        assert_eq!(
+            r["edges"],
+            json!([
+                {"relationship": "reported-in", "target": "region", "direction": "",
+                 "description": "", "cardinality": "one"},
+                {"relationship": "cites", "target": "source", "direction": "out",
+                 "description": ""},
+                {"relationship": "tags", "target": "topic", "direction": "",
+                 "description": ""},
+                {"relationship": "about", "target": "topic", "direction": "",
+                 "description": "", "cardinality": "several"},
+            ])
+        );
+        let concept = call_ok(&mut state, "licensed_edges", json!({"class": "concept"}));
+        assert_eq!(
+            concept["edges"],
+            json!([{"relationship": "enables", "target": "concept", "direction": "out",
+                    "description": ""}]),
+            "an edge declaring no bound answers exactly as before"
+        );
     }
 
     /// A declared class nobody has written into is a statement about the corpus.

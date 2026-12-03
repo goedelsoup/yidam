@@ -22,6 +22,7 @@ fn class(name: &str, properties: &[&str], edges: &[&str]) -> Class {
                 prose: false,
                 values: vec![],
                 retrievable: false,
+                unit: String::new(),
                 items: String::new(),
                 fields: vec![],
             })
@@ -32,6 +33,7 @@ fn class(name: &str, properties: &[&str], edges: &[&str]) -> Class {
                 relationship: e.to_string(),
                 target: String::new(),
                 direction: None,
+                cardinality: None,
                 description: String::new(),
             })
             .collect(),
@@ -44,6 +46,7 @@ fn class(name: &str, properties: &[&str], edges: &[&str]) -> Class {
         implemented_by: None,
         foundational_type: None,
         dead_alignment_fields: vec![],
+        metrics: vec![],
         malformed: None,
     }
 }

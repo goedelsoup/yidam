@@ -215,6 +215,22 @@ pub(crate) fn render_breaking(name: &str, breaking: &[Breaking]) -> String {
                     string_literal(value)
                 );
             }
+            Breaking::MetricRemoved { .. } | Breaking::MetricRedefined { .. } => {
+                let _ = writeln!(
+                    out,
+                    "-- A metric is a query over the table, not a column of it, so there is no \
+                     statement.\n-- Review the queries and dashboards that read it under \
+                     this name."
+                );
+            }
+            Breaking::BoundLoosened { .. } => {
+                let _ = writeln!(
+                    out,
+                    "-- BigQuery holds no constraint for a bound, so there is no statement.\n\
+                     -- Review the joins that relied on it: a lost ceiling lets a join fan \
+                     out,\n-- and a lost floor lets an inner join drop rows."
+                );
+            }
         }
     }
     out
@@ -693,17 +709,28 @@ mod tests {
             class(
                 "thing",
                 "properties:\n  - name: a\n    type: string\n  - name: b\n    type: number\n\
-                 \x20 - name: c\n    type: string\n    values: [x, y]\n",
+                 \x20 - name: c\n    type: string\n    values: [x, y]\n\
+                 \x20 - name: n\n    type: number\n\
+                 metrics:\n  - name: kept\n    aggregate: sum\n    over: n\n\
+                 \x20 - name: dropped\n    aggregate: count\n\
+                 edges:\n  - relationship: part-of\n    target: other\n    cardinality: one\n",
             ),
             class("gone", "{}\n"),
+            class("other", "{}\n"),
         ])
         .unwrap();
-        let new = derive(&[class(
-            "thing",
-            "properties:\n  - name: a\n    type: string\n    required: true\n\
-             \x20 - name: c\n    type: string\n    values: [x]\n\
-             \x20 - name: d\n    type: date\n    required: true\n",
-        )])
+        let new = derive(&[
+            class(
+                "thing",
+                "properties:\n  - name: a\n    type: string\n    required: true\n\
+                 \x20 - name: c\n    type: string\n    values: [x]\n\
+                 \x20 - name: d\n    type: date\n    required: true\n\
+                 \x20 - name: n\n    type: number\n\
+                 metrics:\n  - name: kept\n    aggregate: avg\n    over: n\n\
+                 edges:\n  - relationship: part-of\n    target: other\n    cardinality: many\n",
+            ),
+            class("other", "{}\n"),
+        ])
         .unwrap();
         let d = diff(&old, &new);
         let sql = render_breaking("0002", &d.breaking);
@@ -713,11 +740,49 @@ mod tests {
             "ALTER TABLE `thing` DROP COLUMN IF EXISTS `b`;",
             "DELETE FROM `vocab_thing__c` WHERE `value` = \"y\";",
             "DROP TABLE IF EXISTS `gone`;",
+            "-- metric `thing.dropped` removed\n-- A metric is a query over the table, not a \
+             column of it, so there is no statement.",
+            "-- metric `thing.kept` changes from `sum(n)` to `avg(n)`\n-- A metric is a query",
+            "-- edge `part-of` (out) of `thing` loosens from `one` to `many`\n-- BigQuery holds \
+             no constraint for a bound, so there is no statement.",
         ] {
             assert!(sql.contains(want), "missing {want:?} in\n{sql}");
         }
         assert!(!sql.contains("`d` DATE NOT NULL"), "{sql}");
         assert!(sql.starts_with(&format!("-- {MARKER}")), "{sql}");
+    }
+
+    /// RFC-0071 §5 and RFC-0072 §5: neither a metric nor a bound writes DDL, so declaring them
+    /// leaves the init script and a migration byte for byte as they were.
+    #[test]
+    fn metrics_and_bounds_leave_the_ddl_unchanged() {
+        use crate::warehouse::evolution::diff;
+        const PLAIN: &str = "properties:\n  - name: n\n    type: number\n    unit: USD\n\
+                             \x20 - name: s\n    type: string\n\
+                             edges:\n  - relationship: part-of\n    target: other\n\
+                             \x20 - relationship: owns\n    target: other\n    direction: in\n";
+        let declared = PLAIN
+            .replace(
+                "    target: other\n\x20 - relationship: owns",
+                "    target: other\n    cardinality: one\n\x20 - relationship: owns",
+            )
+            .replace(
+                "direction: in\n",
+                "direction: in\n    cardinality: zero-or-one\n",
+            )
+            + "metrics:\n  - name: total\n    aggregate: sum\n    over: n\n    by: s\n\
+               \x20 - name: rows\n    aggregate: count\n";
+        let plain = derive(&[class("thing", PLAIN), class("other", "{}\n")]).unwrap();
+        let with = derive(&[class("thing", &declared), class("other", "{}\n")]).unwrap();
+        let thing = |c: &Contract| c.tables.iter().find(|t| t.name == "thing").unwrap().clone();
+        assert_eq!(thing(&with).metrics.len(), 2, "{declared}");
+        assert_eq!(thing(&with).cardinality.len(), 2, "{declared}");
+        assert_eq!(render_init(&with), render_init(&plain));
+        let empty = derive(&[class("other", "{}\n")]).unwrap();
+        assert_eq!(
+            render_migration("0002", &diff(&empty, &with)),
+            render_migration("0002", &diff(&empty, &plain))
+        );
     }
 
     #[test]

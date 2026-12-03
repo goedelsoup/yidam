@@ -200,6 +200,8 @@ pub(crate) struct Rendered {
     pub unmapped: Vec<String>,
     /// What `--with-corpus` wrote, when it was given (§3.4).
     pub corpus: Option<CorpusSummary>,
+    /// The invalid metrics and bounds the contract leaves out, one line each (RFC-0071 §5).
+    pub skipped: Vec<String>,
 }
 
 /// What the `corpus` feed carries.
@@ -239,6 +241,7 @@ pub(crate) fn render_warehouse(
     let contract = contract(model)?;
     let resolved = resolve_feeds(&contract, inputs)?;
     let previous = previous(out)?;
+    let skipped = contract::skipped(&classes(model));
     let mut files = vec![(
         "contract.json".to_string(),
         contract_json(&contract)?.into_bytes(),
@@ -261,12 +264,22 @@ pub(crate) fn render_warehouse(
                         .iter()
                         .map(|a| format!("{} (additive, held with the rest)", a.describe())),
                 );
+                // A metric that became invalid reads as removed (RFC-0071 §7); naming what was
+                // skipped in the same refusal shows the author the removal is a fault.
+                let not_exported = if skipped.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "\nNot exported, so read as removed where the last export had it:\n  - {}",
+                        skipped.join("\n  - ")
+                    )
+                };
                 bail!(
                     "The ontology changed in ways the tables already loaded cannot follow \
                      without losing or altering rows. Nothing was written:\n  - {}\n\
                      A rename shows as a removal and an addition. Revert the change, or pass \
                      --allow-breaking to write the breaking statements to \
-                     {HISTORY}breaking/{n}.sql for review.",
+                     {HISTORY}breaking/{n}.sql for review.{not_exported}",
                     lines.join("\n  - ")
                 );
             }
@@ -319,6 +332,7 @@ pub(crate) fn render_warehouse(
     };
     Ok(Rendered {
         corpus,
+        skipped,
         files,
         migration,
         changes,
@@ -781,5 +795,338 @@ mod tests {
         assert_eq!(migration_number("12_init.sql"), None);
         assert_eq!(migration_number("00012_x.sql"), None);
         assert_eq!(migration_number("README.md"), None);
+    }
+
+    /// The `cost-report` class of [`declared`], before any line is changed.
+    const COST_REPORT: &str = "label: Cost report\n\
+         description: One month's bill for one service.\n\
+         properties:\n\
+         \x20 - name: cost\n    type: number\n    unit: USD\n    description: What the month cost.\n\
+         \x20 - name: share\n    type: number\n    unit: percent\n\
+         \x20 - name: service\n    type: string\n\
+         \x20 - name: billed\n    type: date\n\
+         metrics:\n\
+         \x20 - name: total_cost\n    aggregate: sum\n    over: cost\n    by: service\n    \
+         description: Spend, summed per service.\n\
+         \x20 - name: reports\n    aggregate: count\n\
+         \x20 - name: peak_share\n    aggregate: max\n    over: share\n\
+         \x20 - name: mean_cost\n    aggregate: avg\n    over: cost\n\
+         \x20 - name: broken\n    aggregate: sum\n    over: credits\n\
+         edges:\n\
+         \x20 - relationship: charged-to\n    target: project\n    cardinality: one\n\
+         \x20 - relationship: approved-by\n    target: approver\n    direction: in\n    \
+         cardinality: zero-or-one\n\
+         \x20 - relationship: approved-by\n    target: project\n    direction: in\n    \
+         cardinality: zero-or-one\n\
+         \x20 - relationship: mentions\n    target: approver\n";
+
+    /// A cost ontology whose `cost-report` declares metrics (one with `by`, one invalid) and
+    /// edge bounds: an `out` group, an `in` group over two link tables, and a group with none.
+    /// `approver` adds a target to the bounded `out` group's link table from its own side, and
+    /// `project` declares a link `cost-report` does not.
+    fn declared(cost_report: &str) -> DomainModel {
+        model(&[
+            ("cost-report", cost_report),
+            (
+                "project",
+                "label: Project\n\
+                 properties:\n  - name: code\n    type: string\n\
+                 edges:\n  - relationship: audits\n    target: cost-report\n",
+            ),
+            (
+                "approver",
+                "label: Approver\n\
+                 edges:\n  - relationship: charged-to\n    target: cost-report\n    \
+                 direction: in\n",
+            ),
+        ])
+    }
+
+    fn no_feeds() -> Inputs {
+        Inputs {
+            feeds: vec![],
+            catalog: BTreeSet::new(),
+        }
+    }
+
+    /// [`export_into`] for a model with no feed declared.
+    fn export_declared(out: &Path, m: &DomainModel, allow_breaking: bool) -> Result<Rendered> {
+        let r = render_warehouse(m, &no_feeds(), out, allow_breaking, false)?;
+        ownership::write_owned(
+            out,
+            GENERATOR,
+            MARKER_PREFIX,
+            &r.files,
+            Some(HISTORY),
+            false,
+        )?;
+        Ok(r)
+    }
+
+    fn fixture_dir(kind: &str) -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(kind)
+            .join("declared")
+    }
+
+    #[test]
+    fn declared_metrics_and_bounds_render_to_their_golden() {
+        let r = render_warehouse(
+            &declared(COST_REPORT),
+            &no_feeds(),
+            NO_EXPORT.as_ref(),
+            false,
+            false,
+        )
+        .unwrap();
+        for (path, body) in r.files {
+            let body = String::from_utf8(body).unwrap();
+            crate::golden::assert(&fixture_dir("warehouse").join(&path), &body);
+        }
+        let folder = render_textql(&declared(COST_REPORT), &no_feeds(), "ontology/cost").unwrap();
+        for (path, body) in folder.files {
+            crate::golden::assert(&fixture_dir("textql").join(&path), &body);
+        }
+    }
+
+    fn table<'a>(contract: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+        contract["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_declaring_class_table_carries_its_valid_metrics_and_bounds() {
+        let r = render_warehouse(
+            &declared(COST_REPORT),
+            &no_feeds(),
+            NO_EXPORT.as_ref(),
+            false,
+            false,
+        )
+        .unwrap();
+        let body = &r
+            .files
+            .iter()
+            .find(|(p, _)| p == "contract.json")
+            .unwrap()
+            .1;
+        let v: serde_json::Value = serde_json::from_slice(body).unwrap();
+        let cost = table(&v, "cost_report");
+        assert_eq!(
+            cost["metrics"],
+            serde_json::json!([
+                {"name": "total_cost", "aggregate": "sum", "over": "cost", "by": "service",
+                 "unit": "USD", "description": "Spend, summed per service."},
+                {"name": "reports", "aggregate": "count"},
+                {"name": "peak_share", "aggregate": "max", "over": "share", "unit": "percent"},
+                {"name": "mean_cost", "aggregate": "avg", "over": "cost", "unit": "USD"},
+            ])
+        );
+        assert_eq!(
+            cost["cardinality"],
+            serde_json::json!([
+                {"relationship": "charged-to", "direction": "out", "targets": ["project"],
+                 "cardinality": "one"},
+                {"relationship": "approved-by", "direction": "in",
+                 "targets": ["approver", "project"], "cardinality": "zero-or-one"},
+            ]),
+            "on the declaring class's table, and only the bounded groups"
+        );
+        for t in v["tables"].as_array().unwrap() {
+            if t["name"] != "cost_report" {
+                assert!(t.get("metrics").is_none(), "{t}");
+                assert!(t.get("cardinality").is_none(), "{t}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_invalid_metric_is_left_out_and_named() {
+        let want = [
+            ".yidam/corpus/cost-report.ont.yml: metric `broken` has `over: credits`, \
+                    which names no property of the class — not exported",
+        ];
+        let r = render_warehouse(
+            &declared(COST_REPORT),
+            &no_feeds(),
+            NO_EXPORT.as_ref(),
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(r.skipped, want);
+        let folder = render_textql(&declared(COST_REPORT), &no_feeds(), "ontology/cost").unwrap();
+        assert_eq!(folder.skipped, want);
+        for (path, body) in r.files.iter().map(|(p, b)| (p, String::from_utf8_lossy(b))) {
+            assert!(!body.contains("broken"), "{path}");
+        }
+        for (path, body) in &folder.files {
+            assert!(!body.contains("broken"), "{path}");
+        }
+        let plain = render_warehouse(&fixture(), &inputs(), NO_EXPORT.as_ref(), false, false);
+        assert!(plain.unwrap().skipped.is_empty());
+    }
+
+    #[test]
+    fn a_contract_written_before_metrics_and_bounds_reads_as_declaring_none() {
+        let out = tempfile::tempdir().unwrap();
+        export_declared(out.path(), &declared(COST_REPORT), false).unwrap();
+        let path = out.path().join("contract.json");
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for t in v["tables"].as_array_mut().unwrap() {
+            let t = t.as_object_mut().unwrap();
+            t.remove("metrics");
+            t.remove("cardinality");
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
+        // Rendered, not written: the edited contract.json would be refused as edited.
+        let r = render_warehouse(
+            &declared(COST_REPORT),
+            &no_feeds(),
+            out.path(),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(r.breaking.is_empty() && r.changes.is_empty());
+        assert_eq!(r.migration, None, "a metric or a bound is no schema change");
+    }
+
+    #[test]
+    fn a_metric_that_becomes_invalid_is_refused_and_named_in_the_same_run() {
+        let out = tempfile::tempdir().unwrap();
+        export_declared(out.path(), &declared(COST_REPORT), false).unwrap();
+        let contract = std::fs::read(out.path().join("contract.json")).unwrap();
+        let invalid = COST_REPORT.replace(
+            "mean_cost\n    aggregate: avg\n    over: cost\n",
+            "mean_cost\n    aggregate: avg\n    over: costs\n",
+        );
+        let err = export_declared(out.path(), &declared(&invalid), false)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("Nothing was written"), "{err}");
+        assert!(
+            err.contains("metric `cost_report.mean_cost` removed"),
+            "{err}"
+        );
+        assert!(
+            err.contains("metric `mean_cost` has `over: costs`, which names no property"),
+            "{err}"
+        );
+        assert_eq!(
+            std::fs::read(out.path().join("contract.json")).unwrap(),
+            contract
+        );
+
+        let r = export_declared(out.path(), &declared(&invalid), true).unwrap();
+        assert_eq!(r.breaking, ["metric `cost_report.mean_cost` removed"]);
+        let sql =
+            std::fs::read_to_string(out.path().join("ddl/bigquery/breaking/0002.sql")).unwrap();
+        assert!(
+            sql.contains(
+                "-- metric `cost_report.mean_cost` removed\n-- A metric is a query over the \
+                 table, not a column of it, so there is no statement."
+            ),
+            "{sql}"
+        );
+    }
+
+    #[test]
+    fn a_loosened_bound_is_refused_and_recorded_with_its_reason() {
+        let out = tempfile::tempdir().unwrap();
+        export_declared(out.path(), &declared(COST_REPORT), false).unwrap();
+        let loose = COST_REPORT.replace(
+            "target: project\n    cardinality: one\n",
+            "target: project\n    cardinality: many\n",
+        );
+        let err = export_declared(out.path(), &declared(&loose), false)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            err.contains("edge `charged-to` (out) of `cost_report` loosens from `one` to `many`"),
+            "{err}"
+        );
+        export_declared(out.path(), &declared(&loose), true).unwrap();
+        let sql =
+            std::fs::read_to_string(out.path().join("ddl/bigquery/breaking/0002.sql")).unwrap();
+        assert!(
+            sql.contains("-- BigQuery holds no constraint for a bound, so there is no statement."),
+            "{sql}"
+        );
+    }
+
+    fn page(folder: &textql::Folder, class: &str) -> String {
+        folder
+            .files
+            .iter()
+            .find(|(p, _)| *p == format!("classes/{class}.md"))
+            .unwrap()
+            .1
+            .clone()
+    }
+
+    #[test]
+    fn a_class_page_lists_its_metrics_after_its_columns() {
+        let folder = render_textql(&declared(COST_REPORT), &no_feeds(), "ontology/cost").unwrap();
+        let cost = page(&folder, "cost-report");
+        let columns = cost.find("## Columns").unwrap();
+        let metrics = cost.find("## Metrics").expect("a metrics section");
+        assert!(columns < metrics, "{cost}");
+        assert!(
+            cost.contains(
+                "| `total_cost` | `sum` | `cost` | `service` | USD | Spend, summed per service. \
+                 | Add them. |"
+            ),
+            "{cost}"
+        );
+        assert!(
+            cost.contains("| `reports` | `count` |  |  |  |  | Add them. |"),
+            "{cost}"
+        );
+        assert!(
+            cost.contains("| `mean_cost` | `avg` | `cost` |  | USD |  | Not from"),
+            "{cost}"
+        );
+        let project = page(&folder, "project");
+        assert!(!project.contains("## Metrics"), "{project}");
+    }
+
+    #[test]
+    fn a_links_row_shows_the_bound_only_where_this_class_declared_it() {
+        let folder = render_textql(&declared(COST_REPORT), &no_feeds(), "ontology/cost").unwrap();
+        let cost = page(&folder, "cost-report");
+        for row in [
+            // approver's own `in` edge adds it to the table; the bound covers project only.
+            "| charged-to | out | [approver](approver.md), [project](project.md) | \
+             `edge_cost_report__charged_to` | `one` (to `project`) |",
+            "| mentions | out | [approver](approver.md) | `edge_cost_report__mentions` |  |",
+            "| approved-by | in | [approver](approver.md) | `edge_approver__approved_by` | \
+             `zero-or-one` |",
+            "| approved-by | in | [project](project.md) | `edge_project__approved_by` | \
+             `zero-or-one` |",
+            // project declared this one; cost-report did not.
+            "| audits | in | [project](project.md) | `edge_project__audits` |  |",
+        ] {
+            assert!(cost.contains(row), "missing {row:?} in\n{cost}");
+        }
+        assert!(
+            cost.contains(
+                "The bound of `approved-by` (in), `zero-or-one`, counts the rows of \
+                 `edge_approver__approved_by` and `edge_project__approved_by` together"
+            ),
+            "{cost}"
+        );
+        for class in ["project", "approver"] {
+            let p = page(&folder, class);
+            assert!(!p.contains("| Bound |"), "{class} declares no bound:\n{p}");
+        }
     }
 }
