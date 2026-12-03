@@ -1,10 +1,12 @@
 {
   "tool": "query",
   "capability": "ontology",
-  "why": "The default IS the boundary. `across` is absent from this call, so the same query that reaches six nodes with it must reach four without it, and no result may carry an `origin`. A server that spans by default has not made a foreign node visible — it has made every existing caller's answers change meaning without their asking, under class names that are this repository's. `scope` reads `local`, which is the field a caller checks to learn what actually happened.",
+  "why": "The default IS the boundary. `across` is absent from this call, so the same query that reaches six nodes with it must reach four without it, and every result's `origin` is present and null: none comes from a dependency. A server that spans by default has not made a foreign node visible — it has made every existing caller's answers change meaning without their asking, under class names that are this repository's. `scope` reads `local`, which is the field a caller checks to learn what actually happened.",
   "call": { "query": "concept" },
   "expect": {
     "equals": { "scope": "local", "matched": 4 },
+    "nonEmpty": ["results"],
+    "each": { "results": ["origin"] },
     "everyItemHas": { "results": { "origin": null } }
   }
 }

@@ -12,6 +12,7 @@
       "results.0.origin": null,
       "diagnostics.0.code": "corpus-excluded",
       "diagnostics.0.level": "info"
-    }
+    },
+    "presentAt": ["results.0.origin"]
   }
 }
