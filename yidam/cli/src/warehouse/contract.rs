@@ -650,6 +650,20 @@ pub(crate) mod tests {
         assert_eq!(column(t, "_loaded_at").ty, ColumnType::Timestamp);
     }
 
+    /// Two entries of one group may name one target, differing only in `description:`. The
+    /// contract names it once (#2034).
+    #[test]
+    fn a_target_declared_twice_is_exported_once() {
+        let yaml = "edges:\n  - relationship: reported-in\n    target: region\n    cardinality: one\n    description: first\n  - relationship: reported-in\n    target: region\n    cardinality: one\n    description: second\n";
+        let c = derive(&[class("report", yaml), class("region", "{}\n")]).unwrap();
+        let json = serde_json::to_value(table(&c, "report")).unwrap();
+        assert_eq!(
+            json["cardinality"][0]["targets"],
+            serde_json::json!(["region"]),
+            "{json}"
+        );
+    }
+
     #[test]
     fn string_text_and_ref_become_string() {
         for ty in ["string", "text", "ref"] {

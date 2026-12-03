@@ -154,12 +154,14 @@ pub fn edge_target_class(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Ch
             // Several declarations may share a relationship name; any one of them licenses
             // the target. A declaration with no `target` has named no class and licenses
             // every one of them.
-            let declared: Vec<&str> = class
-                .edges
-                .iter()
-                .filter(|e| e.relationship == rel)
-                .map(|e| e.target.as_str())
-                .collect();
+            let mut declared: Vec<&str> = Vec::new();
+            for e in class.edges.iter().filter(|e| e.relationship == rel) {
+                // Two entries may name one target, differing only in `description:`; it is
+                // one class, named once in the order first declared (#2034).
+                if !declared.contains(&e.target.as_str()) {
+                    declared.push(e.target.as_str());
+                }
+            }
             if declared.is_empty() || declared.iter().any(|t| t.is_empty()) {
                 continue;
             }
@@ -359,6 +361,31 @@ mod tests {
         assert!(c.violations[0].detail.contains("a gage"), "{c:#?}");
         // …and the relationship itself is declared, so it is not also unlicensed.
         assert!(unlicensed_edge(&nodes, &edges_of(&nodes), &classes).passed());
+    }
+
+    /// Two entries of one relationship may name one target, differing only in `description:`.
+    /// The message names that class once, and in the order first declared (#2034).
+    #[test]
+    fn a_target_declared_twice_is_named_once() {
+        let nodes = vec![
+            node(
+                ".yidam/corpus/report/a.yml",
+                "class: report\nlinks:\n  - target: ../country/c.yml\n    relationship: reported-in\n",
+            ),
+            node(".yidam/corpus/country/c.yml", "class: country\nlinks: []\n"),
+        ];
+        let classes = vec![class_from(
+            "report",
+            "edges:\n  - relationship: reported-in\n    target: region\n    direction: out\n    description: first\n  - relationship: reported-in\n    target: basin\n    direction: out\n  - relationship: reported-in\n    target: region\n    direction: out\n    description: second\n",
+        )];
+        let c = edge_target_class(&nodes, &edges_of(&nodes), &classes);
+        assert_eq!(c.violations.len(), 1, "{c:#?}");
+        assert!(
+            c.violations[0]
+                .detail
+                .contains("target `region` or `basin` and"),
+            "{c:#?}"
+        );
     }
 
     /// A declaration with no `target` has named no class, so it licenses any of them.
