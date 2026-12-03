@@ -213,6 +213,7 @@ const sidebar = [
       { slug: 'rfcs/0073-a-profile-drafts-a-table-declaration', label: '0073 · a profile drafts a table declaration' },
       { slug: 'rfcs/0074-duckdb-is-the-second-warehouse-dialect', label: '0074 · duckdb is the second warehouse dialect' },
       { slug: 'rfcs/0075-a-skill-declares-where-it-stops', label: '0075 · a skill declares where it stops' },
+      { slug: 'rfcs/0076-a-node-or-class-declares-other-names', label: '0076 · a node or class declares other names' },
     ],
   },
   {
