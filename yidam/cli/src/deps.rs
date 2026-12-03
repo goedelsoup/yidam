@@ -81,17 +81,19 @@ impl Dependency {
 /// What a dependency name is, for the refusals [`dependency_name_refusal`] gives.
 pub const DEPENDENCY_NAME_RULE: &str = "a dependency name is a directory under .yidam/tonpa/: \
      one or more segments joined by `/` with no backslash, none of them empty, `.` or `..`, \
-     and the first not starting with a dot or being any spelling of `tonpa.lock`";
+     or starting with a dot, and the first not being any spelling of `tonpa.lock`";
 
 /// Why `name` cannot name a dependency, or `None` when it can (#1986).
 ///
 /// Every tonpa command joins a dependency's name onto `.yidam/tonpa/`, so a name is a
 /// relative path that stays there. `org/up` is one, and installs at `.yidam/tonpa/org/up/`.
 /// Refused: an empty name, a backslash anywhere, an absolute name, an empty, `.` or `..`
-/// segment, and a first segment tonpa keeps for itself — any that starts with a dot
-/// (`.swap`, where an update stages) and `tonpa.lock` in any case. `/` is the only separator
-/// on every platform, so one `tonpa.toml` reads the same everywhere; a drive prefix such as
-/// `C:` is refused only on a platform where it is one.
+/// segment, a segment that starts with a dot at any depth (#2000), and `tonpa.lock` in any
+/// case as the first segment. A first segment with a dot is tonpa's own (`.swap`, where an
+/// update stages). A later one, as in `org/.kept`, would name a directory the graph never
+/// reads as a dependency, so it is refused rather than accepted and ignored. `/` is the only
+/// separator on every platform, so one `tonpa.toml` reads the same everywhere; a drive prefix
+/// such as `C:` is refused only on a platform where it is one.
 ///
 /// One check for `tonpa add`, [`load_config`] and [`load_lock`], so a name `add` refuses
 /// cannot arrive by hand or by clone instead.
@@ -116,6 +118,12 @@ pub fn dependency_name_refusal(name: &str) -> Option<&'static str> {
     let first = name.split('/').next().unwrap_or(name);
     if first.starts_with('.') {
         return Some("a name starting with a dot is reserved for tonpa itself");
+    }
+    if name.split('/').any(|segment| segment.starts_with('.')) {
+        return Some(
+            "a directory whose name starts with a dot is never read as a dependency, \
+             so no segment may start with a dot",
+        );
     }
     // Unicode lowercase: U+212A KELVIN SIGN lowercases to `k`, and a case-folding volume
     // folds it too.
@@ -701,7 +709,7 @@ pub fn resolved(root: &Path) -> Vec<ResolvedDependency> {
 ///
 /// Not dependencies: a file (`tonpa.lock` among them), a name that is not UTF-8, and a
 /// directory whose name starts with `.` at any depth — `.swap`, where an update stages, and
-/// every name #1986 refuses for that reason.
+/// every name #1986 and #2000 refuse for that reason.
 ///
 /// A symlink is read as a dependency when it leads to a directory holding a `manifest.yml`, as
 /// the one-level listing this replaces did, but never descended into. A walk that only
@@ -1221,9 +1229,13 @@ mod tests {
         for name in [
             "upstream",
             "org/up",
-            "a/.b",
             "my.dep",
+            "org/k.ept",
+            "org/kept.",
+            "a.b/c",
             "tonpa.locked",
+            // Only the first segment is the lock file's: this installs at
+            // `.yidam/tonpa/org/tonpa.lock/`, and the name is accepted today.
             "org/tonpa.lock",
         ] {
             assert_eq!(dependency_name_refusal(name), None, "{name:?}");
@@ -1242,6 +1254,12 @@ mod tests {
             ".swap",
             ".swap/x",
             ".hidden",
+            ".x",
+            ".x/y",
+            "org/.kept",
+            "a/.b",
+            "a/.b/c",
+            "a/b/.c",
             "tonpa.lock",
             "tonpa.lock/x",
             "a\\b",
@@ -1254,6 +1272,20 @@ mod tests {
             "tonpa.loc\u{212A}",
         ] {
             assert!(dependency_name_refusal(name).is_some(), "{name:?}");
+        }
+    }
+
+    /// The reason is true of the segment: tonpa's own for the first, never read for a lower
+    /// one (#2000).
+    #[test]
+    fn a_segment_starting_with_a_dot_is_refused_with_the_reason_for_its_depth() {
+        assert_eq!(
+            dependency_name_refusal(".x/y"),
+            Some("a name starting with a dot is reserved for tonpa itself")
+        );
+        for name in ["org/.kept", "a/.b/c", "a/b/.c"] {
+            let why = dependency_name_refusal(name).unwrap();
+            assert!(why.contains("never read as a dependency"), "{name}: {why}");
         }
     }
 
@@ -1278,6 +1310,17 @@ mod tests {
         assert!(e.contains(&path.display().to_string()), "{e}");
         assert!(e.contains("'..'"), "{e}");
         assert!(!e.contains('\n'), "{e}");
+
+        // A dot below the first segment is refused where it is read too (#2000).
+        std::fs::write(
+            &path,
+            "[dependencies.\"org/.kept\"]\nurl = \"http://x/b.yiz\"\n",
+        )
+        .unwrap();
+        let e = format!("{:#}", load_config(&path).unwrap_err());
+        assert!(e.contains(&path.display().to_string()), "{e}");
+        assert!(e.contains("'org/.kept'"), "{e}");
+        assert!(!e.contains('\n'), "{e}");
     }
 
     /// The same for a package in `tonpa.lock`.
@@ -1294,6 +1337,12 @@ mod tests {
         let e = format!("{:#}", load_lock(&path).unwrap_err());
         assert!(e.contains(&path.display().to_string()), "{e}");
         assert!(e.contains("'.swap'"), "{e}");
+        assert!(!e.contains('\n'), "{e}");
+
+        std::fs::write(&path, locked("org/.kept")).unwrap();
+        let e = format!("{:#}", load_lock(&path).unwrap_err());
+        assert!(e.contains(&path.display().to_string()), "{e}");
+        assert!(e.contains("'org/.kept'"), "{e}");
         assert!(!e.contains('\n'), "{e}");
     }
 

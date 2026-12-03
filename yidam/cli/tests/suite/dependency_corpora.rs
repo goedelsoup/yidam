@@ -2218,11 +2218,13 @@ fn name_own_node(consumer: &Path) {
 }
 
 /// The names `add` refuses, one of each kind.
-const REFUSED_NAMES: [&str; 8] = [
+const REFUSED_NAMES: [&str; 10] = [
     "..",
     "../escaped",
     "",
     ".swap",
+    "org/.kept",
+    "a/.b/c",
     "tonpa.lock",
     "Tonpa.lock",
     "a/../b",
@@ -3219,4 +3221,174 @@ fn a_lock_an_earlier_install_wrote_with_such_a_pair_is_recovered_by_hand() {
         let copy = consumer.join(".yidam/tonpa").join(name);
         assert!(copy.join("bundle.yiz").is_file(), "{name}");
     }
+}
+
+// ── no segment of a dependency name starts with a dot (#2000) ─────────────────
+//
+// The walk that reads fetched copies skips a directory whose name starts with a dot at every
+// depth, so `org/.kept` installed, locked and verified, and the graph never read it. Such a
+// name is now refused where `add` takes it and where the two files are read.
+
+/// `add` of `org/.kept` and `a/.b/c` fetches nothing and writes nothing: no entry, no lock
+/// line, no directory. The server counts a GET.
+#[test]
+fn add_refuses_a_name_with_a_dot_segment_below_the_first_before_any_get() {
+    let (tmp, consumer, _) = fetched_added();
+    let bundle = std::fs::read(tmp.path().join("producer/.yidam/bundle.yiz")).unwrap();
+    let (url, fetched) = serve_bundle_counted(bundle);
+    for name in ["org/.kept", "a/.b/c", "a/b/.c"] {
+        let expected = format!(
+            "Error: dependency name '{name}' is refused: a directory whose name starts with a \
+             dot is never read as a dependency, so no segment may start with a dot"
+        );
+        assert_add_line_refused(
+            &consumer,
+            &["tonpa", "add", &url, "--name", name],
+            &expected,
+            Some(&fetched),
+        );
+        assert_eq!(fetched.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+    assert!(!consumer.join(".yidam/tonpa/org").exists());
+    assert_verifies(&consumer);
+}
+
+/// The same for a path dependency, live and pinned: nothing is written.
+#[test]
+fn add_refuses_a_path_dependency_with_a_dot_segment_below_the_first() {
+    let (_tmp, consumer, _, sha) = pinned_fixture();
+    let pinned = format!("../producer@{sha}");
+    let before = name_tree(&consumer.join(".yidam"));
+    for source in ["../producer", pinned.as_str()] {
+        let r = run(&consumer, &["tonpa", "add", source, "--name", "org/.kept"]);
+        assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        assert!(
+            r.stderr.lines().any(|l| l.starts_with(
+                "Error: dependency name 'org/.kept' is refused: a directory whose name starts"
+            )),
+            "{}",
+            r.stderr
+        );
+        assert_eq!(name_tree(&consumer.join(".yidam")), before, "{source}");
+    }
+    assert!(!consumer.join(".yidam/tonpa.toml").exists());
+    assert!(!consumer.join(LOCK).exists());
+}
+
+/// A `tonpa.toml` written by hand with such a name fails `verify`, `install` and `lint`, on
+/// one line naming the file.
+#[test]
+fn a_tonpa_toml_declaring_a_dot_segment_below_the_first_is_refused() {
+    let (_tmp, consumer) =
+        producer_and_consumer("[dependencies.\"org/.kept\"]\npath = \"../producer\"\n");
+    for args in [&["tonpa", "verify"][..], &["tonpa", "install"], &["lint"]] {
+        let r = run(&consumer, args);
+        assert_ne!(
+            r.code, 0,
+            "{args:?}: stdout: {}\nstderr: {}",
+            r.stdout, r.stderr
+        );
+        let lines: Vec<&str> = r
+            .stderr
+            .lines()
+            .filter(|l| l.contains("dependency name 'org/.kept' is refused"))
+            .collect();
+        assert_eq!(lines.len(), 1, "{args:?}: {}", r.stderr);
+        assert!(lines[0].contains("tonpa.toml"), "{}", lines[0]);
+    }
+}
+
+/// A `tonpa.lock` naming such a package is refused the same way.
+#[test]
+fn a_tonpa_lock_naming_a_dot_segment_below_the_first_is_refused() {
+    let (_tmp, consumer, lock) = fetched_added();
+    let entry = locked_entry(&lock, "upstream").replacen("upstream", "org/.kept", 1);
+    std::fs::write(
+        consumer.join(LOCK),
+        format!("{lock}\n[[package]]\n{entry}\n"),
+    )
+    .unwrap();
+    for args in [
+        &["tonpa", "list"][..],
+        &["tonpa", "verify"],
+        &["tonpa", "install"],
+    ] {
+        let r = run(&consumer, args);
+        assert_ne!(
+            r.code, 0,
+            "{args:?}: stdout: {}\nstderr: {}",
+            r.stdout, r.stderr
+        );
+        let lines: Vec<&str> = r
+            .stderr
+            .lines()
+            .filter(|l| l.contains("dependency name 'org/.kept' is refused"))
+            .collect();
+        assert_eq!(lines.len(), 1, "{args:?}: {}", r.stderr);
+        assert!(lines[0].contains("tonpa.lock"), "{}", lines[0]);
+    }
+}
+
+/// The by-hand route the upgrade note gives works: the name in `tonpa.toml`, the name in
+/// `tonpa.lock`, and the directory under `.yidam/tonpa/`. The copy added as `org/kept` stands
+/// in for one a release before this refusal installed as `org/.kept`.
+#[test]
+fn renaming_a_dot_segment_dependency_by_hand_makes_it_load_verify_and_read() {
+    let (_tmp, consumer, _) = fetched_added_as("org/kept");
+    let toml = consumer.join(".yidam/tonpa.toml");
+    let lock = consumer.join(LOCK);
+    let tonpa = consumer.join(".yidam/tonpa");
+    let rename = |from: &str, to: &str| {
+        for file in [&toml, &lock] {
+            let text = std::fs::read_to_string(file).unwrap();
+            assert!(text.contains(&format!("\"{from}\"")), "{text}");
+            std::fs::write(
+                file,
+                text.replace(&format!("\"{from}\""), &format!("\"{to}\"")),
+            )
+            .unwrap();
+        }
+        std::fs::rename(tonpa.join(from), tonpa.join(to)).unwrap();
+    };
+
+    rename("org/kept", "org/.kept");
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("'org/.kept' is refused"), "{}", r.stderr);
+
+    rename("org/.kept", "org/kept");
+    assert_verifies(&consumer);
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("org/kept::site/dam"), "{}", r.stdout);
+}
+
+/// An unpinned path dependency under such a name was read before this refusal. Its
+/// `tonpa.toml` now fails to load, and renaming the table there is the only edit it needs.
+#[test]
+fn an_unpinned_path_dependency_under_a_dot_segment_name_is_refused_until_renamed() {
+    let (tmp, consumer) =
+        producer_and_consumer("[dependencies.\"org/.kept\"]\npath = \"../producer\"\n");
+    std::fs::write(
+        tmp.path().join("producer/.yidam/corpus/concept.ont.yml"),
+        "class: concept\nlabel: concept\n",
+    )
+    .unwrap();
+    let path = consumer.join(".yidam/tonpa.toml");
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let line = r
+        .stderr
+        .lines()
+        .find(|l| l.contains("dependency name 'org/.kept' is refused"))
+        .unwrap_or_else(|| panic!("{}", r.stderr));
+    assert!(line.contains("tonpa.toml"), "{line}");
+
+    let toml = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, toml.replace("\"org/.kept\"", "\"org/kept\"")).unwrap();
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("org/kept::concept/alpha"), "{}", r.stdout);
 }
