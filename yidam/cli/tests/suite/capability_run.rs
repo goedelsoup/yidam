@@ -1624,6 +1624,64 @@ fn a_manifest_that_tries_to_declare_a_destination_does_not_run() {
     }
 }
 
+/// A script that is on disk and not committed stops the dry run as well as the real run (#2071).
+///
+/// The manifest is read from the working tree and the step's files from the commit, so an
+/// uncommitted script used to be planned and then exit 127 blaming the shell.
+#[test]
+fn an_uncommitted_script_stops_the_dry_run_and_the_real_run() {
+    // A step with no `after`: the dry run reports one that waits on another as `unknown`
+    // without materializing it, so only a root step reaches the guard there.
+    let (example, step) = every_argv_capability()
+        .into_iter()
+        .find(|(example, step)| {
+            let e = Example::materialize_runnable(example);
+            let text = std::fs::read_to_string(e.path().join(".yidam/capabilities.toml"))
+                .expect("the manifest");
+            let has_after = std::cell::Cell::new(false);
+            in_table(&text, step, |t| {
+                has_after.set(t.lines().any(|l| l.starts_with("after")));
+                t.to_string()
+            });
+            !has_after.get()
+        })
+        .expect("an example declares an argv capability with no `after`");
+    let e = Example::materialize_runnable(&example);
+    let script = ".yidam/capabilities/uncommitted-probe.sh";
+    std::fs::write(e.path().join(script), "exit 0\n").expect("writing the script");
+    let manifest = e.path().join(".yidam/capabilities.toml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest");
+    let rewritten = in_table(&text, &step, |t| {
+        with_run(t, &format!("run    = [\"sh\", \"{script}\"]"))
+    });
+    assert_ne!(
+        rewritten, text,
+        "`{step}` in {example} spells its `run` differently"
+    );
+    std::fs::write(&manifest, rewritten).expect("rewriting the manifest");
+    git(&e.path(), &["add", ".yidam/capabilities.toml"]);
+    git(
+        &e.path(),
+        &[
+            "commit",
+            "-m",
+            "scaffold: a manifest naming an uncommitted script",
+        ],
+    );
+
+    for args in [vec!["run", "--dry-run", &step], vec!["run", &step]] {
+        let (out, err, code) = e.run(&args);
+        assert_ne!(
+            code, 0,
+            "{args:?} accepted an uncommitted script:\n{out}{err}"
+        );
+        assert!(
+            err.contains("Commit it") && err.contains(script),
+            "{args:?} did not say to commit the script:\n{out}{err}"
+        );
+    }
+}
+
 // ── the resolved corpus (#1080) ───────────────────────────────────────────────
 
 /// A step is handed the CLI's answer, and that answer is the one the CLI gives everywhere.
