@@ -281,10 +281,14 @@ pub const GROUPS: &[Group] = &[
         // `catalog-extract` follows `catalog-fetch` for the reason `catalog-fetch` follows
         // `vault`: it takes bytes already held, files new ones under their digest, and records
         // them (#1172). What it writes is the entry's `text:` and an `extract:` commit.
+        //
+        // `catalog-profile` follows them because it reads the bytes a `file` location holds and
+        // drafts the entry's `columns:` (RFC-0073). It prints the draft and writes nothing.
         commands: &[
             w("vault"),
             w("catalog-fetch"),
             w("catalog-extract"),
+            r("catalog-profile"),
             r("catalog-reconcile"),
             // `source` beside the commands that follow an entry's address, because a pack is
             // how an identifier becomes one (RFC-0048). `w` because `source add` (#1316)

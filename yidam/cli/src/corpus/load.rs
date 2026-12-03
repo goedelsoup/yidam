@@ -30,30 +30,35 @@ pub fn load_nodes(root: &Path, paths: &[PathBuf], overlay: &Overlay) -> Vec<Node
 pub fn load_sources(root: &Path, paths: &[PathBuf], overlay: &Overlay) -> Vec<Source> {
     paths
         .iter()
-        .map(|p| {
-            let text = overlay.read(p);
-            let (fm, malformed) = parse_frontmatter_reporting(&text);
-            Source {
-                rel: rel_of(root, p),
-                path: p.clone(),
-                // Absent means obtained. Only an explicit `false` claims otherwise.
-                obtained: fm.obtained.unwrap_or(true),
-                r#type: fm.r#type,
-                // Carried as an `Option`. `unwrap_or_default()` here made `used-by: []`
-                // indistinguishable from an absent key by the time the check saw it.
-                used_by: fm.used_by,
-                locations: fm.location.unwrap_or_default(),
-                retrieved: fm.retrieved,
-                ttl_days: fm.ttl_days,
-                artifacts: fm.artifacts.unwrap_or_default(),
-                columns: fm.columns,
-                key: fm.key,
-                text,
-                malformed,
-            }
-        })
+        .map(|p| parse_source(rel_of(root, p), p.clone(), overlay.read(p)))
         .collect()
 }
+
+/// One catalog entry's text, read as [`load_sources`] reads every entry. Also the path
+/// `catalog-profile` reads its own draft back through, so the draft is held to the reading a
+/// pasted fragment gets.
+pub(crate) fn parse_source(rel: String, path: PathBuf, text: String) -> Source {
+    let (fm, malformed) = parse_frontmatter_reporting(&text);
+    Source {
+        rel,
+        path,
+        // Absent means obtained. Only an explicit `false` claims otherwise.
+        obtained: fm.obtained.unwrap_or(true),
+        r#type: fm.r#type,
+        // Carried as an `Option`. `unwrap_or_default()` here made `used-by: []`
+        // indistinguishable from an absent key by the time the check saw it.
+        used_by: fm.used_by,
+        locations: fm.location.unwrap_or_default(),
+        retrieved: fm.retrieved,
+        ttl_days: fm.ttl_days,
+        artifacts: fm.artifacts.unwrap_or_default(),
+        columns: fm.columns,
+        key: fm.key,
+        text,
+        malformed,
+    }
+}
+
 pub fn load_classes(root: &Path, paths: &[PathBuf], overlay: &Overlay) -> Vec<Class> {
     paths
         .iter()

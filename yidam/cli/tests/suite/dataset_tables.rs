@@ -322,3 +322,82 @@ fn an_undeclared_table_is_read_as_before() {
     let receipt = git(&root, &["show", "HEAD:.yidam/runs/probe.yml"]);
     assert!(!receipt.contains("tables_sha256"), "{receipt}");
 }
+
+/// An entry that declares nothing yet, over a table of twelve readings.
+const UNDECLARED: &str = "---
+name: gage-log
+description: Illustrative readings, not yet declared.
+type: dataset
+obtained: true
+location:
+  - kind: file
+    value: data/gage-log.tsv
+---
+
+# Gage log
+
+Illustrative.
+";
+
+#[test]
+fn catalog_profile_drafts_a_declaration_lint_then_holds_the_table_to() {
+    let rows: String = (0..12)
+        .map(|i| {
+            let gage = ["gage/canyon-outlet", "gage/valley-bridge"][i % 2];
+            format!("R{i}\t{gage}\t{}.5\t2025-03-{:02}\n", i % 3, i / 2 + 1)
+        })
+        .collect();
+    let log = format!("reading\tgage\tdischarge\tday\n{rows}");
+    let e = with_table(
+        GOOD,
+        &[
+            (".yidam/catalog/gage-log.md", UNDECLARED),
+            ("data/gage-log.tsv", &log),
+        ],
+    );
+    let root = e.path();
+    let (out, err, code) = e.run(&["catalog-profile", "gage-log"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.starts_with("# yidam catalog-profile gage-log — data/gage-log.tsv\n# 12 rows read"),
+        "{out}"
+    );
+    assert!(out.contains("\nkey: reading "), "{out}");
+    assert!(
+        out.contains("- { name: gage, type: ref, required: true }"),
+        "{out}"
+    );
+    assert!(
+        out.contains("- { name: day, type: date, required: true }"),
+        "{out}"
+    );
+
+    // Pasted into the entry, the draft is a declaration the table holds to.
+    let entry = UNDECLARED.replace("---\n\n# Gage log", &format!("{out}---\n\n# Gage log"));
+    std::fs::write(root.join(".yidam/catalog/gage-log.md"), entry).unwrap();
+    let doc = lint(&e);
+    for id in [
+        "table-declaration-invalid",
+        "table-shape",
+        "table-ref-unresolved",
+    ] {
+        assert!(
+            findings(&doc, id).is_empty(),
+            "{id}: {:?}",
+            findings(&doc, id)
+        );
+    }
+
+    // An entry that declares already is drafted all the same, and the draft says so.
+    let (out, err, code) = e.run(&["catalog-profile", ".yidam/catalog/gage-readings.md"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("already declares `columns:`"), "{out}");
+
+    // A name no entry has is refused, with the reason.
+    let (out, err, code) = e.run(&["catalog-profile", "no-such-entry"]);
+    assert_ne!(code, 0, "{out}{err}");
+    assert!(
+        err.contains("no catalog entry named `no-such-entry`"),
+        "{err}"
+    );
+}

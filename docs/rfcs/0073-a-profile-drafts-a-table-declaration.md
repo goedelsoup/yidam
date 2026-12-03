@@ -1,6 +1,6 @@
 # RFC-0073 — A profile drafts a table's declaration
 
-- **Status:** Accepted
+- **Status:** Implemented
 - **Commands:** `catalog-profile`
 - **Track:** I56
 - **Relates to:**
@@ -194,6 +194,10 @@ Each refusal names its reason and the rule behind it.
 - The file's first line begins with `#`. The refusal names #2033.
 - The self-check fails (§2.6). The refusal prints the first departures.
 
+Four refusals guard the reading itself: a stem that two entries share (the refusal lists their
+paths), frontmatter that does not parse, a file that is not UTF-8, and a file `table::read`
+cannot read.
+
 ### 2.3 Reading
 
 The whole file is read through `table::read`, with the format `Format::of` gives its path. That
@@ -221,15 +225,20 @@ Columns are drafted in header order. Cells are trimmed, as `table::shape` trims 
 - **`unit:`** is never drafted. Nothing in a cell says what it counts.
 
 Each column's line ends with its evidence as a YAML comment: rows, distinct values, empty cells.
-Where one applies, it adds one note:
+Where one applies, it adds one note, the first of these that holds:
 
-- numeric but for K cells, naming up to three of the distinct values that failed (`NA`,
-  `Exempt`);
+- every cell is empty;
+- numeric but for K cells, when more than half the non-empty cells are numbers, naming up to
+  three of the distinct values that failed (`NA`, `Exempt`);
 - every non-empty cell also reads as a date, on a `number` column that holds years;
 - the cells look like dates in a form a date cell does not take, such as `MM/DD/YYYY`. The note
-  is given only when a clear majority of non-empty cells match one recognisable form;
+  is given only when at least two thirds of the non-empty cells match `M/D/YYYY`, `YYYY/M/D`
+  or an ISO date followed by a time;
 - K of N non-empty cells name a node, on a column left `string` because the rest do not;
-- every cell is empty.
+- every non-empty cell is the bare name of exactly one node, on a column left `string`. The note
+  says that a `ref` cell is written `<class>/<name>` and gives one cell's form, such as
+  `lima → place/lima`. Where a bare name names nodes in two classes, or only some cells match,
+  the note gives the count instead. The cells are never rewritten.
 
 ### 2.5 The key
 
@@ -283,7 +292,8 @@ that the entry declares a table and that `lint` compares the file with the exist
   A column of numbers and `NA` drafts `string` with the note naming `NA`.
 - A column whose every cell is a `<class>/<name>` of a node in the fixture corpus drafts `ref`.
   A column where one cell names no node drafts `string`, with the K-of-N note. A column of bare
-  node names drafts `string`.
+  node names drafts `string` with the `<class>/<name>` note. A column whose bare names match
+  nodes in two classes drafts `string` with the count.
 - A low-cardinality column drafts sorted `values:`. A column with 11 distinct values does not,
   and neither does one with fewer than two rows per value.
 - One unique column drafts `key:`. Two unique columns draft no key and name both. A unique pair
@@ -398,8 +408,8 @@ lists were removed, the ceiling of 10 is wrong.
    per-column token that reads as an empty cell, so that `NA` in a `number` column passes?
    Written: no. The draft says which cells failed, and the decision is RFC-0059's.
 3. **Bare node names.** Eleven columns name a node in every cell by its bare name. Should the
-   draft say so in a note, and suggest the `<class>/<name>` form that would make the column a
-   `ref`? Written: not in v1, because a bare name can name two nodes in two classes, and the
-   note would have to choose.
+   draft say so? Answered: yes, in a note, and only where each bare name names exactly one node,
+   so the note never chooses between two classes. The column stays `string`: whether to rewrite
+   the cells as `<class>/<name>` is the person's call.
 4. **The `values:` ceiling.** 10 distinct values with two rows each is a guess drawn from §1.6.
    Written: 10, revisited by the falsifier's second count.
