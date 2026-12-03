@@ -1662,7 +1662,7 @@ fn build(
     if !folded.is_empty() {
         let _ = write!(
             message,
-            "\nREGEN blocks this commit made stale, refreshed in it:\n\n{}\n",
+            "\nREGEN blocks stale against this commit, refreshed in it:\n\n{}\n",
             folded
                 .iter()
                 .map(|l| format!("  {l}"))
