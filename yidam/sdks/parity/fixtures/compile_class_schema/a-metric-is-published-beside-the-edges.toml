@@ -1,0 +1,54 @@
+function = "compile_class_schema"
+description = "A class's metrics are published as `x-yidam-metrics`, an annotation beside `x-yidam-edges`: a sum over a property grouped by another, and a count over nothing. A key the metric does not declare is omitted, and its description is not published (RFC-0071)"
+
+[input]
+name = "transfer"
+content = """
+label: Transfer
+properties:
+  - name: amount
+    type: number
+  - name: currency
+    type: string
+edges:
+  - relationship: from
+    target: account
+    direction: out
+metrics:
+  - name: total_amount
+    aggregate: sum
+    over: amount
+    by: currency
+    description: Total value transferred, one total per currency.
+  - name: contributions
+    aggregate: count
+"""
+
+[expected]
+schema = """
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "yidam corpus node — transfer",
+  "type": "object",
+  "properties": {
+    "class": { "const": "transfer" },
+    "properties": {
+      "type": "object",
+      "properties": {
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["class"],
+  "additionalProperties": true,
+  "x-yidam-edges": [
+    { "relationship": "from", "target": "account", "direction": "out" }
+  ],
+  "x-yidam-metrics": [
+    { "name": "total_amount", "aggregate": "sum", "over": "amount", "by": "currency" },
+    { "name": "contributions", "aggregate": "count" }
+  ]
+}
+"""

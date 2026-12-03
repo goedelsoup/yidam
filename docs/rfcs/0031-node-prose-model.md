@@ -535,7 +535,7 @@ properties:
 
 `prose: true`, absent meaning false, inheriting `required`'s argument verbatim — *"every corpus
 written before this field existed was written under a schema where the question could not be
-asked"* — [`ontology.rs:92-101`](../../yidam/sdks/rust/src/ontology.rs#L92-L101).
+asked"* — [`ontology.rs:148-157`](../../yidam/sdks/rust/src/ontology.rs#L148-L157).
 `ProseFields` gains a second axis, `prose::of` walks `properties` for the names a class flagged,
 and every consumer above gets the same answer without learning a new shape.
 

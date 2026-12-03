@@ -50,6 +50,62 @@ pub struct OntologyClass {
     pub properties: Vec<OntologyProperty>,
     #[serde(default)]
     pub edges: Vec<OntologyEdge>,
+    /// The named aggregates the class declares over its instances (RFC-0071), in the order
+    /// written.
+    #[serde(default)]
+    pub metrics: Vec<OntologyMetric>,
+}
+
+/// One named aggregate over a class's instances, as `metrics:` declares it (RFC-0071).
+///
+/// **Read as written, and judged elsewhere.** The reader keeps every entry that is a mapping
+/// with a non-empty `name`, and carries `aggregate`, `over` and `by` through without asking
+/// whether the aggregate is one of `count`, `sum`, `avg`, `min`, `max`, whether `over` names
+/// a declared `number`, or whether two metrics share a name. Those are `lint`'s findings: a
+/// reader that dropped what it could not vouch for would hide the entry from the check that
+/// names it, which is the rule `references:` follows one layer over.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OntologyMetric {
+    pub name: String,
+    /// `count`, `sum`, `avg`, `min` or `max` — as written, or empty when absent.
+    #[serde(default)]
+    pub aggregate: String,
+    /// The property the aggregate is taken over, or empty: a `count` needs none.
+    #[serde(default)]
+    pub over: String,
+    /// The property instances are grouped by, one value of the metric per group, or empty
+    /// for one value over the whole class.
+    #[serde(default)]
+    pub by: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// `metrics:` read leniently: anything that is not a list declares none, and an entry is a
+/// metric only when it is a mapping with a non-empty `name`. Every other key reads as absent
+/// when it is missing or of the wrong shape. Nothing is validated here (RFC-0071).
+fn lenient_metrics(value: &serde_yaml::Value) -> Vec<OntologyMetric> {
+    let Some(items) = value.as_sequence() else {
+        return Vec::new();
+    };
+    let str_of = |m: &serde_yaml::Mapping, k: &str| {
+        m.get(k)
+            .and_then(serde_yaml::Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    items
+        .iter()
+        .filter_map(serde_yaml::Value::as_mapping)
+        .map(|m| OntologyMetric {
+            name: str_of(m, "name"),
+            aggregate: str_of(m, "aggregate"),
+            over: str_of(m, "over"),
+            by: str_of(m, "by"),
+            description: str_of(m, "description"),
+        })
+        .filter(|m| !m.name.is_empty())
+        .collect()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -182,6 +238,11 @@ pub struct OntologyEdge {
     pub direction: String,
     #[serde(default)]
     pub description: String,
+    /// How many instances of the target one instance of this class links to — `one`,
+    /// `zero-or-one`, `one-or-more` or `many` — as written, or empty when the edge does not
+    /// say (RFC-0072). Read and published; whether the word is one of the four is `lint`'s.
+    #[serde(default)]
+    pub cardinality: String,
 }
 
 /// Classes the ontology says nothing points at.
@@ -319,6 +380,7 @@ pub fn parse_class(name: &str, content: &str) -> Result<OntologyClass, ClassPars
                     target: str_of(e, "target"),
                     direction: str_of(e, "direction"),
                     description: str_of(e, "description"),
+                    cardinality: str_of(e, "cardinality"),
                 })
                 .collect()
         })
@@ -332,6 +394,7 @@ pub fn parse_class(name: &str, content: &str) -> Result<OntologyClass, ClassPars
             .map(lenient_properties)
             .unwrap_or_default(),
         edges,
+        metrics: map.get("metrics").map(lenient_metrics).unwrap_or_default(),
     })
 }
 
@@ -557,11 +620,48 @@ pub fn compile_class_schema(class: &OntologyClass) -> Value {
                     .edges
                     .iter()
                     .map(|e| {
-                        json!({
-                            "relationship": e.relationship,
-                            "target": e.target,
-                            "direction": e.direction
-                        })
+                        let mut edge = Map::new();
+                        edge.insert("relationship".into(), json!(e.relationship));
+                        edge.insert("target".into(), json!(e.target));
+                        edge.insert("direction".into(), json!(e.direction));
+                        // Only when declared, so a class written before RFC-0072 compiles to
+                        // the document it always did.
+                        if !e.cardinality.is_empty() {
+                            edge.insert("cardinality".into(), json!(e.cardinality));
+                        }
+                        Value::Object(edge)
+                    })
+                    .collect(),
+            ),
+        );
+    }
+
+    // The declared metrics, published the way the edges are: an annotation a consumer can
+    // read and no validator treats as a constraint, because a metric is a question asked of
+    // the class's instances together and says nothing about any one of them (RFC-0071). A key
+    // the metric does not declare is omitted rather than written empty, and the whole array
+    // is omitted when the class keeps no metric, so a class written before the field compiles
+    // byte for byte as it did.
+    if !class.metrics.is_empty() {
+        root.insert(
+            "x-yidam-metrics".into(),
+            Value::Array(
+                class
+                    .metrics
+                    .iter()
+                    .map(|m| {
+                        let mut metric = Map::new();
+                        metric.insert("name".into(), json!(m.name));
+                        for (key, value) in [
+                            ("aggregate", &m.aggregate),
+                            ("over", &m.over),
+                            ("by", &m.by),
+                        ] {
+                            if !value.is_empty() {
+                                metric.insert(key.into(), json!(value));
+                            }
+                        }
+                        Value::Object(metric)
                     })
                     .collect(),
             ),
@@ -585,6 +685,7 @@ mod source_class_tests {
                     target: (*target).into(),
                     direction: (*direction).into(),
                     description: String::new(),
+                    cardinality: String::new(),
                 })
                 .collect(),
             ..Default::default()
@@ -671,5 +772,74 @@ mod parse_class_tests {
         assert!(!class.properties[0].required);
         assert_eq!(class.edges[0].target, "knot");
         assert_eq!(class.edges[0].direction, "");
+    }
+
+    /// A metric is kept as written: no aggregate vocabulary, no check that `over` is declared.
+    #[test]
+    fn a_metric_is_read_as_written() {
+        let class = parse_class(
+            "transfer",
+            "metrics:\n  - name: total_amount\n    aggregate: sum\n    over: amount\n    \
+             by: currency\n    description: One total per currency.\n  - name: tally\n    \
+             aggregate: median\n    over: nowhere\n",
+        )
+        .unwrap();
+        assert_eq!(
+            class.metrics,
+            [
+                OntologyMetric {
+                    name: "total_amount".into(),
+                    aggregate: "sum".into(),
+                    over: "amount".into(),
+                    by: "currency".into(),
+                    description: "One total per currency.".into(),
+                },
+                OntologyMetric {
+                    name: "tally".into(),
+                    aggregate: "median".into(),
+                    over: "nowhere".into(),
+                    ..Default::default()
+                },
+            ]
+        );
+    }
+
+    /// An entry that is not a mapping, or has no usable name, is no metric; its neighbours,
+    /// and the class's properties and edges, are kept.
+    #[test]
+    fn a_malformed_metric_costs_only_itself() {
+        let class = parse_class(
+            "transfer",
+            "properties:\n  - name: amount\n    type: number\nedges:\n  - relationship: from\n    \
+             target: account\nmetrics:\n  - contributions\n  - aggregate: count\n  - name: 7\n  \
+             - name: \"\"\n  - name: n\n    aggregate: [count]\n    over: {a: b}\n",
+        )
+        .unwrap();
+        assert_eq!(class.properties.len(), 1);
+        assert_eq!(class.edges.len(), 1);
+        assert_eq!(
+            class.metrics,
+            [OntologyMetric {
+                name: "n".into(),
+                ..Default::default()
+            }]
+        );
+        for content in ["metrics: count\n", "metrics: {name: n}\n", "metrics: ~\n"] {
+            assert!(parse_class("transfer", content).unwrap().metrics.is_empty());
+        }
+    }
+
+    /// A cardinality is a string as written, or absent.
+    #[test]
+    fn an_edge_cardinality_is_a_string_or_absent() {
+        let class = parse_class(
+            "parameter",
+            "edges:\n  - relationship: parameter-of\n    target: model\n    cardinality: one\n  \
+             - relationship: cites\n    target: source\n    cardinality: [one, many]\n  \
+             - relationship: notes\n    target: memo\n",
+        )
+        .unwrap();
+        let cards: Vec<&str> = class.edges.iter().map(|e| e.cardinality.as_str()).collect();
+        assert_eq!(cards, ["one", "", ""]);
     }
 }

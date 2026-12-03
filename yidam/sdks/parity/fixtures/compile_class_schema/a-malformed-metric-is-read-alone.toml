@@ -1,0 +1,60 @@
+function = "compile_class_schema"
+description = "A metric entry that is not a mapping, or whose `name` is missing, empty or not a string, is skipped while its neighbours are kept; a key of the wrong shape on a kept metric reads as absent; and the class's properties and edges are untouched by any of it (RFC-0071)"
+
+[input]
+name = "transfer"
+content = """
+properties:
+  - name: amount
+    type: number
+    required: true
+edges:
+  - relationship: from
+    target: account
+    direction: out
+metrics:
+  - contributions
+  - aggregate: count
+  - name: 7
+    aggregate: sum
+  - name: ""
+    aggregate: count
+  - name: [total]
+    aggregate: sum
+  - name: total_amount
+    aggregate: sum
+    over: amount
+  - name: tally
+    aggregate: [count]
+    over: {property: amount}
+    by: 3
+"""
+
+[expected]
+schema = """
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "yidam corpus node — transfer",
+  "type": "object",
+  "properties": {
+    "class": { "const": "transfer" },
+    "properties": {
+      "type": "object",
+      "properties": {
+        "amount": { "type": "number" }
+      },
+      "required": ["amount"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["class"],
+  "additionalProperties": true,
+  "x-yidam-edges": [
+    { "relationship": "from", "target": "account", "direction": "out" }
+  ],
+  "x-yidam-metrics": [
+    { "name": "total_amount", "aggregate": "sum", "over": "amount" },
+    { "name": "tally" }
+  ]
+}
+"""

@@ -1,0 +1,42 @@
+function = "compile_class_schema"
+description = "A `metrics:` that is not a list declares no metric, and `x-yidam-metrics` is omitted rather than written empty; the class's properties and edges read as they would without it (RFC-0071)"
+
+[input]
+name = "transfer"
+content = """
+properties:
+  - name: amount
+    type: number
+edges:
+  - relationship: from
+    target: account
+    direction: out
+metrics:
+  name: total_amount
+  aggregate: sum
+  over: amount
+"""
+
+[expected]
+schema = """
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "yidam corpus node — transfer",
+  "type": "object",
+  "properties": {
+    "class": { "const": "transfer" },
+    "properties": {
+      "type": "object",
+      "properties": {
+        "amount": { "type": "number" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["class"],
+  "additionalProperties": true,
+  "x-yidam-edges": [
+    { "relationship": "from", "target": "account", "direction": "out" }
+  ]
+}
+"""

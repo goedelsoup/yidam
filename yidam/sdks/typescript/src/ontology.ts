@@ -62,6 +62,29 @@ export interface OntologyEdge {
   /** `out` when instances of this class author the link, `in` when the other side does. */
   direction: string
   description: string
+  /**
+   * `one`, `zero-or-one`, `one-or-more` or `many` as written, or empty when the edge does not
+   * say (RFC-0072). Read and published; whether the word is one of the four is `lint`'s.
+   */
+  cardinality: string
+}
+
+/**
+ * One named aggregate over a class's instances, as `metrics:` declares it (RFC-0071).
+ *
+ * **Read as written, and judged elsewhere.** The aggregate vocabulary, whether `over` names a
+ * declared `number`, and whether two metrics share a name are `lint`'s findings, not the
+ * reader's. The Rust SDK is the reference.
+ */
+export interface OntologyMetric {
+  name: string
+  /** `count`, `sum`, `avg`, `min` or `max` as written, or empty when absent. */
+  aggregate: string
+  /** The property the aggregate is taken over, or empty: a `count` needs none. */
+  over: string
+  /** The property instances are grouped by, or empty for one value over the whole class. */
+  by: string
+  description: string
 }
 
 export interface OntologyClass {
@@ -70,6 +93,8 @@ export interface OntologyClass {
   description: string
   properties: OntologyProperty[]
   edges: OntologyEdge[]
+  /** The named aggregates the class declares over its instances (RFC-0071), as written. */
+  metrics: OntologyMetric[]
 }
 
 /**
@@ -153,7 +178,19 @@ export function parseClass(name: string, content: string): OntologyClass {
       target: str(e.target),
       direction: str(e.direction),
       description: str(e.description),
+      cardinality: str(e.cardinality),
     })),
+    // A metric is a mapping with a non-empty `name`; every other key reads as absent when
+    // missing or of the wrong shape, and nothing is validated (RFC-0071).
+    metrics: list(doc.metrics)
+      .map((m) => ({
+        name: str(m.name),
+        aggregate: str(m.aggregate),
+        over: str(m.over),
+        by: str(m.by),
+        description: str(m.description),
+      }))
+      .filter((m) => m.name !== ''),
   }
 }
 
@@ -345,6 +382,19 @@ export function compileClassSchema(cls: OntologyClass): Record<string, unknown> 
       relationship: e.relationship,
       target: e.target,
       direction: e.direction,
+      // Only when declared, so a class written before RFC-0072 compiles unchanged.
+      ...(e.cardinality !== '' ? { cardinality: e.cardinality } : {}),
+    }))
+  }
+  // An annotation like the edges (RFC-0071): a metric asks a question of the instances
+  // together and constrains none of them. A key the metric does not declare is omitted, and
+  // so is the array when the class keeps no metric.
+  if (cls.metrics.length > 0) {
+    schema['x-yidam-metrics'] = cls.metrics.map((m) => ({
+      name: m.name,
+      ...(m.aggregate !== '' ? { aggregate: m.aggregate } : {}),
+      ...(m.over !== '' ? { over: m.over } : {}),
+      ...(m.by !== '' ? { by: m.by } : {}),
     }))
   }
   return schema

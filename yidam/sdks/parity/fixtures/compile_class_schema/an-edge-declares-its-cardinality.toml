@@ -1,0 +1,48 @@
+function = "compile_class_schema"
+description = "An edge's `cardinality` is published on its `x-yidam-edges` entry as written, only when the edge declares one as a string: absent, or of the wrong shape, it is omitted rather than written empty. A word outside the four is carried through for lint to name (RFC-0072)"
+
+[input]
+name = "parameter"
+content = """
+edges:
+  - relationship: parameter-of
+    target: model
+    direction: out
+    cardinality: one
+  - relationship: measured-at
+    target: gage
+    direction: out
+    cardinality: zero-or-one
+  - relationship: cites
+    target: source
+    direction: out
+  - relationship: tuned-by
+    target: run
+    direction: in
+    cardinality: [one, many]
+  - relationship: compared-with
+    target: parameter
+    direction: out
+    cardinality: several
+"""
+
+[expected]
+schema = """
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "yidam corpus node — parameter",
+  "type": "object",
+  "properties": {
+    "class": { "const": "parameter" }
+  },
+  "required": ["class"],
+  "additionalProperties": true,
+  "x-yidam-edges": [
+    { "relationship": "parameter-of", "target": "model", "direction": "out", "cardinality": "one" },
+    { "relationship": "measured-at", "target": "gage", "direction": "out", "cardinality": "zero-or-one" },
+    { "relationship": "cites", "target": "source", "direction": "out" },
+    { "relationship": "tuned-by", "target": "run", "direction": "in" },
+    { "relationship": "compared-with", "target": "parameter", "direction": "out", "cardinality": "several" }
+  ]
+}
+"""

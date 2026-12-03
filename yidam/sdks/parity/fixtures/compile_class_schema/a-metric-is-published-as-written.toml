@@ -1,0 +1,35 @@
+function = "compile_class_schema"
+description = "A metric is published as written, not judged: an aggregate outside count, sum, avg, min and max, an `over` naming no declared property, a `by` with no aggregate, and two metrics sharing a name are all carried through. Those are lint's findings, not the reader's (RFC-0071)"
+
+[input]
+name = "survey"
+content = """
+metrics:
+  - name: middle
+    aggregate: median
+    over: depth_m
+  - name: grouped
+    by: basin
+  - name: middle
+    aggregate: max
+    over: depth_m
+"""
+
+[expected]
+schema = """
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "yidam corpus node — survey",
+  "type": "object",
+  "properties": {
+    "class": { "const": "survey" }
+  },
+  "required": ["class"],
+  "additionalProperties": true,
+  "x-yidam-metrics": [
+    { "name": "middle", "aggregate": "median", "over": "depth_m" },
+    { "name": "grouped", "by": "basin" },
+    { "name": "middle", "aggregate": "max", "over": "depth_m" }
+  ]
+}
+"""
