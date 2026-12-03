@@ -41,9 +41,9 @@ cheap is gone.
 
 The rules themselves are unusually well specified, which is what makes this worth building.
 Thirteen checks with stable ids and three severities live in
-[`lint/checks/`](../../yidam/cli/src/cmd/lint/checks/mod.rs); each is a [`Check`](../../yidam/cli/src/cmd/lint/model.rs#L107) carrying `id`,
+[`lint/checks/`](../../yidam/cli/src/cmd/lint/checks/mod.rs); each is a [`Check`](../../yidam/cli/src/cmd/lint/model.rs#L126) carrying `id`,
 `title`, `severity`, `rationale`, and a `Vec<Violation{node, detail}>`
-([`Violation`](../../yidam/cli/src/cmd/lint/model.rs#L33)). This is already an
+([`Violation`](../../yidam/cli/src/cmd/lint/model.rs#L38)). This is already an
 editor diagnostic in all but serialization.
 
 ### The reports render prose, not data
@@ -173,7 +173,7 @@ Three constraints on that shape, each of which the naive version gets wrong:
 2. **`span` must not enter the baseline's identity.** The baseline compares on
    `(check id, node)` — deliberately, and the field docs say so:
    `node` is "half of the identity the baseline compares on"
-   ([`Violation::node`](../../yidam/cli/src/cmd/lint/model.rs#L34-L35)). Adding a line
+   ([`Violation::node`](../../yidam/cli/src/cmd/lint/model.rs#L39-L40)). Adding a line
    number to the *comparison* would make the baseline churn on every edit above a violation.
    `span` is output-only, best-effort, and omissible; a violation with no span anchors at the
    file's first line.

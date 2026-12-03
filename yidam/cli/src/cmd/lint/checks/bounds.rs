@@ -1,4 +1,5 @@
 use super::*;
+use crate::cmd::lint::model::SpanScope;
 use crate::corpus::{Cardinality, Direction};
 
 // ── an instance's links counted against its class's edge bounds (RFC-0072 §4) ─
@@ -32,8 +33,9 @@ struct Bounded<'a> {
     relationship: &'a str,
     direction: Direction,
     bound: Cardinality,
-    /// The classes an instance at the other end may belong to, or `None` when an entry
-    /// names no `target:` and so licenses every class (RFC-0072 §4).
+    /// The classes an instance at the other end may belong to, each once and in the order
+    /// first declared, or `None` when an entry names no `target:` and so licenses every
+    /// class (RFC-0072 §4).
     targets: Option<Vec<&'a str>>,
 }
 
@@ -70,6 +72,10 @@ struct Tally<'a> {
 /// unchecked. A group whose `relationship` is empty is not counted either: it names no
 /// relationship a link could be read against.
 ///
+/// Of two class files of one name, the one read is the one [`classes_by_name`] reads, the
+/// last, whatever it declares, so these checks and `edge-target-class` judge one declaration
+/// (#2027).
+///
 /// The links are indexed once, by authoring node and relationship and by receiving node and
 /// relationship, so the count is linear in the links and never pairs instances.
 fn tally<'a>(
@@ -79,17 +85,26 @@ fn tally<'a>(
     wanted: fn(Cardinality) -> bool,
     each: &mut dyn FnMut(Tally<'_>),
 ) {
-    let bounded: HashMap<&str, Vec<Bounded<'a>>> = classes
-        .iter()
-        .map(|c| {
+    let bounded: HashMap<&str, Vec<Bounded<'a>>> = classes_by_name(classes)
+        .into_iter()
+        .map(|(name, c)| {
             let groups = c
                 .edge_groups()
                 .into_iter()
                 .filter(|g| !g.relationship.is_empty())
                 .filter_map(|g| {
                     let bound = g.judgement.ok().flatten().filter(|b| wanted(*b))?;
-                    let targets = (!g.entries.iter().any(|e| e.target.is_empty()))
-                        .then(|| g.entries.iter().map(|e| e.target.as_str()).collect());
+                    // Two entries may name one target, differing only in `description:`; it
+                    // is one class at the other end (#2028).
+                    let targets = (!g.entries.iter().any(|e| e.target.is_empty())).then(|| {
+                        let mut ts: Vec<&str> = Vec::new();
+                        for e in &g.entries {
+                            if !ts.contains(&e.target.as_str()) {
+                                ts.push(e.target.as_str());
+                            }
+                        }
+                        ts
+                    });
                     Some(Bounded {
                         relationship: g.relationship,
                         direction: g.direction,
@@ -98,7 +113,7 @@ fn tally<'a>(
                     })
                 })
                 .collect::<Vec<_>>();
-            (c.name.as_str(), groups)
+            (name, groups)
         })
         .filter(|(_, groups)| !groups.is_empty())
         .collect();
@@ -158,6 +173,19 @@ fn tally<'a>(
     }
 }
 
+/// A finding located where its cause is written.
+///
+/// Both checks span the `links:` block, which is right for an `out` group: the links counted
+/// are the instance's own. An `in` group counts links other nodes author, and the reported
+/// node's own links of that relationship are not among them, so an `in` finding carries no
+/// span rather than one on an unrelated outgoing link (#2026).
+fn located(direction: Direction, v: Violation) -> Violation {
+    match direction {
+        Direction::Out => v,
+        Direction::In => v.spanning(SpanScope::Nowhere),
+    }
+}
+
 /// An instance reaching more than one distinct node through a `one` or `zero-or-one` group.
 pub fn edge_cardinality_exceeded(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Check {
     let mut violations = Vec::new();
@@ -183,13 +211,16 @@ pub fn edge_cardinality_exceeded(nodes: &[Node], edges: &Edges, classes: &[Class
                 Direction::Out => format!("this instance links to {count} by it, each a {noun}"),
                 Direction::In => format!("{count} link to this instance by it, each a {noun}"),
             };
-            violations.push(Violation::new(
-                &nodes[t.node].rel,
-                format!(
-                    "`{}` ({}) is bounded `{}`, and {how}: {reached}",
-                    g.relationship,
-                    g.direction.as_str(),
-                    g.bound.as_str(),
+            violations.push(located(
+                g.direction,
+                Violation::new(
+                    &nodes[t.node].rel,
+                    format!(
+                        "`{}` ({}) is bounded `{}`, and {how}: {reached}",
+                        g.relationship,
+                        g.direction.as_str(),
+                        g.bound.as_str(),
+                    ),
                 ),
             ));
         },
@@ -214,13 +245,16 @@ pub fn edge_cardinality_unmet(nodes: &[Node], edges: &Edges, classes: &[Class]) 
                 Direction::Out => format!("this instance links to no {}", g.noun()),
                 Direction::In => format!("no {} links to this instance", g.noun()),
             };
-            violations.push(Violation::new(
-                &nodes[t.node].rel,
-                format!(
-                    "`{}` ({}) is bounded `{}`, and {how} by it",
-                    g.relationship,
-                    g.direction.as_str(),
-                    g.bound.as_str(),
+            violations.push(located(
+                g.direction,
+                Violation::new(
+                    &nodes[t.node].rel,
+                    format!(
+                        "`{}` ({}) is bounded `{}`, and {how} by it",
+                        g.relationship,
+                        g.direction.as_str(),
+                        g.bound.as_str(),
+                    ),
                 ),
             ));
         },
@@ -589,6 +623,160 @@ mod tests {
             assert_eq!(run(two(), &classes), (vec![], vec![]), "{edges}");
             assert_eq!(run(none(), &classes), (vec![], vec![]), "{edges}");
         }
+    }
+
+    /// A target two entries of one group both name is one class at the other end, and the
+    /// message names it once (#2028). The entries may differ only in `description:`.
+    #[test]
+    fn a_target_declared_twice_is_named_once() {
+        let twice = classes(
+            &format!(
+                "{}{}",
+                edge("reported-in", "region", "out", "one"),
+                edge("reported-in", "region", "out", "one"),
+            ),
+            "  []\n",
+        );
+        let report = |links: &[(&str, &str)]| inst(".yidam/corpus/report/a.yml", links);
+        let (exceeded, _) = run(
+            vec![report(&[("reported-in", NORTH), ("reported-in", SOUTH)])],
+            &twice,
+        );
+        assert_eq!(
+            exceeded[0].1,
+            "`reported-in` (out) is bounded `one`, and this instance links to 2 by it, each a \
+             `region` node: `.yidam/corpus/region/north.yml`, `.yidam/corpus/region/south.yml`"
+        );
+        let (_, unmet) = run(vec![report(&[])], &twice);
+        assert_eq!(
+            unmet[0].1,
+            "`reported-in` (out) is bounded `one`, and this instance links to no `region` node \
+             by it"
+        );
+        // The first declaration's order is kept when a later entry repeats an earlier one.
+        let repeated = classes(
+            &format!(
+                "{}{}{}",
+                edge("reported-in", "region", "out", "one"),
+                edge("reported-in", "country", "out", "one"),
+                edge("reported-in", "region", "out", "one"),
+            ),
+            "  []\n",
+        );
+        let (_, unmet) = run(vec![report(&[])], &repeated);
+        assert!(
+            unmet[0].1.contains("no `region` or `country` node by it"),
+            "{unmet:?}"
+        );
+    }
+
+    /// Two class files of one name are read as `classes_by_name` reads them, the last of the
+    /// name, so the count and `edge-target-class` judge one declaration (#2027). Whether the
+    /// last one declares a bound does not decide which one is read.
+    #[test]
+    fn a_duplicated_class_name_reads_the_last_class_of_that_name() {
+        let two = || {
+            vec![inst(
+                ".yidam/corpus/report/a.yml",
+                &[("reported-in", NORTH), ("reported-in", SOUTH)],
+            )]
+        };
+        let unbounded = || Class::parse(".yidam/corpus/old/report.ont.yml", "edges: []\n");
+        // The bounded `report` first, an unbounded one after: the later one is read.
+        let mut later_unbounded = classes(&edge("reported-in", "region", "out", "one"), "  []\n");
+        later_unbounded.push(unbounded());
+        assert_eq!(
+            classes_by_name(&later_unbounded)["report"].rel,
+            ".yidam/corpus/old/report.ont.yml"
+        );
+        assert_eq!(run(two(), &later_unbounded), (vec![], vec![]));
+        // The other order: the bounded one is last, and it is the one counted.
+        let mut later_bounded = classes(&edge("reported-in", "region", "out", "one"), "  []\n");
+        later_bounded.insert(0, unbounded());
+        assert_eq!(run(two(), &later_bounded).0.len(), 1);
+    }
+
+    /// An `in` finding is reported on the receiving node, and the links it counts are written
+    /// in other files. No line of the receiving file is its cause, so it carries no span, even
+    /// where that file writes an outgoing link of the same relationship (#2026). An `out`
+    /// finding is still located in the instance's own `links:` block.
+    #[test]
+    fn an_in_finding_carries_no_span() {
+        let into = classes(&edge("follows", "report", "in", "zero-or-one"), "  []\n");
+        let nodes = vec![
+            inst(
+                ".yidam/corpus/report/first.yml",
+                &[("follows", "second.yml")],
+            ),
+            inst(
+                ".yidam/corpus/report/second.yml",
+                &[("follows", "third.yml")],
+            ),
+            inst(
+                ".yidam/corpus/report/third.yml",
+                &[("follows", "second.yml")],
+            ),
+        ];
+        assert_eq!(
+            spans(nodes, &into),
+            vec![(".yidam/corpus/report/second.yml".to_string(), None)]
+        );
+
+        // The same for `edge-cardinality-unmet`: `east` is reached by no report, and the
+        // `reported-in` link it writes itself is not what is missing.
+        let floor = classes("  []\n", &edge("reported-in", "report", "in", "one"));
+        let nodes = vec![
+            inst(".yidam/corpus/report/a.yml", &[("reported-in", NORTH)]),
+            inst(".yidam/corpus/report/b.yml", &[("reported-in", SOUTH)]),
+            inst(
+                ".yidam/corpus/region/east.yml",
+                &[("reported-in", "../report/a.yml")],
+            ),
+        ];
+        assert_eq!(
+            spans(nodes, &floor),
+            vec![(".yidam/corpus/region/east.yml".to_string(), None)]
+        );
+
+        let out = classes(&edge("reported-in", "region", "out", "one"), "  []\n");
+        let nodes = vec![inst(
+            ".yidam/corpus/report/a.yml",
+            &[("reported-in", NORTH), ("reported-in", SOUTH)],
+        )];
+        assert_eq!(
+            spans(nodes, &out),
+            vec![(".yidam/corpus/report/a.yml".to_string(), Some(4))]
+        );
+    }
+
+    /// Each finding of both checks and the line the JSON report locates it at, with every
+    /// node written to disk so the report's span search reads what the check read.
+    fn spans(nodes: Vec<Node>, classes: &[Class]) -> Vec<(String, Option<usize>)> {
+        let mut nodes = nodes;
+        nodes.extend(others());
+        let tmp = tempfile::tempdir().unwrap();
+        for n in &nodes {
+            let path = tmp.path().join(&n.rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, &n.text).unwrap();
+        }
+        let edges = edges_of(&nodes);
+        let checks = [
+            edge_cardinality_exceeded(&nodes, &edges, classes),
+            edge_cardinality_unmet(&nodes, &edges, classes),
+        ];
+        let report = crate::cmd::lint::json::build(
+            tmp.path(),
+            &checks,
+            &crate::cmd::lint::baseline::Baseline::default(),
+            &crate::cmd::lint::baseline::Diff::default(),
+        );
+        report
+            .checks
+            .into_iter()
+            .flat_map(|c| c.violations)
+            .map(|v| (v.node, v.span.map(|s| s.line)))
+            .collect()
     }
 
     /// Each relationship is counted on its own: a link by another relationship to a target

@@ -26,6 +26,11 @@ pub enum SpanScope {
     /// The top-level `links:` block alone. For the checks whose subject is an edge —
     /// `dangling-edge` quotes a target, and a target only ever appears there.
     Links,
+    /// No line of the node file. For a finding about the node whose cause is written in
+    /// other files: an `in` edge bound counts links other nodes author, and any line of the
+    /// receiving file that names the relationship is one of its own links, not a cause
+    /// (#2026). Set per finding with [`Violation::spanning`].
+    Nowhere,
 }
 
 /// One node failing one check.
@@ -60,6 +65,13 @@ pub struct Violation {
     /// `edge_policy: exhaustive` and reports on a class that said nothing, because the
     /// first contradicts a contract and the second contradicts an assumption.
     pub severity: Option<Severity>,
+    /// Where in the node file this one finding's inferred span may land, where the check's
+    /// [`Check::span_scope`] cannot speak for all of them.
+    ///
+    /// `None` for almost every finding, as with [`Self::severity`]. `edge-cardinality-exceeded`
+    /// is the case it exists for: an `out` finding's cause is in the node's own `links:`
+    /// block, and an `in` finding's is in other files.
+    pub span_scope: Option<SpanScope>,
 }
 
 impl Violation {
@@ -69,7 +81,14 @@ impl Violation {
             detail: detail.into(),
             age: None,
             severity: None,
+            span_scope: None,
         }
+    }
+
+    /// Declare where this one finding's span may land, overriding the check's.
+    pub fn spanning(mut self, scope: SpanScope) -> Self {
+        self.span_scope = Some(scope);
+        self
     }
 
     /// Declare this one finding's severity, overriding the check's.
@@ -141,7 +160,8 @@ pub struct Check {
     /// applied to every other, and a corpus that has just adopted this cannot argue with
     /// it. Set through `.yidam/config.toml`; see [`crate::config::LintConfig`].
     pub escalate_after: Option<usize>,
-    /// Where in a node file this check's inferred spans may land. See [`SpanScope`].
+    /// Where in a node file this check's inferred spans may land, unless a finding says
+    /// otherwise ([`Violation::span_scope`]). See [`SpanScope`].
     pub span_scope: SpanScope,
     pub violations: Vec<Violation>,
 }
@@ -274,6 +294,7 @@ mod tests {
             node: node.into(),
             detail: "d".into(),
             severity: None,
+            span_scope: None,
             age: Some(crate::cmd::lint::history::Age {
                 sha: "abc".into(),
                 ts: 1,

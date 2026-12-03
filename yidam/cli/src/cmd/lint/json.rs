@@ -258,17 +258,19 @@ pub(crate) fn node_line(node: &str) -> Option<(&str, usize)> {
 /// the reader to the one line in the file that makes the finding look wrong (#861). Masking
 /// blanks in place, so a line number found in either half is a line number in the original.
 fn span_for(root: &Path, node: &str, detail: &str, scope: SpanScope) -> Option<Span> {
+    let mask: fn(&str) -> String = match scope {
+        SpanScope::Body => crate::claims::mask_links,
+        SpanScope::Links => crate::claims::mask_outside_links,
+        // Not even a line the node's own name carries: the check said no line is the cause.
+        SpanScope::Nowhere => return None,
+    };
     if let Some((_, line)) = node_line(node) {
         return Some(Span { line });
     }
     // Otherwise: find the first line naming the thing the detail complains about.
     let needle = detail_needle(detail)?;
     let text = std::fs::read_to_string(root.join(node)).ok()?;
-    let searchable = match scope {
-        SpanScope::Body => crate::claims::mask_links(&text),
-        SpanScope::Links => crate::claims::mask_outside_links(&text),
-    };
-    searchable
+    mask(&text)
         .lines()
         .position(|l| l.contains(needle))
         .map(|i| Span { line: i + 1 })
@@ -361,7 +363,12 @@ pub fn build(root: &Path, all: &[Check], baseline: &Baseline, d: &Diff) -> LintR
                             commits: a.commits,
                         }),
                         in_baseline: f[i],
-                        span: span_for(root, &v.node, &v.detail, check.span_scope),
+                        span: span_for(
+                            root,
+                            &v.node,
+                            &v.detail,
+                            v.span_scope.unwrap_or(check.span_scope),
+                        ),
                     })
                     .collect(),
             }
@@ -549,6 +556,30 @@ mod tests {
         // A prose tail is not a locator.
         assert_eq!(detail_needle("this is: a whole sentence"), None);
         assert_eq!(detail_needle("no locator here"), None);
+    }
+
+    /// `Nowhere` is no span even where the token is present, and even on a node naming a line.
+    #[test]
+    fn nowhere_is_no_span() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("n.yml"),
+            "class: c\nlinks:\n  - target: o.yml\n    relationship: follows\n",
+        )
+        .unwrap();
+        let detail = "`follows` (in) is bounded `one`";
+        assert_eq!(
+            span_for(tmp.path(), "n.yml", detail, SpanScope::Links),
+            Some(Span { line: 4 })
+        );
+        assert_eq!(
+            span_for(tmp.path(), "n.yml", detail, SpanScope::Nowhere),
+            None
+        );
+        assert_eq!(
+            span_for(tmp.path(), "docs/x.md:14", detail, SpanScope::Nowhere),
+            None
+        );
     }
 
     #[test]
