@@ -209,6 +209,7 @@ pub fn cmd_verify(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
 pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Result<()> {
     let config = load_config(config_path)?;
     let mut lock = load_lock(lock_path)?;
+    super::add::refuse_lock_overlap(&config, &lock)?;
 
     if config.dependencies.is_empty() {
         println!("No dependencies declared.");
@@ -358,6 +359,7 @@ pub async fn cmd_update(
 ) -> Result<()> {
     let mut config = load_config(config_path)?;
     let mut lock = load_lock(lock_path)?;
+    super::add::refuse_lock_overlap(&config, &lock)?;
 
     // What every citation in this corpus resolves to, **before** anything is fetched (#267).
     // An update moves a pin; the question it was never able to answer is what that does to the

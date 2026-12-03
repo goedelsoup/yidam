@@ -153,7 +153,6 @@ fn refuse_name(name: &str) -> Result<()> {
 /// back beside the new one, and [`load_lock`] refuses a lock holding such a pair. A name that
 /// differs from one of those only in letter case is the same directory (#1994), and refused too.
 fn refuse_overlap(name: &str, config: &TonpaConfig, lock: &LockFile) -> Result<()> {
-    use crate::deps::{dependency_names_differ_only_in_case, dependency_names_overlap};
     let declared = config
         .dependencies
         .keys()
@@ -162,28 +161,84 @@ fn refuse_overlap(name: &str, config: &TonpaConfig, lock: &LockFile) -> Result<(
         .packages
         .iter()
         .map(|p| (p.name.as_str(), "tonpa.lock"));
-    if let Some((other, file)) = declared.chain(locked).find(|(other, _)| {
-        dependency_names_differ_only_in_case(name, other) || dependency_names_overlap(name, other)
-    }) {
-        if dependency_names_differ_only_in_case(name, other) {
-            bail!(
-                "dependency name '{name}' is refused: it differs only in letter case from \
-                 '{other}', already in {file}: on a disk that folds case they install in one \
-                 directory"
-            );
-        }
-        // By segment count: lowercasing can change a name's length in bytes.
-        let (outer, inner) = if other.split('/').count() < name.split('/').count() {
-            (other, name)
-        } else {
-            (name, other)
+    if let Some((file, (what, why))) = declared
+        .chain(locked)
+        .find_map(|(other, file)| sharing(name, other).map(|s| (file, s)))
+    {
+        bail!("dependency name '{name}' is refused: {what}, already in {file}: {why}");
+    }
+    Ok(())
+}
+
+/// Refuse a name `tonpa.toml` declares that shares a directory with one only `tonpa.lock`
+/// holds (#1997), before `install` or `update` fetches, resolves or writes anything. Each
+/// loader checks its own file, and neither command drops a lock entry nothing declares, so the
+/// lock they saved held the pair and [`load_lock`] refused it from then on. Every declared
+/// name is compared, a path dependency's too, as [`refuse_overlap`] compares them for `add`.
+pub(super) fn refuse_lock_overlap(config: &TonpaConfig, lock: &LockFile) -> Result<()> {
+    let lock_only = lock
+        .packages
+        .iter()
+        .map(|p| p.name.as_str())
+        .filter(|n| !config.dependencies.contains_key(*n));
+    for old in lock_only {
+        // Every declared name `old` clashes with: put back in place of only the first, it
+        // would sit beside the rest, and `tonpa.toml` would no longer load.
+        let clashing: Vec<&str> = config
+            .dependencies
+            .keys()
+            .map(String::as_str)
+            .filter(|name| sharing(name, old).is_some())
+            .collect();
+        let Some((name, (what, why))) = clashing
+            .first()
+            .and_then(|name| sharing(name, old).map(|s| (*name, s)))
+        else {
+            continue;
         };
+        let names = quoted_list(&clashing);
         bail!(
-            "dependency name '{name}' is refused: it overlaps '{other}', already in {file}: \
-             '{inner}' would install inside the directory of '{outer}'"
+            "dependency name '{name}' in tonpa.toml is refused: {what}, which only tonpa.lock \
+             holds: {why}\n  to drop '{old}': put it back in tonpa.toml in place of {names}, \
+             run `yidam tonpa remove {old}`, then declare {names} again and run `yidam tonpa \
+             install`"
         );
     }
     Ok(())
+}
+
+/// `'a'`, `'a' and 'b'`, `'a', 'b' and 'c'`.
+fn quoted_list(names: &[&str]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("'{n}'")).collect();
+    match quoted.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => quoted.concat(),
+    }
+}
+
+/// How `name` shares one directory under `.yidam/tonpa/` with `other`, as the refusals word
+/// it: what `name` is to `other`, and what that does on disk. `None` when they install apart.
+fn sharing(name: &str, other: &str) -> Option<(String, String)> {
+    use crate::deps::{dependency_names_differ_only_in_case, dependency_names_overlap};
+    if dependency_names_differ_only_in_case(name, other) {
+        return Some((
+            format!("it differs only in letter case from '{other}'"),
+            "on a disk that folds case they install in one directory".to_string(),
+        ));
+    }
+    if !dependency_names_overlap(name, other) {
+        return None;
+    }
+    // By segment count: lowercasing can change a name's length in bytes.
+    let (outer, inner) = if other.split('/').count() < name.split('/').count() {
+        (other, name)
+    } else {
+        (name, other)
+    };
+    Some((
+        format!("it overlaps '{other}'"),
+        format!("'{inner}' would install inside the directory of '{outer}'"),
+    ))
 }
 
 /// Parse a source string into a Dependency.
@@ -239,7 +294,114 @@ fn parse_source(source: &str) -> Result<Dependency> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_source;
+    use super::{parse_source, refuse_lock_overlap};
+    use crate::cmd::tonpa::config::{LockFile, TonpaConfig};
+
+    fn declared(names: &[&str]) -> TonpaConfig {
+        let body: String = names
+            .iter()
+            .map(|n| format!("[dependencies.\"{n}\"]\nurl = \"u\"\n"))
+            .collect();
+        toml::from_str(&body).unwrap()
+    }
+
+    fn locked(names: &[&str]) -> LockFile {
+        let body: String = names
+            .iter()
+            .map(|n| format!("[[package]]\nname = \"{n}\"\nurl = \"u\"\nsha256 = \"h\"\n"))
+            .collect();
+        toml::from_str(&body).unwrap()
+    }
+
+    fn refusal(declare: &[&str], lock: &[&str]) -> Option<String> {
+        refuse_lock_overlap(&declared(declare), &locked(lock))
+            .err()
+            .map(|e| e.to_string())
+    }
+
+    /// A declared name inside one only the lock holds, and the reverse (#1997).
+    #[test]
+    fn a_declared_name_overlapping_one_only_the_lock_holds_is_refused() {
+        assert_eq!(
+            refusal(&["a/b"], &["a"]).as_deref(),
+            Some(
+                "dependency name 'a/b' in tonpa.toml is refused: it overlaps 'a', which only \
+                 tonpa.lock holds: 'a/b' would install inside the directory of 'a'\n  to drop \
+                 'a': put it back in tonpa.toml in place of 'a/b', run `yidam tonpa remove a`, \
+                 then declare 'a/b' again and run `yidam tonpa install`"
+            )
+        );
+        let reverse = refusal(&["a"], &["a/b"]).unwrap();
+        assert!(
+            reverse.starts_with(
+                "dependency name 'a' in tonpa.toml is refused: it overlaps 'a/b', which only \
+                 tonpa.lock holds: 'a/b' would install inside the directory of 'a'\n"
+            ),
+            "{reverse}"
+        );
+    }
+
+    #[test]
+    fn a_declared_name_differing_only_in_case_from_one_only_the_lock_holds_is_refused() {
+        let message = refusal(&["Up"], &["up"]).unwrap();
+        assert!(
+            message.starts_with(
+                "dependency name 'Up' in tonpa.toml is refused: it differs only in letter case \
+                 from 'up', which only tonpa.lock holds: on a disk that folds case they install \
+                 in one directory\n  to drop 'up':"
+            ),
+            "{message}"
+        );
+    }
+
+    /// Every declared name the lock-only one clashes with is named in the way out, or putting
+    /// it back in place of the first leaves it beside the rest, in a file that does not load.
+    #[test]
+    fn the_way_out_names_every_declared_name_that_clashes() {
+        assert_eq!(
+            refusal(&["a/b", "a/c", "z"], &["a"]).as_deref(),
+            Some(
+                "dependency name 'a/b' in tonpa.toml is refused: it overlaps 'a', which only \
+                 tonpa.lock holds: 'a/b' would install inside the directory of 'a'\n  to drop \
+                 'a': put it back in tonpa.toml in place of 'a/b' and 'a/c', run `yidam tonpa \
+                 remove a`, then declare 'a/b' and 'a/c' again and run `yidam tonpa install`"
+            )
+        );
+        let three = refusal(&["a/b", "a/c", "A/d"], &["a"]).unwrap();
+        assert!(
+            three.contains("in place of 'A/d', 'a/b' and 'a/c', run"),
+            "{three}"
+        );
+    }
+
+    /// A lock-only name apart from every declared one does not end the comparison, before or
+    /// after the one that clashes.
+    #[test]
+    fn an_unrelated_lock_only_name_does_not_end_the_comparison() {
+        let order: Vec<String> = locked(&["zz", "a"])
+            .packages
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(order, ["zz", "a"]);
+        let one = "dependency name 'a/b' in tonpa.toml is refused: it overlaps 'a', which only \
+                   tonpa.lock holds: 'a/b' would install inside the directory of 'a'\n  to drop \
+                   'a': put it back in tonpa.toml in place of 'a/b', run `yidam tonpa remove a`, \
+                   then declare 'a/b' again and run `yidam tonpa install`";
+        assert_eq!(refusal(&["a/b"], &["zz", "a"]).as_deref(), Some(one));
+        assert_eq!(refusal(&["a/b"], &["a", "zz"]).as_deref(), Some(one));
+    }
+
+    /// A name both files hold is a declaration's own entry, not a stale one; a lock-only name
+    /// apart from every declared one is left to `install` and `update` as it was.
+    #[test]
+    fn a_declared_lock_entry_or_an_unrelated_one_is_not_refused() {
+        assert_eq!(refusal(&["a"], &["a"]), None);
+        assert_eq!(refusal(&["new"], &["old"]), None);
+        assert_eq!(refusal(&["a/b"], &["a/c", "ab"]), None);
+        assert_eq!(refusal(&[], &["a"]), None);
+        assert_eq!(refusal(&["a"], &[]), None);
+    }
 
     #[test]
     fn a_path_with_a_rev_is_pinned_and_one_without_is_not() {

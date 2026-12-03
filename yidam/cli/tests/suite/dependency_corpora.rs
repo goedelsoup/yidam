@@ -2895,6 +2895,359 @@ fn a_path_dependency_named_like_a_nested_fetched_copy_still_wins() {
     );
 }
 
+// ── a declared name that shares a directory with one only the lock holds (#1997) ──────────
+//
+// `tonpa.toml` renamed by hand from `a` to `a/b`, or from `up` to `Up`, loads, and so does the
+// lock still naming the old one. `install` and `update` kept every lock entry nothing declared,
+// so they saved a lock holding both names and exited 0, and every tonpa command then refused
+// that lock. They now compare the two files before anything is fetched, resolved or written.
+
+/// Rename the declaration `from` to `to` in `tonpa.toml`, by hand, keeping its source.
+fn rename_declared(consumer: &Path, from: &str, to: &str) {
+    let path = consumer.join(".yidam/tonpa.toml");
+    let toml = std::fs::read_to_string(&path).unwrap();
+    let header = [
+        format!("[dependencies.{from}]"),
+        format!("[dependencies.\"{from}\"]"),
+    ]
+    .into_iter()
+    .find(|header| toml.contains(header.as_str()))
+    .unwrap_or_else(|| panic!("no declaration of {from}: {toml}"));
+    std::fs::write(
+        &path,
+        toml.replacen(&header, &format!("[dependencies.\"{to}\"]"), 1),
+    )
+    .unwrap();
+}
+
+/// Serve the bundle `tmp` holds on a counting server, and point every declared url in
+/// `tonpa.toml` at it. Returns the url and the count.
+fn recount(
+    tmp: &Path,
+    consumer: &Path,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let bundle = std::fs::read(tmp.join("producer/.yidam/bundle.yiz")).unwrap();
+    let (url, fetched) = serve_bundle_counted(bundle);
+    let path = consumer.join(".yidam/tonpa.toml");
+    let toml = std::fs::read_to_string(&path).unwrap();
+    if let Some(at) = toml.find("http://127.0.0.1:") {
+        let old = &toml[at..at + toml[at..].find('"').unwrap()];
+        std::fs::write(&path, toml.replace(old, &url)).unwrap();
+    }
+    (url, fetched)
+}
+
+/// `install`, `update` and `update <name>` each exit 1 with the refusal of `name` against
+/// `old`, `what_why` between them, and the way out on the next line; no request reaches
+/// `fetched`, `tonpa.lock` is byte for byte what it was, and nothing under `.yidam/` is
+/// written, created or deleted.
+fn assert_lock_overlap_refused(
+    consumer: &Path,
+    name: &str,
+    old: &str,
+    what_why: &str,
+    fetched: Option<&std::sync::atomic::AtomicUsize>,
+) {
+    let first = format!("Error: dependency name '{name}' in tonpa.toml is refused: {what_why}");
+    let way_out = format!(
+        "  to drop '{old}': put it back in tonpa.toml in place of '{name}', run `yidam tonpa \
+         remove {old}`, then declare '{name}' again and run `yidam tonpa install`"
+    );
+    for args in [
+        &["tonpa", "install"][..],
+        &["tonpa", "update"],
+        &["tonpa", "update", name],
+    ] {
+        let lock = std::fs::read(consumer.join(LOCK)).unwrap();
+        let tree = name_tree(&consumer.join(".yidam"));
+        let requests = fetched.map(|f| f.load(std::sync::atomic::Ordering::SeqCst));
+        let r = run(consumer, args);
+        assert_eq!(
+            r.code, 1,
+            "{args:?}\nstdout: {}\nstderr: {}",
+            r.stdout, r.stderr
+        );
+        let lines: Vec<&str> = r.stderr.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| *l == first)
+            .unwrap_or_else(|| panic!("{args:?}: no line is {first:?}:\n{}", r.stderr));
+        assert_eq!(lines.get(at + 1), Some(&way_out.as_str()), "{}", r.stderr);
+        assert!(!r.stdout.contains("fetching"), "{}", r.stdout);
+        assert_eq!(
+            fetched.map(|f| f.load(std::sync::atomic::Ordering::SeqCst)),
+            requests,
+            "{args:?}"
+        );
+        assert_eq!(
+            std::fs::read(consumer.join(LOCK)).unwrap(),
+            lock,
+            "{args:?}"
+        );
+        assert_eq!(name_tree(&consumer.join(".yidam")), tree, "{args:?}");
+    }
+}
+
+/// What a refusal says of a declared name and `old`, one inside the other.
+fn lock_overlap(old: &str, inner: &str, outer: &str) -> String {
+    format!(
+        "it overlaps '{old}', which only tonpa.lock holds: '{inner}' would install inside the \
+         directory of '{outer}'"
+    )
+}
+
+/// The reproduction in #1997: `a` added, then renamed to `a/b` by hand.
+#[test]
+fn install_and_update_refuse_a_declared_name_inside_one_only_the_lock_holds() {
+    let (tmp, consumer, _) = fetched_added_as("a");
+    rename_declared(&consumer, "a", "a/b");
+    let (_, fetched) = recount(tmp.path(), &consumer);
+    let what_why = lock_overlap("a", "a/b", "a");
+    assert_lock_overlap_refused(&consumer, "a/b", "a", &what_why, Some(&fetched));
+    assert_eq!(fetched.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(!consumer.join(".yidam/tonpa/a/b").exists());
+}
+
+/// The other direction: `a/b` added, then renamed to `a`.
+#[test]
+fn install_and_update_refuse_a_declared_name_holding_one_only_the_lock_holds() {
+    let (tmp, consumer, _) = fetched_added_as("a/b");
+    rename_declared(&consumer, "a/b", "a");
+    let (_, fetched) = recount(tmp.path(), &consumer);
+    let what_why = lock_overlap("a/b", "a/b", "a");
+    assert_lock_overlap_refused(&consumer, "a", "a/b", &what_why, Some(&fetched));
+    assert_eq!(fetched.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+/// `up` added, then renamed to `Up`.
+#[test]
+fn install_and_update_refuse_a_declared_name_differing_in_case_from_one_only_the_lock_holds() {
+    let (tmp, consumer, _) = fetched_added_as("up");
+    rename_declared(&consumer, "up", "Up");
+    let (_, fetched) = recount(tmp.path(), &consumer);
+    let what_why = "it differs only in letter case from 'up', which only tonpa.lock holds: on a \
+                    disk that folds case they install in one directory";
+    assert_lock_overlap_refused(&consumer, "Up", "up", what_why, Some(&fetched));
+    assert_eq!(fetched.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+/// A pinned path only the lock holds, in the locked position: renamed to a name inside it.
+#[test]
+fn install_and_update_refuse_a_name_inside_a_pinned_path_only_the_lock_holds() {
+    let (_tmp, consumer, _, sha) = pinned_fixture();
+    let pinned = format!("../producer@{sha}");
+    let r = run(&consumer, &["tonpa", "add", &pinned, "--name", "pin"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    rename_declared(&consumer, "pin", "pin/x");
+    let what_why = lock_overlap("pin", "pin/x", "pin");
+    assert_lock_overlap_refused(&consumer, "pin/x", "pin", &what_why, None);
+    assert!(!consumer.join(".yidam/tonpa/pin/x").exists());
+}
+
+/// A path dependency, pinned or live, in the declared position, against a fetched name only
+/// the lock holds.
+#[test]
+fn install_and_update_refuse_a_path_dependency_name_inside_one_only_the_lock_holds() {
+    let (tmp, consumer, _) = fetched_added_as("a");
+    let sha = committed_producer(&tmp.path().join("sib"), "concept", "weir");
+    let what_why = lock_overlap("a", "a/b", "a");
+    for source in [format!("rev = \"{sha}\"\n"), String::new()] {
+        std::fs::write(
+            consumer.join(".yidam/tonpa.toml"),
+            format!("[dependencies.\"a/b\"]\npath = \"../sib\"\n{source}"),
+        )
+        .unwrap();
+        assert_lock_overlap_refused(&consumer, "a/b", "a", &what_why, None);
+    }
+    assert!(!consumer.join(".yidam/tonpa/a/b").exists());
+}
+
+/// A name only the lock holds and apart from every declared one is left as it was: `install`
+/// and `update` proceed, and the lock keeps it.
+#[test]
+fn install_and_update_keep_an_unrelated_name_only_the_lock_holds() {
+    let (tmp, consumer, _) = fetched_added_as("old");
+    rename_declared(&consumer, "old", "new");
+    let (_, fetched) = recount(tmp.path(), &consumer);
+    for args in [&["tonpa", "install"][..], &["tonpa", "update"]] {
+        let r = run(&consumer, args);
+        assert_eq!(
+            r.code, 0,
+            "{args:?}\nstdout: {}\nstderr: {}",
+            r.stdout, r.stderr
+        );
+        let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+        locked_entry(&lock, "old");
+        locked_entry(&lock, "new");
+    }
+    assert!(fetched.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert!(consumer.join(".yidam/tonpa/old/bundle.yiz").is_file());
+    assert!(consumer.join(".yidam/tonpa/new/bundle.yiz").is_file());
+    assert_verifies(&consumer);
+}
+
+/// The way out the refusal gives, followed step by step, ends in a lock that verifies.
+#[test]
+fn the_way_out_of_a_lock_overlap_refusal_ends_verified() {
+    for (old, name) in [("a", "a/b"), ("a/b", "a"), ("up", "Up")] {
+        let (tmp, consumer, _) = fetched_added_as(old);
+        rename_declared(&consumer, old, name);
+        let (url, _) = recount(tmp.path(), &consumer);
+        let r = run(&consumer, &["tonpa", "install"]);
+        assert_eq!(r.code, 1, "{old} → {name}: {}", r.stderr);
+        assert!(
+            r.stderr
+                .contains(&format!("  to drop '{old}': put it back")),
+            "{}",
+            r.stderr
+        );
+
+        // Put it back in tonpa.toml in place of the new name, and remove it.
+        rename_declared(&consumer, name, old);
+        let r = run(&consumer, &["tonpa", "remove", old]);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        // Declare the new name again, and install.
+        let path = consumer.join(".yidam/tonpa.toml");
+        let toml = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(
+            &path,
+            format!("{toml}\n[dependencies.\"{name}\"]\nurl = \"{url}\"\n"),
+        )
+        .unwrap();
+        let r = run(&consumer, &["tonpa", "install"]);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        assert_verifies(&consumer);
+
+        let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+        locked_entry(&lock, name);
+        assert_eq!(lock.matches("[[package]]").count(), 1, "{lock}");
+        let copy = consumer.join(".yidam/tonpa").join(name);
+        assert!(copy.join("bundle.yiz").is_file(), "{name}");
+        let r = run(&consumer, &["tonpa", "list"]);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    }
+}
+
+/// Two declared names inside one only the lock holds: the way out names both, and followed
+/// step by step it ends in a lock that verifies and no longer names the old one.
+#[test]
+fn the_way_out_for_two_declared_names_inside_one_only_the_lock_holds_ends_verified() {
+    let (tmp, consumer, _) = fetched_added_as("a");
+    rename_declared(&consumer, "a", "a/b");
+    let (url, fetched) = recount(tmp.path(), &consumer);
+    let path = consumer.join(".yidam/tonpa.toml");
+    let toml = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        format!("{toml}\n[dependencies.\"a/c\"]\nurl = \"{url}\"\n"),
+    )
+    .unwrap();
+    let lock = std::fs::read(consumer.join(LOCK)).unwrap();
+    let tree = name_tree(&consumer.join(".yidam"));
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 1, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let way_out = "  to drop 'a': put it back in tonpa.toml in place of 'a/b' and 'a/c', run \
+                   `yidam tonpa remove a`, then declare 'a/b' and 'a/c' again and run `yidam \
+                   tonpa install`";
+    assert!(r.stderr.lines().any(|l| l == way_out), "{}", r.stderr);
+    assert_eq!(fetched.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(std::fs::read(consumer.join(LOCK)).unwrap(), lock);
+    assert_eq!(name_tree(&consumer.join(".yidam")), tree);
+
+    // Put `a` back in place of both, and remove it.
+    std::fs::write(&path, format!("[dependencies.a]\nurl = \"{url}\"\n")).unwrap();
+    let r = run(&consumer, &["tonpa", "remove", "a"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    // Declare both again, and install.
+    let toml = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        format!(
+            "{toml}\n[dependencies.\"a/b\"]\nurl = \"{url}\"\n\n[dependencies.\"a/c\"]\nurl = \
+             \"{url}\"\n"
+        ),
+    )
+    .unwrap();
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_verifies(&consumer);
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(!lock.contains("name = \"a\"\n"), "{lock}");
+    locked_entry(&lock, "a/b");
+    locked_entry(&lock, "a/c");
+}
+
+/// An unpinned path dependency beside a stale lock entry it would sit inside passed `install`
+/// and `verify` before; both commands now refuse it, and pass again after the way out.
+#[test]
+fn a_live_path_dependency_inside_one_only_the_lock_holds_passes_after_the_way_out() {
+    let (tmp, consumer, _) = fetched_added_as("a");
+    committed_producer(&tmp.path().join("sib"), "concept", "weir");
+    let path = consumer.join(".yidam/tonpa.toml");
+    let live = "[dependencies.\"a/b\"]\npath = \"../sib\"\n";
+    std::fs::write(&path, live).unwrap();
+    assert_lock_overlap_refused(&consumer, "a/b", "a", &lock_overlap("a", "a/b", "a"), None);
+    // What only reads the dependency set still reads it.
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("a/b::concept/weir"), "{}", r.stdout);
+    let r = run(&consumer, &["lint"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+
+    // Put `a` back in place of `a/b`, remove it, declare `a/b` again.
+    rename_declared(&consumer, "a/b", "a");
+    let r = run(&consumer, &["tonpa", "remove", "a"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    std::fs::write(&path, live).unwrap();
+    for args in [&["tonpa", "install"][..], &["tonpa", "update"]] {
+        let r = run(&consumer, args);
+        assert_eq!(
+            r.code, 0,
+            "{args:?}\nstdout: {}\nstderr: {}",
+            r.stdout, r.stderr
+        );
+    }
+    assert_verifies(&consumer);
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(!lock.contains("name = \"a\"\n"), "{lock}");
+    assert!(!consumer.join(".yidam/tonpa/a").exists());
+}
+
+/// A lock an earlier build already wrote with such a pair is recovered as the upgrade note
+/// says: its entry for the name `tonpa.toml` no longer declares is deleted by hand, with that
+/// name's directory, and `install` restores the rest.
+#[test]
+fn a_lock_an_earlier_install_wrote_with_such_a_pair_is_recovered_by_hand() {
+    for (old, name) in [("a", "a/b"), ("a/b", "a"), ("up", "Up")] {
+        let (_tmp, consumer, lock) = fetched_added_as(old);
+        rename_declared(&consumer, old, name);
+        let stale = locked_entry(&lock, old);
+        let entry = stale.replacen(&format!("\"{old}\""), &format!("\"{name}\""), 1);
+        std::fs::write(
+            consumer.join(LOCK),
+            format!("{lock}\n[[package]]\n{entry}\n"),
+        )
+        .unwrap();
+        let r = run(&consumer, &["tonpa", "list"]);
+        assert_eq!(r.code, 1, "{old} → {name}: {}", r.stdout);
+
+        let written = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+        let block = format!("[[package]]\n{stale}\n");
+        assert!(written.contains(&block), "{written}");
+        std::fs::write(consumer.join(LOCK), written.replacen(&block, "", 1)).unwrap();
+        std::fs::remove_dir_all(consumer.join(".yidam/tonpa").join(old)).unwrap();
+        let r = run(&consumer, &["tonpa", "install"]);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        assert_verifies(&consumer);
+        let r = run(&consumer, &["tonpa", "list"]);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+        assert_eq!(lock.matches("[[package]]").count(), 1, "{lock}");
+        let copy = consumer.join(".yidam/tonpa").join(name);
+        assert!(copy.join("bundle.yiz").is_file(), "{name}");
+    }
+}
+
 // ── no segment of a dependency name starts with a dot (#2000) ─────────────────
 //
 // The walk that read fetched copies skipped a directory whose name starts with a dot at every
