@@ -1025,6 +1025,17 @@ arrived with `query`, whose response is the first with structure below the top l
 harness that could only assert on top-level keys would have had its cases written against a
 flattened response, which is a second shape for one answer.
 
+**`absentAt` lists dotted paths whose last key must not be present** (#2025). The other
+assertions cannot say it: a harness that reads a missing key as null, as most JSON libraries
+do, cannot tell `"cardinality": null` from no `cardinality` at all, so a case could claim a key
+was absent and check nothing. A key holding null is present, and so is one holding `""`. The
+parent must exist: `edges.9.cardinality` against two edges is a failure, not an absence.
+
+**An `expect` block holds these keys and no others:** `fields`, `equals`, `equalsAt`,
+`nonEmpty`, `count`, `each`, `everyItemHas`, `absentAt` and `refused`. A harness MUST fail a
+case carrying any other, rather than skip it. A case whose assertion the harness does not read
+passes there while saying more than anything checks.
+
 **A case whose `expect` is `refused` is a call the server must refuse** (contract 0.41.0). The
 answer is a tool error (`isError: true`) whose text contains the string `refused` gives, and it
 carries no `structuredContent`, so there is no `outputSchema` to check it against.
