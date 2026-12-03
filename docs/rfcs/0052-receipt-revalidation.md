@@ -144,7 +144,7 @@ A step that is not fresh runs. It reproduced the committed receipt when all thre
 - the parent holds a receipt for the step;
 - `outputs_already_committed` is true, so every file it produced is the parent's bytes;
 - the receipt it would write equals the parent's receipt in every field outside `input_state`
-  and `input`.
+  and `input`, and in `input.reads`, the declaration.
 
 The third test is the one that matters. Identical bytes are not enough. A receipt also records
 what produced the output and which files it wrote: `format_version`, `outputs`, `version`,

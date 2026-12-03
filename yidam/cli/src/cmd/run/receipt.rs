@@ -336,13 +336,23 @@ impl Receipt {
     /// `config`, `image_digest`, and the declaration — records what produced the output and
     /// which files it wrote, and a change to any of them is a receipt that is no longer true.
     ///
+    /// The declaration is `writes`, which sits outside `input`, and `input.reads`, which sits
+    /// inside it and is lifted out before `input` is dropped (#2074). `manifest_sha256` stays
+    /// out: a manifest edit that leaves the declaration alone, a comment say, is a
+    /// re-validation and not a change to what the receipt states.
+    ///
     /// Compared as parsed YAML, so that a key order or a quoting choice is not a difference.
     /// A committed receipt that does not parse answers `false`, which commits, as now.
     pub fn reproduces(&self, committed: &str) -> bool {
         fn outside_input(mut v: serde_yaml::Value) -> Option<serde_yaml::Value> {
             let m = v.as_mapping_mut()?;
             m.remove("input_state");
-            m.remove("input");
+            let reads = m
+                .remove("input")
+                .and_then(|i| i.as_mapping().and_then(|i| i.get("reads").cloned()));
+            if let Some(reads) = reads {
+                m.insert("declared_reads".into(), reads);
+            }
             Some(v)
         }
         let Ok(ours) = serde_yaml::to_value(self) else {
@@ -449,6 +459,29 @@ mod tests {
             config: None,
             image_digest: None,
         }
+    }
+
+    /// #2074: a narrowed `reads` over identical outputs is a receipt that no longer states
+    /// the declaration, so it does not reproduce; a manifest edit that leaves `reads` alone,
+    /// and a moved head or input state, still do (#1497).
+    #[test]
+    fn a_changed_reads_declaration_does_not_reproduce_the_committed_receipt() {
+        let committed = receipt().to_yaml().unwrap();
+        assert!(receipt().reproduces(&committed));
+
+        let mut narrowed = receipt();
+        narrowed.input.reads = vec![".yidam/corpus/a.yml".into()];
+        assert!(!narrowed.reproduces(&committed), "reads narrowed");
+        let mut widened = receipt();
+        widened.input.reads.push("crates/**".into());
+        assert!(!widened.reproduces(&committed), "reads widened");
+
+        let mut revalidated = receipt();
+        revalidated.input.commit = "b".repeat(40);
+        revalidated.input.manifest_sha256 = sha256(b"manifest, comment edited");
+        revalidated.input.files[0].sha256 = sha256(b"a2");
+        revalidated.input_state = "moved".into();
+        assert!(revalidated.reproduces(&committed), "a re-validation");
     }
 
     /// The bullet #471 states in the order it states it: from this first commit.
