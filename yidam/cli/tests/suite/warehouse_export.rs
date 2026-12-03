@@ -116,6 +116,32 @@ fn an_edit_at_the_other_end_survives_a_re_export_unless_forced() {
     assert!(export(&root, out.path(), &[]).status.success());
 }
 
+/// #2053: a `load.sh` must parse under the `sh` a person runs it with. macOS's `/bin/sh` is
+/// bash, which reads an apostrophe in `${VAR:?word}` as an unclosed quote; dash, Linux's
+/// `/bin/sh`, does not, so `sh -n` alone passes on a Linux runner. The word is read as text
+/// too, so the rule holds wherever the suite runs.
+fn parses_as_sh(script: &Path) {
+    let text = std::fs::read_to_string(script).unwrap();
+    for word in text.split("${").skip(1).filter_map(|s| s.split_once('}')) {
+        assert!(
+            !(word.0.contains(":?") && word.0.contains('\'')),
+            "an apostrophe in ${{{}}} is an unclosed quote to bash as sh:\n{text}",
+            word.0
+        );
+    }
+    let o = std::process::Command::new("sh")
+        .arg("-n")
+        .arg(script)
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "sh -n {}: {}\n{text}",
+        script.display(),
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -320,6 +346,19 @@ fn the_corpus_travels_only_with_the_flag_and_only_from_a_corpus_with_its_own_gen
     assert!(corpus.join("gage.schema.json").is_file());
     let runner = std::fs::read_to_string(corpus.join("load.sh")).unwrap();
     assert!(runner.contains("gage.ndjson gage.schema.json"), "{runner}");
+    parses_as_sh(&corpus.join("load.sh"));
+    let duckdb = tempfile::tempdir().unwrap();
+    let run = export(
+        root.path(),
+        duckdb.path(),
+        &["--with-corpus", "--dialect", "duckdb"],
+    );
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    parses_as_sh(&duckdb.path().join("feeds/corpus/load.sh"));
 
     // Without the flag, no instance data: what the last export wrote is removed.
     let again = export(root.path(), out.path(), &[]);
