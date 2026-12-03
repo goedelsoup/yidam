@@ -1831,6 +1831,13 @@ fn claim_tags() -> Value {
     })
 }
 
+/// The handshake's `instructions` (contract 0.42.0): the contract's own top-level string,
+/// verbatim. One constant for every corpus and tier — it points at `capabilities.yidam`
+/// rather than restating it.
+pub(crate) fn instructions() -> &'static str {
+    contract()["instructions"].as_str().unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

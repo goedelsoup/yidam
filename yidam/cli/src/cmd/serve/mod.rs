@@ -986,7 +986,11 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
                     // `yidam/sdks/parity/mcp/tools.json`.
                     "yidam": tools::capabilities(state),
                 },
-                "serverInfo": {"name": "yidam", "version": env!("CARGO_PKG_VERSION")}
+                "serverInfo": {"name": "yidam", "version": env!("CARGO_PKG_VERSION")},
+                // How the tools sequence (contract 0.42.0, #1904). Read from the frozen
+                // contract rather than written here, so the one test that holds the contract's
+                // tool names holds the names this string uses.
+                "instructions": tools::instructions(),
             }))
         }
         "ping" => Ok(json!({})),

@@ -2105,3 +2105,63 @@ fn retrieve_is_described_as_a_search_not_a_semantic_one() {
         "`retrieve` opens by calling itself semantic search"
     );
 }
+
+/// `initialize` answers with the contract's `instructions` (contract 0.42.0, #1904).
+///
+/// The tool descriptions are read one at a time, so a client learns eighteen tools and not the
+/// order to call them in. The string is the contract's own, verbatim, and every tool it names
+/// in backticks is a tool `tools.json` lists: a string of its own would be a second freeze, and
+/// the first rename would leave it sending a model to a tool that is not there.
+#[test]
+fn the_handshake_carries_the_contracts_instructions() {
+    let contract = contract();
+    let expected = contract["instructions"]
+        .as_str()
+        .expect("tools.json carries a top-level `instructions` string");
+    let tools: Vec<&str> = contract["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+
+    let example = repo_root().join("examples/streamflow");
+    let mut client = McpClient::spawn_root(&example);
+    let init = client.request("initialize", json!({"protocolVersion": "2024-11-05"}));
+    assert_eq!(init["instructions"].as_str(), Some(expected));
+
+    // Words the string may put in backticks that are not tools: the standings, the response
+    // key it points at, the refusal token and the capability block it tells a client to read.
+    let not_tools = [
+        "verified",
+        "inference",
+        "open",
+        "absence",
+        "capability-not-supported",
+        "capabilities.yidam",
+        "capabilities.yidam.ontology",
+        "capabilities.yidam.act",
+        "corpus",
+        "nodes: 0",
+        "propose/<head>",
+    ];
+    let mut named = 0;
+    for token in expected.split('`').skip(1).step_by(2) {
+        if tools.contains(&token) {
+            named += 1;
+        } else {
+            assert!(
+                not_tools.contains(&token),
+                "`instructions` puts `{token}` in backticks and it is neither a tool in tools.json \
+                 nor a word this test allows"
+            );
+        }
+    }
+    for must in ["retrieve", "estimate", "propose"] {
+        assert!(
+            expected.contains(&format!("`{must}`")),
+            "`{must}` is not named"
+        );
+    }
+    assert!(named >= 3);
+}
