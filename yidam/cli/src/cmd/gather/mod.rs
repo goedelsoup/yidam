@@ -721,10 +721,10 @@ pub(crate) fn plan(
     // Refused rather than read as no path dependencies: every peer the file declared would
     // be planned as not installed, and the roll call would be a misreading (#1616).
     let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
-    let deps = citations::installed(root);
     // Refused for the same reason (#1657): on a cluster the roll call is the lock's packages,
     // so an unreadable lock would plan nobody, and locally every peer would read as unlocked.
     let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
+    let deps = citations::installed(root)?;
     let locked = |n: &str| lock.packages.iter().find(|p| p.name == n);
 
     let mut names: BTreeSet<String> = spec.peers.keys().cloned().collect();
@@ -805,17 +805,18 @@ pub(crate) fn plan(
 /// errored out of the roll call would leave a gather reporting fewer peers than it named, which
 /// reads as a consensus it does not have.
 pub(crate) fn answer(root: &Path, ask: &Ask, image_digest: Option<String>) -> Asked {
-    let foreign: Vec<Foreign> = Graph::foreign(root)
+    // A `tonpa.lock` that does not load is this peer's refusal, naming the lock (#1995):
+    // read as no dependencies, the peer would be answered as not installed.
+    let read = Graph::foreign(root).and_then(|f| Ok((f, citations::installed(root)?)));
+    let (foreign, deps) = match read {
+        Ok(read) => read,
+        Err(e) => return Asked::refused(ask, format!("{e:#}"), image_digest),
+    };
+    let foreign: Vec<Foreign> = foreign
         .into_iter()
         .filter(|f| f.package == ask.peer)
         .collect();
-    answer_from(
-        root,
-        ask,
-        foreign.first(),
-        &citations::installed(root),
-        image_digest,
-    )
+    answer_from(root, ask, foreign.first(), &deps, image_digest)
 }
 
 fn answer_from(
@@ -947,8 +948,8 @@ pub(crate) fn settle(
 /// The plan, asked in this process against what is unpacked here.
 fn survey(root: &Path, name: &str, spec: &Spec, query: &lang::Query) -> Result<Settled> {
     let (peers, asks) = plan(root, name, spec, query, Mode::Local)?;
-    let deps = citations::installed(root);
-    let foreign: BTreeMap<String, Foreign> = Graph::foreign(root)
+    let deps = citations::installed(root)?;
+    let foreign: BTreeMap<String, Foreign> = Graph::foreign(root)?
         .into_iter()
         .map(|f| (f.package.clone(), f))
         .collect();

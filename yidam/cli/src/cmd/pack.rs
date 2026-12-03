@@ -388,15 +388,15 @@ fn header(
 /// class names, where `omitted_by_class` would then report `concept: 12` over two corpora
 /// that each mean something different by `concept`. The receipt would be arithmetic about a
 /// category nobody declared.
-pub fn run(root: &std::path::Path, text: &str, opts: &Options) -> PackReport {
+pub fn run(root: &std::path::Path, text: &str, opts: &Options) -> Result<PackReport> {
     let graph = query::Graph::load(root);
     let anchored =
         query::lang::parse(text).is_ok_and(|q| q.steps.iter().any(|s| s.anchor.is_some()));
     if !anchored {
-        return run_on(&query::Context::now(&graph, None), text, opts);
+        return Ok(run_on(&query::Context::now(&graph, None)?, text, opts));
     }
-    match query::load_index(root) {
-        Ok(retrieval) => run_on(&query::Context::now(&graph, Some(&retrieval)), text, opts),
+    Ok(match query::load_index(root) {
+        Ok(retrieval) => run_on(&query::Context::now(&graph, Some(&retrieval))?, text, opts),
         Err(e) => rejected(
             text,
             query::rejected_report(
@@ -412,7 +412,7 @@ pub fn run(root: &std::path::Path, text: &str, opts: &Options) -> PackReport {
                 None,
             ),
         ),
-    }
+    })
 }
 
 /// The text form: the pack itself.
@@ -451,7 +451,7 @@ pub fn pack(
             budget,
             anchor_k: anchor_k.max(1),
         },
-    );
+    )?;
     let rejected = report.rejected.is_some();
     crate::report::gate(&root, format, report, !rejected, |r| {
         println!("{}", render(r))
@@ -603,6 +603,7 @@ mod tests {
                 ..Options::default()
             },
         )
+        .unwrap()
     }
 
     /// The invariant the whole receipt rests on. `matched` beside `returned` can only say how

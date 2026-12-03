@@ -90,10 +90,11 @@ pub const DEPENDENCY_NAME_RULE: &str = "a dependency name is a directory under .
 /// Refused: an empty name, a backslash anywhere, an absolute name, an empty, `.` or `..`
 /// segment, a segment that starts with a dot at any depth (#2000), and `tonpa.lock` in any
 /// case as the first segment. A first segment with a dot is tonpa's own (`.swap`, where an
-/// update stages). A later one, as in `org/.kept`, would name a directory the graph never
-/// reads as a dependency, so it is refused rather than accepted and ignored. `/` is the only
-/// separator on every platform, so one `tonpa.toml` reads the same everywhere; a drive prefix
-/// such as `C:` is refused only on a platform where it is one.
+/// update stages). A later one, as in `org/.kept`, is refused too, so a directory starting
+/// with a dot is never a dependency's at any depth. The graph reads only the names
+/// [`load_lock`] accepts (#1995), so such a name is never read as a dependency, as the refusal
+/// says. `/` is the only separator on every platform, so one `tonpa.toml` reads the same
+/// everywhere; a drive prefix such as `C:` is refused only on a platform where it is one.
 ///
 /// One check for `tonpa add`, [`load_config`] and [`load_lock`], so a name `add` refuses
 /// cannot arrive by hand or by clone instead.
@@ -349,6 +350,38 @@ pub fn load_lock(path: &Path) -> anyhow::Result<LockFile> {
     Ok(lock)
 }
 
+/// For tests that plant a copy under `.yidam/tonpa/`: the graph reads only what `tonpa.lock`
+/// names (#1995), so such a fixture names its copy in the lock as well.
+#[cfg(test)]
+pub(crate) mod test_lock {
+    use std::path::Path;
+
+    /// Add an entry to `root`'s `tonpa.lock` for each of `names` it does not hold yet.
+    pub(crate) fn lock(root: &Path, names: &[&str]) {
+        let path = crate::paths::tonpa_lock_path(root);
+        let mut lock = super::load_lock(&path).unwrap();
+        for name in names {
+            if lock.packages.iter().all(|p| p.name != *name) {
+                lock.packages.push(super::LockedPackage {
+                    name: (*name).to_string(),
+                    url: format!("http://127.0.0.1:1/{name}.yiz"),
+                    sha256: "00".to_string(),
+                    commit: None,
+                    genesis: None,
+                    model: None,
+                    dims: None,
+                    nodes: None,
+                    rev: None,
+                    export: None,
+                    export_sha256: None,
+                });
+            }
+        }
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, toml::to_string(&lock).unwrap()).unwrap();
+    }
+}
+
 // ── manifest.yml ──────────────────────────────────────────────────────────────
 
 /// The subset of an unpacked bundle's `manifest.yml` that anything here reads.
@@ -449,9 +482,9 @@ pub fn read_manifest_reporting(dir: &Path) -> Option<(BundleManifest, Option<Str
 /// the walk over declarations and the unpacked tree belongs beside the declarations, and
 /// `doctor` should be asking the question rather than implementing it.
 ///
-/// Only dependencies this repository *declares*. A directory under `.yidam/tonpa/` that no
-/// `tonpa.toml` names is not read by anything, and reporting it would be a finding about a
-/// leftover rather than about this corpus.
+/// Only dependencies this repository *declares*. A directory under `.yidam/tonpa/` that
+/// `tonpa.lock` does not name is not read by the graph (#1995), and one `tonpa.toml` does not
+/// declare is a leftover: reporting it would be a finding about that, not about this corpus.
 pub fn unreadable_manifests(root: &Path) -> Vec<(String, String)> {
     // `doctor`'s corpora check fails on an unparseable file before it asks this.
     let config = load_config(&crate::paths::tonpa_config_path(root)).unwrap_or_default();
@@ -643,15 +676,25 @@ pub struct ResolvedDependency {
 
 /// Every dependency whose corpus can be read right now, sorted by name.
 ///
-/// Path dependencies come from `tonpa.toml`; fetched ones from what is unpacked on disk.
-/// The two are deliberately sourced differently: a fetched dependency is present because it
-/// was installed, and a declared-but-uninstalled one is `tonpa status`'s question, not this
-/// one. A path dependency has nothing to install, so the declaration is all there is.
+/// Path dependencies come from `tonpa.toml`. Fetched ones, pinned paths among them, come from
+/// `tonpa.lock` (#1995): each package the lock names whose copy at `.yidam/tonpa/<name>/`
+/// holds a `manifest.yml`, read from `<copy>/corpus` under the lock's spelling of the name.
+/// Nothing walks the disk. A copy the lock does not name is not read, so the graph reads what
+/// `tonpa verify` checks and no more; and on a disk that folds letter case a name is the one
+/// the lock holds, not the disk's spelling of a directory another name created first (#1999).
+///
+/// A locked package with no copy on disk is skipped rather than reported: a declared but
+/// uninstalled dependency is `tonpa verify`'s and `doctor`'s question, not this one. A path
+/// dependency has nothing to install, so the declaration is all there is.
+///
+/// **A `tonpa.lock` that does not load is an error**, [`load_lock`]'s, on one line naming the
+/// file, and every reader of the dependency set carries it. A missing lock is not one: it
+/// means nothing fetched.
 ///
 /// A path that does not resolve is skipped rather than reported here — a sibling checkout
 /// that is not on this machine is a normal state for a repository someone else cloned, and
 /// this function answers "what can be read", not "what is wrong".
-pub fn resolved(root: &Path) -> Vec<ResolvedDependency> {
+pub fn resolved(root: &Path) -> anyhow::Result<Vec<ResolvedDependency>> {
     let mut out: Vec<ResolvedDependency> = Vec::new();
 
     // Path dependencies, declared in tonpa.toml and read where they sit. Best-effort, like
@@ -660,8 +703,8 @@ pub fn resolved(root: &Path) -> Vec<ResolvedDependency> {
     let config = load_config(&crate::paths::tonpa_config_path(root)).unwrap_or_default();
     for (name, dep) in &config.dependencies {
         // A pinned path is read from its materialised copy under `.yidam/tonpa/`, which the
-        // loop below finds. Reading the sibling's working tree here would be reading exactly
-        // what the pin exists not to read.
+        // lock names and the list below reads. Reading the sibling's working tree here would
+        // be reading exactly what the pin exists not to read.
         if !dep.is_live_path() {
             continue;
         }
@@ -678,15 +721,8 @@ pub fn resolved(root: &Path) -> Vec<ResolvedDependency> {
         }
     }
 
-    // Fetched dependencies, unpacked under .yidam/tonpa/<name>/, `<name>` nested or not.
-    let mut fetched: Vec<ResolvedDependency> = unpacked_names(&crate::paths::tonpa_dir(root))
-        .into_iter()
-        .map(|(name, dir)| ResolvedDependency {
-            name,
-            corpus_dir: dir.join("corpus"),
-            kind: DependencyKind::Fetched,
-        })
-        .collect();
+    // Fetched dependencies, by the names tonpa.lock holds, `<name>` nested or not.
+    let mut fetched: Vec<ResolvedDependency> = locked_copies(root)?;
     // A name declared as a path dependency wins over an unpacked directory of the same
     // name. The path form is the one someone is actively editing; silently preferring a
     // stale unpacked copy would make an edit appear to have no effect, which is the one
@@ -695,54 +731,32 @@ pub fn resolved(root: &Path) -> Vec<ResolvedDependency> {
     out.extend(fetched);
 
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
+    Ok(out)
 }
 
-/// Every unpacked copy under `tonpa_dir`, as its name and its directory, sorted by name
-/// (#1992).
+/// Every package `tonpa.lock` names whose copy is on disk, under the lock's spelling, once
+/// per name (#1995).
 ///
-/// Walks down from `tonpa_dir` to each directory holding a `manifest.yml`, and stops there: a
-/// `manifest.yml` deeper inside a copy is part of that copy, not a second dependency. A
-/// directory without one is descended into, so `org/up` installed at `org/up/` is read under
-/// that name. The name is the path below `tonpa_dir`, segments joined with `/` on every
-/// platform, spelled as the disk stores it.
-///
-/// Not dependencies: a file (`tonpa.lock` among them), a name that is not UTF-8, and a
-/// directory whose name starts with `.` at any depth — `.swap`, where an update stages, and
-/// every name #1986 and #2000 refuse for that reason.
-///
-/// A symlink is read as a dependency when it leads to a directory holding a `manifest.yml`, as
-/// the one-level listing this replaces did, but never descended into. A walk that only
-/// descends real directories cannot loop, so it needs no depth bound.
-fn unpacked_names(tonpa_dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut out = Vec::new();
-    let mut pending: Vec<(String, PathBuf)> = vec![(String::new(), tonpa_dir.to_path_buf())];
-    while let Some((prefix, dir)) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+/// A copy is on disk when `.yidam/tonpa/<name>/manifest.yml` is a file. A fetched bundle
+/// carries one, and a pinned path's copy is written with one, so both kinds are read; it is
+/// the test the walk of `.yidam/tonpa/` this replaces used to tell a copy from a directory.
+/// A lock naming one package twice reads it once, from its first entry.
+fn locked_copies(root: &Path) -> anyhow::Result<Vec<ResolvedDependency>> {
+    let tonpa_dir = crate::paths::tonpa_dir(root);
+    let lock = load_lock(&crate::paths::tonpa_lock_path(root))?;
+    let mut out: Vec<ResolvedDependency> = Vec::new();
+    for package in lock.packages {
+        let copy = tonpa_dir.join(&package.name);
+        if out.iter().any(|d| d.name == package.name) || !copy.join("manifest.yml").is_file() {
             continue;
-        };
-        for entry in entries.filter_map(|e| e.ok()) {
-            let Some(segment) = entry.file_name().to_str().map(str::to_string) else {
-                continue;
-            };
-            let path = entry.path();
-            if segment.starts_with('.') || !path.is_dir() {
-                continue;
-            }
-            let name = if prefix.is_empty() {
-                segment
-            } else {
-                format!("{prefix}/{segment}")
-            };
-            if path.join("manifest.yml").is_file() {
-                out.push((name, path));
-            } else if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                pending.push((name, path));
-            }
         }
+        out.push(ResolvedDependency {
+            name: package.name,
+            corpus_dir: copy.join("corpus"),
+            kind: DependencyKind::Fetched,
+        });
     }
-    out.sort();
-    out
+    Ok(out)
 }
 
 // ── one name, two corpora ─────────────────────────────────────────────────────
@@ -1140,6 +1154,7 @@ mod tests {
         assert!(shadowed(&root).is_empty());
         assert!(
             !resolved(&root)
+                .unwrap()
                 .iter()
                 .any(|d| d.kind == DependencyKind::Path),
             "the reader must agree it is not reading the checkout"
@@ -1560,123 +1575,173 @@ mod tests {
         );
     }
 
-    // ── nested unpacked copies (#1992) ────────────────────────────────────────
+    // ── the names tonpa.lock holds (#1995) ────────────────────────────────────
 
-    /// A directory under `tonpa` holding a `manifest.yml`, at `rel`.
+    /// A copy under `.yidam/tonpa/` at `rel`: a `manifest.yml` and an empty `corpus/`.
     fn unpacked_at(tonpa: &Path, rel: &str) {
         let dir = tonpa.join(rel);
         std::fs::create_dir_all(dir.join("corpus")).unwrap();
         std::fs::write(dir.join("manifest.yml"), "name: x\n").unwrap();
     }
 
-    fn names_under(tonpa: &Path) -> Vec<String> {
-        unpacked_names(tonpa).into_iter().map(|(n, _)| n).collect()
+    /// A `tonpa.lock` naming `names`, each a fetched bundle, or a pinned path where `pinned`.
+    fn lock_naming(root: &Path, names: &[&str], pinned: bool) {
+        let rev = if pinned { "rev = \"abc1234\"\n" } else { "" };
+        let body: String = names
+            .iter()
+            .map(|n| {
+                format!(
+                    "[[package]]\nname = \"{n}\"\nurl = \"http://127.0.0.1:1/{n}.yiz\"\n\
+                     sha256 = \"00\"\n{rev}\n"
+                )
+            })
+            .collect();
+        let path = crate::paths::tonpa_lock_path(root);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
     }
 
-    /// A copy is found at any depth and named by its path joined with `/`; a plain name still
-    /// is. Each name's directory is the one holding its `manifest.yml`.
+    fn names(root: &Path) -> Vec<(String, PathBuf, DependencyKind)> {
+        resolved(root)
+            .unwrap()
+            .into_iter()
+            .map(|d| (d.name, d.corpus_dir, d.kind))
+            .collect()
+    }
+
+    /// A copy the lock names is read from its `corpus/`, under the name the lock holds, nested
+    /// or not.
     #[test]
-    fn the_walk_names_a_copy_by_its_path_at_any_depth() {
+    fn resolved_reads_a_copy_the_lock_names_at_any_depth() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let tonpa = tmp.path().join("tonpa");
+        let root = tmp.path().join("me");
+        let tonpa = crate::paths::tonpa_dir(&root);
         for rel in ["up", "org/up", "a/b/c"] {
             unpacked_at(&tonpa, rel);
         }
+        lock_naming(&root, &["up", "org/up", "a/b/c"], false);
         assert_eq!(
-            unpacked_names(&tonpa),
+            names(&root),
             vec![
-                ("a/b/c".to_string(), tonpa.join("a").join("b").join("c")),
-                ("org/up".to_string(), tonpa.join("org").join("up")),
-                ("up".to_string(), tonpa.join("up")),
+                (
+                    "a/b/c".to_string(),
+                    tonpa.join("a/b/c").join("corpus"),
+                    DependencyKind::Fetched
+                ),
+                (
+                    "org/up".to_string(),
+                    tonpa.join("org/up").join("corpus"),
+                    DependencyKind::Fetched
+                ),
+                (
+                    "up".to_string(),
+                    tonpa.join("up").join("corpus"),
+                    DependencyKind::Fetched
+                ),
             ]
         );
     }
 
-    /// A `manifest.yml` inside a copy belongs to that copy: the walk stops at the first one.
+    /// A copy the lock does not name is not read, plain or nested, whatever it holds; nor is
+    /// a copy inside one the lock names.
     #[test]
-    fn the_walk_stops_at_a_manifest() {
+    fn resolved_does_not_read_a_copy_the_lock_does_not_name() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let tonpa = tmp.path().join("tonpa");
-        unpacked_at(&tonpa, "org");
-        unpacked_at(&tonpa, "org/up");
-        unpacked_at(&tonpa, "org/corpus/x");
-        assert_eq!(names_under(&tonpa), vec!["org"]);
-    }
-
-    /// A directory whose name starts with `.` is skipped at the top and below it, a tree with
-    /// no `manifest.yml` yields nothing, and a file is never a dependency.
-    #[test]
-    fn the_walk_skips_dot_directories_files_and_trees_without_a_manifest() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let tonpa = tmp.path().join("tonpa");
-        unpacked_at(&tonpa, ".swap/up.new");
-        unpacked_at(&tonpa, ".hidden");
-        unpacked_at(&tonpa, "org/.hidden");
-        std::fs::create_dir_all(tonpa.join("empty/a/b")).unwrap();
-        std::fs::write(tonpa.join("tonpa.lock"), "").unwrap();
-        assert!(names_under(&tonpa).is_empty(), "{:?}", names_under(&tonpa));
-        assert!(unpacked_names(&tmp.path().join("absent")).is_empty());
-
-        unpacked_at(&tonpa, "org/up");
-        assert_eq!(names_under(&tonpa), vec!["org/up"]);
-    }
-
-    /// A symlink to a copy is read, as the one-level listing read it; a symlink to a directory
-    /// without a `manifest.yml` is not descended into, so a link back up cannot loop.
-    #[cfg(unix)]
-    #[test]
-    fn the_walk_reads_a_symlinked_copy_and_never_descends_a_symlink() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let tonpa = tmp.path().join("tonpa");
-        unpacked_at(&tmp.path().join("elsewhere"), "copy");
-        std::fs::create_dir_all(&tonpa).unwrap();
-        std::os::unix::fs::symlink(tmp.path().join("elsewhere/copy"), tonpa.join("linked"))
-            .unwrap();
-        std::os::unix::fs::symlink(tmp.path().join("elsewhere"), tonpa.join("parent")).unwrap();
-        std::os::unix::fs::symlink(&tonpa, tonpa.join("loop")).unwrap();
-        assert_eq!(names_under(&tonpa), vec!["linked"]);
-    }
-
-    /// The order is by name, whatever order the copies were written in.
-    #[test]
-    fn the_walk_orders_by_name() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let tonpa = tmp.path().join("tonpa");
-        for rel in ["z", "b/z", "b/a", "a", "m/n/o"] {
+        let root = tmp.path().join("me");
+        let tonpa = crate::paths::tonpa_dir(&root);
+        for rel in ["up", "stray", "org/stray", "up/inner"] {
             unpacked_at(&tonpa, rel);
         }
-        assert_eq!(names_under(&tonpa), vec!["a", "b/a", "b/z", "m/n/o", "z"]);
+        lock_naming(&root, &["up"], false);
+        let found: Vec<String> = names(&root).into_iter().map(|(n, _, _)| n).collect();
+        assert_eq!(found, ["up"]);
+
+        std::fs::remove_file(crate::paths::tonpa_lock_path(&root)).unwrap();
+        assert!(names(&root).is_empty(), "no lock, nothing fetched");
     }
 
-    /// [`resolved`] reads a nested fetched copy under its nested name, and a live path
-    /// dependency of that name still wins over it.
+    /// The name is the lock's spelling. On a disk that folds case the copy for `org/y` sits in
+    /// the `Org/` directory `Org/x` created, and is read as `org/y` (#1999). On a disk that
+    /// does not fold case the same steps put it in `org/`, so the assertion holds on both.
     #[test]
-    fn resolved_reads_a_nested_copy_and_a_path_dependency_still_wins() {
+    fn resolved_names_a_copy_by_the_lock_not_by_the_disk() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        let tonpa = crate::paths::tonpa_dir(&root);
+        unpacked_at(&tonpa, "Org/x");
+        unpacked_at(&tonpa, "org/y");
+        lock_naming(&root, &["Org/x", "org/y"], false);
+        let found: Vec<String> = names(&root).into_iter().map(|(n, _, _)| n).collect();
+        assert_eq!(found, ["Org/x", "org/y"]);
+    }
+
+    /// A locked package with no copy on disk is skipped, not an error: whether it is
+    /// installed is `tonpa verify`'s and `doctor`'s question.
+    #[test]
+    fn resolved_skips_a_locked_package_with_no_copy() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        let tonpa = crate::paths::tonpa_dir(&root);
+        unpacked_at(&tonpa, "up");
+        std::fs::create_dir_all(tonpa.join("emptied")).unwrap();
+        lock_naming(&root, &["up", "gone", "emptied"], false);
+        let found: Vec<String> = names(&root).into_iter().map(|(n, _, _)| n).collect();
+        assert_eq!(found, ["up"]);
+    }
+
+    /// No lock at all is no fetched dependencies, and the path dependencies are still read.
+    #[test]
+    fn a_missing_lock_gives_the_path_dependencies_only() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        unpacked_at(&crate::paths::tonpa_dir(&root), "up");
+        let sibling = tmp.path().join("sib");
+        std::fs::create_dir_all(crate::paths::yidam_corpus_dir(&sibling)).unwrap();
+        std::fs::write(
+            crate::paths::tonpa_config_path(&root),
+            "[dependencies.sib]\npath = \"../sib\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            names(&root),
+            vec![(
+                "sib".to_string(),
+                crate::paths::yidam_corpus_dir(&root.join("../sib")),
+                DependencyKind::Path
+            )]
+        );
+    }
+
+    /// A lock that does not parse, and one naming a refused package, are each an error on one
+    /// line naming `tonpa.lock`, not an empty set.
+    #[test]
+    fn a_lock_that_does_not_load_is_an_error_naming_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        unpacked_at(&crate::paths::tonpa_dir(&root), "up");
+        lock_naming(&root, &["up"], false);
+        let lock = crate::paths::tonpa_lock_path(&root);
+        for text in [
+            "[[package]\nname = \"up\"\n".to_string(),
+            "[[package]]\nname = \"../up\"\nurl = \"u\"\nsha256 = \"00\"\n".to_string(),
+        ] {
+            std::fs::write(&lock, &text).unwrap();
+            let e = format!("{:#}", resolved(&root).unwrap_err());
+            assert_eq!(e.lines().count(), 1, "{e}");
+            assert!(e.contains("tonpa.lock"), "{e}");
+        }
+    }
+
+    /// A live path dependency wins over a locked copy of exactly the same name, and only of
+    /// exactly that name: `Up` is a different name from `up` here.
+    #[test]
+    fn a_path_dependency_wins_over_a_locked_copy_of_the_same_name() {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path().join("me");
         let tonpa = crate::paths::tonpa_dir(&root);
         unpacked_at(&tonpa, "org/up");
         unpacked_at(&tonpa, "org/down");
-        let found: Vec<_> = resolved(&root)
-            .into_iter()
-            .map(|d| (d.name, d.corpus_dir, d.kind))
-            .collect();
-        assert_eq!(
-            found,
-            vec![
-                (
-                    "org/down".to_string(),
-                    tonpa.join("org").join("down").join("corpus"),
-                    DependencyKind::Fetched
-                ),
-                (
-                    "org/up".to_string(),
-                    tonpa.join("org").join("up").join("corpus"),
-                    DependencyKind::Fetched
-                ),
-            ]
-        );
-
+        lock_naming(&root, &["org/up", "org/down"], false);
         let sibling = tmp.path().join("sib");
         std::fs::create_dir_all(crate::paths::yidam_corpus_dir(&sibling)).unwrap();
         std::fs::write(
@@ -1684,12 +1749,63 @@ mod tests {
             "[dependencies.\"org/up\"]\npath = \"../sib\"\n",
         )
         .unwrap();
-        let up: Vec<_> = resolved(&root)
-            .into_iter()
-            .filter(|d| d.name == "org/up")
-            .map(|d| d.kind)
-            .collect();
-        assert_eq!(up, vec![DependencyKind::Path]);
+        assert_eq!(
+            names(&root),
+            vec![
+                (
+                    "org/down".to_string(),
+                    tonpa.join("org/down").join("corpus"),
+                    DependencyKind::Fetched
+                ),
+                (
+                    "org/up".to_string(),
+                    crate::paths::yidam_corpus_dir(&root.join("../sib")),
+                    DependencyKind::Path
+                ),
+            ]
+        );
+
+        std::fs::write(
+            crate::paths::tonpa_config_path(&root),
+            "[dependencies.\"Org/up\"]\npath = \"../sib\"\n",
+        )
+        .unwrap();
+        let kinds: Vec<(String, DependencyKind)> =
+            names(&root).into_iter().map(|(n, _, k)| (n, k)).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("Org/up".to_string(), DependencyKind::Path),
+                ("org/down".to_string(), DependencyKind::Fetched),
+                ("org/up".to_string(), DependencyKind::Fetched),
+            ]
+        );
+    }
+
+    /// A pinned path dependency is read from its materialised copy, which the lock names with
+    /// a `rev`, and not from the sibling's working tree.
+    #[test]
+    fn a_pinned_path_dependency_is_read_from_its_locked_copy() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        let tonpa = crate::paths::tonpa_dir(&root);
+        unpacked_at(&tonpa, "pin");
+        lock_naming(&root, &["pin"], true);
+        let sibling = tmp.path().join("sib");
+        std::fs::create_dir_all(crate::paths::yidam_corpus_dir(&sibling)).unwrap();
+        std::fs::write(
+            crate::paths::tonpa_config_path(&root),
+            "[dependencies.pin]\npath = \"../sib\"\nrev = \"abc1234\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            names(&root),
+            vec![(
+                "pin".to_string(),
+                tonpa.join("pin").join("corpus"),
+                DependencyKind::Fetched
+            )]
+        );
     }
 
     /// [`sha256_hex`] is the digest every lock hash, receipt field and vault key is written in
@@ -1710,5 +1826,25 @@ mod tests {
             sha256_hex("x".repeat(1000).as_bytes()),
             "44f8354494a5ba03ba1792a8d3e9c534c47a9181980fde7a3f44b06ef2ae7c7f"
         );
+    }
+
+    /// `tonpa.lock` refuses two names that share a directory, but not one name written twice:
+    /// that lock loads, and its package is read once.
+    #[test]
+    fn a_name_the_lock_holds_twice_is_read_once() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        let tonpa = crate::paths::tonpa_dir(&root);
+        unpacked_at(&tonpa, "up");
+        unpacked_at(&tonpa, "org/up");
+        lock_naming(&root, &["up", "org/up", "up"], false);
+        let lock = load_lock(&crate::paths::tonpa_lock_path(&root)).unwrap();
+        assert_eq!(
+            lock.packages.len(),
+            3,
+            "the lock itself loads with the repeat"
+        );
+        let found: Vec<String> = names(&root).into_iter().map(|(n, _, _)| n).collect();
+        assert_eq!(found, ["org/up", "up"]);
     }
 }

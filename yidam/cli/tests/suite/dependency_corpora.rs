@@ -14,8 +14,9 @@
 use std::path::Path;
 
 /// Write an installed dependency the way `tonpa install` leaves one: a manifest beside a
-/// corpus laid out exactly like this repository's own.
+/// corpus laid out exactly like this repository's own, and the lock entry naming it (#1995).
 fn install_dep(root: &Path, pkg: &str, class: &str, name: &str, label: &str) {
+    crate::common::lock_names(root, &[pkg]);
     let base = root.join(".yidam").join("tonpa").join(pkg);
     std::fs::create_dir_all(base.join("corpus").join(class)).unwrap();
     std::fs::write(
@@ -42,11 +43,11 @@ fn an_installed_dependency_is_discovered_and_parsed() {
     );
 
     assert_eq!(
-        yidam::model::dependency_names(tmp.path()),
+        yidam::model::dependency_names(tmp.path()).unwrap(),
         vec!["watermarks"]
     );
 
-    let nodes = yidam::model::dependency_nodes(tmp.path(), "watermarks");
+    let nodes = yidam::model::dependency_nodes(tmp.path(), "watermarks").unwrap();
     assert_eq!(nodes.len(), 1, "expected one node, got {nodes:?}");
     assert_eq!(nodes[0].id, "concept/tailwater");
     assert_eq!(nodes[0].label, "Tailwater");
@@ -64,7 +65,9 @@ fn a_directory_without_a_manifest_is_not_a_package() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(tmp.path().join(".yidam/tonpa/junk/corpus/concept")).unwrap();
     std::fs::write(tmp.path().join(".yidam/tonpa/tonpa.lock"), "packages = []").unwrap();
-    assert!(yidam::model::dependency_names(tmp.path()).is_empty());
+    assert!(yidam::model::dependency_names(tmp.path())
+        .unwrap()
+        .is_empty());
 }
 
 /// Two corpora may hold the same `class/name`, and a bare id cannot tell them apart.
@@ -74,7 +77,7 @@ fn a_foreign_node_is_qualified_by_its_package() {
     install_dep(tmp.path(), "alpha", "concept", "shared", "Alpha's");
     install_dep(tmp.path(), "beta", "concept", "shared", "Beta's");
 
-    let nodes = yidam::model::all_dependency_nodes(tmp.path());
+    let nodes = yidam::model::all_dependency_nodes(tmp.path()).unwrap();
     let ids: Vec<String> = nodes.iter().map(|n| n.qualified_id()).collect();
     assert_eq!(ids, vec!["alpha::concept/shared", "beta::concept/shared"]);
 
@@ -87,9 +90,15 @@ fn a_foreign_node_is_qualified_by_its_package() {
 #[test]
 fn no_dependencies_is_an_empty_answer() {
     let tmp = tempfile::tempdir().unwrap();
-    assert!(yidam::model::dependency_names(tmp.path()).is_empty());
-    assert!(yidam::model::all_dependency_nodes(tmp.path()).is_empty());
-    assert!(yidam::model::dependency_nodes(tmp.path(), "absent").is_empty());
+    assert!(yidam::model::dependency_names(tmp.path())
+        .unwrap()
+        .is_empty());
+    assert!(yidam::model::all_dependency_nodes(tmp.path())
+        .unwrap()
+        .is_empty());
+    assert!(yidam::model::dependency_nodes(tmp.path(), "absent")
+        .unwrap()
+        .is_empty());
 }
 
 /// Class schema files sit beside the class directories and are not instances.
@@ -103,7 +112,7 @@ fn ont_schema_files_are_not_read_as_nodes() {
     )
     .unwrap();
 
-    let nodes = yidam::model::dependency_nodes(tmp.path(), "pkg");
+    let nodes = yidam::model::dependency_nodes(tmp.path(), "pkg").unwrap();
     assert_eq!(
         nodes.len(),
         1,
@@ -146,8 +155,11 @@ fn a_path_dependency_is_read_from_where_it_sits() {
         "[dependencies.producer]\npath = \"../producer\"\n",
     );
 
-    assert_eq!(yidam::model::dependency_names(&consumer), vec!["producer"]);
-    let nodes = yidam::model::dependency_nodes(&consumer, "producer");
+    assert_eq!(
+        yidam::model::dependency_names(&consumer).unwrap(),
+        vec!["producer"]
+    );
+    let nodes = yidam::model::dependency_nodes(&consumer, "producer").unwrap();
     assert_eq!(nodes.len(), 1, "{nodes:?}");
     assert_eq!(nodes[0].qualified_id(), "producer::concept/weir");
     assert_eq!(nodes[0].origin.as_deref(), Some("producer"));
@@ -171,14 +183,14 @@ fn an_edit_in_the_producer_is_visible_immediately() {
     );
 
     assert_eq!(
-        yidam::model::dependency_nodes(&consumer, "producer")[0].label,
+        yidam::model::dependency_nodes(&consumer, "producer").unwrap()[0].label,
         "Weir"
     );
 
     // Edit the producer in place — no republish, no reinstall.
     sibling_repo(&producer, "concept", "weir", "Weir (revised)");
     assert_eq!(
-        yidam::model::dependency_nodes(&consumer, "producer")[0].label,
+        yidam::model::dependency_nodes(&consumer, "producer").unwrap()[0].label,
         "Weir (revised)",
         "a path dependency that caches is not a path dependency"
     );
@@ -210,17 +222,17 @@ fn a_path_declaration_shadows_a_fetched_copy_of_the_same_name() {
     // first, so ordering alone would keep it looking right while the dependency was listed
     // twice everywhere else.
     assert_eq!(
-        yidam::model::dependency_names(&consumer),
+        yidam::model::dependency_names(&consumer).unwrap(),
         vec!["producer"],
         "a name declared as a path and also unpacked must resolve to one dependency"
     );
     assert_eq!(
-        yidam::model::all_dependency_nodes(&consumer).len(),
+        yidam::model::all_dependency_nodes(&consumer).unwrap().len(),
         1,
         "the shadowed copy must not contribute nodes of its own"
     );
 
-    let nodes = yidam::model::dependency_nodes(&consumer, "producer");
+    let nodes = yidam::model::dependency_nodes(&consumer, "producer").unwrap();
     assert_eq!(
         nodes.len(),
         1,
@@ -237,8 +249,12 @@ fn a_path_declaration_shadows_a_fetched_copy_of_the_same_name() {
 fn a_path_that_does_not_exist_is_skipped_not_fatal() {
     let tmp = tempfile::tempdir().unwrap();
     declare(tmp.path(), "[dependencies.absent]\npath = \"../nowhere\"\n");
-    assert!(yidam::model::dependency_names(tmp.path()).is_empty());
-    assert!(yidam::model::all_dependency_nodes(tmp.path()).is_empty());
+    assert!(yidam::model::dependency_names(tmp.path())
+        .unwrap()
+        .is_empty());
+    assert!(yidam::model::all_dependency_nodes(tmp.path())
+        .unwrap()
+        .is_empty());
 }
 
 // ── path dependencies, through the commands rather than the read layer ────────
@@ -459,6 +475,7 @@ fn pinned_fixture() -> (
 
 fn node_names(root: &Path) -> Vec<String> {
     yidam::model::all_dependency_nodes(root)
+        .unwrap()
         .into_iter()
         .map(|n| n.label)
         .collect()
@@ -544,7 +561,9 @@ fn add_locks_the_node_count_the_graph_reads_not_the_class_files() {
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
 
     // What the graph reads, two ways: the model's reader, and a query across the dependency.
-    let read = yidam::model::dependency_nodes(&consumer, "producer").len();
+    let read = yidam::model::dependency_nodes(&consumer, "producer")
+        .unwrap()
+        .len();
     let r = run(&consumer, &["query", "--across", "*", "--format", "json"]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
@@ -1518,7 +1537,10 @@ fn a_staging_directory_a_killed_run_left_is_not_a_dependency_and_is_cleared() {
         .unwrap();
     }
     assert!(!node_names(&consumer).contains(&"Stale".to_string()));
-    assert_eq!(yidam::model::dependency_names(&consumer), ["upstream"]);
+    assert_eq!(
+        yidam::model::dependency_names(&consumer).unwrap(),
+        ["upstream"]
+    );
     let r = run(&consumer, &["tonpa", "verify"]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
 
@@ -2859,7 +2881,10 @@ fn a_path_dependency_named_like_a_nested_fetched_copy_still_wins() {
         &consumer,
         "[dependencies.\"org/up\"]\npath = \"../sibling\"\n",
     );
-    assert_eq!(yidam::model::dependency_names(&consumer), vec!["org/up"]);
+    assert_eq!(
+        yidam::model::dependency_names(&consumer).unwrap(),
+        vec!["org/up"]
+    );
     let r = run(&consumer, &["query", "--across", "*"]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     assert!(r.stdout.contains("org/up::concept/weir"), "{}", r.stdout);
@@ -2872,9 +2897,10 @@ fn a_path_dependency_named_like_a_nested_fetched_copy_still_wins() {
 
 // ── no segment of a dependency name starts with a dot (#2000) ─────────────────
 //
-// The walk that reads fetched copies skips a directory whose name starts with a dot at every
+// The walk that read fetched copies skipped a directory whose name starts with a dot at every
 // depth, so `org/.kept` installed, locked and verified, and the graph never read it. Such a
-// name is now refused where `add` takes it and where the two files are read.
+// name is refused where `add` takes it and where the two files are read. The graph now reads
+// the names `tonpa.lock` holds rather than walking (#1995), and the refusal stands.
 
 /// `add` of `org/.kept` and `a/.b/c` fetches nothing and writes nothing: no entry, no lock
 /// line, no directory. The server counts a GET.
@@ -3038,4 +3064,151 @@ fn an_unpinned_path_dependency_under_a_dot_segment_name_is_refused_until_renamed
     let r = run(&consumer, &["query", "--across", "*"]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     assert!(r.stdout.contains("org/kept::concept/alpha"), "{}", r.stdout);
+}
+
+// ── the graph reads the names tonpa.lock holds (#1995) ────────────────────────
+//
+// The graph walked `.yidam/tonpa/` and read every directory holding a `manifest.yml`, whether
+// or not `tonpa.lock` named it. A copy of an installed dependency under another name was
+// read, queried and cited, and `tonpa verify` passed, because verify reads the lock.
+
+/// `lint` over a corpus holding one citation of `package::site/dam`.
+fn lint_citing(consumer: &Path, package: &str) -> common::Run {
+    let reach = consumer.join(".yidam/corpus/reach");
+    std::fs::create_dir_all(&reach).unwrap();
+    std::fs::write(
+        reach.join("tailwater.yml"),
+        format!(
+            "class: reach\nlabel: Tailwater\ncites:\n  - package: {package}\n    \
+             node: site/dam\n    span: Dam\n"
+        ),
+    )
+    .unwrap();
+    run(consumer, &["lint"])
+}
+
+/// The issue's reproduction: an installed copy duplicated by hand under a name the lock does
+/// not hold. `verify` passes, and the graph reads only the locked name.
+#[test]
+fn a_copy_the_lock_does_not_name_is_not_read() {
+    let (_tmp, consumer, _) = fetched_added();
+    let tonpa = consumer.join(".yidam/tonpa");
+    std::fs::create_dir_all(tonpa.join("stray")).unwrap();
+    common::copy_tree(&tonpa.join("upstream"), &tonpa.join("stray"));
+    assert!(tonpa.join("stray/manifest.yml").is_file());
+    assert_verifies(&consumer);
+
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("upstream::site/dam"), "{}", r.stdout);
+    assert!(!r.stdout.contains("stray::"), "{}", r.stdout);
+
+    let r = lint_citing(&consumer, "stray");
+    assert!(
+        r.stdout.contains("`stray` is not installed"),
+        "stdout: {}\nstderr: {}",
+        r.stdout,
+        r.stderr
+    );
+    // The control: the locked name, the same node, lints clean.
+    let r = lint_citing(&consumer, "upstream");
+    assert!(
+        !r.stdout.contains("external-citation") && !r.stderr.contains("external-citation"),
+        "stdout: {}\nstderr: {}",
+        r.stdout,
+        r.stderr
+    );
+}
+
+/// A `tonpa.lock` that does not parse stops every command that reads the dependency set, on
+/// one stderr line naming the file, rather than reading as no dependencies. A query of a past
+/// commit reads no dependencies, so it still answers beside the same lock.
+#[test]
+fn a_lock_that_does_not_load_stops_every_reader_of_the_dependency_set_on_one_line() {
+    let (_tmp, consumer, _) = fetched_added();
+    common::git::git(&consumer, &["config", "user.name", "t"]);
+    common::git::git(&consumer, &["config", "user.email", "t@example.invalid"]);
+    for message in ["genesis: consumer", "a second commit"] {
+        std::fs::write(consumer.join("notes.txt"), message).unwrap();
+        common::git::git(&consumer, &["add", "-A"]);
+        common::git::git(&consumer, &["commit", "-q", "--no-gpg-sign", "-m", message]);
+    }
+    // The control: with the lock as `add` wrote it, none of them mentions it, and each that
+    // only reads answers.
+    let commands: [&[&str]; 7] = [
+        &["query", "--across", "*"],
+        &["query", "*"],
+        &["count", "*"],
+        &["pack", "*"],
+        &["estimate", "*"],
+        &["lint"],
+        &["check-diff", "HEAD~1..HEAD"],
+    ];
+    let past: &[&str] = &["query", "--at", "HEAD", "*"];
+    for args in commands.iter().copied().chain([past]) {
+        let r = run(&consumer, args);
+        assert!(
+            !r.stderr.contains("tonpa.lock"),
+            "{args:?}: stdout: {}\nstderr: {}",
+            r.stdout,
+            r.stderr
+        );
+        if !matches!(args[0], "lint" | "check-diff") {
+            assert_eq!(
+                r.code, 0,
+                "{args:?}: stdout: {}\nstderr: {}",
+                r.stdout, r.stderr
+            );
+        }
+    }
+
+    std::fs::write(consumer.join(LOCK), "[[package]\nname = \n").unwrap();
+    for args in commands {
+        let r = run(&consumer, args);
+        assert_ne!(
+            r.code, 0,
+            "{args:?}: stdout: {}\nstderr: {}",
+            r.stdout, r.stderr
+        );
+        let lines: Vec<&str> = r.stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert_eq!(lines.len(), 1, "{args:?}: {}", r.stderr);
+        assert!(lines[0].contains("tonpa.lock"), "{args:?}: {}", lines[0]);
+    }
+    let r = run(&consumer, past);
+    assert_eq!(
+        r.code, 0,
+        "a past commit reads no dependencies: stdout: {}\nstderr: {}",
+        r.stdout, r.stderr
+    );
+}
+
+/// Two names whose first segments differ only in case, `Org/x` then `org/y`. On a disk that
+/// folds case the second lands inside the first's `Org/` directory, and a walk named it by
+/// the disk's spelling, `Org/y`, a name nothing declared (#1999). The graph now names it as
+/// the lock does. On a case-sensitive disk the two are separate directories and this passes
+/// either way: it can only fail on a case-folding disk.
+#[test]
+fn a_name_reads_as_the_lock_spells_it_not_as_the_disk_does() {
+    let (_tmp, consumer, lock) = fetched_added_as("Org/x");
+    let url = locked_entry(&lock, "Org/x")
+        .lines()
+        .find_map(|l| l.strip_prefix("url = "))
+        .map(|u| u.trim_matches('"').to_string())
+        .unwrap_or_else(|| panic!("{lock}"));
+    let r = run(&consumer, &["tonpa", "add", &url, "--name", "org/y"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+
+    let r = run(&consumer, &["query", "--across", "*"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("org/y::site/dam"), "{}", r.stdout);
+    assert!(r.stdout.contains("Org/x::site/dam"), "{}", r.stdout);
+    assert!(!r.stdout.contains("Org/y::"), "{}", r.stdout);
+
+    let r = lint_citing(&consumer, "org/y");
+    assert!(
+        !r.stdout.contains("external-citation") && !r.stderr.contains("external-citation"),
+        "stdout: {}\nstderr: {}",
+        r.stdout,
+        r.stderr
+    );
 }

@@ -20,7 +20,9 @@ fn write(root: &Path, rel: &str, body: &str) {
     std::fs::write(path, body).unwrap();
 }
 
+/// A peer installed at `commit`, locked as `tonpa install` leaves it (#1995).
 fn peer(root: &Path, name: &str, commit: &str, peak: &str) {
+    common::lock_bundle(root, name, commit);
     let base = format!(".yidam/tonpa/{name}");
     write(
         root,

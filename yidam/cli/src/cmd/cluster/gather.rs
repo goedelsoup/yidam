@@ -229,6 +229,29 @@ fn unpack(ask: &Ask, store: &dyn Store, root: &Path, fetch: Fetch) -> Result<Sou
     }
     crate::deps::extract_bundle(&bytes, &dir)?;
     std::fs::remove_file(&file).ok();
+    // The entry `tonpa install` would have written beside the copy: the graph reads a fetched
+    // copy only by a name `tonpa.lock` holds (#1995), and this root holds this one peer.
+    let entry = crate::deps::LockFile {
+        packages: vec![crate::deps::LockedPackage {
+            name: ask.peer.clone(),
+            url: lock.url.clone(),
+            sha256: lock.sha256.clone(),
+            commit: Some(ask.pin.clone()),
+            genesis: None,
+            model: None,
+            dims: None,
+            nodes: None,
+            rev: None,
+            export: None,
+            export_sha256: None,
+        }],
+    };
+    let lock_path = crate::paths::tonpa_lock_path(root);
+    std::fs::write(
+        &lock_path,
+        toml::to_string(&entry).context("serialising tonpa.lock")?,
+    )
+    .with_context(|| format!("writing {}", lock_path.display()))?;
     Ok(source)
 }
 

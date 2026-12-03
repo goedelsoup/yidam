@@ -519,6 +519,7 @@ fn flat_arm(
 fn anchored_arm(
     graph: &crate::cmd::query::Graph,
     retrieval: &crate::retrieval::Retrieval,
+    installed: &[crate::deps::ResolvedDependency],
     query: &str,
     budget: usize,
     expect: &[String],
@@ -528,7 +529,7 @@ fn anchored_arm(
         limit: budget,
         ..Default::default()
     };
-    let ctx = crate::cmd::query::Context::now(graph, Some(retrieval));
+    let ctx = crate::cmd::query::Context::served(graph, Some(retrieval), installed.to_vec());
     let report = crate::cmd::query::run_on(&ctx, query, &opts);
     if let Some(rejection) = report.rejected {
         // A rejected query is a defect in the goal set, not a result, and it must never be
@@ -708,6 +709,8 @@ pub fn run(root: &std::path::Path, budget: usize, keyword: bool) -> Result<Bench
     // The corpus as the query engine reads it, loaded once for every goal — the same
     // structure `serve --mcp` holds, and for the same reason.
     let graph = crate::cmd::query::Graph::load(root);
+    // The server's dependency set, read once at its load above, as `serve` hands a query.
+    let installed = state.installed();
     let goals = set
         .goals
         .iter()
@@ -725,9 +728,15 @@ pub fn run(root: &std::path::Path, budget: usize, keyword: bool) -> Result<Bench
                 ),
             };
             let anchored = match &goal.anchored {
-                Some(query) => {
-                    anchored_arm(&graph, &state.retrieval, query, budget, &expect, &chars)
-                }
+                Some(query) => anchored_arm(
+                    &graph,
+                    &state.retrieval,
+                    &installed,
+                    query,
+                    budget,
+                    &expect,
+                    &chars,
+                ),
                 None => ArmReport::unavailable(
                     "anchored",
                     goal.anchored_omitted_because.clone().unwrap_or_default(),

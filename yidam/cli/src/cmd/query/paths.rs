@@ -641,7 +641,8 @@ mod tests {
                         limit: usize::MAX,
                         ..Default::default()
                     },
-                );
+                )
+                .unwrap();
                 assert!(ran.rejected.is_none(), "{}: {:?}", path.query, ran.rejected);
                 let nodes: Vec<&serde_json::Value> =
                     ran.results.iter().map(|row| &row["node"]).collect();

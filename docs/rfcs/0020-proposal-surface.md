@@ -143,9 +143,9 @@ catalog's own bookkeeping against the corpus's citations. None of them looks ups
 **And the built machinery for this exact case deliberately does not retag.** E3 shipped it one
 epic ago for dependency citations: `citations::moved` compares two surveys and emits a
 `Movement` whose payload is a *question* —
-`/// Phrased as a question, deliberately. The answer is a person's.` ([`Movement`](../../yidam/cli/src/cmd/lint/citations.rs#L850-L862)).
+`/// Phrased as a question, deliberately. The answer is a person's.` ([`Movement`](../../yidam/cli/src/cmd/lint/citations.rs#L853-L865)).
 The renderer is explicit about the temptation it is refusing
-([`render_movements`](../../yidam/cli/src/cmd/lint/citations.rs#L972-L978)):
+([`render_movements`](../../yidam/cli/src/cmd/lint/citations.rs#L975-L981)):
 
 ```text
 3 question(s) opened by this update — nothing was changed, and no claim was re-tagged:

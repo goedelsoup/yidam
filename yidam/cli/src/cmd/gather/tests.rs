@@ -10,7 +10,8 @@ const GAGE: &str = "class: gage\nproperties:\n  - name: station\n    type: strin
                     - name: peak_cfs\n    type: number\n  - name: state\n    type: string\n";
 const QUESTION: &str = "class: question\n";
 
-/// A peer bundle as `tonpa install` leaves it: a manifest with a commit, and a corpus.
+/// A peer bundle as `tonpa install` leaves it: a manifest with a commit, and a corpus, beside
+/// the `bundle.yiz` the lock entry naming it hashes (#1995).
 fn peer(
     root: &Path,
     name: &str,
@@ -20,6 +21,26 @@ fn peer(
     nodes: &[(&str, &str, &str)],
 ) {
     let base = format!(".yidam/tonpa/{name}");
+    let bundle = format!("{name} at {commit}");
+    fixture::write(root, &format!("{base}/bundle.yiz"), &bundle);
+    let lock_path = crate::paths::tonpa_lock_path(root);
+    let mut lock = crate::deps::load_lock(&lock_path).unwrap();
+    // A peer installed again replaces its entry, as `tonpa install` does.
+    lock.packages.retain(|p| p.name != name);
+    lock.packages.push(crate::deps::LockedPackage {
+        name: name.to_string(),
+        url: format!("https://peers.invalid/{name}.yiz"),
+        sha256: crate::deps::sha256_hex(bundle.as_bytes()),
+        commit: Some(commit.to_string()),
+        genesis: None,
+        model: None,
+        dims: None,
+        nodes: None,
+        rev: None,
+        export: None,
+        export_sha256: None,
+    });
+    std::fs::write(&lock_path, toml::to_string(&lock).unwrap()).unwrap();
     fixture::write(
         root,
         &format!("{base}/manifest.yml"),
@@ -231,7 +252,7 @@ fn three_pinned_peers_land_a_question_citing_package_node_commit_and_a_verbatim_
         assert_eq!(commit, pin);
     }
     // The gate agrees: every landed citation resolves, is pinned and has not drifted.
-    let deps = citations::installed(&root);
+    let deps = citations::installed(&root).unwrap();
     for c in &cites {
         assert!(citations::findings(c, &deps).is_empty(), "{c:?}");
     }
@@ -553,4 +574,25 @@ fn a_span_is_quoted_only_when_it_is_verbatim() {
     // The quoted form keeps `gid: 01646500` out of the text; the bare value is still there.
     assert_eq!(quote(text, "gid", "01646500").as_deref(), Some("01646500"));
     assert_eq!(quote(text, "q_max", "16000"), None);
+}
+
+/// A local peer asked beside a `tonpa.lock` that does not load refuses, and its refusal is the
+/// lock's own error (#1995), not "not installed": read as no dependencies, every peer would
+/// answer as though it had never been fetched.
+#[test]
+fn a_peer_asked_beside_a_lock_that_does_not_load_refuses_with_the_locks_error() {
+    let (_d, root) = world();
+    let (_, asks) = plan_at(&root, "peaks").unwrap();
+    let ask = asks.iter().find(|a| a.peer == "beta").unwrap();
+    let control = answer(&root, ask, None);
+    assert_eq!(control.report.outcome, Outcome::Answered, "control");
+
+    fixture::write(&root, ".yidam/tonpa/tonpa.lock", "[[package]\nname = \n");
+    let asked = answer(&root, ask, None);
+    assert_eq!(asked.report.outcome, Outcome::Refused);
+    let reason = asked.report.reason.unwrap_or_default();
+    assert!(
+        reason.contains("tonpa.lock") && reason.contains("line 1, column "),
+        "{reason}"
+    );
 }

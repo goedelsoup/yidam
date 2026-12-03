@@ -236,15 +236,15 @@ pub fn run_on(ctx: &query::Context, text: &str, opts: &Options) -> Estimate {
 }
 
 /// Price a query, loading the corpus — and, only if it anchors, the index.
-pub fn run(root: &std::path::Path, text: &str, opts: &Options) -> Estimate {
+pub fn run(root: &std::path::Path, text: &str, opts: &Options) -> Result<Estimate> {
     let graph = query::Graph::load(root);
     let anchored =
         query::lang::parse(text).is_ok_and(|q| q.steps.iter().any(|s| s.anchor.is_some()));
     if !anchored {
-        return run_on(&query::Context::now(&graph, None), text, opts);
+        return Ok(run_on(&query::Context::now(&graph, None)?, text, opts));
     }
-    match query::load_index(root) {
-        Ok(retrieval) => run_on(&query::Context::now(&graph, Some(&retrieval)), text, opts),
+    Ok(match query::load_index(root) {
+        Ok(retrieval) => run_on(&query::Context::now(&graph, Some(&retrieval))?, text, opts),
         Err(e) => rejected(
             text,
             query::rejected_report(
@@ -260,7 +260,7 @@ pub fn run(root: &std::path::Path, text: &str, opts: &Options) -> Estimate {
                 None,
             ),
         ),
-    }
+    })
 }
 
 pub fn render(estimate: &Estimate) -> String {
@@ -375,7 +375,7 @@ pub fn estimate(
         budget,
         anchor_k: anchor_k.max(1),
     };
-    let estimate = run(&root, text, &opts);
+    let estimate = run(&root, text, &opts)?;
     let rejected = estimate.rejected.is_some();
     crate::report::gate(&root, format, estimate, !rejected, |e| {
         println!("{}", render(e))
@@ -514,6 +514,7 @@ mod tests {
                 ..Options::default()
             },
         )
+        .unwrap()
     }
 
     fn row<'a>(estimate: &'a Estimate, select: &str) -> &'a Projection {
@@ -541,7 +542,8 @@ mod tests {
                     limit: estimate.limit,
                     anchor_k: query::DEFAULT_ANCHOR_K,
                 },
-            );
+            )
+            .unwrap();
             assert_eq!(
                 projection.chars, actual.cost.chars,
                 "quoted `{}` at {} chars and it came back at {}",
@@ -556,7 +558,8 @@ mod tests {
     fn the_pack_row_is_what_pack_actually_produces() {
         let dir = fixture();
         let estimate = quote(&dir, "*", None);
-        let packed = crate::cmd::pack::run(dir.path(), "*", &crate::cmd::pack::Options::default());
+        let packed =
+            crate::cmd::pack::run(dir.path(), "*", &crate::cmd::pack::Options::default()).unwrap();
         assert_eq!(estimate.pack.chars, packed.budget.chars);
         assert_eq!(estimate.pack.tokens, packed.budget.used);
         assert_eq!(estimate.pack.nodes, packed.reachable);
@@ -587,7 +590,8 @@ mod tests {
                 limit: 1,
                 ..Options::default()
             },
-        );
+        )
+        .unwrap();
         assert_eq!(estimate.matched, 2, "the walk is not bounded by a limit");
         for projection in &estimate.projections {
             assert_eq!(projection.rows, 1, "{}", projection.select);
@@ -655,6 +659,7 @@ mod tests {
                     ..Options::default()
                 },
             )
+            .unwrap()
         };
         let mine = asked("node,properties.regulated");
         assert_eq!(mine.projections.len(), WIDTHS.len() + 1);

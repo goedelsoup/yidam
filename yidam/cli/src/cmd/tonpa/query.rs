@@ -370,7 +370,7 @@ pub async fn cmd_update(
         .and_then(Path::parent)
         .unwrap_or(tonpa_dir)
         .to_path_buf();
-    let before = crate::cmd::lint::citations::survey(&root);
+    let before = crate::cmd::lint::citations::survey(&root)?;
 
     let targets: Vec<String> = match name {
         Some(n) => {
@@ -497,7 +497,7 @@ pub async fn cmd_update(
             "{}",
             crate::cmd::lint::citations::render_movements(&crate::cmd::lint::citations::moved(
                 &before,
-                &crate::cmd::lint::citations::survey(&root)
+                &crate::cmd::lint::citations::survey(&root)?
             ))
         );
     }

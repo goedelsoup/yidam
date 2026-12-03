@@ -89,9 +89,11 @@ impl Installed {
     }
 }
 
-/// Every dependency whose corpus can be read, keyed by the name a citation would use.
-pub fn installed(root: &Path) -> BTreeMap<String, Installed> {
-    crate::deps::resolved(root)
+/// Every dependency whose corpus can be read, keyed by the name a citation would use: the
+/// name `tonpa.lock` holds, as [`crate::deps::resolved`] reads it (#1995). A lock that does
+/// not load is that error, not an empty set.
+pub fn installed(root: &Path) -> anyhow::Result<BTreeMap<String, Installed>> {
+    Ok(crate::deps::resolved(root)?
         .into_iter()
         .map(|dep: ResolvedDependency| {
             let pin = match dep.kind {
@@ -110,7 +112,7 @@ pub fn installed(root: &Path) -> BTreeMap<String, Installed> {
                 },
             )
         })
-        .collect()
+        .collect())
 }
 
 /// `commit:` from an unpacked bundle's `manifest.yml`.
@@ -478,6 +480,7 @@ mod tests {
         if let Some(manifest) = manifest {
             std::fs::write(pkg.join("manifest.yml"), manifest).unwrap();
         }
+        crate::deps::test_lock::lock(dir.path(), &["upstream"]);
         dir
     }
 
@@ -505,7 +508,7 @@ mod tests {
             span_drift: drift,
             pin_moved: pin,
             unpinned,
-        } = checks(&nodes(root), &installed(root));
+        } = checks(&nodes(root), &installed(root).unwrap());
         [
             ("unresolved", unresolved),
             ("drift", drift),
@@ -639,7 +642,7 @@ mod tests {
     #[test]
     fn a_citation_is_judged_without_a_node_to_have_written_it_on() {
         let dir = fixture("", FOREIGN, Some(MANIFEST));
-        let deps = installed(dir.path());
+        let deps = installed(dir.path()).unwrap();
         let cite = ExternalCitation {
             package: Some("upstream".into()),
             node: Some("concept/base-flow".into()),
@@ -672,7 +675,7 @@ mod tests {
             FOREIGN,
             Some(MANIFEST),
         );
-        let deps = installed(dir.path());
+        let deps = installed(dir.path()).unwrap();
         let cite = ExternalCitation {
             package: Some("upstream".into()),
             node: Some("concept/base-flow".into()),
@@ -790,14 +793,14 @@ pub struct Standing {
 /// Called twice by `tonpa update` — once before the fetch and once after — because the
 /// question is not what the dependency says, it is *what changed about what I was leaning on*.
 #[cfg_attr(not(feature = "tonpa"), allow(dead_code))]
-pub fn survey(root: &Path) -> Vec<Standing> {
+pub fn survey(root: &Path) -> anyhow::Result<Vec<Standing>> {
     let corpus_dir = crate::paths::yidam_corpus_dir(root);
     let nodes = crate::corpus::load_nodes(
         root,
         &crate::walk::walk_corpus_instances(&corpus_dir),
         &crate::corpus::Overlay::default(),
     );
-    let deps = installed(root);
+    let deps = installed(root)?;
     // One `ClaimFields` per dependency, not per citation: it is a property of that corpus's
     // ontology, and loading it per citation would re-read every `.ont.yml` in the bundle for
     // every claim that leans on it.
@@ -844,7 +847,7 @@ pub fn survey(root: &Path) -> Vec<Standing> {
             pin: dep.and_then(|d| d.pin.clone()),
         });
     }
-    out
+    Ok(out)
 }
 
 /// One thing that moved beneath a local claim.
@@ -1034,6 +1037,7 @@ mod survey_tests {
             "bundle_version: \"1\"\ncommit: \"aaa1111\"\n",
         )
         .unwrap();
+        crate::deps::test_lock::lock(dir.path(), &["upstream"]);
         dir
     }
 
@@ -1045,7 +1049,7 @@ mod survey_tests {
     #[test]
     fn a_survey_reads_the_standing_the_dependency_carries_now() {
         let dir = fixture(VERIFIED);
-        let survey = survey(dir.path());
+        let survey = survey(dir.path()).unwrap();
         assert_eq!(survey.len(), 1);
         assert!(survey[0].resolved);
         assert!(survey[0].span_present);
@@ -1059,7 +1063,7 @@ mod survey_tests {
     #[test]
     fn a_demotion_on_the_far_side_opens_a_question_about_the_local_node() {
         let dir = fixture(VERIFIED);
-        let before = survey(dir.path());
+        let before = survey(dir.path()).unwrap();
 
         std::fs::write(
             dir.path()
@@ -1073,7 +1077,7 @@ mod survey_tests {
         )
         .unwrap();
 
-        let movements = moved(&before, &survey(dir.path()));
+        let movements = moved(&before, &survey(dir.path()).unwrap());
         let kinds: Vec<&str> = movements.iter().map(|m| m.kind).collect();
         assert!(kinds.contains(&"standing-withdrawn"), "{kinds:?}");
         assert!(kinds.contains(&"pin-moved"), "{kinds:?}");
@@ -1167,5 +1171,20 @@ mod movement_tests {
     #[test]
     fn an_update_that_moved_nothing_says_so_rather_than_printing_a_heading() {
         assert_eq!(render_movements(&[]), "Nothing your corpus cites moved.");
+    }
+
+    /// Both readers of the installed set are an error beside a `tonpa.lock` that does not
+    /// load (#1995), not an empty set: read as empty, every citation would report its package
+    /// as not installed, and `tonpa update` would report that nothing moved.
+    #[test]
+    fn installed_and_survey_are_errors_beside_a_lock_that_does_not_load() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let lock = crate::paths::tonpa_lock_path(tmp.path());
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::write(&lock, "[[package]\nname = \n").unwrap();
+        let e = format!("{:#}", installed(tmp.path()).err().unwrap());
+        assert!(e.contains("tonpa.lock"), "installed: {e}");
+        let e = format!("{:#}", survey(tmp.path()).unwrap_err());
+        assert!(e.contains("tonpa.lock"), "survey: {e}");
     }
 }
