@@ -5,15 +5,20 @@ const NAMED: usize = 3;
 
 /// Prose punctuation that separates words and tells no two labels apart.
 const SEPARATORS: &[char] = &[
-    '.', ',', ';', ':', '!', '\'', '"', '(', ')', '[', ']', '{', '}', '/', '_', '\u{2018}',
-    '\u{2019}', '\u{201C}', '\u{201D}',
+    ',', ';', ':', '!', '"', '(', ')', '[', ']', '{', '}', '/', '_', '\u{201C}', '\u{201D}',
 ];
+
+/// A full stop, an apostrophe, or a single quote: `.`, `'`, `‘`, `’`. Dropped, and not read as
+/// a space, because inside a name it joins: `U.A.W.` is `UAW` and `O'Brien` is `OBrien`. This is
+/// the rule RFC-0076 §2 states for an alias, and a label and an alias are compared by this one
+/// function. Around a word, as a quote or a closing stop, dropping and spacing give one answer.
+const DROPPED: &[char] = &['.', '\'', '\u{2018}', '\u{2019}'];
 
 /// A hyphen or dash: `-`, `‐`, `‑`, `–`, `—`. Not U+2212, which is only ever a minus sign.
 const HYPHENS: &[char] = &['-', '\u{2010}', '\u{2011}', '\u{2013}', '\u{2014}'];
 
-/// A label as [`label_shared`] compares it: lowercased, with prose punctuation and runs of
-/// whitespace read as one space.
+/// A label as [`label_shared`] compares it: lowercased, a full stop or apostrophe dropped, and
+/// other prose punctuation and runs of whitespace read as one space.
 ///
 /// **Keep by default, fold a short named set** (#1911). The obvious fold drops everything that
 /// is not a letter or a digit, and measured over 11,372 instances in 19 corpora it invents four
@@ -30,9 +35,11 @@ const HYPHENS: &[char] = &['-', '\u{2010}', '\u{2011}', '\u{2013}', '\u{2014}'];
 ///   pairs with the node it asks about.
 ///
 /// What is folded is what two people typing one name disagree about: case, the full stop after
-/// `Inc`, a comma, straight against typographic quotes, and a hyphen against a space inside a
-/// compound. No Unicode normalisation is applied, so a composed and a decomposed accent are two
-/// labels; the cost is a pair this check misses, never one it invents.
+/// `Inc` or inside an initialism, an apostrophe, a comma, straight against typographic quotes,
+/// and a hyphen against a space inside a compound. A stop or apostrophe is dropped where the
+/// rest become a space (see [`DROPPED`]), so `O'Brien` is `OBrien` and is not `O Brien`. No
+/// Unicode normalisation is applied, so a composed and a decomposed accent are two labels; the
+/// cost is a pair this check misses, never one it invents.
 pub(crate) fn fold_label(label: &str) -> String {
     let chars: Vec<char> = label.to_lowercase().chars().collect();
     let around = |i: usize, is: fn(&char) -> bool| {
@@ -41,14 +48,16 @@ pub(crate) fn fold_label(label: &str) -> String {
     };
     let mut out = String::with_capacity(label.len());
     for (i, &c) in chars.iter().enumerate() {
+        let in_a_number = (c == '.' || c == ',') && around(i, |c| c.is_numeric());
+        if DROPPED.contains(&c) && !in_a_number {
+            continue;
+        }
         let separates = if c.is_whitespace() {
             true
         } else if HYPHENS.contains(&c) {
             around(i, |c| c.is_alphanumeric())
-        } else if c == '.' || c == ',' {
-            !around(i, |c| c.is_numeric())
         } else {
-            SEPARATORS.contains(&c)
+            SEPARATORS.contains(&c) && !in_a_number
         };
         if !separates {
             out.push(c);
@@ -355,6 +364,21 @@ mod tests {
         );
         assert_eq!(fold_label("O’Brien (elder)"), fold_label("o'brien elder"));
         assert_eq!(fold_label("1990–1995"), fold_label("1990-1995"));
+    }
+
+    /// RFC-0076 §2: a full stop or an apostrophe is dropped, so it joins what it sits between.
+    /// Any other separator is a space, and a character that is not a separator is kept, so
+    /// `AT&T` is neither `ATT` nor `AT T`.
+    #[test]
+    fn a_full_stop_and_an_apostrophe_join_what_they_sit_between() {
+        assert_eq!(fold_label("U.A.W."), "uaw");
+        assert_eq!(fold_label("U.A.W. Local 12"), fold_label("UAW local 12"));
+        assert_eq!(fold_label("O'Brien"), fold_label("OBrien"));
+        assert_eq!(fold_label("O’Brien"), fold_label("obrien"));
+        assert_ne!(fold_label("O'Brien"), fold_label("O Brien"));
+        assert_eq!(fold_label("the ‘old’ mill"), fold_label("The old mill."));
+        assert_ne!(fold_label("AT&T"), fold_label("ATT"));
+        assert_ne!(fold_label("AT&T"), fold_label("AT T"));
     }
 
     /// The two hazards measured in #1911: a crude fold equates a positive effect with a
