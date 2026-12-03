@@ -1455,6 +1455,46 @@ fn doctor_warns_about_a_notes_ref_no_remote_fetches() {
         "{c}"
     );
 
+    // Follow the printed remedy (#2077) against a remote that has never held the ref: its
+    // leading `git` steps, run as printed, must clear the warning and must not fail.
+    let remedy = c["remedy"].as_str().expect("a warning with a remedy");
+    let remote = tempfile::tempdir().unwrap();
+    common::git::git(remote.path(), &["init", "-q", "--bare"]);
+    common::git::git(
+        &e.path(),
+        &[
+            "remote",
+            "set-url",
+            "shared",
+            remote.path().to_str().unwrap(),
+        ],
+    );
+    let steps: Vec<&str> = remedy
+        .split("; ")
+        .take_while(|s| s.starts_with("git "))
+        .collect();
+    assert_eq!(steps.len(), 2, "{remedy}");
+    for step in steps {
+        let argv: Vec<&str> = step
+            .split_whitespace()
+            .skip(1)
+            .map(|w| w.trim_matches('\''))
+            .collect();
+        let o = common::git::raw(&e.path(), &argv);
+        assert!(
+            o.status.success(),
+            "`{step}` failed: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+    assert!(
+        !doctor_check(&e, "computed")["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("refs/notes/yidam-runs"),
+        "the remedy was followed, and the warning stayed"
+    );
+    git(&e.path(), &["config", "--unset-all", "remote.shared.fetch"]);
     git(
         &e.path(),
         &[
