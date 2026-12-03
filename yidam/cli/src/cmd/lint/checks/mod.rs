@@ -16,6 +16,7 @@ use crate::corpus::{
     DecisionRecord, EdgePolicy, Edges, Node, Omission, Source,
 };
 
+mod bounds;
 mod catalog;
 mod claims;
 mod classes;
@@ -29,6 +30,7 @@ mod prose_links;
 mod resolutions;
 mod tables;
 
+pub use bounds::*;
 pub use catalog::*;
 pub use claims::*;
 pub use classes::*;

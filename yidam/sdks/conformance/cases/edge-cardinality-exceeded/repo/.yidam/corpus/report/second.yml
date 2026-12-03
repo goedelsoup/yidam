@@ -1,0 +1,8 @@
+class: report
+label: Second report
+description: A report the first supersedes.
+links:
+  - target: ../report/third.yml
+    relationship: follows
+properties:
+  cases: 30

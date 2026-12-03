@@ -221,6 +221,22 @@
       "violations": []
     },
     {
+      "id": "edge-cardinality-exceeded",
+      "title": "Instance links to more nodes than its class's edge bound allows",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "edge-cardinality-unmet",
+      "title": "Instance links to no node where its class's edge bound requires one",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "interval-overlap",
       "title": "More holders of one target at once than it seats, or an interval ending before it starts",
       "severity": "error",

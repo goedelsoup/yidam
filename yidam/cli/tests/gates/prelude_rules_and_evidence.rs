@@ -268,20 +268,25 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// RFC-0071, RFC-0072).** The delta is **51 words in `GRAPH.md`**: three rows of the
 /// class-contract table, for `metric-declaration-invalid`, `metric-sums-a-ratio` and
 /// `edge-cardinality-invalid`. All four moved by the same 51, so nothing else did.
+///
+/// **Raised by 34 on the same two sections of both routes, when an instance's links were
+/// counted against its class's edge bounds (#1903, RFC-0072 §4).** The delta is **34 words in
+/// `GRAPH.md`**: two rows of the class-contract table, for `edge-cardinality-exceeded` and
+/// `edge-cardinality-unmet`. All four moved by the same 34, so nothing else did.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_050),
+    ("AGENTS.md", "Before you write or revise a node", 7_084),
     ("AGENTS.md", "Before you run a phase", 4_650),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_697,
     ),
-    ("AGENTS.md", "Before you change a class", 5_283),
+    ("AGENTS.md", "Before you change a class", 5_317),
     ("AGENTS.md", "Before you retrieve", 3_039),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_027,
+        8_061,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_627),
     (
@@ -289,7 +294,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_674,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_260),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_294),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_016),
 ];
 
@@ -536,7 +541,12 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// RFC-0071, RFC-0072).** The delta is **51 words in `GRAPH.md`**: three rows of the
 /// class-contract table, the same 51 the node and class routes moved by. 21,217 + 51 is this
 /// figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_268;
+///
+/// **Raised to 21,302 when an instance's links were counted against its class's edge bounds
+/// (#1903, RFC-0072 §4).** The delta is **34 words in `GRAPH.md`**: two rows of the
+/// class-contract table, the same 34 the node and class routes moved by. 21,268 + 34 is this
+/// figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_302;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

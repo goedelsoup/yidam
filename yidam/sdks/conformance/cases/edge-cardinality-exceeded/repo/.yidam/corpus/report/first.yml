@@ -1,0 +1,10 @@
+class: report
+label: First report
+description: A report that supersedes two others, where its class allows at most one.
+links:
+  - target: ../report/second.yml
+    relationship: follows
+  - target: ../report/third.yml
+    relationship: follows
+properties:
+  cases: 12

@@ -1162,6 +1162,12 @@ value, or none does. An entry with no `direction` counts as `out`.
 `edge-cardinality-invalid` reports a value outside the four, and a group that disagrees.
 Absent bounds nothing. See RFC-0072.
 
+Two checks count each instance's links against a valid bound. They count distinct nodes that are
+instances of a target class. For `out`, that is the nodes an instance links to. For `in`, it is
+the nodes linking to it. `edge-cardinality-exceeded` is an error: two nodes reached through `one`
+or `zero-or-one`. `edge-cardinality-unmet` warns when no node is reached through `one` or
+`one-or-more`. It does not gate.
+
 **`outgoing: optional` exempts a class from `orphan-out`.** Some classes end a path: a
 reading, a measurement, a leaf the rest of the graph points at. Their instances link to nothing
 and are complete. Declaring it on the class means `orphan-out` does not fire for any of its
