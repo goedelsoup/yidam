@@ -286,4 +286,32 @@ mod tests {
         assert_eq!(refs.violations[0].node, "data/r.tsv");
         assert!(refs.violations[0].detail.contains("line 2, column `who`"));
     }
+
+    /// After a `#` prelude (#2033), a finding names the row's line in the file.
+    #[test]
+    fn a_finding_after_a_prelude_names_the_file_line() {
+        let decl = decl_with_ref();
+        let text = "# who filed\n\nid\twho\nA\tcommittee/nobody\n\tperson/x\n";
+        let rows = table::read(text, table::Format::Tsv).unwrap();
+        let departures = table::shape(&decl, &rows);
+        let Checks {
+            shape,
+            ref_unresolved: refs,
+            ..
+        } = checks(
+            &[Table::Read {
+                decl,
+                rows,
+                departures,
+            }],
+            &[],
+        );
+        assert_eq!(shape.violations.len(), 1);
+        assert!(
+            shape.violations[0].detail.contains("line 5, column `id`"),
+            "{}",
+            shape.violations[0].detail
+        );
+        assert!(refs.violations[0].detail.contains("line 4, column `who`"));
+    }
 }

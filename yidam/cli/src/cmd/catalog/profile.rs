@@ -87,16 +87,6 @@ pub(crate) fn profile(root: &Path, entry: &str) -> Result<Draft> {
     let Ok(text) = std::str::from_utf8(&bytes) else {
         bail!("`{file}` is not UTF-8, and a table is read as UTF-8 text");
     };
-    if text
-        .strip_prefix('\u{feff}')
-        .unwrap_or(text)
-        .starts_with('#')
-    {
-        bail!(
-            "`{file}` opens with a `#` line, and RFC-0059's reader takes line 1 as the header, \
-             so the file cannot be declared as it stands (#2033)"
-        );
-    }
     let rows = table::read(text, format)
         .map_err(|e| anyhow::anyhow!("`{file}` is not readable as {}: {e}", format.name()))?;
     // The corpus is loaded only if a column could be a `ref`: a table of numbers and dates
@@ -649,6 +639,20 @@ fn draft<'i>(meta: &Meta, rows: &Rows, nodes: &dyn Fn() -> &'i Index) -> Result<
         comment_text(meta.file),
         thousands(rows.rows.len())
     );
+    if rows.header_line > 1 {
+        let above = rows.header_line - 1;
+        let _ = writeln!(
+            text,
+            "# The header is line {}. The {} above it {} a `#` prelude, which every reader skips.",
+            rows.header_line,
+            if above == 1 {
+                "line".to_string()
+            } else {
+                format!("{above} lines")
+            },
+            if above == 1 { "is" } else { "are" }
+        );
+    }
     if meta.declares {
         text.push_str(
             "# The entry already declares `columns:`. `lint` holds the file to that \
@@ -1207,13 +1211,6 @@ mod tests {
                 vec![(".yidam/catalog/t.md", entry("dataset", FILE))],
                 "does not exist",
             ),
-            (
-                vec![
-                    (".yidam/catalog/t.md", entry("dataset", FILE)),
-                    ("data/t.tsv", "# a comment\na\tb\n".to_string()),
-                ],
-                "#2033",
-            ),
         ] {
             let files: Vec<(&str, &str)> =
                 files.iter().map(|(p, t)| (*p, t.as_str())).collect();
@@ -1228,6 +1225,53 @@ mod tests {
         assert!(d
             .text
             .starts_with("# yidam catalog-profile t — data/t.tsv\n# 1 rows read"));
+    }
+
+    /// A file that opens with a `#` prelude is profiled from the header after it (#2033), and
+    /// the draft says which line that is, so a commented-out header can be found and uncommented.
+    #[test]
+    fn a_prelude_is_skipped_and_the_header_s_line_is_named() {
+        let text = "# Receipts, as the state files them.\n#filing\tamount\n\n\
+                    filing\tamount\nf1\t1.5\nf2\t2\n";
+        let dir = repo(&[
+            (".yidam/catalog/t.md", &entry("dataset", FILE)),
+            ("data/t.tsv", text),
+        ]);
+        let d = profile(dir.path(), "t").unwrap();
+        let names: Vec<&str> = d
+            .declaration
+            .columns
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["filing", "amount"]);
+        assert_eq!(col(&d, "amount").r#type, "number");
+        assert!(
+            d.text.contains(
+                "\n# The header is line 4. The 3 lines above it are a `#` prelude, which every \
+                 reader skips.\n"
+            ),
+            "{}",
+            d.text
+        );
+        let rows = table::read(text, Format::Tsv).unwrap();
+        assert!(table::shape(&d.declaration, &rows).is_empty());
+
+        let one = profile_text("# one note\na\n1\n");
+        assert!(
+            one.contains("# The header is line 2. The line above it is a `#` prelude"),
+            "{one}"
+        );
+        assert!(!profile_text("a\n1\n").contains("The header is line"));
+    }
+
+    /// What `catalog-profile` prints for a TSV of `text`.
+    fn profile_text(text: &str) -> String {
+        let dir = repo(&[
+            (".yidam/catalog/t.md", &entry("dataset", FILE)),
+            ("data/t.tsv", text),
+        ]);
+        profile(dir.path(), "t").unwrap().text
     }
 
     #[test]

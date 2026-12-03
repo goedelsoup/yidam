@@ -311,8 +311,36 @@ pub(crate) struct Row {
 /// A table file, read without its declaration.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Rows {
+    /// The header's 1-based file line: the first line after the [`prelude`]. On a file with no
+    /// header, the line one would be on.
+    pub header_line: usize,
     pub header: Vec<String>,
     pub rows: Vec<Row>,
+}
+
+/// The `#` prelude a table file may open with (RFC-0059's amendment, #2033): how many lines it
+/// is, and the text after it.
+///
+/// The prelude is the longest run of lines from the start of `text` in which every line is
+/// empty or begins with `#` at its first byte, a trailing `\r` not counted. It is found in the
+/// raw lines, before a CSV reader sees them, so a quote inside a comment opens no field. `text`
+/// is read after its byte-order mark is stripped. A `#` line after the header is a row.
+pub(crate) fn prelude(text: &str) -> (usize, &str) {
+    let mut count = 0;
+    let mut rest = text;
+    while !rest.is_empty() {
+        let (line, next) = match rest.find('\n') {
+            Some(i) => (&rest[..i], &rest[i + 1..]),
+            None => (rest, ""),
+        };
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if !(line.is_empty() || line.starts_with('#')) {
+            break;
+        }
+        count += 1;
+        rest = next;
+    }
+    (count, rest)
 }
 
 /// Read `text` as a table in `format`.
@@ -320,15 +348,27 @@ pub(crate) struct Rows {
 /// TSV is plain tab-separated text with no quoting: a line is a row and a tab ends a cell. CSV
 /// is RFC 4180, so a quoted cell may hold a comma. A trailing newline ends the last row rather
 /// than starting an empty one. A leading byte-order mark is not part of the first cell, in either
-/// format. `Err` names the line a CSV reader could not read past.
+/// format, and the [`prelude`] after it is skipped: the header is the first line after it. Every
+/// line number is a line of the file. `Err` names the line a CSV reader could not read past.
 pub(crate) fn read(text: &str, format: Format) -> Result<Rows, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let (skipped, text) = prelude(text);
+    let header_line = skipped + 1;
+    if text.is_empty() {
+        return Ok(Rows {
+            header_line,
+            ..Rows::default()
+        });
+    }
     let mut lines: Vec<(usize, Vec<String>)> = Vec::new();
     match format {
         Format::Tsv => {
             for (i, raw) in text.split('\n').enumerate() {
                 let line = raw.strip_suffix('\r').unwrap_or(raw);
-                lines.push((i + 1, line.split('\t').map(str::to_string).collect()));
+                lines.push((
+                    skipped + i + 1,
+                    line.split('\t').map(str::to_string).collect(),
+                ));
             }
             if text.ends_with('\n') {
                 lines.pop();
@@ -343,20 +383,27 @@ pub(crate) fn read(text: &str, format: Format) -> Result<Rows, String> {
                 let record = record.map_err(|e| {
                     let at = e
                         .position()
-                        .map(|p| format!("line {}: ", p.line()))
+                        .map(|p| format!("line {}: ", skipped + p.line() as usize))
                         .unwrap_or_default();
                     format!("{at}{e}")
                 })?;
-                let line = record.position().map(|p| p.line() as usize).unwrap_or(0);
+                let line = record
+                    .position()
+                    .map(|p| skipped + p.line() as usize)
+                    .unwrap_or(0);
                 lines.push((line, record.iter().map(str::to_string).collect()));
             }
         }
     }
     let mut it = lines.into_iter();
-    let Some((_, header)) = it.next() else {
-        return Ok(Rows::default());
+    let Some((header_line, header)) = it.next() else {
+        return Ok(Rows {
+            header_line,
+            ..Rows::default()
+        });
     };
     Ok(Rows {
+        header_line,
         header,
         rows: it.map(|(line, cells)| Row { line, cells }).collect(),
     })
@@ -387,7 +434,12 @@ pub(crate) fn shape(decl: &Declaration, rows: &Rows) -> Vec<Departure> {
     let names: Vec<&str> = decl.columns.iter().map(|c| c.name.as_str()).collect();
     let header: Vec<&str> = rows.header.iter().map(|h| h.trim()).collect();
     if header != names {
-        let detail = if rows.header.is_empty() {
+        let detail = if rows.header.is_empty() && rows.header_line > 1 {
+            format!(
+                "the file holds only a `#` prelude, and the header should read `{}`",
+                names.join(" ")
+            )
+        } else if rows.header.is_empty() {
             format!(
                 "the file is empty, and the header should read `{}`",
                 names.join(" ")
@@ -400,7 +452,7 @@ pub(crate) fn shape(decl: &Declaration, rows: &Rows) -> Vec<Departure> {
             )
         };
         return vec![Departure {
-            line: 1,
+            line: rows.header_line.max(1),
             column: None,
             detail,
         }];
@@ -811,6 +863,89 @@ mod tests {
         ] {
             assert_eq!(read(text, format).unwrap().header, vec!["a", "b"]);
         }
+    }
+
+    #[test]
+    fn a_prelude_is_skipped_and_every_line_is_a_file_line() {
+        for (text, format) in [
+            ("# a note\n#\n\n# more\r\na\tb\n1\tx\n2\ty\n", Format::Tsv),
+            (
+                "# a \"note\n#, with \"commas\n\n# more\r\na,b\n1,x\n2,y\n",
+                Format::Csv,
+            ),
+        ] {
+            let rows = read(text, format).unwrap();
+            assert_eq!(rows.header_line, 5, "{format:?}");
+            assert_eq!(rows.header, vec!["a", "b"], "{format:?}");
+            let lines: Vec<usize> = rows.rows.iter().map(|r| r.line).collect();
+            assert_eq!(lines, vec![6, 7], "{format:?}");
+            assert_eq!(rows.rows[1].cells, vec!["2", "y"], "{format:?}");
+        }
+        let plain = read("a\tb\n1\tx\n", Format::Tsv).unwrap();
+        assert_eq!((plain.header_line, plain.rows[0].line), (1, 2));
+    }
+
+    #[test]
+    fn a_byte_order_mark_then_a_prelude() {
+        for (text, format) in [
+            ("\u{feff}# saved\na\tb\n1\tx\n", Format::Tsv),
+            ("\u{feff}# saved\na,b\n1,x\n", Format::Csv),
+        ] {
+            let rows = read(text, format).unwrap();
+            assert_eq!(rows.header, vec!["a", "b"], "{format:?}");
+            assert_eq!((rows.header_line, rows.rows[0].line), (2, 3), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_only_a_prelude_has_no_header() {
+        for format in [Format::Tsv, Format::Csv] {
+            let rows = read("# only\n\n# notes\n", format).unwrap();
+            assert!(rows.header.is_empty() && rows.rows.is_empty(), "{format:?}");
+            assert_eq!(rows.header_line, 4, "{format:?}");
+            let got = shape(&decl(), &rows);
+            assert_eq!(got[0].line, 4);
+            assert!(got[0].detail.contains("only a `#` prelude"), "{}", got[0]);
+            let empty = read("", format).unwrap();
+            assert!(empty.header.is_empty(), "{format:?}");
+            assert_eq!(
+                shape(&decl(), &empty)[0].to_string(),
+                "line 1: the file is empty, and the header should read \
+                 `filing_id line kind received`"
+            );
+        }
+    }
+
+    #[test]
+    fn a_header_mismatch_after_a_prelude_is_reported_on_the_header_s_line() {
+        // A commented-out header is not read: the first uncommented line is the header.
+        let text = "# source: the state\n#filing_id\tline\tkind\treceived\nA\t1\tcash\t2025\n";
+        let got = shape(&decl(), &read(text, Format::Tsv).unwrap());
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            got[0].to_string(),
+            "line 3: the header reads `A 1 cash 2025`, and the declaration lists \
+             `filing_id line kind received` in that order"
+        );
+    }
+
+    #[test]
+    fn a_hash_line_after_the_header_is_a_row() {
+        let text =
+            "# note\nfiling_id\tline\tkind\treceived\nA\t1\tcash\t2025\n# later\n#B\t2\tcash\t\n";
+        let rows = read(text, Format::Tsv).unwrap();
+        assert_eq!(rows.rows.len(), 3);
+        assert_eq!(rows.rows[2].cells[0], "#B", "a cell may begin with `#`");
+        let got: Vec<String> = shape(&decl(), &rows)
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+        assert_eq!(
+            got,
+            vec!["line 4: has 1 cells, and the table has 4 columns"]
+        );
+        let csv = read("a,b\n#1,x\n", Format::Csv).unwrap();
+        assert_eq!(csv.rows[0].cells, vec!["#1", "x"]);
     }
 
     #[test]
