@@ -133,7 +133,7 @@ Four checks read them, and all four are named in `GRAPH.md`:
 - `edge-standing-unheld` reports an edge asserting a standing stronger than one its own
   endpoints declare. A node's standing there is the declared claim-typed field below, not the
   weakest marker in its prose; a node that declares no claim-typed field has no standing and is
-  compared to nothing. The check is one-directional, so an `open` edge between two `verified`
+  compared to nothing, and so is a question whose label begins with `?`. The check is one-directional, so an `open` edge between two `verified`
   nodes is not a defect. Prefer the demotion to the promotion.
   [why](agent-conduct.evidence.md#edge-standing-unheld)
 - `edge-source-unresolved` reports an edge whose `source:` names nothing this repository holds,

@@ -2054,21 +2054,21 @@ pub fn owes(label: &str, text: &str, fields: &[String]) -> bool {
 /// contract's prose, and in this function — which is how a downstream re-implementer came to
 /// discover it by being silently under-reported (RFC-0001).
 ///
-/// # No surface asks it yet, and that is on purpose
+/// # One surface asks it, and nothing gates on it
 ///
 /// [`has_open_claim`] calls this for its first arm, so the `?` rule has exactly one spelling
-/// in the tree — but **no surface calls it to answer the narrow question**, and none should
-/// yet. RFC-0037 ratifies the convention and deliberately gates nothing on it, because it is
-/// written on **10 nodes of 2,770, in 2 of 16 corpora** — a reader's convention, not a
+/// in the tree. RFC-0037 ratifies the convention and deliberately gates nothing on it, because
+/// it is written on **10 nodes of 2,770, in 2 of 16 corpora** — a reader's convention, not a
 /// writer's contract, and holding fourteen corpora to a rule nobody told them about is how a
 /// permanently non-empty report gets built. The name exists so the concept has one, and so
 /// the next surface that wants *is this a question* does not reach for [`has_open_claim`] the
 /// way four already did.
 ///
-/// The condition that gives it a caller: `?`-prefixed labels adopted beyond the two corpora
-/// that had them at ratification. RFC-0037 sets that falsifier at a quarter — if this is
-/// still at 10 nodes then, the convention was declared and not adopted, and nothing should
-/// gate on it then either.
+/// `edge-standing-unheld` is that surface (#2051). It reads a `?` end as no ground at all,
+/// because a question's grade says whether it is answered, not what an edge into it rests on.
+/// That only withdraws a finding: no check reports a missing `?`, so the convention still
+/// asks nothing of a corpus that does not write it. RFC-0037's falsifier still reads the count
+/// a quarter on — if it is still at 10 nodes, the convention was declared and not adopted.
 pub fn is_question_node(label: &str) -> bool {
     label.trim_start().starts_with('?')
 }

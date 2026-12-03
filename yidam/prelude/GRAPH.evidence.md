@@ -240,6 +240,17 @@ related, which is what the vocabulary is for. And it never gates — both sides 
 are opted into separately, so a corpus can adopt edge tags on a graph whose nodes were graded
 years earlier and inherit findings it did not create.
 
+A `?` node is skipped because its grade measures something else. One derived corpus declared
+`question.claim_tag` as `type: claim`: of seventeen questions, eight read `open` and nine
+`verified`, and the nine are exactly the ones carrying a resolution. An edge from a measure into
+an open question says the measure bears on it, which the corpus knows before the answer. Four
+such edges were reported, and both repairs were false: demoting the edge says the corpus does
+not know what its question asks, and promoting the node says the question is answered.
+
+The `?` is the recogniser because the prelude already has it. RFC-0037 declined a question
+class, and three corpora spell one three ways. Skipping only withdraws a finding, so the marker
+still gates nothing.
+
 ## edge-source-unresolved
 
 `edge-verified-unsourced` asks whether a `verified` edge names a source, and until this check

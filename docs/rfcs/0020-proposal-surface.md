@@ -53,12 +53,12 @@ The test that decides all three is not new. `prelude/GRAPH.md` already licenses 
 epistemic commit written outside a resolution event, and licenses it on exactly this ground:
 
 > It is carriage and not synthesis, which is what makes it legal outside a resolution event.
-> — [`GRAPH.md:706`](../../yidam/prelude/GRAPH.md#L706), on `transport`
+> — [`GRAPH.md:707`](../../yidam/prelude/GRAPH.md#L707), on `transport`
 
 The reason sits in the evidence beside it: *"`transport` is legal outside a resolution event
 because Article V confines synthesis to resolutions, and copying a file verbatim introduces no
 node, edge or claim that its author did not hold"*
-([`GRAPH.evidence.md:493-495`](../../yidam/prelude/GRAPH.evidence.md#L493-L495)).
+([`GRAPH.evidence.md:504-506`](../../yidam/prelude/GRAPH.evidence.md#L504-L506)).
 
 `propose` inherits that test and this RFC makes it mechanical: **a proposal's commit body must
 contain the finding's own words, verbatim.** That is the constitutional rule expressed as

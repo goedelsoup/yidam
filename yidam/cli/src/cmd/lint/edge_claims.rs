@@ -75,6 +75,18 @@
 //! rest on. An end declaring nothing is skipped rather than counted as `[open]`, because silence
 //! is not a grade.
 //!
+//! **A question is not ground, and is skipped too (#2051).** A derived corpus declared its
+//! `question` class's `claim_tag` as `type: claim`, and the value moved once, on closure: eight
+//! open, nine verified, the nine exactly the ones carrying a resolution. So the property graded
+//! whether the question was answered. An edge from a measure into an open question says the
+//! measure bears on it, which the corpus is sure of before the answer — evidence gathered
+//! toward a question is gathered first. Both repairs the finding implied were false: demote the
+//! edge and the corpus does not know what its own question asks; promote the node and an open
+//! question is answered. The end is recognised by the `?` `GRAPH.md` gives a question's label,
+//! through [`crate::claims::is_question_node`]. Not by class, because RFC-0037 declined to name
+//! one and three corpora spell it three ways; not by a new key, because the prelude already has
+//! the mark and a second would be a second way to say one thing.
+//!
 //! **One direction only.** An `open` edge between two `verified` nodes is not a defect and is
 //! never reported: it is a corpus saying it knows both things and not that they are related,
 //! which is what the vocabulary is for. Only the edge that outranks an end is a finding.
@@ -196,7 +208,8 @@ pub const STANDING_UNHELD: CheckSpec = CheckSpec {
          thing in the form a reader is least likely to check. A node's standing here is a \
          property its class declared `type: claim` — the node's own grade, not the weakest marker \
          in its prose, because a synthesis node carries all three tags by design. A node that \
-         declares none is compared to nothing. \
+         declares none is compared to nothing, and neither is a node whose label begins with \
+         `?`: a question's grade says whether it is answered, not what an edge into it rests on. \
          \
          One-directional, like every check in this family: an `open` edge between two `verified` \
          nodes is not a defect, it is a corpus saying it knows both things and not that they are \
@@ -446,12 +459,21 @@ impl Standing {
 /// Where both declare one the weaker wins, and where they tie the **near** node is named: a
 /// finding is reported against the file that authored the edge, so the end a reader can act on
 /// from there is the one to name first.
+///
+/// **A question node is skipped as silence is (#2051).** Its `type: claim` property grades
+/// whether the question is answered, not how well the corpus knows what it asks. An edge into
+/// an open question says what bears on it, which a corpus is usually sure of before the answer.
+/// Read as weak ground, every such edge was a finding whose only repairs were false. The node is
+/// recognised by [`crate::claims::is_question_node`], the `?` `GRAPH.md` already gives it.
 fn endpoint_standing<'a>(
     near: &'a Node,
     far: &'a Node,
     fields: &crate::claims::ClaimFields,
 ) -> Option<(&'static str, &'a str)> {
     let of = |n: &'a Node| {
+        if crate::claims::is_question_node(n.inst.label.as_deref().unwrap_or_default()) {
+            return None;
+        }
         let class = n.inst.class.clone().unwrap_or_default();
         crate::claims::node_standing(&n.text, fields.for_class(&class)).map(|s| (s, n.rel.as_str()))
     };
@@ -1009,6 +1031,50 @@ mod tests {
             unheld.is_empty(),
             "a prose `[open]` is not the node's grade: {unheld:?}"
         );
+    }
+
+    /// #2051, as filed: a measure's `verified` edge into an open question. The question's grade
+    /// says it is unanswered, not that what bears on it is unknown, so the `?` end is skipped —
+    /// from either direction — and the other end is still compared.
+    #[test]
+    fn an_open_question_is_not_weak_ground_for_an_edge_into_it() {
+        let question = |label: &str, links: &str| {
+            format!("class: place\nlabel: \"{label}\"\nstatus: open\nlinks:\n{links}")
+        };
+        let into = "  - target: ./canyon.yml\n    relationship: located-in\n    claim_tag: verified\n    source: a-record\n";
+        for (near, far, expected) in [
+            // Into a question, from a node that holds the edge up: nothing to report.
+            (
+                graded("verified", into),
+                question("? Whether it broke", BACK),
+                0,
+            ),
+            // Out of a question, to the same: the near end is skipped exactly as the far one.
+            (
+                question("? Whether it broke", into),
+                graded("verified", BACK),
+                0,
+            ),
+            // The other end still counts: a `?` does not excuse an `[open]` measure.
+            (
+                graded("open", into),
+                question("? Whether it broke", BACK),
+                1,
+            ),
+            // And without the mark, the same node is ground, as it was before #2051.
+            (
+                graded("verified", into),
+                question("Whether it broke", BACK),
+                1,
+            ),
+        ] {
+            let files = vec![
+                ("place/tailwater.yml".to_string(), near),
+                ("place/canyon.yml".to_string(), far),
+            ];
+            let (_, _, unheld, _) = run_all(&files, TAGGED, &["status"]);
+            assert_eq!(unheld.len(), expected, "{files:?}: {unheld:?}");
+        }
     }
 
     /// The synthesis node the definition exists for: all three standings declared, and the
