@@ -9,8 +9,7 @@ Now `due` prints the one line `yidam lint` prints, naming `tonpa.toml`, and no r
 `yidam cycle` and `yidam cluster admit` read the same clocks and stop the same way.
 A syntax error and a refused dependency name are treated alike.
 
-This replaces what #1665 did for `tonpa.toml`: the asks clock no longer names that file and answers.
-A `tonpa.lock` that does not parse is unchanged: the asks clock still answers and names it.
+A `tonpa.lock` that does not parse is unchanged: the asks clock still answers and names it (#1665).
 
 **What changes for you: fix the line the error names.**
 A scheduled `due --strict` now fails on such a file instead of passing.
