@@ -452,6 +452,62 @@ fn property_level(text: &str) -> Vec<bool> {
         .collect()
 }
 
+/// For each line of a class file, the `name:` of the top-level property whose list item it
+/// sits in, or `None` outside `properties:` and in an item whose name the scan cannot read.
+///
+/// The item's own keys are the ones [`property_level`] marks, in whatever order they are
+/// written: a `name:` after the item's `type:` still names it, and a `list` property's
+/// field, whose `name:` sits deeper, never does (#2036). An item opens at a key line that
+/// starts with `- `, or at the first key after a bare `-`.
+fn property_owners(text: &str) -> Vec<Option<String>> {
+    let mut names: Vec<Option<String>> = vec![];
+    let mut bare = false;
+    let items: Vec<Option<usize>> = text
+        .lines()
+        .zip(top_level_blocks(text))
+        .zip(property_level(text))
+        .map(|((line, block), top)| {
+            if block != "properties" {
+                return None;
+            }
+            let trimmed = line.trim_start();
+            if top && (trimmed.starts_with("- ") || bare) {
+                names.push(None);
+            }
+            if !trimmed.is_empty() && !trimmed.starts_with('#') {
+                bare = trimmed.strip_prefix('-').is_some_and(|rest| {
+                    let rest = rest.trim();
+                    rest.is_empty() || rest.starts_with('#')
+                });
+            }
+            let at = names.len().checked_sub(1)?;
+            if top {
+                if let Some((_, _, name)) = scalar_on(line, "name") {
+                    names[at] = Some(name);
+                }
+            }
+            Some(at)
+        })
+        .collect();
+    items
+        .into_iter()
+        .map(|at| at.and_then(|i| names[i].clone()))
+        .collect()
+}
+
+/// Whether a line opens a block value for `key`: `key:` with nothing after it but a comment.
+/// A class list item's first key may share its `- ` line.
+fn opens_block(line: &str, key: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed
+        .strip_prefix("- ")
+        .unwrap_or(trimmed)
+        .trim_start()
+        .strip_prefix(key)
+        .and_then(|rest| rest.strip_prefix(':'))
+        .is_some_and(|rest| rest.trim().is_empty() || rest.trim_start().starts_with('#'))
+}
+
 /// A mapping key line — `  <name>:` — with the key's byte range.
 ///
 /// Used for the instance side of a property rename, where the property *is* the key.
@@ -1045,62 +1101,53 @@ fn plan_value_rename(
     }
 
     // The declaration: the one item of the property's `values:` list, in whichever of the
-    // two list spellings the class wrote it. Scoped to the property by its `name:` line, as
-    // the file is a list of property mappings and two of them may declare the same value.
+    // two list spellings the class wrote it. Scoped to the property's own list item, as the
+    // file is a list of property mappings and two of them may declare the same value; and to
+    // that item's own `values:` key, as a `list` property's field of the same name declares
+    // a set of its own (#2036).
     let ont = ont_path(corpus, class);
     let ont_rel = rel(root, &ont);
     let text = std::fs::read_to_string(&ont).unwrap_or_default();
-    let mut current: Option<String> = None;
     let mut block: Option<usize> = None;
-    let mut found = false;
-    for (i, line) in text.lines().enumerate() {
-        if let Some((_, _, name)) = scalar_on(line, "name") {
-            current = Some(name);
+    let mut edits = vec![];
+    let scan = text
+        .lines()
+        .zip(property_level(&text))
+        .zip(property_owners(&text));
+    for (i, ((line, top), owner)) in scan.enumerate() {
+        if owner.as_deref() != Some(property) {
             block = None;
             continue;
         }
-        if current.as_deref() != Some(property) || line.trim().is_empty() {
+        if line.trim().is_empty() {
             continue;
         }
         let indent = line.len() - line.trim_start().len();
         if let Some(open) = block {
             if indent > open {
                 if let Some((s, e)) = list_item_on(line, from) {
-                    let written = &line[s..e];
-                    push_edit(
-                        &mut report.edits,
-                        &ont_rel,
-                        i + 1,
-                        written,
-                        &written_like(written, to),
-                    );
-                    found = true;
+                    edits.push((ont_rel.clone(), i + 1, line[s..e].to_string()));
                 }
                 continue;
             }
             block = None;
         }
+        if !top {
+            continue;
+        }
         if let Some((s, e)) = values_item_on(line, from) {
-            let written = &line[s..e];
-            push_edit(
-                &mut report.edits,
-                &ont_rel,
-                i + 1,
-                written,
-                &written_like(written, to),
-            );
-            found = true;
-        } else if line
-            .trim_start()
-            .strip_prefix("values:")
-            .is_some_and(|rest| rest.trim().is_empty() || rest.trim_start().starts_with('#'))
-        {
-            block = Some(indent);
+            edits.push((ont_rel.clone(), i + 1, line[s..e].to_string()));
+        } else if opens_block(line, "values") {
+            // The key's own column, which is past the dash when it shares the item's line.
+            let body = line.trim_start();
+            let key = body.strip_prefix("- ").unwrap_or(body).trim_start();
+            block = Some(indent + body.len() - key.len());
         }
     }
-    if !found {
+    if edits.is_empty() {
         // The parser saw the value and the line scan did not: a flow list broken across
-        // lines, or a spelling this does not read. Refusing keeps the two halves together.
+        // lines, a flow-style item, or a spelling this does not read. Refusing keeps the two
+        // halves together.
         report.blocked.push(format!(
             "`{class}.{property}` declares `{from}` in a form this cannot rewrite in place — \
              edit the `values:` list by hand"
@@ -1114,44 +1161,57 @@ fn plan_value_rename(
     for path in instances_of(corpus, class) {
         let file = rel(root, &path);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let Some((line, written)) = property_value_line(&text, property) else {
-            continue;
-        };
-        if written == from || unquoted(&written) == Some(from) {
-            push_edit(
-                &mut report.edits,
-                &file,
-                line,
-                &written,
-                &written_like(&written, to),
-            );
+        if let Some((line, written)) = property_value_line(&text, property) {
+            if written == from || unquoted(&written) == Some(from) {
+                edits.push((file, line, written));
+                continue;
+            }
         }
+        // The same cross-check as the declaration's: a value the parse reads and the scan
+        // cannot place — a flow mapping, a quoted key — would be left outside the renamed set.
+        let held = crate::parse::parse_instance(&text)
+            .properties
+            .as_ref()
+            .and_then(|m| m.get(serde_yaml::Value::String(property.to_string())))
+            .and_then(serde_yaml::Value::as_str)
+            == Some(from);
+        if held {
+            report.blocked.push(format!(
+                "{file}: `{property}` holds `{from}` on a line migrate cannot rewrite — write \
+                 `properties:` as a block mapping, one key per line, and migrate again"
+            ));
+        }
+    }
+    if !report.blocked.is_empty() {
+        return;
+    }
+    for (file, line, written) in edits {
+        push_edit(
+            &mut report.edits,
+            &file,
+            line,
+            &written,
+            &written_like(&written, to),
+        );
     }
 }
 
 /// The line an instance writes a property's value on, and that value exactly as written.
 ///
-/// Scoped to the top-level `properties:` block. A property's name can also be a key under
-/// `links:`, or inside another property's own mapping, and a value edit that landed on one of
-/// those would rewrite something the retype never named.
+/// Scoped to the first level of the top-level `properties:` block. A property's name can also
+/// be a key under `links:`, inside another property's own mapping, or in a `list` property's
+/// items (#2036), and a value edit that landed on one of those would rewrite something the
+/// migration never named.
 fn property_value_line(text: &str, property: &str) -> Option<(usize, String)> {
-    let mut in_properties = false;
-    for (i, line) in text.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        if !line.starts_with(char::is_whitespace) {
-            in_properties = line.trim_end() == "properties:";
-            continue;
-        }
-        if !in_properties {
-            continue;
-        }
-        if let Some((_, _, written)) = raw_scalar_on(line, property) {
-            return Some((i + 1, written));
-        }
-    }
-    None
+    text.lines()
+        .zip(property_level(text))
+        .enumerate()
+        .find_map(|(i, (line, top))| {
+            if !top || line.trim_start().starts_with("- ") {
+                return None;
+            }
+            raw_scalar_on(line, property).map(|(_, _, written)| (i + 1, written))
+        })
 }
 
 /// What a retype can do with one instance value.
@@ -1370,24 +1430,38 @@ fn plan_property_retype(
     let ont = ont_path(corpus, class);
     let ont_rel = rel(root, &ont);
     let text = std::fs::read_to_string(&ont).unwrap_or_default();
-    // The `type:` belonging to this property: the first one after its `- name:` line.
-    let mut in_property = false;
-    for (i, line) in text.lines().enumerate() {
-        if let Some((_, _, value)) = scalar_on(line, "name") {
-            in_property = value == property;
-        }
-        if in_property {
-            if let Some((_, _, value)) = scalar_on(line, "type") {
-                push_edit(&mut report.edits, &ont_rel, i + 1, &value, new_type);
-                break;
+    // The `type:` belonging to this property: its own list item's, not that of a `list`
+    // property's field of the same name (#2036).
+    let declaration = text
+        .lines()
+        .zip(property_level(&text))
+        .zip(property_owners(&text))
+        .enumerate()
+        .find_map(|(i, ((line, top), owner))| {
+            if !top || owner.as_deref() != Some(property) {
+                return None;
             }
+            scalar_on(line, "type").map(|(_, _, value)| (i + 1, value))
+        });
+    match declaration {
+        Some((line, value)) if value == *current => {
+            push_edit(&mut report.edits, &ont_rel, line, &value, new_type);
         }
-    }
-    if report.edits.is_empty() {
-        report.blocked.push(format!(
-            "`{class}.{property}` declares no `type:` to change — add one by hand"
-        ));
-        return;
+        _ if current.is_empty() => {
+            report.blocked.push(format!(
+                "`{class}.{property}` declares no `type:` to change — add one by hand"
+            ));
+            return;
+        }
+        // The parse read a type the scan cannot place: a flow-style item, `- {name: city,
+        // type: string}`. Retyping the instances without the declaration is refused.
+        _ => {
+            report.blocked.push(format!(
+                "`{class}` declares `{property}` on a line migrate cannot rewrite — write each \
+                 property as a block mapping, one key per line, and migrate again"
+            ));
+            return;
+        }
     }
     // After the declaration, never before it: the test above is asking whether the class file
     // was rewritten, and an instance's edit would have answered it for something else.
@@ -3345,10 +3419,15 @@ mod tests {
 
     /// Rename `place.city` to `town`, and read back each file the rename was handed.
     fn renamed(ont: &str, instances: &[(&str, &str)]) -> (String, Vec<String>) {
+        migrated(&city_to_town(), ont, instances)
+    }
+
+    /// Plan and apply `op` over a `place` corpus, and read back each file it was handed.
+    fn migrated(op: &Operation, ont: &str, instances: &[(&str, &str)]) -> (String, Vec<String>) {
         let (_t, root, corpus) = placed(ont, instances);
-        let mut r = plan(&root, &corpus, &city_to_town());
+        let mut r = plan(&root, &corpus, op);
         assert!(r.blocked.is_empty(), "{:?}", r.blocked);
-        apply(&root, &corpus, &city_to_town(), &mut r).unwrap();
+        apply(&root, &corpus, op, &mut r).unwrap();
         assert!(r.blocked.is_empty(), "{:?}", r.blocked);
         let read = |p: PathBuf| std::fs::read_to_string(p).unwrap();
         (
@@ -3429,6 +3508,160 @@ mod tests {
         let flow_inst = "class: place\nproperties: {city: Lima}\n";
         let (_t, root, corpus) = placed(PLACE, &[("a.yml", flow_inst)]);
         let r = plan(&root, &corpus, &city_to_town());
+        assert!(
+            r.blocked
+                .iter()
+                .any(|b| b.contains("place/a.yml") && b.contains("cannot rewrite")),
+            "{:?}",
+            r.blocked
+        );
+        assert!(r.edits.is_empty(), "{:?}", r.edits);
+    }
+
+    // ── nested fields, value rename and retype (#2036) ──────────────────────────────
+
+    fn lima_to_callao() -> Operation {
+        Operation::ValueRename {
+            class: "place".into(),
+            property: "city".into(),
+            from: "lima".into(),
+            to: "callao".into(),
+        }
+    }
+
+    fn city_to_number() -> Operation {
+        Operation::PropertyRetype {
+            class: "place".into(),
+            property: "city".into(),
+            new_type: "number".into(),
+        }
+    }
+
+    /// The `stops` list, whose `city` field shares the top-level property's name, its type,
+    /// and the value `lima`. The field's set is a block list, the top-level's a flow one.
+    const STOPS: &str =
+        "  - name: stops\n    type: list\n    fields:\n      - name: order\n        \
+                         type: number\n      - name: city\n        type: string\n        \
+                         values:\n          - lima\n          - puno\n";
+
+    /// `place.ont.yml` with the top-level `city` written as `city`, before and after `stops`,
+    /// and once with its `name:` as the item's last key rather than its first.
+    fn place_classes(city: &str) -> Vec<String> {
+        let last = city.replacen("  - name: city\n    ", "  - ", 1) + "    name: city\n";
+        vec![
+            format!("class: place\nproperties:\n{city}{STOPS}"),
+            format!("class: place\nproperties:\n{STOPS}{city}"),
+            format!("class: place\nproperties:\n{STOPS}{last}"),
+        ]
+    }
+
+    /// An instance with the list first and an item that starts with its `city`, and one with
+    /// the top-level `city` first; each holds `value` both at the top level and in the list.
+    fn place_instances(value: &str) -> [(&'static str, String); 2] {
+        [
+            (
+                "a.yml",
+                format!(
+                    "class: place\nproperties:\n  stops:\n    - city: {value}\n      order: 1\n  \
+                     city: {value}\n"
+                ),
+            ),
+            (
+                "b.yml",
+                format!(
+                    "class: place\nproperties:\n  city: {value}\n  stops:\n    - order: 1\n      \
+                     city: {value}\n"
+                ),
+            ),
+        ]
+    }
+
+    /// Only the top-level `city`'s set and the top-level values are renamed: the list's field
+    /// keeps `lima` in its own set and in every item, wherever `stops` is declared or written.
+    #[test]
+    fn a_value_rename_leaves_a_list_field_of_the_same_name_alone() {
+        let flow = "  - name: city\n    type: string\n    values: [lima, cusco]\n";
+        let block = "  - name: city\n    type: string\n    values:\n      - lima\n      - cusco\n";
+        let spellings = [
+            (flow, "[lima, cusco]", "[callao, cusco]"),
+            (block, "\n      - lima\n", "\n      - callao\n"),
+        ];
+        for ((_, set, renamed), ont) in spellings
+            .into_iter()
+            .flat_map(|s| place_classes(s.0).into_iter().map(move |ont| (s, ont)))
+        {
+            let insts = place_instances("lima");
+            let given: Vec<(&str, &str)> = insts.iter().map(|(n, t)| (*n, t.as_str())).collect();
+            let (out, got) = migrated(&lima_to_callao(), &ont, &given);
+            assert_eq!(out, ont.replacen(set, renamed, 1), "{ont}");
+            for ((_, before), after) in insts.iter().zip(&got) {
+                assert_eq!(
+                    *after,
+                    before.replace("\n  city: lima\n", "\n  city: callao\n"),
+                    "{ont}"
+                );
+            }
+        }
+    }
+
+    /// Only the top-level `city`'s `type:` changes, and only the top-level value is unquoted:
+    /// the list's field keeps its type, and its items keep `"24"` as written.
+    #[test]
+    fn a_retype_leaves_a_list_field_of_the_same_name_alone() {
+        let city = "  - name: city\n    type: string\n";
+        for ont in place_classes(city) {
+            let insts = place_instances("\"24\"");
+            let given: Vec<(&str, &str)> = insts.iter().map(|(n, t)| (*n, t.as_str())).collect();
+            let (out, got) = migrated(&city_to_number(), &ont, &given);
+            let retyped = city.replace("type: string", "type: number");
+            let expected = ont.replacen(city, &retyped, 1).replacen(
+                "  - type: string\n",
+                "  - type: number\n",
+                1,
+            );
+            assert_ne!(expected, ont);
+            assert_eq!(out, expected, "{ont}");
+            for ((_, before), after) in insts.iter().zip(&got) {
+                assert_eq!(
+                    *after,
+                    before.replace("\n  city: \"24\"\n", "\n  city: 24\n"),
+                    "{ont}"
+                );
+            }
+        }
+    }
+
+    /// A top-level `city` written as a flow item, which the scan cannot rewrite, is refused
+    /// by both operations with nothing planned, rather than the list's field of the same name
+    /// being edited in its place.
+    #[test]
+    fn a_value_rename_or_retype_the_scan_cannot_place_is_refused() {
+        let flow = "  - {name: city, type: string, values: [lima, cusco]}\n";
+        for ont in [
+            format!("class: place\nproperties:\n{flow}{STOPS}"),
+            format!("class: place\nproperties:\n{STOPS}{flow}"),
+        ] {
+            for op in [lima_to_callao(), city_to_number()] {
+                let (_t, root, corpus) = placed(&ont, &[]);
+                let r = plan(&root, &corpus, &op);
+                assert!(
+                    r.blocked.iter().any(|b| b.contains("cannot rewrite")),
+                    "{ont}{:?}",
+                    r.blocked
+                );
+                assert!(r.edits.is_empty(), "{ont}{:?}", r.edits);
+            }
+        }
+
+        // An instance whose value the parse reads and the scan cannot place is refused too,
+        // rather than left holding a value the renamed set no longer has.
+        let city = "  - name: city\n    type: string\n    values: [lima, cusco]\n";
+        let ont = format!("class: place\nproperties:\n{city}{STOPS}");
+        let (_t, root, corpus) = placed(
+            &ont,
+            &[("a.yml", "class: place\nproperties: {city: lima}\n")],
+        );
+        let r = plan(&root, &corpus, &lima_to_callao());
         assert!(
             r.blocked
                 .iter()
