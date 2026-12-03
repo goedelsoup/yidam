@@ -211,7 +211,8 @@ const sidebar = [
       { slug: 'rfcs/0071-a-class-declares-its-metrics', label: '0071 · a class declares its metrics' },
       { slug: 'rfcs/0072-an-edge-declares-how-many', label: '0072 · an edge declares how many' },
       { slug: 'rfcs/0073-a-profile-drafts-a-table-declaration', label: '0073 · a profile drafts a table declaration' },
-      { slug: 'rfcs/0074-a-skill-declares-where-it-stops', label: '0074 · a skill declares where it stops' },
+      { slug: 'rfcs/0074-duckdb-is-the-second-warehouse-dialect', label: '0074 · duckdb is the second warehouse dialect' },
+      { slug: 'rfcs/0075-a-skill-declares-where-it-stops', label: '0075 · a skill declares where it stops' },
     ],
   },
   {

@@ -1,8 +1,8 @@
-# RFC-0074 — A skill declares where it stops
+# RFC-0075 — A skill declares where it stops
 
 - **Status:** Draft
 - **Surface:** `path yidam/plugin/skills/running-a-round/skill.toml`
-- **Track:** I57
+- **Track:** I58
 - **Relates to:**
   - #1913 (a skill states its inputs, outputs and stop conditions in prose only)
   - #1677 (the MCP tools declared no output schema). This is the same gap one layer up, and

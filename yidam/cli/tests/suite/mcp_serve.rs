@@ -981,6 +981,7 @@ const ASSERTIONS: &[&str] = &[
     "each",
     "everyItemHas",
     "absentAt",
+    "presentAt",
     "refused",
 ];
 
@@ -1024,7 +1025,7 @@ fn every_case_expects_only_what_the_harness_asserts() {
 /// [`at`] cannot answer this: indexing a `serde_json::Value` by a missing key gives null, so
 /// `"cardinality": null` and no `cardinality` at all read the same through it. The parent must
 /// exist, or a path that names nothing (`edges.9.cardinality` on two edges) would pass as
-/// absent and assert nothing.
+/// absent and assert nothing. Both `absentAt` and `presentAt` fail on such a path.
 fn present(response: &Value, path: &str) -> Result<bool, String> {
     let (parent, last) = match path.rsplit_once('.') {
         Some((parent, last)) => (at(response, parent), last),
@@ -1037,7 +1038,8 @@ fn present(response: &Value, path: &str) -> Result<bool, String> {
             .map(|i| i < items.len())
             .map_err(|_| format!("`{path}` names a key of an array")),
         _ => Err(format!(
-            "`{path}`'s parent is not an object or an array, so its absence asserts nothing"
+            "`{path}`'s parent is not an object or an array, so the path names no key and \
+             asserts nothing"
         )),
     }
 }
@@ -1060,6 +1062,11 @@ fn present(response: &Value, path: &str) -> Result<bool, String> {
 /// could say a key is absent and pin nothing. `absentAt` lists dotted paths whose last key must
 /// not be present; a key holding null is present, which is exactly the shape it exists to tell
 /// apart.
+///
+/// **`presentAt` is its counterpart** (#2044): dotted paths whose last key must be present,
+/// null allowed. It is what a case says when the contract has a key *null rather than absent*
+/// below the top level, where `equalsAt`'s null passes on a missing key and the `outputSchema`
+/// does not always require it. Over every item of an array, `each` already says the same.
 fn check_case(case: &Value, response: &Value) {
     let tool = case["tool"].as_str().unwrap();
     let expect = &case["expect"];
@@ -1074,8 +1081,10 @@ fn check_case(case: &Value, response: &Value) {
     if let Some(fields) = expect["fields"].as_array() {
         for f in fields {
             let name = f.as_str().unwrap();
+            let there = present(response, name)
+                .unwrap_or_else(|e| panic!("{tool}.{name}: {e}\n{why}\n{response}"));
             assert!(
-                !at(response, name).is_null() || response.get(name).is_some(),
+                there,
                 "{tool}: response has no `{name}`.\n{why}\n{response}"
             );
         }
@@ -1150,6 +1159,21 @@ fn check_case(case: &Value, response: &Value) {
             );
         }
     }
+    if let Some(paths) = expect.get("presentAt") {
+        let paths = paths
+            .as_array()
+            .unwrap_or_else(|| panic!("{tool}: `presentAt` is a list of dotted paths\n{why}"));
+        for p in paths {
+            let path = p.as_str().unwrap();
+            let found = present(response, path)
+                .unwrap_or_else(|e| panic!("{tool}.{path}: {e}\n{why}\n{response}"));
+            assert!(
+                found,
+                "{tool}.{path} is absent and the case says it is present — a key holding null \
+                 is present, a missing one is not\n{why}\n{response}"
+            );
+        }
+    }
 }
 
 /// Whether [`check_case`] fails on this response, and with what message.
@@ -1206,6 +1230,87 @@ fn absent_at_fails_on_a_key_that_is_present_even_holding_null() {
     let top = json!({"tool": "t", "why": "", "expect": {"absentAt": ["note"]}});
     assert_eq!(check_case_fails(&top, &json!({"class": "c"})), None);
     assert!(check_case_fails(&top, &json!({"note": null})).is_some());
+}
+
+/// `presentAt` passes on a key that is there, null included — the shape #2044 names — and
+/// fails where the key is missing or its parent is.
+#[test]
+fn present_at_fails_on_a_missing_key_and_passes_on_a_present_null() {
+    let case = json!({
+        "tool": "paths",
+        "why": "",
+        "call": {},
+        "expect": {"presentAt": ["rejected.step"]}
+    });
+    let with = |step: Option<Value>| {
+        let mut rejected = json!({"code": "unknown-node", "message": "names no node"});
+        if let Some(v) = step {
+            rejected["step"] = v;
+        }
+        json!({"rejected": rejected, "paths": []})
+    };
+
+    for held in [Value::Null, json!(0)] {
+        assert_eq!(
+            check_case_fails(&case, &with(Some(held.clone()))),
+            None,
+            "`presentAt` failed a `step` holding {held}"
+        );
+    }
+    let failure = check_case_fails(&case, &with(None)).expect("`presentAt` passed a missing key");
+    assert!(failure.contains("rejected.step is absent"), "{failure}");
+
+    // A path whose parent is missing, or null, names no key: a failure, not a pass.
+    for parent in [json!({"paths": []}), json!({"rejected": null, "paths": []})] {
+        let failure =
+            check_case_fails(&case, &parent).expect("`presentAt` passed under a missing parent");
+        assert!(failure.contains("asserts nothing"), "{failure}");
+    }
+
+    // An index past the end of an array is absent, and a top-level key works the same way.
+    let indexed = json!({"tool": "t", "why": "", "expect": {"presentAt": ["results.1.origin"]}});
+    let one = json!({"results": [{"origin": null}]});
+    assert!(check_case_fails(&indexed, &one).is_some());
+    let top = json!({"tool": "t", "why": "", "expect": {"presentAt": ["note"]}});
+    assert_eq!(check_case_fails(&top, &json!({"note": null})), None);
+    assert!(check_case_fails(&top, &json!({"class": "c"})).is_some());
+}
+
+/// `fields` is the presence assertion, so a dotted name holding null passes it, as a top-level
+/// one always did (#2048). It once looked the whole name up as one top-level key.
+#[test]
+fn fields_passes_on_a_dotted_path_holding_null_and_fails_on_a_missing_one() {
+    let case = json!({
+        "tool": "budgeted",
+        "why": "",
+        "call": {},
+        "expect": {"fields": ["budget.tokens"]}
+    });
+    for held in [Value::Null, json!(0), json!(512)] {
+        assert_eq!(
+            check_case_fails(&case, &json!({"budget": {"tokens": held.clone()}})),
+            None,
+            "`fields` failed a nested `tokens` holding {held}"
+        );
+    }
+    let failure = check_case_fails(&case, &json!({"budget": {"spent": 1}}))
+        .expect("`fields` passed a missing nested key");
+    assert!(
+        failure.contains("response has no `budget.tokens`"),
+        "{failure}"
+    );
+
+    // A missing, or null, parent names no key: a failure carrying the reason.
+    for parent in [json!({"class": "c"}), json!({"budget": null})] {
+        let failure =
+            check_case_fails(&case, &parent).expect("`fields` passed under a missing parent");
+        assert!(failure.contains("asserts nothing"), "{failure}");
+    }
+
+    // A top-level null is present, and a missing top-level key is not.
+    let top = json!({"tool": "t", "why": "", "expect": {"fields": ["note"]}});
+    assert_eq!(check_case_fails(&top, &json!({"note": null})), None);
+    assert!(check_case_fails(&top, &json!({"class": "c"})).is_some());
 }
 
 /// An assertion this harness does not read fails the case rather than passing it unread.

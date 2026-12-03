@@ -1023,7 +1023,8 @@ capability-not-supported error, and its cases are skipped rather than passed.
 the same way `equalsAt` always did; a single segment means what it has always meant. This
 arrived with `query`, whose response is the first with structure below the top level — a
 harness that could only assert on top-level keys would have had its cases written against a
-flattened response, which is a second shape for one answer.
+flattened response, which is a second shape for one answer. `fields` asserts a key is
+present, so a dotted name holding null passes it, and a missing parent is a failure (#2048).
 
 **`absentAt` lists dotted paths whose last key must not be present** (#2025). The other
 assertions cannot say it: a harness that reads a missing key as null, as most JSON libraries
@@ -1031,8 +1032,14 @@ do, cannot tell `"cardinality": null` from no `cardinality` at all, so a case co
 was absent and check nothing. A key holding null is present, and so is one holding `""`. The
 parent must exist: `edges.9.cardinality` against two edges is a failure, not an absence.
 
+**`presentAt` is the counterpart: dotted paths whose last key must be present, null allowed**
+(#2044). It is how a case holds a key the contract makes null rather than absent below the top
+level, as `origin` is on a `query` result. `equalsAt` cannot, for the same reason: its null
+passes on a missing key. The parent must exist here too. Over every item of an array, `each`
+already asserts presence.
+
 **An `expect` block holds these keys and no others:** `fields`, `equals`, `equalsAt`,
-`nonEmpty`, `count`, `each`, `everyItemHas`, `absentAt` and `refused`. A harness MUST fail a
+`nonEmpty`, `count`, `each`, `everyItemHas`, `absentAt`, `presentAt` and `refused`. A harness MUST fail a
 case carrying any other, rather than skip it. A case whose assertion the harness does not read
 passes there while saying more than anything checks.
 

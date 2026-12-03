@@ -476,6 +476,7 @@ pub(crate) fn corpus_staging(table: &str) -> String {
 pub(crate) fn corpus_script(table: &Table, commit: &str, has_rows: bool) -> String {
     let feed = Feed {
         name: CORPUS_ORIGIN.to_string(),
+        dialect: super::Dialect::BigQuery,
         description: format!(
             "The corpus's own nodes, read at commit {commit}. Run by load.sh, which stages {}.ndjson \
              first.",

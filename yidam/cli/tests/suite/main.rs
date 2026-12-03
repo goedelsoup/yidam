@@ -137,5 +137,6 @@ mod vault_materialize_root;
 mod vault_s3;
 mod vocabulary_check;
 mod walkthrough_transcripts;
+mod warehouse_duckdb;
 mod warehouse_export;
 mod watch_workflow;
