@@ -215,7 +215,8 @@ pub struct RetrieveArgs {
     corpora: Vec<String>,
     /// Keep only rows whose declared date or number properties satisfy a predicate, in
     /// `query`'s filter grammar: `began<=1893,ended>?1893`. Rejected as `query` would
-    /// reject it, and only answerable over an index built with typed property columns
+    /// reject it. Over an index it is answered from the index's typed property columns;
+    /// with no index, the keyword search applies it to each candidate before ranking
     #[arg(long = "where", value_name = "PREDICATES")]
     r#where: Option<String>,
     #[command(flatten)]
