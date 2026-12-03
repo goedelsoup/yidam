@@ -381,7 +381,8 @@ pub(super) fn unquoted(value: &str) -> Option<&str> {
 /// `metrics`, or empty before the first.
 ///
 /// A line at column 0 that is not blank, a comment, or a `- ` list item opens a new key. A
-/// block list may sit at column 0 under its key, so an item there continues the block.
+/// block list may sit at column 0 under its key, so an item there continues the block. A
+/// quoted key is its inside: `"metrics":` is the `metrics` block, as YAML reads it.
 fn top_level_blocks(text: &str) -> Vec<&str> {
     let mut current = "";
     text.lines()
@@ -390,7 +391,8 @@ fn top_level_blocks(text: &str) -> Vec<&str> {
                 && !line.starts_with([' ', '\t', '#', '-'])
                 && !line.trim().is_empty();
             if opens {
-                current = line.split(':').next().unwrap_or_default().trim();
+                let key = line.split(':').next().unwrap_or_default().trim();
+                current = unquoted(key).unwrap_or(key);
             }
             current
         })
@@ -844,6 +846,8 @@ fn plan_property_rename(
     let ont = ont_path(corpus, class);
     let ont_rel = rel(root, &ont);
     let text = std::fs::read_to_string(&ont).unwrap_or_default();
+    let mut lines = vec![];
+    let mut references = 0;
     for (i, (line, block)) in text.lines().zip(top_level_blocks(&text)).enumerate() {
         let keys: &[&str] = if block == "metrics" {
             &["over", "by"]
@@ -854,8 +858,36 @@ fn plan_property_rename(
             .iter()
             .any(|key| scalar_on(line, key).is_some_and(|(_, _, v)| v == old))
         {
-            push_edit(&mut report.edits, &ont_rel, i + 1, old, new);
+            lines.push(i + 1);
+            references += usize::from(block == "metrics");
         }
+    }
+    // The rewrite is one scalar per line, so a metric written in flow style — `- {name: t,
+    // aggregate: sum, over: amount}` — has no line it can rewrite. Renaming the property out
+    // from under it would leave the metric naming nothing, which `metric-declaration-invalid`
+    // reports at Error: refused, with nothing written, rather than reported as done.
+    let named = contract
+        .metrics
+        .iter()
+        .flat_map(|m| [&m.over, &m.by])
+        .filter(|n| *n == old)
+        .count();
+    if references < named {
+        let metrics: Vec<String> = contract
+            .metrics
+            .iter()
+            .filter(|m| m.over == old || m.by == old)
+            .map(|m| format!("`{}`", m.name))
+            .collect();
+        report.blocked.push(format!(
+            "metric {} names `{old}` on a line migrate cannot rewrite — write each metric as a \
+             block mapping, one key per line, and migrate again",
+            metrics.join(", ")
+        ));
+        return;
+    }
+    for line in lines {
+        push_edit(&mut report.edits, &ont_rel, line, old, new);
     }
 
     // Every instance carrying it. The property is a mapping *key* on the instance and a
@@ -3082,6 +3114,63 @@ mod tests {
             ont.contains("  - name: flow_cfs\n    type: number\n"),
             "{ont}"
         );
+    }
+
+    #[test]
+    fn a_quoted_top_level_key_names_its_block() {
+        let text = "\"metrics\":\n  - over: amount\n'edges':\n";
+        assert_eq!(top_level_blocks(text), ["metrics", "metrics", "edges"]);
+    }
+
+    /// `"metrics":` is the metrics block: its `over:` is rewritten and its metric's `name:`
+    /// is not read as a property's.
+    #[test]
+    fn a_property_rename_reads_a_quoted_metrics_key() {
+        let (_t, root, corpus) = metered();
+        let quoted = METERED
+            .replace("metrics:", "\"metrics\":")
+            .replace("name: flow", "name: amount");
+        std::fs::write(corpus.join("gauge.ont.yml"), &quoted).unwrap();
+        let op = property_rename("amount", "flow_cfs");
+        let mut r = plan(&root, &corpus, &op);
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &corpus, &op, &mut r).unwrap();
+        let ont = std::fs::read_to_string(corpus.join("gauge.ont.yml")).unwrap();
+        assert!(ont.contains("  - name: amount\n    aggregate: max\n    over: flow_cfs\n"));
+        assert!(
+            ont.contains("    aggregate: sum\n    over: flow_cfs\n"),
+            "{ont}"
+        );
+    }
+
+    /// A flow-style metric has no line the rewrite can reach, so the rename is refused with
+    /// nothing written rather than leaving the metric naming a property that is gone.
+    #[test]
+    fn a_property_rename_under_a_flow_style_metric_is_refused() {
+        let (_t, root, corpus) = metered();
+        let flow = METERED.replace(
+            "  - name: flow\n    aggregate: max\n    over: amount\n",
+            "  - {name: flow, aggregate: max, over: amount}\n",
+        );
+        assert_ne!(flow, METERED);
+        std::fs::write(corpus.join("gauge.ont.yml"), &flow).unwrap();
+        let r = plan(&root, &corpus, &property_rename("amount", "flow_cfs"));
+        assert!(
+            r.blocked
+                .iter()
+                .any(|b| b.contains("`flow`") && b.contains("cannot rewrite")),
+            "{:?}",
+            r.blocked
+        );
+        assert!(r.edits.is_empty());
+
+        // A flow sequence under the key is refused the same way.
+        let inline = "class: gauge\nproperties:\n  - name: amount\n    type: number\n\
+                      metrics: [{name: flow, aggregate: max, over: amount}]\n";
+        std::fs::write(corpus.join("gauge.ont.yml"), inline).unwrap();
+        let r = plan(&root, &corpus, &property_rename("amount", "flow_cfs"));
+        assert!(!r.blocked.is_empty());
+        assert!(r.edits.is_empty());
     }
 
     #[test]
