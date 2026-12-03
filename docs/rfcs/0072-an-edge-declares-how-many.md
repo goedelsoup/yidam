@@ -1,6 +1,6 @@
 # RFC-0072 — An edge declares how many
 
-- **Status:** Accepted
+- **Status:** Implemented
 - **Surface:** `check edge-cardinality-invalid`, `check edge-cardinality-exceeded`, `check edge-cardinality-unmet`
 - **Track:** I55
 - **Relates to:**
@@ -18,7 +18,7 @@
     `yidam schema` admits the key (§2).
   - **Reports.** The graph report's edge gains `cardinality` (§5).
   - **MCP contract.** `licensed_edges` returns `cardinality` on each edge that declares one.
-    That is an added output field, a minor bump from 0.41.1 (§6).
+    That is an added output field, a minor bump from 0.42.0 to 0.43.0 (§6).
   - **The bump.** Minor for the CLI and for each SDK. No authored file has to change, because
     the key is new and optional, so the upgrade note says what the key is and that nothing is
     owed.
@@ -207,8 +207,9 @@ enforce either. No column replaces a `one` link table (§8).
 
 `licensed_edges` returns, per declared edge, its relationship, target, direction and
 description. Each edge gains `cardinality` when it declares one. The tool's output schema
-admits the field, and the contract takes a minor bump from 0.41.1, recorded in each place
-that holds the version and in the `CONTRACT_SHA` ledger. Only the Rust CLI serves the tool.
+admits the field, and the contract takes a minor bump from 0.42.0 to 0.43.0, recorded in each
+place that holds the version and in the `CONTRACT_SHA` ledger. Only the Rust CLI serves the
+tool.
 
 The LSP reports the three checks as diagnostics, as it reports every lint check. Link
 completion is unchanged: its detail is held by the `link_completion` parity fixture, shared

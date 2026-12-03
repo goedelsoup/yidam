@@ -1,6 +1,6 @@
 # RFC-0071 — A class declares its metrics
 
-- **Status:** Accepted
+- **Status:** Implemented
 - **Surface:** `check metric-declaration-invalid`, `check metric-sums-a-ratio`
 - **Track:** I54
 - **Relates to:**
