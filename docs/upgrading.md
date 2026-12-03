@@ -30,6 +30,1076 @@ is to run the filing task and commit.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
 
+## cli/v0.28.0
+
+### A `tonpa.toml` that does not load stops `due`
+
+**`yidam due` now exits 1 beside a `.yidam/tonpa.toml` that does not load (#2009).**
+
+Before, four of its clocks read such a file as declaring no dependencies.
+A catalog entry pinned in a sibling repository went from `due` to `?`.
+So `yidam due --strict` exited 0 over a repository that owed a re-read.
+Now `due` prints the one line `yidam lint` prints, naming `tonpa.toml`, and no report.
+`yidam cycle` and `yidam cluster admit` read the same clocks and stop the same way.
+A syntax error and a refused dependency name are treated alike.
+
+A `tonpa.lock` that does not parse is unchanged: the asks clock still answers and names it (#1665).
+
+**What changes for you: fix the line the error names.**
+A scheduled `due --strict` now fails on such a file instead of passing.
+A missing `tonpa.toml` is not an error: it means no dependencies are declared.
+`yidam doctor` still reports such a file as a failed check.
+
+### propose and cycle stop on a file lint refuses
+
+**`yidam propose` and `yidam cycle` now exit 1 beside a file `yidam lint` refuses (#2007).**
+
+The files are `.yidam/tonpa.toml`, `.yidam/tonpa/tonpa.lock` and `.yidam/authorship.yml`.
+Both commands run lint's checks, and the checks read a file that does not load as empty.
+Before, `propose` exited 0 beside a `tonpa.toml` or `tonpa.lock` that did not load.
+It drafted a proposal saying a cited dependency "is not installed".
+`cycle` exited 0 and listed the same citation as blocked.
+Now both print the error `lint` prints, naming the file and the line in it.
+The `propose` and `cycle` tools of `yidam serve --mcp` return it as an error.
+`yidam hook session-start` prints no brief beside such a file.
+`yidam due` still answers beside the lock and `authorship.yml`.
+A `tonpa.toml` that does not load stops it too (#2009).
+A missing file is not an error, as before.
+
+**What changes for you: fix the line the error names, then run the command again.**
+
+### A `tonpa.toml` that does not load stops the graph's readers
+
+**A `tonpa.toml` that does not load now stops a command that reads the dependency set (#2003).**
+
+Before, such a file read as no path dependencies.
+`yidam query --across` answered without them, exited 0 and printed no warning.
+Now `yidam query`, `count`, `pack`, `estimate`, `check-diff` and `serve` exit 1.
+They already did so over such a `tonpa.lock`.
+The error is the one line `yidam lint` and `yidam tonpa verify` already print, naming `tonpa.toml`.
+A syntax error and a refused dependency name are treated alike.
+
+**What changes for you: fix the line the error names.**
+A missing `tonpa.toml` is not an error: it means no dependencies are declared.
+`yidam doctor` still reports such a file as a failed check.
+
+### No segment of a dependency name starts with a dot
+
+**`yidam tonpa add` refuses a dependency name with a segment that starts with a dot, at any depth (#2000).**
+
+Before, only the first segment was checked, so `org/.kept` or `a/.b/c` was accepted.
+It installed, was locked, and passed `yidam tonpa verify`.
+The graph never read it, because a directory whose name starts with a dot is never read as a dependency.
+Now `org/.kept`, `a/.b/c` and `a/b/.c` are refused, as `.kept` already was.
+A dot inside or after a segment is still fine: `org/k.ept`, `org/kept.` and `a.b/c`.
+`add` refuses before it fetches or writes anything.
+
+**What changes for you: such a name already in `tonpa.toml` or `tonpa.lock` is an error.**
+It is refused where those files are read, and the error names the file and the name on one line.
+Every `tonpa` subcommand that reads the file refuses to run, and so does `yidam lint`.
+A fetched or pinned dependency under such a name was never read, so nothing is lost by renaming it.
+A path dependency that is not pinned was read, under that name.
+Its `tonpa.toml` now fails to load until you rename the table there, and that is the only edit it needs.
+After the rename, its nodes read as `org/kept::<class>/<name>`.
+Pick a name without a leading dot, such as `org/kept` for `org/.kept`.
+Change the name in `.yidam/tonpa.toml`.
+Change the `name` of its entry in `.yidam/tonpa/tonpa.lock` to match.
+Rename the directory `.yidam/tonpa/org/.kept` to `.yidam/tonpa/org/kept`.
+Then run `yidam tonpa verify`.
+
+### A renamed dependency may not share a directory with its old name
+
+**`yidam tonpa install` and `update` refuse a declared name that shares a directory with a lock-only name (#1997).**
+
+Renaming `a` to `a/b` in `tonpa.toml` by hand left `a` in `tonpa.lock`.
+The same held for renaming `up` to `Up`.
+Before, `install` and `update` fetched the new name and wrote a lock naming both.
+They exited 0, and every `tonpa` subcommand then refused that lock.
+Now both compare each declared name with each name only `tonpa.lock` holds.
+The rules are those `tonpa add` applies to a new name.
+They refuse before anything is fetched or written, and exit 1.
+A lock-only name apart from every declared one is kept, as before.
+A path dependency's name is compared too, pinned or not.
+
+**What changes for you: the error names both names and both files, and the way out.**
+Put the old name back in `tonpa.toml` in place of every new name the error lists.
+Run `yidam tonpa remove <old>`.
+Then declare the new names again and run `yidam tonpa install`.
+
+One case that worked before is now refused.
+An unpinned path dependency `a/b` beside a stale lock entry `a` passed `install` and `verify`.
+`install` wrote nothing for it.
+Now `install` and `update` exit 1 until the stale entry is dropped by the way out.
+`query` and `lint` still read the dependency.
+
+A `tonpa.lock` an earlier build already wrote with such a pair is refused where it is read.
+Edit it by hand: delete the `[[package]]` entry for the name `tonpa.toml` no longer declares.
+Delete that name's directory under `.yidam/tonpa/`.
+Then run `yidam tonpa install`.
+
+### The graph reads fetched dependencies by the names `tonpa.lock` holds
+
+**A fetched copy under `.yidam/tonpa/` is read only when `tonpa.lock` names it (#1995).**
+
+Before, the graph read every directory under `.yidam/tonpa/` that held a `manifest.yml`.
+A copy made or renamed by hand was queried and cited, though `yidam tonpa verify` never checked it.
+Now `query --across`, `lint` citations and every other reader take the names from `tonpa.lock`.
+A copy the lock does not name is not read, and a citation into it reads as not installed.
+Path dependencies are unchanged: they are still read from `tonpa.toml`.
+
+**What changes for you: add a copy you still want with `yidam tonpa add`.**
+`add` fetches the bundle, writes the lock entry and installs the copy under the name you give.
+
+**A `tonpa.lock` that does not load now stops a command that reads the dependency set.**
+`yidam query`, `yidam lint` and `yidam check-diff` exit 1.
+The error is one line that names `tonpa.lock`.
+Before, such a lock read as no fetched dependencies, and answers silently left them out.
+`yidam serve` refuses to start on such a lock.
+`yidam doctor` still reports it as a failed check when `tonpa.toml` declares a dependency.
+A missing `tonpa.lock` is not an error: it means no fetched dependencies.
+
+**A dependency's name is the lock's spelling, not the disk's.**
+On a disk that folds letter case, `Org/x` then `org/y` share one `Org/` directory.
+The second was read as `Org/y`, a name nothing declared.
+It now reads as `org/y`, as the lock spells it.
+
+### Two dependency names may not differ only in letter case
+
+**`yidam tonpa add` refuses a dependency name that differs from a declared one only in letter case (#1994).**
+
+On a disk that folds letter case, `up` and `Up` are one directory, `.yidam/tonpa/up/`.
+Before, `tonpa remove` of either deleted the copy the other still declared.
+Names are now compared in Unicode lowercase, segment by segment, on every platform.
+So `a` beside `A/b` is refused as one name inside the other.
+`Org/x` beside `org/y` is still allowed: they are two directories under one parent.
+Unicode lowercase approximates a disk's folding rule.
+Unicode normalization (NFC/NFD) is not compared.
+`add` refuses before it fetches or writes anything, and checks `tonpa.lock` as well as `tonpa.toml`.
+
+**What changes for you: `up` beside `Up` is now refused, even on a case-sensitive disk.**
+On a case-sensitive disk the pair worked before.
+A `tonpa.toml` or `tonpa.lock` that holds such a pair is now an error where it is read.
+The error names the file and both names on one line.
+Every `tonpa` subcommand that reads the file refuses to run, `tonpa remove` included.
+Rename one of the two dependencies by hand in both files.
+Then run `yidam tonpa install`.
+
+### A fetched dependency under a nested name is read
+
+**The graph reads a fetched dependency installed under a nested name such as `org/up` (#1992).**
+
+Before, only the directories directly under `.yidam/tonpa/` were read as dependencies.
+A copy at `.yidam/tonpa/org/up/` was installed, locked and verified, and then ignored.
+Now the read walks down from `.yidam/tonpa/` and stops at each directory holding a `manifest.yml`.
+That directory is a dependency named by its path, such as `org/up`.
+A directory whose name starts with a dot is skipped at any depth.
+A path dependency of the same name still wins over a fetched copy.
+
+**What changes for you: a nested dependency's nodes now appear wherever dependencies are read.**
+`query --across` lists them as `org/up::<class>/<name>`.
+`yidam lint` now checks citations into `org/up`.
+A citation it used to call not installed may now report a missing node or a moved span.
+
+### Two dependency names may not hold one another
+
+**`yidam tonpa add` refuses a dependency name that sits under a declared one, or above one (#1991).**
+
+A dependency named `a/b` installs at `.yidam/tonpa/a/b/`, inside the directory of one named `a`.
+Before, `tonpa add`, `tonpa update` and `tonpa remove` of `a` replaced or deleted that directory, and the copy of `a/b` with it.
+`tonpa.toml` and `tonpa.lock` went on naming `a/b`, and `tonpa verify` failed.
+Names are compared by whole `/`-separated segments, exactly.
+`a` and `a/b/c` overlap; `a` and `ab` do not, nor `a/b` and `a/c`.
+`add` refuses before it fetches or writes anything, for a fetched dependency and a path dependency alike.
+It checks the names in `tonpa.lock` as well as those in `tonpa.toml`.
+
+**What changes for you: a `tonpa.toml` or `tonpa.lock` that already holds such a pair is an error.**
+It is refused where the file is read, as a file that does not parse is.
+The error names the file and both names on one line.
+The `tonpa` subcommands that read the file refuse to run, `tonpa remove` included.
+So the file has to be edited by hand.
+Rename one of the two dependencies in both files, then run `yidam tonpa install`.
+
+### A dependency name stays under `.yidam/tonpa/`
+
+**`yidam tonpa add` refuses a dependency name that would leave `.yidam/tonpa/` or take tonpa's own files (#1986).**
+
+Before, `--name ..` unpacked the bundle into your own `.yidam/`.
+`tonpa remove ..` then deleted that directory, your corpus included.
+Refused now: an empty name, an absolute one, and any empty, `.` or `..` segment.
+A backslash is refused on every platform; `/` is the only separator.
+A name starting with a dot is refused, and so is `tonpa.lock` in any case.
+`add` refuses before it fetches or writes anything.
+A nested name such as `org/up` still installs at `.yidam/tonpa/org/up/`.
+
+**What changes for you: such a name already in `tonpa.toml` or `tonpa.lock` is an error.**
+It is refused where those files are read, as a file that does not parse is.
+The error names the file and the name on one line.
+`yidam doctor` fails its `corpora` check on it, and the `tonpa` subcommands that read the file refuse to run.
+Rename the dependency in both files, then run `yidam tonpa install`.
+
+### A bundle fetch that gets no answer now fails
+
+**`tonpa add`, `install` and `update`, and the bundle fetch in `cluster ask`, now fail instead of waiting without limit (#1984).**
+
+Before, a server that accepted the connection and never answered held the command forever.
+It printed nothing after `fetching …`.
+Now a fetch fails when nothing arrives for 30 seconds.
+That covers connecting, waiting for the answer, and any gap inside the body.
+A fetch also fails when the whole bundle has not arrived after 300 seconds.
+The error names the address and says it timed out.
+It says which limit fired and how long it was.
+It names the variable that raises it.
+`YIDAM_FETCH_IDLE_SECS` sets the first limit and `YIDAM_FETCH_TOTAL_SECS` the second.
+Each holds whole seconds.
+A value that is not a positive whole number is refused before any request is sent.
+A refused connection still fails at once.
+
+**What changes for you: a bundle that takes more than 300 seconds to arrive now fails unless `YIDAM_FETCH_TOTAL_SECS` is raised.**
+Set it where the fetch runs, in CI or on a slow link.
+
+### `tonpa` replaces a fetched dependency's copy whole
+
+**`yidam tonpa install`, `update` and `add` now replace a fetched dependency's directory only after the new bundle reads (#1982, #1983).**
+
+Before, they unpacked the fetched bytes over `.yidam/tonpa/<name>/` as they read them.
+Bytes that were not a bundle still replaced the cached `bundle.yiz`, and `tonpa verify` then failed.
+A file the new bundle no longer carried stayed, and the lock's `nodes` counted it.
+Now the bundle is unpacked into `.yidam/tonpa/.swap/` and moved into place once it has read whole.
+A failed fetch leaves the installed copy as it was.
+
+**What changes for you: `tonpa update` removes what the new bundle lacks.**
+Everything under `.yidam/tonpa/<name>/` is replaced, including anything you wrote there by hand.
+A node its producer removed is gone after the next `update`, and `nodes` drops to match.
+Pinned path dependencies were already replaced this way.
+
+### `tonpa install` and `update` go on past a fetched dependency that fails
+
+**`yidam tonpa install` and `tonpa update` now save what moved when a fetched dependency fails, and try the rest (#1979).**
+
+Before, a fetched dependency that failed stopped the command at once.
+Pins already moved on disk were then missing from `tonpa.lock` and `tonpa.toml`.
+`tonpa verify` then failed those pins with a hash mismatch.
+A corrected node count was printed and not saved.
+Now a fetched dependency that fails is handled as a pinned path that fails is.
+The command prints `FAIL <name>: <cause>` on stderr and goes on to the next dependency.
+It saves the lock, and for `update` the declaration, for every dependency that moved.
+It then exits non-zero with `could not install: <names>` or `could not update: <names>`.
+
+**What changes for you: the top-level error names the dependency, and the cause is on the `FAIL` line.**
+A script that matched the fetch error in the `Error:` line should match the `FAIL` line instead.
+Dependencies after the failing one are now installed or updated in the same run.
+
+### An absolute root written with a `..` names the directory it lands on
+
+**An absolute root that holds a `..` is now read as the directory it names (#1975).**
+
+Before, the walk up to a `.yidam/` started from the root as written.
+So `--root /work/repo/../side` read the repository at `/work/repo` and exited 0.
+`YIDAM_ROOT` set to the same path did the same.
+Now the root is normalized lexically first, as a relative root has been since #1967.
+A root that names no corpus but passed through a repository is now refused.
+A root whose `..` stays inside a repository still walks up to it.
+A `..` after a symlink is read lexically, and not as the kernel reads it.
+A root printed back is printed normalized, in the JSON `root` and in a refusal.
+A `.`, a doubled `/` and a trailing `/` are dropped from it as well.
+
+**What changes for you: an absolute root with a `..` that read a repository it passed through is now refused.**
+Check any script that builds a root by joining a `..` onto another path.
+
+### `graph`, `graph-check` and `lint` check a link's file under a relative root
+
+**A root written relative to the working directory is now read as the absolute path it names (#1967).**
+
+Before, a link resolved under a relative root could lose a leading `..` and name the wrong path.
+A root that climbs, such as `--root ../repo` or `YIDAM_ROOT=../repo`, misread every link this way.
+Any other relative root, such as `--root repo` or `--root .`, misread a link that climbs past the working directory.
+`graph` and `graph-check` then reported a link to a file that is there as missing.
+A link to a missing file read as present when a look-alike sat below the working directory.
+`lint` reported the same links as `dangling-edge`.
+Now each command answers as it does under an absolute root.
+A link climbing into another directory named `repo` now reads as outside the corpus.
+
+A relative root below a repository now walks up to it, as an absolute one does.
+Before, `--root .` run from `.yidam/corpus/a` was refused.
+A root that names no corpus is now refused from anywhere, as #1000 meant.
+Before, `--root ../nothing-here` run inside a corpus quietly read that corpus.
+A root written with a `..` after a symlink is read lexically and may now be refused.
+
+The `root` in every JSON report is now absolute when the root was given relative.
+So is the path in a refusal that names the root.
+
+**What changes for you: a relative root that read the wrong corpus or none may now succeed or fail.**
+Check any script that passes a relative `--root` or reads the JSON `root` as written.
+
+### `graph` and `neighbors` find a node's links under a dotted root
+
+**`yidam graph` and `yidam neighbors` now resolve a link when the root is written with a `.` or a `..` (#1962).**
+
+Only a root spelled with a `.` or a `..` is affected.
+That is `--root .`, `--root ./repo`, `--root ../repo` or `YIDAM_ROOT=.`.
+Before, `graph` printed each link as written and its JSON carried an empty `resolved`.
+`neighbors` reported no neighbours, and both exited 0.
+Now each link resolves as it does under `--root repo` or an absolute root.
+A link is inside the corpus by the rule the model, `pack` and the exports use.
+That rule strips the corpus directory with its `.` and `..` resolved.
+A root that climbs, such as `../repo`, is read as the absolute path it names (#1967).
+
+### `tonpa install` and `update` correct a locked node count
+
+**`yidam tonpa install` and `tonpa update` now correct a `nodes` count in `tonpa.lock` that the graph does not read (#1960).**
+
+Before, they wrote the count only when they unpacked or materialized a copy.
+A copy that verified, or an update with nothing new, kept the lock's old number.
+A lock written before #1945 counted class files too, so it held 5 where the graph read 3.
+Now each command counts the installed copy and corrects the entry when the two differ.
+Only `nodes` changes, and each command says so in one line per dependency corrected.
+That line reads `upstream: tonpa.lock nodes 5 → 3`.
+An entry with no count gets one, and its line reads `nodes (none) → 3`.
+`install` then prints `tonpa.lock updated.`, as it does whenever it writes the lock.
+A lock whose counts are already right is not rewritten.
+`tonpa verify`, `status` and `list` still only read the number.
+
+**What changes for you: the first `install` or `update` on an older lock changes `tonpa.lock`.**
+That is true in CI too: a job that checks for a clean tree fails until the lock is committed.
+Run `yidam tonpa install` locally and commit the corrected lock.
+
+### A node's class is the first directory under the corpus
+
+**A node below its class directory is now that class, and `lint` checks a node's `class:` against its path (#1958).**
+
+Before, `.yidam/corpus/gage/sub/outlet.yml` was the class `sub`, the directory holding it.
+No `query` anchor reached it, `*` included, and `lint` held it to no class.
+Now it is a `gage`, as its top directory says, and its id is still `gage/sub/outlet`.
+`query`, `embed`, `due`, `lint` and the exports read the class this way.
+`graph` and `status` still read the `class:` field.
+
+The new check `class-directory-mismatch` is an error.
+It reports a node whose `class:` names a declared class other than its top directory.
+`unknown-class` and `missing-class` still report a field that is undeclared or absent.
+
+**What changes for you: run `yidam lint`.**
+A nested node is now held to its class's required properties, and may newly fail.
+Move a misfiled node, or correct its `class:` field.
+An index built before this still answers queries, but no longer narrows a remote search by class.
+Run `yidam embed` and then `yidam index-build` once to restore that.
+
+### `neighbors` refuses an id that names no node
+
+**`yidam neighbors` now exits 1 when its id names no node, as `query --paths` does (#1956).**
+
+Before, it printed `Node not found.` and exited 0.
+Now it prints a `rejected (unknown-node)` line naming the id, and exits 1.
+The JSON report keeps its shape, with an empty `node`, and also exits 1.
+
+Four readers of a typed node id now share one rule.
+They are `neighbors`, `query --paths`, a `bench` goal's `expect` and a citation's `node:`.
+Each accepts `a/x`, `a/x.yml`, a leading `./` or `/`, and a leading `.yidam/corpus/`.
+So `neighbors ./a/x` now finds `a/x`, where it was refused before.
+Only one trailing `.yml` comes off now.
+So `a/x.yml.yml` names a node called `a/x.yml.yml`, not `a/x`.
+
+**What changes for you: a script that runs `neighbors` on an unknown id now sees a failure.**
+Check the exit code, or test the id with `yidam query` first.
+An id written with two `.yml` endings now needs one.
+
+### A `\` in a link target is a separator in every command
+
+**`yidam graph`, `yidam lint` and `yidam graph-check` now read a `\` in a link target as a `/` (#1951).**
+
+Only a link target that holds a `\` is affected, on macOS and Linux.
+The model, `yidam pack` and the exports already read it that way.
+Before, `graph` and `lint` asked the filesystem, where a `\` is a character in a file name.
+A link `b\x.yml` in `a/n.yml` now reaches `a/b/x.yml`.
+`lint` no longer reports that link as a `dangling-edge`.
+A link at a file whose name really holds a `\` is now reported as missing.
+Such a file can no longer be linked to.
+Every check that follows a link, and `query`, now follows a `\` link too.
+On Windows a `\` is already a separator to the standard library.
+
+### `tonpa` counts a dependency's nodes as the graph reads them
+
+**`yidam tonpa add`, `install` and `update` now lock the number of nodes the graph reads from a dependency (#1945).**
+
+Before, the count was every file under the dependency's `corpus/`, so each class file counted as a node.
+A dependency with 3 nodes in 2 classes was locked, listed and reported as 5.
+Fetched and pinned dependencies are both counted this way now.
+The `add` line and `tonpa list` show the new number, as does `tonpa status` for a fetched dependency.
+
+**What changes for you: nothing needs doing.**
+Nothing but `tonpa list` and `tonpa status` reads the number, and `tonpa verify` does not check it.
+A committed `tonpa.lock` keeps its old number until the next `tonpa install` or `tonpa update`.
+Either one corrects it, as the note for #1960 says.
+
+### A cache file is an artifact only under its exact digest
+
+**`vault verify` no longer counts a cache file named for a digest plus whitespace (#1928).**
+
+Before, `sha256/f7/<digest> ` with a trailing space was listed as that digest's artifact.
+Every reader looks for it without the space, so it was never read.
+`vault verify` counted it, warned it `disappeared`, and said `All intact.`
+`vault gc` listed it at 0 bytes, and `vault gc --yes` failed to remove it and exited 1.
+
+Now a file is an artifact only when its name is exactly a digest.
+`vault verify` names any other such file on a `misnamed` line, quoted, and does not count it.
+That line does not change the exit code, as a `misplaced` line does not.
+`vault gc` passes over the file and leaves it where it is.
+
+**What changes for you: nothing, unless `vault verify` prints a `misnamed` line.**
+Then rename the file to its digest, or delete it.
+
+### `yidam-build-source` leaves out `vector-read` on glibc below 2.39
+
+**`mise run yidam-build` now compiles the keyword set on a Linux host with glibc below 2.39 (#1855).**
+
+Before, a source build compiled the default set on every host.
+That set includes `vector-read`, which links ONNX Runtime's prebuilt.
+The prebuilt needs glibc 2.38 and a newer libstdc++, so an older host probably could not link it.
+Now the task reads the host's glibc and builds the default set without `vector-read` below 2.39.
+It prints one notice saying so, and retrieval from that binary is keyword-only.
+
+A repository whose `[build] features` asks for `vector-read` gets a warning and no change.
+That includes `index` and `full`, which pull it in.
+The task still compiles exactly what was asked for.
+A host with glibc 2.39 or newer, a musl host and macOS build as before.
+
+You get this the next time you re-vendor.
+
+### `retrieve` is no longer described as semantic search
+
+**The `retrieve` tool's description now opens "Search over corpus nodes." instead of "Semantic search over corpus nodes." (#1853).**
+
+The MCP contract moves from 0.41.0 to 0.41.1.
+With a local index the tool returns a ranking fused from the vector and keyword rankings.
+The old opening named only the vector half.
+The rest of the description is unchanged, and so are the tool's arguments and answers.
+
+**What changes for you: nothing, unless a client matches the old description text.**
+Such a client should read the new text from `tools.json`.
+
+### `search_sources` lists a `summary` its answers fit
+
+**The `outputSchema` of `search_sources` now types `candidates[].summary` as an object or `null` (#1852).**
+
+The MCP contract is now 0.40.1.
+The schema said a string, and a build with source transforms answers the describe as an object.
+The object is `{name, type, date, description, by}`, as the tool's notes always said.
+A client that validates `structuredContent` refused every described candidate until now.
+The answers themselves are unchanged.
+
+**What changes for you: nothing, unless a client froze the old `outputSchema`.**
+Such a client should read the new one from `tools.json`.
+
+### `yidam-build` picks the Linux build your glibc can load
+
+**`mise run yidam-build` now reads the host's glibc, as `install.sh` does (#1805).**
+
+Before, it fetched the default Linux build on every glibc.
+That binary needs glibc 2.39, so on older hosts it installed and then failed to start.
+On glibc 2.35 to 2.38 the task now fetches the `-keyword` asset, and says so.
+Below glibc 2.35 it skips the download and builds from source.
+On glibc 2.39 or newer, on macOS, and on a host that is not glibc, nothing changes.
+A repository whose `[build] features` requires `vector-read` still declines the keyword build and compiles.
+Re-run `mise run yidam-vendor-update` to take the new task file.
+Homebrew, mise's `github:` backend and binstall still need glibc 2.39.
+
+### The design components and the exported minimap follow the dark set
+
+**The design components and an exported page's link minimap now change colour in dark (#1804).**
+
+Before, eight components and the minimap read colours that the dark set does not change.
+Badge, Tag, Tabs, Toast and Tooltip kept their light grounds, and some drew light text on them.
+They now read the semantic tokens, so they follow `prefers-color-scheme: dark` and `data-theme="dark"`.
+A component of your own that copies one of these should read the same tokens.
+Re-export a published page to pick up the minimap.
+The new `--tone-gold-*`, `--tone-rigpa-*` and `--tone-ma-*` tokens carry the brand-hue chip colours.
+
+### `search_sources` and `resolve_source` carry the pack's licence
+
+**Both MCP tools now return `licence`, the pack's `[licence]` table or `null` (#1802).**
+
+The MCP contract is now 0.40.0.
+The table has the shape `yidam source list --format json` gives it.
+It appears once per answer, not on each candidate or location.
+A `null` says the pack states no single licence, and nothing about the terms.
+Only `legislation-uk` ships a table. The other five packs say why in their manifests.
+See [Source packs](source-packs.md#licence).
+
+**What changes for you: nothing, unless a client refuses unknown keys.**
+A client validating against the old `outputSchema` should read the new one from `tools.json`.
+
+### `vault gc` lists what an interrupted push left in a `file://` store
+
+**`yidam vault gc` now reads every `file://` store the repository declares, and lists the `.part` files an interrupted `yidam vault push` left there (#1704).**
+
+This covers a catalog push and a push with `--index`, `--embeddings` or `--bundle`.
+A push that fails now removes the temporary it was writing, so only a killed one leaves a file.
+Two machines can share a store directory, so the process id in the name proves nothing.
+A store temporary over 24 hours old is listed, and `--yes` removes it.
+A younger one is counted as possibly in progress, and is left even under `--yes`.
+A store that cannot be read is named, and the run exits nonzero.
+Stores of any other scheme are never opened.
+Output for a repository with no `file://` store, or a clean one, is unchanged.
+
+### A staged run and `vault gc` leave another user's running process alone
+
+**A process this user may not signal now reads as running, not exited (#1703).**
+
+Before, `kill -0` failing for any reason read as "exited".
+It also fails for a live process another user owns.
+So a staged run's sweep removed that user's scratch worktree or index copy under the git directory.
+`yidam vault gc` listed that user's `.part` file as left by an interrupted write, and `--yes` deleted it.
+Now only "No such process" reads as exited.
+A `kill` that cannot run, or reports anything else, reads as running, and its files are left alone.
+A pid from another PID namespace still reads as exited, so two containers should not share one git directory.
+
+### The TypeScript and Python SDKs trim embed text and references the way the CLI does
+
+**`compose_embed_text` and `parse_reference` now give the same answer in all three SDKs (#1699).**
+
+The Rust SDK and the CLI are unchanged.
+In TypeScript and Python, text is now trimmed by the Unicode `White_Space` set that Rust's `str::trim` uses.
+So U+0085 counts as whitespace, and U+FEFF and U+001C to U+001F do not.
+The prose reader in each SDK follows the same rule.
+A node or reference holding these characters may now embed or parse differently from either SDK.
+Most nodes and references hold none of them and read exactly as before.
+
+### `migrate pins`, `routes`, `scaffold` and `references` keep a CRLF file's line endings
+
+**These four `yidam migrate` subcommands now write a CRLF file back as CRLF (#1693).**
+
+Before, one edit rewrote every line of the file to LF, so its diff showed the whole file changed.
+Now only the lines the command changes differ.
+A line the command adds takes the file's own ending, which is the ending of its first line.
+A file with mixed endings keeps each untouched line's own ending.
+A file with LF endings is written exactly as before.
+`migrate pins` also refuses a pin planned against line 0, where it used to fail on an underflow.
+
+### `rename catalog/<entry>` rewrites `target:` edges into the entry
+
+**`yidam rename catalog/<entry>` now rewrites an edge whose `target:` is the entry (#1692).**
+
+Before, such an edge was listed as a prose reference left unrewritten.
+It then pointed at nothing, and `yidam lint` failed with `dangling-edge`.
+The `target:` is now rewritten from the file that holds it and counted with the other citations.
+A `target:` that names anything else is left alone.
+
+### `rename catalog/<entry>` rewrites a titled or angle-bracket link in place
+
+**`yidam rename catalog/<entry>` now rewrites a markdown link that carries a title or angle brackets (#1691).**
+
+Before, `[x](entry.md "title")` and `[x](<entry.md>)` were planned but could not be placed on their line.
+Since #1614 that refused the whole rename, so one such link blocked it until you edited the link by hand.
+The rename now reads each link the way lint does, and keeps the title or the brackets.
+A link inside an inline code span is still left alone, as lint leaves it alone.
+
+### An MCP argument outside its enum is refused
+
+**A `tools/call` string argument outside the values its `inputSchema` lists is now a tool error (#1690).**
+
+Only `claims` declares one: `standing` takes `verified`, `inference` or `open`.
+It used to filter on whatever it got, so `"verifed"` answered with an empty list.
+That looked the same as a corpus with no such claims.
+The error names the argument and the values it takes: `invalid argument: standing must be one of verified, inference, open, got "verifed"`.
+An absent `standing`, or one sent as `null`, still returns every claim.
+A client that sent a misspelled standing now gets an error instead of an empty list.
+
+### An MCP tool argument the tool does not declare is refused
+
+**A `tools/call` argument whose name its tool's `inputSchema` does not declare is now a tool error (#1689).**
+
+The MCP contract is now 0.41.0.
+Every `inputSchema` says `additionalProperties: false`.
+A misspelt `kk` used to be read as absent, so `retrieve` answered with the default `k`.
+The error names the argument and the tool: `invalid argument: kk is not an argument of retrieve`.
+The name is refused even when its value is `null`, and the tool does not run.
+
+**What changes for you: nothing, unless a client sends a name the schema does not list.**
+Such a client should drop the name, or spell it as the schema does.
+
+### An exported web page follows the reader's dark preference
+
+**`export --format web` writes a page that turns dark when the reader's system asks for it (#1683).**
+
+Before, the page was light for every reader.
+It now uses the design system's dark set under `prefers-color-scheme: dark`.
+It also stops animating under `prefers-reduced-motion: reduce`.
+Re-export a published page to pick this up; the command and its flags are unchanged.
+A page you embed or restyle can set `data-theme="light"` on `<html>` to stay light.
+
+### The `legislation-uk` source pack, and a pack's licence
+
+**The template ships `legislation-uk` 0.1.0, for UK Acts and statutory instruments (#1682).**
+`legislation:` reads an Act or instrument in its latest revised text, such as `legislation:ukpga/2018/12/section/1`.
+`legislation-at:` reads the same text as it stood on a date, or `@enacted` or `@made`.
+EU-derived types such as `eur` are refused. Acts cited by regnal year are not addressed.
+See [Source packs](source-packs.md).
+
+**It needs a contact, and waits five seconds between requests.**
+Set `YIDAM_CONTACT`. No key is needed.
+
+**A pack may state its publisher's licence in a `[licence]` table.**
+`source list` shows the licence, its attribution and its exclusions. Its JSON gives them as `licence`.
+A pack without the table loads as before, and its `licence` is `null`.
+An older `yidam` refuses a pack that has the table, so upgrade before vendoring one.
+
+**What changes for you: nothing, until you pin it.**
+Add `legislation-uk@^0.1` under `prelude_sources`, then run `mise run yidam-vendor-update`.
+
+### An exported web page carries its own fonts
+
+**`export --format web` writes the design system's four font families into `assets/fonts/` (#1680).**
+
+Before, the first rule of `assets/main.css` imported four font families from Google Fonts.
+Every reader of a published page made that request on open, and no config named it.
+The families are now vendored as woff2 files under `yidam/design/tokens/fonts/`, each with its OFL licence.
+`tokens/fonts.css` is `@font-face` rules over those files, in place of the Google Fonts `@import`.
+An exported page renders in the brand typography offline, and requests no font host.
+Re-export a published page to pick this up; the command and its flags are unchanged.
+The module URLs under `cdn` in `web.config.json` are unchanged, and are still the page's only remote loads.
+The docs site loads the same files, and no longer asks Google for fonts either.
+DM Sans is the static cut, so it has no optical-size axis.
+
+### MCP tools list an `outputSchema` and return `structuredContent`
+
+**Every `yidam serve` tool now lists an `outputSchema`, and every result carries `structuredContent` (#1677).**
+
+These are fields of MCP revision 2025-06-18. The MCP contract is now 0.39.0.
+`structuredContent` holds the same value as the text block, as JSON.
+The text block is unchanged, so a client that parses it needs no change.
+The server sends both fields on every protocol revision. An older client ignores them.
+A tool error carries no `structuredContent`.
+In `tools.json`, each tool's required response keys moved from `response.required` to `outputSchema.required`.
+A harness that read `response.required` should read `outputSchema.required` instead.
+
+### `prompts/list` returns the corpus's skills as prompts
+
+**`yidam serve` now serves one MCP prompt per skill in `.yidam/skills/` (#1677).**
+
+It used to answer `prompts/list` with an empty list, and `prompts/get` was not a method.
+Each prompt takes the name of its `yidam://skills/{name}` resource, and the skill's `description:`.
+`prompts/get` returns one user message holding the text `resources/read` returns for that skill.
+A skill takes no arguments, and a call that passes one is refused with `-32602`.
+`initialize` now declares the `prompts` capability.
+The plugin's skills are not served, since a derived corpus holds no copy of them.
+This change does not move the MCP contract, since `tools.json` is unchanged.
+A client that never calls the methods needs no change.
+
+### `resources/templates/list` returns the four URI shapes that take a value
+
+**`yidam serve` now answers `resources/templates/list` with four resource templates (#1677).**
+
+It used to answer an empty list.
+The four are `yidam://corpus/{class}`, `yidam://corpus/{class}/{name}`, `yidam://skills/{name}` and `yidam://decisions/{name}`.
+Each is an RFC 6570 template with a `name`, a `description` and a `mimeType` of `text/plain`.
+`resources/read` already took all four shapes, so no URI is new.
+`yidam://graph/summary` takes no value, so it stays in `resources/list` and has no template.
+The server reads a filled-in value as written and decodes no percent-escape.
+This change does not move the MCP contract, since `tools.json` is unchanged.
+A client that never calls the method needs no change.
+
+### The spec asset carries a conformance case for most error-severity checks
+
+**`conformance/cases/` gains 38 cases, one per error-severity check a single commit can fire (#1676).**
+
+Each new case is named for the check it shows.
+Its `expected.json` records that check at error.
+The case format and `conformance/VERSION` are unchanged, so a runner that reads version 1 reads them all.
+A validator that implements a subset of the checks still filters `lint` by `check`.
+Ten error-severity checks have no case: they need an elector branch, a second commit, the vault cache or another build.
+
+### `source import` drafts catalog entries from a bibliography
+
+**`yidam source import <file>` reads BibTeX or CSL-JSON (#1675).**
+
+Each record becomes a draft catalog entry, written `obtained: false`.
+A record's DOI is resolved through the pack that declares `doi`.
+No publisher is asked, and no request is made.
+The entries are committed on a `propose/import/…` branch, not the checkout.
+Review the branch, then merge it.
+Each refused record is named, with its reason, and the exit is nonzero.
+Nothing changes for a corpus that does not run it.
+
+### `import notes` drafts nodes from a folder of Markdown notes
+
+**`yidam import notes <dir> --class <class>` reads linked Markdown notes (#1675).**
+
+Each note becomes a draft node of the one class, named by its file stem.
+Each `[[wikilink]]` is left in the body as its text.
+A link to another note, or to an existing node, also becomes an edge.
+Every edge has the relationship `untyped-wikilink`, so `lint` names it to type.
+A link to nothing is reported by note and line, and gives no edge.
+No claim is tagged, and frontmatter is not carried into the node.
+The nodes are committed on a `propose/import/…` branch, not the checkout.
+Each refused note is named, with its reason, and the exit is nonzero.
+Nothing changes for a corpus that does not run it.
+
+### A prebuilt binary for glibc 2.35 to 2.38
+
+**Each release carries a keyword build of both Linux targets, which needs glibc 2.35 (#1674).**
+
+The default Linux build needs glibc 2.39, so Debian 12, Ubuntu 22.04 and RHEL 9 had to build from source.
+The new asset is `yidam-<version>-<target>-keyword.tar.gz`, with its own `.sha256`.
+It is the default set without `vector-read`, so retrieval is keyword-only and `index-build` is absent.
+`install.sh` now reads the host's glibc version and picks the build.
+On glibc 2.39 or newer it installs the default build, as before.
+On glibc 2.35 to 2.38 it installs the keyword build, and says so.
+Below glibc 2.35 it refuses, and names the floor.
+A host whose C library is not glibc gets the default build, as before.
+Homebrew, mise and binstall still fetch only the default build, so each needs glibc 2.39.
+A release cut before this one has no keyword build, so pinning one with `YIDAM_VERSION` fails on older glibc.
+See [Installation](installation.md#check-which-build-you-have) for what the keyword build lacks.
+
+### `bench --keyword` measures keyword search
+
+**`yidam bench --keyword` scores the goal set over keyword search, index or not (#1672).**
+
+A corpus with no index is still refused without the flag.
+The refusal now names `--keyword` as the way to measure keyword search on purpose.
+Under the flag, every arm that resolves text runs on keyword search, and no model loads.
+The report says `retrieval: keyword`, and its text opens with the same line.
+These numbers are not comparable with a run without the flag.
+The flag never fails on its scores, and it records no baseline.
+`--keyword` with `--scaling` is refused, because `--scaling` holds the one recorded baseline.
+To compare keyword search with the index, run `bench` both ways on an indexed corpus.
+
+### `retrieve` with a local index fuses vector and keyword rankings
+
+**With a local vector index, `retrieve` now ranks by reciprocal rank fusion of cosine and BM25 (#1672).**
+
+It used to rank by embedding alone, so an exact token the model knew nothing of ranked low.
+A statute number, a gauge id or `7Q10` now ranks near the top when a node says it.
+`score` on such an answer is the fused score, about 0.03 at best, not a cosine.
+Compare scores only within one response.
+A degraded answer is unchanged: keyword search alone, at its BM25 score.
+A remote index is not fused.
+A query term now loses its leading and trailing punctuation, so `discharge?` finds `discharge`.
+The MCP contract is now 0.38.0.
+
+### The web export gains a graph view
+
+**`yidam export --format web` now draws the whole corpus as a graph (#1671).**
+
+A `graph` tab sits beside search on the exported page.
+It draws every node and link the bundle already carries.
+Two filters narrow it, by class and by standing.
+A node's links hide with it, and a node left without links is drawn as isolated.
+Selecting a node, by click or from the keyboard, opens its detail view.
+The bundle format is unchanged, and the page makes no new request.
+Re-export to get the new page.
+
+### `yidam serve --lsp` completes link relationships and targets
+
+**The language server now answers `textDocument/completion` where a link is being written (#1670).**
+
+A `relationship:` line offers the class's declared relationships first, then the ones in use.
+A `target:` line offers nodes, as paths from the node being edited.
+This is the list the VS Code extension already shows, ranked the same way.
+Neovim, Helix and any other LSP client now get it with no configuration change.
+The line is read from the buffer, and the candidates come from the graph as of the last save.
+The VS Code extension is unchanged and still computes its own list.
+
+### The TypeScript and Python SDKs classify commits the way the CLI does
+
+**`classify_commit` now gives the same verb, subject and kind in all three SDKs (#1666).**
+
+The Rust SDK and the CLI are unchanged.
+In TypeScript and Python, a commit's first line now ends only at a newline.
+The line, verb and subject are trimmed by the Unicode `White_Space` set that Rust's `str::trim` uses.
+So U+0085 counts as whitespace, and U+FEFF and U+001C to U+001F do not.
+A subject holding U+2028, a form feed or a lone carriage return is no longer cut short in Python.
+A commit message holding these characters may now get a different kind from either SDK.
+Most commit messages hold none of them and classify exactly as before.
+
+### due's asks clock names a tonpa.lock it could not read
+
+**`yidam due` now says when its asks clock could not read `tonpa.lock` (#1665).**
+
+The clock still answers, and `due` still exits zero.
+Its line used to give a count as if the lock had been read.
+With the lock unreadable, each pin is the declared `rev`, so an ask can read as moved.
+The line now adds `could not read <file>` and says each pin is the declared `rev`.
+With `[due] asks_after` set, a count that would read `ok` reads `unmeasurable` instead.
+`yidam doctor` still fails its `corpora` check over the file and names the line.
+A repository with no lock, or no open asks, sees no change.
+
+A `tonpa.toml` that does not load is not covered here: it stops `due` (#2009).
+
+### `vault gc` sweeps what an interrupted write left
+
+**`yidam vault gc` reports stale `.part` and `.packing` files in the cache, and `--yes` removes them (#1658).**
+
+An interrupted fetch, put or push leaves one of these, and it can be as large as the artifact.
+Before this, no command reported them or reclaimed the space.
+Each file is named for the process that wrote it.
+A file whose process is still running is a write in progress, and `gc` leaves it alone.
+Only names a cache writer produces are swept; any other file in the cache is untouched.
+Without `--yes`, `gc` still reports and removes nothing.
+
+### A tonpa.lock that does not parse is an error
+
+**A `.yidam/tonpa/tonpa.lock` with a syntax error no longer reads as a lock that pins nothing (#1657).**
+
+`yidam doctor` fails its `corpora` check and names the file, line and column.
+It used to warn that every fetched dependency was declared but never pinned.
+`yidam gather` refuses the file too.
+The `tonpa` subcommands already refused it, and now name the line on one line.
+`due`'s asks clock still reads it as no lock, and `doctor` is what reports it.
+A repository with no `tonpa.lock` still has nothing locked, and nothing changes for it.
+
+### A node below its class directory is named by its whole path
+
+**A node file nested below its class directory now has its whole path as its id (#1637).**
+
+Only a corpus with a node file below its class directory is affected.
+A node directly under its class directory keeps its `<class>/<name>` id.
+Before, `.yidam/corpus/a/b/x.yml` was named `b/x`, and so was `.yidam/corpus/c/b/x.yml`.
+Now they are `a/b/x` and `c/b/x`.
+`yidam export` in GraphML, llms and RDF, `yidam bundle`, `record`, the warehouse and MCP `list_nodes` use the new id.
+A dependency read from a bundle names its nested nodes the same way.
+A bundle now carries each nested node at its own path, so the two `x` files no longer collide.
+A link in a nested node resolves from the directory holding its file.
+A node's class is the first directory under the corpus, as #1958 describes.
+`yidam record` no longer matches a recorded call that named a nested node by the old `b/x` form.
+
+### A link resolves to the same node everywhere
+
+**The exports, `yidam pack`, MCP and the warehouse resolve a link the way `yidam lint` does (#1637).**
+
+Only a link that leaves the corpus directory and comes back, an absolute target, or a `\` is affected.
+A link written `../../corpus/a/x.yml` in `.yidam/corpus/a/n.yml` now reaches node `a/x`.
+Before, those readers kept it as written, and no edge was drawn.
+An absolute target such as `/abs.yml` is now kept as written, and no longer read as `a/abs`.
+On macOS and Linux, a `\` in a target is now a `/` in the id, so `b\x.yml` reaches `a/b/x`.
+A link that leaves the corpus and stays out, such as a catalog link, is kept as written, as before.
+
+### A class file's stem names its class, and a class file that does not parse is an error
+
+**`parse_class` now returns an error for a class file that does not parse (#1636).**
+
+The Rust SDK is 0.15.0, and the TypeScript and Python SDKs are 0.12.0.
+In Rust, `parse_class` returns a `Result`, and the error is a `ClassParseError`.
+In TypeScript and Python, it throws or raises a `ClassParseError`.
+A document whose top level is not a mapping is also an error.
+An empty document still reads as a class that declares nothing.
+The file's stem names the class in all three SDKs.
+A `class:` field inside the document is no longer read.
+The CLI already used the stem, so its class names do not change.
+`yidam schema` no longer writes an open schema for a class file that does not parse.
+It skips that file and names it on stderr.
+`yidam migrate` refuses to plan against a class file that does not parse.
+The MCP `licensed_edges` tool refuses one too.
+`yidam lint` already reports such a file as `malformed-yaml`.
+
+### `yidam doctor` lines up its check ids
+
+**`yidam doctor` pads every check id to the longest id, so each detail starts in one column (#1626).**
+
+The id column was 12 wide and `run-output-stamps-input-commit` is 30.
+It is now 30 wide on every line, and a remedy is indented to match.
+The JSON report and the ids themselves are unchanged.
+A script that reads the text output by column position should read `--format json` instead.
+
+### embed removes the records of nodes that are gone
+
+**`yidam embed` now removes every record under `.yidam/embeddings/` that the run did not write (#1625).**
+
+A node that was deleted, renamed or moved to another class used to keep its old record.
+`index-build` then indexed it, and `retrieve` could return a node the corpus no longer has.
+The next `embed` removes those records and says how many it removed.
+Run `yidam embed` and then `yidam index-build` once to clear an index built before this.
+`embed --no-catalog` now removes the catalog records an earlier run wrote.
+A node that fails to parse keeps its last record, as before.
+`embed --dry-run` still writes and removes nothing.
+
+### An MCP tool argument of the wrong type is refused
+
+**A `tools/call` argument whose JSON type its tool's `inputSchema` does not declare is now a tool error (#1624).**
+
+It used to be read as absent, so `"k": "20"`, `20.0` and `-1` each answered with the default `k`.
+`propose` with `"dry_run": "true"` used to write the branch a dry run exists to avoid.
+The error names the argument and its type: `invalid argument: k must be a non-negative integer, got "20"`.
+An absent argument, or one sent as `null`, still takes its default.
+A client that sent a count as a string or a float now sends it as an integer.
+
+### The TypeScript and Python SDKs read markers the way the CLI does
+
+**`parse_markers`, `scan_markers` and `update_regen` now give the same answer in all three SDKs (#1620).**
+
+The Rust SDK and the CLI are unchanged.
+In TypeScript and Python, a line now ends only at a newline.
+Whitespace is now the Unicode `White_Space` set that Rust's `str::trim` uses.
+So U+0085 counts as whitespace, and U+FEFF and U+001C to U+001F do not.
+A TEMPLATE line that does not close is now scanned for an inline REGEN block.
+A file holding these characters may now report different markers from either SDK.
+Most files hold none of them and read exactly as before.
+
+### A catalog entry saved with CRLF line endings is read
+
+**Frontmatter written with CRLF line endings is now read, so lint may report findings it missed (#1618).**
+
+Before, such an entry read as having no header, and every check of its fields was silent.
+Expect new findings on those entries. The catalog audit now fills the columns it showed as blank.
+A column-zero line that only starts with `---`, such as `----`, no longer closes the header.
+A header with nothing between its two `---` lines now reads as an empty header.
+
+### A date that does not exist is no longer read as a later day
+
+**A `retrieved:` date must be a real `YYYY-MM-DD` day before a TTL counts from it (#1617).**
+
+`2024-02-31` was read as 2 March, and `2024-2-3` as 3 February.
+Neither is read now, so the entry has no date to measure against.
+`lint` reports such an entry under a TTL as `catalog-expired`, and `doctor` and `due` count it.
+The finding says nothing records when the entry was fetched, though the field is there.
+Correct the date, with a month and day of two digits each.
+`doctor` also warns on a vendored-prelude pin date of that kind, where it gave an age.
+
+### A tonpa.toml that does not parse is an error
+
+**A `.yidam/tonpa.toml` with a syntax error no longer reads as a file declaring no dependencies (#1616).**
+
+`yidam doctor` fails its `corpora` check and names the file, line and column.
+`yidam lint` refuses to run until the file parses.
+`yidam gather`, `query --dependency` and `derive check` refuse it too.
+`migrate pins` reports it as blocked.
+A repository with no `tonpa.toml` still declares nothing, and nothing changes for it.
+A file that was quietly ignored before now stops these commands, so run `yidam doctor` after upgrading.
+
+### `migrate` and `rename` refuse an edit they cannot make, and keep CRLF
+
+**`yidam migrate` and `yidam rename` now refuse a planned edit they cannot write, and write nothing (#1614).**
+
+Before, such an edit was dropped, and the summary and commit subject still counted it.
+`rename` hit this on a markdown link with a title, such as `[x](entry.md "title")`.
+That link was left pointing at the old name.
+A file saved with CRLF line endings now keeps them, and only the edited lines change.
+A blocked `migrate` no longer prints `Error: migrate: blocked` under its refusal.
+It still exits 1, as a blocked `rename` does.
+
+### `cycle` blocks on a baseline that `lint` fails
+
+**`cycle` and the editor read `.yidam/lint-baseline.yml` through the gate `lint` uses (#1613).**
+
+`cycle` reported nothing blocked on a baseline whose `expire_record` named no decision record.
+It now lists a `lint` block for it, and `cycle --strict` fails.
+The same holds when the record states another `expire_after`.
+A baseline that does not parse was read as empty, and is now a `lint` block too.
+The editor shows that parse error once and keeps the findings it last published.
+Run `yidam lint` to see the failure, then correct `expire_record` or the file.
+
+### A source pack's request permits gzip
+
+**`catalog-fetch` sends `Accept-Encoding: gzip` to a publisher, and holds a gzip-coded answer decoded (#1603).**
+
+A server that refused an uncompressed request, such as eCFR's versioner, now answers.
+A server that already answered uncompressed sends the same bytes, so its records keep their sha256.
+A server may gzip its answer unasked, as an S3 object stored with `Content-Encoding: gzip` does.
+Such an answer was held compressed and is now held decoded.
+Its next fetch records a new sha256, of the content rather than of its coding.
+A body that is itself a gzip file is still held as served.
+That is a body served as `application/gzip`, or at a `.gz` or `.tgz` path.
+Decoding stops once a body passes 200 times the bytes sent, past a 64 MiB floor, and nothing is held.
+Vault, bundle and cluster downloads still keep the stored bytes exactly, since reqwest decodes nothing in this build.
+
+### A step can declare the outputs that carry its input commit
+
+**`stamps_input_commit` names an output whose consumer requires `$YIDAM_INPUT_COMMIT` (#1598, #1600).**
+
+A re-run compares that output with the commit masked, so an unchanged answer writes a note, not a commit.
+`yidam doctor` reports such an output as declared and no longer warns about it.
+It warns about a declared output that no longer carries the commit.
+Each entry is a path, not a glob, and a `writes` glob must cover it.
+An older `yidam` refuses a manifest that uses the key, so update the pinned binary first.
+See [RFC-0052 §2.7](rfcs/0052-receipt-revalidation.md).
+
+### A pack's credential names the host it is sent to
+
+**An `auth` entry takes `host`, and is sent only on a request to that host (#1596).**
+
+`source check` now refuses a pack reaching two or more hosts with an unscoped credential.
+Add `host = "<the publisher's host>"` to each entry in such a pack.
+An unset scoped variable leaves the pack ready, and only requests to that host are refused.
+See [Source packs](source-packs.md).
+
+### `catalog-fetch --archive` reads the capture it adds
+
+**Each added `wayback:` location now gets its own artifact record in the same commit (#1589).**
+
+The report's archived row gains `sha256` and `matches`.
+`matches` says whether the capture's bytes equal the source's.
+A mismatch never fails the run; an unreadable capture is added with `matches` null.
+A listed capture with no record from its location is read on the next run.
+That covers captures added before this release, and reads that failed.
+`matches` is null for a paginated source, whose capture is one page.
+A digest is now skipped only when held from the same location.
+A held record with no `from:` still blocks the digest from any location.
+The report and the commit body say when that happens.
+The `superseded` clock now counts a digest per location.
+A location whose bytes change to another location's is a new edition.
+See [`catalog-fetch`](cli-reference.md).
+
+### `lint` names a set `escalate_after`
+
+If `.yidam/config.toml` sets `[lint] escalate_after`, `yidam lint` now opens its report with one line.
+The line names the key, its value and its file.
+`--format json` carries the value as `gate.escalate_after`, absent when unset.
+A corpus without the key sees no change.
+A script that reads the text report's first line should skip this one.
+See [configuration.md](configuration.md#a-set-value-is-named-where-the-build-fails).
+
+### `catalog-fetch --archive` asks for the capture nearest the retrieved date
+
+**The Wayback lookup now sends the `retrieved:` date of the bytes the entry holds (#1366).**
+
+A re-run can add a different, older capture than before. New bytes still ask for today's.
+The added location's description names the date asked for beside the capture date.
+`--archive=url` also looks up `kind: url` locations. Bare `--archive` is unchanged.
+A run that finds nothing to look up now says so on stderr.
+See [`catalog-fetch`](cli-reference.md).
+
+### The `courts` source pack
+
+**The template ships `courts` 0.1.0, for court opinions and dockets (#1344).**
+`courtlistener:` reads CourtListener's clusters, opinions and dockets, such as `courtlistener:clusters/105221`.
+`caselaw:` reads a case from the Caselaw Access Project's static volumes, such as `caselaw:us/347/0483-01`.
+See [Source packs](source-packs.md).
+
+**`courtlistener:` needs `COURTLISTENER_TOKEN`, and sends it only to `www.courtlistener.com`.**
+A `caselaw:` case needs no token, so the pack is ready without one.
+
+**What changes for you: nothing, until you pin it.**
+Add `courts@^0.1` under `prelude_sources`, then run `mise run yidam-vendor-update`.
+
+### The `socrata` source pack
+
+**The template ships `socrata` 0.1.0, for open-data portals (#1344).**
+`socrata:` reads a dataset on any Socrata portal, such as `socrata:data.cdc.gov/bi63-dtpu`.
+Its metadata names the rows as a `socrata-rows:` location, read page by page to the last row.
+`arcgis:` reads every feature of an ArcGIS REST layer, such as `arcgis:sampleserver6.arcgisonline.com/arcgis/rest/services/Census/MapServer/0`.
+See [Source packs](source-packs.md).
+
+**A portal keeps no earlier version of a dataset.**
+What was read is what the digest records, so the pack sets `ttl_days` to 90.
+
+**What changes for you: nothing, until you pin it.**
+Add `socrata@^0.1` under `prelude_sources`, then run `mise run yidam-vendor-update`.
+
+### The `us-federal` source pack
+
+**The template ships `us-federal` 0.2.0, for federal law and statistics (#1344).**
+`ecfr:` reads a CFR section as it stood on a date, such as `ecfr:2024-01-01/40/60.1`.
+`govinfo:` reads a GovInfo package's record, and names its PDF as a `govinfo-pdf:` location.
+`uscode:` reads one US Code title, pinned to the release point that was read.
+`fec:`, `fec-filing:`, `bls:`, `census:` and `census-api:` read FEC, BLS and Census records.
+`eia:`, `irs:`, `nces:` and `ncei:` read an EIA, IRS, NCES or NCEI file by its path (#1608).
+`irs-990:` reads one year's IRS 990 e-file index or zip, by `<year>/<file>`.
+See [Source packs](source-packs.md).
+
+**The FEC and the Census Data API need a key.**
+Set `FEC_API_KEY` and `CENSUS_API_KEY`. Each is sent only to its own API host.
+
+**What changes for you: nothing, until you pin it.**
+Add `us-federal@^0.2` under `prelude_sources`, then run `mise run yidam-vendor-update`.
+
 ## cli/v0.27.0
 
 ### A plan lands once, as one commit per verb
