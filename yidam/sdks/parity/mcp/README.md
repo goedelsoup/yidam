@@ -1023,7 +1023,8 @@ capability-not-supported error, and its cases are skipped rather than passed.
 the same way `equalsAt` always did; a single segment means what it has always meant. This
 arrived with `query`, whose response is the first with structure below the top level — a
 harness that could only assert on top-level keys would have had its cases written against a
-flattened response, which is a second shape for one answer.
+flattened response, which is a second shape for one answer. `fields` asserts a key is
+present, so a dotted name holding null passes it, and a missing parent is a failure (#2048).
 
 **`absentAt` lists dotted paths whose last key must not be present** (#2025). The other
 assertions cannot say it: a harness that reads a missing key as null, as most JSON libraries
