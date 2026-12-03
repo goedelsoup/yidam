@@ -64,14 +64,14 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
     // apart — RFC-0032 §4.5, and #781, which is that digest arriving. `shadowed` reads the
     // copy on disk under the declared name whether or not `tonpa.lock` names it: an unlocked
     // copy is not read by the graph (#1995), but it is still a second corpus claiming the name.
-    let shadowed = crate::deps::shadowed(root);
+    let shadowed = crate::deps::shadowed(root, &config);
 
     // An unpacked bundle whose `manifest.yml` does not parse. Read here rather than inferred
     // from a missing field, because absence is legitimate in this format and unreadable is not
     // — and the check just above is one of the things it silently switches off: `shadowed`
     // compares `genesis_hash` and is documented to stay quiet when either side is unknown, so a
     // manifest nobody could read reads as a bundle that declined to say which corpus it is.
-    let unreadable = crate::deps::unreadable_manifests(root);
+    let unreadable = crate::deps::unreadable_manifests(root, &config);
 
     for (name, dep) in &config.dependencies {
         // A path dependency is read where it sits and has nothing to fetch, which is exactly

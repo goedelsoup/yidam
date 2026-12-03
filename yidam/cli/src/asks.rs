@@ -177,35 +177,33 @@ pub struct Pinned {
     pub since: Option<i64>,
 }
 
-/// Every declared dependency's current pin, and the files that read could not use.
+/// Every declared dependency's current pin, and the lock where that read could not use it.
 #[derive(Debug, Default, PartialEq)]
 pub struct Pins {
     /// Keyed by dependency name. A dependency read live from a sibling's working tree has no
     /// pin and maps to `None`.
     pub by_name: BTreeMap<String, Option<Pinned>>,
-    /// `tonpa.toml` and `tonpa.lock`, repo-relative, where the file is there and could not be
-    /// read or parsed. An absent file is not here: no lock is nothing locked yet.
-    pub unread: Vec<String>,
+    /// `tonpa.lock`, repo-relative, where the file is there and could not be read or parsed.
+    /// An absent lock is not here: no lock is nothing locked yet.
+    pub unread: Option<String>,
 }
 
 /// Every declared dependency's current pin, keyed by name.
 ///
 /// The lock's `commit` is preferred to the declaration's `rev`, because the lock is what was
 /// actually installed. The declaration is read where nothing is locked yet.
-pub fn pins(root: &Path) -> Pins {
-    // Best-effort, both files: `due`'s clock reports and never fails. An unparseable
-    // `tonpa.toml` is `doctor`'s failure and `lint`'s refusal (#1616); an unparseable lock is
-    // `doctor`'s failure, and every pin here then falls back to the declaration (#1657). The
-    // file that could not be read is returned, so the clock says so beside its count (#1665).
-    let mut unread = Vec::new();
-    let config_path = crate::paths::tonpa_config_path(root);
-    let config = crate::deps::load_config(&config_path).unwrap_or_else(|_| {
-        unread.push(rel(root, &config_path));
-        Default::default()
-    });
+///
+/// `config` is the caller's loaded `tonpa.toml`. It is not read here, because a file that does
+/// not load has no best-effort reading: read as declaring nothing, no ask is compared, and the
+/// count beside it is zero for a reason that is not the corpus's (#2009).
+pub fn pins(root: &Path, config: &crate::deps::TonpaConfig) -> Pins {
+    // Best-effort over the lock: an unparseable one is `doctor`'s failure, and every pin here
+    // then falls back to the declaration (#1657). The lock is returned where it could not be
+    // read, so the clock says so beside its count (#1665).
+    let mut unread = None;
     let lock_path = crate::paths::tonpa_lock_path(root);
     let lock = crate::deps::load_lock(&lock_path).unwrap_or_else(|_| {
-        unread.push(rel(root, &lock_path));
+        unread = Some(rel(root, &lock_path));
         Default::default()
     });
     let by_name = config
@@ -258,6 +256,11 @@ mod tests {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
+    }
+
+    /// The fixture's `tonpa.toml`, loaded as [`pins`]'s caller loads it.
+    fn declared(root: &Path) -> crate::deps::TonpaConfig {
+        crate::deps::load_config(&crate::paths::tonpa_config_path(root)).unwrap()
     }
 
     #[test]
@@ -336,8 +339,8 @@ mod tests {
             ".yidam/tonpa/tonpa.lock",
             "[[package]]\nname = \"locked\"\nurl = \"../l\"\nsha256 = \"x\"\ncommit = \"cccc\"\nrev = \"cccc\"\n",
         );
-        let p = pins(tmp.path());
-        assert!(p.unread.is_empty(), "{:?}", p.unread);
+        let p = pins(tmp.path(), &declared(tmp.path()));
+        assert_eq!(p.unread, None);
         let p = p.by_name;
         assert_eq!(p["locked"].as_ref().unwrap().commit, "cccc");
         assert_eq!(p["declared"].as_ref().unwrap().commit, "bbbb");
@@ -356,26 +359,17 @@ mod tests {
             ".yidam/tonpa.toml",
             "[dependencies.declared]\npath = \"../d\"\nrev = \"bbbb\"\n",
         );
-        let unlocked = pins(tmp.path());
-        assert!(unlocked.unread.is_empty(), "absent is not unread");
+        let config = declared(tmp.path());
+        let unlocked = pins(tmp.path(), &config);
+        assert_eq!(unlocked.unread, None, "absent is not unread");
         write(tmp.path(), ".yidam/tonpa/tonpa.lock", "[[package\n");
         assert!(crate::deps::load_lock(&crate::paths::tonpa_lock_path(tmp.path())).is_err());
-        let broken = pins(tmp.path());
+        let broken = pins(tmp.path(), &config);
         assert_eq!(broken.by_name, unlocked.by_name);
-        assert_eq!(broken.unread, vec![".yidam/tonpa/tonpa.lock"]);
+        assert_eq!(broken.unread.as_deref(), Some(".yidam/tonpa/tonpa.lock"));
         assert_eq!(
             unlocked.by_name["declared"].as_ref().unwrap().commit,
             "bbbb"
         );
-    }
-
-    /// The same for the config, where it reads as declaring nothing.
-    #[test]
-    fn an_unparseable_tonpa_toml_declares_nothing_and_is_named() {
-        let tmp = tempfile::tempdir().unwrap();
-        write(tmp.path(), ".yidam/tonpa.toml", "[dependencies.declared\n");
-        let p = pins(tmp.path());
-        assert!(p.by_name.is_empty(), "{:?}", p.by_name);
-        assert_eq!(p.unread, vec![".yidam/tonpa.toml"]);
     }
 }

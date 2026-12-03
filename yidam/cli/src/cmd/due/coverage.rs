@@ -389,12 +389,15 @@ type Read = (Vec<u8>, String, Format);
 /// Read a pinned registry from its file at the pin's `commit` (RFC-0051 §6). Nothing is
 /// fetched or cached: the commit is the read, so the figure and the catalog clock describe
 /// the same bytes.
-fn read_pin(root: &Path, entry: &str, loc: &CatalogLocation) -> Result<Read, String> {
+fn read_pin(
+    root: &Path,
+    deps: &crate::deps::TonpaConfig,
+    entry: &str,
+    loc: &CatalogLocation,
+) -> Result<Read, String> {
     use crate::cmd::lint::pins;
     let (commit, file) = pins::shape(loc).map_err(|why| format!("`{entry}`'s pin: {why}"))?;
-    let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root))
-        .map_err(|e| format!("`{entry}`'s pin cannot be read: {e:#}"))?;
-    let dir = match pins::place(root, loc.repo.as_deref(), &config) {
+    let dir = match pins::place(root, loc.repo.as_deref(), deps) {
         pins::Place::Dir(d) => d,
         pins::Place::Unchecked(why) | pins::Place::Unresolved(why) => {
             return Err(format!("`{entry}`'s pin cannot be read: {why}"))
@@ -475,6 +478,7 @@ fn read_artifact(
 /// one TTL read, not seven.
 pub(crate) fn read_universe(
     root: &Path,
+    deps: &crate::deps::TonpaConfig,
     decl: &CoverageConfig,
     instances: &[Node],
     stale: &dyn Fn(&str) -> Option<String>,
@@ -610,7 +614,7 @@ pub(crate) fn read_universe(
     let fm = parse_frontmatter(&text);
     let locations = fm.location.as_deref().unwrap_or_default();
     let read = match pinned(locations, decl.resource.as_deref()) {
-        Some(loc) => read_pin(root, &entry, loc),
+        Some(loc) => read_pin(root, deps, &entry, loc),
         None => read_artifact(&entry, &fm, locations, decl.resource.as_deref(), cache),
     };
     let (bytes, what, format) = match read {

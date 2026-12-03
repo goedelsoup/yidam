@@ -10,7 +10,8 @@ It drafted a proposal saying a cited dependency "is not installed".
 Now both print the error `lint` prints, naming the file and the line in it.
 The `propose` and `cycle` tools of `yidam serve --mcp` return it as an error.
 `yidam hook session-start` prints no brief beside such a file.
-`yidam due` still answers beside it.
+`yidam due` still answers beside the lock and `authorship.yml`.
+A `tonpa.toml` that does not load stops it too (#2009).
 A missing file is not an error, as before.
 
 **What changes for you: fix the line the error names, then run the command again.**

@@ -439,7 +439,11 @@ pub(crate) fn citing_nodes(root: &Path) -> HashMap<std::path::PathBuf, Vec<Strin
 }
 
 /// Read every entry in `root`'s catalog.
-pub(crate) fn read(root: &Path) -> Reading {
+///
+/// `config` is the caller's loaded `tonpa.toml`, not read here: a file that does not load is
+/// the caller's error to carry, and read as declaring nothing it left every pin under `repo:`
+/// unread (#2009).
+pub(crate) fn read(root: &Path, config: &crate::deps::TonpaConfig) -> Reading {
     let dir = yidam_catalog_dir(root);
     let entries: Vec<(std::path::PathBuf, Vec<CatalogArtifact>)> = walk_md_files(&dir)
         .into_iter()
@@ -465,10 +469,6 @@ pub(crate) fn read(root: &Path) -> Reading {
         return out;
     }
     let citing = citing_nodes(root);
-    // `due` reads this and reports rather than fails; an unparseable file is `doctor`'s
-    // failure and `lint`'s refusal (#1616).
-    let config =
-        crate::deps::load_config(&crate::paths::tonpa_config_path(root)).unwrap_or_default();
 
     for (path, _) in entries {
         let rel = path
@@ -493,7 +493,7 @@ pub(crate) fn read(root: &Path) -> Reading {
             )
         });
         let moves = pin_moves(&history);
-        let Ok(moved) = latest_changed_move(root, &moves, &config) else {
+        let Ok(moved) = latest_changed_move(root, &moves, config) else {
             out.unread += 1;
             continue;
         };
