@@ -266,7 +266,8 @@ corpus, and one must not arrive as a side effect of the other.
 `edge-standing-unheld` reads an edge's standing against the ones its **own endpoints** declare.
 A node's standing here is a top-level property its class declared `type: claim` — the node's
 own grade, not the weakest marker in its prose. A node that declares no such property has no standing and
-is compared to nothing. The end an edge is measured against is the **weaker** of the two that
+is compared to nothing. **Neither is a node whose label begins with `?`**: a question's grade says
+whether it is answered, not what an edge into it rests on. The end an edge is measured against is the **weaker** of the two that
 declare one, and the edge's own standing is the **strongest** it spells. It never gates.
 [why](GRAPH.evidence.md#edge-standing-unheld)
 
