@@ -4,7 +4,7 @@
 They count distinct nodes of a target class, leaving an instance for `out` and arriving for `in`.
 
 `edge-cardinality-exceeded` is an error and gates.
-It fires when an instance reaches two nodes through a `one` or `zero-or-one` edge.
+It fires when an instance reaches more than one node through a `one` or `zero-or-one` edge.
 A corpus that declares a bound its links already break fails the gate on the first lint.
 Remove the extra links, or declare the bound `many` or `one-or-more`.
 

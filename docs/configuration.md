@@ -1164,7 +1164,7 @@ Absent bounds nothing. See RFC-0072.
 
 Two checks count each instance's links against a valid bound. They count distinct nodes that are
 instances of a target class. For `out`, that is the nodes an instance links to. For `in`, it is
-the nodes linking to it. `edge-cardinality-exceeded` is an error: two nodes reached through `one`
+the nodes linking to it. `edge-cardinality-exceeded` is an error: more than one node reached through `one`
 or `zero-or-one`. `edge-cardinality-unmet` warns when no node is reached through `one` or
 `one-or-more`. It does not gate.
 
