@@ -1,7 +1,7 @@
 {
   "tool": "licensed_edges",
   "capability": "ontology",
-  "why": "An edge that declares `cardinality:` carries it as written, so an agent about to write a second link through a relationship bounded to `one` sees the bound before the gate reports it (RFC-0072 §6). `enables` declares `many`. `relates-to` declares none and carries no `cardinality` key, which is the shape every edge had before contract 0.43.0.",
+  "why": "An edge that declares `cardinality:` carries it as written, so an agent about to write a second link through a relationship bounded to `one` sees the bound before the gate reports it (RFC-0072 §6). `enables` declares `many`. `relates-to` declares none and carries no `cardinality` key, which is the shape every edge had before contract 0.43.0. `absentAt` holds that: a `cardinality` sent as null or as an empty string is a key that is present, and the contract says an edge declaring no bound has none.",
   "call": { "class": "concept" },
   "expect": {
     "fields": ["class", "declares_edges", "edges", "note"],
@@ -9,6 +9,7 @@
       "edges.0.relationship": "enables",
       "edges.0.cardinality": "many",
       "edges.1.relationship": "relates-to"
-    }
+    },
+    "absentAt": ["edges.1.cardinality"]
   }
 }

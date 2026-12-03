@@ -913,18 +913,6 @@ fn array<'a>(response: &'a Value, path: &str, tool: &str, why: &str) -> &'a Vec<
         .unwrap_or_else(|| panic!("{tool}.{path} is not an array\n{why}\n{response}"))
 }
 
-/// Assert one case's expectations.
-///
-/// Shape and invariants only: never a score. A score is a property of a model, and a
-/// contract that pinned one would fail on every server that legitimately embeds differently
-/// — which is the thing `degraded` exists to report rather than forbid.
-///
-/// **Every name here is a dotted path**, not just `equalsAt`'s. `query` is the first tool
-/// whose response has structure below the top level — `cost.nodes_read`, `anchor.entries`,
-/// `steps.0.classes` — and a harness that could only assert on top-level keys would have had
-/// its cases written against a flattened response, which is a second shape for one answer. A
-/// single segment resolves to exactly what `response[name]` used to, so the existing cases
-/// mean what they meant.
 /// #1225's acceptance: every path the `paths` tool returns, sent back through the `query`
 /// tool, returns a result whose `node` is `to`.
 ///
@@ -978,10 +966,110 @@ fn every_path_the_tool_returns_returns_the_target_through_query() {
     );
 }
 
+/// Every key an `expect` block may hold. `refused` is read before [`check_case`] runs, because
+/// a refusal has no `structuredContent` to check.
+///
+/// A key outside this list is a failure and not a no-op. Before #2025 a case could carry an
+/// assertion this harness did not read, and it passed here while saying something nothing
+/// checked — which is how a case's `why` comes to claim more than its `expect`.
+const ASSERTIONS: &[&str] = &[
+    "fields",
+    "equals",
+    "equalsAt",
+    "nonEmpty",
+    "count",
+    "each",
+    "everyItemHas",
+    "absentAt",
+    "refused",
+];
+
+/// The keys of an `expect` block this harness does not read.
+fn unknown_assertions(case: &Value) -> Vec<String> {
+    case["expect"]
+        .as_object()
+        .map(|expect| {
+            expect
+                .keys()
+                .filter(|k| !ASSERTIONS.contains(&k.as_str()))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Every case asserts only what the harness reads, including the cases a capability skips.
+#[test]
+fn every_case_expects_only_what_the_harness_asserts() {
+    for case in contract_cases() {
+        assert!(
+            case["expect"].is_object(),
+            "`{}` has no `expect` object\n{}",
+            case["tool"],
+            case["why"]
+        );
+        let unknown = unknown_assertions(&case);
+        assert!(
+            unknown.is_empty(),
+            "`{}` expects {unknown:?}, which this harness does not assert — a case that passes \
+             on an assertion nobody runs says more than it checks\n{}",
+            case["tool"],
+            case["why"]
+        );
+    }
+}
+
+/// Whether the key at a dotted path is present in a response. A key holding null is present.
+///
+/// [`at`] cannot answer this: indexing a `serde_json::Value` by a missing key gives null, so
+/// `"cardinality": null` and no `cardinality` at all read the same through it. The parent must
+/// exist, or a path that names nothing (`edges.9.cardinality` on two edges) would pass as
+/// absent and assert nothing.
+fn present(response: &Value, path: &str) -> Result<bool, String> {
+    let (parent, last) = match path.rsplit_once('.') {
+        Some((parent, last)) => (at(response, parent), last),
+        None => (response, path),
+    };
+    match parent {
+        Value::Object(map) => Ok(map.contains_key(last)),
+        Value::Array(items) => last
+            .parse::<usize>()
+            .map(|i| i < items.len())
+            .map_err(|_| format!("`{path}` names a key of an array")),
+        _ => Err(format!(
+            "`{path}`'s parent is not an object or an array, so its absence asserts nothing"
+        )),
+    }
+}
+
+/// Assert one case's expectations.
+///
+/// Shape and invariants only: never a score. A score is a property of a model, and a
+/// contract that pinned one would fail on every server that legitimately embeds differently
+/// — which is the thing `degraded` exists to report rather than forbid.
+///
+/// **Every name here is a dotted path**, not just `equalsAt`'s. `query` is the first tool
+/// whose response has structure below the top level — `cost.nodes_read`, `anchor.entries`,
+/// `steps.0.classes` — and a harness that could only assert on top-level keys would have had
+/// its cases written against a flattened response, which is a second shape for one answer. A
+/// single segment resolves to exactly what `response[name]` used to, so the existing cases
+/// mean what they meant.
+///
+/// **`absentAt` is the one assertion about a key that is not there** (#2025). Every other
+/// assertion reads through [`at`], where a missing key and a null read the same, so a case
+/// could say a key is absent and pin nothing. `absentAt` lists dotted paths whose last key must
+/// not be present; a key holding null is present, which is exactly the shape it exists to tell
+/// apart.
 fn check_case(case: &Value, response: &Value) {
     let tool = case["tool"].as_str().unwrap();
     let expect = &case["expect"];
     let why = case["why"].as_str().unwrap_or("");
+
+    let unknown = unknown_assertions(case);
+    assert!(
+        unknown.is_empty(),
+        "{tool}: the case expects {unknown:?}, which this harness does not assert\n{why}"
+    );
 
     if let Some(fields) = expect["fields"].as_array() {
         for f in fields {
@@ -1047,6 +1135,90 @@ fn check_case(case: &Value, response: &Value) {
             }
         }
     }
+    if let Some(paths) = expect.get("absentAt") {
+        let paths = paths
+            .as_array()
+            .unwrap_or_else(|| panic!("{tool}: `absentAt` is a list of dotted paths\n{why}"));
+        for p in paths {
+            let path = p.as_str().unwrap();
+            let found = present(response, path)
+                .unwrap_or_else(|e| panic!("{tool}.{path}: {e}\n{why}\n{response}"));
+            assert!(
+                !found,
+                "{tool}.{path} is present and the case says it is absent — a key holding null \
+                 is present\n{why}\n{response}"
+            );
+        }
+    }
+}
+
+/// Whether [`check_case`] fails on this response, and with what message.
+///
+/// The panic hook is left alone: it is global to the test binary, and swapping it here would
+/// silence a test failing on another thread. The expected panics print into this test's
+/// captured output and nowhere else.
+fn check_case_fails(case: &Value, response: &Value) -> Option<String> {
+    std::panic::catch_unwind(|| check_case(case, response))
+        .err()
+        .map(|payload| {
+            payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default()
+        })
+}
+
+/// `absentAt` fails on a key that is there, whatever it holds — null and the empty string
+/// included, which are the two shapes #2025 names — and passes only where the key is missing.
+#[test]
+fn absent_at_fails_on_a_key_that_is_present_even_holding_null() {
+    let case = json!({
+        "tool": "licensed_edges",
+        "why": "",
+        "call": {},
+        "expect": {"absentAt": ["edges.1.cardinality"]}
+    });
+    let with = |cardinality: Option<Value>| {
+        let mut unbounded = json!({"relationship": "relates-to", "target": "concept"});
+        if let Some(v) = cardinality {
+            unbounded["cardinality"] = v;
+        }
+        json!({"edges": [{"relationship": "enables", "cardinality": "many"}, unbounded]})
+    };
+
+    assert_eq!(check_case_fails(&case, &with(None)), None);
+    for held in [Value::Null, json!(""), json!("one")] {
+        let failure = check_case_fails(&case, &with(Some(held.clone())))
+            .unwrap_or_else(|| panic!("`absentAt` passed a `cardinality` holding {held}"));
+        assert!(
+            failure.contains("edges.1.cardinality is present"),
+            "{failure}"
+        );
+    }
+
+    // A path that names nothing is not an absence: on one edge there is no `edges.1`.
+    let one_edge = json!({"edges": [{"relationship": "enables", "cardinality": "many"}]});
+    let failure = check_case_fails(&case, &one_edge).expect("a missing parent passed as absent");
+    assert!(failure.contains("asserts nothing"), "{failure}");
+
+    // A top-level key works the same way.
+    let top = json!({"tool": "t", "why": "", "expect": {"absentAt": ["note"]}});
+    assert_eq!(check_case_fails(&top, &json!({"class": "c"})), None);
+    assert!(check_case_fails(&top, &json!({"note": null})).is_some());
+}
+
+/// An assertion this harness does not read fails the case rather than passing it unread.
+#[test]
+fn an_unknown_assertion_fails_the_case() {
+    let case = json!({
+        "tool": "licensed_edges",
+        "why": "",
+        "expect": {"absentAT": ["edges.1.cardinality"]}
+    });
+    let failure = check_case_fails(&case, &json!({"edges": []}))
+        .expect("an assertion the harness does not read passed");
+    assert!(failure.contains("absentAT"), "{failure}");
 }
 
 /// Every frozen tool has a row in the document that tells an agent when to reach for it.
