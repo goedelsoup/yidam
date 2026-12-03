@@ -10,7 +10,7 @@ pub const EDGE_CARDINALITY_EXCEEDED: CheckSpec = CheckSpec {
     severity: Severity::Error,
     rationale: "A class that declares `cardinality: one` or `zero-or-one` on a relationship and \
          direction has said each instance reaches at most one node by it. An instance that \
-         reaches two is making a statement the class rules out, and a warehouse join through \
+         reaches more than one is making a statement the class rules out, and a warehouse join through \
          that relationship fans out where it was promised it would not. The count is of \
          distinct nodes at the other end that are instances of a declared target class: for \
          `out`, the nodes the instance links to; for `in`, the nodes linking to it. Two links \

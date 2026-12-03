@@ -108,7 +108,7 @@ against it:
 | `metric-declaration-invalid` | a `metrics:` entry nobody could compute | yes |
 | `metric-sums-a-ratio` | a `sum` metric over a property whose `unit` is a percentage or ratio | no |
 | `edge-cardinality-invalid` | an edge `cardinality:` outside the four, or entries of one relationship and direction disagreeing | yes |
-| `edge-cardinality-exceeded` | an instance reaching two nodes through a `one` or `zero-or-one` edge | yes |
+| `edge-cardinality-exceeded` | an instance reaching multiple nodes through a `one` or `zero-or-one` edge | yes |
 | `edge-cardinality-unmet` | an instance reaching no node through a `one` or `one-or-more` edge | no |
 
 A standing in an undeclared property is counted by nothing. `claim-property-undeclared` never
