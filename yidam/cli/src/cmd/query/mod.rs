@@ -92,9 +92,10 @@ pub struct Graph {
     /// The repository this corpus was loaded from.
     ///
     /// Carried so an *absent* answer can ask a question a present one never needs to: whether
-    /// an installed dependency holds what this corpus does not (#283). The look is lazy and
-    /// happens only when the answer came back empty, which is the one time it is worth a
-    /// directory walk per package.
+    /// an installed dependency holds what this corpus does not (#283). [`Context::now`] reads
+    /// the dependency set `tonpa.lock` names from here; the look into each package's corpus is
+    /// lazy and happens only when the answer came back empty, which is the one time it is
+    /// worth a directory read per package.
     pub root: std::path::PathBuf,
     /// Installed dependencies, when the caller asked to query across them (`--across`, #268).
     ///
@@ -144,11 +145,11 @@ impl Graph {
     /// A dependency's `universal.yml` is read from its own bundle, not inherited from here:
     /// a corpus-wide property declaration is that corpus's, and applying this repository's to
     /// a dependency's nodes would accept property names it never declared.
-    pub fn across(root: &std::path::Path) -> Self {
-        Self {
-            across: Self::foreign(root),
+    pub fn across(root: &std::path::Path) -> anyhow::Result<Self> {
+        Ok(Self {
+            across: Self::foreign(root)?,
             ..Self::load(root)
-        }
+        })
     }
 
     /// The foreign half alone.
@@ -156,9 +157,12 @@ impl Graph {
     /// Split out so a caller that already holds a local [`Graph`] pays only for what it does
     /// not have. `serve --mcp` is that caller: it loads the corpus once at startup and would
     /// otherwise re-read every local instance file to obtain a set of *dependencies*.
-    pub fn foreign(root: &std::path::Path) -> Vec<Foreign> {
+    ///
+    /// A `tonpa.lock` that does not load is an error (#1995): read as no dependencies, a
+    /// query across them would answer for this corpus alone under `scope: across`.
+    pub fn foreign(root: &std::path::Path) -> anyhow::Result<Vec<Foreign>> {
         let overlay = crate::corpus::Overlay::default();
-        crate::deps::resolved(root)
+        Ok(crate::deps::resolved(root)?
             .into_iter()
             .map(|dep| {
                 let dir = dep.corpus_dir;
@@ -180,7 +184,7 @@ impl Graph {
                     package: dep.name,
                 }
             })
-            .collect()
+            .collect())
     }
 }
 
@@ -319,29 +323,38 @@ pub(crate) fn rejected_report(
 /// the most expensive thing this command can do, and the overwhelming majority of queries
 /// never anchor. A parse that fails twice costs nothing worth measuring; a corpus that decodes
 /// its embeddings on every `yidam query reach` does.
-pub fn run(root: &std::path::Path, text: &str, opts: &Options) -> QueryReport {
+///
+/// An error only when `tonpa.lock` does not load (#1995): the dependency set is read for an
+/// empty answer's offer to look next door, and a lock that names nothing readable would make
+/// that offer silently absent.
+pub fn run(root: &std::path::Path, text: &str, opts: &Options) -> Result<QueryReport> {
     run_scoped(root, text, opts, false)
 }
 
 /// [`run`], over every installed dependency's corpus as well (`--across`, #268).
-pub fn run_across(root: &std::path::Path, text: &str, opts: &Options) -> QueryReport {
+pub fn run_across(root: &std::path::Path, text: &str, opts: &Options) -> Result<QueryReport> {
     run_scoped(root, text, opts, true)
 }
 
 /// Two named entry points rather than a boolean at every call site: `run(root, q, o)` and
 /// `run(root, q, o, true)` read the same at a glance and mean opposite things about whether a
 /// foreign node can appear in the answer.
-fn run_scoped(root: &std::path::Path, text: &str, opts: &Options, across: bool) -> QueryReport {
+fn run_scoped(
+    root: &std::path::Path,
+    text: &str,
+    opts: &Options,
+    across: bool,
+) -> Result<QueryReport> {
     let graph = match across {
-        true => Graph::across(root),
+        true => Graph::across(root)?,
         false => Graph::load(root),
     };
     let anchored = lang::parse(text).is_ok_and(|q| q.steps.iter().any(|s| s.anchor.is_some()));
     if !anchored {
-        return run_on(&Context::now(&graph, None), text, opts);
+        return Ok(run_on(&Context::now(&graph, None)?, text, opts));
     }
-    match load_index(root) {
-        Ok(retrieval) => run_on(&Context::now(&graph, Some(&retrieval)), text, opts),
+    Ok(match load_index(root) {
+        Ok(retrieval) => run_on(&Context::now(&graph, Some(&retrieval))?, text, opts),
         // Not a degraded anchor: a degraded one loaded fine and will answer badly. This is an
         // index that could not be read at all, and answering the class scan instead would be
         // answering a different question under the query the caller typed.
@@ -355,7 +368,7 @@ fn run_scoped(root: &std::path::Path, text: &str, opts: &Options, across: bool) 
             // The present tense: `run_scoped` is the working-tree path.
             None,
         ),
-    }
+    })
 }
 
 /// Build the report against the corpus as it stood at one commit.
@@ -397,6 +410,8 @@ pub fn run_at(
             revision: &revision,
             head: &head_schema,
         }),
+        // A dependency set has no history, so a past commit's empty answer offers none.
+        installed: Vec::new(),
     };
     Ok(run_on(&ctx, text, opts))
 }
@@ -511,6 +526,7 @@ pub fn run_between(
                 revision: &revision,
                 head: &head_schema,
             }),
+            installed: Vec::new(),
         };
         let (report, answer) = run_checked(&ctx, text, &parsed, opts);
         let key = (report.rejected.as_ref().map(|r| r.code), answer);
@@ -572,15 +588,36 @@ pub struct Context<'a> {
     /// The historical ontology decides — it is the schema that commit's data obeys — and this
     /// is what keeps "decides" from meaning "silently picks".
     pub history: Option<History<'a>>,
+    /// The dependencies an empty answer may offer to look in, read with the corpus: empty
+    /// for a past commit and for a query that already spanned them.
+    pub installed: Vec<crate::deps::ResolvedDependency>,
 }
 
 impl<'a> Context<'a> {
-    /// The working tree.
-    pub fn now(graph: &'a Graph, retrieval: Option<&'a Retrieval>) -> Self {
+    /// The working tree, and the dependency set as `tonpa.lock` names it now.
+    ///
+    /// An error when that lock does not load (#1995), rather than a context with no
+    /// dependencies: an empty answer would then omit the offer to look next door.
+    pub fn now(graph: &'a Graph, retrieval: Option<&'a Retrieval>) -> Result<Self> {
+        let installed = match graph.across.is_empty() {
+            true => crate::deps::resolved(&graph.root)?,
+            false => Vec::new(),
+        };
+        Ok(Self::served(graph, retrieval, installed))
+    }
+
+    /// The working tree, with a dependency set the caller already read: `serve`'s, from its
+    /// startup snapshot, so a tool call never reads `tonpa.lock`.
+    pub fn served(
+        graph: &'a Graph,
+        retrieval: Option<&'a Retrieval>,
+        installed: Vec<crate::deps::ResolvedDependency>,
+    ) -> Self {
         Context {
             graph,
             retrieval,
             history: None,
+            installed,
         }
     }
 
@@ -1220,8 +1257,9 @@ fn answer(
         // report and *then* fails, or every rejection it specifies is invisible.
         Scope::At(rev) => run_at(root, &rev, text, opts)
             .unwrap_or_else(|e| rejected_report(text, history_unreadable(e), None)),
-        Scope::Across => run_across(root, text, opts),
-        Scope::Now => run(root, text, opts),
+        // Propagated: a `tonpa.lock` that does not load is not a rejection of the query.
+        Scope::Across => run_across(root, text, opts)?,
+        Scope::Now => run(root, text, opts)?,
     };
     let rejected = report.rejected.is_some();
     crate::report::gate(root, format, report, !rejected, |r| {
@@ -1618,7 +1656,7 @@ mod tests {
     #[test]
     fn a_typed_hop_answers_and_reports_its_cost() {
         let dir = fixture();
-        let report = run(dir.path(), "reach -measured-by-> gage", &opts());
+        let report = run(dir.path(), "reach -measured-by-> gage", &opts()).unwrap();
         assert!(report.rejected.is_none(), "{:?}", report.rejected);
         assert_eq!(report.matched, 1);
         assert_eq!(
@@ -1635,7 +1673,7 @@ mod tests {
     #[test]
     fn an_unknown_class_is_a_diagnosis_and_not_an_empty_result() {
         let dir = fixture();
-        let report = run(dir.path(), "gauge", &opts());
+        let report = run(dir.path(), "gauge", &opts()).unwrap();
         let rejection = report.rejected.expect("must be rejected");
         assert_eq!(rejection.code, "unknown-class");
         assert!(rejection.message.contains("gage"), "{}", rejection.message);
@@ -1645,7 +1683,7 @@ mod tests {
     #[test]
     fn a_query_that_matches_nothing_is_not_a_rejection() {
         let dir = fixture();
-        let report = run(dir.path(), "reach[regulated=no]", &opts());
+        let report = run(dir.path(), "reach[regulated=no]", &opts()).unwrap();
         assert!(report.rejected.is_none());
         assert_eq!(report.matched, 0);
     }
@@ -1653,7 +1691,7 @@ mod tests {
     #[test]
     fn a_parse_error_is_reported_on_the_contract_rather_than_as_prose() {
         let dir = fixture();
-        let report = run(dir.path(), "reach -measured-by->", &opts());
+        let report = run(dir.path(), "reach -measured-by->", &opts()).unwrap();
         assert_eq!(report.rejected.unwrap().code, "parse");
     }
 
@@ -1667,7 +1705,8 @@ mod tests {
             dir.path(),
             r#"reach~"outlet works" -measured-by-> gage"#,
             &opts(),
-        );
+        )
+        .unwrap();
         assert!(report.rejected.is_none(), "{:?}", report.rejected);
         let anchor = report
             .anchor
@@ -1721,6 +1760,7 @@ mod tests {
             ".yidam/tonpa/upstream/corpus/concept/routing.yml",
             "class: concept\nlabel: Upstream routing\n",
         );
+        crate::deps::test_lock::lock(dir.path(), &["upstream"]);
         dir
     }
 
@@ -1741,7 +1781,7 @@ mod tests {
     #[test]
     fn a_query_that_did_not_ask_cannot_see_a_dependency() {
         let dir = with_dependency();
-        let report = run(dir.path(), "concept", &opts());
+        let report = run(dir.path(), "concept", &opts()).unwrap();
         assert_eq!(report.scope, "local");
         assert_eq!(report.matched, 2);
     }
@@ -1752,7 +1792,7 @@ mod tests {
     #[test]
     fn across_attributes_every_result_including_the_local_ones() {
         let dir = with_dependency();
-        let report = run_across(dir.path(), "concept", &opts());
+        let report = run_across(dir.path(), "concept", &opts()).unwrap();
         assert_eq!(report.scope, "across");
         assert_eq!(report.matched, 4);
         assert_eq!(
@@ -1767,7 +1807,7 @@ mod tests {
     #[test]
     fn a_foreign_id_is_qualified_so_a_collision_is_two_answers() {
         let dir = with_dependency();
-        let report = run_across(dir.path(), "concept", &opts());
+        let report = run_across(dir.path(), "concept", &opts()).unwrap();
         let nodes: Vec<&str> = report
             .results
             .iter()
@@ -1789,7 +1829,7 @@ mod tests {
              relationship: relates-to\n",
         )
         .unwrap();
-        let report = run_across(dir.path(), "concept -relates-to-> concept", &opts());
+        let report = run_across(dir.path(), "concept -relates-to-> concept", &opts()).unwrap();
         assert_eq!(report.matched, 1, "{:?}", report.results);
         assert_eq!(
             report.results[0]["node"],
@@ -1810,7 +1850,7 @@ mod tests {
             dir.path().join(".yidam/tonpa/upstream/corpus/note.ont.yml"),
         )
         .unwrap();
-        let report = run_across(dir.path(), "concept", &opts());
+        let report = run_across(dir.path(), "concept", &opts()).unwrap();
         assert_eq!(report.matched, 2, "the local answer survives");
         let excluded = report
             .diagnostics
@@ -1831,7 +1871,7 @@ mod tests {
     #[test]
     fn across_over_no_dependencies_still_says_it_looked() {
         let dir = fixture();
-        let report = run_across(dir.path(), "reach", &opts());
+        let report = run_across(dir.path(), "reach", &opts()).unwrap();
         // No dependencies are installed, so there is nothing to widen to — and the report is
         // honest that this is a local answer rather than claiming a scope it did not have.
         assert_eq!(report.scope, "local");
@@ -1842,7 +1882,7 @@ mod tests {
     #[test]
     fn the_text_report_marks_a_foreign_row() {
         let dir = with_dependency();
-        let rendered = render(&run_across(dir.path(), "concept", &opts()));
+        let rendered = render(&run_across(dir.path(), "concept", &opts()).unwrap());
         assert!(
             rendered.contains("[upstream] Upstream hydrology"),
             "{rendered}"
@@ -1855,7 +1895,7 @@ mod tests {
     #[test]
     fn an_anchored_across_is_refused_with_the_reason() {
         let dir = with_dependency();
-        let report = run_across(dir.path(), r#"concept~"flow""#, &opts());
+        let report = run_across(dir.path(), r#"concept~"flow""#, &opts()).unwrap();
         assert_eq!(report.rejected.unwrap().code, "anchor-across");
     }
 
@@ -1864,7 +1904,7 @@ mod tests {
     #[test]
     fn an_anchor_on_a_later_step_is_refused_with_the_reason() {
         let dir = fixture();
-        let report = run(dir.path(), r#"reach -measured-by-> gage~"canyon""#, &opts());
+        let report = run(dir.path(), r#"reach -measured-by-> gage~"canyon""#, &opts()).unwrap();
         let rejection = report.rejected.expect("must be rejected");
         assert_eq!(rejection.code, "anchor-not-entry");
         assert_eq!(rejection.step, Some(1));
@@ -1880,8 +1920,8 @@ mod tests {
             "class: reach\nlabel: Canyon\nproperties:\n  regulated: \"no\"\n",
         )
         .unwrap();
-        let scanned = run(dir.path(), "reach", &opts());
-        let anchored = run(dir.path(), r#"reach~"tailwater outlet""#, &opts());
+        let scanned = run(dir.path(), "reach", &opts()).unwrap();
+        let anchored = run(dir.path(), r#"reach~"tailwater outlet""#, &opts()).unwrap();
         assert_eq!(scanned.matched, 2);
         assert_eq!(anchored.matched, 1);
         assert_eq!(
@@ -1900,7 +1940,7 @@ mod tests {
     #[test]
     fn an_unknown_projection_field_is_refused_with_the_known_ones() {
         let dir = fixture();
-        let report = run(dir.path(), "reach", &with(&["colour"], 50));
+        let report = run(dir.path(), "reach", &with(&["colour"], 50)).unwrap();
         let rejection = report.rejected.unwrap();
         assert_eq!(rejection.code, "unknown-field");
         assert!(rejection.message.contains("properties.<name>"));
@@ -1910,7 +1950,7 @@ mod tests {
     #[test]
     fn a_limit_caps_the_projection_and_not_the_count() {
         let dir = fixture();
-        let report = run(dir.path(), "*", &with(&["node", "class", "label"], 1));
+        let report = run(dir.path(), "*", &with(&["node", "class", "label"], 1)).unwrap();
         assert_eq!(report.matched, 2);
         assert_eq!(report.returned, 1);
         assert!(render(&report).contains("showing 1"));
@@ -1925,7 +1965,7 @@ mod tests {
             "class: thing\nlabel: One\n",
         )
         .unwrap();
-        let report = run(dir.path(), "thing", &opts());
+        let report = run(dir.path(), "thing", &opts()).unwrap();
         assert!(report.rejected.is_none());
         assert!(report.unschematised);
         assert!(render(&report).contains("declares no classes"));
@@ -1938,14 +1978,15 @@ mod tests {
             dir.path(),
             "reach",
             &with(&["node", "properties.regulated"], 50),
-        );
+        )
+        .unwrap();
         assert!(render(&report).contains("properties.regulated=yes — outlet works"));
     }
 
     #[test]
     fn the_report_echoes_the_parsed_query_as_structure() {
         let dir = fixture();
-        let report = run(dir.path(), "reach -measured-by-> gage", &opts());
+        let report = run(dir.path(), "reach -measured-by-> gage", &opts()).unwrap();
         assert_eq!(report.steps[0].class, "reach");
         assert_eq!(
             report.steps[0].hop.as_ref().unwrap().relationship,
@@ -1953,5 +1994,17 @@ mod tests {
         );
         assert_eq!(report.steps[0].hop.as_ref().unwrap().direction, "out");
         assert!(report.steps[1].hop.is_none());
+    }
+
+    /// The foreign half alone, as `serve` calls it, is an error beside a `tonpa.lock` that
+    /// does not load (#1995), not an empty set of dependencies.
+    #[test]
+    fn the_foreign_half_is_an_error_beside_a_lock_that_does_not_load() {
+        let dir = fixture();
+        let lock = crate::paths::tonpa_lock_path(dir.path());
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::write(&lock, "[[package]\nname = \n").unwrap();
+        let e = format!("{:#}", Graph::foreign(dir.path()).err().unwrap());
+        assert!(e.contains("tonpa.lock"), "{e}");
     }
 }

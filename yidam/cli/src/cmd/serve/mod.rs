@@ -163,13 +163,15 @@ pub(crate) struct ServerState {
     /// visible to the other. One snapshot is the promise; this keeps it.
     ///
     /// **`None` when nothing is installed**, so a repository with no dependencies pays
-    /// nothing. The detection is a directory listing, not a corpus walk. Note that a server
+    /// nothing. The detection reads `tonpa.lock` and `tonpa.toml`, not a corpus walk (#1995),
+    /// and a lock that does not load stops the server at startup. Note that a server
     /// with dependencies already walks them at startup for `retrieve` (`dep_nodes` above),
     /// so this is a marginal cost on a path that was never free.
     pub graph_across: Option<crate::cmd::query::Graph>,
     /// Every installed dependency, as `check_citation` needs to see it (#357).
     ///
-    /// Its pins and kinds come from `.yidam/tonpa/` and `.yidam/tonpa.toml`; its node text is
+    /// Its names come from `.yidam/tonpa/tonpa.lock` and `.yidam/tonpa.toml` (#1995), its pins and
+    /// kinds from the copies under `.yidam/tonpa/` and from `tonpa.toml`; its node text is
     /// [`dep_nodes`](Self::dep_nodes) — the corpus this server already walked at startup, so
     /// there is no second read and no second snapshot moment. A citation checked here is
     /// checked against the same bytes `get_node` would return for the node it names.
@@ -211,6 +213,21 @@ pub(crate) struct ServerState {
 }
 
 impl ServerState {
+    /// The dependency set this server read at startup, as a query's `elsewhere` offer needs it.
+    ///
+    /// From [`Self::dependencies`], so a tool call never reads `tonpa.lock` (#1995): a lock
+    /// broken after startup changes nothing until the restart that reads it.
+    pub(crate) fn installed(&self) -> Vec<crate::deps::ResolvedDependency> {
+        self.dependencies
+            .iter()
+            .map(|(name, dep)| crate::deps::ResolvedDependency {
+                name: name.clone(),
+                corpus_dir: dep.corpus_dir.clone(),
+                kind: dep.kind,
+            })
+            .collect()
+    }
+
     /// Whether the index is behind the working tree — `None` where this server cannot tell.
     ///
     /// Three states and not two, because a projected mirror carries no working git repository
@@ -320,7 +337,7 @@ impl ServerState {
         let model = load_domain_model(root)?;
 
         let nodes = corpus_nodes(&model);
-        let dep_nodes = crate::model::all_dependency_nodes(root);
+        let dep_nodes = crate::model::all_dependency_nodes(root)?;
 
         let skills = model
             .skills
@@ -372,9 +389,10 @@ impl ServerState {
                 .unwrap_or_default(),
         )?;
         let graph = crate::cmd::query::Graph::load(root);
-        // A directory listing decides whether the second corpus load happens at all, so a
-        // repository with no dependencies pays for none of this.
-        let foreign = crate::cmd::query::Graph::foreign(root);
+        // The dependency set `tonpa.lock` names decides whether the second corpus load happens
+        // at all, so a repository with no dependencies pays for none of this. A lock that does
+        // not load is a startup failure, on `corpus_aliases`' reasoning above (#1995).
+        let foreign = crate::cmd::query::Graph::foreign(root)?;
         let graph_across = match foreign.is_empty() {
             true => None,
             false => Some(crate::cmd::query::Graph {
@@ -382,7 +400,7 @@ impl ServerState {
                 ..crate::cmd::query::Graph::load(root)
             }),
         };
-        let dependencies = dependencies(root, &dep_nodes);
+        let dependencies = dependencies(root, &dep_nodes)?;
         let packs = crate::sources::load(root)?;
         let offline_sources = crate::config::load_yidam_config(root)?
             .serve
@@ -586,6 +604,9 @@ pub(crate) fn exposure_warning(
 /// wants. This swaps in the snapshot: `dep_nodes` was already walked for `retrieve`, and its
 /// `content` is the same file text the gate would have read.
 ///
+/// A lock that does not load is an error here, at startup (#1995): every tool call answers
+/// from this snapshot and never reads `tonpa.lock` itself.
+///
 /// The two agree on names by construction — both resolve through [`crate::deps::resolved`] —
 /// so a dependency present in one and absent from the other is not a case that can arise. A
 /// dependency that resolved but whose corpus walked to nothing gets an empty snapshot rather
@@ -595,15 +616,15 @@ pub(crate) fn exposure_warning(
 fn dependencies(
     root: &Path,
     dep_nodes: &[Node],
-) -> std::collections::BTreeMap<String, crate::cmd::lint::citations::Installed> {
+) -> Result<std::collections::BTreeMap<String, crate::cmd::lint::citations::Installed>> {
     let mut by_package = snapshots(dep_nodes);
-    let mut installed = crate::cmd::lint::citations::installed(root);
+    let mut installed = crate::cmd::lint::citations::installed(root)?;
     for (name, dep) in installed.iter_mut() {
         dep.nodes = crate::cmd::lint::citations::Nodes::Snapshot(
             by_package.remove(name).unwrap_or_default(),
         );
     }
-    installed
+    Ok(installed)
 }
 
 /// The startup walk, regrouped as each dependency's `<class>/<name>` → file text.
@@ -1739,5 +1760,22 @@ mod tests {
             .filter_map(|n| n["class"].as_str())
             .collect();
         assert_eq!(classes, ["a", "a", "a", "c"], "{result}");
+    }
+
+    /// A `tonpa.lock` that does not load stops the server at startup (#1995), on one line
+    /// naming it, rather than serving a corpus with no dependencies.
+    #[test]
+    fn startup_is_refused_beside_a_lock_that_does_not_load() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::model::nested_fixture::stage(tmp.path());
+        let lock = crate::paths::tonpa_lock_path(tmp.path());
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::write(&lock, "[[package]\nname = \n").unwrap();
+        let e = match ServerState::load(tmp.path()) {
+            Ok(_) => panic!("a server started beside a lock that does not load"),
+            Err(e) => format!("{e:#}"),
+        };
+        assert_eq!(e.lines().count(), 1, "{e}");
+        assert!(e.contains("tonpa.lock"), "{e}");
     }
 }

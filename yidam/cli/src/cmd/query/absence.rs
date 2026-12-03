@@ -351,11 +351,12 @@ fn values_seen(graph: &Graph, classes: &[String], step: &super::lang::Step) -> S
 ///
 /// A directory read per package and no parsing: the question is whether a corpus this one
 /// merely installed has nodes where this one has none, and the answer is the presence of
-/// `<pkg>/corpus/<class>/*.yml`. Run only on an empty answer.
+/// `<pkg>/corpus/<class>/*.yml`. Run only on an empty answer. The packages are the context's
+/// [`installed`](Context::installed), read with the corpus, so this reads no `tonpa.lock`.
 ///
 /// **Silent in two situations, and both are the same argument.** A query about a past commit
 /// gets no offer: a dependency set has no history — what this repository has is whatever
-/// bundle is unpacked *now* — so pointing at today's packages to explain a past corpus's
+/// `tonpa.lock` names *now* — so pointing at today's packages to explain a past corpus's
 /// silence would be an anachronism dressed as a lead. That is the reason `--across` and
 /// `--at` are refused together, one field further in. And a run that already spanned the
 /// dependency set gets none either: it looked, and "re-run with `--across`" to a caller who
@@ -365,8 +366,8 @@ fn elsewhere(ctx: &Context, classes: &[String]) -> Vec<String> {
     if classes.is_empty() || ctx.at().is_some() || !graph.across.is_empty() {
         return Vec::new();
     }
-    crate::deps::resolved(&graph.root)
-        .into_iter()
+    ctx.installed
+        .iter()
         .filter(|dep| {
             classes.iter().any(|class| {
                 std::fs::read_dir(dep.corpus_dir.join(class))
@@ -379,7 +380,7 @@ fn elsewhere(ctx: &Context, classes: &[String]) -> Vec<String> {
                     .unwrap_or(false)
             })
         })
-        .map(|dep| dep.name)
+        .map(|dep| dep.name.clone())
         .collect()
 }
 
@@ -457,7 +458,7 @@ mod tests {
     }
 
     fn absent(dir: &tempfile::TempDir, query: &str) -> Absence {
-        let report = run(dir.path(), query, &Options::default());
+        let report = run(dir.path(), query, &Options::default()).unwrap();
         assert!(report.rejected.is_none(), "{:?}", report.rejected);
         assert_eq!(
             report.matched, 0,
@@ -576,9 +577,10 @@ mod tests {
     fn an_answer_carries_no_absence_and_neither_does_a_rejection() {
         let dir = fixture();
         assert!(run(dir.path(), "reach", &Options::default())
+            .unwrap()
             .absence
             .is_none());
-        let rejected = run(dir.path(), "raech", &Options::default());
+        let rejected = run(dir.path(), "raech", &Options::default()).unwrap();
         assert!(rejected.rejected.is_some());
         assert!(
             rejected.absence.is_none(),
@@ -606,6 +608,7 @@ mod tests {
             "corpus/note/upstream-note.yml",
             "class: note\nlabel: Upstream note\nproperties:\n  kind: upstream\n",
         );
+        crate::deps::test_lock::lock(dir.path(), &["upstream"]);
         dir
     }
 
@@ -631,7 +634,7 @@ mod tests {
         // The dependency *does* hold `note` instances — the previous test is the proof —
         // and this predicate is one none of them satisfies. So the offer would fire if the
         // spanning run did not suppress it.
-        let report = run_across(dir.path(), "note[kind=absent]", &Options::default());
+        let report = run_across(dir.path(), "note[kind=absent]", &Options::default()).unwrap();
         assert!(report.rejected.is_none(), "{:?}", report.rejected);
         assert_eq!(report.matched, 0);
         let a = report.absence.expect("still empty, still diagnosed");

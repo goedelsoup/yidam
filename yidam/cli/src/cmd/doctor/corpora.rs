@@ -61,7 +61,9 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
     // Two corpora claiming one name, which `deps::resolved` resolves silently in favour of
     // the checkout. Silence is right when they are the same corpus in two forms and wrong
     // when they are not, and only the genesis digest in the unpacked manifest can tell those
-    // apart — RFC-0032 §4.5, and #781, which is that digest arriving.
+    // apart — RFC-0032 §4.5, and #781, which is that digest arriving. `shadowed` reads the
+    // copy on disk under the declared name whether or not `tonpa.lock` names it: an unlocked
+    // copy is not read by the graph (#1995), but it is still a second corpus claiming the name.
     let shadowed = crate::deps::shadowed(root);
 
     // An unpacked bundle whose `manifest.yml` does not parse. Read here rather than inferred
@@ -338,7 +340,7 @@ mod tests {
     }
 
     /// Two corpora under one name, which `deps::resolved` resolves silently in favour of the
-    /// checkout — right when they are the same corpus in two forms, and a wrong answer when
+    /// checkout (or, for a copy `tonpa.lock` does not name, by not reading it, #1995) — right when they are the same corpus in two forms, and a wrong answer when
     /// they are not. Nothing could tell those apart until the manifest carried a genesis
     /// digest (#781): the declared names agree, and `genesis` is a date, which two corpora
     /// created on one day also agree on.

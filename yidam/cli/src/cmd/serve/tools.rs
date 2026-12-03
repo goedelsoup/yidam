@@ -1221,7 +1221,13 @@ fn query(state: &ServerState, args: &Value) -> Result<Value, String> {
     // The `Retrieval` this server loaded at startup — the same one `retrieve` answers from,
     // so the two can never report different reasons for the same degradation. That sharing is
     // the one refactor RFC-0018 asked for, and this is the call site it was asked for.
-    let ctx = crate::cmd::query::Context::now(graph, Some(&state.retrieval));
+    // The dependency set read at startup, never `tonpa.lock` now (#1995). A spanning graph
+    // already reads its dependencies' nodes, so it has no `elsewhere` to offer.
+    let installed = match graph.across.is_empty() {
+        true => state.installed(),
+        false => Vec::new(),
+    };
+    let ctx = crate::cmd::query::Context::served(graph, Some(&state.retrieval), installed);
     let report = crate::cmd::query::run_on(&ctx, text, &opts);
     // **Nothing translates the code, so the roster is what holds it frozen.** This function
     // serialises the CLI's report verbatim, which is the right shape — a second answer to
@@ -1333,7 +1339,8 @@ fn estimate(state: &ServerState, args: &Value) -> Result<Value, String> {
             .unwrap_or(crate::cmd::query::DEFAULT_ANCHOR_K as u64)
             .max(1) as usize,
     };
-    let ctx = crate::cmd::query::Context::now(&state.graph, Some(&state.retrieval));
+    let ctx =
+        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed());
     serde_json::to_value(crate::cmd::estimate::run_on(&ctx, text, &opts)).map_err(|e| e.to_string())
 }
 
@@ -1356,7 +1363,8 @@ fn pack(state: &ServerState, args: &Value) -> Result<Value, String> {
             .unwrap_or(crate::cmd::query::DEFAULT_ANCHOR_K as u64)
             .max(1) as usize,
     };
-    let ctx = crate::cmd::query::Context::now(&state.graph, Some(&state.retrieval));
+    let ctx =
+        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed());
     serde_json::to_value(crate::cmd::pack::run_on(&ctx, text, &opts)).map_err(|e| e.to_string())
 }
 

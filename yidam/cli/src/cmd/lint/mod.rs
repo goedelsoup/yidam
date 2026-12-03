@@ -1132,6 +1132,10 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     // `.yidam/tonpa.toml` likewise (#1616). The pin, ask and prose-commit checks degrade to
     // no dependencies, so a typo in it would read as a corpus that depends on nothing.
     crate::deps::load_config(&crate::paths::tonpa_config_path(&root))?;
+    // `.yidam/tonpa/tonpa.lock` too (#1995): it names every fetched dependency the citation checks
+    // read, and they degrade to none, so a lock that does not load would report every
+    // citation into one as unresolved rather than report the lock.
+    crate::deps::load_lock(&crate::paths::tonpa_lock_path(&root))?;
     let all = run_checks(&root, &opts);
 
     // JSON short-circuits the prose path entirely rather than interleaving with it: the

@@ -333,6 +333,7 @@ fn an_empty_historical_answer_is_diagnosed_and_offered_no_dependency() {
         ".yidam/tonpa/upstream/corpus/note/upstream-note.yml",
         "class: note\nlabel: Upstream note\n",
     );
+    common::lock_names(dir, &["upstream"]);
 
     let now = json(dir, &["note"]);
     assert_eq!(now["matched"], 0);

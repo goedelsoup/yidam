@@ -279,8 +279,13 @@ impl<'a> Input<'a> {
     /// Off disk, in the light build: `--features tonpa` buys the network, and derived-repo CI
     /// downloads a binary rather than compiling one — so a citation check behind that feature
     /// would never run where it counts.
+    ///
+    /// A `tonpa.lock` that does not load degrades to no dependencies here, as `tonpa.toml`
+    /// does, so the editor keeps answering mid-edit. `lint` refuses that lock before it runs
+    /// a check (#1995), so the gate never reports from the empty set.
     pub(crate) fn deps(&self) -> &std::collections::BTreeMap<String, citations::Installed> {
-        self.deps.get_or_init(|| citations::installed(self.root))
+        self.deps
+            .get_or_init(|| citations::installed(self.root).unwrap_or_default())
     }
 
     /// The source packs this repository enables, authored then vendored, a vendored pack an

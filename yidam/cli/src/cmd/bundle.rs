@@ -540,7 +540,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         crate::deps::extract_bundle(&bytes, &crate::paths::tonpa_dir(root).join("dep")).unwrap();
-        let nodes = crate::model::dependency_nodes(root, "dep");
+        crate::deps::test_lock::lock(root, &["dep"]);
+        let nodes = crate::model::dependency_nodes(root, "dep").unwrap();
         let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(ids, nested_fixture::IDS);
         let classes: Vec<&str> = nodes.iter().map(|n| n.class.as_str()).collect();

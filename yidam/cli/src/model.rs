@@ -828,16 +828,17 @@ pub fn corpus_nodes(model: &DomainModel) -> Vec<NodeView> {
 // package manager. So foreign nodes carry their own links for display, no local edge ever
 // resolves to one, and traversal does not cross the boundary.
 
-/// Names of the dependencies installed under `.yidam/tonpa/`, sorted.
+/// Names of the dependencies the graph reads, sorted: each name `tonpa.lock` holds whose copy
+/// is on disk, under the lock's spelling, and each live path dependency (#1995).
 ///
-/// The lock file is not consulted: this answers "what is on disk", which is what a reader
-/// can actually be shown. A declared-but-uninstalled dependency is `tonpa status`'s
-/// question, not this one.
-pub fn dependency_names(root: &Path) -> Vec<String> {
-    crate::deps::resolved(root)
+/// A locked package whose copy is missing is not named: this answers "what a reader can
+/// actually be shown", and a declared-but-uninstalled dependency is `tonpa status`'s
+/// question, not this one. A lock that does not load is an error, not an empty answer.
+pub fn dependency_names(root: &Path) -> anyhow::Result<Vec<String>> {
+    Ok(crate::deps::resolved(root)?
         .into_iter()
         .map(|d| d.name)
-        .collect()
+        .collect())
 }
 
 /// Every corpus instance in one installed dependency, as [`NodeView`]s tagged with its name.
@@ -854,14 +855,14 @@ pub fn dependency_names(root: &Path) -> Vec<String> {
 /// dependency node degrades here the way a local one does. Its outcome is dropped: a
 /// dependency's files are not this repository's to report on, which is the same boundary the
 /// note above draws for edges.
-pub fn dependency_nodes(root: &Path, package: &str) -> Vec<NodeView> {
-    let Some(dep) = crate::deps::resolved(root)
+pub fn dependency_nodes(root: &Path, package: &str) -> anyhow::Result<Vec<NodeView>> {
+    let Some(dep) = crate::deps::resolved(root)?
         .into_iter()
         .find(|d| d.name == package)
     else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    dependency_corpus_nodes(&dep.corpus_dir, package)
+    Ok(dependency_corpus_nodes(&dep.corpus_dir, package))
 }
 
 /// Every node in one dependency's corpus directory, read as [`dependency_nodes`] reads it.
@@ -953,12 +954,12 @@ fn dependency_dir_nodes(
     }
 }
 
-/// Every node from every installed dependency, in dependency-name order.
-pub fn all_dependency_nodes(root: &Path) -> Vec<NodeView> {
-    dependency_names(root)
+/// Every node from every dependency the graph reads, in dependency-name order.
+pub fn all_dependency_nodes(root: &Path) -> anyhow::Result<Vec<NodeView>> {
+    Ok(crate::deps::resolved(root)?
         .iter()
-        .flat_map(|pkg| dependency_nodes(root, pkg))
-        .collect()
+        .flat_map(|d| dependency_corpus_nodes(&d.corpus_dir, &d.name))
+        .collect())
 }
 
 #[cfg(test)]
@@ -1002,8 +1003,9 @@ mod tests {
         fs::create_dir_all(&pkg).unwrap();
         fs::write(pkg.join("manifest.yml"), "name: dep\n").unwrap();
         link_fixture::write(&pkg.join("corpus"));
+        crate::deps::test_lock::lock(tmp.path(), &["dep"]);
 
-        let nodes = dependency_nodes(tmp.path(), "dep");
+        let nodes = dependency_nodes(tmp.path(), "dep").unwrap();
         let n = nodes.iter().find(|n| n.id == "a/n").unwrap();
         assert_eq!(n.links, link_fixture::resolved());
     }
@@ -1199,5 +1201,36 @@ mod genesis_domain_tests {
         );
         assert_eq!(domain_from_genesis("establish: something else"), None);
         assert_eq!(domain_from_genesis(""), None);
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    /// Each reader of the dependency set is an error beside a `tonpa.lock` that does not load
+    /// (#1995), not an empty set, and the error names the lock.
+    #[test]
+    fn each_dependency_reader_is_an_error_beside_a_lock_that_does_not_load() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        crate::deps::test_lock::lock(root, &["upstream"]);
+        let lock = crate::paths::tonpa_lock_path(root);
+        std::fs::write(&lock, "[[package]\nname = \n").unwrap();
+        for (reader, e) in [
+            (
+                "dependency_names",
+                super::dependency_names(root).err().unwrap(),
+            ),
+            (
+                "dependency_nodes",
+                super::dependency_nodes(root, "upstream").err().unwrap(),
+            ),
+            (
+                "all_dependency_nodes",
+                super::all_dependency_nodes(root).err().unwrap(),
+            ),
+        ] {
+            let e = format!("{e:#}");
+            assert!(e.contains("tonpa.lock"), "{reader}: {e}");
+        }
     }
 }

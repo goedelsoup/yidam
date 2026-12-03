@@ -688,6 +688,63 @@ pub fn path_dependencies(corpus: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Name each of `names` in `root`'s `.yidam/tonpa/tonpa.lock`, keeping what it holds.
+///
+/// The graph reads a fetched copy only by a name the lock holds (#1995), so a fixture that
+/// plants a copy by hand writes the lock `tonpa install` would have. The url and hash are
+/// placeholders: nothing a fixture runs fetches or verifies them.
+pub fn lock_names(root: &Path, names: &[&str]) {
+    let path = root.join(".yidam/tonpa/tonpa.lock");
+    let mut lock = yidam::deps::load_lock(&path).unwrap();
+    for name in names {
+        if lock.packages.iter().all(|p| p.name != *name) {
+            lock.packages.push(yidam::deps::LockedPackage {
+                name: (*name).to_string(),
+                url: format!("http://127.0.0.1:1/{name}.yiz"),
+                sha256: "00".to_string(),
+                commit: None,
+                genesis: None,
+                model: None,
+                dims: None,
+                nodes: None,
+                rev: None,
+                export: None,
+                export_sha256: None,
+            });
+        }
+    }
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, toml::to_string(&lock).unwrap()).unwrap();
+}
+
+/// [`lock_names`] for one package at `commit`, with a `bundle.yiz` beside its copy that the
+/// entry's hash matches, replacing any entry of that name.
+///
+/// For a reader that checks the bundle against the lock, as `gather` does for a local peer.
+pub fn lock_bundle(root: &Path, name: &str, commit: &str) {
+    let bundle = format!("{name} at {commit}");
+    let copy = root.join(".yidam/tonpa").join(name);
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(copy.join("bundle.yiz"), &bundle).unwrap();
+    let path = root.join(".yidam/tonpa/tonpa.lock");
+    let mut lock = yidam::deps::load_lock(&path).unwrap();
+    lock.packages.retain(|p| p.name != name);
+    lock.packages.push(yidam::deps::LockedPackage {
+        name: name.to_string(),
+        url: format!("http://127.0.0.1:1/{name}.yiz"),
+        sha256: yidam::deps::sha256_hex(bundle.as_bytes()),
+        commit: Some(commit.to_string()),
+        genesis: None,
+        model: None,
+        dims: None,
+        nodes: None,
+        rev: None,
+        export: None,
+        export_sha256: None,
+    });
+    std::fs::write(&path, toml::to_string(&lock).unwrap()).unwrap();
+}
+
 /// The manifest naming the order an example was written in, if it ships one.
 const HISTORY: &str = "history.toml";
 

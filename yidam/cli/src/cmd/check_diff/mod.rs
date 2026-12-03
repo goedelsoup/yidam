@@ -346,8 +346,10 @@ pub fn check_diff(
     // is a name this repository has a meaning for, and asking about it as unknown is what
     // drove one consumer to mirror 65 sibling class files into its own corpus, names only.
     // Read from where the dependency is read — the unpacked copy, or a live path's checkout —
-    // through the same `deps::resolved` every other reader of a dependency uses.
-    for dep in crate::deps::resolved(&root) {
+    // through the same `deps::resolved` every other reader of a dependency uses. A
+    // `tonpa.lock` that does not load stops the command (#1995): read as no dependencies, it
+    // would ask about every sibling's type as unknown.
+    for dep in crate::deps::resolved(&root)? {
         classes.extend(crate::corpus::read_classes(&dep.corpus_dir));
     }
     // A manifest that exists and cannot be parsed is an error rather than an empty one: a

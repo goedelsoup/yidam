@@ -62,7 +62,9 @@ pub struct CountReport {
 /// `limit: 0` asks for no projection at all. [`query::QueryReport::matched`] is the full count
 /// rather than the projected page — the traversal is what produces it, and `--limit` bounds
 /// only what is shown — so nothing is lost by projecting nothing, and the rows are not built.
-fn answer(root: &Path, text: &str) -> std::result::Result<usize, query::check::Rejection> {
+///
+/// The outer error is [`query::run`]'s: a `tonpa.lock` that does not load (#1995).
+fn answer(root: &Path, text: &str) -> Result<std::result::Result<usize, query::check::Rejection>> {
     let report = query::run(
         root,
         text,
@@ -70,24 +72,24 @@ fn answer(root: &Path, text: &str) -> std::result::Result<usize, query::check::R
             limit: 0,
             ..Default::default()
         },
-    );
-    match report.rejected {
+    )?;
+    Ok(match report.rejected {
         Some(rejection) => Err(rejection),
         None => Ok(report.matched),
-    }
+    })
 }
 
 /// The same answer, in the shape `--format json` publishes.
-fn run_one(root: &Path, text: &str) -> CountReport {
-    let (matched, rejected) = match answer(root, text) {
+fn run_one(root: &Path, text: &str) -> Result<CountReport> {
+    let (matched, rejected) = match answer(root, text)? {
         Ok(n) => (Some(n), None),
         Err(rejection) => (None, Some(rejection)),
     };
-    CountReport {
+    Ok(CountReport {
         query: text.to_string(),
         matched,
         rejected,
-    }
+    })
 }
 
 /// `yidam count [query]` — the number, or the refresh.
@@ -103,7 +105,7 @@ pub fn count(
         return block(root);
     };
     let root = crate::paths::resolve_root(root)?;
-    let report = run_one(&root, text);
+    let report = run_one(&root, text)?;
     let passed = report.rejected.is_none();
     crate::report::gate(&root, format, report, passed, |r| match &r.rejected {
         // Printed, not propagated — the shape `query` states at length. A rejection travelling
@@ -228,9 +230,9 @@ pub fn block(root: Option<&Path>) -> Result<()> {
     let mut answers: BTreeMap<&str, std::result::Result<usize, query::check::Rejection>> =
         BTreeMap::new();
     for b in &blocks {
-        answers
-            .entry(b.query.as_str())
-            .or_insert_with(|| answer(&resolved, &b.query));
+        if let std::collections::btree_map::Entry::Vacant(e) = answers.entry(b.query.as_str()) {
+            e.insert(answer(&resolved, &b.query)?);
+        }
     }
 
     // `(block, rejection)`, so the message below reads the diagnosis it was handed rather than
