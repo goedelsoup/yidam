@@ -1168,6 +1168,12 @@ the nodes linking to it. `edge-cardinality-exceeded` is an error: two nodes reac
 or `zero-or-one`. `edge-cardinality-unmet` warns when no node is reached through `one` or
 `one-or-more`. It does not gate.
 
+**Both are read back as written.** `yidam graph --format json` gives each class a `metrics`
+list and each edge its `cardinality`. A metric is listed when it has a name, valid or not. It
+carries the `unit` of the property its `over` names, except on a `count`. The MCP tool
+`licensed_edges` gives each edge its `cardinality` too. A class that declares neither reads as
+before: the keys are omitted, not empty.
+
 **`outgoing: optional` exempts a class from `orphan-out`.** Some classes end a path: a
 reading, a measurement, a leaf the rest of the graph points at. Their instances link to nothing
 and are complete. Declaring it on the class means `orphan-out` does not fire for any of its

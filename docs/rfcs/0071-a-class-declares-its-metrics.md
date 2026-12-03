@@ -254,8 +254,9 @@ re-aggregation rule for its aggregate from §1. A class with no metric has no se
 
 **The graph report.** Each entry of `classes[]` gains `metrics`: the entries the reader
 kept, as written, each with the inherited `unit` (Open questions, 4). The report's property carries no unit today, so the metric is
-where a reader of the report first sees one. The report schema gains the field, and a
-golden reaches it.
+where a reader of the report first sees one. A class that keeps no entry has no `metrics`
+key. The report schema gains the field. No golden reaches it: the report fixture declares no
+metric. A suite test, `graph_declarations.rs`, reaches it instead.
 
 **Not exported.** No BigQuery DDL is written for a metric. A metric is a query over a table,
 not a column of it, and BigQuery has no declaration for one that is not a view (§8). No

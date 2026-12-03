@@ -2454,6 +2454,18 @@ fn declarations(
 /// instead of here, and `NO_REPORT` says why `index-verify` cannot run at all.
 const UNREACHED: &[(&str, &str)] = &[
     (
+        "classes[].edges[].cardinality",
+        "`graph` emits it only for an edge that declares `cardinality:`, and this fixture's \
+         ontology declares none. Declaring one would move every golden graded against its \
+         commit. `graph_declarations.rs` declares one and holds every emitted path to this \
+         schema (RFC-0072 §5)",
+    ),
+    (
+        "classes[].metrics",
+        "`graph` emits it only for a class that declares `metrics:` — see \
+         `classes[].edges[].cardinality` (RFC-0071 §5)",
+    ),
+    (
         "checks[].offers[].record",
         "`doctor` names a record only on an offer the repository declined under \
          `[doctor.declined]`, and this fixture declines nothing. `upgrade_offers.rs` stages a \

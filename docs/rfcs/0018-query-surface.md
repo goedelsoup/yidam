@@ -52,7 +52,7 @@ Three things in it are not obvious and are the reason the RFC is longer than the
 
 `walk_neighbors` chains outbound and inbound edges unconditionally and filters on neither
 relationship nor direction
-([`graph.rs:204-213`](../../yidam/cli/src/cmd/graph.rs#L204-L213)):
+([`graph.rs:283-292`](../../yidam/cli/src/cmd/graph.rs#L283-L292)):
 
 ```rust
 let outward = edges.iter().filter(|(from, _, _)| *from == current) …
@@ -253,7 +253,7 @@ citation and one an edge. A query naming the wrong one must not silently return 
 is what the next section is for.
 
 Note also that this is **not** the set `graph.rs` reports: `neighbors` keeps in-corpus links
-whose target file does not exist ([`neighbors_data`](../../yidam/cli/src/cmd/graph.rs#L379-L400)
+whose target file does not exist ([`neighbors_data`](../../yidam/cli/src/cmd/graph.rs#L464-L485)
 filters on `resolved`, not on `exists`). A query cannot walk an edge to a file that is not
 there, so it filters on `exists`. The two readers disagree, and this RFC picks the narrower
 one deliberately rather than by accident.

@@ -195,7 +195,9 @@ the bound, and a note under the table says that those rows count together. A row
 exists because another class declared the edge shows no bound.
 
 **The graph report.** Each declared edge in `classes[].edges` gains `cardinality` when
-declared, as written. The report schema gains the field, and a golden reaches it.
+declared, as written, and is omitted when not. The report schema gains the field. No golden
+reaches it: the report fixture declares no bound, and declaring one would move every golden
+graded against it. A suite test, `graph_declarations.rs`, reaches it instead.
 
 **Not exported.** No BigQuery constraint is written: a link table has no column that a
 `UNIQUE` or `NOT NULL` could hold to a bound across two tables, and BigQuery does not
