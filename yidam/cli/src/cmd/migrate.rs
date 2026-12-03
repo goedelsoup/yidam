@@ -399,6 +399,59 @@ fn top_level_blocks(text: &str) -> Vec<&str> {
         .collect()
 }
 
+/// For each line of a class or instance file, whether it is a key at the first level of the
+/// top-level `properties:` block: a key of one item of a class's property list, or a key of
+/// an instance's property mapping.
+///
+/// A line nested deeper is not, whatever it spells. A `list` property's `fields:` are
+/// properties with `name:` lines of their own (RFC-0050), and an instance's list items and
+/// mapping values carry keys of their own; a field that shares the property's name is a
+/// different thing (#2031).
+///
+/// The level is read off the file rather than assumed. A class list's dash column is the
+/// first item's, and an item's keys sit at the column its first key does, after the `- `; an
+/// instance's keys sit at the column of the first line under `properties:`. A `- ` line is
+/// never a key at the level, which is what keeps a sequence written at its key's own column
+/// — `fields:` then `- name: order` beneath it — out.
+fn property_level(text: &str) -> Vec<bool> {
+    let mut dash: Option<usize> = None;
+    let mut keys: Option<usize> = None;
+    let mut first = true;
+    text.lines()
+        .zip(top_level_blocks(text))
+        .map(|(line, block)| {
+            let trimmed = line.trim_start();
+            let indent = line.len() - trimmed.len();
+            if block != "properties" || trimmed.is_empty() || trimmed.starts_with('#') {
+                return false;
+            }
+            let item = trimmed == "-" || trimmed.starts_with("- ");
+            if indent == 0 && !item {
+                // The `properties:` line itself: whatever follows is its first level.
+                (dash, keys, first) = (None, None, true);
+                return false;
+            }
+            if std::mem::take(&mut first) && item {
+                dash = Some(indent);
+            }
+            if item && dash == Some(indent) {
+                // A new item of the class's list. Its first key may share the dash's line or,
+                // after a bare `-`, open the next one.
+                let rest = &trimmed[1..];
+                let key = rest.trim_start();
+                if key.is_empty() || key.starts_with('#') {
+                    keys = None;
+                    return false;
+                }
+                keys = Some(indent + 1 + rest.len() - key.len());
+                return true;
+            }
+            let level = *keys.get_or_insert(indent);
+            !item && indent == level
+        })
+        .collect()
+}
+
 /// A mapping key line — `  <name>:` — with the key's byte range.
 ///
 /// Used for the instance side of a property rename, where the property *is* the key.
@@ -842,17 +895,21 @@ fn plan_property_rename(
 
     // The declaration, and each metric's `over:` and `by:` that names it (RFC-0071 §6). A
     // metric's own `name:` is not a property's name and is never rewritten, even when it
-    // happens to spell the old one.
+    // happens to spell the old one; nor is a `list` property's field's (#2031).
     let ont = ont_path(corpus, class);
     let ont_rel = rel(root, &ont);
     let text = std::fs::read_to_string(&ont).unwrap_or_default();
     let mut lines = vec![];
     let mut references = 0;
-    for (i, (line, block)) in text.lines().zip(top_level_blocks(&text)).enumerate() {
-        let keys: &[&str] = if block == "metrics" {
-            &["over", "by"]
-        } else {
-            &["name"]
+    let scan = text
+        .lines()
+        .zip(top_level_blocks(&text))
+        .zip(property_level(&text));
+    for (i, ((line, block), top)) in scan.enumerate() {
+        let keys: &[&str] = match (block, top) {
+            ("metrics", _) => &["over", "by"],
+            (_, true) => &["name"],
+            _ => &[],
         };
         if keys
             .iter()
@@ -886,20 +943,50 @@ fn plan_property_rename(
         ));
         return;
     }
-    for line in lines {
-        push_edit(&mut report.edits, &ont_rel, line, old, new);
+    // The parse found the property, so a scan that did not — a flow-style item, `- {name:
+    // city, type: string}` — would rename every instance and leave the declaration behind.
+    if lines.len() == references {
+        report.blocked.push(format!(
+            "`{class}` declares `{old}` on a line migrate cannot rewrite — write each property \
+             as a block mapping, one key per line, and migrate again"
+        ));
+        return;
     }
 
     // Every instance carrying it. The property is a mapping *key* on the instance and a
-    // `name:` value on the class — the same rename, two different shapes.
+    // `name:` value on the class — the same rename, two different shapes. Only a key at the
+    // first level of `properties:` is the property; a list item's or a value's own key that
+    // spells it is not (#2031).
+    let mut keys = vec![];
     for path in instances_of(corpus, class) {
         let file = rel(root, &path);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        for (i, line) in text.lines().enumerate() {
-            if mapping_key_on(line, old).is_some() {
-                push_edit(&mut report.edits, &file, i + 1, old, new);
+        let before = keys.len();
+        for (i, (line, top)) in text.lines().zip(property_level(&text)).enumerate() {
+            if top && mapping_key_on(line, old).is_some() {
+                keys.push((file.clone(), i + 1));
             }
         }
+        // The same cross-check as the declaration's: a key the parse reads and the scan
+        // cannot place — a flow mapping, a quoted key — is refused rather than left behind.
+        let carried = crate::parse::parse_instance(&text)
+            .properties
+            .is_some_and(|m| m.contains_key(serde_yaml::Value::String(old.to_string())));
+        if carried && keys.len() == before {
+            report.blocked.push(format!(
+                "{file}: `{old}` is written on a line migrate cannot rewrite — write \
+                 `properties:` as a block mapping, one key per line, and migrate again"
+            ));
+        }
+    }
+    if !report.blocked.is_empty() {
+        return;
+    }
+    for line in lines {
+        push_edit(&mut report.edits, &ont_rel, line, old, new);
+    }
+    for (file, line) in keys {
+        push_edit(&mut report.edits, &file, line, old, new);
     }
 }
 
@@ -3227,5 +3314,128 @@ mod tests {
         let r = plan(&root, &corpus, &property_retype("note", "string"));
         assert!(r.blocked.is_empty(), "{:?}", r.blocked);
         assert_eq!(r.edits.len(), 1);
+    }
+
+    // ── nested fields (#2031) ────────────────────────────────────────────────────────
+
+    /// A `place` declaring `city`, and a `list` property `stops` whose record also has a
+    /// `city` field (RFC-0050). The two share a name and nothing else.
+    const PLACE: &str = "class: place\nproperties:\n  - name: city\n    type: string\n  \
+                         - name: stops\n    type: list\n    fields:\n      - name: order\n        \
+                         type: number\n      - name: city\n        type: string\n";
+
+    /// `PLACE` and its instances, written as given, ready for `place.city` to be renamed.
+    fn placed(ont: &str, instances: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let (t, root, corpus) = corpus();
+        std::fs::create_dir_all(corpus.join("place")).unwrap();
+        std::fs::write(corpus.join("place.ont.yml"), ont).unwrap();
+        for (name, text) in instances {
+            std::fs::write(corpus.join("place").join(name), text).unwrap();
+        }
+        (t, root, corpus)
+    }
+
+    fn city_to_town() -> Operation {
+        Operation::PropertyRename {
+            class: "place".into(),
+            old: "city".into(),
+            new: "town".into(),
+        }
+    }
+
+    /// Rename `place.city` to `town`, and read back each file the rename was handed.
+    fn renamed(ont: &str, instances: &[(&str, &str)]) -> (String, Vec<String>) {
+        let (_t, root, corpus) = placed(ont, instances);
+        let mut r = plan(&root, &corpus, &city_to_town());
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &corpus, &city_to_town(), &mut r).unwrap();
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        let read = |p: PathBuf| std::fs::read_to_string(p).unwrap();
+        (
+            read(corpus.join("place.ont.yml")),
+            instances
+                .iter()
+                .map(|(name, _)| read(corpus.join("place").join(name)))
+                .collect(),
+        )
+    }
+
+    /// The top-level property is renamed and the list's field of the same name is not, on
+    /// either side — including an item whose first key is the field (`- city: …`), which
+    /// the old scan skipped while renaming its sibling items.
+    #[test]
+    fn a_property_rename_leaves_a_list_field_of_the_same_name_alone() {
+        let first_key =
+            "class: place\nproperties:\n  stops:\n    - city: Cusco\n      order: 1\n    \
+                         - city: Puno\n      order: 2\n  city: Lima\n";
+        let second_key =
+            "class: place\nproperties:\n  city: Lima\n  stops:\n    - order: 1\n      \
+                          city: Cusco\n";
+        let (ont, insts) = renamed(PLACE, &[("a.yml", second_key), ("b.yml", first_key)]);
+        assert_eq!(
+            ont,
+            PLACE.replacen("  - name: city\n", "  - name: town\n", 1),
+            "{ont}"
+        );
+        assert_eq!(insts[0], second_key.replace("  city: Lima", "  town: Lima"));
+        assert_eq!(insts[1], first_key.replace("  city: Lima", "  town: Lima"));
+    }
+
+    /// The first level is read off the file, not assumed to be two spaces: a list at column
+    /// 0 under `properties:`, a nested sequence at its key's own column, and an instance
+    /// indented by four.
+    #[test]
+    fn a_property_rename_reads_the_level_from_the_indentation_written() {
+        let ont = "class: place\nproperties:\n- name: stops\n  type: list\n  fields:\n  \
+                   - name: city\n    type: string\n- name: city\n  type: string\n";
+        let inst = "class: place\nproperties:\n    stops:\n    - city: Cusco\n    \
+                    city: Lima  # the capital\n";
+        let (out, insts) = renamed(ont, &[("a.yml", inst)]);
+        assert_eq!(
+            out,
+            ont.replace("\n- name: city", "\n- name: town"),
+            "{out}"
+        );
+        assert_eq!(insts[0], inst.replace("    city: Lima", "    town: Lima"));
+    }
+
+    /// A `city` key under `links:` or inside a value's own mapping is not the property.
+    #[test]
+    fn a_property_rename_leaves_a_key_outside_the_property_mapping_alone() {
+        let inst = "class: place\nproperties:\n  city: Lima\n  seat:\n    city: Cusco\n\
+                    links:\n  - target: ../x.yml\n    city: Puno\n";
+        let (_, insts) = renamed(PLACE, &[("a.yml", inst)]);
+        assert_eq!(insts[0], inst.replace("  city: Lima", "  town: Lima"));
+    }
+
+    /// The parse reads a property the line scan cannot reach — a flow mapping on either
+    /// side — and the rename is refused with nothing written rather than done by halves.
+    #[test]
+    fn a_property_rename_the_scan_cannot_place_is_refused() {
+        let flow_class = PLACE.replace(
+            "  - name: city\n    type: string\n  - name: stops",
+            "  - {name: city, type: string}\n  - name: stops",
+        );
+        assert_ne!(flow_class, PLACE);
+        let (_t, root, corpus) = placed(&flow_class, &[]);
+        let r = plan(&root, &corpus, &city_to_town());
+        assert!(
+            r.blocked.iter().any(|b| b.contains("cannot rewrite")),
+            "{:?}",
+            r.blocked
+        );
+        assert!(r.edits.is_empty(), "{:?}", r.edits);
+
+        let flow_inst = "class: place\nproperties: {city: Lima}\n";
+        let (_t, root, corpus) = placed(PLACE, &[("a.yml", flow_inst)]);
+        let r = plan(&root, &corpus, &city_to_town());
+        assert!(
+            r.blocked
+                .iter()
+                .any(|b| b.contains("place/a.yml") && b.contains("cannot rewrite")),
+            "{:?}",
+            r.blocked
+        );
+        assert!(r.edits.is_empty(), "{:?}", r.edits);
     }
 }
