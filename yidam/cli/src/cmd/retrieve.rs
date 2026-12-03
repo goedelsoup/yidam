@@ -58,10 +58,22 @@ pub fn retrieve(root: Option<&std::path::Path>, query: &str, opts: Options) -> R
                 .unwrap_or("retrieve failed")
         );
     }
-    let payload: serde_json::Value = envelope["content"][0]["text"]
+    let mut payload: serde_json::Value = envelope["content"][0]["text"]
         .as_str()
         .and_then(|t| serde_json::from_str(t).ok())
         .ok_or_else(|| anyhow::anyhow!("the retrieve envelope carried no JSON payload"))?;
+
+    // **A stale index is said, on every channel the answer leaves by (#2063).** `degraded`
+    // reports an index that cannot be used; it never reported one that is merely behind the
+    // corpus, and a behind index answers from a mixed state — ranked partly on the live files
+    // and shown as the passages indexed before the edit. `doctor` and `index-status` already
+    // measure it; the command that serves the results did not. Set on the CLI's report and not
+    // on the MCP tool's payload, so the contract is untouched: `null` where no index answered.
+    let stale = stale_nodes_served(&root, &payload);
+    payload["stale_nodes"] = serde_json::json!(stale);
+    if let Some(n) = stale.filter(|n| *n > 0) {
+        eprintln!("{}", stale_notice(n));
+    }
 
     // **Emitted, then failed.** A rejection is an answer and not a crash, so it is rendered
     // in whichever format was asked for — `cmd::query` states the rule in as many words: a
@@ -79,6 +91,24 @@ pub fn retrieve(root: Option<&std::path::Path>, query: &str, opts: Options) -> R
             render(query, opts.r#where.as_deref(), p, &state.corpus_aliases)
         )
     })
+}
+
+/// How many corpus files have changed since the index that answered was built — `None` when no
+/// index answered (a keyword answer, a rejection), because a count of zero would claim a
+/// freshness nothing measured.
+fn stale_nodes_served(root: &std::path::Path, payload: &serde_json::Value) -> Option<usize> {
+    if payload["degraded"] != serde_json::Value::Bool(false) || payload["rejected"].is_object() {
+        return None;
+    }
+    let status = crate::cmd::status::index_status_data(root);
+    status.meta_present.then_some(status.stale_nodes)
+}
+
+fn stale_notice(n: usize) -> String {
+    format!(
+        "index is stale: {n} corpus file(s) changed since it was built, so passage text may \
+         differ from the node; run `yidam index-build`"
+    )
 }
 
 /// The human rendering.
@@ -109,6 +139,9 @@ fn render(
 
     if let Some(reason) = payload["degraded_reason"].as_str() {
         let _ = writeln!(out, "  degraded: {reason}");
+    }
+    if let Some(n) = payload["stale_nodes"].as_u64().filter(|n| *n > 0) {
+        let _ = writeln!(out, "  {}", stale_notice(n as usize));
     }
     if let Some(rejected) = payload["rejected"].as_object() {
         let _ = writeln!(
@@ -340,5 +373,21 @@ mod tests {
         });
         let out = render("x", None, &payload, &aliases(&[]));
         assert!(out.contains("rejected: unknown-corpus"), "{out}");
+    }
+
+    /// A count of changed files reaches the reader in the text, and zero and null say nothing.
+    #[test]
+    fn a_stale_index_is_named_and_a_fresh_one_is_not() {
+        let base = json!({"scope": "local", "degraded": false, "degraded_reason": null,
+                          "rejected": null, "absence": null, "results": []});
+        let mut stale = base.clone();
+        stale["stale_nodes"] = json!(2);
+        let out = render("x", None, &stale, &aliases(&[]));
+        assert!(out.contains("index is stale: 2 corpus file(s)"), "{out}");
+        for fresh in [json!(0), json!(null)] {
+            let mut p = base.clone();
+            p["stale_nodes"] = fresh;
+            assert!(!render("x", None, &p, &aliases(&[])).contains("stale"));
+        }
     }
 }
