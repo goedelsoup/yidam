@@ -1,0 +1,12 @@
+# Where this skill is for, what it calls and where it stops (RFC-0075).
+# Read by yidam/cli/tests/suite/claude_plugin.rs, and by nothing at runtime.
+state = "corpus"
+calls = ["cycle", "propose", "check_subject"]
+
+[[stop]]
+when = "Stop when the first `next` item is a `person` act, or `next` is empty."
+ends = "handed-back"
+
+[[stop]]
+when = "Undo it, say what happened, and stop"
+ends = "undone"

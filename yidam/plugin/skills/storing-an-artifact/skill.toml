@@ -1,0 +1,8 @@
+# Where this skill is for, what it calls and where it stops (RFC-0075).
+# Read by yidam/cli/tests/suite/claude_plugin.rs, and by nothing at runtime.
+state = "corpus"
+calls = []
+
+[[stop]]
+when = "Say what was refused; do not edit the file to clear it."
+ends = "refused"

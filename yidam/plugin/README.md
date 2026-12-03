@@ -22,10 +22,10 @@ work only the CLI does:
 |---|---|---|
 | `starting-a-corpus` | there being a corpus at all | nothing — the server is not running yet |
 | `starting-a-session` | choosing what to work on | `cycle`, `propose` |
-| `running-a-round` | working the loop rather than one task | `cycle`, then each `tool` act's `argv` |
+| `running-a-round` | working the loop rather than one task | `cycle`, then each `tool` act's `argv`; `propose` to draft commits, `check_subject` for their subjects |
 | `writing-a-corpus-commit` | a commit subject | `check_subject` |
 | `tagging-a-claim` | an evidence tag | `claim_tags` |
-| `linking-a-node` | a link between nodes | `licensed_edges` |
+| `linking-a-node` | a link between nodes | `licensed_edges`; `neighbors` where the class contract is absent |
 | `citing-a-dependency` | a `cites:` into a dependency | `check_citation` |
 | `reading-a-corpus` | answering from the corpus | `retrieve`, `get_node`, `query`, … |
 | `upgrading-a-corpus` | a re-vendor or a migration | nothing — runs `yidam migrate` and the vendor task |
@@ -36,6 +36,11 @@ Four of those tools exist for exactly this reason. The commit vocabulary, the ev
 and the licensed edges are documented in the prelude, and an agent that has to hold that
 prose in context complies by having remembered; the tools make it cheap to ask instead. The
 skills are what put the asking at the point in the loop where the decision is made.
+
+The `Calls` column summarises each skill's `skill.toml`, which declares the state the skill is
+for, the tools it calls and where a run of it stops. A test holds the column, the skill's prose
+and the MCP contract to that declaration (RFC-0075), so a cell may name fewer tools than the
+skill calls but never one it does not.
 
 ## What the skills are not
 
