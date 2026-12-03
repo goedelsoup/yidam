@@ -49,8 +49,6 @@ impl Aggregate {
 }
 
 /// A metric entry that passed every rule of §3.
-///
-/// No description: nothing here reads one. The export, which does, takes it from the entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Metric {
     pub name: String,
@@ -59,6 +57,9 @@ pub struct Metric {
     pub over: Option<String>,
     /// The `string` property the figures are split by, or `None` for one figure.
     pub by: Option<String>,
+    /// The entry's `description` as written, when it is a string. §3 does not judge it, and a
+    /// value of another shape reads as absent; the export carries it (§5).
+    pub description: Option<String>,
 }
 
 /// One reason an entry fails §3. An entry may have several.
@@ -322,6 +323,10 @@ impl Class {
                             Reference::Named(p) => Some(p),
                             _ => None,
                         },
+                        description: match key(entry, "description") {
+                            Some(Value::String(s)) => Some(s.clone()),
+                            _ => None,
+                        },
                     }),
                     _ => Err(faults),
                 };
@@ -385,18 +390,21 @@ mod tests {
                     aggregate: Aggregate::Sum,
                     over: Some("cases".into()),
                     by: Some("region".into()),
+                    description: Some("Reported cases, summed per region.".into()),
                 },
                 Metric {
                     name: "reports".into(),
                     aggregate: Aggregate::Count,
                     over: None,
                     by: None,
+                    description: None,
                 },
                 Metric {
                     name: "peak_positivity".into(),
                     aggregate: Aggregate::Max,
                     over: Some("positivity".into()),
                     by: None,
+                    description: None,
                 },
             ]
         );

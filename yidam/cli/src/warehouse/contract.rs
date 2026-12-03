@@ -55,6 +55,43 @@ pub(crate) enum TableKind {
     },
 }
 
+/// A metric a class declares (RFC-0071 §5): an aggregate over its table's rows.
+///
+/// Only a metric that passes RFC-0071 §3 is here. `over` and `by` name columns of the same
+/// table, and `unit` is the `over` property's, so a metric restates nothing a column holds.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Metric {
+    pub name: String,
+    /// `count`, `sum`, `avg`, `min` or `max`.
+    pub aggregate: String,
+    /// The column reduced; absent exactly on a `count`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<String>,
+    /// The column the figures are split by: one figure per value, and none across them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The `over` property's declared unit; absent on a `count` and where it declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+/// How many nodes each row of a class links to through one group of its edges (RFC-0072 §5).
+///
+/// A group is a relationship and a direction, whatever the target, so it can span link
+/// tables: an `in` group with two targets counts the rows of both. That is why the bound is
+/// recorded on the declaring class's table and not on a link table.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Bound {
+    pub relationship: String,
+    /// `out` or `in`. A declaration with no direction is recorded as `out`.
+    pub direction: String,
+    pub targets: BTreeSet<String>,
+    /// `one`, `zero-or-one`, `one-or-more` or `many`.
+    pub cardinality: String,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Table {
     pub name: String,
@@ -64,6 +101,15 @@ pub(crate) struct Table {
     pub description: String,
     pub columns: Vec<Column>,
     pub primary_key: Vec<String>,
+    /// The class's valid metrics, in declaration order. Empty on every other kind of table,
+    /// and absent from a contract written before RFC-0071, which reads as declaring none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metrics: Vec<Metric>,
+    /// The class's edge groups that declare a valid bound, in order of first declaration.
+    /// Empty on every other kind of table, and absent from a contract written before
+    /// RFC-0072.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cardinality: Vec<Bound>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -336,8 +382,90 @@ fn class_table(class: &Class, refusals: &mut Vec<String>) -> (Table, Vec<Table>)
         description,
         columns,
         primary_key: vec!["id".into(), "_origin".into()],
+        metrics: metrics(class),
+        cardinality: bounds(class),
     };
     (table, vocabs)
+}
+
+/// The metrics RFC-0071 §3 accepts, as the contract carries them. An invalid one is left out
+/// here and named by [`skipped`].
+fn metrics(class: &Class) -> Vec<Metric> {
+    class
+        .valid_metrics()
+        .into_iter()
+        .map(|m| {
+            let unit = m
+                .over
+                .as_deref()
+                .and_then(|over| class.properties.iter().find(|p| p.name == over))
+                .map(|p| p.unit.trim())
+                .filter(|u| !u.is_empty())
+                .map(String::from);
+            Metric {
+                name: m.name,
+                aggregate: m.aggregate.as_str().to_string(),
+                over: m.over.as_deref().map(ident),
+                by: m.by.as_deref().map(ident),
+                unit,
+                description: m.description.unwrap_or_default().trim().to_string(),
+            }
+        })
+        .collect()
+}
+
+/// The groups whose bound RFC-0072 §3 accepts. A group with no bound is unchecked and has
+/// nothing to record; one whose bound cannot be read is named by [`skipped`].
+fn bounds(class: &Class) -> Vec<Bound> {
+    class
+        .edge_groups()
+        .into_iter()
+        .filter_map(|g| match g.judgement {
+            Ok(Some(c)) => Some(Bound {
+                relationship: g.relationship.to_string(),
+                direction: g.direction.as_str().to_string(),
+                targets: g.entries.iter().map(|e| e.target.clone()).collect(),
+                cardinality: c.as_str().to_string(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What a class declares that the contract leaves out because the declaration is invalid,
+/// one line each, for the export to name (RFC-0071 §5, RFC-0072 §3).
+///
+/// A later export reads a metric or a bound left out here as removed, and refuses it, so the
+/// line is what tells the author the removal is a fault in the declaration.
+pub(crate) fn skipped(classes: &[Class]) -> Vec<String> {
+    let mut sorted: Vec<&Class> = classes.iter().collect();
+    sorted.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut lines = Vec::new();
+    for class in sorted {
+        for v in class.metric_verdicts() {
+            if let Err(faults) = &v.judgement {
+                let why: Vec<String> = faults.iter().map(ToString::to_string).collect();
+                lines.push(format!(
+                    "{}: {} {} — not exported",
+                    class.rel,
+                    v.label(),
+                    why.join("; ")
+                ));
+            }
+        }
+        for g in class.edge_groups() {
+            if g.judgement.is_err() {
+                lines.push(format!(
+                    "{}: edge `{}` ({}) is exported with no bound: its `cardinality:` is not \
+                     one value of the four on every entry (`yidam lint` names why)",
+                    class.rel,
+                    g.relationship,
+                    g.direction.as_str()
+                ));
+            }
+        }
+    }
+    lines
 }
 
 fn property_column(
@@ -383,6 +511,8 @@ fn vocab_table(class: &Class, property: &ClassProperty, name: &str) -> Table {
             description: String::new(),
         }],
         primary_key: vec!["value".into()],
+        metrics: Vec::new(),
+        cardinality: Vec::new(),
     }
 }
 
@@ -458,6 +588,8 @@ fn edge_tables(
                     column("_source", ColumnType::String, false, PROVENANCE[3].3),
                 ],
                 primary_key: vec!["src_id".into(), "dst_id".into(), "_origin".into()],
+                metrics: Vec::new(),
+                cardinality: Vec::new(),
                 kind: TableKind::Edge {
                     class,
                     relationship,

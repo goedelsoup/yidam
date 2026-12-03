@@ -33,6 +33,8 @@ pub(crate) const GENERATOR: &str = "yidam export --format textql";
 pub(crate) struct Folder {
     pub files: Vec<(String, String)>,
     pub navigation: String,
+    /// The invalid metrics and bounds the pages leave out, one line each (RFC-0071 §5).
+    pub skipped: Vec<String>,
 }
 
 /// Render the folder. `prefix` is where it sits in the TextQL repository, and appears only
@@ -80,7 +82,11 @@ pub(crate) fn render(
         cell(&topics.join(", ")),
         prefix.trim_end_matches('/')
     );
-    Folder { files, navigation }
+    Folder {
+        files,
+        navigation,
+        skipped: super::contract::skipped(classes),
+    }
 }
 
 fn header(title: &str) -> String {
@@ -273,6 +279,8 @@ fn class_page(class: &Class, table: &Table, contract: &Contract, feeds: &[Feed])
         out.push('\n');
     }
 
+    metrics(&mut out, table);
+
     let prose: Vec<_> = class
         .properties
         .iter()
@@ -296,48 +304,7 @@ fn class_page(class: &Class, table: &Table, contract: &Contract, feeds: &[Feed])
         out.push('\n');
     }
 
-    let mut links = Vec::new();
-    for t in &contract.tables {
-        if let TableKind::Edge {
-            class: author,
-            relationship,
-            targets,
-        } = &t.kind
-        {
-            let names = |set: &mut dyn Iterator<Item = &String>| {
-                set.map(|n| format!("[{n}]({n}.md)"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            if *author == class.name {
-                links.push(format!(
-                    "| {} | out | {} | `{}` |\n",
-                    cell(relationship),
-                    names(&mut targets.iter()),
-                    t.name
-                ));
-            }
-            if targets.contains(&class.name) {
-                links.push(format!(
-                    "| {} | in | {} | `{}` |\n",
-                    cell(relationship),
-                    names(&mut std::iter::once(author)),
-                    t.name
-                ));
-            }
-        }
-    }
-    if !links.is_empty() {
-        out.push_str(
-            "## Links\n\n\
-             `out`: this class's `id` is the link table's `src_id`. `in`: it is the `dst_id`.\n\n\
-             | Relationship | Direction | Other class | Link table |\n|---|---|---|---|\n",
-        );
-        for l in links {
-            out.push_str(&l);
-        }
-        out.push('\n');
-    }
+    links(&mut out, class, table, contract);
 
     let loaded_by: Vec<String> = feeds
         .iter()
@@ -355,6 +322,207 @@ fn class_page(class: &Class, table: &Table, contract: &Contract, feeds: &[Feed])
         );
     }
     out
+}
+
+/// How the figures of two disjoint sets of rows combine, per aggregate (RFC-0071 §1).
+fn combining(aggregate: &str) -> &'static str {
+    match aggregate {
+        "count" | "sum" => "Add them.",
+        "min" => "Take the smaller.",
+        "max" => "Take the larger.",
+        "avg" => {
+            "Not from two averages alone: re-derive it from a `sum` and a `count` over the \
+             same rows."
+        }
+        _ => "",
+    }
+}
+
+/// `## Metrics` (RFC-0071 §5): the class's valid metrics, as the contract carries them. A
+/// class with none has no section.
+fn metrics(out: &mut String, table: &Table) {
+    if table.metrics.is_empty() {
+        return;
+    }
+    out.push_str(
+        "## Metrics\n\n\
+         Each metric is an aggregate over this table's rows that the class declares. A metric \
+         with a **By** column gives one figure per value of that column, the rows with no value \
+         forming one group of their own, and no figure across the groups. A `count` counts \
+         rows, and one thing loaded by two origins is two rows. **Combining** says how the \
+         figures of two disjoint sets of rows make one.\n\n\
+         | Metric | Aggregate | Column | By | Unit | Meaning | Combining |\n\
+         |---|---|---|---|---|---|---|\n",
+    );
+    let code = |c: &Option<String>| c.as_deref().map(|c| format!("`{c}`")).unwrap_or_default();
+    for m in &table.metrics {
+        let _ = writeln!(
+            out,
+            "| `{}` | `{}` | {} | {} | {} | {} | {} |",
+            m.name,
+            m.aggregate,
+            code(&m.over),
+            code(&m.by),
+            cell(m.unit.as_deref().unwrap_or_default()),
+            cell(&m.description),
+            combining(&m.aggregate)
+        );
+    }
+    out.push('\n');
+}
+
+/// One row of `## Links`: a link table this class is at one end of.
+struct LinkRow<'a> {
+    relationship: &'a str,
+    direction: &'static str,
+    others: Vec<&'a String>,
+    table: &'a str,
+    /// This class's own declared bound for the row's group, as the cell shows it; empty when
+    /// it declares none for this row.
+    bound: String,
+}
+
+/// `## Links`: one row per link table this class appears in, at either end.
+///
+/// When the class declares a bound (RFC-0072 §5), a column shows it on the rows its group
+/// covers. An `out` row covers this class's declared targets, which may be only some of the
+/// table's when another class's `in` edge adds the rest; the cell then names the ones it
+/// covers. An `in` row is covered only when this class declared the edge from that author;
+/// one that exists because the author declared it shows no bound. A class that declares no
+/// bound has the section as it had before bounds existed.
+fn links(out: &mut String, class: &Class, table: &Table, contract: &Contract) {
+    let own = |relationship: &str, direction: &str| {
+        table
+            .cardinality
+            .iter()
+            .find(|b| b.relationship == relationship && b.direction == direction)
+    };
+    let mut rows: Vec<LinkRow<'_>> = Vec::new();
+    for t in &contract.tables {
+        let TableKind::Edge {
+            class: author,
+            relationship,
+            targets,
+        } = &t.kind
+        else {
+            continue;
+        };
+        if *author == class.name {
+            let bound = match own(relationship, "out") {
+                Some(b) => {
+                    let covered: Vec<&String> =
+                        targets.iter().filter(|n| b.targets.contains(*n)).collect();
+                    if covered.is_empty() {
+                        String::new()
+                    } else if covered.len() == targets.len() {
+                        format!("`{}`", b.cardinality)
+                    } else {
+                        let to: Vec<String> = covered.iter().map(|n| format!("`{n}`")).collect();
+                        format!("`{}` (to {})", b.cardinality, to.join(", "))
+                    }
+                }
+                None => String::new(),
+            };
+            rows.push(LinkRow {
+                relationship,
+                direction: "out",
+                others: targets.iter().collect(),
+                table: &t.name,
+                bound,
+            });
+        }
+        if targets.contains(&class.name) {
+            let bound = own(relationship, "in")
+                .filter(|b| b.targets.contains(author))
+                .map(|b| format!("`{}`", b.cardinality))
+                .unwrap_or_default();
+            rows.push(LinkRow {
+                relationship,
+                direction: "in",
+                others: vec![author],
+                table: &t.name,
+                bound,
+            });
+        }
+    }
+    if rows.is_empty() {
+        return;
+    }
+    let names = |others: &[&String]| {
+        others
+            .iter()
+            .map(|n| format!("[{n}]({n}.md)"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    out.push_str(
+        "## Links\n\n\
+         `out`: this class's `id` is the link table's `src_id`. `in`: it is the `dst_id`.\n\n",
+    );
+    if table.cardinality.is_empty() {
+        out.push_str(
+            "| Relationship | Direction | Other class | Link table |\n|---|---|---|---|\n",
+        );
+        for r in &rows {
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} | `{}` |",
+                cell(r.relationship),
+                r.direction,
+                names(&r.others),
+                r.table
+            );
+        }
+        out.push('\n');
+        return;
+    }
+    out.push_str(
+        "**Bound** is how many links each row of this class has through the relationship in \
+         that direction, as the class declares it: `one` is exactly one, `zero-or-one` at most \
+         one, `one-or-more` at least one, and `many` any number. `(to …)` limits it to the links \
+         to those classes. A row with no bound is unchecked, and a join along it may fan out.\n\n\
+         | Relationship | Direction | Other class | Link table | Bound |\n|---|---|---|---|---|\n",
+    );
+    for r in &rows {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | `{}` | {} |",
+            cell(r.relationship),
+            r.direction,
+            names(&r.others),
+            r.table,
+            r.bound
+        );
+    }
+    out.push('\n');
+    // An `in` group spans one link table per target, and its bound counts their rows together.
+    for b in table.cardinality.iter().filter(|b| b.direction == "in") {
+        let spanned: Vec<String> = rows
+            .iter()
+            .filter(|r| r.direction == "in" && r.relationship == b.relationship)
+            .filter(|r| !r.bound.is_empty())
+            .map(|r| format!("`{}`", r.table))
+            .collect();
+        if spanned.len() > 1 {
+            let _ = writeln!(
+                out,
+                "The bound of `{}` (in), `{}`, counts the rows of {} together, not each table \
+                 on its own.\n",
+                cell(&b.relationship),
+                b.cardinality,
+                and_list(&spanned)
+            );
+        }
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+    }
 }
 
 /// The property and values of the `vocab_` table named `name`.
