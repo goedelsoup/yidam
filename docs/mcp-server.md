@@ -760,10 +760,10 @@ the index was built at. It keeps serving the stale index rather than refusing.
 are in the handshake — see `capabilities.yidam.corpus` below. Nothing about the check changes;
 only where you look for it.
 
-**`instructions`, on `initialize`** (contract 0.42.0). The result also carries the order to call
-the tools in: start from `retrieve`, estimate before a `query`, read an empty answer's `absence`,
-and know that only `propose` writes. It is `tools.json`'s own `instructions` string, the same for
-every corpus, and it points at the block below instead of restating it.
+**`instructions`, on `initialize`** (contract 0.42.0). The result also says what order to call the
+tools in. Start from `retrieve`. Estimate before a `query`. Read an empty answer's `absence`.
+Only `propose` writes. It is `tools.json`'s own string, the same for every corpus. It points at
+the block below instead of restating it.
 
 **`capabilities`, on `initialize`.** The server declares what it backs under
 `capabilities.yidam` rather than letting a client discover the holes through
