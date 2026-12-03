@@ -493,7 +493,7 @@ committing; `yidam regen --check` is what CI runs.
 `yidam regen --fold` amends the refreshed blocks into HEAD. The author, the date and the subject
 stay. The body gains a `Regen:` trailer naming the generators. It refuses a merge, a commit another
 ref holds, and a block file with uncommitted edits. A pushed commit gets `--commit` instead.
-`yidam run` folds on its own: each `compute:` commit carries the blocks it made stale.
+`yidam run` folds on its own: each `compute:` commit carries the blocks stale against it.
 
 The practice block reads the history before the commit that carries it. Folded into HEAD, it reads
 HEAD's parents. Written but not committed, it reads HEAD.
