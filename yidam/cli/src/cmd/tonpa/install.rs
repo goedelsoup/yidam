@@ -143,8 +143,8 @@ pub fn reinstall_from_cache(name: &str, tonpa_dir: &Path) -> Result<()> {
 ///
 /// Inside the tonpa directory, so each move below is a rename on one filesystem. Not a
 /// dependency: the walk `deps::resolved` reads names by skips every directory whose name
-/// starts with a dot, though `<name>.new` and `<name>.old` below it each hold a `manifest.yml`.
-/// Every other reader asks for a name `tonpa.toml` or the lock declares.
+/// starts with a dot, as no dependency name has a segment that does (#2000), though
+/// `<name>.new` and `<name>.old` below it each hold a `manifest.yml`. Every other reader asks for a name `tonpa.toml` or the lock declares.
 const SWAP_DIR: &str = ".swap";
 
 /// Unpack `data` as `<tonpa_dir>/<name>/`, replacing the whole installed copy, and only once
