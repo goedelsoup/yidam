@@ -314,7 +314,7 @@ node model that products would, for the first time, actually run.
    > The catalog schema describes frontmatter inside markdown, which yaml-language-server cannot
    > apply to a .md file
    >
-   > — [`schema.rs:912-913`](../../yidam/cli/src/cmd/schema.rs#L912-L913)
+   > — [`schema.rs:962-963`](../../yidam/cli/src/cmd/schema.rs#L962-L963)
 
    Every compiled per-class schema is delivered through `yaml.schemas`. Under Markdown nodes,
    none of them reaches a node in a third-party editor. This is the strongest argument against,

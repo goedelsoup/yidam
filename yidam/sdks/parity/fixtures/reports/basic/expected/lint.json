@@ -173,6 +173,30 @@
       "violations": []
     },
     {
+      "id": "metric-declaration-invalid",
+      "title": "Class declares a metric that cannot be computed",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "metric-sums-a-ratio",
+      "title": "Class declares a sum over a percentage or a ratio",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "edge-cardinality-invalid",
+      "title": "Class declares an edge bound that cannot be read",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "unimplemented-class",
       "title": "Class naming an implementation the code does not define",
       "severity": "error",

@@ -1,6 +1,6 @@
 # RFC-0072 — An edge declares how many
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Surface:** `check edge-cardinality-invalid`, `check edge-cardinality-exceeded`, `check edge-cardinality-unmet`
 - **Track:** I55
 - **Relates to:**

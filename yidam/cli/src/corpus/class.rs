@@ -167,6 +167,14 @@ pub struct Class {
     /// Dead alignment spellings this class file carries, as written. Empty for almost every
     /// class; [`crate::cmd::lint::checks::foundational_field_misspelled`] is the only reader.
     pub dead_alignment_fields: Vec<&'static str>,
+    /// The `metrics:` entries, each as written (RFC-0071). Empty when the key is absent or is
+    /// not a list, which is what the SDKs read it as.
+    ///
+    /// **Loose values, not typed entries**, so one malformed entry costs only itself: a typed
+    /// list would make the whole class malformed and switch off every check that reads it.
+    /// [`Class::metric_verdicts`] judges each entry, and `metric-declaration-invalid` reports
+    /// the ones that fail.
+    pub metrics: Vec<serde_yaml::Value>,
     /// Why the bytes did not parse, when they did not. See [`super::parse_or_default`].
     ///
     /// **The arm this field exists for.** An unreadable instance produces findings that
@@ -264,6 +272,26 @@ pub struct ClassProperty {
     /// **Absent means false**, for [`Self::required`]'s reason.
     #[serde(default)]
     pub retrievable: bool,
+    /// The unit a `number` is in, as written, or empty (RFC-0040).
+    ///
+    /// Read so a metric can inherit it (RFC-0071 §1), and `metric-sums-a-ratio` is the
+    /// reader. A value that is not a string reads as empty rather than failing the class, as
+    /// the SDKs read it: a wrongly shaped unit is one field's fault, not the file's.
+    #[serde(default, deserialize_with = "lenient_string")]
+    pub unit: String,
+}
+
+/// A string field read as empty when the value is anything else.
+///
+/// For a key the class reader added after a corpus could already have written it in another
+/// shape. A strictly typed field there would turn one odd value into a malformed class, which
+/// switches off every check that reads the declaration.
+fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    use serde::Deserialize;
+    Ok(match serde_yaml::Value::deserialize(d)? {
+        serde_yaml::Value::String(s) => s,
+        _ => String::new(),
+    })
 }
 impl ClassProperty {
     /// Whether every instance of the class must carry this property. Absent means false —
@@ -358,6 +386,13 @@ pub struct ClassEdge {
     /// reason.
     #[serde(default)]
     pub description: String,
+    /// The bound on how many nodes an instance links to by this relationship, as written
+    /// (RFC-0072). `None` when the key is absent or null, which is unchecked.
+    ///
+    /// Kept as the raw value, not a string, so a value of the wrong shape survives the read
+    /// for `edge-cardinality-invalid` to report. [`Class::edge_groups`] judges it.
+    #[serde(default)]
+    pub cardinality: Option<serde_yaml::Value>,
 }
 /// One class's edge declarations, which is all the source-class derivation reads.
 ///
@@ -566,6 +601,10 @@ struct ClassFields {
     ufo_type: Option<serde_yaml::Value>,
     #[serde(default)]
     bfo_anchor: Option<String>,
+    /// Any shape at all: a `metrics:` that is not a list reads as none, and is not a reason
+    /// to call the class malformed. See [`Class::metrics`].
+    #[serde(default)]
+    metrics: Option<serde_yaml::Value>,
 }
 /// A class's foundational alignment: which upper ontology, which type in it, and optionally
 /// the IRI that type has there.
@@ -662,6 +701,10 @@ impl Class {
             .into_iter()
             .flatten()
             .collect(),
+            metrics: match fields.metrics {
+                Some(serde_yaml::Value::Sequence(entries)) => entries,
+                _ => vec![],
+            },
             malformed,
         }
     }

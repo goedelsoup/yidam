@@ -138,8 +138,8 @@
 
 `prelude/GRAPH.md:566-640` closes the commit vocabulary, and seven of its operational verbs name
 acts a *pipeline* performs rather than acts a person performs. Four of them —
-[`extract`](../../yidam/prelude/GRAPH.md#L714), [`refresh`](../../yidam/prelude/GRAPH.md#L715),
-[`compute`](../../yidam/prelude/GRAPH.md#L716), [`reconcile`](../../yidam/prelude/GRAPH.md#L719) —
+[`extract`](../../yidam/prelude/GRAPH.md#L717), [`refresh`](../../yidam/prelude/GRAPH.md#L718),
+[`compute`](../../yidam/prelude/GRAPH.md#L719), [`reconcile`](../../yidam/prelude/GRAPH.md#L722) —
 name capabilities that exist nowhere in this repository. The other three have a command that
 produces an artifact and stops.
 

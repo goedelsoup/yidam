@@ -19,6 +19,7 @@ use crate::corpus::{
 mod catalog;
 mod claims;
 mod classes;
+mod declarations;
 mod edges;
 mod instances;
 mod intervals;
@@ -31,6 +32,7 @@ mod tables;
 pub use catalog::*;
 pub use claims::*;
 pub use classes::*;
+pub use declarations::*;
 pub use edges::*;
 pub use instances::*;
 pub use intervals::*;

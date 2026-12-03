@@ -1,6 +1,6 @@
 # RFC-0071 — A class declares its metrics
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Surface:** `check metric-declaration-invalid`, `check metric-sums-a-ratio`
 - **Track:** I54
 - **Relates to:**
@@ -169,7 +169,8 @@ a list of loose values and each entry is checked on its own, which is what §3's
 
 **`metric-declaration-invalid`** (Error). An entry is reported, with what is wrong, when:
 
-- it is not a mapping, or its `name` or `aggregate` is missing or not a string;
+- it is not a mapping, or its `name` or `aggregate` is missing or not a string. A `name`
+  that is empty after trimming is missing;
 - its `aggregate` is not one of the five;
 - its `name` repeats another metric's name, or equals a property's name;
 - its `over` is missing on a `sum`, `avg`, `min` or `max`, or present on a `count`;

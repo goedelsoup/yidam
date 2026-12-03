@@ -1,0 +1,8 @@
+class: report
+label: Second report
+description: The later of two reports.
+links:
+  - target: ../report/first.yml
+    relationship: follows
+properties:
+  cases: 30

@@ -66,8 +66,19 @@ edges:
   - relationship: <verb phrase>
     target: <class name>
     direction: out | in
+    cardinality: one | zero-or-one | one-or-more | many   # optional
+    description: <one line>
+metrics:                     # optional; figures over this class's instances
+  - name: <figure>
+    aggregate: count | sum | avg | min | max
+    over: <number property>  # every aggregate but count
+    by: <string property>    # optional
     description: <one line>
 ```
+
+`metrics:` declares how the class's instances are aggregated. It is not a class named
+`metric`. [Configuration](configuration.md#yidamcorpusclassontyml) has the rules for both
+keys.
 
 **BFO type values** (partial): `material-entity`, `occurrent`, `process`, `quality`,
 `disposition`, `role`, `function`, `site`

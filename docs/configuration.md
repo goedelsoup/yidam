@@ -1133,6 +1133,35 @@ through unchanged. A set on a coined type constrains nothing until the property 
 `string`, `text`, `ref`, `date`, `number`, `claim`, `quotation` and `list`. A value holding
 records is a `list` with `fields:`. The finding does not gate.
 
+**`metrics:` names the figures a class's instances add up to.** It sits beside `properties:`
+and `edges:`. It is a statement about the instances, not a node class. A class named `metric`
+or `measure` is unrelated to it.
+
+```yaml
+metrics:
+  - name: total_cases
+    aggregate: sum
+    over: cases
+    by: region
+    description: Reported cases, summed per region.
+  - name: reports
+    aggregate: count
+```
+
+`aggregate` is one of `count`, `sum`, `avg`, `min` or `max`. Every aggregate but `count`
+names a `number` property in `over`. A `by` names a `string` property and splits the figure.
+A metric may not share a name with a property or another metric.
+`metric-declaration-invalid` reports an entry that breaks a rule, and only that entry.
+`metric-sums-a-ratio` warns on a `sum` over a property whose `unit` is `percent`, `%` or
+`ratio`. See RFC-0071.
+
+**`cardinality:` on an edge says how many nodes each instance links to.** It is one of `one`,
+`zero-or-one`, `one-or-more` or `many`. The bound covers one relationship in one direction,
+whatever the target. So every entry of that relationship and direction declares the same
+value, or none does. An entry with no `direction` counts as `out`.
+`edge-cardinality-invalid` reports a value outside the four, and a group that disagrees.
+Absent bounds nothing. See RFC-0072.
+
 **`outgoing: optional` exempts a class from `orphan-out`.** Some classes end a path: a
 reading, a measurement, a leaf the rest of the graph points at. Their instances link to nothing
 and are complete. Declaring it on the class means `orphan-out` does not fire for any of its

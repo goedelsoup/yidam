@@ -521,6 +521,7 @@ mod tests {
             implemented_by: None,
             foundational_type: None,
             dead_alignment_fields: vec![],
+            metrics: vec![],
             malformed: None,
         }
     }
@@ -795,6 +796,7 @@ mod tests {
             implemented_by: impl_by.map(str::to_string),
             foundational_type: None,
             dead_alignment_fields: vec![],
+            metrics: vec![],
             malformed: None,
         }
     }

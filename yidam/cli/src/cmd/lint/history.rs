@@ -1035,6 +1035,7 @@ mod tests {
                     relationship: "measured-by".to_string(),
                     target: "concept".to_string(),
                     direction: direction.map(str::to_string),
+                    cardinality: None,
                     description: String::new(),
                 }],
             ),

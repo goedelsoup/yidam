@@ -383,6 +383,21 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::property_type_unknown(i.classes()),
     },
     Entry {
+        spec: &checks::METRIC_DECLARATION_INVALID,
+        asked: Asked::Always,
+        run: |i| checks::metric_declaration_invalid(i.classes()),
+    },
+    Entry {
+        spec: &checks::METRIC_SUMS_A_RATIO,
+        asked: Asked::Always,
+        run: |i| checks::metric_sums_a_ratio(i.classes()),
+    },
+    Entry {
+        spec: &checks::EDGE_CARDINALITY_INVALID,
+        asked: Asked::Always,
+        run: |i| checks::edge_cardinality_invalid(i.classes()),
+    },
+    Entry {
         spec: &checks::UNIMPLEMENTED_CLASS,
         asked: Asked::Always,
         run: |i| checks::unimplemented_class(i.classes(), i.types()),

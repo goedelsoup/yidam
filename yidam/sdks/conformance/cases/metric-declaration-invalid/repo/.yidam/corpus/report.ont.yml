@@ -1,0 +1,20 @@
+class: report
+label: Report
+description: A dated count in the metric-declaration-invalid conformance case.
+properties:
+  - name: cases
+    type: number
+    description: Cases the report counts.
+  - name: reported
+    type: date
+    description: When the report was published.
+metrics:
+  - name: total_cases
+    aggregate: sum
+    over: reported
+    description: Summed over a date, which no sum can add.
+edges:
+  - relationship: follows
+    target: report
+    direction: out
+    description: The report this one supersedes.
