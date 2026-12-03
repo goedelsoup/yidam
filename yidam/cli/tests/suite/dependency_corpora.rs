@@ -3565,3 +3565,97 @@ fn a_name_reads_as_the_lock_spells_it_not_as_the_disk_does() {
         r.stderr
     );
 }
+
+// ── a tonpa.toml that does not load stops the graph's readers too (#2003) ─────
+//
+// `deps::resolved` read a `tonpa.toml` that did not load as one declaring nothing, so
+// `query --across` answered without the path dependency, exited 0 and said nothing, while
+// `lint` and `tonpa verify` refused the same file on one line.
+
+/// Each reader of the dependency set beside a `tonpa.toml` declaring `producer`, cited from
+/// a node of this corpus: answers with the dependency's node while the file loads, stops on
+/// one stderr line naming the file when it does not, and answers without it when it is gone.
+#[test]
+fn a_tonpa_toml_that_does_not_load_stops_every_reader_of_the_dependency_set_on_one_line() {
+    let (tmp, consumer) = producer_and_consumer("");
+    // Each side declares its class, so `*` names something on both.
+    std::fs::write(
+        tmp.path().join("producer/.yidam/corpus/concept.ont.yml"),
+        "class: concept\nlabel: concept\n",
+    )
+    .unwrap();
+    let corpus = consumer.join(".yidam/corpus");
+    let reach = corpus.join("reach");
+    std::fs::create_dir_all(&reach).unwrap();
+    std::fs::write(corpus.join("reach.ont.yml"), "class: reach\nlabel: reach\n").unwrap();
+    std::fs::write(
+        reach.join("tailwater.yml"),
+        "class: reach\nlabel: Tailwater\ncites:\n  - package: producer\n    \
+         node: concept/alpha\n    span: Alpha\n",
+    )
+    .unwrap();
+    common::git::git(&consumer, &["config", "user.name", "t"]);
+    common::git::git(&consumer, &["config", "user.email", "t@example.invalid"]);
+    for message in ["genesis: consumer", "a second commit"] {
+        std::fs::write(consumer.join("notes.txt"), message).unwrap();
+        common::git::git(&consumer, &["add", "-A"]);
+        common::git::git(&consumer, &["commit", "-q", "--no-gpg-sign", "-m", message]);
+    }
+    let commands: [&[&str]; 8] = [
+        &["query", "--across", "*"],
+        &["query", "*"],
+        &["count", "*"],
+        &["pack", "*"],
+        &["estimate", "*"],
+        &["check-diff", "HEAD~1..HEAD"],
+        &["serve", "--mcp"],
+        &["lint"],
+    ];
+    // Each that only reads answers, and none mentions the file. Run while the file loads,
+    // and again once it is gone: no file is nothing declared, not an error.
+    let assert_answers = |when: &str| {
+        for args in commands {
+            let r = run(&consumer, args);
+            assert!(
+                !r.stderr.contains("tonpa.toml"),
+                "{when}, {args:?}: stdout: {}\nstderr: {}",
+                r.stdout,
+                r.stderr
+            );
+            if !matches!(args[0], "lint" | "check-diff") {
+                assert_eq!(
+                    r.code, 0,
+                    "{when}, {args:?}: stdout: {}\nstderr: {}",
+                    r.stdout, r.stderr
+                );
+            }
+        }
+        run(&consumer, &["query", "--across", "*"]).stdout
+    };
+    let across = assert_answers("loads");
+    assert!(across.contains("producer::concept/alpha"), "{across}");
+
+    let path = consumer.join(".yidam/tonpa.toml");
+    let declared = std::fs::read_to_string(&path).unwrap();
+    for broken in [
+        format!("{declared}\n[broken\n"),
+        declared.replace("dependencies.producer", "dependencies.\".producer\""),
+    ] {
+        std::fs::write(&path, &broken).unwrap();
+        for args in commands {
+            let r = run(&consumer, args);
+            assert_eq!(
+                r.code, 1,
+                "{args:?}: stdout: {}\nstderr: {}",
+                r.stdout, r.stderr
+            );
+            let lines: Vec<&str> = r.stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+            assert_eq!(lines.len(), 1, "{args:?}: {}", r.stderr);
+            assert!(lines[0].contains("tonpa.toml"), "{args:?}: {}", lines[0]);
+        }
+    }
+
+    std::fs::remove_file(&path).unwrap();
+    let across = assert_answers("missing");
+    assert!(!across.contains("producer::"), "{across}");
+}

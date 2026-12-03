@@ -237,8 +237,8 @@ fn default_true() -> bool {
 /// **A file that is there and does not parse is an error** (#1616), naming the file and the
 /// line and column. It used to take the absent file's branch, so `doctor` said "none
 /// declared" and `lint` found nothing over a typo that had dropped every declaration. A
-/// caller that degrades on purpose says so with `unwrap_or_default` at its own call site,
-/// and `doctor` and `lint` are the two that do not.
+/// caller that degrades on purpose says so with `unwrap_or_default` at its own call site;
+/// `doctor`, `lint` and [`resolved`] (#2003), and so every reader of the dependency set, do not.
 ///
 /// This is also the loader the `tonpa` subcommands read through: one reading of "what this
 /// repository depends on", for the reason [`TonpaConfig`] lives here.
@@ -689,7 +689,8 @@ pub struct ResolvedDependency {
 ///
 /// **A `tonpa.lock` that does not load is an error**, [`load_lock`]'s, on one line naming the
 /// file, and every reader of the dependency set carries it. A missing lock is not one: it
-/// means nothing fetched.
+/// means nothing fetched. **So is a `tonpa.toml` that does not load** (#2003), [`load_config`]'s,
+/// a syntax error or a refused name alike; a missing `tonpa.toml` means nothing declared.
 ///
 /// A path that does not resolve is skipped rather than reported here — a sibling checkout
 /// that is not on this machine is a normal state for a repository someone else cloned, and
@@ -697,10 +698,10 @@ pub struct ResolvedDependency {
 pub fn resolved(root: &Path) -> anyhow::Result<Vec<ResolvedDependency>> {
     let mut out: Vec<ResolvedDependency> = Vec::new();
 
-    // Path dependencies, declared in tonpa.toml and read where they sit. Best-effort, like
-    // the unresolvable path below: this answers "what can be read", and an unparseable
-    // file is `doctor`'s failure and `lint`'s refusal (#1616).
-    let config = load_config(&crate::paths::tonpa_config_path(root)).unwrap_or_default();
+    // Path dependencies, declared in tonpa.toml and read where they sit. A file that does not
+    // load is `load_config`'s error, carried as the lock's is below (#2003): answering without
+    // its declarations would read as an answer over the whole dependency set.
+    let config = load_config(&crate::paths::tonpa_config_path(root))?;
     for (name, dep) in &config.dependencies {
         // A pinned path is read from its materialised copy under `.yidam/tonpa/`, which the
         // lock names and the list below reads. Reading the sibling's working tree here would
@@ -1730,6 +1731,56 @@ mod tests {
             assert_eq!(e.lines().count(), 1, "{e}");
             assert!(e.contains("tonpa.lock"), "{e}");
         }
+    }
+
+    /// A `tonpa.toml` declaring a live path dependency, under `tmp/me`, beside `tmp/sib`.
+    fn declaring_a_path(tmp: &tempfile::TempDir) -> PathBuf {
+        let root = tmp.path().join("me");
+        std::fs::create_dir_all(crate::paths::tonpa_dir(&root)).unwrap();
+        std::fs::create_dir_all(crate::paths::yidam_corpus_dir(&tmp.path().join("sib"))).unwrap();
+        std::fs::write(
+            crate::paths::tonpa_config_path(&root),
+            "[dependencies.sib]\npath = \"../sib\"\n",
+        )
+        .unwrap();
+        root
+    }
+
+    /// A `tonpa.toml` that loads still resolves its path dependency (#2003).
+    #[test]
+    fn a_tonpa_toml_that_loads_resolves_its_path_dependency() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = declaring_a_path(&tmp);
+        let found: Vec<String> = names(&root).into_iter().map(|(n, _, _)| n).collect();
+        assert_eq!(found, ["sib"]);
+    }
+
+    /// A `tonpa.toml` that does not parse, and one declaring a refused name, are each an
+    /// error on one line naming `tonpa.toml`, as the lock's is, not an answer without its
+    /// path dependencies (#2003).
+    #[test]
+    fn a_tonpa_toml_that_does_not_load_is_an_error_naming_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = declaring_a_path(&tmp);
+        let config = crate::paths::tonpa_config_path(&root);
+        for text in [
+            "[dependencies.sib]\npath = \"../sib\"\n\n[broken\n",
+            "[dependencies.\".sib\"]\npath = \"../sib\"\n",
+        ] {
+            std::fs::write(&config, text).unwrap();
+            let e = format!("{:#}", resolved(&root).unwrap_err());
+            assert_eq!(e.lines().count(), 1, "{e}");
+            assert!(e.contains(&config.display().to_string()), "{e}");
+        }
+    }
+
+    /// No `tonpa.toml` at all is nothing declared, and is not an error (#2003).
+    #[test]
+    fn a_missing_tonpa_toml_resolves_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = declaring_a_path(&tmp);
+        std::fs::remove_file(crate::paths::tonpa_config_path(&root)).unwrap();
+        assert!(resolved(&root).unwrap().is_empty());
     }
 
     /// A live path dependency wins over a locked copy of exactly the same name, and only of

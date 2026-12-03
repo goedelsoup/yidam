@@ -164,7 +164,7 @@ pub(crate) struct ServerState {
     ///
     /// **`None` when nothing is installed**, so a repository with no dependencies pays
     /// nothing. The detection reads `tonpa.lock` and `tonpa.toml`, not a corpus walk (#1995),
-    /// and a lock that does not load stops the server at startup. Note that a server
+    /// and either file failing to load stops the server at startup (#2003). Note that a server
     /// with dependencies already walks them at startup for `retrieve` (`dep_nodes` above),
     /// so this is a marginal cost on a path that was never free.
     pub graph_across: Option<crate::cmd::query::Graph>,
@@ -389,9 +389,9 @@ impl ServerState {
                 .unwrap_or_default(),
         )?;
         let graph = crate::cmd::query::Graph::load(root);
-        // The dependency set `tonpa.lock` names decides whether the second corpus load happens
-        // at all, so a repository with no dependencies pays for none of this. A lock that does
-        // not load is a startup failure, on `corpus_aliases`' reasoning above (#1995).
+        // The dependency set `tonpa.toml` and `tonpa.lock` name decides whether the second corpus
+        // load happens at all, so a repository with no dependencies pays for none of this. Either
+        // file failing to load is a startup failure, on `corpus_aliases`' reasoning (#1995, #2003).
         let foreign = crate::cmd::query::Graph::foreign(root)?;
         let graph_across = match foreign.is_empty() {
             true => None,
@@ -1777,5 +1777,21 @@ mod tests {
         };
         assert_eq!(e.lines().count(), 1, "{e}");
         assert!(e.contains("tonpa.lock"), "{e}");
+    }
+
+    /// So does a `tonpa.toml` that does not load (#2003), on one line naming it.
+    #[test]
+    fn startup_is_refused_beside_a_tonpa_toml_that_does_not_load() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::model::nested_fixture::stage(tmp.path());
+        let config = crate::paths::tonpa_config_path(tmp.path());
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "[dependencies.sib]\npath = \"../sib\"\n[broken\n").unwrap();
+        let e = match ServerState::load(tmp.path()) {
+            Ok(_) => panic!("a server started beside a tonpa.toml that does not load"),
+            Err(e) => format!("{e:#}"),
+        };
+        assert_eq!(e.lines().count(), 1, "{e}");
+        assert!(e.contains("tonpa.toml"), "{e}");
     }
 }

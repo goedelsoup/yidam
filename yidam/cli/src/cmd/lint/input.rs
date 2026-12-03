@@ -280,9 +280,9 @@ impl<'a> Input<'a> {
     /// downloads a binary rather than compiling one — so a citation check behind that feature
     /// would never run where it counts.
     ///
-    /// A `tonpa.lock` that does not load degrades to no dependencies here, as `tonpa.toml`
-    /// does, so the editor keeps answering mid-edit. `lint` refuses that lock before it runs
-    /// a check (#1995), so the gate never reports from the empty set.
+    /// A `tonpa.lock` or `tonpa.toml` that does not load degrades to no dependencies here, so
+    /// the editor keeps answering mid-edit. `lint` refuses either file before it runs a check
+    /// (#1995, #1616), so the gate never reports from the empty set.
     pub(crate) fn deps(&self) -> &std::collections::BTreeMap<String, citations::Installed> {
         self.deps
             .get_or_init(|| citations::installed(self.root).unwrap_or_default())

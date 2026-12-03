@@ -158,8 +158,8 @@ impl Graph {
     /// not have. `serve --mcp` is that caller: it loads the corpus once at startup and would
     /// otherwise re-read every local instance file to obtain a set of *dependencies*.
     ///
-    /// A `tonpa.lock` that does not load is an error (#1995): read as no dependencies, a
-    /// query across them would answer for this corpus alone under `scope: across`.
+    /// A `tonpa.toml` or `tonpa.lock` that does not load is an error (#2003, #1995): read as no
+    /// dependencies, a query across them would answer for this corpus alone under `scope: across`.
     pub fn foreign(root: &std::path::Path) -> anyhow::Result<Vec<Foreign>> {
         let overlay = crate::corpus::Overlay::default();
         Ok(crate::deps::resolved(root)?
@@ -594,9 +594,9 @@ pub struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    /// The working tree, and the dependency set as `tonpa.lock` names it now.
+    /// The working tree, and the dependency set as `tonpa.toml` and `tonpa.lock` name it now.
     ///
-    /// An error when that lock does not load (#1995), rather than a context with no
+    /// An error when either file does not load (#2003, #1995), rather than a context with no
     /// dependencies: an empty answer would then omit the offer to look next door.
     pub fn now(graph: &'a Graph, retrieval: Option<&'a Retrieval>) -> Result<Self> {
         let installed = match graph.across.is_empty() {

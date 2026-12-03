@@ -1233,4 +1233,39 @@ mod lock_tests {
             assert!(e.contains("tonpa.lock"), "{reader}: {e}");
         }
     }
+
+    /// Each is an error beside a `tonpa.toml` that does not load, too (#2003), naming it,
+    /// and reads the path dependency it declares once the file loads.
+    #[test]
+    fn each_dependency_reader_is_an_error_beside_a_tonpa_toml_that_does_not_load() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        let corpus = crate::paths::yidam_corpus_dir(&tmp.path().join("sib"));
+        std::fs::create_dir_all(corpus.join("concept")).unwrap();
+        std::fs::write(corpus.join("concept/weir.yml"), "name: Weir\n").unwrap();
+        std::fs::create_dir_all(crate::paths::tonpa_dir(&root)).unwrap();
+        let config = crate::paths::tonpa_config_path(&root);
+        std::fs::write(&config, "[dependencies.sib]\npath = \"../sib\"\n").unwrap();
+        assert_eq!(super::dependency_names(&root).unwrap(), ["sib"]);
+        assert_eq!(super::all_dependency_nodes(&root).unwrap().len(), 1);
+
+        std::fs::write(&config, "[dependencies.sib]\npath = \"../sib\"\n[broken\n").unwrap();
+        for (reader, e) in [
+            (
+                "dependency_names",
+                super::dependency_names(&root).err().unwrap(),
+            ),
+            (
+                "dependency_nodes",
+                super::dependency_nodes(&root, "sib").err().unwrap(),
+            ),
+            (
+                "all_dependency_nodes",
+                super::all_dependency_nodes(&root).err().unwrap(),
+            ),
+        ] {
+            let e = format!("{e:#}");
+            assert!(e.contains("tonpa.toml"), "{reader}: {e}");
+        }
+    }
 }

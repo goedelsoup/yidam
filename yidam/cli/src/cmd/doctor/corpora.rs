@@ -32,9 +32,9 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
     // them answering to that name.
     const SHADOW_REMEDY: &str = "rm -r .yidam/tonpa/<name>, or rename one of the two";
 
-    // A file that does not parse declares nothing anyone can read, and every reader of the
-    // dependencies degrades to none. Answering "none declared" over it was this check
-    // agreeing with them (#1616).
+    // A file that does not parse declares nothing anyone can read: the readers of the dependency
+    // set stop on it (#2003) and lint refuses it (#1616), so this check reports it as a failure
+    // rather than answering "none declared".
     let config = match crate::deps::load_config(&crate::paths::tonpa_config_path(root)) {
         Ok(config) => config,
         Err(e) => return Answer::fail(format!("{e:#}"), None),
