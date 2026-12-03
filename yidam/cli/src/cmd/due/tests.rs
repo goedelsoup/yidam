@@ -52,7 +52,20 @@ fn today() -> i64 {
 
 fn clocks(root: &Path) -> Vec<Clock> {
     let cfg = crate::config::load_yidam_config(root).unwrap();
-    read_clocks_with(root, &cfg.due, today(), |_, _| None)
+    read_clocks_with(root, &cfg.due, today(), |_, _| None).unwrap()
+}
+
+/// The one line the clocks stop on, beside a `tonpa.toml` that does not load.
+fn stopped(root: &Path) -> String {
+    let cfg = crate::config::load_yidam_config(root).unwrap();
+    let err = read_clocks_with(root, &cfg.due, today(), |_, _| None)
+        .expect_err("no clock is read beside a tonpa.toml that does not load");
+    format!("{err:#}")
+}
+
+/// The fixture's `tonpa.toml`, loaded as [`read_clocks_with`] loads it.
+fn declared(root: &Path) -> crate::deps::TonpaConfig {
+    crate::deps::load_config(&crate::paths::tonpa_config_path(root)).unwrap()
 }
 
 fn find<'a>(clocks: &'a [Clock], id: &str) -> &'a Clock {
@@ -914,7 +927,7 @@ fn a_decline_naming_no_clock_is_reported_rather_than_ignored() {
     config(root, "[due.declined]\nindices = \"due-clocks\"\n");
 
     let cfg = crate::config::load_yidam_config(root).unwrap();
-    let all = read_clocks(root, &cfg.due, today());
+    let all = read_clocks(root, &cfg.due, today()).unwrap();
     let unknown = unknown_declines(&cfg.due, &all);
     assert_eq!(unknown, vec!["indices".to_string()]);
 
@@ -1143,22 +1156,19 @@ fn an_unreadable_lock_is_named_beside_the_count() {
     assert!(!c.detail.contains('\n'), "one line: {}", c.detail);
 }
 
-/// With the config unreadable no dependency is declared, so the ask is compared with
-/// nothing and would read as clean. It is unmeasured, and the line says which file.
+/// The config is not best-effort (#2009). Read as declaring nothing, the ask was compared with
+/// no pin, and the line that named the file was `?`, which is not `due` and passed `--strict`.
+/// No clock is read beside it: the error is `load_config`'s one line, naming the file.
 #[test]
-fn an_unreadable_tonpa_toml_is_named_and_the_clock_is_not_clean() {
+fn an_unreadable_tonpa_toml_stops_the_clocks() {
     let tmp = repo();
     let root = tmp.path();
     asked_at_the_lock(root);
     std::fs::write(root.join(".yidam/tonpa.toml"), "[dependencies.up\n").unwrap();
-    let c = find(&clocks(root), "asks").clone();
-    assert_eq!(c.state, State::Unmeasurable, "{c:?}");
-    assert!(
-        c.detail.contains("could not read .yidam/tonpa.toml"),
-        "{}",
-        c.detail
-    );
-    assert!(!c.detail.contains("tonpa.lock"), "{}", c.detail);
+    let line = stopped(root);
+    assert!(line.contains(".yidam/tonpa.toml"), "{line}");
+    assert!(!line.contains("tonpa.lock"), "{line}");
+    assert!(!line.contains('\n'), "one line: {line}");
 }
 
 /// An absent lock is nothing locked yet, a normal state and not a read that failed.
@@ -1233,7 +1243,13 @@ fn universe_json() -> crate::config::CoverageConfig {
 }
 
 fn coverage_clock(root: &Path, decls: &[crate::config::CoverageConfig], cache: &Path) -> Clock {
-    clock_coverage(root, decls, today(), Some(&crate::vault::Cache::at(cache)))
+    clock_coverage(
+        root,
+        &declared(root),
+        decls,
+        today(),
+        Some(&crate::vault::Cache::at(cache)),
+    )
 }
 
 const THREE_BILLS: &[u8] =
@@ -1931,6 +1947,10 @@ fn universe_registry() -> crate::config::CoverageConfig {
     }
 }
 
+fn registry_clock(root: &Path) -> Clock {
+    clock_coverage(root, &declared(root), &[universe_registry()], today(), None)
+}
+
 /// A pinned TOML registry needs no fetch and no cache: its keys with no node are named.
 #[test]
 fn a_pinned_toml_registry_is_a_universe_without_a_fetch() {
@@ -1945,7 +1965,7 @@ fn a_pinned_toml_registry_is_a_universe_without_a_fetch() {
     choice(root, "build-period");
     commit(root, "2026-01-03", "cite: the registry");
 
-    let c = clock_coverage(root, &[universe_registry()], today(), None);
+    let c = registry_clock(root);
     assert_eq!(c.state, State::Due, "{c:?}");
     assert!(c.detail.contains("1 of 3 covered, 2 missing"), "{c:?}");
     assert!(c.subjects[0].starts_with("cap-rate — "), "{c:?}");
@@ -1957,7 +1977,7 @@ fn a_pinned_toml_registry_is_a_universe_without_a_fetch() {
         "2026-01-04",
         &["build-period", "cap-rate", "pro-forma", "new"],
     );
-    let c = clock_coverage(root, &[universe_registry()], today(), None);
+    let c = registry_clock(root);
     assert!(c.detail.contains("1 of 3 covered, 2 missing"), "{c:?}");
 }
 
@@ -1971,13 +1991,10 @@ fn a_pinned_registry_that_changed_is_stale_coverage() {
     pinned_registry(root, &at);
     choice(root, "build-period");
     commit(root, "2026-01-03", "cite: the registry");
-    assert_eq!(
-        clock_coverage(root, &[universe_registry()], today(), None).state,
-        State::Ok
-    );
+    assert_eq!(registry_clock(root).state, State::Ok);
 
     registry(root, "2026-01-04", &["build-period", "cap-rate"]);
-    let c = clock_coverage(root, &[universe_registry()], today(), None);
+    let c = registry_clock(root);
     assert_eq!(c.state, State::Unmeasurable, "{c:?}");
     assert!(
         c.detail
@@ -1988,7 +2005,7 @@ fn a_pinned_registry_that_changed_is_stale_coverage() {
 
     // A gap read at the pin is owed whatever has changed since.
     std::fs::remove_file(root.join(".yidam/corpus/engine-choice/build-period.yml")).unwrap();
-    let c = clock_coverage(root, &[universe_registry()], today(), None);
+    let c = registry_clock(root);
     assert_eq!(c.state, State::Due, "{c:?}");
 }
 
@@ -1998,7 +2015,7 @@ fn a_pin_git_does_not_hold_is_unread() {
     let tmp = repo();
     let root = tmp.path();
     pinned_registry(root, "0123456789abcdef0123456789abcdef01234567");
-    let c = clock_coverage(root, &[universe_registry()], today(), None);
+    let c = registry_clock(root);
     assert_eq!(c.state, State::Unmeasurable, "{c:?}");
     assert!(c.detail.contains("which git does not hold"), "{c:?}");
 }
@@ -2126,6 +2143,48 @@ fn a_dependencys_new_commits_make_nothing_due_until_its_rev_moves() {
         c.subjects[0].starts_with("game — sib:src/lib.rs changed in 1 commit since"),
         "{c:?}"
     );
+}
+
+/// #2009. An entry pinned under `repo:` is owed a re-read, and a `tonpa.toml` that stops
+/// loading does not make it a question. Read as declaring nothing, the pin could not be placed
+/// and counted as unread: `due` became `?`, which `--strict` passes. Nothing is read beside
+/// the file now, whether it fails on its syntax or on a dependency name the loader refuses.
+/// A missing file is the control: it declares nothing, and the clocks answer.
+#[test]
+fn a_tonpa_toml_that_does_not_load_does_not_turn_an_owed_entry_into_a_question() {
+    let outer = tempfile::TempDir::new().unwrap();
+    let root = outer.path().join("corpus");
+    let sib = outer.path().join("sib");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&sib).unwrap();
+    init(&sib);
+    let at = code(&sib, "2026-01-01", "pub fn load() {}\n");
+    let later = code(&sib, "2026-01-03", "pub fn load() -> u8 { 1 }\n");
+
+    init(&root);
+    node(&root, "concept/a.yml", "class: concept\nlabel: A\n");
+    pinned_entry(&root, &at, Some("sib"));
+    let tonpa = root.join(".yidam/tonpa.toml");
+    let declared = format!("[dependencies.sib]\npath = \"../sib\"\nrev = \"{later}\"\n");
+    std::fs::write(&tonpa, &declared).unwrap();
+    commit(&root, "2026-01-02", "cite: the sibling's game crate");
+    assert_eq!(find(&clocks(&root), "catalog").state, State::Due);
+
+    std::fs::write(&tonpa, format!("{declared}\n[broken\n")).unwrap();
+    let line = stopped(&root);
+    assert!(
+        line.contains(".yidam/tonpa.toml") && line.contains("line 5"),
+        "names the file and the line: {line}"
+    );
+    assert!(!line.contains('\n'), "one line: {line}");
+
+    std::fs::write(&tonpa, "[dependencies.\"..\"]\npath = \"../sib\"\n").unwrap();
+    let line = stopped(&root);
+    assert!(line.contains(".yidam/tonpa.toml"), "{line}");
+
+    std::fs::remove_file(&tonpa).unwrap();
+    let c = find(&clocks(&root), "catalog").clone();
+    assert_eq!(c.state, State::Unmeasurable, "{c:?}");
 }
 
 /// A catalog entry `game` holding one pinned read of `symbol` in `src/lib.rs`.
@@ -2371,7 +2430,8 @@ c999\trefs/tags/cli/v0.26
         let root = tmp.path();
         assert_eq!(read_pin(root), None);
         let cfg = crate::config::DueConfig::default();
-        let all = read_clocks_with(root, &cfg, today(), |_, _| panic!("no pin, no network"));
+        let all =
+            read_clocks_with(root, &cfg, today(), |_, _| panic!("no pin, no network")).unwrap();
         assert!(all.iter().all(|c| c.id != "template"), "{all:?}");
         assert_eq!(all.len(), 7);
     }
@@ -2390,7 +2450,8 @@ c999\trefs/tags/cli/v0.26
         let all = read_clocks_with(root, &cfg.due, today(), |_, origin| {
             assert_eq!(origin, "/srv/yidam.git");
             listed()
-        });
+        })
+        .unwrap();
         let c = find(&all, "template");
         assert_eq!(c.state, State::Due, "{c:?}");
         assert_eq!(c.overdue, 2);
@@ -2437,7 +2498,8 @@ c999\trefs/tags/cli/v0.26
         let cfg = crate::config::load_yidam_config(root).unwrap();
         let all = read_clocks_with(root, &cfg.due, today(), |_, _| {
             panic!("a declined clock read the origin")
-        });
+        })
+        .unwrap();
         let c = find(&all, "template");
         assert_eq!(c.state, State::Declined, "{c:?}");
     }

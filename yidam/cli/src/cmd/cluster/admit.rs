@@ -50,7 +50,7 @@ pub(super) fn admit_in(root: &Path) -> Result<Admission> {
     // performs, so admitting on it would admit the same corpus on every tick until a person
     // re-vendored (#1511). So it is left out, and its origin is never read from here: an
     // admission depends on the corpus's remote, not on the template's.
-    let owed: Vec<String> = crate::cmd::due::read_clocks_with(root, &cfg.due, today, |_, _| None)
+    let owed: Vec<String> = crate::cmd::due::read_clocks_with(root, &cfg.due, today, |_, _| None)?
         .into_iter()
         .filter(|c| c.state == State::Due && c.id != "template")
         .map(|c| c.id.to_string())

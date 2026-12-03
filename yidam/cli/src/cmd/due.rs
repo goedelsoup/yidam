@@ -558,7 +558,7 @@ fn clock_index(root: &Path, after: Option<usize>, can_build: bool) -> Clock {
 /// recorded only at the origin. Every age here is computed from what is
 /// recorded — the entry's `retrieved:`, or the commit that last touched its file. An expiry
 /// does not claim the upstream changed. It claims nobody has looked.
-fn clock_catalog(root: &Path, today: i64) -> Clock {
+fn clock_catalog(root: &Path, deps: &crate::deps::TonpaConfig, today: i64) -> Clock {
     const Q: &str = "Have any source records aged past their TTL?";
     let dir = yidam_catalog_dir(root);
     let sources =
@@ -574,7 +574,7 @@ fn clock_catalog(root: &Path, today: i64) -> Clock {
         iso.split('T').next().unwrap_or_default(),
     );
 
-    let pins = crate::cmd::lint::pins::staleness(root, &sources);
+    let pins = crate::cmd::lint::pins::staleness(root, &sources, deps);
     let governed = ages.iter().filter(|a| a.ttl_days.is_some()).count();
     if governed == 0 && pins.pinned + pins.unread == 0 {
         return Clock::new(
@@ -900,9 +900,14 @@ fn clock_phases(root: &Path, after: Option<u32>, today: i64) -> Clock {
 /// whether any claim resting on them did — a feed that re-serialized its whitespace is a new
 /// version here. That is the reason this is a clock and not a lint finding: the node is owed a
 /// look, and is not wrong.
-fn clock_superseded(root: &Path, after: Option<u32>, today: i64) -> Clock {
+fn clock_superseded(
+    root: &Path,
+    deps: &crate::deps::TonpaConfig,
+    after: Option<u32>,
+    today: i64,
+) -> Clock {
     const Q: &str = "Does a node cite a source it read before its latest version?";
-    let read = crate::cmd::catalog::superseded::read(root);
+    let read = crate::cmd::catalog::superseded::read(root, deps);
     let nodes: usize = read.superseded.iter().map(|s| s.nodes.len()).sum();
 
     let mut measured = match read.versioned {
@@ -997,13 +1002,18 @@ fn clock_superseded(root: &Path, after: Option<u32>, today: i64) -> Clock {
 ///
 /// An ask whose pin still matches is owed nothing, however old: it is waiting on the far side,
 /// and there is nothing new to read.
-fn clock_asks(root: &Path, after: Option<u32>, today: i64) -> Clock {
+fn clock_asks(
+    root: &Path,
+    deps: &crate::deps::TonpaConfig,
+    after: Option<u32>,
+    today: i64,
+) -> Clock {
     const Q: &str = "Has a corpus moved past the pin a question to it was asked at?";
     let open: Vec<crate::asks::Ask> = crate::asks::read(root)
         .into_iter()
         .filter(crate::asks::Ask::is_open)
         .collect();
-    let pins = crate::asks::pins(root);
+    let pins = crate::asks::pins(root, deps);
 
     let mut moved: Vec<(&crate::asks::Ask, &crate::asks::Pinned)> = Vec::new();
     let mut unpinned = 0usize;
@@ -1037,20 +1047,16 @@ fn clock_asks(root: &Path, after: Option<u32>, today: i64) -> Clock {
         let _ = write!(measured, "; {unpinned} to a dependency with no pin");
     }
     // Said rather than folded into the count, as a pinned read that cannot be compared is. The
-    // read stays best-effort (#1657), and a count over a file it could not read is wrong in a
-    // known direction, so the line names the file and the direction (#1665). With no open ask
-    // there is no count for it to be wrong about.
-    let unread: &[String] = if open.is_empty() { &[] } else { &pins.unread };
-    for file in unread {
-        let so = if file.ends_with("tonpa.lock") {
-            "so each pin is the declared `rev`"
-        } else {
-            "so no dependency is declared"
-        };
-        let _ = write!(measured, "; could not read {file}, {so}");
-    }
-    if !unread.is_empty() {
-        measured.push_str("; `yidam doctor` says why");
+    // lock's read stays best-effort (#1657), and a count over a lock it could not read is wrong
+    // in a known direction, so the line names the file and the direction (#1665). With no open
+    // ask there is no count for it to be wrong about. `tonpa.toml` is not best-effort: the
+    // clocks are not read beside one that does not load (#2009).
+    let unread = pins.unread.as_deref().filter(|_| !open.is_empty());
+    if let Some(file) = unread {
+        let _ = write!(
+            measured,
+            "; could not read {file}, so each pin is the declared `rev`; `yidam doctor` says why"
+        );
     }
 
     let Some(after) = after else {
@@ -1074,9 +1080,9 @@ fn clock_asks(root: &Path, after: Option<u32>, today: i64) -> Clock {
     overdue.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.rel.cmp(&b.0.rel)));
 
     let Some(&(_, _, longest)) = overdue.first() else {
-        // A clean count over a file it could not read is not a clean clock.
-        let state = match undated + unread.len() {
-            0 => State::Ok,
+        // A clean count over a lock it could not read is not a clean clock.
+        let state = match (undated, unread) {
+            (0, None) => State::Ok,
             _ => State::Unmeasurable,
         };
         let detail = match (moved.len(), undated) {
@@ -1128,6 +1134,7 @@ fn clock_asks(root: &Path, after: Option<u32>, today: i64) -> Clock {
 /// when a universe is declared.
 fn clock_coverage(
     root: &Path,
+    deps: &crate::deps::TonpaConfig,
     decls: &[crate::config::CoverageConfig],
     today: i64,
     cache: Option<&crate::vault::Cache>,
@@ -1150,7 +1157,7 @@ fn clock_coverage(
     );
     // A pinned registry has no TTL: it is stale when its file changed after the read
     // (RFC-0051 §6), which is the catalog clock's §4 comparison, called rather than restated.
-    let pins = crate::cmd::lint::pins::staleness(root, &sources);
+    let pins = crate::cmd::lint::pins::staleness(root, &sources, deps);
     let stale = |rel: &str| -> Option<String> {
         if let Some(changed) = pins.changed.iter().find(|c| c.entry == rel) {
             return Some(format!("{} — stale coverage, not zero gap", changed.line()));
@@ -1164,7 +1171,7 @@ fn clock_coverage(
     let corpus = crate::corpus::Corpus::open(root);
     let universes: Vec<coverage::Universe> = decls
         .iter()
-        .map(|d| coverage::read_universe(root, d, corpus.nodes(), &stale, cache))
+        .map(|d| coverage::read_universe(root, deps, d, corpus.nodes(), &stale, cache))
         .collect();
     coverage::clock(&universes)
 }
@@ -1180,7 +1187,21 @@ fn clock_coverage(
 /// declined clock still reports what it measured. That is [`State::Undeclared`]'s rule and it
 /// matters more here: a corpus that declined an index and later wants to revisit that is
 /// exactly the reader who needs the number the decline is about.
-pub(crate) fn read_clocks(root: &Path, cfg: &crate::config::DueConfig, today: i64) -> Vec<Clock> {
+///
+/// **An error, and the only one, where `.yidam/tonpa.toml` does not load** (#2009). Four clocks
+/// read the dependencies it declares: catalog, superseded and coverage resolve a pin's `repo:`
+/// through it, and asks compares each open ask with the pin it declares. Read as declaring
+/// nothing, those pins counted as unread, and an entry that had changed since its pin went
+/// from owed to `?`, which is not `due` and so passed `--strict`. Nothing is owed or not owed
+/// beside a file nobody can read, so no clock is reported: the error is the one line
+/// [`crate::deps::load_config`] gives `lint` (#1616) and the readers of the dependency set
+/// (#2003). It is loaded once, here, and handed to each clock, so no clock can answer for a
+/// file this did not read. A missing file is not an error: it declares nothing.
+pub(crate) fn read_clocks(
+    root: &Path,
+    cfg: &crate::config::DueConfig,
+    today: i64,
+) -> Result<Vec<Clock>> {
     read_clocks_with(root, cfg, today, template::list_releases)
 }
 
@@ -1191,22 +1212,24 @@ pub(crate) fn read_clocks_with(
     cfg: &crate::config::DueConfig,
     today: i64,
     list: impl FnOnce(&Path, &str) -> Option<String>,
-) -> Vec<Clock> {
+) -> Result<Vec<Clock>> {
+    let deps = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
     let decisions = crate::paths::yidam_decisions_dir(root);
     let mut clocks = vec![
         // The one place the build fact is read. See [`clock_index`] for why it is an argument
         // and not a `cfg!` inside the function.
         clock_index(root, cfg.index_after, cfg!(feature = "vector-read")),
-        clock_catalog(root, today),
+        clock_catalog(root, &deps, today),
         clock_questions(root, cfg.questions_after),
         clock_phases(root, cfg.phases_after, today),
-        clock_superseded(root, cfg.superseded_after, today),
-        clock_asks(root, cfg.asks_after, today),
+        clock_superseded(root, &deps, cfg.superseded_after, today),
+        clock_asks(root, &deps, cfg.asks_after, today),
         // The cache is the machine's, resolved from the environment here and passed in, so a
         // test reads a scratch directory and never a developer's real one. A cache that cannot
         // be located reads every universe as unfetched, which is what it is.
         clock_coverage(
             root,
+            &deps,
             &cfg.coverage,
             today,
             crate::vault::Cache::resolve(|k| std::env::var(k).ok())
@@ -1221,13 +1244,13 @@ pub(crate) fn read_clocks_with(
         cfg.declined.contains_key(Clock::TEMPLATE),
         list,
     ));
-    clocks
+    Ok(clocks
         .into_iter()
         .map(|c| match cfg.declined.get(c.id) {
             Some(record) => c.declined(record, &decisions),
             None => c,
         })
-        .collect()
+        .collect())
 }
 
 /// `[due.declined]` keys that name no clock, in the order the config declared them.
@@ -1243,6 +1266,9 @@ fn unknown_declines(cfg: &crate::config::DueConfig, clocks: &[Clock]) -> Vec<Str
 pub(crate) const SUBJECTS_SHOWN: usize = 20;
 
 /// `yidam due`. Read-only, offline but for the template clock's one `ls-remote`, and exits zero however much is owed unless `--strict`.
+///
+/// An error and no report beside a `.yidam/config.toml` or `.yidam/tonpa.toml` that does not
+/// load: see [`read_clocks`].
 pub fn due(
     root: Option<&std::path::Path>,
     strict: bool,
@@ -1251,7 +1277,7 @@ pub fn due(
     let root = crate::paths::resolve_root(root)?;
     require_yidam_repo(&root)?;
     let cfg = crate::config::load_yidam_config(&root)?;
-    let clocks = read_clocks(&root, &cfg.due, crate::dates::today_days());
+    let clocks = read_clocks(&root, &cfg.due, crate::dates::today_days())?;
     let unknown = unknown_declines(&cfg.due, &clocks);
     let report = DueReport::new(clocks, strict).noting(unknown);
     let passed = report.passed;

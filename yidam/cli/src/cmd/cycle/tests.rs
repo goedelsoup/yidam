@@ -85,6 +85,19 @@ fn read(root: &Path) -> CycleReport {
     read_cycle(root, false, today()).unwrap()
 }
 
+/// `due`'s clocks are not read beside a `tonpa.toml` that does not load (#2009), and the round
+/// that reads them stops on the same line rather than reporting a half with nothing owed.
+#[test]
+fn a_tonpa_toml_that_does_not_load_stops_the_round() {
+    let tmp = repo();
+    let root = tmp.path();
+    std::fs::write(root.join(".yidam/tonpa.toml"), "[dependencies.up\n").unwrap();
+    let err = read_cycle(root, false, today()).expect_err("the clocks were read");
+    let line = format!("{err:#}");
+    assert!(line.contains(".yidam/tonpa.toml"), "{line}");
+    assert!(!line.contains('\n'), "one line: {line}");
+}
+
 // ── it is not a gate ──────────────────────────────────────────────────────────
 
 /// Being owed never fails a run, which is `due`'s rule and the reason this command exists

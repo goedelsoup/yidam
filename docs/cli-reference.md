@@ -330,6 +330,8 @@ no traversal will lie, and the gate is green. Fold that into `doctor`'s warnings
 problem. The repository is doing exactly what it is meant to do. The reader would learn to skip
 the line. So the two reports are separate. `due` has its own verdicts: `due`, `ok`, `undeclared`,
 `declined`, `unmeasurable`. It exits zero unless you pass `--strict` to ask for a signal.
+There is one exception. A `config.toml` or `tonpa.toml` that does not load stops it with exit 1,
+on the line naming the file.
 
 ### Every interval is declared, and a clock nobody set never comes due
 

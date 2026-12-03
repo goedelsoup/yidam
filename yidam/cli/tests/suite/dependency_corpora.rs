@@ -3601,7 +3601,10 @@ fn a_tonpa_toml_that_does_not_load_stops_every_reader_of_the_dependency_set_on_o
         common::git::git(&consumer, &["add", "-A"]);
         common::git::git(&consumer, &["commit", "-q", "--no-gpg-sign", "-m", message]);
     }
-    let commands: [&[&str]; 8] = [
+    // The last three read `due`'s clocks, which resolve a pin's `repo:` and an ask's pin
+    // through the same declarations (#2009). `--strict` is here because it is the exit code
+    // that went the wrong way: a clock that could not place a pin was `?`, which is not due.
+    let commands: [&[&str]; 11] = [
         &["query", "--across", "*"],
         &["query", "*"],
         &["count", "*"],
@@ -3610,6 +3613,9 @@ fn a_tonpa_toml_that_does_not_load_stops_every_reader_of_the_dependency_set_on_o
         &["check-diff", "HEAD~1..HEAD"],
         &["serve", "--mcp"],
         &["lint"],
+        &["due"],
+        &["due", "--strict"],
+        &["cycle"],
     ];
     // Each that only reads answers, and none mentions the file. Run while the file loads,
     // and again once it is gone: no file is nothing declared, not an error.

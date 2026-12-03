@@ -238,7 +238,8 @@ fn default_true() -> bool {
 /// line and column. It used to take the absent file's branch, so `doctor` said "none
 /// declared" and `lint` found nothing over a typo that had dropped every declaration. A
 /// caller that degrades on purpose says so with `unwrap_or_default` at its own call site;
-/// `doctor`, `lint` and [`resolved`] (#2003), and so every reader of the dependency set, do not.
+/// `doctor`, `lint`, [`resolved`] (#2003), and so every reader of the dependency set, and
+/// `due`'s clocks (#2009) do not.
 ///
 /// This is also the loader the `tonpa` subcommands read through: one reading of "what this
 /// repository depends on", for the reason [`TonpaConfig`] lives here.
@@ -485,9 +486,11 @@ pub fn read_manifest_reporting(dir: &Path) -> Option<(BundleManifest, Option<Str
 /// Only dependencies this repository *declares*. A directory under `.yidam/tonpa/` that
 /// `tonpa.lock` does not name is not read by the graph (#1995), and one `tonpa.toml` does not
 /// declare is a leftover: reporting it would be a finding about that, not about this corpus.
-pub fn unreadable_manifests(root: &Path) -> Vec<(String, String)> {
-    // `doctor`'s corpora check fails on an unparseable file before it asks this.
-    let config = load_config(&crate::paths::tonpa_config_path(root)).unwrap_or_default();
+///
+/// `config` is the caller's loaded `tonpa.toml`. `doctor`'s check fails on a file that does not
+/// load before it asks this, and handing over the one it loaded is what makes that order the
+/// only one there is (#2009).
+pub fn unreadable_manifests(root: &Path, config: &TonpaConfig) -> Vec<(String, String)> {
     let tonpa_dir = crate::paths::tonpa_dir(root);
     let mut out: Vec<(String, String)> = config
         .dependencies
@@ -793,9 +796,9 @@ pub struct ShadowedDependency {
 /// Mirrors [`resolved`]'s own condition rather than restating it: a path dependency whose
 /// corpus directory is not there does not shadow anything, because `resolved` skips it and
 /// the unpacked copy is what gets read.
-pub fn shadowed(root: &Path) -> Vec<ShadowedDependency> {
-    // `doctor`'s corpora check fails on an unparseable file before it asks this.
-    let config = load_config(&crate::paths::tonpa_config_path(root)).unwrap_or_default();
+///
+/// `config` is the caller's loaded `tonpa.toml`, for [`unreadable_manifests`]'s reason.
+pub fn shadowed(root: &Path, config: &TonpaConfig) -> Vec<ShadowedDependency> {
     let tonpa_dir = crate::paths::tonpa_dir(root);
     let mut out: Vec<ShadowedDependency> = Vec::new();
 
@@ -1049,6 +1052,19 @@ mod tests {
 
     fn root_of(tmp: &tempfile::TempDir) -> std::path::PathBuf {
         tmp.path().join("root")
+    }
+
+    /// The fixture's `tonpa.toml`, loaded as `doctor`'s check loads it before it asks.
+    fn declared(root: &Path) -> TonpaConfig {
+        load_config(&crate::paths::tonpa_config_path(root)).unwrap()
+    }
+
+    fn shadowed(root: &Path) -> Vec<ShadowedDependency> {
+        super::shadowed(root, &declared(root))
+    }
+
+    fn unreadable_manifests(root: &Path) -> Vec<(String, String)> {
+        super::unreadable_manifests(root, &declared(root))
     }
 
     /// The defect the digest exists to name. Nothing before this could say it: the two

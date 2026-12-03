@@ -435,11 +435,15 @@ struct Pin<'a> {
 /// Compare every pinned read with its file at the reference revision, with one git process
 /// per repository and one more per changed pin to count the commits. A pin naming a `symbol`
 /// is then measured at the grain [`super::symbols::compare`] decides.
-pub(crate) fn staleness(root: &Path, sources: &[Source]) -> Staleness {
-    // `due` reads this and reports rather than fails; an unparseable file is `doctor`'s
-    // failure and `lint`'s refusal (#1616).
-    let config =
-        crate::deps::load_config(&crate::paths::tonpa_config_path(root)).unwrap_or_default();
+///
+/// `config` is the caller's loaded `tonpa.toml`, not read here: a file that does not load is
+/// the caller's error to carry, and read as declaring nothing it counted every pin under
+/// `repo:` as unread (#2009).
+pub(crate) fn staleness(
+    root: &Path,
+    sources: &[Source],
+    config: &crate::deps::TonpaConfig,
+) -> Staleness {
     let mut out = Staleness::default();
     let mut by_repo: BTreeMap<Option<String>, Vec<Pin<'_>>> = BTreeMap::new();
     for s in sources {
@@ -456,11 +460,11 @@ pub(crate) fn staleness(root: &Path, sources: &[Source]) -> Staleness {
         }
     }
     for (repo, pins) in by_repo {
-        let Place::Dir(dir) = place(root, repo.as_deref(), &config) else {
+        let Place::Dir(dir) = place(root, repo.as_deref(), config) else {
             out.unread += pins.len();
             continue;
         };
-        let at = reference(repo.as_deref(), &config);
+        let at = reference(repo.as_deref(), config);
         let queries: Vec<Query> = pins
             .iter()
             .flat_map(|p| {

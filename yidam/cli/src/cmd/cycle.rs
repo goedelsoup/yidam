@@ -664,7 +664,7 @@ fn next_acts(
 /// describes.
 pub(crate) fn read_cycle(root: &Path, strict: bool, today: i64) -> Result<CycleReport> {
     let cfg = crate::config::load_yidam_config(root)?;
-    let owed = crate::cmd::due::read_clocks(root, &cfg.due, today);
+    let owed = crate::cmd::due::read_clocks(root, &cfg.due, today)?;
     let due = owed.iter().filter(|c| c.state == State::Due).count();
     let (stale_steps, stale_steps_unread) = stale_steps(root);
     let in_flight = in_flight(root);
