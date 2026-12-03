@@ -543,6 +543,7 @@ mod tests {
             node: node.into(),
             detail: detail.into(),
             severity: None,
+            span_scope: None,
             age: Some(Age {
                 sha: "abc1234".into(),
                 ts: 1_700_000_000,
