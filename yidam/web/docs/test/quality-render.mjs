@@ -131,6 +131,83 @@ console.log('a suite with no cases is on the page at all');
   check('it draws no pass segment', !ignored.includes('--run-passed-fill'));
 }
 
+// #2151. The matrix was a markdown file in the repository and nowhere else. These read the
+// built page for the three things the issue asks of it: both tables, covered told apart from
+// uncovered, and where the cells come from.
+console.log('the coverage matrix is on the tests page');
+{
+  const at = tests.indexOf('>Coverage matrix<');
+  const html = at < 0 ? '' : tests.slice(at);
+  const t = text(html);
+  check('the matrix is on the page', at >= 0);
+  check('both tables are headed', t.includes('Feature × example') && t.includes('Command × example'));
+  check(
+    'each states its own count, from the report',
+    t.includes('5 of 6 carried features covered') && t.includes('5 of 9 cells covered'),
+    t.slice(0, 400),
+  );
+  // One command row from the fixture, `lint` = `x-x`: a covered cell and an uncovered one
+  // side by side, which must not be the same cell twice.
+  const row = html.slice(html.indexOf('>lint<'));
+  const cells = [...row.slice(0, row.indexOf('</tr>')).matchAll(/<td[^>]*class="([^"]*)"[^>]*title="([^"]*)"/g)];
+  check('a row has one cell per example', cells.length === 3, `${cells.length} cells`);
+  check(
+    'a covered cell and an uncovered one are drawn differently',
+    cells.length === 3 && cells[0][1] !== cells[1][1] && cells[0][1] === cells[2][1],
+    cells.map((c) => c[1]).join(' | '),
+  );
+  check(
+    'and say which they are without the colour',
+    cells.length === 3 && cells[0][2] === 'covered' && cells[1][2] === 'not covered',
+    cells.map((c) => c[2]).join(' | '),
+  );
+  check(
+    'a feature an example carries and no test names is its own state',
+    html.includes('title="carried, not covered"'),
+    'the one `o` in the fixture was drawn as covered or as absent',
+  );
+  check(
+    'an uncovered cell is not drawn as a failure',
+    !html.slice(0, html.indexOf('</table>')).includes('run-failed'),
+    'no test failed there; no test went there',
+  );
+  check(
+    'the page says where the matrix comes from',
+    // `inline`, not `text`: the first draft read "on. Themodule comment", and `text` puts a
+    // space where the tag was.
+    html.includes('/yidam/cli/tests/suite/coverage_matrix.rs"') &&
+      inline(html).includes('The module comment'),
+    'the definition of "covered" is that file\'s module comment and the page does not point at it',
+  );
+  check(
+    'the command table is collapsed and the feature table is not',
+    html.indexOf('<details') > html.indexOf('Command × example') && !html.includes('<details open'),
+  );
+}
+
+console.log('a report with no matrix says so rather than drawing an empty grid…');
+{
+  const report = JSON.parse(readFileSync(golden, 'utf8'));
+  delete report.quality.matrix;
+  const path = join(site, 'quality-report.nomatrix.json');
+  writeFileSync(path, JSON.stringify(report));
+  build('dist-quality-nomatrix', { YIDAM_QUALITY_REPORT: path });
+  const html = page('dist-quality-nomatrix', 'quality/tests');
+  const at = html.indexOf('>Coverage matrix<');
+  const part = at < 0 ? '' : html.slice(at);
+  check('the heading is still there', at >= 0);
+  check('it says not measured', text(part).includes('Not measured'), text(part).slice(0, 300));
+  check('and draws no table', !part.includes('<table'), 'an absent matrix was drawn as a grid');
+  check('and no zero count', !/\b0 of 0\b/.test(text(part)));
+  check(
+    'the rest of the page is unaffected',
+    text(html).includes('ci (cli)'),
+    'a report from before the matrix existed lost its gates',
+  );
+  rmSync(path, { force: true });
+  rmSync(join(site, 'dist-quality-nomatrix'), { recursive: true, force: true });
+}
+
 console.log('the overview counts what ran, not what a runner called a pass');
 {
   const t = text(overview);

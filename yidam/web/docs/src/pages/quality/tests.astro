@@ -7,6 +7,7 @@
 import { StatusMeter } from '../../../../../design/index.js';
 import Quality from '../../layouts/Quality.astro';
 import NoReport from '../../components/NoReport.astro';
+import CoverageMatrix from '../../components/CoverageMatrix.astro';
 import { loadReport, notable, gateOutcome } from '../../quality/report';
 
 const { report, problem } = loadReport();
@@ -99,6 +100,7 @@ const { report, problem } = loadReport();
         </div>
       ))
   }
+  {report && <CoverageMatrix matrix={report.quality.matrix} />}
 </Quality>
 
 <style>

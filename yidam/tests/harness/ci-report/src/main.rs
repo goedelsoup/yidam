@@ -50,6 +50,8 @@ struct MergeArgs {
     out: PathBuf,
     /// GitHub's job list for this run, when the caller could fetch it (#516).
     jobs: Option<PathBuf>,
+    /// The coverage matrix the CLI suite writes beside its markdown golden (#2151).
+    matrix: Option<PathBuf>,
 }
 
 /// Where the series reads its inputs and which file it appends to.
@@ -112,6 +114,7 @@ fn parse_merge_args() -> Result<MergeArgs> {
     let mut from = None;
     let mut out = None;
     let mut jobs = None;
+    let mut matrix = None;
     let mut it = std::env::args().skip(2);
     while let Some(arg) = it.next() {
         let mut value = || {
@@ -122,6 +125,7 @@ fn parse_merge_args() -> Result<MergeArgs> {
             "--from" => from = Some(PathBuf::from(value()?)),
             "--out" => out = Some(PathBuf::from(value()?)),
             "--jobs" => jobs = Some(PathBuf::from(value()?)),
+            "--matrix" => matrix = Some(PathBuf::from(value()?)),
             other => bail!("unknown argument `{other}`"),
         }
     }
@@ -129,6 +133,7 @@ fn parse_merge_args() -> Result<MergeArgs> {
         from: from.ok_or_else(|| anyhow::anyhow!("merge needs --from <dir>"))?,
         out: out.ok_or_else(|| anyhow::anyhow!("merge needs --out <path>"))?,
         jobs,
+        matrix,
     })
 }
 
@@ -264,7 +269,23 @@ fn merge() -> Result<()> {
         None => None,
     };
 
-    let report = quality::merge(fragments, run)?;
+    // Optional the same way: a report merged without it carries `null`, and the page says the
+    // matrix was not measured. A file that is there and is not a grid is an error, because a
+    // half-read matrix would be drawn as coverage.
+    let matrix = match &args.matrix {
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .with_context(|| format!("reading the coverage matrix at {}", path.display()))?;
+            Some(
+                ci_report::matrix::Matrix::parse(&text)
+                    .with_context(|| format!("in {}", path.display()))?,
+            )
+        }
+        None => None,
+    };
+
+    let mut report = quality::merge(fragments, run)?;
+    report.quality.matrix = matrix;
     write_json(&args.out, &report)?;
     let unsuccessful = report
         .quality
