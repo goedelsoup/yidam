@@ -88,6 +88,13 @@
   is an ancestor of the phase, so the merged tree is the tree `settle` checked. `propose/*`
   still merges by hand, and §7's cluster credential is unchanged. §2 records the check
   against the constitution's Article V.
+- **Amended 2026-12-03 (#1255):** `yidam cluster network-policy` takes `--flavour <plain|cilium>`.
+  `plain` is unchanged. `cilium` writes `CiliumNetworkPolicy` and names the remote, the vault and
+  STS by host, not CIDR, since CIDRs rot. One table says what each kind reaches, and each flavour
+  renders it. The internet pods stay on CIDRs: `toFQDNs` cannot exclude a name and a deny rule
+  takes none, so the rule is the address space with `[cluster.egress] remote` as `except`.
+  `toFQDNs` cannot name an in-cluster Service, so that case stays on the plain flavour. The
+  e2e runs under Calico and Cilium.
 - **Downstream reference case:** none yet. The first consumer is `examples/streamflow`, by
   construction — see "Why the first thing built is not the manifest".
 

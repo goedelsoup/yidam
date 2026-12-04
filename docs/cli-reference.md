@@ -1244,6 +1244,11 @@ Each flag replaces its key, and each may be repeated:
 | `--vault-cidr <CIDR>` | `[cluster.egress] vault` | Where an `s3://` vault's endpoint is |
 | `--sts-cidr <CIDR>` | `[cluster.egress] sts` | Where STS is, for pods that assume a role |
 
+`--flavour <plain\|cilium>` picks the output. `plain`, the default, is the NetworkPolicy above.
+`cilium` writes `CiliumNetworkPolicy`, which names the remote and the vault by host. It
+refuses `--executor`, `--vault-cidr` and `--sts-cidr`. `--remote <URL>` is the git remote
+whose host `cilium` names, and overrides `[cluster] remote`. `plain` refuses it.
+
 `--vault-url` overrides the vault's url, as it does for `workflow`. Apply the output with the
 corpus's overlay. [cluster-runs.md](cluster-runs.md#limit-what-each-pod-reaches) says what each
 address should be.

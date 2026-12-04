@@ -773,7 +773,8 @@ two-vaults-one-account warning.
 
 **A fenced cluster must reach STS.** Under `yidam cluster network-policy` a pod reaches only
 what its kind allows. `[cluster.egress] sts` lists the STS interface endpoint's addresses and
-rides with the vault into every kind's policy. Unset, the policies are unchanged.
+rides with the vault into every kind's policy. Unset, the policies are unchanged. Under
+`--flavour cilium` STS is named by host, and that key is not read.
 
 **GKE has no equivalent through this path.** Cloud Storage's XML API accepts SigV4 only with
 HMAC keys, which are long-lived. Workload Identity Federation for GKE yields OAuth 2.0 access

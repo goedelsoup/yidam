@@ -327,6 +327,9 @@ IRSA gives them. List the regional STS interface endpoint's addresses. See
 [cli-reference.md](cli-reference.md#s3-compatible-stores). Each CIDR must be a network address: `10.0.0.1/8` is
 refused.
 
+With `--flavour cilium` the generator reads only `remote`, for the internet pods' `except`.
+It names the others by host. See [cluster-runs.md](cluster-runs.md#on-cilium).
+
 ### `[due]`
 
 The intervals [`yidam due`](cli-reference.md#the-practice) reads. Each is an age a subject may

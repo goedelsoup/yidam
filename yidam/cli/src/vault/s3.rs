@@ -96,20 +96,11 @@ pub struct S3Store {
 impl S3Store {
     pub fn new(vault: &str, cfg: &VaultConfig) -> Result<Self> {
         let location = parse_s3_url(&cfg.url)?;
-        let region = cfg.region.clone().unwrap_or_else(|| {
-            // Every S3-compatible store needs *a* region in the signing scope, and MinIO and
-            // friends conventionally accept this one. Defaulting is better than refusing: a
-            // corpus on a local MinIO has no meaningful region to declare.
-            "us-east-1".to_string()
-        });
-        let endpoint = match &cfg.endpoint {
-            Some(e) => e.trim_end_matches('/').to_string(),
-            None => format!("https://s3.{region}.amazonaws.com"),
-        };
-        // Path style by default when an endpoint is named: MinIO, Ceph and R2 all want it,
-        // and a custom endpoint is overwhelmingly one of those. AWS itself prefers
-        // virtual-host, which is what the absent-endpoint branch gets.
-        let path_style = cfg.path_style.unwrap_or(cfg.endpoint.is_some());
+        let super::config::S3Place {
+            region,
+            endpoint,
+            path_style,
+        } = cfg.s3_place();
         let creds = super::creds::resolve(vault, |k| std::env::var(k).ok())?;
         Ok(Self {
             location,
@@ -132,7 +123,7 @@ impl S3Store {
     /// authority and signed for another is rejected with no explanation of which half is
     /// wrong.
     fn target(&self, key: &str) -> Result<(String, String, String)> {
-        let (scheme, authority) = split_endpoint(&self.endpoint)?;
+        let (scheme, authority) = super::config::split_endpoint(&self.endpoint)?;
         if self.path_style {
             let path = format!("/{}/{key}", self.location.bucket);
             Ok((
@@ -192,15 +183,6 @@ pub struct SignedRequest {
     pub headers: Vec<(String, String)>,
     pub method: String,
     pub url: String,
-}
-
-fn split_endpoint(endpoint: &str) -> Result<(&str, &str)> {
-    endpoint
-        .split_once("://")
-        .filter(|(s, a)| !s.is_empty() && !a.is_empty())
-        .context(format!(
-            "vault endpoint {endpoint:?} has no scheme — expected `https://host[:port]`"
-        ))
 }
 
 fn unix_now() -> u64 {

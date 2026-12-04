@@ -10,6 +10,10 @@
 # for a person's push, one turned away for each of the lander's pushes to main. The script
 # is `yidam/cluster/e2e/run.sh`, and `mise run cluster-e2e` runs it locally.
 #
+# It runs twice, once under each CNI the policy is generated for. Calico enforces the plain
+# NetworkPolicy, which places the remote by CIDR. Cilium enforces `--flavour cilium`, which
+# names it by host (#1255). Neither leg cancels the other.
+#
 # ── not in the per-PR gate ───────────────────────────────────────────────────
 #
 # A release build of the image, kind and Argo together cost more than `ci (cli)` can carry. So
@@ -75,11 +79,15 @@ jobs:
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
 
   e2e:
-    name: cluster e2e
+    name: cluster e2e (${{ matrix.cni }})
     needs: decide
     if: needs.decide.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        cni: [calico, cilium]
     steps:
       - uses: actions/checkout@v7
 
@@ -96,12 +104,13 @@ jobs:
 
       - name: mise run cluster-e2e
         env:
+          CNI: ${{ matrix.cni }}
           YIDAM_E2E_ARTIFACTS: ${{ runner.temp }}/cluster-e2e
         run: mise run cluster-e2e
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: cluster-e2e-diagnostics
+          name: cluster-e2e-diagnostics-${{ matrix.cni }}
           path: ${{ runner.temp }}/cluster-e2e
           if-no-files-found: ignore

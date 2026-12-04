@@ -2071,6 +2071,23 @@ fn the_documented_workflow_is_what_the_generator_writes() {
             [&workflow[..], &["--cron", "0 6 * * *"]].concat(),
         ),
         (overlay(), "streamflow.netpol.yml", policy.to_vec()),
+        // The same table as Cilium writes it (#1255): no executor address, and the remote by
+        // the host its url names. It is not in the kustomization, since a cluster without
+        // Cilium has no such kind; an operator on Cilium lists it in place of the one above.
+        (
+            overlay(),
+            "streamflow.cilium.yml",
+            vec![
+                "cluster",
+                "network-policy",
+                "--flavour",
+                "cilium",
+                "--remote",
+                workflow[3],
+                "--vault-url",
+                "file:///var/yidam/vault",
+            ],
+        ),
         (
             on_push_overlay(),
             "streamflow.onpush.yml",
