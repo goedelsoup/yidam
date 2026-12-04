@@ -830,9 +830,12 @@ pub struct ObjectConfig {
     /// A commit touching both registers is governed by the corpus register, and a commit
     /// listing no paths — the authored merge — is too.
     ///
+    /// A glob written `!pattern` gives what it covers back to the corpus, in any order and
+    /// with nothing beneath it claimable again (#2078): see [`crate::kuten::Registers`].
+    ///
     /// ```toml
     /// [object]
-    /// paths = ["web/**", "crates/**", "package.json"]
+    /// paths = ["web/**", "!web/src/feeds", "crates/**", "package.json"]
     /// ```
     #[serde(default)]
     pub paths: Vec<String>,
@@ -855,8 +858,8 @@ pub struct ObjectConfig {
 pub struct DeriveConfig {
     /// Globs naming the artifacts `derive check` reads, relative to the repository root.
     ///
-    /// The `[object] paths` grammar: `**` spans any number of segments, `*` any run within one,
-    /// and a glob claims everything beneath what it names. Under them, a `.yml` or `.yaml` file
+    /// The `[object] paths` grammar without its `!` exception: `**` spans any number of
+    /// segments, `*` any run within one, and a glob claims everything beneath what it names. Under them, a `.yml` or `.yaml` file
     /// is an artifact, and so is a `.md` file that opens with YAML frontmatter; a `.md` without
     /// frontmatter is prose beside the artifacts and is skipped.
     ///

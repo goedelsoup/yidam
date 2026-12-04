@@ -777,7 +777,9 @@ fn validate(name: &str, cap: &Capability, registers: &Registers) -> Result<()> {
                 "capability `{name}` declares `writes = [\"{glob}\"]`, which lies in this \
                  repository's object register (`[object] paths` in .yidam/config.toml).\n  \
                  A run writes corpus commits; the artifact register is where a person's \
-                 `feat:` and `fix:` live, and the commit vocabulary does not govern it."
+                 `feat:` and `fix:` live, and the commit vocabulary does not govern it.\n  \
+                 A directory inside the artifact that a run commits into is given back to the \
+                 corpus with a `!` glob: `paths = [\"web\", \"!web/feeds\"]`."
             );
         }
     }
@@ -1337,6 +1339,26 @@ verb   = "compute"
             .unwrap_err()
             .to_string();
         assert!(err.contains("object register"), "{err}");
+    }
+
+    /// #2078: a directory the register excepts from the artifact takes a run's writes, and a
+    /// write that reaches past the exception into the artifact is still refused.
+    #[test]
+    fn a_write_into_an_excepted_directory_is_accepted() {
+        let registers = Registers::of_globs(vec!["web".into(), "!web/src/feeds/**".into()]);
+        let inside = CALC.replace(
+            r#"writes = [".yidam/computed/**"]"#,
+            r#"writes = ["web/src/feeds/**"]"#,
+        );
+        Manifest::parse(&inside, &registers).unwrap();
+        for wider in ["web/src/**", "web/src/*/feeds.json"] {
+            let text = CALC.replace(
+                r#"writes = [".yidam/computed/**"]"#,
+                &format!(r#"writes = ["{wider}"]"#),
+            );
+            let err = Manifest::parse(&text, &registers).unwrap_err().to_string();
+            assert!(err.contains("object register"), "{wider}: {err}");
+        }
     }
 
     /// RFC-0052 §2.7: a declared stamp names an output by its path, and `writes` must cover it.

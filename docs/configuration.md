@@ -618,6 +618,18 @@ key is how it says which paths are the second one.
 `**` spans any number of path segments and `*` any run within one. A glob also claims
 everything beneath what it names, so `"web"` and `"web/**"` say the same thing.
 
+A glob that starts with `!` is an exception. What it covers is corpus, even where another glob
+claims it. A site whose derived feeds a run commits as corpus work says so in two globs:
+
+```toml
+[object]
+paths = ["web", "!web/src/feeds"]
+```
+
+An exception wins in any order, and nothing beneath it can be claimed back. That is what lets
+a capability's `writes` lie inside the exception. The executor still refuses a `writes` glob
+that reaches the rest of the artifact. Exceptions alone declare no object.
+
 Read by [`yidam lint --commits`](cli-reference.md#checks-and-gates). A commit touching **only** these paths
 is not checked against the corpus vocabulary. `feat:` on the artifact is not a corpus
 violation. Two derived repositories carry 30 and 72 such commits, every one reported today.
@@ -697,7 +709,7 @@ Globs naming the arguments this repository derives from its corpus: the memos, d
 findings that carry a claim out. [`yidam derive check`](cli-reference.md#derive) reads them. It
 holds each one to the three rules in `agent-conduct.md` for a claim leaving the repository.
 
-The grammar is `[object] paths`'s. Under these globs, a `.yml` or `.yaml` file is an artifact.
+The grammar is `[object] paths`'s, without the `!` exception. Under these globs, a `.yml` or `.yaml` file is an artifact.
 So is a `.md` file that opens with YAML frontmatter. A `.md` without frontmatter is prose kept
 beside the artifacts, and is skipped.
 
