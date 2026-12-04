@@ -30,6 +30,7 @@ mod export_rdf;
 #[cfg(feature = "export-sqlite")]
 mod export_sqlite;
 mod export_web;
+pub(crate) mod fit;
 mod gates;
 pub(crate) mod graph;
 pub(crate) mod hook;
@@ -132,6 +133,7 @@ pub use due::{DueArgs, ACT_KINDS};
 pub use embed::EmbedArgs;
 pub use estimate::EstimateArgs;
 pub use export::{ExportArgs, ExportOptions};
+pub use fit::FitArgs;
 pub use gates::{gates, GatesArgs};
 pub use graph::{GraphArgs, NeighborsArgs};
 pub use hook::{HookArgs, HookEvent};

@@ -149,22 +149,8 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
     else {
         return out;
     };
-    // A boundary commit looks like a root, and would be named as the writer of everything.
-    if crate::git::is_shallow(root) {
-        return out;
-    }
-    // A partial clone holds the commits and not every blob. An older revision's file would be
-    // fetched from the remote one blob at a time, and where that fails it reads as a file that
-    // was not there, which names the newest commit as the writer of everything.
-    if crate::git::Git::new(root)
-        .args([
-            "config",
-            "--get-regexp",
-            r"^(extensions\.partialclone|remote\..*\.promisor)$",
-        ])
-        .try_run()
-        .is_some_and(|found| !found.is_empty())
-    {
+    // A shallow or partial clone would name the wrong commit as the writer of everything.
+    if !crate::git::history_is_whole(root) {
         return out;
     }
 

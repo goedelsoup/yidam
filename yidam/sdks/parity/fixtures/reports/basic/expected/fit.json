@@ -1,0 +1,76 @@
+{
+  "format_version": "1",
+  "yidam": {
+    "version": "<VERSION>",
+    "commit": "<COMMIT>",
+    "features": [
+      "<FEATURES>"
+    ]
+  },
+  "root": "<ROOT>",
+  "corpus_dir": ".yidam/corpus",
+  "totals": {
+    "classes": 2,
+    "instances": 4,
+    "links": 5,
+    "undeclared_relationships": 1,
+    "undeclared_links": 1,
+    "unauthored_edges": 1,
+    "uncarried_properties": 1,
+    "policy_unstated": 1
+  },
+  "classes": [
+    {
+      "class": "concept",
+      "edge_policy": "unstated",
+      "declares_edges": true,
+      "instances": 3,
+      "links": 3,
+      "undeclared": [],
+      "unauthored": [
+        {
+          "relationship": "depends-on",
+          "target": "concept",
+          "direction": "out",
+          "review": {
+            "state": "unattested",
+            "commit": "<REVIEW_COMMIT>"
+          }
+        }
+      ],
+      "uncarried": []
+    },
+    {
+      "class": "gauge",
+      "edge_policy": "characteristic",
+      "declares_edges": true,
+      "instances": 1,
+      "links": 2,
+      "undeclared": [
+        {
+          "relationship": "calibrated-against",
+          "links": 1,
+          "nodes": 1,
+          "targets": [
+            "concept"
+          ],
+          "since": {
+            "commit": "<SINCE_COMMIT>",
+            "date": "2026-01-01",
+            "commits": 2
+          }
+        }
+      ],
+      "unauthored": [],
+      "uncarried": [
+        {
+          "name": "operator",
+          "review": {
+            "state": "unattested",
+            "commit": "<REVIEW_COMMIT>"
+          }
+        }
+      ]
+    }
+  ]
+}

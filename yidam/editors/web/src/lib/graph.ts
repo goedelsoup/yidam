@@ -35,7 +35,9 @@ type Row<K extends keyof YidamReportEnvelope> = Extract<
 
 type SchemaNode = Row<'nodes'>
 type SchemaLink = Exclude<SchemaNode['links'], undefined>[number]
-type SchemaClass = Row<'classes'>
+// `classes` is shared with `fit`, whose class row is a fit and not a definition: the
+// definition is the branch that has a `label`.
+type SchemaClass = Extract<Row<'classes'>, { label: string }>
 type SchemaProperty = SchemaClass['properties'][number]
 type SchemaClassEdge = SchemaClass['edges'][number]
 

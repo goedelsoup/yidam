@@ -72,9 +72,9 @@ at depth 2 and all of it at depth 3.
 and must carry ([`undeclared-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L42),
 [`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L270)), the type of each value
 ([`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L464)), which relationships a class
-licenses ([`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L84)), and which class
+licenses ([`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L137)), and which class
 each relationship may land on
-([`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L144), Error).
+([`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L184), Error).
 
 `unlicensed-edge`'s own rationale states the gap in as many words
 ([`edges.rs:61-62`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L61-L62)):
@@ -291,7 +291,7 @@ relationship the class does not declare resolves as:
 
 The first row is load-bearing and is easy to omit. `unlicensed_edge` short-circuits on an empty
 edge list **before** it consults the policy
-([`edges.rs:93-94`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L93-L94)):
+([`edges.rs:143-144`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L143-L144)):
 
 ```rust
 if class.edges.is_empty() || class.edge_policy == EdgePolicy::Characteristic { continue; }
@@ -345,7 +345,7 @@ If a class declares the relationship but only toward class C, a hop asking for c
 **rejected**, naming the declared targets. `edge-target-class` is Error severity for the same
 reason: an edge to the wrong thing resolves, traverses, and exports, and is simply false. A
 declaration with an empty `target` licenses every class, exactly as the check reads it
-([`edge_target_class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L144-L166)), and so does a query hop
+([`edge_target_class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L184-L206)), and so does a query hop
 against it. `*` on the target side is the query-side twin of that empty `target:` and licenses
 every class in the same way.
 
@@ -551,12 +551,12 @@ Exit **2** is not available and must not be borrowed. `run` exits 2 at three sit
 *before* `match command`, so no command body can produce it:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:688-703`](../../yidam/cli/src/main.rs#L688-L703): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:696-711`](../../yidam/cli/src/main.rs#L696-L711): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:705`](../../yidam/cli/src/main.rs#L705): *"Err(e) => e.exit()"*);
+  ([`main.rs:713`](../../yidam/cli/src/main.rs#L713): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:714-719`](../../yidam/cli/src/main.rs#L714-L719): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:722-727`](../../yidam/cli/src/main.rs#L722-L727): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
@@ -569,7 +569,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. It
 carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L666-L673): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L674-L681): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. The exit code did not move; the call to `exit` did.
 
@@ -701,10 +701,10 @@ matter of plumbing:
 
 | What a query at a commit needs | What `replay` does |
 |---|---|
-| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch parses each class file `is_class` admits into a `Class` held per stem, dropped when the file is deleted ([`history.rs:419-431`](../../yidam/cli/src/cmd/lint/history.rs#L419-L431): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
-| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:450-452`](../../yidam/cli/src/cmd/lint/history.rs#L450-L452): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
-| relationship names on edges | `targets_of` drops them ([`history.rs:86`](../../yidam/cli/src/cmd/lint/history.rs#L86): *".filter_map(\|l\| l.target.as_ref())"*) |
-| a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](../../yidam/cli/src/cmd/lint/history.rs#L126-L136)) — genesis to HEAD, always |
+| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch parses each class file `is_class` admits into a `Class` held per stem, dropped when the file is deleted ([`history.rs:445-457`](../../yidam/cli/src/cmd/lint/history.rs#L445-L457): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
+| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:476-478`](../../yidam/cli/src/cmd/lint/history.rs#L476-L478): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
+| relationship names on edges | `targets_of` drops them ([`history.rs:76`](../../yidam/cli/src/cmd/lint/history.rs#L76): *".map(\|(_, target)\| target.clone())"*); `links_of` beside it keeps them, for RFC-0080 |
+| a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](../../yidam/cli/src/cmd/lint/history.rs#L140-L150)) — genesis to HEAD, always |
 
 `replay` is the right *shape* and the wrong function. `--at` needs its own reconstruction:
 read the tree at a rev and build the same structure `graph_data` builds, from blobs. The

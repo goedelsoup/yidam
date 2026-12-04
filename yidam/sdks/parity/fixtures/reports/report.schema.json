@@ -2142,211 +2142,439 @@
     },
     "corpus_dir": {
       "type": "string",
-      "description": "`corpus-index`, `graph`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` \u2014 the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`."
+      "description": "`corpus-index`, `fit`, `graph`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` \u2014 the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`."
     },
     "classes": {
       "type": "array",
-      "description": "`graph` only. The `.ont.yml` class definitions: what each kind of node is, the properties it may carry, and the relationships it may enter into. Exposed so a client offering completion reads the ontology from the CLI rather than becoming a second reader of a shape the prelude defines.",
+      "description": "`graph` and `fit`, and the two emit different item shapes under this one key, told apart by their required fields as `subject`'s are: `graph`'s class has `label` and no `instances`, and `fit`'s has `instances` and no `label`. `graph`: the `.ont.yml` class definitions: what each kind of node is, the properties it may carry, and the relationships it may enter into. Exposed so a client offering completion reads the ontology from the CLI rather than becoming a second reader of a shape the prelude defines.",
       "items": {
-        "type": "object",
-        "required": [
-          "class",
-          "label",
-          "description",
-          "properties",
-          "edges"
-        ],
-        "properties": {
-          "class": {
-            "type": "string",
-            "description": "The `class:` field, falling back to the filename \u2014 `<class>.ont.yml` is what `graph-check` matches an instance's directory against, so the filename is the name that actually governs."
-          },
-          "label": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "review": {
+        "oneOf": [
+          {
             "type": "object",
             "required": [
-              "state",
-              "commit"
+              "class",
+              "label",
+              "description",
+              "properties",
+              "edges"
             ],
-            "description": "What git history says of a class's own `label` and `description`; it says nothing of the properties and edges below it, which carry their own, emitted only where history can say (RFC-0078 \u00a75): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0078 \u00a76).",
             "properties": {
-              "state": {
+              "class": {
                 "type": "string",
-                "description": "`drafted` (a yidam tool authored the writer commit), `attested` (the writer is signed by a key the reading clone trusts and no `electors.md` seat binds) or `unattested`. A plain string and not an `enum`, so a fourth word added later does not make a validating consumer refuse the report."
+                "description": "The `class:` field, falling back to the filename \u2014 `<class>.ont.yml` is what `graph-check` matches an instance's directory against, so the filename is the name that actually governs."
               },
-              "commit": {
+              "label": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "review": {
+                "type": "object",
+                "required": [
+                  "state",
+                  "commit"
+                ],
+                "description": "What git history says of a class's own `label` and `description`; it says nothing of the properties and edges below it, which carry their own, emitted only where history can say (RFC-0078 \u00a75): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0078 \u00a76).",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "description": "`drafted` (a yidam tool authored the writer commit), `attested` (the writer is signed by a key the reading clone trusts and no `electors.md` seat binds) or `unattested`. A plain string and not an `enum`, so a fourth word added later does not make a validating consumer refuse the report."
+                  },
+                  "commit": {
+                    "type": "string",
+                    "description": "The writer's full 40-hex object name, never abbreviated."
+                  }
+                }
+              },
+              "properties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "type",
+                    "description"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "`string`, `date`, `ref`, or `text` \u2014 see `yidam schema`."
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "required": {
+                      "type": "boolean",
+                      "description": "Whether every instance of the class must carry this property. `missing-property` GATES on a property declared true, so this is the difference between a finding that fails CI and one that does not \u2014 but `false` folds two answers the check treats differently, a property declared `required: false` and one that says nothing, and `omission` keeps them apart (#1155). Until #606 this report did not carry it, which made `yidam schema`'s claim that one declaration decides both, 'so the editor and the gate cannot disagree', false along this route. Always emitted, including when false: a client is versioned independently of the binary it talks to, so an absent field would be ambiguous between 'this property is optional' and 'this binary predates the field', and it was the second reading that produced a page claiming every property in a corpus was optional. Absent therefore means the binary is older than the field, never that the property is optional."
+                    },
+                    "omission": {
+                      "type": "string",
+                      "enum": [
+                        "gates",
+                        "reported",
+                        "licensed"
+                      ],
+                      "description": "What `missing-property` does when an instance omits this property: `gates` for a property declared `required: true` (an error that fails CI), `reported` for one whose class says nothing about `required` (a warning), and `licensed` for one declared `required: false` (not reported at all). It exists because `required` folds the last two into one `false`, and a client labelling every `false` property as reported was wrong about the licensed ones (#1155). It names the verdict rather than the declaration, so a client never re-derives the check's rule. Always emitted, for `required`'s reason: absent means the binary predates the field, and a client falls back to `required`."
+                    },
+                    "review": {
+                      "type": "object",
+                      "required": [
+                        "state",
+                        "commit"
+                      ],
+                      "description": "What git history says of a property's declaration, emitted only where history can say (RFC-0078 \u00a75): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0078 \u00a76).",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "description": "`drafted` (a yidam tool authored the writer commit), `attested` (the writer is signed by a key the reading clone trusts and no `electors.md` seat binds) or `unattested`. A plain string and not an `enum`, so a fourth word added later does not make a validating consumer refuse the report."
+                        },
+                        "commit": {
+                          "type": "string",
+                          "description": "The writer's full 40-hex object name, never abbreviated."
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "edges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "relationship",
+                    "target",
+                    "direction",
+                    "description"
+                  ],
+                  "properties": {
+                    "relationship": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string",
+                      "description": "A CLASS NAME, not a path. `holds` on `person` targets `tenure`, and the instances it may point at are the ones in `tenure/`."
+                    },
+                    "direction": {
+                      "type": "string",
+                      "description": "`out` when instances of this class author the link, `in` when the other side does. A class declares both so its neighbourhood is readable from one file."
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "cardinality": {
+                      "type": "string",
+                      "description": "The edge's `cardinality:` as written, emitted only when the edge declares one (RFC-0072 \u00a75). What the file says, not what `lint` thinks of it: a value outside `one`, `zero-or-one`, `one-or-more` and `many`, or one that disagrees with another entry of its group, is shown as written, and whether it bounds anything is `edge-cardinality-invalid`'s answer. A value that is not a string is not emitted, as every reader of the key reads it as absent."
+                    },
+                    "review": {
+                      "type": "object",
+                      "required": [
+                        "state",
+                        "commit"
+                      ],
+                      "description": "What git history says of an edge's declaration, emitted only where history can say (RFC-0078 \u00a75): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0078 \u00a76).",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "description": "`drafted` (a yidam tool authored the writer commit), `attested` (the writer is signed by a key the reading clone trusts and no `electors.md` seat binds) or `unattested`. A plain string and not an `enum`, so a fourth word added later does not make a validating consumer refuse the report."
+                        },
+                        "commit": {
+                          "type": "string",
+                          "description": "The writer's full 40-hex object name, never abbreviated."
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "metrics": {
+                "type": "array",
+                "description": "The class's `metrics:` entries the reader kept, in declaration order, emitted only when there is at least one (RFC-0071 \u00a75). Kept is not valid: an entry is here when it is a mapping whose `name` is a string not empty after trimming, whether or not `metric-declaration-invalid` reports it, so a consumer sees what the lint sees. Every key but `unit` is the entry's own, as written, and is omitted when the entry does not declare it as a string.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "aggregate": {
+                      "type": "string",
+                      "description": "As written. `count`, `sum`, `avg`, `min` and `max` are the ones the lint accepts."
+                    },
+                    "over": {
+                      "type": "string",
+                      "description": "As written: the property the metric aggregates, which need not exist."
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "As written: the property the metric is grouped by."
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "unit": {
+                      "type": "string",
+                      "description": "Inherited from the `unit:` of the property `over` names, not written on the metric (RFC-0071 \u00a71). Absent on a `count`, which counts instances, and when `over` names no property declaring a unit."
+                    }
+                  }
+                }
+              },
+              "aliases": {
+                "type": "array",
+                "description": "The class's own `aliases:` (RFC-0076), the entries `lint` keeps, emitted only when there is at least one. An alias another class also declares is a finding about the pair, and each class still carries its entry here.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "The other name, exactly as the entry wrote it."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "former",
+                        "abbreviation"
+                      ],
+                      "description": "The entry's `kind:`, absent when it wrote none."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`fit` only. One class the corpus owns, and where its declarations and its instances have parted (RFC-0080 §2). Told from `graph`'s class by its required fields: this one has `instances` and no `label`. Nothing here is a finding. A relationship under `undeclared` is licensed wherever `edge_policy` is `characteristic`, and the report says how many there are and for how long.",
+            "required": [
+              "class",
+              "edge_policy",
+              "declares_edges",
+              "instances",
+              "links",
+              "undeclared",
+              "unauthored",
+              "uncarried"
+            ],
+            "properties": {
+              "class": {
                 "type": "string",
-                "description": "The writer's full 40-hex object name, never abbreviated."
-              }
-            }
-          },
-          "properties": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "name",
-                "type",
-                "description"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string",
-                  "description": "`string`, `date`, `ref`, or `text` \u2014 see `yidam schema`."
-                },
-                "description": {
-                  "type": "string"
-                },
-                "required": {
-                  "type": "boolean",
-                  "description": "Whether every instance of the class must carry this property. `missing-property` GATES on a property declared true, so this is the difference between a finding that fails CI and one that does not \u2014 but `false` folds two answers the check treats differently, a property declared `required: false` and one that says nothing, and `omission` keeps them apart (#1155). Until #606 this report did not carry it, which made `yidam schema`'s claim that one declaration decides both, 'so the editor and the gate cannot disagree', false along this route. Always emitted, including when false: a client is versioned independently of the binary it talks to, so an absent field would be ambiguous between 'this property is optional' and 'this binary predates the field', and it was the second reading that produced a page claiming every property in a corpus was optional. Absent therefore means the binary is older than the field, never that the property is optional."
-                },
-                "omission": {
-                  "type": "string",
-                  "enum": [
-                    "gates",
-                    "reported",
-                    "licensed"
-                  ],
-                  "description": "What `missing-property` does when an instance omits this property: `gates` for a property declared `required: true` (an error that fails CI), `reported` for one whose class says nothing about `required` (a warning), and `licensed` for one declared `required: false` (not reported at all). It exists because `required` folds the last two into one `false`, and a client labelling every `false` property as reported was wrong about the licensed ones (#1155). It names the verdict rather than the declaration, so a client never re-derives the check's rule. Always emitted, for `required`'s reason: absent means the binary predates the field, and a client falls back to `required`."
-                },
-                "review": {
+                "description": "The class name, as `graph` reports it."
+              },
+              "edge_policy": {
+                "type": "string",
+                "description": "`exhaustive`, `characteristic` or `unstated`: the words `yidam schema` publishes for the key, and `unstated` where the class wrote none or wrote one nothing recognizes. A plain string and not an `enum`, so a later word does not stop a reader working."
+              },
+              "declares_edges": {
+                "type": "boolean",
+                "description": "Whether `edges:` names any relationship. `false` tells a reader that `undeclared` is the class's whole vocabulary and not its overflow."
+              },
+              "instances": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Instances of the class."
+              },
+              "links": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Links the class's instances author that land on another instance. The `instance-of` link, a citation into `catalog/` and a dangling edge are not counted."
+              },
+              "undeclared": {
+                "type": "array",
+                "description": "The relationships instances of the class author and the class does not declare, by links, most first, then by relationship. `unlicensed-edge`'s predicate with its two exemptions lifted: the policy is not consulted, and an empty `edges:` does not skip the class.",
+                "items": {
                   "type": "object",
                   "required": [
-                    "state",
-                    "commit"
+                    "relationship",
+                    "links",
+                    "nodes",
+                    "targets"
                   ],
-                  "description": "What git history says of a property's declaration, emitted only where history can say (RFC-0078 \u00a75): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0078 \u00a76).",
                   "properties": {
-                    "state": {
+                    "relationship": {
                       "type": "string",
-                      "description": "`drafted` (a yidam tool authored the writer commit), `attested` (the writer is signed by a key the reading clone trusts and no `electors.md` seat binds) or `unattested`. A plain string and not an `enum`, so a fourth word added later does not make a validating consumer refuse the report."
+                      "description": "The relationship as authored. Empty for a link that names none."
                     },
-                    "commit": {
-                      "type": "string",
-                      "description": "The writer's full 40-hex object name, never abbreviated."
+                    "links": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "How many links bear it."
+                    },
+                    "nodes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "How many instances author it."
+                    },
+                    "targets": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The classes those links land on, sorted."
+                    },
+                    "since": {
+                      "type": "object",
+                      "description": "How long the relationship has stood undeclared: the earliest commit of the unbroken run, ending at `HEAD`, in which an instance of the class authored it and the class at that commit did not declare it (RFC-0080 §3). A residence time, so a relationship declared and later undeclared, or dropped and authored again, is dated from the later commit. Absent, never null, outside a git repository, in a shallow or partial clone, and for a relationship only uncommitted edits author.",
+                      "required": [
+                        "commit",
+                        "date",
+                        "commits"
+                      ],
+                      "properties": {
+                        "commit": {
+                          "type": "string",
+                          "description": "The full 40-hex object name of the commit the run began at."
+                        },
+                        "date": {
+                          "type": "string",
+                          "description": "That commit's committer date, `YYYY-MM-DD`, UTC."
+                        },
+                        "commits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Corpus-touching commits after that one, up to `HEAD`. The clock `orphan-in`'s `age` counts on."
+                        }
+                      }
                     }
                   }
                 }
-              }
-            }
-          },
-          "edges": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "relationship",
-                "target",
-                "direction",
-                "description"
-              ],
-              "properties": {
-                "relationship": {
-                  "type": "string"
-                },
-                "target": {
-                  "type": "string",
-                  "description": "A CLASS NAME, not a path. `holds` on `person` targets `tenure`, and the instances it may point at are the ones in `tenure/`."
-                },
-                "direction": {
-                  "type": "string",
-                  "description": "`out` when instances of this class author the link, `in` when the other side does. A class declares both so its neighbourhood is readable from one file."
-                },
-                "description": {
-                  "type": "string"
-                },
-                "cardinality": {
-                  "type": "string",
-                  "description": "The edge's `cardinality:` as written, emitted only when the edge declares one (RFC-0072 \u00a75). What the file says, not what `lint` thinks of it: a value outside `one`, `zero-or-one`, `one-or-more` and `many`, or one that disagrees with another entry of its group, is shown as written, and whether it bounds anything is `edge-cardinality-invalid`'s answer. A value that is not a string is not emitted, as every reader of the key reads it as absent."
-                },
-                "review": {
+              },
+              "unauthored": {
+                "type": "array",
+                "description": "The `edges:` entries no link exercises, in declaration order. An entry is exercised when a link bears its relationship and joins the two classes the way its `direction` says.",
+                "items": {
                   "type": "object",
                   "required": [
-                    "state",
-                    "commit"
+                    "relationship"
                   ],
-                  "description": "What git history says of an edge's declaration, emitted only where history can say (RFC-0078 \u00a75): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0078 \u00a76).",
                   "properties": {
-                    "state": {
-                      "type": "string",
-                      "description": "`drafted` (a yidam tool authored the writer commit), `attested` (the writer is signed by a key the reading clone trusts and no `electors.md` seat binds) or `unattested`. A plain string and not an `enum`, so a fourth word added later does not make a validating consumer refuse the report."
+                    "relationship": {
+                      "type": "string"
                     },
-                    "commit": {
+                    "target": {
                       "type": "string",
-                      "description": "The writer's full 40-hex object name, never abbreviated."
-                    }
+                      "description": "The entry's `target:`. Absent for an entry that names none, which a link onto any class exercises."
+                    },
+                    "direction": {
+                      "type": "string",
+                      "description": "The entry's `direction:` as written. Absent when the entry wrote none, which a link either way exercises."
+                    },
+                      "review": {
+                        "type": "object",
+                        "required": [
+                          "state",
+                          "commit"
+                        ],
+                        "description": "What git history says of this `edges:` entry, as `graph` reports it for the same declaration (RFC-0078 \u00a75, RFC-0080 \u00a74). `fit` derives nothing here: it calls the function `graph` calls. Absent, never null, wherever `graph` omits it.",
+                        "properties": {
+                          "state": {
+                            "type": "string",
+                            "description": "`drafted`, `attested` or `unattested`. A plain string and not an `enum`, for the reason `graph` gives."
+                          },
+                          "commit": {
+                            "type": "string",
+                            "description": "The writer's full 40-hex object name, never abbreviated."
+                          }
+                        }
+                      }
                   }
                 }
-              }
-            }
-          },
-          "metrics": {
-            "type": "array",
-            "description": "The class's `metrics:` entries the reader kept, in declaration order, emitted only when there is at least one (RFC-0071 \u00a75). Kept is not valid: an entry is here when it is a mapping whose `name` is a string not empty after trimming, whether or not `metric-declaration-invalid` reports it, so a consumer sees what the lint sees. Every key but `unit` is the entry's own, as written, and is omitted when the entry does not declare it as a string.",
-            "items": {
-              "type": "object",
-              "required": [
-                "name"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "aggregate": {
-                  "type": "string",
-                  "description": "As written. `count`, `sum`, `avg`, `min` and `max` are the ones the lint accepts."
-                },
-                "over": {
-                  "type": "string",
-                  "description": "As written: the property the metric aggregates, which need not exist."
-                },
-                "by": {
-                  "type": "string",
-                  "description": "As written: the property the metric is grouped by."
-                },
-                "description": {
-                  "type": "string"
-                },
-                "unit": {
-                  "type": "string",
-                  "description": "Inherited from the `unit:` of the property `over` names, not written on the metric (RFC-0071 \u00a71). Absent on a `count`, which counts instances, and when `over` names no property declaring a unit."
-                }
-              }
-            }
-          },
-          "aliases": {
-            "type": "array",
-            "description": "The class's own `aliases:` (RFC-0076), the entries `lint` keeps, emitted only when there is at least one. An alias another class also declares is a finding about the pair, and each class still carries its entry here.",
-            "items": {
-              "type": "object",
-              "required": [
-                "name"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "description": "The other name, exactly as the entry wrote it."
-                },
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "former",
-                    "abbreviation"
+              },
+              "uncarried": {
+                "type": "array",
+                "description": "The `properties:` entries no instance of the class carries, in declaration order. A property is carried when its key is present under an instance's `properties:`, whatever the value. A class with no instances lists every property.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name"
                   ],
-                  "description": "The entry's `kind:`, absent when it wrote none."
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                      "review": {
+                        "type": "object",
+                        "required": [
+                          "state",
+                          "commit"
+                        ],
+                        "description": "What git history says of this `properties:` entry, as `graph` reports it for the same declaration (RFC-0078 \u00a75, RFC-0080 \u00a74). `fit` derives nothing here: it calls the function `graph` calls. Absent, never null, wherever `graph` omits it.",
+                        "properties": {
+                          "state": {
+                            "type": "string",
+                            "description": "`drafted`, `attested` or `unattested`. A plain string and not an `enum`, for the reason `graph` gives."
+                          },
+                          "commit": {
+                            "type": "string",
+                            "description": "The writer's full 40-hex object name, never abbreviated."
+                          }
+                        }
+                      }
+                  }
                 }
               }
             }
           }
+        ]
+      }
+    },
+    "totals": {
+      "type": "object",
+      "description": "`fit` only. The classes listed, summed: one corpus's row of the table #2130 measured. Under `--class` it is that class alone.",
+      "required": [
+        "classes",
+        "instances",
+        "links",
+        "undeclared_relationships",
+        "undeclared_links",
+        "unauthored_edges",
+        "uncarried_properties",
+        "policy_unstated"
+      ],
+      "properties": {
+        "classes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "instances": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "links": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Links between instances, each counted once, on the class that authors it."
+        },
+        "undeclared_relationships": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Rows under `undeclared`, so a relationship two classes author is two."
+        },
+        "undeclared_links": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unauthored_edges": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "`edges:` entries, so a relationship declared at both ends and authored at neither is two: a declaration is what a person would delete."
+        },
+        "uncarried_properties": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "policy_unstated": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Classes whose `edge_policy` is `unstated`."
         }
       }
     },

@@ -1,10 +1,22 @@
 class: gauge
 label: Gauge
 description: An instrument reading a concept in the field.
+# Stated, and `characteristic`, so that the undeclared link on `gauge/riffle-station.yml` is a
+# coinage `lint` licenses and `fit` still counts. Under any other policy that link would be an
+# `unlicensed-edge` finding, and every gate golden here would gain a row that is not about
+# gates. `concept` leaves the key out, which keeps the `unstated` arm in the same golden.
+edge_policy: characteristic
 properties:
   - name: station
     type: string
     description: The operator's identifier for this station.
+  # Declared and carried by no instance: the `uncarried` row in `fit`. `required: false`
+  # is what keeps `missing-property` out of it. With the key left off, the omission is a
+  # warning on the one gauge, and the lint goldens gain a row that is about `fit`.
+  - name: operator
+    type: string
+    required: false
+    description: Who maintains the station.
 edges:
   - relationship: measured-by
     target: concept

@@ -83,6 +83,36 @@ pub fn is_shallow(root: &Path) -> bool {
         .is_some_and(|s| s == "true")
 }
 
+/// Does the repository at `root` hold the whole of its history: every commit and every blob?
+///
+/// What a reading of past revisions has to ask first, and `false` in the three places such a
+/// reading would be wrong rather than merely slow.
+///
+/// - **Not a repository.** There is no history to read.
+/// - **A shallow clone.** A boundary commit looks like a root, so it would be named as the
+///   commit that wrote everything.
+/// - **A partial clone.** It holds the commits and not every blob. An older revision's file
+///   would be fetched one blob at a time, and where that fails it reads as a file that was
+///   not there.
+///
+/// A repository with no commit is whole. Its history is empty, which a caller's walk finds
+/// out for itself.
+pub fn history_is_whole(root: &Path) -> bool {
+    let in_repository = Git::new(root)
+        .args(["rev-parse", "--git-dir"])
+        .try_run()
+        .is_some();
+    let partial = Git::new(root)
+        .args([
+            "config",
+            "--get-regexp",
+            r"^(extensions\.partialclone|remote\..*\.promisor)$",
+        ])
+        .try_run()
+        .is_some_and(|found| !found.is_empty());
+    in_repository && !is_shallow(root) && !partial
+}
+
 /// Is `root` the top of the git repository it is in, rather than a directory inside one?
 ///
 /// Both sides are canonicalised before comparing, because git answers with a resolved path and

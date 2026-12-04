@@ -53,14 +53,14 @@
       "node": "gauge/riffle-station.yml",
       "class": "gauge",
       "label": "Riffle station",
-      "links_out": 1,
+      "links_out": 2,
       "claims_verified": 1,
       "claims_inference": 0,
       "claims_open": 1,
       "edge_claims_verified": 0,
       "edge_claims_inference": 1,
       "edge_claims_open": 0,
-      "lines": 15
+      "lines": 21
     }
   ]
 }

@@ -13,3 +13,9 @@ links:
   - target: ../concept/low-flow.yml
     relationship: measured-by
     claim_tag: inference
+  # A relationship `gauge.ont.yml` does not declare. It is in the genesis tree, so `fit` dates
+  # it from the first commit and counts every corpus-touching commit since. It lands on the
+  # node the edge above already reaches: `tailwater` is this fixture's one orphan, and a
+  # second node pointing at it would take `orphan-in` and its `age` out of every golden.
+  - target: ../concept/low-flow.yml
+    relationship: calibrated-against

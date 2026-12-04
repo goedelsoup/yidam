@@ -9,8 +9,8 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 158,
-    "of": 532,
+    "covered": 159,
+    "of": 539,
     "rows": [
       {
         "name": "agents-index",
@@ -123,6 +123,10 @@
       {
         "name": "export",
         "cells": "xxxxxxx"
+      },
+      {
+        "name": "fit",
+        "cells": "------x"
       },
       {
         "name": "gates",

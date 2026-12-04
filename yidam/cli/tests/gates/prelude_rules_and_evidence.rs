@@ -309,20 +309,24 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// **Raised by 24 more on the same four, when an edge's target had to be a string (#2102).**
 /// The delta is **24 words in `GRAPH.md`**: the `edge-target-not-a-string` row of the
 /// class-contract table. All four moved by the same 24.
+///
+/// **Raised by 27 more on the same four, when a class could read its fit from its instances
+/// (#2131, RFC-0080).** The delta is **27 words in `GRAPH.md`**: the sentence opening *Changing
+/// a class* that names `yidam fit` as what to read first. All four moved by the same 27.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_387),
+    ("AGENTS.md", "Before you write or revise a node", 7_414),
     ("AGENTS.md", "Before you run a phase", 4_710),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_757,
     ),
-    ("AGENTS.md", "Before you change a class", 5_610),
+    ("AGENTS.md", "Before you change a class", 5_637),
     ("AGENTS.md", "Before you retrieve", 3_099),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_364,
+        8_391,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_687),
     (
@@ -330,7 +334,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_734,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_587),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_614),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_076),
 ];
 
@@ -621,7 +625,12 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// `.yidam/intersections/` (#2118, RFC-0079 Phase 2).** The delta is **155 words in
 /// `directories.md`**: the two tier-list bullets and the two sections. 21,605 + 155 is this
 /// figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_760;
+///
+/// **Raised to 21,787 when a class could read its fit from its instances (#2131, RFC-0080).**
+/// The delta is **27 words in `GRAPH.md`**: the sentence opening *Changing a class* that names
+/// `yidam fit`, the same 27 the node and class routes moved by. 21,760 + 27 is this figure
+/// exactly.
+const BOOTSTRAP_CEILING: usize = 21_787;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

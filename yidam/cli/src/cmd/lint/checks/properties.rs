@@ -24,7 +24,7 @@ use super::*;
 // reported twice here.
 
 /// The class that governs an instance, keyed by the directory name that actually governs.
-pub(super) fn classes_by_name(classes: &[Class]) -> HashMap<&str, &Class> {
+pub(crate) fn classes_by_name(classes: &[Class]) -> HashMap<&str, &Class> {
     classes.iter().map(|c| (c.name.as_str(), c)).collect()
 }
 
