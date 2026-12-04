@@ -234,7 +234,7 @@ credited to `index` — so a reader who wanted semantic retrieval without protoc
 from here that the build exists. `a_feature_table_marks_exactly_the_default_features` now holds
 every declared feature to a row rather than only the default ones.
 
-MSRV is Rust 1.88, the toolchain this repo pins; [VERSIONING.md](VERSIONING.md) records why
+MSRV is Rust 1.89, the toolchain this repo pins; [VERSIONING.md](VERSIONING.md) records why
 raising it is a minor bump at least.
 
 ## Prelude SDKs, parity, and specs

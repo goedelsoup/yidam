@@ -472,7 +472,7 @@ mod tests {
         let rotted = misfile(&cache, &lone, b"not what its name says");
 
         let plan = plan_verify(&cache).unwrap();
-        assert_eq!(plan.entries, [x.clone()]);
+        assert_eq!(plan.entries, std::slice::from_ref(&x));
         let outcome = run_verify(&plan);
         assert!(outcome.stopped.is_none(), "{:?}", outcome.stopped);
         assert_eq!(outcome.steps, [VerifyStep::Intact(x.clone())]);
@@ -536,7 +536,7 @@ mod tests {
         let misplaced = misfile(&cache, &lone, b"named with a space");
 
         let plan = plan_verify(&cache).unwrap();
-        assert_eq!(plan.entries, [x.clone()]);
+        assert_eq!(plan.entries, std::slice::from_ref(&x));
         let outcome = run_verify(&plan);
         assert_eq!(outcome.steps, [VerifyStep::Intact(x)]);
         let root = cache.root().display().to_string();

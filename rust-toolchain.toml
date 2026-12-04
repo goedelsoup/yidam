@@ -8,5 +8,5 @@
 #
 # Not inherited by derived repositories: see `NOT_INHERITED` in yidam/cli/src/cmd/clone.rs.
 [toolchain]
-channel = "1.88.0"
+channel = "1.89.0"
 components = ["rustfmt", "clippy"]

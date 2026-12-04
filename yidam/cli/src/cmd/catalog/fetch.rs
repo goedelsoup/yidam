@@ -949,7 +949,7 @@ pub(crate) fn fetch_in(
         // Checked before a byte moves, so the refusal names a person's uncommitted work
         // rather than the edit this command is about to make.
         if !opts.dry_run {
-            writer.require_clean(&root, &[rel.clone()])?;
+            writer.require_clean(&root, std::slice::from_ref(&rel))?;
         }
 
         // The entry as it was before this run, so a carry, and the date a lookup asks for,

@@ -363,11 +363,12 @@ fn a_deleted_key_stops_being_findable() {
         .call(&request::put_vectors(&index, &[keep.clone(), gone.clone()]).unwrap())
         .expect("putting");
 
-    let plan = ops::plan_mirror(&session, &index, CORPUS, &[keep.key.clone()])
+    let plan = ops::plan_mirror(&session, &index, CORPUS, std::slice::from_ref(&keep.key))
         .expect("planning the mirror");
     assert_eq!(plan.delete, vec![gone.key.clone()]);
 
-    ops::apply_mirror(&session, &index, &[keep.clone()], None, &plan).expect("applying");
+    ops::apply_mirror(&session, &index, std::slice::from_ref(&keep), None, &plan)
+        .expect("applying");
 
     let hits = ops::query(
         &session,
@@ -412,7 +413,7 @@ fn the_witness_is_stored_and_never_returned() {
     let witness = request::witness(&contract).unwrap();
 
     session
-        .call(&request::put_vectors(&index, &[witness.clone()]).unwrap())
+        .call(&request::put_vectors(&index, std::slice::from_ref(&witness)).unwrap())
         .expect("putting the witness");
     session
         .call(&request::put_vectors(&index, &[row("a.yml", unit([1.0, 0.0, 0.0, 0.0]))]).unwrap())

@@ -1353,7 +1353,7 @@ fn a_csv_universe_is_read_by_column() {
         column: Some("Bill".into()),
         ..universe_json()
     };
-    let c = coverage_clock(root, &[u.clone()], cache.path());
+    let c = coverage_clock(root, std::slice::from_ref(&u), cache.path());
     assert_eq!(c.state, State::Due, "{c:?}");
     assert_eq!(c.subjects.len(), 1);
     assert!(c.subjects[0].starts_with("SB 214"), "{c:?}");
@@ -1545,7 +1545,7 @@ fn matches_puts_identifiers_outside_the_universe_and_counts_them() {
     bill(root, "sb-2", "SB 2");
 
     let decl = universe_matching(r"^(HB|SB|HJR|SJR)\b");
-    let c = coverage_clock(root, &[decl.clone()], cache.path());
+    let c = coverage_clock(root, std::slice::from_ref(&decl), cache.path());
     assert_eq!(c.state, State::Due, "{c:?}");
     assert!(
         c.detail

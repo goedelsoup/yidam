@@ -22,7 +22,7 @@
 #
 # Trixie, not bookworm: the default build links ONNX Runtime's prebuilt, which needs glibc
 # 2.38 and GCC 14's libstdc++ (#442). Bookworm has 2.36 and GCC 12, and the link fails.
-FROM rust:1.88.0-trixie AS build
+FROM rust:1.89.0-trixie AS build
 WORKDIR /src
 COPY . .
 # `calculators-gluon`, because a pod runs whatever arm the manifest declares: an image

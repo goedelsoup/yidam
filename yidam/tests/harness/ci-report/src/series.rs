@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn re_running_a_workflow_replaces_the_commits_record_rather_than_adding_one() {
         let first = record(&envelope(), None, 100);
-        let series = parse(&render(&[first.clone()]));
+        let series = parse(&render(std::slice::from_ref(&first)));
         let again = Record {
             recorded_at: 200,
             ..first.clone()
@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn a_record_round_trips_through_jsonl() {
         let r = record(&envelope(), None, 42);
-        let series = parse(&render(&[r.clone()]));
+        let series = parse(&render(std::slice::from_ref(&r)));
         assert_eq!(series.records, vec![r]);
         assert!(series.unreadable.is_empty());
     }

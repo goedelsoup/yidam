@@ -1351,7 +1351,7 @@ mod tests {
         let plan = plan_gc(&cache, &live(&[]), &stores, &r).unwrap();
 
         let outcome = reclaim(&plan, true, &r, &mut quiet).unwrap();
-        assert_eq!(*r.removed.borrow(), [old.clone()]);
+        assert_eq!(*r.removed.borrow(), std::slice::from_ref(&old));
         let mut want = before;
         want.retain(|p| p != &old);
         assert_eq!(files_under(&root), want);
