@@ -58,6 +58,19 @@ const INCOMING: &str = "refs/yidam/incoming";
 /// blind is not what this is for.
 const ATTEMPTS: u32 = 5;
 
+/// Whether a refused push lost a race for the ref, which is answered by reading the remote
+/// again rather than by passing git's words on.
+///
+/// `(stale info)` is the client's lease failing: the ref moved between the read and the write.
+/// `cannot lock ref` is the remote's own ref lock refusing it, which is what the same race
+/// looks like when the other writer's push lands while this one is in flight — an empty lease
+/// is checked by the client against a ref that was absent when it looked (#2163). Anything else
+/// is the remote's answer — a permission refused, a hook, a missing repository — and the
+/// lander does not paraphrase it.
+fn lost_the_race(stderr: &str) -> bool {
+    stderr.contains("stale info") || stderr.contains("cannot lock ref")
+}
+
 pub(super) fn run(
     step_output: &str,
     remote: &RemoteArgs,
@@ -253,10 +266,8 @@ pub(super) fn land_in(
             break Some(candidate.clone());
         }
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        // `(stale info)` is the lease failing: the ref moved between the read and the write.
-        // Anything else is the remote's answer, in the remote's words — a permission refused,
-        // a hook, a missing repository — and the lander does not paraphrase it.
-        if attempts < ATTEMPTS && stderr.contains("stale info") {
+        // A lost race goes round again; anything else is the remote's answer, in its words.
+        if attempts < ATTEMPTS && lost_the_race(&stderr) {
             continue;
         }
         bail!(
@@ -434,7 +445,9 @@ fn land_gather(
             break Some(sha.to_string());
         }
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        if attempts < ATTEMPTS && stderr.contains("stale info") {
+        // Another lander wrote the branch while this push was in flight: the next round's
+        // read finds it, and the tree decides between an unchanged repeat and a refusal.
+        if attempts < ATTEMPTS && lost_the_race(&stderr) {
             continue;
         }
         bail!(
@@ -618,4 +631,35 @@ pub(super) fn render(l: &Landed) -> String {
     };
     s.push_str(&pin::render(&l.next).replace("pinned", "  next: pinned"));
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lost_the_race;
+
+    #[test]
+    fn a_push_that_loses_the_race_goes_round_again() {
+        // The remote's ref lock, as the loser of two gather landers saw it (#2163).
+        let locked = "remote: error: cannot lock ref 'refs/heads/propose/gather/units/01ce4ea': \
+                      reference already exists\n\
+                      ! [remote rejected] 344cf46 -> propose/gather/units/01ce4ea \
+                      (failed to update ref)\n\
+                      error: failed to push some refs to '/tmp/remote.git'";
+        assert!(lost_the_race(locked));
+        // The client's lease.
+        let stale = " ! [rejected]        abc -> main (stale info)\n\
+                     error: failed to push some refs to 'origin'";
+        assert!(lost_the_race(stale));
+    }
+
+    #[test]
+    fn the_remotes_other_answers_are_passed_on() {
+        let hook = " ! [remote rejected] abc -> main (pre-receive hook declined)\n\
+                    error: failed to push some refs to 'origin'";
+        assert!(!lost_the_race(hook));
+        let denied = "remote: Permission to o/r.git denied to someone.\n\
+                      fatal: unable to access 'https://github.com/o/r.git/': \
+                      The requested URL returned error: 403";
+        assert!(!lost_the_race(denied));
+    }
 }
