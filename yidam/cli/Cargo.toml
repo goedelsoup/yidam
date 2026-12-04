@@ -568,7 +568,12 @@ s3-vectors = ["dep:hmac", "dep:reqwest", "dep:tokio"]
 # --features reports` keeps meaning something — RFC-0003's reports-only binary has no business
 # linking a web server. `tokio/net` rather than `dep:tokio`: tokio is already pulled by `tonpa`
 # and `vault-s3`, and this needs one more of its features, not another copy of it.
-serve-http = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net"]
+#
+# `reqwest`, `ring` and `base64` are `--oauth` (#427): fetching the issuer's key set and
+# verifying a JWT against it. All three are already in the default build through other
+# features, so the default build resolves no new package; only a build that asks for
+# `serve-http` alone gains any.
+serve-http = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", "dep:reqwest", "dep:ring", "dep:base64"]
 # `yidam catalog fetch` against a `url` or `url_template` location. **In the default set,
 # deliberately**, and for the reason `vault-s3`, `export-graph` and `serve-http` each give
 # rather than a new one: anything outside `default` ships code no pull request has compiled.

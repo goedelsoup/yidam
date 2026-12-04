@@ -300,14 +300,80 @@ Give the client the same header:
 **What a token does not do:**
 
 - **It names nobody.** Every caller shares one secret, so it cannot supply the author a write
-  needs. `[serve] act` stays refused off loopback with a token set. #427 is where a real
-  identity arrives.
+  needs. `[serve] act` stays refused off loopback with a token set. `--oauth` names each caller.
 - **It does not encrypt.** The token crosses the network in the clear unless something in
   front of the server terminates TLS. Put one there.
 - **It does not reach a browser.** A browser sends a preflight `OPTIONS` before an
   `Authorization` header, and this server answers `OPTIONS` with `405`.
 - **It serves no OAuth metadata.** A client that probes `/.well-known/oauth-protected-resource`
-  gets `404` and should then use the header it was configured with.
+  gets `401`. It should then use the header it was configured with.
+
+### Behind an identity provider
+
+A shared token says who may connect. It never says who is asking. An identity provider can.
+With `--oauth`, the server accepts the provider's access tokens and verifies each one.
+
+yidam is the resource server only. It never issues a token, and it holds no credential.
+Your provider, or a gateway in front of it, issues the tokens.
+
+Describe the provider in a TOML file:
+
+```toml
+# oauth.toml
+resource = "https://corpus.example/mcp"          # this server's URL, and the token's `aud`
+authorization_servers = ["https://idp.example"]  # published to clients
+issuer = "https://idp.example"                   # the token's `iss`
+jwks_uri = "https://idp.example/.well-known/jwks.json"
+# algorithms = ["RS256", "ES256"]                # the default
+# scopes_supported = ["corpus.read"]             # published, not enforced
+# leeway_secs = 60                               # clock skew allowed on `exp` and `nbf`
+```
+
+```sh
+yidam serve --mcp --http --bind 0.0.0.0 --oauth oauth.toml
+```
+
+The file lives outside the corpus. A bundle carries its corpus, not its deployer's provider.
+
+**At startup** the server fetches the key set at `jwks_uri`. If the fetch fails, it refuses to
+start. The banner says `auth: OAuth access token for <resource> from <issuer>`. `--oauth` beside
+`YIDAM_SERVE_TOKEN` or `--token-file` is refused too. One way in, never two.
+
+**On every request** the token must be a JWT signed by a key in that set. Its `iss` must match
+`issuer`. One `aud` must equal `resource` exactly. It needs a future `exp` and a non-empty `sub`.
+A token minted for another server is refused, even from the same provider. An unknown `kid`
+re-fetches the key set, at most once a minute.
+
+**Discovery.** `GET /.well-known/oauth-protected-resource` answers without a token. It is the
+RFC 9728 document: `resource`, `authorization_servers`, and the signing algorithms. A `401` points
+at it:
+
+```text
+WWW-Authenticate: Bearer resource_metadata="https://corpus.example/.well-known/oauth-protected-resource"
+```
+
+A rejected token adds `error="invalid_token"`. The reason goes to the server's stderr, never to
+the caller.
+
+**Who is writing.** A verified `sub` is a person, so it can become an author. Map subjects to
+committers in `.yidam/config.toml`:
+
+```toml
+[serve.oauth.authors]
+"00u1a2b3c4" = "Ada Lovelace <ada@example.com>"
+```
+
+The map is configured, never read from a token's `email` claim. A provider controls its claims;
+the corpus controls who commits to it.
+
+`[serve] act` still stays refused off loopback. A remote author also needs a write path: the server drafts,
+and the lander pushes. That is #429. Until then the refusal names what is configured and what is missing.
+
+**Declined, on purpose:**
+
+- **yidam as an authorization server.** It would hold credentials and mint tokens. Your provider
+  already does both.
+- **Static headers per caller.** A list of shared secrets is still shared secrets. It names no one.
 
 ### Two probes
 

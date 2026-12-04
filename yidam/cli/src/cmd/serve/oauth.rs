@@ -1,0 +1,829 @@
+//! `serve --http --oauth <file>`: an OAuth 2.1 **resource server**, and never an authorization
+//! server (#427).
+//!
+//! # The decision this implements (2026-09-18)
+//!
+//! The deployer's identity provider, or an MCP-aware gateway, issues every token. This module
+//! verifies them. **yidam never issues a token and never holds a credential**: there is no
+//! `/authorize`, no `/token`, no `/register` and no signing key here, and writing them was
+//! declined rather than deferred. What a resource server owes is three things, and each is
+//! here:
+//!
+//! 1. **RFC 9728 Protected Resource Metadata**, so a client that got a `401` can find the
+//!    authorization server — [`Settings::metadata`].
+//! 2. **A `401` that points at it**: `WWW-Authenticate: Bearer resource_metadata="…"` —
+//!    [`Settings::challenge`].
+//! 3. **Audience validation.** The MCP authorization spec: servers *"MUST validate that access
+//!    tokens were issued specifically for them"* and *"MUST NOT accept or transit any other
+//!    tokens"*. So `aud` is exact-matched against [`Settings::resource`], and a static token is
+//!    refused at startup beside this ([`super::http::Auth`]).
+//!
+//! # Why a subject and not merely a token
+//!
+//! A shared secret answers *who may connect*. RFC-0029 §2.2 asks a different question — *what
+//! identity reaches `propose`* — and only a verified `sub` mapped onto a committer in
+//! `[serve.oauth.authors]` answers it. That is why `static_headers` was declined on the record:
+//! it looks like authentication and yields no subject.
+//!
+//! # Hand-rolled on `ring`, on the lander's precedent
+//!
+//! `cmd/cluster/github_app.rs` signs an RS256 JWT with `ring` directly. Verifying is the same
+//! size: split a compact JWS, check the header's `alg` against an allowlist, verify, read five
+//! claims. A JWT crate would add packages to the audited set to do what fits on this page, and
+//! the allowlist is the part such crates have historically got wrong (`alg: none`, HS256 with a
+//! public key as the secret).
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::{bail, Context, Result};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// Where RFC 9728 puts the document, relative to the resource's origin.
+pub(crate) const METADATA_PATH: &str = "/.well-known/oauth-protected-resource";
+
+/// The shortest interval between two key-set fetches that an unknown `kid` may cause. A
+/// caller can send any `kid` it likes, so without this every request could be made to cost
+/// an outbound fetch.
+const REFETCH_INTERVAL: Duration = Duration::from_secs(60);
+
+/// The vendor's budget for a discovery or token endpoint is ten seconds; a key-set fetch that
+/// takes longer is an outage, and the request that caused it should hear 401, not hang.
+const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A signature algorithm this server will verify. Asymmetric only: an `HS*` token is signed
+/// with a secret the server would have to hold, and this server holds none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub(crate) enum Alg {
+    RS256,
+    ES256,
+}
+
+impl Alg {
+    fn from_header(alg: &str) -> Option<Self> {
+        match alg {
+            "RS256" => Some(Self::RS256),
+            "ES256" => Some(Self::ES256),
+            _ => None,
+        }
+    }
+}
+
+/// The `--oauth <file>`: the deployment's half, which a corpus cannot carry.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Settings {
+    /// The canonical URI of this MCP server, exactly as clients reach it — the value tokens
+    /// must carry in `aud`, and RFC 9728's `resource`. Configured, never derived from `--bind`
+    /// or a `Host` header: behind a proxy neither is what the client was told.
+    pub(crate) resource: String,
+    /// The issuer URLs RFC 9728 advertises. Configured, never discovered.
+    pub(crate) authorization_servers: Vec<String>,
+    /// The `iss` a token must carry. One of `authorization_servers`.
+    pub(crate) issuer: String,
+    /// Where the issuer publishes its signing keys.
+    pub(crate) jwks_uri: String,
+    /// Which signature algorithms are accepted.
+    #[serde(default = "default_algorithms")]
+    pub(crate) algorithms: Vec<Alg>,
+    /// Advertised in the metadata document, and not enforced: which scope licenses which tool
+    /// is a question nobody has asked yet.
+    #[serde(default)]
+    pub(crate) scopes_supported: Vec<String>,
+    /// Clock skew allowed on `exp` and `nbf`, in seconds.
+    #[serde(default = "default_leeway")]
+    pub(crate) leeway_secs: u64,
+}
+
+fn default_algorithms() -> Vec<Alg> {
+    vec![Alg::RS256, Alg::ES256]
+}
+
+fn default_leeway() -> u64 {
+    60
+}
+
+/// Whether a URL's host is a loopback address, the one place plain `http` is allowed — a key
+/// set fetched over plain HTTP from anywhere else is a key set anyone on the path can replace.
+fn loopback_http(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => authority.rsplit_once(':').map_or(authority, |(h, _)| h),
+    };
+    host.parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn secure(url: &str) -> bool {
+    url.starts_with("https://") || loopback_http(url)
+}
+
+/// `scheme://authority` of a URL, which is where RFC 9728's well-known path hangs.
+fn origin(url: &str) -> Option<&str> {
+    let (scheme, rest) = url.split_once("://")?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    (!scheme.is_empty() && end > 0).then(|| &url[..scheme.len() + 3 + end])
+}
+
+impl Settings {
+    /// Read and check the file. Every refusal names the field, before the server binds.
+    pub(crate) fn load(path: &Path) -> Result<Self> {
+        let raw = std::fs::read_to_string(path)
+            .with_context(|| format!("cannot read `--oauth {}`", path.display()))?;
+        let settings: Self = toml::from_str(&raw)
+            .with_context(|| format!("`--oauth {}` is not a valid OAuth file", path.display()))?;
+        settings
+            .check()
+            .with_context(|| format!("`--oauth {}`", path.display()))?;
+        Ok(settings)
+    }
+
+    pub(crate) fn check(&self) -> Result<()> {
+        if origin(&self.resource).is_none() || !secure(&self.resource) {
+            bail!(
+                "`resource = \"{}\"` must be the absolute https URI clients reach this server \
+                 at (http only for a loopback address)",
+                self.resource
+            );
+        }
+        if self.authorization_servers.is_empty() {
+            bail!(
+                "`authorization_servers` is empty. Name the issuer whose tokens this server \
+                 accepts; yidam is never one."
+            );
+        }
+        if !self.authorization_servers.contains(&self.issuer) {
+            bail!(
+                "`issuer = \"{}\"` is not one of `authorization_servers`, so a client that \
+                 followed the metadata would get tokens this server refuses",
+                self.issuer
+            );
+        }
+        if !secure(&self.jwks_uri) {
+            bail!(
+                "`jwks_uri = \"{}\"` must be https (http only for a loopback address): keys \
+                 fetched in the clear can be replaced by anyone on the path",
+                self.jwks_uri
+            );
+        }
+        if self.algorithms.is_empty() {
+            bail!("`algorithms` is empty, so no token could ever verify");
+        }
+        Ok(())
+    }
+
+    /// The RFC 9728 document, built once.
+    pub(crate) fn metadata(&self) -> Value {
+        let mut doc = json!({
+            "resource": self.resource,
+            "authorization_servers": self.authorization_servers,
+            "bearer_methods_supported": ["header"],
+            "resource_signing_alg_values_supported": self
+                .algorithms
+                .iter()
+                .map(|a| format!("{a:?}"))
+                .collect::<Vec<_>>(),
+            "resource_name": "yidam",
+        });
+        if !self.scopes_supported.is_empty() {
+            doc["scopes_supported"] = json!(self.scopes_supported);
+        }
+        doc
+    }
+
+    /// The `WWW-Authenticate` value a `401` carries: RFC 9728 §5.1's `resource_metadata`, at
+    /// the resource's origin. `invalid` adds RFC 6750's `error="invalid_token"`, which tells a
+    /// client that sent a token to get a new one rather than start discovery again.
+    pub(crate) fn challenge(&self, invalid: bool) -> String {
+        let at = origin(&self.resource).unwrap_or(&self.resource);
+        let error = if invalid {
+            ", error=\"invalid_token\""
+        } else {
+            ""
+        };
+        format!("Bearer resource_metadata=\"{at}{METADATA_PATH}\"{error}")
+    }
+}
+
+/// A key from the issuer's set, decoded once at fetch time.
+#[derive(Clone)]
+enum Key {
+    Rsa {
+        n: Vec<u8>,
+        e: Vec<u8>,
+    },
+    /// P-256, as SEC1 uncompressed: `0x04 || x || y`, which is what `ring` verifies against.
+    Ec(Vec<u8>),
+}
+
+impl Key {
+    fn alg_matches(&self, alg: Alg) -> bool {
+        matches!(
+            (self, alg),
+            (Self::Rsa { .. }, Alg::RS256) | (Self::Ec(_), Alg::ES256)
+        )
+    }
+
+    fn verify(&self, message: &[u8], signature: &[u8]) -> bool {
+        use ring::signature::{
+            RsaPublicKeyComponents, UnparsedPublicKey, ECDSA_P256_SHA256_FIXED,
+            RSA_PKCS1_2048_8192_SHA256,
+        };
+        match self {
+            Self::Rsa { n, e } => RsaPublicKeyComponents { n, e }
+                .verify(&RSA_PKCS1_2048_8192_SHA256, message, signature)
+                .is_ok(),
+            Self::Ec(point) => UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, point)
+                .verify(message, signature)
+                .is_ok(),
+        }
+    }
+}
+
+/// The usable keys in a JWKS document, by `kid`. A key with no `kid`, an encryption key, or a
+/// key type this server does not verify is skipped rather than refused: a provider's set
+/// often carries all three, and the tokens this server sees name the one they were signed with.
+fn parse_jwks(doc: &Value) -> HashMap<String, Key> {
+    let b64 = |v: &Value| v.as_str().and_then(|s| URL_SAFE_NO_PAD.decode(s).ok());
+    doc["keys"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|k| k["use"].as_str().is_none_or(|u| u == "sig"))
+        .filter_map(|k| {
+            let kid = k["kid"].as_str()?.to_string();
+            let key = match (k["kty"].as_str()?, k["crv"].as_str()) {
+                ("RSA", _) => Key::Rsa {
+                    n: b64(&k["n"])?,
+                    e: b64(&k["e"])?,
+                },
+                ("EC", Some("P-256")) => {
+                    let (x, y) = (b64(&k["x"])?, b64(&k["y"])?);
+                    if x.len() != 32 || y.len() != 32 {
+                        return None;
+                    }
+                    Key::Ec([&[4u8][..], &x, &y].concat())
+                }
+                _ => return None,
+            };
+            Some((kid, key))
+        })
+        .collect()
+}
+
+/// Why a token was refused. Said on the server's stderr, never to the caller: a caller learns
+/// only that its token is invalid, which is all RFC 6750 asks a server to say.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Rejected(pub(crate) String);
+
+fn reject<T>(why: impl Into<String>) -> Result<T, Rejected> {
+    Err(Rejected(why.into()))
+}
+
+/// A token's header, decoded, and enough of it to decide which key to ask.
+fn header(token: &str) -> Option<Value> {
+    let head = token.split('.').next()?;
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(head).ok()?).ok()
+}
+
+/// The `kid` a token names, if its header can be read at all.
+pub(crate) fn kid(token: &str) -> Option<String> {
+    header(token)?["kid"].as_str().map(str::to_string)
+}
+
+/// The issuer's keys and when they were last fetched. One per server, behind an `Rc`.
+pub(crate) struct Verifier {
+    settings: Settings,
+    keys: RefCell<HashMap<String, Key>>,
+    fetched: Cell<Instant>,
+    client: reqwest::Client,
+}
+
+impl std::fmt::Debug for Verifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Verifier")
+            .field("issuer", &self.settings.issuer)
+            .field("keys", &self.keys.borrow().len())
+            .finish()
+    }
+}
+
+async fn fetch(client: &reqwest::Client, uri: &str) -> Result<HashMap<String, Key>> {
+    let doc: Value = client
+        .get(uri)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .with_context(|| format!("fetching the key set at {uri}"))?
+        .json()
+        .await
+        .with_context(|| format!("the key set at {uri} is not JSON"))?;
+    Ok(parse_jwks(&doc))
+}
+
+impl Verifier {
+    /// Fetch the key set and refuse to start without one: a server that started with no keys
+    /// would answer every caller 401, and look exactly like a server whose callers are wrong.
+    pub(crate) fn start(settings: Settings) -> Result<Self> {
+        let client = reqwest::Client::builder()
+            .user_agent(concat!("yidam-serve/", env!("CARGO_PKG_VERSION")))
+            .timeout(FETCH_TIMEOUT)
+            .build()
+            .context("building HTTP client")?;
+        let keys = crate::runtime::block_on(fetch(&client, &settings.jwks_uri))?;
+        Self::with_keys(settings, keys, client)
+    }
+
+    fn with_keys(
+        settings: Settings,
+        keys: HashMap<String, Key>,
+        client: reqwest::Client,
+    ) -> Result<Self> {
+        if !keys
+            .values()
+            .any(|k| settings.algorithms.iter().any(|a| k.alg_matches(*a)))
+        {
+            bail!(
+                "the key set at {} holds no signing key for {:?}, so no token could verify",
+                settings.jwks_uri,
+                settings.algorithms
+            );
+        }
+        Ok(Self {
+            settings,
+            keys: RefCell::new(keys),
+            fetched: Cell::new(Instant::now()),
+            client,
+        })
+    }
+
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub(crate) fn key_count(&self) -> usize {
+        self.keys.borrow().len()
+    }
+
+    /// Whether this token names a key not in hand, and the last fetch is old enough that
+    /// asking again is allowed. An issuer rotates by publishing the new key before signing
+    /// with it, so an unknown `kid` is how rotation looks from here.
+    pub(crate) fn wants_refresh(&self, token: &str) -> bool {
+        kid(token).is_some_and(|kid| !self.keys.borrow().contains_key(&kid))
+            && self.fetched.get().elapsed() >= REFETCH_INTERVAL
+    }
+
+    /// Fetch the key set again. The time is stamped before the fetch, so concurrent requests
+    /// naming unknown keys cause one fetch and not one each. A failed fetch keeps the old set.
+    pub(crate) async fn refresh(&self) {
+        self.fetched.set(Instant::now());
+        match fetch(&self.client, &self.settings.jwks_uri).await {
+            Ok(keys) if !keys.is_empty() => *self.keys.borrow_mut() = keys,
+            Ok(_) => eprintln!(
+                "oauth: the key set at {} came back empty; keeping the keys already held",
+                self.settings.jwks_uri
+            ),
+            Err(e) => eprintln!("oauth: {e:#}; keeping the keys already held"),
+        }
+    }
+
+    /// Verify a bearer token and return its subject.
+    pub(crate) fn verify(&self, token: &str, now: u64) -> Result<String, Rejected> {
+        verify(&self.settings, &self.keys.borrow(), token, now)
+    }
+}
+
+/// The current time in seconds, which every claim is compared against.
+pub(crate) fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// The whole check, as a function of its inputs.
+fn verify(
+    settings: &Settings,
+    keys: &HashMap<String, Key>,
+    token: &str,
+    now: u64,
+) -> Result<String, Rejected> {
+    let mut parts = token.split('.');
+    let (Some(head), Some(body), Some(sig), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return reject("not a compact JWS");
+    };
+    let Some(header) = self::header(token) else {
+        return reject("the header is not base64url JSON");
+    };
+    // The allowlist before anything else. `alg` is chosen by whoever made the token, so it is
+    // checked against what the deployer configured and then against the key's own type —
+    // never used to pick how to verify.
+    let alg_name = header["alg"].as_str().unwrap_or("");
+    let Some(alg) = Alg::from_header(alg_name).filter(|a| settings.algorithms.contains(a)) else {
+        return reject(format!("`alg` {alg_name:?} is not accepted"));
+    };
+    let Some(kid) = header["kid"].as_str() else {
+        return reject("the header names no `kid`");
+    };
+    let Some(key) = keys.get(kid) else {
+        return reject(format!("`kid` {kid:?} is not in the issuer's key set"));
+    };
+    if !key.alg_matches(alg) {
+        return reject(format!("`kid` {kid:?} is not a {alg:?} key"));
+    }
+    let Ok(signature) = URL_SAFE_NO_PAD.decode(sig) else {
+        return reject("the signature is not base64url");
+    };
+    if !key.verify(format!("{head}.{body}").as_bytes(), &signature) {
+        return reject("the signature does not verify");
+    }
+
+    // Only now are the claims read: nothing an unverified token says is believed.
+    let Some(claims) = URL_SAFE_NO_PAD
+        .decode(body)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    else {
+        return reject("the claims are not base64url JSON");
+    };
+    if claims["iss"].as_str() != Some(settings.issuer.as_str()) {
+        return reject(format!("`iss` is not {}", settings.issuer));
+    }
+    // Exact match, never a prefix or a normalisation. A token issued for
+    // `https://a.example/mcp` is not one for `https://a.example/mcp/` — the spec's audience
+    // rule exists so a token for one server cannot be replayed at another.
+    let aud_ok = match &claims["aud"] {
+        Value::String(a) => *a == settings.resource,
+        Value::Array(list) => list.iter().any(|a| a.as_str() == Some(&settings.resource)),
+        _ => false,
+    };
+    if !aud_ok {
+        return reject(format!("`aud` does not name {}", settings.resource));
+    }
+    let leeway = settings.leeway_secs;
+    let Some(exp) = claims["exp"].as_u64() else {
+        return reject("no `exp`: a token that never expires is not accepted");
+    };
+    if now >= exp.saturating_add(leeway) {
+        return reject("expired");
+    }
+    if let Some(nbf) = claims.get("nbf").and_then(Value::as_u64) {
+        if now.saturating_add(leeway) < nbf {
+            return reject("not yet valid (`nbf`)");
+        }
+    }
+    match claims["sub"].as_str() {
+        Some(sub) if !sub.is_empty() => Ok(sub.to_string()),
+        _ => reject("no `sub`: a token that names no one cannot be mapped to anyone"),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use ring::rand::SystemRandom;
+    use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
+
+    pub(crate) const RESOURCE: &str = "https://corpus.example/mcp";
+    pub(crate) const ISSUER: &str = "https://idp.example";
+
+    pub(crate) fn settings() -> Settings {
+        Settings {
+            resource: RESOURCE.into(),
+            authorization_servers: vec![ISSUER.into()],
+            issuer: ISSUER.into(),
+            jwks_uri: "https://idp.example/keys".into(),
+            algorithms: default_algorithms(),
+            scopes_supported: vec![],
+            leeway_secs: 60,
+        }
+    }
+
+    /// An ES256 key a test signs with: ring generates P-256 keys, and RSA keys it does not,
+    /// so the RSA path is tested with the lander's fixture below.
+    pub(crate) struct Signer {
+        key: EcdsaKeyPair,
+        pub(crate) kid: String,
+    }
+
+    impl Signer {
+        pub(crate) fn new(kid: &str) -> Self {
+            let rng = SystemRandom::new();
+            let pkcs8 =
+                EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+            let key =
+                EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+                    .unwrap();
+            Self {
+                key,
+                kid: kid.into(),
+            }
+        }
+
+        pub(crate) fn jwk(&self) -> Value {
+            let point = self.key.public_key().as_ref();
+            json!({
+                "kty": "EC", "crv": "P-256", "use": "sig", "kid": self.kid,
+                "x": URL_SAFE_NO_PAD.encode(&point[1..33]),
+                "y": URL_SAFE_NO_PAD.encode(&point[33..65]),
+            })
+        }
+
+        pub(crate) fn sign_with(&self, header: &Value, claims: &Value) -> String {
+            let input = format!(
+                "{}.{}",
+                URL_SAFE_NO_PAD.encode(header.to_string()),
+                URL_SAFE_NO_PAD.encode(claims.to_string())
+            );
+            let sig = self
+                .key
+                .sign(&SystemRandom::new(), input.as_bytes())
+                .unwrap();
+            format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()))
+        }
+
+        pub(crate) fn sign(&self, claims: &Value) -> String {
+            self.sign_with(
+                &json!({"alg": "ES256", "typ": "JWT", "kid": self.kid}),
+                claims,
+            )
+        }
+    }
+
+    pub(crate) const NOW: u64 = 1_800_000_000;
+
+    pub(crate) fn good_claims() -> Value {
+        json!({"iss": ISSUER, "aud": RESOURCE, "sub": "00u1", "exp": NOW + 300, "iat": NOW})
+    }
+
+    pub(crate) fn verifier(signer: &Signer) -> Verifier {
+        let keys = parse_jwks(&json!({"keys": [signer.jwk()]}));
+        Verifier::with_keys(settings(), keys, reqwest::Client::new()).unwrap()
+    }
+
+    fn with(claims: &[(&str, Value)]) -> Value {
+        let mut c = good_claims();
+        for (k, v) in claims {
+            if v.is_null() {
+                c.as_object_mut().unwrap().remove(*k);
+            } else {
+                c[*k] = v.clone();
+            }
+        }
+        c
+    }
+
+    #[test]
+    fn a_token_from_the_issuer_for_this_resource_yields_its_subject() {
+        let s = Signer::new("k1");
+        let v = verifier(&s);
+        assert_eq!(v.verify(&s.sign(&good_claims()), NOW), Ok("00u1".into()));
+        // `aud` as an array names this resource among others.
+        let list = with(&[("aud", json!(["https://other.example", RESOURCE]))]);
+        assert_eq!(v.verify(&s.sign(&list), NOW), Ok("00u1".into()));
+    }
+
+    /// Every claim the spec makes the server responsible for, each refused on its own.
+    #[test]
+    fn each_claim_that_is_wrong_is_refused() {
+        let s = Signer::new("k1");
+        let v = verifier(&s);
+        let cases = [
+            ("aud", json!("https://other.example/mcp")),
+            ("aud", json!("https://corpus.example/mcp/")),
+            ("aud", json!("https://corpus.example")),
+            ("aud", json!(["https://other.example"])),
+            ("aud", Value::Null),
+            ("iss", json!("https://evil.example")),
+            ("iss", Value::Null),
+            ("exp", json!(NOW - 61)),
+            ("exp", Value::Null),
+            ("nbf", json!(NOW + 61)),
+            ("sub", json!("")),
+            ("sub", Value::Null),
+        ];
+        for (claim, value) in cases {
+            let token = s.sign(&with(&[(claim, value.clone())]));
+            assert!(v.verify(&token, NOW).is_err(), "{claim} = {value}");
+        }
+        // Within the leeway, both edges pass.
+        let edge = with(&[("exp", json!(NOW - 59)), ("nbf", json!(NOW + 59))]);
+        assert!(v.verify(&s.sign(&edge), NOW).is_ok());
+    }
+
+    #[test]
+    fn a_tampered_or_foreign_token_is_refused() {
+        let s = Signer::new("k1");
+        let v = verifier(&s);
+        let token = s.sign(&good_claims());
+        let mut parts: Vec<String> = token.split('.').map(str::to_string).collect();
+        parts[1] = URL_SAFE_NO_PAD.encode(with(&[("sub", json!("00u2"))]).to_string());
+        assert!(v.verify(&parts.join("."), NOW).is_err(), "tampered claims");
+
+        // Signed by a key with the same kid that is not the issuer's.
+        let impostor = Signer::new("k1");
+        assert!(v.verify(&impostor.sign(&good_claims()), NOW).is_err());
+
+        // A kid the issuer never published.
+        let stranger = Signer::new("k9");
+        let err = v.verify(&stranger.sign(&good_claims()), NOW).unwrap_err();
+        assert!(err.0.contains("k9"), "{err:?}");
+
+        for junk in ["", "a.b", "a.b.c.d", "not a token"] {
+            assert!(v.verify(junk, NOW).is_err(), "{junk:?}");
+        }
+    }
+
+    /// `alg` is the attacker's choice, so it is matched against the allowlist and against the
+    /// key — `none` and `HS256` never verify, whatever the signature says.
+    #[test]
+    fn the_algorithm_is_never_the_tokens_to_choose() {
+        let s = Signer::new("k1");
+        let v = verifier(&s);
+        for alg in ["none", "HS256", "RS256", "ES384", ""] {
+            let token = s.sign_with(&json!({"alg": alg, "kid": "k1"}), &good_claims());
+            assert!(v.verify(&token, NOW).is_err(), "{alg}");
+        }
+        let unsigned = format!(
+            "{}.{}.",
+            URL_SAFE_NO_PAD.encode(r#"{"alg":"none","kid":"k1"}"#),
+            URL_SAFE_NO_PAD.encode(good_claims().to_string())
+        );
+        assert!(v.verify(&unsigned, NOW).is_err());
+        let no_kid = s.sign_with(&json!({"alg": "ES256"}), &good_claims());
+        assert!(v.verify(&no_kid, NOW).is_err());
+
+        // A deployer who allows RS256 only refuses ES256, however well signed.
+        let mut rs_only = settings();
+        rs_only.algorithms = vec![Alg::RS256];
+        let keys = parse_jwks(&json!({"keys": [s.jwk()]}));
+        assert!(verify(&rs_only, &keys, &s.sign(&good_claims()), NOW).is_err());
+    }
+
+    /// The RSA path, against the lander's fixture key: RS256 is what most providers sign with.
+    #[test]
+    fn an_rs256_token_verifies_against_its_modulus_and_exponent() {
+        use ring::signature::{RsaKeyPair, RSA_PKCS1_SHA256};
+        let pem = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/github-app/private-key.pem"),
+        )
+        .unwrap();
+        let b64: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+        let der = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap();
+        let key = RsaKeyPair::from_der(&der).unwrap();
+        let (n, e) = rsa_public(key.public().as_ref());
+        let jwks = json!({"keys": [
+            {"kty": "RSA", "kid": "r1", "n": URL_SAFE_NO_PAD.encode(&n), "e": URL_SAFE_NO_PAD.encode(&e)},
+            // Skipped, not refused: no kid, an encryption key, a curve this does not verify.
+            {"kty": "RSA", "n": "AQAB", "e": "AQAB"},
+            {"kty": "RSA", "kid": "enc", "use": "enc", "n": "AQAB", "e": "AQAB"},
+            {"kty": "EC", "kid": "p384", "crv": "P-384", "x": "AA", "y": "AA"},
+        ]});
+        let keys = parse_jwks(&jwks);
+        assert_eq!(keys.len(), 1);
+        let input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256","kid":"r1"}"#),
+            URL_SAFE_NO_PAD.encode(good_claims().to_string())
+        );
+        let mut sig = vec![0; key.public().modulus_len()];
+        key.sign(
+            &RSA_PKCS1_SHA256,
+            &SystemRandom::new(),
+            input.as_bytes(),
+            &mut sig,
+        )
+        .unwrap();
+        let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(&sig));
+        assert_eq!(verify(&settings(), &keys, &token, NOW), Ok("00u1".into()));
+        // The same signature claimed as ES256 is refused by the key's type.
+        let swapped = format!(
+            "{}.{}.{}",
+            URL_SAFE_NO_PAD.encode(r#"{"alg":"ES256","kid":"r1"}"#),
+            token.split('.').nth(1).unwrap(),
+            token.split('.').nth(2).unwrap()
+        );
+        assert!(verify(&settings(), &keys, &swapped, NOW).is_err());
+    }
+
+    /// `RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }`, which is what
+    /// `ring` hands back as a key pair's public half. Enough DER to read two integers.
+    fn rsa_public(der: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        fn tlv(d: &[u8]) -> (&[u8], &[u8]) {
+            let (len, at) = if d[1] < 0x80 {
+                (d[1] as usize, 2)
+            } else {
+                let n = (d[1] & 0x7f) as usize;
+                (
+                    d[2..2 + n].iter().fold(0, |a, b| a << 8 | *b as usize),
+                    2 + n,
+                )
+            };
+            (&d[at..at + len], &d[at + len..])
+        }
+        let (seq, _) = tlv(der);
+        let (n, rest) = tlv(seq);
+        let (e, _) = tlv(rest);
+        let strip = |v: &[u8]| v.iter().skip_while(|b| **b == 0).copied().collect();
+        (strip(n), strip(e))
+    }
+
+    #[test]
+    fn an_unknown_kid_asks_again_at_most_once_a_minute() {
+        let s = Signer::new("k1");
+        let v = verifier(&s);
+        let stranger = Signer::new("k2").sign(&good_claims());
+        // Just fetched: a stranger's kid does not cost a fetch.
+        assert!(!v.wants_refresh(&stranger));
+        v.fetched.set(Instant::now() - REFETCH_INTERVAL);
+        assert!(v.wants_refresh(&stranger));
+        // A kid already held never does.
+        assert!(!v.wants_refresh(&s.sign(&good_claims())));
+    }
+
+    #[test]
+    fn a_key_set_with_no_usable_key_refuses_to_start() {
+        let err = Verifier::with_keys(settings(), HashMap::new(), reqwest::Client::new())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no signing key"), "{err}");
+    }
+
+    #[test]
+    fn the_metadata_and_the_challenge_name_the_resource_and_its_issuer() {
+        let s = settings();
+        let doc = s.metadata();
+        assert_eq!(doc["resource"], RESOURCE);
+        assert_eq!(doc["authorization_servers"], json!([ISSUER]));
+        assert_eq!(doc["bearer_methods_supported"], json!(["header"]));
+        assert!(doc.get("scopes_supported").is_none());
+        assert_eq!(
+            s.challenge(false),
+            "Bearer resource_metadata=\"https://corpus.example/.well-known/oauth-protected-resource\""
+        );
+        assert!(s.challenge(true).ends_with(", error=\"invalid_token\""));
+    }
+
+    #[test]
+    fn the_settings_are_checked_before_the_server_binds() {
+        assert!(settings().check().is_ok());
+        let mut loopback = settings();
+        loopback.resource = "http://127.0.0.1:8787/mcp".into();
+        loopback.jwks_uri = "http://[::1]:9000/keys".into();
+        assert!(loopback.check().is_ok());
+
+        type Edit = fn(&mut Settings);
+        let bad: [(&str, Edit); 6] = [
+            ("resource", |s| s.resource = "corpus.example/mcp".into()),
+            ("resource", |s| {
+                s.resource = "http://corpus.example/mcp".into()
+            }),
+            ("authorization_servers", |s| s.authorization_servers.clear()),
+            ("issuer", |s| s.issuer = "https://elsewhere.example".into()),
+            ("jwks_uri", |s| {
+                s.jwks_uri = "http://idp.example/keys".into()
+            }),
+            ("algorithms", |s| s.algorithms.clear()),
+        ];
+        for (field, edit) in bad {
+            let mut s = settings();
+            edit(&mut s);
+            let err = s.check().unwrap_err().to_string();
+            assert!(err.contains(field), "{field}: {err}");
+        }
+    }
+
+    #[test]
+    fn the_file_refuses_a_field_it_does_not_know_and_an_algorithm_it_does_not_verify() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("oauth.toml");
+        let base = format!(
+            "resource = \"{RESOURCE}\"\nauthorization_servers = [\"{ISSUER}\"]\n\
+             issuer = \"{ISSUER}\"\njwks_uri = \"https://idp.example/keys\"\n"
+        );
+        std::fs::write(&path, &base).unwrap();
+        let s = Settings::load(&path).unwrap();
+        assert_eq!(s.algorithms, default_algorithms());
+        for extra in [
+            "client_secret = \"x\"",
+            "algorithms = [\"HS256\"]",
+            "algorithms = [\"none\"]",
+        ] {
+            std::fs::write(&path, format!("{base}{extra}\n")).unwrap();
+            assert!(Settings::load(&path).is_err(), "{extra}");
+        }
+        assert!(Settings::load(&dir.path().join("missing.toml")).is_err());
+    }
+}

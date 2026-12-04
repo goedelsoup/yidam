@@ -984,6 +984,65 @@ pub struct ServeConfig {
     /// ```
     #[serde(default)]
     pub offline_sources: bool,
+    /// `[serve.oauth]`: what this corpus says about the people an OAuth subject names (#427).
+    ///
+    /// Only the corpus half. The identity provider a deployment trusts — its issuer, its keys,
+    /// the canonical URI tokens must be issued for — is the deployer's, and arrives through
+    /// `serve --http --oauth <file>`, because a pinned bundle carries this file and not the
+    /// deployment it is served from.
+    #[serde(default)]
+    pub oauth: ServeOAuth,
+}
+
+/// `[serve.oauth]` — [`ServeConfig::oauth`].
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServeOAuth {
+    /// Each verified subject (`sub`) this corpus will let commit, and the committer it commits
+    /// as. **Configured, never derived**: an `email` claim is whatever the identity provider
+    /// was told, and a committer read off a token would be a history written by whoever
+    /// controls the provider's profile page (RFC-0029 §2.2).
+    ///
+    /// ```toml
+    /// [serve.oauth.authors]
+    /// "00u1a2b3c4" = "Ada Lovelace <ada@example.org>"
+    /// ```
+    #[serde(default)]
+    pub authors: std::collections::BTreeMap<String, Committer>,
+}
+
+/// A committer, written the way git prints one: `Name <email>`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Committer {
+    pub name: String,
+    pub email: String,
+}
+
+impl TryFrom<String> for Committer {
+    type Error = String;
+
+    /// Strict, because git is not: `git commit-tree` takes almost anything as a name, and a
+    /// mapping typo would otherwise surface as a malformed history rather than at startup.
+    fn try_from(raw: String) -> std::result::Result<Self, String> {
+        let bad = || {
+            format!(
+                "`[serve.oauth.authors]` value \"{raw}\": expected `Name <email>`, as git \
+                 prints an author"
+            )
+        };
+        let (name, rest) = raw.trim().split_once('<').ok_or_else(bad)?;
+        let email = rest.strip_suffix('>').ok_or_else(bad)?;
+        let name = name.trim();
+        let well_formed = |s: &str| !s.is_empty() && !s.contains(['<', '>', '\n', '\0']);
+        if !well_formed(name) || !well_formed(email) || !email.contains('@') {
+            return Err(bad());
+        }
+        Ok(Self {
+            name: name.to_string(),
+            email: email.to_string(),
+        })
+    }
 }
 
 /// `[serve] act`: whether a server may declare the write tier, and what it does where it may
@@ -1056,6 +1115,38 @@ mod tests {
                 .to_string();
             assert!(err.contains("act"), "{bad}: {err}");
         }
+    }
+
+    /// `[serve.oauth.authors]` maps a subject to `Name <email>`, and anything git would accept
+    /// but a person did not mean — no brackets, an empty half, no `@` — is refused at load.
+    #[test]
+    fn an_author_is_a_name_and_an_email() {
+        let parse = |t: &str| toml::from_str::<YidamConfig>(t).map(|c| c.serve.oauth.authors);
+        assert!(parse("").unwrap().is_empty());
+        let authors =
+            parse("[serve.oauth.authors]\n\"00u1\" = \" Ada Lovelace <ada@example.org> \"")
+                .unwrap();
+        assert_eq!(
+            authors["00u1"],
+            Committer {
+                name: "Ada Lovelace".into(),
+                email: "ada@example.org".into()
+            }
+        );
+        for bad in [
+            "ada@example.org",
+            "Ada <>",
+            "<ada@example.org>",
+            "Ada <ada>",
+            "Ada <ada@example.org",
+            "Ada <a<b@c>",
+        ] {
+            let err = parse(&format!("[serve.oauth.authors]\n\"s\" = \"{bad}\""))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("Name <email>"), "{bad}: {err}");
+        }
+        assert!(parse("[serve.oauth]\nissuer = \"https://idp\"").is_err());
     }
 
     /// A CIDR is the network address and a length its family allows. `10.0.0.1/8` is refused

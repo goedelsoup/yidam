@@ -54,7 +54,8 @@ use hyper_util::rt::TokioIo;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::ServerState;
+use super::oauth::{self, Verifier};
+use super::{Caller, ServerState};
 
 /// The one endpoint path. The spec asks for a single one, so there is a single one; a request
 /// to any other path is told which it wanted rather than 404'd blankly.
@@ -306,13 +307,127 @@ pub(crate) fn authorized(authorization: Option<&str>, required: Option<&TokenDig
         == 0
 }
 
-/// What this server admits, set once at startup: the browser origins it names and the token
-/// it requires. One value rather than two arguments, so a third check does not grow [`vet`]'s
-/// signature again.
+/// The bearer token in an `Authorization` header, if the scheme is `Bearer` (in any case, as
+/// RFC 7235 asks).
+fn bearer(authorization: Option<&str>) -> Option<&str> {
+    let (scheme, token) = authorization?.trim().split_once(' ')?;
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then(|| token.trim())
+        .filter(|t| !t.is_empty())
+}
+
+/// How a caller proves who it is. One of three, and never two at once: the MCP authorization
+/// spec says a resource server *"MUST NOT accept … any other tokens"* than the ones issued for
+/// it, so `--oauth` beside a static token is refused at startup rather than ordered.
+#[derive(Debug, Default)]
+pub(crate) enum Auth {
+    /// Nothing required (#939's default).
+    #[default]
+    None,
+    /// One shared secret (#939): who may connect, and nobody in particular.
+    Static(TokenDigest),
+    /// An access token from the deployer's issuer, for this resource (#427).
+    Provider(Box<OAuthGate>),
+}
+
+/// The verifier and everything a response needs from it, built once so no request path
+/// formats a header or serialises a document.
+#[derive(Debug)]
+pub(crate) struct OAuthGate {
+    pub(crate) verifier: Verifier,
+    metadata: Bytes,
+    challenge: HeaderValue,
+    challenge_invalid: HeaderValue,
+    unauthorized: String,
+}
+
+impl OAuthGate {
+    pub(crate) fn new(verifier: Verifier) -> Result<Self> {
+        let settings = verifier.settings();
+        let header = |invalid| {
+            HeaderValue::from_str(&settings.challenge(invalid))
+                .context("`resource` cannot be carried in a WWW-Authenticate header")
+        };
+        Ok(Self {
+            metadata: Bytes::from(settings.metadata().to_string()),
+            challenge: header(false)?,
+            challenge_invalid: header(true)?,
+            unauthorized: format!(
+                "{}: this server requires `Authorization: Bearer <token>`, carrying an access \
+                 token for {} from {}. The metadata at {} says where to get one.",
+                Refusal::Unauthorized.token(),
+                settings.resource,
+                settings.issuer,
+                oauth::METADATA_PATH,
+            ),
+            verifier,
+        })
+    }
+}
+
+impl Auth {
+    /// Who this request is from, or `None` if it proved nothing the server asked for.
+    ///
+    /// A rejected access token's reason goes to stderr and never to the caller: RFC 6750 asks
+    /// only that the caller learn the token was invalid, and the reason would tell someone
+    /// forging one which check to work on next.
+    pub(crate) fn authorize(&self, authorization: Option<&str>) -> Option<Caller> {
+        match self {
+            Self::None => Some(Caller::Anonymous),
+            Self::Static(required) => {
+                authorized(authorization, Some(required)).then_some(Caller::Token)
+            }
+            Self::Provider(gate) => {
+                let token = bearer(authorization)?;
+                match gate.verifier.verify(token, oauth::now()) {
+                    Ok(sub) => Some(Caller::Subject(sub)),
+                    Err(oauth::Rejected(why)) => {
+                        eprintln!("oauth: refused a bearer token: {why}");
+                        None
+                    }
+                }
+            }
+        }
+    }
+
+    /// The `WWW-Authenticate` a 401 carries. Under OAuth it names the metadata document (RFC
+    /// 9728 §5.1), and says `invalid_token` when one was offered. Otherwise the bare scheme:
+    /// pointing a client at a document this server does not serve would start a discovery it
+    /// cannot finish.
+    fn challenge(&self, offered: bool) -> HeaderValue {
+        match self {
+            Self::Provider(gate) if offered => gate.challenge_invalid.clone(),
+            Self::Provider(gate) => gate.challenge.clone(),
+            _ => HeaderValue::from_static("Bearer realm=\"yidam\""),
+        }
+    }
+
+    /// The 401's body. Under OAuth it names the issuer rather than a setting the caller
+    /// cannot see.
+    fn unauthorized(&self) -> String {
+        match self {
+            Self::Provider(gate) => gate.unauthorized.clone(),
+            _ => Refusal::Unauthorized.message(),
+        }
+    }
+
+    /// The verifier, when there is one.
+    pub(crate) fn oauth(&self) -> Option<&Verifier> {
+        match self {
+            Self::Provider(gate) => Some(&gate.verifier),
+            _ => None,
+        }
+    }
+}
+
+/// What this server admits, set once at startup: the browser origins it names and how a
+/// caller authenticates. One value rather than separate arguments, so a further check does not
+/// grow [`vet`]'s signature again.
 #[derive(Debug, Default)]
 pub(crate) struct Policy {
     pub(crate) origins: Vec<String>,
-    pub(crate) token: Option<TokenDigest>,
+    pub(crate) auth: Auth,
 }
 
 /// The address `--bind` names, or a refusal saying which to write instead (#1259).
@@ -353,14 +468,18 @@ pub(crate) enum Probe {
 }
 
 /// What a request is, decided before its body is read.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub(crate) enum Admission {
     /// A probe, answered without any other check — see the module header.
     Probe(Probe),
+    /// RFC 9728's metadata document, under `--oauth` only. Before every check, as the probes
+    /// are: it is how a client that has no token finds out where to get one, and a browser
+    /// client fetches it from whatever origin it runs on.
+    Metadata,
     /// Refused, for the reason given.
     Refused(Refusal),
-    /// A JSON-RPC message for [`ENDPOINT`].
-    Mcp,
+    /// A JSON-RPC message for [`ENDPOINT`], from this caller.
+    Mcp(Caller),
 }
 
 /// Admit one request: a probe first, and then everything [`vet`] decides.
@@ -379,6 +498,9 @@ pub(crate) fn admit(
         match path {
             HEALTHZ => return Admission::Probe(Probe::Live),
             READYZ => return Admission::Probe(Probe::Ready),
+            oauth::METADATA_PATH if matches!(policy.auth, Auth::Provider(_)) => {
+                return Admission::Metadata
+            }
             _ => {}
         }
     }
@@ -390,8 +512,8 @@ pub(crate) fn admit(
         protocol_version,
         policy,
     ) {
-        Some(refusal) => Admission::Refused(refusal),
-        None => Admission::Mcp,
+        Err(refusal) => Admission::Refused(refusal),
+        Ok(caller) => Admission::Mcp(caller),
     }
 }
 
@@ -424,7 +546,8 @@ pub(crate) fn probe_answer(
 /// the load is done.
 const LOADING: &str = "loading: the corpus is not loaded yet; /readyz answers 200 once it is\n";
 
-/// The transport's decision about one request, before the body is parsed.
+/// The transport's decision about one request, before the body is parsed: who sent it, or why
+/// it is refused.
 pub(crate) fn vet(
     method: &Method,
     path: &str,
@@ -432,31 +555,31 @@ pub(crate) fn vet(
     authorization: Option<&str>,
     protocol_version: Option<&str>,
     policy: &Policy,
-) -> Option<Refusal> {
+) -> Result<Caller, Refusal> {
     // Origin first: it is the check that must not be reachable around, so it runs before the
     // request is classified at all — including on the paths that are refused anyway.
     if !origin_allowed(origin, &policy.origins) {
-        return Some(Refusal::OriginNotAllowed);
+        return Err(Refusal::OriginNotAllowed);
     }
     // Then the token, before anything that would tell a caller about the endpoint. A caller
     // without it gets the same 401 on every path and method, so it cannot learn which path
     // exists by comparing a 404 against a 405.
-    if !authorized(authorization, policy.token.as_ref()) {
-        return Some(Refusal::Unauthorized);
-    }
+    let Some(caller) = policy.auth.authorize(authorization) else {
+        return Err(Refusal::Unauthorized);
+    };
     if let Some(v) = protocol_version {
         if !protocol_version_well_formed(v) {
-            return Some(Refusal::MalformedProtocolVersion);
+            return Err(Refusal::MalformedProtocolVersion);
         }
     }
     if path != ENDPOINT {
-        return Some(Refusal::UnknownEndpoint);
+        return Err(Refusal::UnknownEndpoint);
     }
     match *method {
-        Method::POST => None,
-        Method::GET => Some(Refusal::NoSseStream),
-        Method::DELETE => Some(Refusal::NoSessionToDelete),
-        _ => Some(Refusal::MethodNotAllowed),
+        Method::POST => Ok(caller),
+        Method::GET => Err(Refusal::NoSseStream),
+        Method::DELETE => Err(Refusal::NoSessionToDelete),
+        _ => Err(Refusal::MethodNotAllowed),
     }
 }
 
@@ -475,11 +598,11 @@ pub(crate) fn classify(msg: &Value) -> Outcome {
 /// Dispatch one JSON-RPC request body and render the JSON-RPC response.
 ///
 /// Identical in every respect to the stdio loop's arm, because it calls the same [`super::handle`].
-fn answer(state: &mut ServerState, msg: &Value) -> Value {
+fn answer(state: &mut ServerState, caller: &Caller, msg: &Value) -> Value {
     let id = msg.get("id").cloned().unwrap_or(Value::Null);
     let method = msg["method"].as_str().unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
-    match super::handle(state, method, &params) {
+    match super::handle_as(state, caller, method, &params) {
         Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
         Err(e) => json!({
             "jsonrpc": "2.0",
@@ -553,7 +676,17 @@ async fn serve_one(
     let method = req.method().clone();
     let path = req.uri().path().to_string();
 
-    match admit(
+    // A token naming a key not in hand is how an issuer's key rotation looks from here, so the
+    // key set is fetched again — at most once a minute, whoever asks, and only for a caller
+    // the origin check would let through. The one `.await` in the admission path, and it is
+    // here rather than in `vet` so the policy stays a pure function of the request.
+    if let (Some(verifier), Some(token)) = (policy.auth.oauth(), bearer(authorization.as_deref())) {
+        if origin_allowed(origin.as_deref(), &policy.origins) && verifier.wants_refresh(token) {
+            verifier.refresh().await;
+        }
+    }
+
+    let caller = match admit(
         &method,
         &path,
         origin.as_deref(),
@@ -566,22 +699,29 @@ async fn serve_one(
             let (status, body) = probe_answer(probe, state.get().map(|s| s.borrow()).as_deref());
             return text(status, body.to_string());
         }
+        Admission::Metadata => {
+            let body = match &policy.auth {
+                Auth::Provider(gate) => gate.metadata.clone(),
+                _ => Bytes::new(),
+            };
+            return respond(StatusCode::OK, "application/json", body);
+        }
         Admission::Refused(refusal) => {
             drain(req).await;
-            let mut response = text(refusal.status(), refusal.message());
-            // A 401 must name its scheme (RFC 7235 §3.1). No `resource_metadata`: this server
-            // serves no OAuth metadata, and pointing a client at a document that 404s would
-            // start a discovery it cannot finish. #427 is where that changes.
             if refusal == Refusal::Unauthorized {
+                // A 401 must name its scheme (RFC 7235 §3.1), and under `--oauth` where the
+                // metadata is (RFC 9728 §5.1).
+                let mut response = text(refusal.status(), policy.auth.unauthorized());
                 response.headers_mut().insert(
                     WWW_AUTHENTICATE,
-                    HeaderValue::from_static("Bearer realm=\"yidam\""),
+                    policy.auth.challenge(authorization.is_some()),
                 );
+                return response;
             }
-            return response;
+            return text(refusal.status(), refusal.message());
         }
-        Admission::Mcp => {}
-    }
+        Admission::Mcp(caller) => caller,
+    };
     // After the policy, so a caller the policy refuses learns nothing — not even that the
     // server is still loading.
     let Some(state) = state.get() else {
@@ -613,7 +753,10 @@ async fn serve_one(
         // so no `RefMut` is ever held across an `.await`, which is the one way a `RefCell`
         // behind a shared `Rc` panics on a second connection. The reload RFC-0029 requires
         // is what makes the state mutable at all; see `ServerState::reload`.
-        Outcome::Answer => json_response(StatusCode::OK, &answer(&mut state.borrow_mut(), &msg)),
+        Outcome::Answer => json_response(
+            StatusCode::OK,
+            &answer(&mut state.borrow_mut(), &caller, &msg),
+        ),
         // 202 with no body, which the spec requires in those words for a notification or a
         // response. The stdio loop's equivalent is writing nothing at all.
         Outcome::Accepted => {
@@ -783,7 +926,7 @@ mod tests {
     fn origin_is_checked_before_the_path_or_the_method() {
         let allowed = Policy {
             origins: origins(&["https://chat.example"]),
-            token: Some(digest("s3cret")),
+            auth: Auth::Static(digest("s3cret")),
         };
         for (method, path) in [
             (Method::POST, ENDPOINT),
@@ -799,7 +942,8 @@ mod tests {
                     None,
                     None,
                     &allowed
-                ),
+                )
+                .err(),
                 Some(Refusal::OriginNotAllowed),
                 "{method} {path} leaked a different refusal to a disallowed origin, even one \
                  that would also have been unauthorized"
@@ -813,7 +957,7 @@ mod tests {
     #[test]
     fn get_is_refused_because_there_is_no_stream_to_open() {
         assert_eq!(
-            vet(&Method::GET, ENDPOINT, None, None, None, &Policy::default()),
+            vet(&Method::GET, ENDPOINT, None, None, None, &Policy::default()).err(),
             Some(Refusal::NoSseStream)
         );
     }
@@ -829,7 +973,8 @@ mod tests {
                 None,
                 None,
                 &Policy::default()
-            ),
+            )
+            .err(),
             Some(Refusal::NoSessionToDelete)
         );
     }
@@ -844,7 +989,8 @@ mod tests {
                 None,
                 None,
                 &Policy::default()
-            ),
+            )
+            .err(),
             None
         );
     }
@@ -852,7 +998,7 @@ mod tests {
     #[test]
     fn another_path_is_told_which_one_it_wanted() {
         assert_eq!(
-            vet(&Method::POST, "/", None, None, None, &Policy::default()),
+            vet(&Method::POST, "/", None, None, None, &Policy::default()).err(),
             Some(Refusal::UnknownEndpoint)
         );
         assert!(Refusal::UnknownEndpoint.message().contains(ENDPOINT));
@@ -877,7 +1023,8 @@ mod tests {
                     None,
                     Some(v),
                     &Policy::default()
-                ),
+                )
+                .err(),
                 None
             );
         }
@@ -903,7 +1050,8 @@ mod tests {
                     None,
                     Some(v),
                     &Policy::default()
-                ),
+                )
+                .err(),
                 Some(Refusal::MalformedProtocolVersion),
                 "{v} was served"
             );
@@ -921,7 +1069,8 @@ mod tests {
                 None,
                 None,
                 &Policy::default()
-            ),
+            )
+            .err(),
             None
         );
     }
@@ -998,7 +1147,7 @@ mod tests {
     fn with_token(token: &str) -> Policy {
         Policy {
             origins: vec![],
-            token: Some(digest(token)),
+            auth: Auth::Static(digest(token)),
         }
     }
 
@@ -1048,7 +1197,8 @@ mod tests {
                     header,
                     None,
                     &Policy::default()
-                ),
+                )
+                .err(),
                 None
             );
         }
@@ -1068,7 +1218,7 @@ mod tests {
             (Method::POST, ENDPOINT, Some("latest")),
         ] {
             assert_eq!(
-                vet(&method, path, None, None, version, &policy),
+                vet(&method, path, None, None, version, &policy).err(),
                 Some(Refusal::Unauthorized),
                 "{method} {path} {version:?} answered something other than 401 without a token"
             );
@@ -1081,7 +1231,8 @@ mod tests {
                 Some("Bearer s3cret"),
                 None,
                 &policy
-            ),
+            )
+            .err(),
             None
         );
         assert_eq!(
@@ -1092,7 +1243,8 @@ mod tests {
                 Some("Bearer s3cret"),
                 None,
                 &policy
-            ),
+            )
+            .err(),
             Some(Refusal::NoSseStream),
             "with the token, the other checks still run"
         );
@@ -1104,6 +1256,169 @@ mod tests {
         let m = Refusal::Unauthorized.message();
         assert!(m.contains(TOKEN_VAR) && m.contains("--token-file"), "{m}");
         assert_eq!(Refusal::Unauthorized.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    // ── OAuth (#427) ──────────────────────────────────────────────────────────
+
+    use super::super::oauth::tests::{self as fixture, Signer};
+
+    fn with_oauth(signer: &Signer) -> Policy {
+        Policy {
+            origins: origins(&["https://chat.example"]),
+            auth: Auth::Provider(Box::new(OAuthGate::new(fixture::verifier(signer)).unwrap())),
+        }
+    }
+
+    /// A token valid at any time these tests run: `vet` reads the real clock, and the
+    /// verifier's own tests are where time is pinned.
+    fn current(signer: &Signer, claims: &[(&str, Value)]) -> String {
+        let mut c = fixture::good_claims();
+        c["exp"] = json!(4_102_444_800u64);
+        for (k, v) in claims {
+            c[*k] = v.clone();
+        }
+        format!("Bearer {}", signer.sign(&c))
+    }
+
+    /// The subject is what reaches the dispatcher, and it is the token's `sub` and nothing a
+    /// header or a body could say instead.
+    #[test]
+    fn a_verified_token_admits_its_subject() {
+        let s = Signer::new("k1");
+        let policy = with_oauth(&s);
+        let header = current(&s, &[]);
+        assert_eq!(
+            admit(&Method::POST, ENDPOINT, None, Some(&header), None, &policy),
+            Admission::Mcp(Caller::Subject("00u1".into()))
+        );
+        let other = current(&s, &[("sub", json!("00u2"))]);
+        assert_eq!(
+            vet(&Method::POST, ENDPOINT, None, Some(&other), None, &policy),
+            Ok(Caller::Subject("00u2".into()))
+        );
+    }
+
+    /// Under `--oauth` nothing else passes: not a missing header, not another resource's
+    /// token, and not a shared secret that would have passed under `--token-file`.
+    #[test]
+    fn under_oauth_only_a_token_for_this_resource_is_authorized() {
+        let s = Signer::new("k1");
+        let policy = with_oauth(&s);
+        let foreign = current(&s, &[("aud", json!("https://other.example/mcp"))]);
+        for header in [
+            None,
+            Some("Bearer s3cret"),
+            Some("Basic s3cret"),
+            Some(foreign.as_str()),
+        ] {
+            assert_eq!(
+                vet(&Method::POST, ENDPOINT, None, header, None, &policy),
+                Err(Refusal::Unauthorized),
+                "{header:?}"
+            );
+        }
+        // Origin still runs first, token or no token.
+        let header = current(&s, &[]);
+        assert_eq!(
+            vet(
+                &Method::POST,
+                ENDPOINT,
+                Some("http://evil.test"),
+                Some(&header),
+                None,
+                &policy
+            ),
+            Err(Refusal::OriginNotAllowed)
+        );
+    }
+
+    /// The metadata is answered before every check, as the probes are — a client with no
+    /// token reads it to learn where to get one — and only where there is metadata to give.
+    #[test]
+    fn the_metadata_is_served_before_auth_and_only_under_oauth() {
+        let s = Signer::new("k1");
+        let policy = with_oauth(&s);
+        for method in [Method::GET, Method::HEAD] {
+            for origin in [None, Some("http://evil.test")] {
+                assert_eq!(
+                    admit(&method, oauth::METADATA_PATH, origin, None, None, &policy),
+                    Admission::Metadata
+                );
+            }
+        }
+        assert_eq!(
+            admit(
+                &Method::POST,
+                oauth::METADATA_PATH,
+                None,
+                None,
+                None,
+                &policy
+            ),
+            Admission::Refused(Refusal::Unauthorized)
+        );
+        // Without `--oauth` the path is one more path that is not the endpoint.
+        assert_eq!(
+            admit(
+                &Method::GET,
+                oauth::METADATA_PATH,
+                None,
+                None,
+                None,
+                &with_token("s3cret")
+            ),
+            Admission::Refused(Refusal::Unauthorized)
+        );
+        assert_eq!(
+            admit(
+                &Method::GET,
+                oauth::METADATA_PATH,
+                None,
+                None,
+                None,
+                &Policy::default()
+            ),
+            Admission::Refused(Refusal::UnknownEndpoint)
+        );
+    }
+
+    /// Under `--oauth` the 401 names the metadata, and says `invalid_token` only to a caller
+    /// that offered one. Otherwise it is the bare scheme, as before #427.
+    #[test]
+    fn the_401_points_at_the_metadata_only_under_oauth() {
+        let s = Signer::new("k1");
+        let auth = with_oauth(&s).auth;
+        let metadata = format!(
+            "Bearer resource_metadata=\"https://corpus.example{}\"",
+            oauth::METADATA_PATH
+        );
+        assert_eq!(auth.challenge(false), metadata.as_str());
+        assert_eq!(
+            auth.challenge(true),
+            format!("{metadata}, error=\"invalid_token\"").as_str()
+        );
+        let body = auth.unauthorized();
+        assert!(body.starts_with("unauthorized: "), "{body}");
+        assert!(
+            body.contains(fixture::ISSUER) && !body.contains(TOKEN_VAR),
+            "{body}"
+        );
+
+        for other in [Auth::None, Auth::Static(digest("s3cret"))] {
+            assert_eq!(other.challenge(true), "Bearer realm=\"yidam\"");
+            assert_eq!(other.unauthorized(), Refusal::Unauthorized.message());
+        }
+    }
+
+    /// The caller reaches the dispatcher as the transport identified it, and the answer is
+    /// the one any other caller gets: no tool reads it until #429.
+    #[test]
+    fn the_caller_reaches_the_dispatcher() {
+        let mut state = super::super::tests::test_state();
+        let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+        let anonymous = answer(&mut state, &Caller::Anonymous, &msg);
+        let subject = answer(&mut state, &Caller::Subject("00u1".into()), &msg);
+        assert_eq!(anonymous, subject);
     }
 
     // ── where the token comes from ────────────────────────────────────────────
@@ -1220,7 +1535,7 @@ mod tests {
     fn a_probe_needs_no_origin_and_no_token() {
         let strict = Policy {
             origins: origins(&["https://chat.example"]),
-            token: Some(digest("s3cret")),
+            auth: Auth::Static(digest("s3cret")),
         };
         for method in [Method::GET, Method::HEAD] {
             for (path, probe) in [(HEALTHZ, Probe::Live), (READYZ, Probe::Ready)] {
@@ -1301,7 +1616,7 @@ mod tests {
     fn the_http_answer_is_the_stdio_answer() {
         let mut state = super::super::tests::test_state();
         let msg = json!({"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}});
-        let over_http = answer(&mut state, &msg);
+        let over_http = answer(&mut state, &Caller::Anonymous, &msg);
 
         let direct = super::super::handle(&mut state, "tools/list", &json!({})).unwrap();
         assert_eq!(over_http["result"], direct);

@@ -931,3 +931,250 @@ fn a_bundle_whose_bytes_are_not_its_digest_is_refused() {
     assert!(stderr.contains("refusing to serve"), "{stderr}");
     assert!(!stderr.contains("http://"), "{stderr}");
 }
+
+// ── OAuth (#427) ─────────────────────────────────────────────────────────────────────────────
+
+/// The fixtures under `tests/fixtures/oauth/`: one ES256 public key, and two tokens it signed.
+///
+/// The private key that signed them was thrown away, so nothing in the repository can mint a
+/// token. `subject.jwt` is for this resource and expires in 2100; `other-resource.jwt` carries
+/// the same claims with another `aud`. They were minted once, outside the suite.
+fn oauth_fixture(name: &str) -> String {
+    let path = crate::common::repo_root()
+        .join("yidam/cli/tests/fixtures/oauth")
+        .join(name);
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .trim()
+        .to_string()
+}
+
+/// A key set served from loopback, the way a deployer's IdP serves its `jwks_uri`.
+///
+/// It answers every connection with the fixture key set and never stops. The thread is detached:
+/// it holds a socket, not a child process, and it ends with the test binary.
+fn jwks_server() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let body = oauth_fixture("jwks.json");
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+                 connection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    format!("http://{addr}/keys")
+}
+
+/// The `--oauth` file for the fixture tokens, naming `jwks_uri` as the key set.
+fn oauth_file(dir: &Path, jwks_uri: &str) -> PathBuf {
+    let path = dir.join("oauth.toml");
+    std::fs::write(
+        &path,
+        format!(
+            "resource = \"https://corpus.example/mcp\"\n\
+             authorization_servers = [\"https://idp.example\"]\n\
+             issuer = \"https://idp.example\"\n\
+             jwks_uri = \"{jwks_uri}\"\n"
+        ),
+    )
+    .unwrap();
+    path
+}
+
+/// Run `serve --http` with `extra` and the token `token`, expecting it to refuse to start.
+/// Returns its stderr.
+fn refuses_to_start(repo: &Path, extra: &[&str], token: Option<&str>) -> String {
+    let mut command = crate::common::yidam();
+    match token {
+        Some(t) => command.env(TOKEN_VAR, t),
+        None => command.env_remove(TOKEN_VAR),
+    };
+    let mut child = command
+        .current_dir(repo)
+        .args(["serve", "--mcp", "--http", "--port", "0"])
+        .args(extra)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let status = loop {
+        match child.try_wait().unwrap() {
+            Some(status) => break status,
+            None if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the server started with {extra:?} and was still serving");
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    };
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert!(!status.success(), "{err}");
+    err
+}
+
+/// Behind an identity provider the server publishes where tokens come from, points a 401 at
+/// that, and serves a token issued for it — and only for it (#427).
+#[test]
+fn an_oauth_server_publishes_its_metadata_and_serves_a_token_for_itself() {
+    let repo = fixture_repo();
+    let conf = tempfile::TempDir::new().unwrap();
+    let file = oauth_file(conf.path(), &jwks_server());
+    let server = start(repo.path(), &["--oauth", file.to_str().unwrap()]);
+    assert!(
+        server
+            .banner
+            .contains("auth: OAuth access token for https://corpus.example/mcp"),
+        "{}",
+        server.banner
+    );
+
+    // The metadata needs no token: it is how a client learns where to get one.
+    let response = request(
+        &server.addr,
+        "GET",
+        "/.well-known/oauth-protected-resource",
+        &[],
+        "",
+    );
+    assert_eq!(status_of(&response), 200, "{response}");
+    let meta: Value = serde_json::from_str(body_of(&response)).unwrap();
+    assert_eq!(meta["resource"], "https://corpus.example/mcp");
+    assert_eq!(
+        meta["authorization_servers"],
+        json!(["https://idp.example"])
+    );
+
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string();
+    let response = request(&server.addr, "POST", "/mcp", &[], &list);
+    assert_eq!(status_of(&response), 401, "{response}");
+    let lower = response.to_ascii_lowercase();
+    assert!(
+        lower.contains(
+            "www-authenticate: bearer resource_metadata=\"https://corpus.example/.well-known/oauth-protected-resource\""
+        ),
+        "{response}"
+    );
+    assert!(
+        !lower.contains("invalid_token"),
+        "no token was offered:\n{response}"
+    );
+
+    let other = format!("Bearer {}", oauth_fixture("other-resource.jwt"));
+    let response = request(
+        &server.addr,
+        "POST",
+        "/mcp",
+        &[
+            ("authorization", &other),
+            ("content-type", "application/json"),
+        ],
+        &list,
+    );
+    assert_eq!(
+        status_of(&response),
+        401,
+        "a token for another resource:\n{response}"
+    );
+    assert!(
+        response
+            .to_ascii_lowercase()
+            .contains("error=\"invalid_token\""),
+        "{response}"
+    );
+
+    let mine = format!("Bearer {}", oauth_fixture("subject.jwt"));
+    let response = request(
+        &server.addr,
+        "POST",
+        "/mcp",
+        &[
+            ("authorization", &mine),
+            ("content-type", "application/json"),
+            ("accept", "application/json, text/event-stream"),
+        ],
+        &list,
+    );
+    assert_eq!(status_of(&response), 200, "{response}");
+    let v: Value = serde_json::from_str(body_of(&response)).unwrap();
+    assert!(v["result"]["tools"].is_array(), "{v}");
+}
+
+/// Without `--oauth` the metadata path is not served, so no client starts a discovery the server
+/// cannot finish.
+#[test]
+fn without_oauth_there_is_no_metadata() {
+    let repo = fixture_repo();
+    let server = start(repo.path(), &[]);
+    let response = request(
+        &server.addr,
+        "GET",
+        "/.well-known/oauth-protected-resource",
+        &[],
+        "",
+    );
+    assert_ne!(status_of(&response), 200, "{response}");
+}
+
+/// A static token beside `--oauth` would be a second way in that names no one, so the pair
+/// refuses to start (#427).
+#[test]
+fn oauth_and_a_static_token_refuse_to_start() {
+    let repo = fixture_repo();
+    let conf = tempfile::TempDir::new().unwrap();
+    let file = oauth_file(conf.path(), &jwks_server());
+    let err = refuses_to_start(
+        repo.path(),
+        &["--oauth", file.to_str().unwrap()],
+        Some("s3cret"),
+    );
+    assert!(
+        err.contains("--oauth") && err.contains(TOKEN_VAR),
+        "the refusal must name both:\n{err}"
+    );
+    assert!(
+        !err.contains("s3cret"),
+        "the refusal printed the token:\n{err}"
+    );
+}
+
+/// A key set that cannot be fetched refuses to start, rather than serving a gate that admits no
+/// one (#427).
+#[test]
+fn an_unreachable_key_set_refuses_to_start() {
+    let repo = fixture_repo();
+    let conf = tempfile::TempDir::new().unwrap();
+    // A port that was bound and released: nothing listens there.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let uri = format!("http://127.0.0.1:{port}/keys");
+    let file = oauth_file(conf.path(), &uri);
+    let err = refuses_to_start(repo.path(), &["--oauth", file.to_str().unwrap()], None);
+    assert!(
+        err.contains(&uri),
+        "the refusal must name the key set:\n{err}"
+    );
+}

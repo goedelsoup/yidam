@@ -24,6 +24,8 @@ mod bundle;
 mod covers;
 #[cfg(feature = "serve-http")]
 pub(crate) mod http;
+#[cfg(feature = "serve-http")]
+pub(crate) mod oauth;
 mod prompts;
 pub(crate) mod record;
 mod resources;
@@ -351,7 +353,7 @@ impl ServerState {
         let ActDecision {
             act,
             withheld: act_withheld,
-        } = act_declared(root, None)?;
+        } = act_declared(root, None, false)?;
         // Beside `act` and before the corpus, for `act_declared`'s own reason: a server told to
         // record into a path it cannot write must fail at the command rather than at the first
         // call.
@@ -498,12 +500,19 @@ impl ServerState {
 ///
 /// `bind` is clause 3's question, from the one caller that binds a socket: `None` over stdio,
 /// where it is vacuous, and `--bind` over HTTP.
-pub(crate) fn act_declared(root: &Path, bind: Option<&str>) -> Result<ActDecision> {
+///
+/// `oauth` is whether that socket verifies who each caller is (#427). It does not lift
+/// clause 3 — a verified subject is half of a remote author, and the remote write path (the
+/// server drafts, the lander pushes) that makes the other half is #429 — but it changes what the refusal says is missing,
+/// so an operator who configured `--oauth` is told what is left rather than what they did.
+pub(crate) fn act_declared(root: &Path, bind: Option<&str>, oauth: bool) -> Result<ActDecision> {
     use crate::config::Act;
-    let asked = crate::config::load_yidam_config(root)?.serve.act;
+    let config = crate::config::load_yidam_config(root)?;
+    let asked = config.serve.act;
     if asked == Act::Off {
         return Ok(ActDecision::default());
     }
+    let mapped = config.serve.oauth.authors.len();
     let config = root.join(".yidam/config.toml");
     let failed = if git_author(root).is_none() {
         Some(format!(
@@ -514,10 +523,28 @@ pub(crate) fn act_declared(root: &Path, bind: Option<&str>) -> Result<ActDecisio
         ))
     } else {
         bind.filter(|b| !is_loopback(b)).map(|bind| {
+            let missing = match (oauth, mapped) {
+                (false, _) => format!(
+                    "a shared token, or none, says who may connect and never who is writing. \
+                     `--oauth` verifies a subject per caller (#427), and \
+                     `[serve.oauth.authors]` in {} maps it to a committer",
+                    config.display()
+                ),
+                (true, 0) => format!(
+                    "`--oauth` verifies each caller's subject, and `[serve.oauth.authors]` in \
+                     {} maps none of them to a committer",
+                    config.display()
+                ),
+                (true, n) => format!(
+                    "`--oauth` verifies each caller's subject, and `[serve.oauth.authors]` maps \
+                     {n} of them to committers, but writing as a remote author still needs the \
+                     remote write path, where the lander pushes a draft, which is #429"
+                ),
+            };
             format!(
                 "`--bind {bind}` is reachable from another machine, and a server that may write \
-                 is declarable only where this machine is the whole of its peer set: over HTTP \
-                 no author exists for a remote caller until #427 supplies one. Bind 127.0.0.1"
+                 is declarable only where this machine is the whole of its peer set: {missing}. \
+                 Bind 127.0.0.1"
             )
         })
     };
@@ -604,7 +631,8 @@ pub(crate) fn is_loopback(bind: &str) -> bool {
 ///
 /// A token silences it, and the banner says `auth: bearer token required` instead. A token is
 /// one secret shared by every caller, so it narrows who can reach the tools to whoever holds
-/// it; it does not say who they are, which is why it changes nothing about `act`.
+/// it; it does not say who they are, which is why it changes nothing about `act`. `--oauth`
+/// silences it too: every caller then holds a verified token, and the banner names its issuer.
 #[cfg(feature = "serve-http")]
 pub(crate) fn exposure_warning(
     bind: &str,
@@ -619,7 +647,7 @@ pub(crate) fn exposure_warning(
         "warning: `--bind {bind}` is not loopback, and this transport authenticates nobody. \
          Anyone who can reach port {port} can call every tool it serves ({}) and read every \
          `yidam://` resource: the corpus, its provenance, and `retrieve` over all of it. \
-         Bind 127.0.0.1, or set {} or `--token-file` to require a bearer token.",
+         Bind 127.0.0.1, set {} or `--token-file` to require a bearer token, or pass `--oauth`.",
         tools.join(", "),
         http::TOKEN_VAR
     ))
@@ -862,6 +890,7 @@ pub fn serve_mcp_http(
     port: u16,
     allow_origin: Vec<String>,
     token_file: Option<&Path>,
+    oauth: Option<&Path>,
     bundle: Option<&str>,
     vault: Option<&crate::cmd::cluster::VaultArgs>,
 ) -> Result<()> {
@@ -869,6 +898,7 @@ pub fn serve_mcp_http(
     // are mistakes in the command, and the operator should hear about them before a walk.
     let ip = http::bind_address(bind)?;
     let token = http::token_source(|k| std::env::var(k).ok(), token_file)?;
+    let auth = authentication(token, oauth)?;
     let unpacked = match (bundle, root) {
         (Some(_), Some(root)) => anyhow::bail!(
             "`--bundle` and `--root {}` both name the corpus to serve. Pass one.",
@@ -894,7 +924,7 @@ pub fn serve_mcp_http(
     //
     // A token does not lift it (#939). One shared secret says that a caller holds it, not who
     // the caller is, so it cannot supply the author §2.2 requires for a write.
-    let act = act_declared(&root, Some(bind))?;
+    let act = act_declared(&root, Some(bind), auth.oauth().is_some())?;
     let identity = unpacked
         .as_ref()
         .map(|u| (u.commit.clone(), u.domain.clone()));
@@ -910,7 +940,21 @@ pub fn serve_mcp_http(
         }
         Ok(state)
     };
-    let has_token = token.is_some();
+    let authenticated = !matches!(auth, http::Auth::None);
+    let auth_line = match &auth {
+        http::Auth::None => None,
+        // Never the token. It is not held past this point anyway: only its digest is.
+        http::Auth::Static(_) => Some("auth: bearer token required".to_string()),
+        http::Auth::Provider(gate) => {
+            let v = &gate.verifier;
+            Some(format!(
+                "auth: OAuth access token for {} from {} ({} signing keys)",
+                v.settings().resource,
+                v.settings().issuer,
+                v.key_count()
+            ))
+        }
+    };
     let announce = |state: &ServerState| {
         banner(state);
         let served = tools::list(state);
@@ -920,21 +964,46 @@ pub fn serve_mcp_http(
             .flatten()
             .filter_map(|t| t["name"].as_str())
             .collect();
-        match exposure_warning(bind, port, &names, has_token) {
-            Some(warning) => eprintln!("{warning}"),
-            // Never the token. It is not held past this point anyway: only its digest is.
-            None if has_token => eprintln!("auth: bearer token required"),
-            None => {}
+        if let Some(warning) = exposure_warning(bind, port, &names, authenticated) {
+            eprintln!("{warning}");
+        }
+        if let Some(line) = &auth_line {
+            eprintln!("{line}");
         }
     };
     let policy = http::Policy {
         origins: allow_origin,
-        token,
+        auth,
     };
     // `unpacked` is held to here: the bundle's scratch directory lives as long as the server.
     let served = http::serve(ip, port, policy, load, announce);
     drop(unpacked);
     served
+}
+
+/// How `--http` authenticates: nothing, the static token, or `--oauth` — and never two.
+///
+/// The OAuth file is read and its key set fetched here, before the bind, so a deployment whose
+/// issuer is unreachable or misconfigured never holds the port: a server that started with no
+/// keys would answer every caller 401 and look exactly like a server whose callers are wrong.
+#[cfg(feature = "serve-http")]
+fn authentication(token: Option<http::TokenDigest>, oauth: Option<&Path>) -> Result<http::Auth> {
+    Ok(match (token, oauth) {
+        (Some(_), Some(path)) => anyhow::bail!(
+            "`--oauth {}` and a static bearer token ({} or `--token-file`) were both given. \
+             Use one: a resource server accepts only tokens issued for it, so `--oauth` takes \
+             no shared secret beside them.",
+            path.display(),
+            http::TOKEN_VAR
+        ),
+        (Some(digest), None) => http::Auth::Static(digest),
+        (None, Some(path)) => {
+            let verifier = oauth::Verifier::start(oauth::Settings::load(path)?)
+                .map_err(|e| e.context(format!("`--oauth {}`", path.display())))?;
+            http::Auth::Provider(Box::new(http::OAuthGate::new(verifier)?))
+        }
+        (None, None) => http::Auth::None,
+    })
 }
 
 /// Read newline-delimited JSON-RPC messages from `input`, write responses to
@@ -1001,6 +1070,44 @@ impl RpcError {
 /// the nine snapshot fields — would put the write point out of the type system's sight, in a
 /// server whose whole contract is about when its snapshot was taken.
 fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value, RpcError> {
+    handle_as(state, &Caller::Local, method, params)
+}
+
+/// Who sent a request, as the transport established it (#427).
+///
+/// Carried with the request and stored nowhere: [`ServerState`] outlives every request and
+/// sits behind a `RefCell` shared by every connection, so a caller kept on it would be the
+/// last caller rather than this one.
+///
+/// Only a [`Caller::Subject`] answers RFC-0029 §2.2's question — *what identity reaches
+/// `propose`* — and nothing reads it yet: #429's remote write path will. Until then
+/// an off-loopback bind declares no `act` tool at all ([`act_declared`]), so no `act` call
+/// arrives here that would need it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    not(feature = "serve-http"),
+    allow(dead_code, reason = "only the HTTP transport authenticates a caller")
+)]
+pub(crate) enum Caller {
+    /// stdio: whoever ran the binary, which is the git author [`git_author`] resolves.
+    Local,
+    /// HTTP with no authentication configured.
+    Anonymous,
+    /// HTTP with the static bearer token: someone who holds the shared secret, and no one in
+    /// particular.
+    Token,
+    /// HTTP with a verified OAuth access token: its `sub`, issued by the configured issuer
+    /// for this resource.
+    Subject(#[allow(dead_code, reason = "read by #429's remote write path")] String),
+}
+
+/// [`handle`], for a caller the transport identified.
+fn handle_as(
+    state: &mut ServerState,
+    caller: &Caller,
+    method: &str,
+    params: &Value,
+) -> Result<Value, RpcError> {
     match method {
         "initialize" => {
             let requested = params["protocolVersion"].as_str().unwrap_or("2024-11-05");
@@ -1041,7 +1148,7 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            Ok(tools::call(state, name, &args))
+            Ok(tools::call_as(state, caller, name, &args))
         }
         other => Err(RpcError {
             code: -32601,
@@ -1101,6 +1208,13 @@ pub struct ServeArgs {
     #[cfg(feature = "serve-http")]
     #[arg(long, value_name = "PATH", requires = "http")]
     token_file: Option<std::path::PathBuf>,
+    /// A TOML file naming the OAuth issuer whose access tokens `--http` accepts.
+    ///
+    /// yidam is the resource server and never issues a token. The file names this server's
+    /// `resource`, the `issuer` and its `jwks_uri`. Not with a static token.
+    #[cfg(feature = "serve-http")]
+    #[arg(long, value_name = "PATH", requires = "http")]
+    oauth: Option<std::path::PathBuf>,
     /// Serve an exported bundle instead of a checkout: a `.yiz` file, or its sha256 to
     /// fetch from `--vault-url`.
     ///
@@ -1198,6 +1312,7 @@ impl ServeArgs {
                     self.port,
                     self.allow_origin,
                     self.token_file.as_deref(),
+                    self.oauth.as_deref(),
                     self.bundle.as_deref(),
                     vault.as_ref(),
                 )
@@ -1672,25 +1787,61 @@ mod tests {
 
         asking("false");
         assert_eq!(
-            act_declared(root, Some("0.0.0.0")).unwrap(),
+            act_declared(root, Some("0.0.0.0"), false).unwrap(),
             ActDecision::default()
         );
 
         asking("true");
-        assert_eq!(act_declared(root, None).unwrap(), granted);
-        assert_eq!(act_declared(root, Some("127.0.0.1")).unwrap(), granted);
-        let refused = act_declared(root, Some("0.0.0.0")).unwrap_err().to_string();
+        assert_eq!(act_declared(root, None, false).unwrap(), granted);
+        assert_eq!(
+            act_declared(root, Some("127.0.0.1"), false).unwrap(),
+            granted
+        );
+        let refused = act_declared(root, Some("0.0.0.0"), false)
+            .unwrap_err()
+            .to_string();
         assert!(refused.contains("`--bind 0.0.0.0`"), "{refused}");
 
         asking("\"when-identity\"");
-        assert_eq!(act_declared(root, None).unwrap(), granted);
-        assert_eq!(act_declared(root, Some("::1")).unwrap(), granted);
-        let withheld = act_declared(root, Some("0.0.0.0")).unwrap();
+        assert_eq!(act_declared(root, None, false).unwrap(), granted);
+        assert_eq!(act_declared(root, Some("::1"), false).unwrap(), granted);
+        let withheld = act_declared(root, Some("0.0.0.0"), false).unwrap();
         assert!(!withheld.act);
         let why = withheld.withheld.unwrap();
         assert!(
             why.contains("withheld") && why.contains("`--bind 0.0.0.0`"),
             "{why}"
+        );
+
+        // #427: `--oauth` lifts nothing off loopback, and each refusal names what is missing
+        // rather than what the operator already did.
+        let refusal = |oauth: bool| {
+            act_declared(root, Some("0.0.0.0"), oauth)
+                .unwrap_err()
+                .to_string()
+        };
+        asking("true");
+        let no_oauth = refusal(false);
+        assert!(
+            no_oauth.contains("`--oauth`") && no_oauth.contains("#427"),
+            "{no_oauth}"
+        );
+        let unmapped = refusal(true);
+        assert!(unmapped.contains("maps none of them"), "{unmapped}");
+        std::fs::write(
+            root.join(".yidam/config.toml"),
+            "[serve]\nact = true\n\n[serve.oauth.authors]\n\"00u1\" = \"Ada <ada@example.org>\"\n",
+        )
+        .unwrap();
+        let mapped = refusal(true);
+        assert!(
+            mapped.contains("maps 1 of them") && mapped.contains("#429"),
+            "{mapped}"
+        );
+        // Loopback is loopback, with or without a verified subject.
+        assert_eq!(
+            act_declared(root, Some("127.0.0.1"), true).unwrap(),
+            granted
         );
     }
 

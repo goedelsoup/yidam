@@ -2095,7 +2095,7 @@ compiled-in mapping and reads no corpus.
 | Command | What it does |
 |---|---|
 | `serve --mcp` | MCP over stdio — the agent surface. See [Connecting an agent](mcp-server.md) |
-| `serve --mcp --http` | The same server over HTTP, for a client that takes a URL rather than spawning a process. `--bind` (loopback by default; an address off loopback with no token prints a startup warning naming every tool it serves), `--port`, `--allow-origin`, `--token-file` (or `YIDAM_SERVE_TOKEN`) to require a bearer token. `--bundle` serves a `.yiz` read-only. `/healthz` and `/readyz` need no token |
+| `serve --mcp --http` | The same server over HTTP, for a client that takes a URL rather than spawning a process. `--bind` (loopback by default; an address off loopback with no token prints a startup warning naming every tool it serves), `--port`, `--allow-origin`, `--token-file` (or `YIDAM_SERVE_TOKEN`) to require a bearer token, or `--oauth <file>` to accept an identity provider's access tokens instead and serve `/.well-known/oauth-protected-resource`. `--bundle` serves a `.yiz` read-only. `/healthz` and `/readyz` need no token |
 | `serve --lsp` | LSP over stdio — the editor surface. See [Editor setup](editor-setup.md) |
 | `record` | What `serve --mcp` was asked, read from the record `[serve] record` keeps. Reads only, and exits 0 |
 | `record --fold` | Commits the record's new lines into `.yidam/consumption.json` as one `refresh:` commit. Commits nothing when nothing is new |

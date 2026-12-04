@@ -224,6 +224,17 @@ Reversing this at review means the proxy binds as written, `yidam edit`'s Phase 
 and a loopback editor waits on a remote-authorisation question it does not raise. RFC-0030's open
 question and #608's schedule table both name that cost.
 
+#### The subject exists; the author does not yet *(noted 2026-12-04)*
+
+#427 has landed as a resource server, and only that. `serve --http --oauth <file>` verifies an
+identity provider's access tokens. Each request carries the token's `sub` to the dispatcher.
+`[serve.oauth.authors]` in `.yidam/config.toml` maps a subject to a committer. That is the
+**stable subject claim** the composition sentence asks for, mapped as it asks.
+
+Clause 3 is unchanged. A server off loopback still may not declare `act`. A verified, mapped
+subject is necessary for a remote author, and not sufficient. The write path is #429, under
+**Off loopback: one branch, and the lander pushes** below. The refusal now names which of the three is missing: a subject, a mapping, or #429.
+
 #### A conditional declaration *(decided 2026-11-05)*
 
 Clause 3 says a failed condition is "an error, not a silent downgrade", and that stays true of
