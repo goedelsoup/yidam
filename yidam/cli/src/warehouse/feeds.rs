@@ -186,7 +186,7 @@ fn resolve_one(
     catalog: &BTreeSet<String>,
 ) -> Result<Feed, Vec<String>> {
     let rel = &source.rel;
-    let file: FeedFile = serde_yaml::from_str(&source.text)
+    let file: FeedFile = yidam_core::yaml::from_str(&source.text)
         .map_err(|e| vec![format!("{rel}: the feed does not parse ({e})")])?;
     let mut refusals = Vec::new();
 

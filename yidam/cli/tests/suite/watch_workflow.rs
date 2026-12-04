@@ -24,16 +24,16 @@ const ISOLATED: &str = "set -e\n\
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1\n\
     export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t\n";
 
-fn workflow(name: &str) -> serde_yaml::Value {
+fn workflow(name: &str) -> yidam_core::yaml::Value {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../sadhana/github/workflows")
         .join(name);
     let text =
         std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{} unreadable: {e}", p.display()));
-    serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("{name} parses: {e}"))
+    yidam_core::yaml::from_str(&text).unwrap_or_else(|e| panic!("{name} parses: {e}"))
 }
 
-fn step(name: &str, job: &str, step_name: &str) -> serde_yaml::Value {
+fn step(name: &str, job: &str, step_name: &str) -> yidam_core::yaml::Value {
     workflow(name)["jobs"][job]["steps"]
         .as_sequence()
         .unwrap_or_else(|| panic!("{name} has a {job} job with steps"))
@@ -476,7 +476,7 @@ fn the_gate_reads_what_the_round_writes() {
 #[test]
 fn the_gate_is_armed_by_the_ledger_both_workflows_name() {
     let ci = workflow("ci.yml");
-    let detect = serde_yaml::to_string(&ci["jobs"]["detect"]).unwrap();
+    let detect = yidam_core::yaml::to_string(&ci["jobs"]["detect"]).unwrap();
     assert!(
         detect.contains(&format!(
             "git ls-remote -q --exit-code --heads origin {BRANCH}"

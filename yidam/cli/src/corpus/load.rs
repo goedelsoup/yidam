@@ -72,7 +72,7 @@ pub fn load_classes(root: &Path, paths: &[PathBuf], overlay: &Overlay) -> Vec<Cl
 /// it: `claims`, `prose` and `retrievable` are handed a corpus directory rather than a root,
 /// and one of `claims`'s callers is pointed at an unpacked **dependency's** corpus, which is
 /// not inside a repository at all. Each of them therefore walked `.ont.yml` and wrote its own
-/// `serde_yaml::from_str` — four more answers to what a class file says (#1116).
+/// `yidam_core::yaml::from_str` — four more answers to what a class file says (#1116).
 ///
 /// This is the same [`Class::parse`] the corpus model uses, reached without a root. What it
 /// does not have is the [`Overlay`]: there is no editor buffer behind a path-only read, and a

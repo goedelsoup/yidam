@@ -40,7 +40,7 @@ const ALWAYS_COMPILES: &[(&str, &str, &str)] = &[(
 struct Job {
     file: String,
     id: String,
-    steps: Vec<serde_yaml::Value>,
+    steps: Vec<yidam_core::yaml::Value>,
 }
 
 impl Job {
@@ -53,7 +53,7 @@ impl Job {
     }
 
     /// The first step whose name contains `needle`, with its index.
-    fn named(&self, needle: &str) -> (usize, &serde_yaml::Value) {
+    fn named(&self, needle: &str) -> (usize, &yidam_core::yaml::Value) {
         self.steps
             .iter()
             .enumerate()
@@ -62,7 +62,7 @@ impl Job {
     }
 
     /// The first step that `uses:` something containing `needle`.
-    fn using(&self, needle: &str) -> (usize, &serde_yaml::Value) {
+    fn using(&self, needle: &str) -> (usize, &yidam_core::yaml::Value) {
         self.steps
             .iter()
             .enumerate()
@@ -102,7 +102,7 @@ fn jobs() -> Vec<Job> {
     let mut out = Vec::new();
     for path in files {
         let text = std::fs::read_to_string(&path).unwrap();
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text)
+        let doc: yidam_core::yaml::Value = yidam_core::yaml::from_str(&text)
             .unwrap_or_else(|e| panic!("{} does not parse: {e}", path.display()));
         let file = path.file_name().unwrap().to_string_lossy().to_string();
         for (id, job) in doc["jobs"].as_mapping().expect("a workflow has jobs") {
@@ -138,7 +138,7 @@ fn corpus() -> Job {
 }
 
 /// The condition a step runs under, or the empty string.
-fn cond(step: &serde_yaml::Value) -> &str {
+fn cond(step: &yidam_core::yaml::Value) -> &str {
     step["if"].as_str().unwrap_or("")
 }
 

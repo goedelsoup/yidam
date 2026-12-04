@@ -431,12 +431,12 @@ pub const EDGE_TARGET_NOT_A_STRING: CheckSpec = CheckSpec {
 /// that `42` and `"42"` both reach: the reader keeps the scalar as written and cannot say
 /// afterwards which it was. A file that does not parse is `malformed-yaml`'s finding.
 pub fn edge_target_not_a_string(classes: &[Class]) -> Check {
-    use serde_yaml::Value;
+    use yidam_core::yaml::Value;
     let violations = classes
         .iter()
         .filter(|c| c.malformed.is_none())
         .flat_map(|c| {
-            let doc: Value = serde_yaml::from_str(&c.text).unwrap_or_default();
+            let doc: Value = yidam_core::yaml::from_str(&c.text).unwrap_or_default();
             let entries = match doc.get("edges") {
                 Some(Value::Sequence(entries)) => entries.clone(),
                 _ => Vec::new(),
@@ -449,7 +449,7 @@ pub fn edge_target_not_a_string(classes: &[Class]) -> Check {
                     Value::Sequence(_) => "a list",
                     Value::Mapping(_) | Value::Tagged(_) => "a mapping",
                 };
-                let written = serde_yaml::to_string(e.get("target")?)
+                let written = yidam_core::yaml::to_string(e.get("target")?)
                     .map(|s| s.trim_end().replace('\n', " "))
                     .unwrap_or_default();
                 let relationship = e

@@ -698,11 +698,11 @@ struct Declared {
 ///
 /// A list of tags is one claim each — a node carrying two is making two statements about
 /// itself — and so is a list of entries: each is its own statement.
-fn declared_values(doc: &serde_yaml::Value, fields: &[String]) -> Vec<Declared> {
-    let tags = |v: &serde_yaml::Value| -> Vec<String> {
+fn declared_values(doc: &yidam_core::yaml::Value, fields: &[String]) -> Vec<Declared> {
+    let tags = |v: &yidam_core::yaml::Value| -> Vec<String> {
         match v {
-            serde_yaml::Value::String(s) => vec![s.clone()],
-            serde_yaml::Value::Sequence(items) => items
+            yidam_core::yaml::Value::String(s) => vec![s.clone()],
+            yidam_core::yaml::Value::Sequence(items) => items
                 .iter()
                 .filter_map(|i| i.as_str().map(str::to_string))
                 .collect(),
@@ -728,7 +728,7 @@ fn declared_values(doc: &serde_yaml::Value, fields: &[String]) -> Vec<Declared> 
                     }),
             ),
             Some((list, field)) => {
-                let Some(serde_yaml::Value::Sequence(entries)) =
+                let Some(yidam_core::yaml::Value::Sequence(entries)) =
                     doc.get(PROPERTIES_KEY).and_then(|p| p.get(list))
                 else {
                     continue;
@@ -753,7 +753,7 @@ fn declared_values(doc: &serde_yaml::Value, fields: &[String]) -> Vec<Declared> 
 }
 
 /// The values alone, for the tallies.
-fn structural_values(doc: &serde_yaml::Value, fields: &[String], out: &mut Vec<String>) {
+fn structural_values(doc: &yidam_core::yaml::Value, fields: &[String], out: &mut Vec<String>) {
     out.extend(declared_values(doc, fields).into_iter().map(|d| d.value));
 }
 
@@ -763,7 +763,7 @@ pub fn count_structural(text: &str, fields: &[String]) -> ClaimCounts {
     if fields.is_empty() {
         return counts;
     }
-    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(text) else {
+    let Ok(doc) = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(text) else {
         return counts;
     };
     let mut values = Vec::new();
@@ -816,7 +816,7 @@ pub fn undeclared_structural_tags(
     text: &str,
     declared: &[String],
 ) -> Vec<(String, String, Option<String>)> {
-    let Ok(mut doc) = serde_yaml::from_str::<serde_yaml::Value>(text) else {
+    let Ok(mut doc) = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(text) else {
         return Vec::new();
     };
     // Lift out what is counted, then walk what is left: the inverse of the reader by
@@ -828,7 +828,7 @@ pub fn undeclared_structural_tags(
     }
     if let Some(properties) = doc
         .get_mut(PROPERTIES_KEY)
-        .and_then(serde_yaml::Value::as_mapping_mut)
+        .and_then(yidam_core::yaml::Value::as_mapping_mut)
     {
         for path in declared {
             match entry_field(path) {
@@ -836,7 +836,9 @@ pub fn undeclared_structural_tags(
                     properties.remove(path.as_str());
                 }
                 Some((list, field)) => {
-                    if let Some(serde_yaml::Value::Sequence(entries)) = properties.get_mut(list) {
+                    if let Some(yidam_core::yaml::Value::Sequence(entries)) =
+                        properties.get_mut(list)
+                    {
                         for entry in entries {
                             if let Some(m) = entry.as_mapping_mut() {
                                 m.remove(field);
@@ -855,14 +857,14 @@ pub fn undeclared_structural_tags(
 /// `holder` is the top-level property a nested value sits under, once the walk is inside one;
 /// `in_properties` is whether `value` is the `properties:` mapping itself.
 fn undeclared_tags_in(
-    value: &serde_yaml::Value,
+    value: &yidam_core::yaml::Value,
     holder: Option<&str>,
     in_properties: bool,
     depth: usize,
     out: &mut Vec<(String, String, Option<String>)>,
 ) {
     match value {
-        serde_yaml::Value::Mapping(map) => {
+        yidam_core::yaml::Value::Mapping(map) => {
             for (k, v) in map {
                 let key = k.as_str().unwrap_or_default();
                 // `links:` and `yidam:` are the two blocks a node carries that are not the
@@ -875,10 +877,11 @@ fn undeclared_tags_in(
                     continue;
                 }
                 let scalars: Vec<&str> = match v {
-                    serde_yaml::Value::String(s) => vec![s.as_str()],
-                    serde_yaml::Value::Sequence(items) => {
-                        items.iter().filter_map(serde_yaml::Value::as_str).collect()
-                    }
+                    yidam_core::yaml::Value::String(s) => vec![s.as_str()],
+                    yidam_core::yaml::Value::Sequence(items) => items
+                        .iter()
+                        .filter_map(yidam_core::yaml::Value::as_str)
+                        .collect(),
                     _ => Vec::new(),
                 };
                 for s in scalars {
@@ -896,7 +899,7 @@ fn undeclared_tags_in(
                 undeclared_tags_in(v, next, entering, depth + 1, out);
             }
         }
-        serde_yaml::Value::Sequence(items) => {
+        yidam_core::yaml::Value::Sequence(items) => {
             for item in items {
                 undeclared_tags_in(item, holder, false, depth + 1, out);
             }
@@ -922,14 +925,14 @@ fn undeclared_tags_in(
 /// The spellings a link's `claim_tag` holds — one, or one per list entry.
 ///
 /// **Held untyped and read here, once.** The class schema admits a bare standing and a list
-/// of them, so [`crate::parse::CorpusLink::claim_tag`] is a [`serde_yaml::Value`] rather than
+/// of them, so [`crate::parse::CorpusLink::claim_tag`] is a [`yidam_core::yaml::Value`] rather than
 /// a guess at which a corpus meant. [`crate::cmd::lint::edge_claims`] grades these spellings
 /// and this module serves them; a second extraction is how a lint finding and a report come
 /// to disagree about how many tags an edge wrote.
-pub(crate) fn link_tag_spellings(value: Option<&serde_yaml::Value>) -> Vec<String> {
+pub(crate) fn link_tag_spellings(value: Option<&yidam_core::yaml::Value>) -> Vec<String> {
     let scalars: Vec<String> = match value {
-        None | Some(serde_yaml::Value::Null) => return Vec::new(),
-        Some(serde_yaml::Value::Sequence(items)) => items
+        None | Some(yidam_core::yaml::Value::Null) => return Vec::new(),
+        Some(yidam_core::yaml::Value::Sequence(items)) => items
             .iter()
             .map(|v| v.as_str().map(str::to_string).unwrap_or_default())
             .collect(),
@@ -1696,7 +1699,7 @@ fn structural_claims(text: &str, fields: &[String]) -> Vec<ServedClaim> {
     if fields.is_empty() {
         return Vec::new();
     }
-    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(text) else {
+    let Ok(doc) = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(text) else {
         return Vec::new();
     };
     // Where each value sits in the raw bytes, so a bracketed one can be matched against the
@@ -1796,7 +1799,7 @@ fn count_bracketed_structural(text: &str, fields: &[String]) -> ClaimCounts {
     if fields.is_empty() {
         return counts;
     }
-    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(text) else {
+    let Ok(doc) = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(text) else {
         return counts;
     };
     let mut values = Vec::new();

@@ -18,7 +18,7 @@
 use crate::common;
 
 /// Every workflow file in `.github/workflows/`, repository-relative, with its parsed text.
-fn workflows() -> Vec<(String, serde_yaml::Value)> {
+fn workflows() -> Vec<(String, yidam_core::yaml::Value)> {
     let root = common::repo_root();
     let mut out = Vec::new();
     for entry in common::repo_walk(&root.join(".github/workflows")) {
@@ -34,8 +34,8 @@ fn workflows() -> Vec<(String, serde_yaml::Value)> {
             .to_string();
         let text =
             std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{rel} is unreadable ({e})"));
-        let doc: serde_yaml::Value =
-            serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("{rel} does not parse: {e}"));
+        let doc: yidam_core::yaml::Value = yidam_core::yaml::from_str(&text)
+            .unwrap_or_else(|e| panic!("{rel} does not parse: {e}"));
         out.push((rel, doc));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -49,10 +49,10 @@ fn workflows() -> Vec<(String, serde_yaml::Value)> {
 }
 
 /// What is wrong with one job's cap, or `None` when it has one.
-fn missing_cap(job: &serde_yaml::Value) -> Option<String> {
+fn missing_cap(job: &yidam_core::yaml::Value) -> Option<String> {
     if job
         .get("uses")
-        .and_then(serde_yaml::Value::as_str)
+        .and_then(yidam_core::yaml::Value::as_str)
         .is_some()
     {
         return None;
@@ -71,7 +71,10 @@ fn every_job_in_every_workflow_has_a_job_level_timeout() {
     let mut jobs = 0;
     let mut uncapped = Vec::new();
     for (rel, doc) in workflows() {
-        let Some(map) = doc.get("jobs").and_then(serde_yaml::Value::as_mapping) else {
+        let Some(map) = doc
+            .get("jobs")
+            .and_then(yidam_core::yaml::Value::as_mapping)
+        else {
             panic!("{rel} has no `jobs:` mapping, so this gate read nothing in it");
         };
         assert!(!map.is_empty(), "{rel} declares no jobs");
@@ -98,8 +101,8 @@ fn every_job_in_every_workflow_has_a_job_level_timeout() {
 /// The rule reads the job's own key, and not a step's.
 #[test]
 fn a_step_level_cap_does_not_count_and_a_reusable_call_needs_none() {
-    let parse = |text: &str| -> serde_yaml::Value {
-        serde_yaml::from_str(text).unwrap_or_else(|e| panic!("fixture does not parse: {e}"))
+    let parse = |text: &str| -> yidam_core::yaml::Value {
+        yidam_core::yaml::from_str(text).unwrap_or_else(|e| panic!("fixture does not parse: {e}"))
     };
     let capped = parse("runs-on: ubuntu-latest\ntimeout-minutes: 10\nsteps: []\n");
     let on_a_step =

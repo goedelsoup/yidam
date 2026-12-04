@@ -97,8 +97,8 @@ fn with_unknown_kind(graph: &str) -> String {
 // ── the kit against yidam's reader ──────────────────────────────────────────────────────
 
 /// A property as the graph carries it, from yidam's own parse of the node file.
-fn expected(v: &serde_yaml::Value, depth: usize) -> Value {
-    use serde_yaml::Value as Y;
+fn expected(v: &yidam_core::yaml::Value, depth: usize) -> Value {
+    use yidam_core::yaml::Value as Y;
     match v {
         Y::Null => Value::Null,
         Y::Bool(b) => Value::Bool(*b),
@@ -428,7 +428,7 @@ fn what_the_kit_writes_reads_back_in_yidam_as_what_it_was_given() {
     let values = d["values"].as_array().expect("values");
     let written = rust_writes(&d);
     for (v, text) in values.iter().chain([&d]).zip(&written) {
-        let back: Json = serde_yaml::from_str(text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        let back: Json = yidam_core::yaml::from_str(text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         assert_eq!(&back, v, "read back differently:\n{text}");
     }
 }

@@ -103,7 +103,7 @@ fn property_cells(
     property: &ClassProperty,
     column: &str,
     ty: ColumnType,
-    value: &serde_yaml::Value,
+    value: &yidam_core::yaml::Value,
 ) -> Result<Vec<(String, serde_json::Value)>, String> {
     // The gate's own predicates, so the export refuses nothing lint accepts for a reason
     // lint would not give, beyond what the warehouse's types add.
@@ -121,7 +121,7 @@ fn property_cells(
         },
         ColumnType::Float => {
             let n = match value {
-                serde_yaml::Value::Number(n) => numeric_value(&n.to_string()),
+                yidam_core::yaml::Value::Number(n) => numeric_value(&n.to_string()),
                 _ => None,
             };
             match n.and_then(serde_json::Number::from_f64) {
@@ -234,7 +234,7 @@ pub(crate) fn rows<'a>(
         .unwrap_or(serde_json::Value::Null);
         let id = reference(&corpus, &node.id);
 
-        let empty = serde_yaml::Mapping::new();
+        let empty = yidam_core::yaml::Mapping::new();
         let properties = node.parsed.properties.as_ref().unwrap_or(&empty);
         let mut cells: BTreeMap<String, serde_json::Value> = BTreeMap::new();
         for column in table.columns.iter().filter(|c| c.property.is_some()) {
@@ -247,11 +247,13 @@ pub(crate) fn rows<'a>(
                 continue;
             }
             match properties.get(name) {
-                None | Some(serde_yaml::Value::Null) if column.required => refusals.push(format!(
-                    "{}: `{name}` is required by class `{}` and absent",
-                    node.rel, class.name
-                )),
-                None | Some(serde_yaml::Value::Null) => {}
+                None | Some(yidam_core::yaml::Value::Null) if column.required => {
+                    refusals.push(format!(
+                        "{}: `{name}` is required by class `{}` and absent",
+                        node.rel, class.name
+                    ))
+                }
+                None | Some(yidam_core::yaml::Value::Null) => {}
                 Some(value) => match property_cells(property, &column.name, column.ty, value) {
                     Ok(c) => cells.extend(c),
                     Err(why) => refusals.push(format!("{}: `{name}` {why}", node.rel)),

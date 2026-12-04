@@ -699,8 +699,8 @@ fn the_cross_compile_check_mirrors_the_release_build() {
 /// nobody ships.
 #[test]
 fn the_keyword_build_check_mirrors_the_release_keyword_rows() {
-    let yaml = |rel: &str| -> serde_yaml::Value {
-        serde_yaml::from_str(&read(rel)).unwrap_or_else(|e| panic!("{rel} is not YAML: {e}"))
+    let yaml = |rel: &str| -> yidam_core::yaml::Value {
+        yidam_core::yaml::from_str(&read(rel)).unwrap_or_else(|e| panic!("{rel} is not YAML: {e}"))
     };
     let ci = yaml(".github/workflows/ci.yml");
     let release = yaml(".github/workflows/release.yml");
@@ -713,21 +713,22 @@ fn the_keyword_build_check_mirrors_the_release_keyword_rows() {
 
     // The rows, as maps of their fields, with release's `variant` removed: in ci.yml every
     // row is the keyword build, so the field would say nothing.
-    let rows = |include: &serde_yaml::Value, keyword_only: bool| -> Vec<serde_yaml::Mapping> {
-        include
-            .as_sequence()
-            .expect("a matrix `include:` list")
-            .iter()
-            .filter_map(|r| r.as_mapping().cloned())
-            .filter(|r| {
-                !keyword_only || r.get("variant").and_then(|v| v.as_str()) == Some("keyword")
-            })
-            .map(|mut r| {
-                r.remove("variant");
-                r
-            })
-            .collect()
-    };
+    let rows =
+        |include: &yidam_core::yaml::Value, keyword_only: bool| -> Vec<yidam_core::yaml::Mapping> {
+            include
+                .as_sequence()
+                .expect("a matrix `include:` list")
+                .iter()
+                .filter_map(|r| r.as_mapping().cloned())
+                .filter(|r| {
+                    !keyword_only || r.get("variant").and_then(|v| v.as_str()) == Some("keyword")
+                })
+                .map(|mut r| {
+                    r.remove("variant");
+                    r
+                })
+                .collect()
+        };
     let released = rows(&build["strategy"]["matrix"]["include"], true);
     let rehearsed = rows(&job["strategy"]["matrix"]["include"], false);
     assert_eq!(
@@ -745,7 +746,7 @@ fn the_keyword_build_check_mirrors_the_release_keyword_rows() {
     );
 
     // The Build step: the same env, and the same derivation of the feature set.
-    let step = |j: &serde_yaml::Value| -> serde_yaml::Value {
+    let step = |j: &yidam_core::yaml::Value| -> yidam_core::yaml::Value {
         j["steps"]
             .as_sequence()
             .and_then(|s| s.iter().find(|s| s["name"].as_str() == Some("Build")))

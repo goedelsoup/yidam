@@ -6,7 +6,7 @@
 //! checks, the export, the graph report — counts against [`EdgeGroup::judgement`] and never
 //! re-derives it, so a group the class check reports is one nothing else checks or exports.
 
-use serde_yaml::Value;
+use yidam_core::yaml::Value;
 
 use super::{Class, ClassEdge};
 

@@ -33,7 +33,7 @@ pub fn linked_paths(
     catalog: &Path,
     quotations: &Declared,
 ) -> HashSet<PathBuf> {
-    let inst: crate::parse::CorpusInstance = serde_yaml::from_str(text).unwrap_or_default();
+    let inst: crate::parse::CorpusInstance = yidam_core::yaml::from_str(text).unwrap_or_default();
     linked_paths_from(&inst, node_path, rel, text, catalog, quotations)
 }
 
@@ -1486,7 +1486,7 @@ mod tests {
 
     fn with_artifacts(slug: &str, yaml: &str) -> Source {
         let mut s = catalog_source(slug, true);
-        s.artifacts = serde_yaml::from_str(yaml).expect("test fixture parses");
+        s.artifacts = yidam_core::yaml::from_str(yaml).expect("test fixture parses");
         s
     }
 

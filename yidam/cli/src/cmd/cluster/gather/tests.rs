@@ -336,7 +336,7 @@ fn the_cluster_builds_the_tree_a_local_gather_builds_over_the_same_pins() {
         &w.root,
         &["show", &format!("{sha}:.yidam/runs/gather/peaks/alpha.yml")],
     );
-    let r: serde_yaml::Value = serde_yaml::from_str(&receipt).unwrap();
+    let r: yidam_core::yaml::Value = yidam_core::yaml::from_str(&receipt).unwrap();
     assert_eq!(r["format_version"].as_u64(), Some(2));
     assert_eq!(r["kind"].as_str(), Some("gather"));
     assert_eq!(r["input"]["commit"].as_str(), Some("aaa1111"));

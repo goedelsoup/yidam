@@ -152,9 +152,9 @@ fn phase_start_opens_the_phase_it_is_named_and_settle_does_not() {
 const REMOTE: &str = "git@example.com:corpus.git";
 const VAULT_URL: &str = "file:///var/yidam/vault";
 
-fn manifests(text: &str) -> Vec<serde_yaml::Value> {
-    serde_yaml::Deserializer::from_str(text)
-        .map(|d| serde::Deserialize::deserialize(d).unwrap())
+fn manifests(text: &str) -> Vec<yidam_core::yaml::Value> {
+    yidam_core::yaml::documents(text)
+        .map(Result::unwrap)
         .collect()
 }
 

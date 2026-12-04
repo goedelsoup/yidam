@@ -166,7 +166,7 @@ and #271's expiry both collapse into the same act.
 #### 3. A question whose answer already landed — deciding that is the resolution event
 
 `claims::is_open_question` finds open questions (renamed by RFC-0037 to
-[`has_open_claim`](../../yidam/cli/src/claims.rs#L1871)). Nothing finds answers, and
+[`has_open_claim`](../../yidam/cli/src/claims.rs#L1874)). Nothing finds answers, and
 nothing could: an open question in this corpus is a paragraph of prose tagged `[open]`, and
 deciding that some later paragraph answers it is a judgment about content.
 

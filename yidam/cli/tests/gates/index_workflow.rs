@@ -19,11 +19,11 @@ fn workflow() -> String {
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{} unreadable: {e}", p.display()))
 }
 
-fn parsed() -> serde_yaml::Value {
-    serde_yaml::from_str(&workflow()).expect("index.yml parses")
+fn parsed() -> yidam_core::yaml::Value {
+    yidam_core::yaml::from_str(&workflow()).expect("index.yml parses")
 }
 
-fn steps() -> Vec<serde_yaml::Value> {
+fn steps() -> Vec<yidam_core::yaml::Value> {
     parsed()["jobs"]["index"]["steps"]
         .as_sequence()
         .expect("the index job has steps")

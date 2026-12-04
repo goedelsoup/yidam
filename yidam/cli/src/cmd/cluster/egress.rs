@@ -913,14 +913,13 @@ mod tests {
         assert!(err.to_string().contains("by name"), "{err}");
     }
 
-    fn cilium_docs(remote_cidrs: &[&str], v: &VaultConfig) -> Vec<serde_yaml::Value> {
-        use serde::Deserialize;
+    fn cilium_docs(remote_cidrs: &[&str], v: &VaultConfig) -> Vec<yidam_core::yaml::Value> {
         let named = Named::of(REMOTE, None, v).unwrap();
         let cidrs = remote_cidrs.iter().map(|c| c.to_string()).collect();
         let text =
             policies(&Settings::cilium("c".into(), Some("ns".into()), cidrs, named).unwrap());
-        serde_yaml::Deserializer::from_str(&text)
-            .map(|d| serde_yaml::Value::deserialize(d).expect("a policy parses"))
+        yidam_core::yaml::documents(&text)
+            .map(|d| d.expect("a policy parses"))
             .collect()
     }
 
@@ -967,7 +966,7 @@ mod tests {
                 Some(kind.label())
             );
             assert_eq!(
-                serde_yaml::to_string(&d["spec"]["egress"]).unwrap(),
+                yidam_core::yaml::to_string(&d["spec"]["egress"]).unwrap(),
                 format!("{own}{vault_rule}{sts_rule}"),
                 "{kind:?}"
             );
@@ -981,11 +980,11 @@ mod tests {
     fn cilium_fences_a_pod_that_reaches_nothing() {
         let docs = cilium_docs(&[], &vault("file:///v", None, None));
         assert_eq!(
-            serde_yaml::to_string(&docs[2]["spec"]["egress"]).unwrap(),
+            yidam_core::yaml::to_string(&docs[2]["spec"]["egress"]).unwrap(),
             "- {}\n"
         );
         assert_eq!(
-            serde_yaml::to_string(&docs[3]["spec"]["egress"]).unwrap(),
+            yidam_core::yaml::to_string(&docs[3]["spec"]["egress"]).unwrap(),
             "- toCIDRSet:\n  - cidr: 0.0.0.0/0\n  - cidr: ::/0\n"
         );
         let named = Named::of(REMOTE, None, &vault("file:///v", None, None)).unwrap();

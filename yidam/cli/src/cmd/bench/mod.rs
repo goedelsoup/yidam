@@ -191,7 +191,7 @@ pub struct GoalSet {
 /// engine's list here, so a misspelled code fails at parse rather than as a goal that can
 /// never pass.
 pub fn parse_goals(text: &str) -> Result<GoalSet> {
-    let set: GoalSet = serde_yaml::from_str(text)?;
+    let set: GoalSet = yidam_core::yaml::from_str(text)?;
     if set.version != GOALS_VERSION {
         bail!(
             "goal set declares version {} and this build reads {GOALS_VERSION} — refusing \

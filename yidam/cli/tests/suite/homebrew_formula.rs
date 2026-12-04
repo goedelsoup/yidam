@@ -109,7 +109,8 @@ fn each_platform_gets_its_own_url_and_its_own_checksum() {
 #[test]
 fn the_generator_covers_exactly_the_targets_the_release_builds() {
     let w = std::fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
-    let workflow: serde_yaml::Value = serde_yaml::from_str(&w).expect("release.yml parses");
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&w).expect("release.yml parses");
     let matrix: Vec<String> = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
         .as_sequence()
         .expect("the build matrix")
@@ -232,7 +233,8 @@ fn the_formula_tests_the_binary_it_installs() {
 #[test]
 fn the_tap_job_waits_for_the_publish() {
     let w = std::fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
-    let workflow: serde_yaml::Value = serde_yaml::from_str(&w).expect("release.yml parses");
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&w).expect("release.yml parses");
     let tap = &workflow["jobs"]["tap"];
     assert!(!tap.is_null(), "release.yml no longer updates the tap");
     let needs = &tap["needs"];
@@ -265,7 +267,7 @@ fn the_tap_job_waits_for_the_publish() {
 #[test]
 fn an_absent_tap_token_fails_loudly() {
     let w = std::fs::read_to_string(root().join(".github/workflows/tap.yml")).unwrap();
-    let workflow: serde_yaml::Value = serde_yaml::from_str(&w).expect("tap.yml parses");
+    let workflow: yidam_core::yaml::Value = yidam_core::yaml::from_str(&w).expect("tap.yml parses");
     let steps = workflow["jobs"]["tap"]["steps"]
         .as_sequence()
         .expect("the tap job has steps");
@@ -432,7 +434,8 @@ fn the_tap_can_be_pushed_for_a_release_that_is_already_out() {
 
     // And the release delegates to it rather than carrying a second copy of the steps.
     let w = std::fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
-    let release: serde_yaml::Value = serde_yaml::from_str(&w).expect("release.yml parses");
+    let release: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&w).expect("release.yml parses");
     assert_eq!(
         release["jobs"]["tap"]["uses"].as_str(),
         Some("./.github/workflows/tap.yml"),
@@ -462,7 +465,8 @@ fn the_tap_can_be_pushed_for_a_release_that_is_already_out() {
 #[test]
 fn the_tap_refuses_a_tag_that_is_not_the_latest_cli_release() {
     let text = std::fs::read_to_string(root().join(".github/workflows/tap.yml")).unwrap();
-    let workflow: serde_yaml::Value = serde_yaml::from_str(&text).expect("tap.yml parses");
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&text).expect("tap.yml parses");
     let steps = workflow["jobs"]["tap"]["steps"]
         .as_sequence()
         .expect("the tap job has steps");
