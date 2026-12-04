@@ -1,0 +1,38 @@
+class: elicitation
+label: Elicitation
+description: |
+  A recording session: who spoke, when, in what mode, and under what terms. The terms are
+  scoped to this session, this date and the purpose stated on the day. A session in which a
+  speaker answered prompts and one in which they talked are different evidence for nearly any
+  claim, so the mode is recorded rather than left to the transcript.
+properties:
+  - name: recorded_on
+    type: date
+    required: true
+  - name: mode
+    type: string
+    values: [elicited, naturalistic]
+    description: Prompted, or talking. Different evidential weight, not a detail.
+    required: true
+  - name: permitted_uses
+    type: string
+    description: What was agreed for this session, in the words it was agreed in.
+    required: true
+  - name: withheld_uses
+    type: string
+    description: |
+      What was explicitly not agreed. "Nothing" means somebody asked and nothing was withheld;
+      a missing value means nobody asked, and then nothing from the session is published.
+  - name: claim_tag
+    type: claim
+    description: The standing of the record — that the session took place on these terms.
+edges:
+  - relationship: recorded
+    target: speaker
+    direction: out
+    description: A speaker who spoke in this session.
+  - relationship: attested-in
+    target: lexeme
+    direction: in
+    description: A lexeme with a form said in this session. Written in the lexeme.
+edge_policy: exhaustive

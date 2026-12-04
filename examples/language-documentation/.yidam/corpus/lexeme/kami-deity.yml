@@ -1,0 +1,24 @@
+class: lexeme
+label: 神 かみ kami, "deity"
+description: |
+  神, read かみ (kami), "deity; a god, a spirit". In compounds it also appears as かむ (kamu)
+  or かん (kan), as in 神奈備 (kamunabi), an old word for a sacred grove, and 神主 (kannushi),
+  a Shinto priest. [verified]
+
+  Its origin is argued and not settled; see the etymology that proposes one.
+properties:
+  orthography: 神
+  kana: かみ
+  romanization: kami
+  gloss: deity; god; spirit
+  accent: Not recorded. The word list gave it alone, without the particle frame, so the fall cannot be placed.
+  claim_tag: verified
+links:
+  - target: kami-above.yml
+    relationship: same-kana-as
+  - target: ../elicitation/2026-03-11-sp-01-word-list.yml
+    relationship: attested-in
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from
+  - target: ../../catalog/wiktionary-japanese-entries.md
+    relationship: sourced-from

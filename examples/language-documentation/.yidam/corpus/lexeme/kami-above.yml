@@ -1,0 +1,22 @@
+class: lexeme
+label: 上 かみ kami, "upper part"
+description: |
+  上, read かみ (kami), "the upper part; the upper reaches; the head of a table". The reading
+  survives mostly in compounds — 川上 (kawakami, "upstream"), 上座 (kamiza, "the seat of
+  honour") — and SP-01 gave it from those rather than as a word said alone. [verified]
+properties:
+  orthography: 上
+  kana: かみ
+  romanization: kami
+  gloss: upper part; upper reaches
+  accent: Not recorded. Given in compounds, where the accent is the compound's and not the word's.
+  claim_tag: verified
+links:
+  - target: kami-deity.yml
+    relationship: same-kana-as
+  - target: ../elicitation/2026-03-11-sp-01-word-list.yml
+    relationship: attested-in
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from
+  - target: ../../catalog/wiktionary-japanese-entries.md
+    relationship: sourced-from

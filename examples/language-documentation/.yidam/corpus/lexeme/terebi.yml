@@ -1,0 +1,20 @@
+class: lexeme
+label: テレビ terebi, "television"
+description: |
+  テレビ (terebi), "television", written in katakana, the script standard Japanese uses for
+  most words borrowed since the nineteenth century. Both speakers use it, unprompted, in the
+  conversation of 2026-03-18. [verified]
+properties:
+  orthography: テレビ
+  kana: テレビ
+  romanization: terebi
+  gloss: television
+  accent: Not recorded. It occurs only in the conversation, and this corpus analyses accent in the word lists only.
+  claim_tag: verified
+links:
+  - target: ../elicitation/2026-03-18-sp-01-sp-02-conversation.yml
+    relationship: attested-in
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from
+  - target: ../../catalog/wiktionary-japanese-entries.md
+    relationship: sourced-from

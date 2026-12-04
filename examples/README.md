@@ -14,6 +14,7 @@ ontology rather than someone else's eight nodes.
 | [incidents/](incidents/) | Incident retrospectives | Which contributing factors recur and which remediations nobody verified, a rejected `root-cause` class, a **history** long enough for `replay` to show a slope, and two **asks** to `cloud-inventory` that leave a question owed in `cycle` |
 | [cloud-inventory/](cloud-inventory/) | Cloud resources across GCP and AWS | An ontology offboarded to BigQuery and TextQL, two **warehouse feeds** that load Cloud Asset Inventory and AWS Config into it, a rejected per-cloud class split, and one **calculator** that `yidam run` commits |
 | [genealogy/](genealogy/) | Family history from parish and census records | Two records that disagree about a birth year held as one `[open]` event rather than a field, a person node that carries nothing a record could contradict, and a **domain article with its Rego rule** sealed into the constitution at genesis, which `lint` tests and evaluates |
+| [language-documentation/](language-documentation/) | Documenting Japanese from recorded sessions | **Multi-script content** — orthography, kana and romanization as three fields of one lexeme — consent recorded per session rather than per speaker, and an etymology left `[open]` because the corpus will not adopt a view on secondary authority |
 
 ## The pages are transcripts, and they are re-run
 
@@ -30,10 +31,10 @@ Two consequences worth knowing before editing either side:
   `UPDATE_GOLDENS=1 cargo test --manifest-path yidam/cli/Cargo.toml --test suite
   walkthrough_transcripts::` and read the diff; it rewrites the blocks from a fresh run and
   leaves alone any that differ only in a commit sha.
-- **A page with no corpus may carry no `console` block.** The museum-provenance and
-  language-documentation walkthroughs are still sketches: they teach from
-  `samudaya/examples/`, which is markdown rather than a corpus, so there is nothing to run
-  and a transcript there would be an unchecked claim by construction. Use a `text` fence.
+- **A page with no corpus may carry no `console` block.** The museum-provenance walkthrough
+  is still a sketch: it teaches from `samudaya/examples/`, which is markdown rather than a
+  corpus, so there is nothing to run and a transcript there would be an unchecked claim by
+  construction. Use a `text` fence.
 
 **An example read in place has no identity of its own.** Each of these is a corpus inside
 *this* repository, so `git rev-parse --show-toplevel` from one answers with yidam. The corpus's

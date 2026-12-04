@@ -1,0 +1,19 @@
+class: etymology
+label: Etymology
+description: |
+  A proposed origin for a lexeme, with the evidence offered for it and against it. One node
+  holds the state of an argument, which may be two incompatible proposals and no resolution.
+properties:
+  - name: claim_tag
+    type: claim
+    description: The standing of the origin — settled, argued, or open.
+edges:
+  - relationship: proposed-for
+    target: lexeme
+    direction: out
+    description: The lexeme whose origin this is.
+  - relationship: rests-on
+    target: lexeme
+    direction: out
+    description: Another lexeme the argument cites as evidence, for the proposal or against it.
+edge_policy: exhaustive

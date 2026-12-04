@@ -91,7 +91,7 @@ const sidebar = [
       { slug: 'walkthroughs/corpus-to-warehouse', label: 'Corpus to warehouse' },
       { slug: 'walkthroughs/genealogy', label: 'Genealogy' },
       { slug: 'walkthroughs/museum-provenance', label: 'Museum provenance (sketch)' },
-      { slug: 'walkthroughs/language-documentation', label: 'Language documentation (sketch)' },
+      { slug: 'walkthroughs/language-documentation', label: 'Language documentation' },
     ],
   },
   {

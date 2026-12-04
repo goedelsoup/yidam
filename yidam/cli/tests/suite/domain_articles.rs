@@ -165,3 +165,54 @@ fn the_genealogy_example_runs_its_article_and_the_rule_refuses() {
     );
     assert!(!out.status.success(), "a violated article must fail lint");
 }
+
+/// **`examples/language-documentation` carries an article with no rule, and it binds anyway**
+/// (#2141).
+///
+/// The seed set ships `a-source-states-what-it-forbids` as prose and nothing beside it: what it
+/// governs is how a source is read, which no rule over `yidam sangha` can see. Lint has nothing
+/// to evaluate there and must not report the absence as a missing case, but the prose is still
+/// sealed by genesis, so an edit made afterwards is named rather than taken as the article.
+#[test]
+fn the_language_documentation_example_seals_an_article_with_no_rule() {
+    const ARTICLE: &str = ".yidam/constitution/a-source-states-what-it-forbids.md";
+    let e = common::Example::materialize("language-documentation");
+    let root = e.path();
+    assert!(
+        root.join(ARTICLE).is_file(),
+        "examples/language-documentation ships {ARTICLE}"
+    );
+    assert!(
+        !root.join(ARTICLE.replace(".md", ".rego")).exists(),
+        "the seed set ships this article without a rule"
+    );
+
+    let (out, report) = lint(&root);
+    for id in [
+        "domain-article-unproven",
+        "domain-article-violated",
+        "domain-article-edited",
+        "domain-article-unverifiable",
+    ] {
+        let found = violations(&report, id);
+        assert!(
+            found.is_empty(),
+            "{id} on examples/language-documentation: {found:?}"
+        );
+    }
+    assert!(
+        out.status.success(),
+        "examples/language-documentation lints clean"
+    );
+
+    let text = std::fs::read_to_string(root.join(ARTICLE)).unwrap();
+    write(&root, ARTICLE, &format!("{text}\nA later amendment.\n"));
+    let (out, report) = lint(&root);
+    let found = violations(&report, "domain-article-edited");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("changed since the genesis commit"),
+        "{found:?}"
+    );
+    assert!(!out.status.success(), "an edited article must fail lint");
+}
