@@ -75,7 +75,7 @@ struct Alignment {
 /// `bfo_anchor:` from the old `domain-computer.md` still exports, and `lint` now names the
 /// field so the repair is visible rather than silent.
 fn alignment_of(content: &str) -> Option<Alignment> {
-    let v = serde_yaml::from_str::<serde_yaml::Value>(content).ok()?;
+    let v = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(content).ok()?;
     let ft = &v["foundational_type"];
     if let Some(ontology) = ft["ontology"].as_str() {
         return Some(Alignment {

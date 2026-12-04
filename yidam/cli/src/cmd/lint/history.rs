@@ -67,7 +67,7 @@ pub(crate) fn is_instance(path: &str) -> bool {
 /// [`super::checks::orphan_in`] resolves them, so the replay and the check cannot come to
 /// disagree about what points at what.
 fn targets_of(path: &str, content: &str) -> HashSet<String> {
-    let inst: crate::parse::CorpusInstance = match serde_yaml::from_str(content) {
+    let inst: crate::parse::CorpusInstance = match yidam_core::yaml::from_str(content) {
         Ok(i) => i,
         // A revision that does not parse contributes no edges. It was committed and the
         // corpus survived it; refusing to replay the history because one blob is malformed
@@ -565,7 +565,7 @@ pub fn open_question_age(root: &Path) -> HashMap<String, Age> {
 /// `yidam rename` writes it. Read from `extra` rather than a field of its own, because
 /// nothing but this fold reads it.
 fn moved_from(path: &str, content: &str) -> Option<String> {
-    let inst: crate::parse::CorpusInstance = serde_yaml::from_str(content).ok()?;
+    let inst: crate::parse::CorpusInstance = yidam_core::yaml::from_str(content).ok()?;
     let from = inst.extra.get("moved-from")?.as_str()?;
     Some(crate::paths::slash(&resolve_target(Path::new(path), from)))
 }

@@ -271,7 +271,7 @@ impl Receipt {
             writes: &cap.writes,
         };
         Ok(sha256(
-            serde_yaml::to_string(&id)
+            yidam_core::yaml::to_string(&id)
                 .context("serializing the input state")?
                 .as_bytes(),
         ))
@@ -310,7 +310,7 @@ impl Receipt {
         struct Landed {
             input_state: Option<String>,
         }
-        serde_yaml::from_str::<Landed>(text).ok()?.input_state
+        yidam_core::yaml::from_str::<Landed>(text).ok()?.input_state
     }
 
     /// The parts of a committed receipt a reader outside the executor asks about.
@@ -325,7 +325,7 @@ impl Receipt {
     /// `None` only where the text does not parse as YAML at all, which is the same
     /// conservative answer [`Self::committed_state`] gives and for the same reason.
     pub fn landed(text: &str) -> Option<Landed> {
-        serde_yaml::from_str::<Landed>(text).ok()
+        yidam_core::yaml::from_str::<Landed>(text).ok()
     }
 
     /// Whether this receipt says what `committed` says, in every field a re-run may not move.
@@ -344,7 +344,7 @@ impl Receipt {
     /// Compared as parsed YAML, so that a key order or a quoting choice is not a difference.
     /// A committed receipt that does not parse answers `false`, which commits, as now.
     pub fn reproduces(&self, committed: &str) -> bool {
-        fn outside_input(mut v: serde_yaml::Value) -> Option<serde_yaml::Value> {
+        fn outside_input(mut v: yidam_core::yaml::Value) -> Option<yidam_core::yaml::Value> {
             let m = v.as_mapping_mut()?;
             m.remove("input_state");
             let reads = m
@@ -355,10 +355,10 @@ impl Receipt {
             }
             Some(v)
         }
-        let Ok(ours) = serde_yaml::to_value(self) else {
+        let Ok(ours) = yidam_core::yaml::to_value(self) else {
             return false;
         };
-        let Ok(theirs) = serde_yaml::from_str::<serde_yaml::Value>(committed) else {
+        let Ok(theirs) = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(committed) else {
             return false;
         };
         match (outside_input(ours), outside_input(theirs)) {
@@ -368,7 +368,7 @@ impl Receipt {
     }
 
     pub fn to_yaml(&self) -> Result<String> {
-        serde_yaml::to_string(self).context("serializing the receipt")
+        yidam_core::yaml::to_string(self).context("serializing the receipt")
     }
 }
 

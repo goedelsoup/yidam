@@ -30,7 +30,8 @@ use crate::common;
 fn criteria() -> Vec<String> {
     let path = repo_root().join("yidam/prelude/kuten/inquiry/kuten.yml");
     let text = std::fs::read_to_string(&path).expect("the inquiry profile");
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("the profile is YAML");
+    let doc: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&text).expect("the profile is YAML");
     let ids: Vec<String> = doc["rubric"]["criteria"]
         .as_sequence()
         .expect("`rubric.criteria` is a sequence")

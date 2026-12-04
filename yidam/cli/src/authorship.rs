@@ -245,8 +245,8 @@ impl Authorship {
         }
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
-        let manifest: Manifest =
-            serde_yaml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        let manifest: Manifest = yidam_core::yaml::from_str(&text)
+            .with_context(|| format!("parsing {}", path.display()))?;
 
         let mut out = Self::default();
         for e in manifest.generated {

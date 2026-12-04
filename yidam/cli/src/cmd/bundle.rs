@@ -439,7 +439,7 @@ mod tests {
             },
         ] {
             let manifest = manifest_of(&model);
-            let value: serde_yaml::Value = serde_yaml::from_str(&manifest)
+            let value: yidam_core::yaml::Value = yidam_core::yaml::from_str(&manifest)
                 .unwrap_or_else(|e| panic!("manifest is not YAML: {e}\n{manifest}"));
             assert_eq!(value["bundle_version"].as_str(), Some("1"));
             assert_eq!(value["domain"].as_str(), Some("test-domain"));

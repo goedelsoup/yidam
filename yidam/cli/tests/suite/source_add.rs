@@ -361,8 +361,8 @@ fn add_commits_one_draft_entry_obtained_false_and_nothing_else() {
 
     // The entry is one `catalog lint` reads as a catalog entry.
     let fm = text.split("---").nth(1).unwrap();
-    let parsed: serde_yaml::Value = serde_yaml::from_str(fm).unwrap();
-    assert_eq!(parsed["obtained"], serde_yaml::Value::Bool(false));
+    let parsed: yidam_core::yaml::Value = yidam_core::yaml::from_str(fm).unwrap();
+    assert_eq!(parsed["obtained"], yidam_core::yaml::Value::Bool(false));
 }
 
 #[test]

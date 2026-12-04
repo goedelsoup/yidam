@@ -59,7 +59,7 @@ pub fn of<'a>(
         .filter_map(|key| {
             let value = match key.as_str() {
                 ALWAYS => inst.description.as_deref(),
-                other => inst.extra.get(other).and_then(serde_yaml::Value::as_str),
+                other => inst.extra.get(other).and_then(crate::yaml::Value::as_str),
             }?;
             (!value.trim().is_empty()).then_some((key.clone(), value))
         })

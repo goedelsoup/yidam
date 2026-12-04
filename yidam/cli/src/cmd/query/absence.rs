@@ -343,7 +343,7 @@ fn values_seen(graph: &Graph, classes: &[String], step: &super::lang::Step) -> S
         let Some(props) = node.inst.properties.as_ref() else {
             continue;
         };
-        let Some(value) = props.get(serde_yaml::Value::String(pred.prop.clone())) else {
+        let Some(value) = props.get(yidam_core::yaml::Value::String(pred.prop.clone())) else {
             continue;
         };
         if let Some(text) = value.as_str() {

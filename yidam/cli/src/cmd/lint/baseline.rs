@@ -291,8 +291,8 @@ impl Baseline {
         }
         let text =
             std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
-        let mut b: Self =
-            serde_yaml::from_str(&text).with_context(|| format!("parsing {}", p.display()))?;
+        let mut b: Self = yidam_core::yaml::from_str(&text)
+            .with_context(|| format!("parsing {}", p.display()))?;
         (b.argument, b.kept_unmatched) = split_argument(&text);
         Ok(b)
     }
@@ -302,7 +302,7 @@ impl Baseline {
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let body = serde_yaml::to_string(self).context("serializing baseline")?;
+        let body = yidam_core::yaml::to_string(self).context("serializing baseline")?;
         std::fs::write(&p, format!("{HEADER}{}{body}", self.argument))
             .with_context(|| format!("writing {}", p.display()))?;
         Ok(())
@@ -532,7 +532,7 @@ fn stated_expiry(text: &str) -> Option<usize> {
         Ok(Some(split)) => split.yaml,
         Ok(None) | Err(_) => text,
     };
-    let value: serde_yaml::Value = serde_yaml::from_str(yaml).ok()?;
+    let value: yidam_core::yaml::Value = yidam_core::yaml::from_str(yaml).ok()?;
     value
         .get("expire_after")?
         .as_u64()
@@ -1073,12 +1073,12 @@ mod tests {
     #[test]
     fn the_declared_expiry_survives_a_round_trip() {
         let mut b = aged_baseline(Some(150), "c1");
-        let text = serde_yaml::to_string(&b).unwrap();
+        let text = yidam_core::yaml::to_string(&b).unwrap();
         assert!(text.contains("expire_after: 150"), "{text}");
-        assert_eq!(serde_yaml::from_str::<Baseline>(&text).unwrap(), b);
+        assert_eq!(yidam_core::yaml::from_str::<Baseline>(&text).unwrap(), b);
 
         b.expire_after = None;
-        let text = serde_yaml::to_string(&b).unwrap();
+        let text = yidam_core::yaml::to_string(&b).unwrap();
         assert!(
             !text.contains("expire_after"),
             "absent stays absent: {text}"
@@ -1211,7 +1211,7 @@ mod tests {
                 ("c.yml", None)
             ]
         );
-        let text = serde_yaml::to_string(&b).unwrap();
+        let text = yidam_core::yaml::to_string(&b).unwrap();
         assert_eq!(
             text.matches("note:").count(),
             1,

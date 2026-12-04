@@ -87,7 +87,7 @@ fn the_repository_homepage_is_the_url_the_site_is_built_for() {
 ///
 /// `docs.yml` argues about `pages_build_version` at length in prose, so a check that
 /// grepped the file would be answered by the argument rather than by the request.
-fn script_of(step: &serde_yaml::Value) -> String {
+fn script_of(step: &yidam_core::yaml::Value) -> String {
     step["run"]
         .as_str()
         .unwrap_or_else(|| {
@@ -106,9 +106,9 @@ fn script_of(step: &serde_yaml::Value) -> String {
 ///
 /// Found by that id rather than by what it runs, so the assertions below can ask what it
 /// does without having already assumed the answer.
-fn deploy_step() -> serde_yaml::Value {
-    let workflow: serde_yaml::Value =
-        serde_yaml::from_str(&read(".github/workflows/docs.yml")).expect("docs.yml parses");
+fn deploy_step() -> yidam_core::yaml::Value {
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&read(".github/workflows/docs.yml")).expect("docs.yml parses");
     workflow["jobs"]["deploy"]["steps"]
         .as_sequence()
         .expect("docs.yml has a deploy job with steps")
@@ -470,8 +470,8 @@ fn the_pages_deployment_is_identified_by_a_commit_written_for_the_run() {
     // Writing a commit object takes `contents: write`, and the job is the scope for it: a
     // job-level block replaces the workflow's, so the others must be restated too, or the
     // deploy loses the OIDC token and the Pages write it was already making.
-    let workflow: serde_yaml::Value =
-        serde_yaml::from_str(&read(".github/workflows/docs.yml")).expect("docs.yml parses");
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&read(".github/workflows/docs.yml")).expect("docs.yml parses");
     let permissions = &workflow["jobs"]["deploy"]["permissions"];
     for (scope, level) in [
         ("contents", "write"),
@@ -533,8 +533,8 @@ fn the_pages_deployment_is_identified_by_a_commit_written_for_the_run() {
     // The route that looked like it worked, held shut. It is the obvious thing to reach for
     // again, the runner accepts it without complaint, and the log prints the declaration
     // back as though it had taken effect.
-    let workflow: serde_yaml::Value =
-        serde_yaml::from_str(&read(".github/workflows/docs.yml")).expect("docs.yml parses");
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&read(".github/workflows/docs.yml")).expect("docs.yml parses");
     for (job, body) in workflow["jobs"].as_mapping().expect("docs.yml has jobs") {
         let job = job.as_str().unwrap_or("?");
         for step in body["steps"].as_sequence().into_iter().flatten() {
@@ -647,7 +647,8 @@ fn no_request_the_deploy_makes_can_fail_anonymously() {
 #[test]
 fn the_deploy_is_checked_against_the_site_it_claims_to_have_published() {
     let text = read(".github/workflows/docs.yml");
-    let workflow: serde_yaml::Value = serde_yaml::from_str(&text).expect("docs.yml parses");
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&text).expect("docs.yml parses");
 
     let scripts = |job: &str| -> Vec<String> {
         workflow["jobs"][job]["steps"]

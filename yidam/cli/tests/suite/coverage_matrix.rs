@@ -11,7 +11,8 @@
 //! # What "covered" means
 //!
 //! Covered is read out of the tests' own source, not kept beside them. The scanner reads every
-//! file under `tests/suite/` but this one, blanks comments, and treats each function and each
+//! file under `tests/suite/` that `main.rs` declares as a `mod`, so a file left out of the
+//! binary covers nothing, and not this one. It blanks comments, and treats each function and each
 //! `const`/`static` item as a unit. A `#[test]` function reaches itself and, transitively,
 //! every unit of the same file whose name it mentions — a helper it calls, the `const` naming
 //! its example, the roster of invocations it loops over. What a test reaches is credited to it:
@@ -72,6 +73,18 @@ const SUITE: &str = "yidam/cli/tests/suite/";
 /// This file, which describes in code and prose what it looks for and so is not read.
 const THIS: &str = "yidam/cli/tests/suite/coverage_matrix.rs";
 
+/// The modules `tests/suite/main.rs` declares, one `mod name;` line each. A tracked file that
+/// is not among them is not compiled into the suite, so none of its tests run and it covers
+/// nothing, however much it names.
+fn linked_modules() -> BTreeSet<String> {
+    let main = std::fs::read_to_string(repo_root().join(SUITE).join("main.rs"))
+        .unwrap_or_else(|e| panic!("{SUITE}main.rs is unreadable: {e}"));
+    main.lines()
+        .filter_map(|line| line.trim().strip_prefix("mod ")?.strip_suffix(';'))
+        .map(str::to_owned)
+        .collect()
+}
+
 const COMMANDS_HEADING: &str = "## Command × example";
 const FEATURES_HEADING: &str = "## Feature × example";
 
@@ -79,9 +92,15 @@ const FEATURES_HEADING: &str = "## Feature × example";
 fn the_coverage_matrix_matches_the_suite() {
     let commands = common::commands_from_help();
     let examples = common::examples();
+    let linked = linked_modules();
     let sources: Vec<(String, String)> = tracked_under(&repo_root(), SUITE)
         .into_iter()
-        .filter(|p| p.ends_with(".rs") && p != THIS)
+        .filter(|p| p != THIS)
+        .filter(|p| {
+            p.strip_prefix(SUITE)
+                .and_then(|f| f.strip_suffix(".rs"))
+                .is_some_and(|stem| linked.contains(stem))
+        })
         .map(|p| {
             let text = std::fs::read_to_string(repo_root().join(&p))
                 .unwrap_or_else(|e| panic!("{p} is tracked and unreadable: {e}"));

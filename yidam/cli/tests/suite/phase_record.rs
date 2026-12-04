@@ -86,7 +86,7 @@ impl Fixture {
             &self.root(),
             &["show", &format!("phase/{slug}:.yidam/phases/{slug}.yml")],
         );
-        serde_yaml::from_str(&text).expect("the record is YAML")
+        yidam_core::yaml::from_str(&text).expect("the record is YAML")
     }
 
     /// Bring the checkout up to the commits the run landed.
@@ -263,7 +263,7 @@ fn start_snapshots_the_input_state_onto_the_phase_branch() {
         &f.root(),
         &["show", "phase/outcome-axis:.yidam/phases/outcome-axis.yml"],
     );
-    let rec: serde_json::Value = serde_yaml::from_str(&on_ref).unwrap();
+    let rec: serde_json::Value = yidam_core::yaml::from_str(&on_ref).unwrap();
     assert_eq!(rec["format_version"], 1);
     assert_eq!(rec["type"], "Investigation");
     assert_eq!(rec["input"]["commit"], baseline);

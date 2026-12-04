@@ -24,7 +24,8 @@ fn workflow() -> String {
 /// while the check that would have stopped it is still deciding.
 #[test]
 fn the_bundle_job_waits_for_the_guard() {
-    let w: serde_yaml::Value = serde_yaml::from_str(&workflow()).expect("release.yml parses");
+    let w: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&workflow()).expect("release.yml parses");
     let needs = &w["jobs"]["bundle"]["needs"];
     assert!(
         needs.as_str() == Some("guard")
@@ -87,12 +88,13 @@ fn the_guard_asks_about_the_repository_as_well_as_the_bundle() {
 /// step that costs anything is gated on the manifest existing.
 #[test]
 fn the_guard_installs_nothing_when_no_path_is_declared_private() {
-    let w: serde_yaml::Value = serde_yaml::from_str(&workflow()).expect("release.yml parses");
+    let w: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&workflow()).expect("release.yml parses");
     let steps = w["jobs"]["guard"]["steps"]
         .as_sequence()
         .expect("the guard job has steps");
 
-    let gate: Vec<&serde_yaml::Value> = steps
+    let gate: Vec<&yidam_core::yaml::Value> = steps
         .iter()
         .filter(|s| {
             let name = s["name"].as_str().unwrap_or_default();
@@ -131,7 +133,8 @@ fn the_guard_installs_nothing_when_no_path_is_declared_private() {
 /// matters; a rehearsal that publishes is not a rehearsal.
 #[test]
 fn manual_runs_build_but_do_not_publish() {
-    let w: serde_yaml::Value = serde_yaml::from_str(&workflow()).expect("release.yml parses");
+    let w: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&workflow()).expect("release.yml parses");
     let steps = w["jobs"]["bundle"]["steps"]
         .as_sequence()
         .expect("bundle steps");

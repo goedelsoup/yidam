@@ -1125,10 +1125,10 @@ verb   = "compute"
     #[test]
     fn a_run_round_trips_to_what_a_receipt_records() {
         let argv = Manifest::parse(CALC, &corpus_only()).unwrap();
-        let y = serde_yaml::to_string(&argv.get("low-flow").unwrap().run).unwrap();
+        let y = yidam_core::yaml::to_string(&argv.get("low-flow").unwrap().run).unwrap();
         assert_eq!(y, "- sh\n- .yidam/capabilities/low-flow.sh\n", "{y}");
         let typed = Manifest::parse(TYPED, &corpus_only()).unwrap();
-        let y = serde_yaml::to_string(&typed.get("low-flow").unwrap().run).unwrap();
+        let y = yidam_core::yaml::to_string(&typed.get("low-flow").unwrap().run).unwrap();
         assert_eq!(y, "gluon: .yidam/capabilities/low-flow.glu\n", "{y}");
     }
 

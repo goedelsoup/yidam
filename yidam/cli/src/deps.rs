@@ -452,7 +452,7 @@ pub fn parse_manifest(yaml: &str) -> BundleManifest {
 ///   stops asking.
 /// - `lint`'s external-citation checks read `commit` as the pin, and absent means unpinned.
 pub fn parse_manifest_reporting(yaml: &str) -> (BundleManifest, Option<String>) {
-    match serde_yaml::from_str(yaml) {
+    match yidam_core::yaml::from_str(yaml) {
         Ok(m) => (m, None),
         Err(e) => (BundleManifest::default(), Some(e.to_string())),
     }
