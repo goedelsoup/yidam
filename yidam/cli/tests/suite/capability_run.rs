@@ -2636,7 +2636,7 @@ fn the_cloud_inventory_examples_calculator_places_each_instance() {
     );
 
     let text = common::git::out(root, &["show", "HEAD:.yidam/computed/placement.yml"]);
-    let table: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    let table: yidam_core::yaml::Value = yidam_core::yaml::from_str(&text).unwrap();
     let rows: Vec<(String, String, String, bool)> = table["signals"]
         .as_sequence()
         .expect("a signals list")
