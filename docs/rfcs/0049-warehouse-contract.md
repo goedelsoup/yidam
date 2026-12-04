@@ -26,6 +26,9 @@ This RFC makes the ontology the **schema of record** for a warehouse, and propos
 2. **Feeds.** A feed is a small, source-agnostic mapping file the corpus writes. It says which landing table, which columns or JSON paths, and which id feed each class and edge. The SQL it generates is run by whatever orchestrates the pipeline, such as Airflow; yidam runs none of it.
 3. **`export --format textql`.** This produces a folder of Markdown, CSV and `.tql` files laid out for TextQL's git-synced Ontology repository. The `.tql` files query the contract tables by construction, so there is nothing to bind at the other end.
 
+> **As built (2026-12-03).** The `textql` export writes the Markdown and CSV, and no `.tql`
+> file. P4 (#1399) was closed as not planned, and #1395 decides whether one is needed (§5).
+
 The corpus's own instances can travel the same route, behind a flag, as one more feed named `corpus`.
 
 ## Problem
@@ -245,7 +248,7 @@ A re-export must not overwrite what someone changed at the other end.
 - `.yidam-export.json` records each file's hash at export time.
 - A file whose hash no longer matches is a refusal naming it, unless `--force` is given.
 - A file without the marker was not written by yidam, and is left alone.
-- `schema.tql` (§5.2) is written only when it is absent, so a work-side edit to a dataset name survives.
+- `schema.tql` (§5.2) is written only when it is absent, so a work-side edit to a dataset name survives. No `.tql` file is written yet (§5).
 
 ### 5. The `textql` export
 
@@ -282,6 +285,15 @@ v1 emits `count` per class and nothing else. The ontology declares no aggregatio
 inventing `sum(size_gb)` because a property is a `number` would put a definition into the
 semantic layer that nobody wrote, and Ana follows definitions exactly. A `metrics:`
 declaration on `.ont.yml` is Q3.
+
+> **As built (P3, #1398; P4 not built).** The export writes `README.md`, `warehouse.md`,
+> `classes/` and `vocab/`, and none of the four `.tql` rows in §5.1. So §5.2 is not built,
+> and the `count` in §5.3 is emitted by no file. RFC-0071 added a `## Metrics` section to each
+> class page, listing the metrics its class declares. RFC-0072 added a **Bound** column to its
+> link table. P4 (#1399) was closed as not planned on 2026-12-03. Its shape predates both
+> declarations, and nothing yet shows that Ana needs more than the Markdown. #1395 checks
+> that at work. A `.tql` export, if one is built, starts by rewriting §5.2 and §5.3 around
+> declared metrics and cardinality.
 
 ### 6. Schema evolution
 
@@ -333,10 +345,12 @@ guessed.
 
 | Claim | Status |
 |---|---|
-| TextQL's Ontology is a git-synced file tree of `.md`, `.csv` and `.tql` | read 2026-10-21; not run |
-| a `.tql` of the shape §5.2 describes passes TextQL's `inspect` and `render` | **unverified** — P0 |
-| CAI's per-asset-type export names tables `<table>_<asset_type with non-alphanumerics as _>`, with `resource.data` as nested RECORDs | read 2026-10-21; not run |
-| `MERGE … WHEN NOT MATCHED BY SOURCE AND _origin = @origin THEN DELETE` is valid BigQuery | **unverified** — P0 |
+| TextQL's Ontology is a git-synced file tree of `.md`, `.csv` and `.tql` | read 2026-10-21; not run — #1395 |
+| Ana answers a question about a class, an edge or a declared metric from the Markdown folder alone | **unverified** — #1395 |
+| a `.tql` of the shape §5.2 describes passes TextQL's `inspect` and `render` | **unverified**, and moot while no `.tql` is written (§5) |
+| CAI's per-asset-type export names tables `<table>_<asset_type with non-alphanumerics as _>`, with `resource.data` as nested RECORDs | read 2026-10-21; not run — #1395 |
+| `MERGE … WHEN NOT MATCHED BY SOURCE AND _origin = @origin THEN DELETE` deletes only that origin's rows | **run on DuckDB** (RFC-0074): `a_snapshot_deletes_only_its_own_rows_and_a_failed_check_changes_none` in `yidam/cli/tests/suite/warehouse_duckdb.rs` |
+| BigQuery accepts that `MERGE` | **unverified** — #1395 |
 | Airbyte's BigQuery destination lands `number` as `NUMERIC` | read on a page that does not say which destination version; §3.3's `CAST` makes it moot either way |
 
 ## What this does not touch
@@ -364,11 +378,11 @@ case. The feature is pure text generation with no new dependency, so it ships in
 
 | Phase | Work | Gate |
 |---|---|---|
-| **P0** | Work-side, by hand, on one class: create the table from hand-written DDL, load CAI rows with a hand-written `MERGE`, push one `.tql` view and run `inspect`, `render` and `execute`. | The owner's run. Every *unverified* row above is settled here. |
+| **P0** | Work-side, by hand, on one class: create the table from hand-written DDL, load CAI rows with a hand-written `MERGE`, push one `.tql` view and run `inspect`, `render` and `execute`. | Not run before the code. #1395 replaces it with a run of the shipped export at work. |
 | **P1** | `warehouse::Contract`, `--format warehouse` DDL for BigQuery, `contract.json`, markers and the manifest. | |
 | **P2** | Feed files: parse, the §3.2 checks, and the §3.3 SQL. | |
 | **P3** | `--format textql`: Markdown, vocab CSVs and the navigation README. | Useful before P4: Ana reads Markdown. |
-| **P4** | `--format textql`: `schema.tql`, relations, links and views. | P0's `.tql` result. |
+| **P4** | `--format textql`: `schema.tql`, relations, links and views. | Not built: #1399 closed as not planned, 2026-12-03. #1395 decides whether it is needed. |
 | **P5** | `--with-corpus`. | |
 | **P6** | Schema evolution: additive migrations and the breaking-change refusal. | Before the first re-export anyone relies on. |
 | **P7** | Guide, two reference feeds, the Airflow example. | |
