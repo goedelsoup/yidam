@@ -1132,9 +1132,14 @@ jobs:
             echo "::warning::the run's job conclusions were not fetched; the report will say \
               every gate's outcome is unknown rather than assume it passed"
           fi
+          # The coverage matrix is the committed file, which `tests/suite/coverage_matrix.rs`
+          # writes and compares on every `ci (cli)` run, so it is what the suite produced
+          # whenever that gate passed (#2151). Unconditional: a missing or malformed file is
+          # a red job here, where a skipped flag would be a page that says "not measured".
           yidam/tests/harness/target/debug/ci-report merge \
             --from "${RUNNER_TEMP}/fragments" \
             --out quality-report.json \
+            --matrix yidam/cli/tests/goldens/coverage-matrix.json \
             "${args[@]}"
       # Retained on every run, not only on main. `docs.yml` reads the most recent one from
       # main; a pull request's own copy is what makes the artifact downloadable by whoever is

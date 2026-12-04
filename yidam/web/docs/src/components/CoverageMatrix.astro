@@ -1,0 +1,258 @@
+---
+// The coverage matrix: which commands and which corpus features the CLI suite drives over
+// each shipped example (#2139, #2151).
+//
+// Nothing here is computed. `tests/suite/coverage_matrix.rs` reads the cells out of the
+// suite's own source and commits them; the report carries that file and this draws it. The
+// counts printed above each table are the report's, which the reporter has already refused
+// if the cells disagree with them.
+//
+// An uncovered cell is drawn with the unmeasured family and never the failed one. No test
+// failed there. No test went there, which is a different fact and the one the table is for.
+import { REPO_URL, BRANCH } from '../content/docs-loader';
+import { plural, type Matrix, type MatrixTable } from '../quality/report';
+
+interface Props {
+  matrix: Matrix | null | undefined;
+}
+const { matrix } = Astro.props;
+
+const SOURCE = 'yidam/cli/tests/suite/coverage_matrix.rs';
+const sourceUrl = `${REPO_URL}/blob/${BRANCH}/${SOURCE}`;
+
+/** The class a mark is drawn with, and the words a reader who cannot see it is given. */
+const MARKS: Record<string, { kind: string; commands: string; features: string }> = {
+  x: { kind: 'covered', commands: 'covered', features: 'covered' },
+  '-': { kind: 'blank', commands: 'not covered', features: 'not carried' },
+  o: { kind: 'carried', commands: 'not covered', features: 'carried, not covered' },
+};
+
+function cells(table: MatrixTable, features: boolean) {
+  return table.rows.map((row) => ({
+    name: row.name,
+    cells: [...row.cells].map((mark) => {
+      const known = MARKS[mark] ?? MARKS['-'];
+      return {
+        mark,
+        // A feature the example does not carry is nothing to cover, so it is drawn as
+        // nothing. A command no test runs is a gap and keeps its box.
+        kind: features && known.kind === 'blank' ? 'none' : known.kind,
+        label: features ? known.features : known.commands,
+      };
+    }),
+  }));
+}
+
+const tables = matrix
+  ? {
+      features: cells(matrix.features, true),
+      commands: cells(matrix.commands, false),
+    }
+  : null;
+const commandLine = matrix
+  ? `${matrix.commands.covered} of ${plural(matrix.commands.of, 'cell')} covered`
+  : '';
+const featureLine = matrix
+  ? `${matrix.features.covered} of ${plural(matrix.features.of, 'carried feature')} covered`
+  : '';
+---
+
+<section class="card matrix">
+  <h2>Coverage matrix</h2>
+  <p class="note">
+    Which commands and which corpus features the suite drives over each shipped example. It
+    is read out of the suite's own source by <a href={sourceUrl}><code>{SOURCE}</code></a>,
+    committed, and compared again on every run, so a pair that stops being covered fails the
+    suite.
+  </p>
+  <p class="note">
+    A command is <strong>covered</strong> on an example when one test reaches both: its
+    source runs the command and names the example. A feature is covered when a test that
+    reaches the example and runs at least one command names the feature. It is a reading of
+    the tests' source, so it says a pair is reached and not how well it is asserted on.
+    The <a href={sourceUrl}>module comment</a> of that file is the definition, and lists what
+    the reading cannot see.
+  </p>
+
+  {
+    !matrix || !tables ? (
+      <div class="absent">
+        <p>
+          <strong>Not measured.</strong> This report carries no coverage matrix: it was
+          merged without one, or written before the matrix was reported.
+        </p>
+      </div>
+    ) : (
+      <>
+        <section class="table">
+          <h3>Feature × example</h3>
+          <p class="count">{featureLine}</p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Feature</th>
+                  {matrix.examples.map((e) => (
+                    <th scope="col">{e}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {tables.features.map((row) => (
+                  <tr>
+                    <th scope="row">{row.name}</th>
+                    {row.cells.map((c) => (
+                      <td class={c.kind} title={c.label} aria-label={c.label}>
+                        {c.kind === 'none' ? '' : c.mark}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="note key">
+            <span class="swatch covered">x</span> covered
+            <span class="swatch carried">o</span> the example carries it and no test names it;
+            empty, the example does not carry it.
+          </p>
+        </section>
+
+        <section class="table">
+          <h3>Command × example</h3>
+          <p class="count">{commandLine}</p>
+          <details>
+            <summary>{`All ${plural(tables.commands.length, 'command')}`}</summary>
+            <div class="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Command</th>
+                    {matrix.examples.map((e) => (
+                      <th scope="col">{e}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {tables.commands.map((row) => (
+                    <tr>
+                      <th scope="row">{row.name}</th>
+                      {row.cells.map((c) => (
+                        <td class={c.kind} title={c.label} aria-label={c.label}>
+                          {c.mark}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <p class="note key">
+            <span class="swatch covered">x</span> covered
+            <span class="swatch blank">-</span> no test runs the command over the example.
+          </p>
+        </section>
+      </>
+    )
+  }
+</section>
+
+<style>
+  .table {
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    border-top: var(--border-thin) solid var(--border-ui-subtle);
+  }
+
+  .count {
+    margin: 0 0 var(--space-2);
+  }
+
+  .scroll {
+    overflow-x: auto;
+  }
+
+  table {
+    border-collapse: separate;
+    border-spacing: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  th {
+    font-weight: var(--weight-regular);
+    color: var(--text-secondary);
+    text-align: left;
+    white-space: nowrap;
+    padding: var(--space-1) var(--space-2);
+  }
+
+  /* The row's name stays put while its cells scroll: at phone width only two of the seven
+     examples fit beside it, and a cell without its row is a mark about nothing. */
+  th[scope='row'],
+  thead th:first-child {
+    position: sticky;
+    left: 0;
+    background: var(--surface-raised);
+  }
+
+  th[scope='row'] {
+    color: var(--text-primary);
+  }
+
+  td,
+  .swatch {
+    text-align: center;
+    border: var(--border-thin) solid transparent;
+    border-radius: var(--radius-sm);
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .covered {
+    background: var(--run-passed-bg);
+    color: var(--run-passed-fg);
+    border-color: var(--run-passed-border);
+  }
+
+  .blank {
+    background: var(--run-unmeasured-bg);
+    color: var(--run-unmeasured-fg);
+    border-color: var(--run-unmeasured-border);
+  }
+
+  .carried {
+    background: var(--run-unmeasured-bg);
+    color: var(--run-unmeasured-fg);
+    border-color: var(--run-unmeasured-border);
+    border-style: dashed;
+  }
+
+  .swatch {
+    display: inline-block;
+    font-family: var(--font-mono);
+    margin-left: var(--space-3);
+  }
+
+  .swatch:first-child {
+    margin-left: 0;
+  }
+
+  summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+    margin-bottom: var(--space-2);
+  }
+
+  code {
+    font-family: var(--font-mono);
+  }
+
+  .absent {
+    margin: var(--space-4) 0 0;
+  }
+
+  .absent p {
+    margin: 0;
+  }
+</style>

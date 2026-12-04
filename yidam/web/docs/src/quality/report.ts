@@ -20,7 +20,38 @@ export interface QualityReport {
     sections: Record<string, Section>;
     /** What the run's jobs concluded (#516). Absent in reports written before it existed. */
     run?: RunJobs | null;
+    /** The coverage matrix (#2151). Absent in reports merged without one or written before. */
+    matrix?: Matrix | null;
   };
+}
+
+/**
+ * Which commands and corpus features the CLI suite drives over each shipped example.
+ *
+ * Written by `tests/suite/coverage_matrix.rs`, whose module comment defines "covered", and
+ * carried here unchanged. `Matrix` in the reporter's `matrix.rs` is the shape.
+ */
+export interface Matrix {
+  /** The columns of both tables, in the order every row's marks follow. */
+  examples: string[];
+  commands: MatrixTable;
+  features: MatrixTable;
+}
+
+export interface MatrixTable {
+  covered: number;
+  /** Every cell of the command table; only the carried cells of the feature table. */
+  of: number;
+  rows: MatrixRow[];
+}
+
+export interface MatrixRow {
+  name: string;
+  /**
+   * One mark per example: `x` covered; `-` not covered (commands) or not carried
+   * (features); `o` carried and not covered (features only).
+   */
+  cells: string;
 }
 
 /** The jobs of one CI run, as they stood when the report was assembled. */

@@ -19,6 +19,7 @@
 pub mod census;
 pub mod coverage;
 pub mod junit;
+pub mod matrix;
 pub mod quality;
 pub mod series;
 pub mod summary;
