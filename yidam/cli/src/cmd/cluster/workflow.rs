@@ -1935,7 +1935,6 @@ mod tests {
     /// The policies for [`every_template`]'s corpus, parsed, with the remote declared so every
     /// kind's rules are written in full.
     fn every_policy() -> Vec<serde_yaml::Value> {
-        use serde::Deserialize;
         let s = super::super::egress::Settings::new(
             "corpus".into(),
             None,
@@ -1948,10 +1947,25 @@ mod tests {
             },
         )
         .unwrap();
-        let text = super::super::egress::policies(&s);
-        serde_yaml::Deserializer::from_str(&text)
+        parsed(&super::super::egress::policies(&s))
+    }
+
+    fn parsed(text: &str) -> Vec<serde_yaml::Value> {
+        use serde::Deserialize;
+        serde_yaml::Deserializer::from_str(text)
             .map(|d| serde_yaml::Value::deserialize(d).expect("a policy parses"))
             .collect()
+    }
+
+    /// [`every_policy`] as Cilium writes it (#1255).
+    fn every_cilium_policy() -> Vec<serde_yaml::Value> {
+        use super::super::egress::{Named, Place, Settings};
+        let named = Named {
+            remote: vec![Place::Name("git.example.com".into())],
+            ..Named::default()
+        };
+        let s = Settings::cilium("corpus".into(), None, vec!["198.51.100.0/24".into()], named);
+        parsed(&super::super::egress::policies(&s.unwrap()))
     }
 
     /// #1232: every pod's labels select the corpus-wide policy and exactly one kind's, and every
@@ -1965,9 +1979,21 @@ mod tests {
     fn every_template_is_selected_by_exactly_one_kind_policy() {
         let doc: serde_yaml::Value =
             serde_yaml::from_str(&spec(&every_template())).expect("the spec parses");
-        let policies = every_policy();
+        for (policies, field) in [
+            (every_policy(), "podSelector"),
+            (every_cilium_policy(), "endpointSelector"),
+        ] {
+            selected_by_exactly_one(&doc, &policies, field);
+        }
+    }
+
+    fn selected_by_exactly_one(
+        doc: &serde_yaml::Value,
+        policies: &[serde_yaml::Value],
+        field: &str,
+    ) {
         let selector = |p: &serde_yaml::Value| -> Vec<(String, String)> {
-            p["spec"]["podSelector"]["matchLabels"]
+            p["spec"][field]["matchLabels"]
                 .as_mapping()
                 .expect("matchLabels")
                 .iter()
@@ -1975,7 +2001,7 @@ mod tests {
                 .collect()
         };
         let mut selected = vec![0usize; policies.len()];
-        let templates = containers(&doc);
+        let templates = containers(doc);
         for t in &templates {
             let name = t["name"].as_str().unwrap();
             let labels = t["metadata"]["labels"].as_mapping().expect("labels");
@@ -1997,7 +2023,11 @@ mod tests {
             assert_eq!(kinds.len(), 1, "{name} is selected by {kinds:?}");
         }
         for (p, n) in policies.iter().zip(&selected) {
-            assert!(*n > 0, "{:?} selects no pod", p["metadata"]["name"]);
+            assert!(
+                *n > 0,
+                "{field}: {:?} selects no pod",
+                p["metadata"]["name"]
+            );
         }
         assert_eq!(policies.len(), 1 + Egress::ALL.len());
         let call_sites = include_str!("workflow.rs")

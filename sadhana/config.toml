@@ -353,6 +353,8 @@ act = "when-identity"
 # reach the remote. Under `git_auth = "github-app"` the lander also calls the GitHub API, so
 # `remote` must cover its addresses too. `vault` is for an s3:// vault's endpoint and refused for a file:// one.
 # `sts` is the regional STS endpoint, needed only when pods assume a role by web identity (IRSA).
+# With `--flavour cilium` only `remote` is read, for the internet pods' `except`. The rest are
+# named by host.
 #
 # [cluster.egress]
 # executor = ["172.18.0.2/32"]

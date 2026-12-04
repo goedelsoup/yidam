@@ -433,6 +433,43 @@ objects, so a one-shot run uses them too.
 Only a CNI that enforces NetworkPolicy enforces them, such as Calico or Cilium. kind's default
 one does not. A cluster without one applies the policies and enforces nothing.
 
+#### On Cilium
+
+CIDRs rot. A forge's ranges and S3's both change, and a stale list fails closed. Cilium
+matches names, so `--flavour cilium` writes `cilium.io/v2` `CiliumNetworkPolicy` instead. The
+default, `--flavour plain`, is the output above and does not change.
+
+```sh
+yidam cluster network-policy --flavour cilium > deploy/<corpus>.cilium.yml
+```
+
+Every pod reaches DNS through Cilium's DNS proxy. That is how Cilium learns the addresses
+behind names. It reaches the API server as the `kube-apiserver` entity. So `executor` is not
+read. The generator refuses `--executor`, `--vault-cidr` and `--sts-cidr` rather than ignore them.
+
+- **`remote`** pods reach the host of `[cluster] remote`, with the port and user stripped.
+  `--remote <URL>` overrides it. Under `git_auth = "github-app"` they also reach the forge's
+  API host, `api.github.com` or the host of `[cluster.github_app] api_url`. With no remote,
+  the generator refuses. The plain flavour refuses `--remote` and wants `--remote-cidr`.
+- **`vault`**: for an `s3://` vault, every kind reaches the host the S3 client calls. The
+  vault's `url`, `region`, `endpoint` and `path_style` give it, such as
+  `bucket.s3.<region>.amazonaws.com`. An `endpoint` that is an IP address becomes a `/32` or
+  `/128` CIDR. A `file://` vault needs nothing. `[cluster.egress] vault` is not read.
+- **STS**: a vault on AWS, with no `endpoint`, adds `sts.amazonaws.com` and
+  `sts.*.amazonaws.com` to every kind's policy. `[cluster.egress] sts` is not read.
+- **`internet`** pods still take CIDRs. Cilium has no "every name but this one": `toFQDNs`
+  cannot exclude, and a deny rule takes no names. So the rule is `0.0.0.0/0` and `::/0`
+  with `except` from `[cluster.egress] remote`. This flavour reads that one list. Unset,
+  nothing is excepted, and the output says so.
+
+`toFQDNs` matches names outside the cluster only. A remote or vault served by an in-cluster
+Service has no such name. Use the plain flavour for it.
+
+The streamflow overlay holds a golden,
+[streamflow.cilium.yml](../yidam/cluster/overlays/streamflow/streamflow.cilium.yml). Its
+`kustomization.yaml` does not list it, since a cluster without Cilium has no such kind. On
+Cilium, list it in place of `streamflow.netpol.yml`.
+
 ### Names you set yourself
 
 To keep names you already have, set them under `[cluster.names]`. See
@@ -517,7 +554,8 @@ A receipt is on the ref.
 
 ## Checked on a real cluster
 
-`mise run cluster-e2e` runs streamflow on kind, under Calico, Argo Workflows 4.1 and Argo Events 1.9.
+`mise run cluster-e2e` runs streamflow on kind, under Calico or Cilium, Argo Workflows 4.1 and Argo Events 1.9.
+`CNI=calico` is the default, and `CNI=cilium` runs the same checks under Cilium. CI runs both.
 It needs Docker, and builds the image from the checkout. The script is
 [run.sh](../yidam/cluster/e2e/run.sh).
 

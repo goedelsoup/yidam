@@ -131,9 +131,17 @@ pub enum ClusterCommand {
     /// anywhere but the remote.
     ///
     /// A NetworkPolicy matches addresses, so each place is CIDRs, from `[cluster.egress]`.
-    /// Every flag below replaces its key. Apply the output with the corpus's overlay, not
-    /// beside a one-shot workflow, which is created again on every run.
+    /// Every CIDR flag below replaces its key. `--flavour cilium` writes CiliumNetworkPolicy
+    /// instead, which names the remote and the vault by host and needs none of those CIDRs.
+    /// Apply the output with the corpus's overlay, not beside a one-shot workflow, which is
+    /// created again on every run.
     NetworkPolicy {
+        /// The policy API to write: `plain` for any enforcing CNI, `cilium` to match hosts
+        #[arg(long, value_enum, default_value_t = egress::Flavour::Plain)]
+        flavour: egress::Flavour,
+        /// The git remote, whose host `--flavour cilium` names; overrides `[cluster] remote`
+        #[arg(long, value_name = "URL")]
+        remote: Option<String>,
         /// The vault url bundles travel through; overrides `[vault.<name>] url`
         #[arg(long = "vault-url", value_name = "URL")]
         vault_url: Option<String>,
@@ -416,12 +424,16 @@ pub fn run(sub: ClusterCommand) -> Result<()> {
             vault_url,
         }),
         ClusterCommand::NetworkPolicy {
+            flavour,
+            remote,
             vault_url,
             executor,
             remote_cidr,
             vault_cidr,
             sts_cidr,
         } => egress::run(&egress::Overrides {
+            flavour,
+            remote_url: remote,
             vault_url,
             executor,
             remote: remote_cidr,

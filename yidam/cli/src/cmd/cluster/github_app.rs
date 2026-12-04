@@ -110,6 +110,37 @@ pub struct App {
     pub api: String,
 }
 
+/// A git remote's host and path, in any of the forms `git clone` takes over a network:
+/// `[user@]host:path`, `ssh://[user@]host[:port]/path` or `https://host[:port]/path`. Or why
+/// it is none of them, as the end of a sentence about the remote.
+///
+/// An SSH port is dropped. An HTTPS one is kept, since it is part of the url a push goes to.
+pub fn split_remote(remote: &str) -> Result<(String, &str), &'static str> {
+    if let Some(rest) = remote.strip_prefix("https://") {
+        let (authority, path) = rest.split_once('/').ok_or("names no repository")?;
+        if authority.contains('@') {
+            return Err("carries a credential, and git prints remote urls in its errors");
+        }
+        Ok((authority.to_string(), path))
+    } else if let Some(rest) = remote.strip_prefix("ssh://") {
+        let (authority, path) = rest.split_once('/').ok_or("names no repository")?;
+        let host = authority.rsplit('@').next().unwrap_or(authority);
+        let host = host.split(':').next().unwrap_or(host);
+        Ok((host.to_string(), path))
+    } else if remote.contains("://") {
+        Err("is neither an SSH nor an HTTPS url")
+    } else {
+        // scp-like: `[user@]host:path`. A local path has no `:` before its first `/`.
+        match remote.split_once(':') {
+            Some((authority, path)) if !authority.contains('/') && !authority.is_empty() => {
+                let host = authority.rsplit('@').next().unwrap_or(authority);
+                Ok((host.to_string(), path))
+            }
+            _ => Err("is a path, not a url"),
+        }
+    }
+}
+
 /// A repository on a GitHub host, read off the corpus's remote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repo {
@@ -133,35 +164,7 @@ impl Repo {
                  remote `{remote}` {why}"
             )
         };
-        let (host, path) = if let Some(rest) = remote.strip_prefix("https://") {
-            let (authority, path) = rest
-                .split_once('/')
-                .ok_or_else(|| refuse("names no repository"))?;
-            if authority.contains('@') {
-                return Err(refuse(
-                    "carries a credential, and git prints remote urls in its errors",
-                ));
-            }
-            (authority.to_string(), path)
-        } else if let Some(rest) = remote.strip_prefix("ssh://") {
-            let (authority, path) = rest
-                .split_once('/')
-                .ok_or_else(|| refuse("names no repository"))?;
-            let host = authority.rsplit('@').next().unwrap_or(authority);
-            let host = host.split(':').next().unwrap_or(host);
-            (host.to_string(), path)
-        } else if remote.contains("://") {
-            return Err(refuse("is neither an SSH nor an HTTPS url"));
-        } else {
-            // scp-like: `[user@]host:path`. A local path has no `:` before its first `/`.
-            match remote.split_once(':') {
-                Some((authority, path)) if !authority.contains('/') && !authority.is_empty() => {
-                    let host = authority.rsplit('@').next().unwrap_or(authority);
-                    (host.to_string(), path)
-                }
-                _ => return Err(refuse("is a path, not a url")),
-            }
-        };
+        let (host, path) = split_remote(remote).map_err(refuse)?;
         let path = path.trim_end_matches('/');
         let path = path.strip_suffix(".git").unwrap_or(path);
         let mut parts = path.split('/');

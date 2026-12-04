@@ -208,6 +208,65 @@ fn cluster_workflow_and_network_policy_print_different_manifests() {
     assert!(k.iter().all(|k| k == "NetworkPolicy"), "{k:?}");
 }
 
+/// #1255: `--flavour cilium` prints CiliumNetworkPolicies naming the host of the remote it is
+/// given, and needs no CIDR. It refuses the flags and the absence that would make it guess.
+#[test]
+fn cluster_network_policy_names_the_host_of_the_remote_it_is_given() {
+    let s = staged();
+    let cilium = |more: &[&str]| {
+        let base = ["cluster", "network-policy", "--vault-url", VAULT_URL];
+        common::run(s.path(), &[&base[..], more].concat())
+    };
+    for (remote, host) in [
+        (REMOTE, "example.com"),
+        ("https://git.example.org/c.git", "git.example.org"),
+    ] {
+        let r = cilium(&["--flavour", "cilium", "--remote", remote]);
+        r.ok();
+        let k = kinds(&r.stdout);
+        assert_eq!(k.len(), 4, "{r:?}");
+        assert!(k.iter().all(|k| k == "CiliumNetworkPolicy"), "{k:?}");
+        let names: Vec<String> = manifests(&r.stdout)
+            .iter()
+            .flat_map(|m| {
+                m["spec"]["egress"]
+                    .as_sequence()
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .flat_map(|rule| rule["toFQDNs"].as_sequence().cloned().unwrap_or_default())
+            .filter_map(|n| n["matchName"].as_str().map(str::to_string))
+            .collect();
+        assert_eq!(names, [host], "{r:?}");
+    }
+
+    // A CIDR for a place Cilium names without one is refused, not dropped.
+    for flag in ["--executor", "--vault-cidr", "--sts-cidr"] {
+        let r = cilium(&[
+            "--flavour",
+            "cilium",
+            "--remote",
+            REMOTE,
+            flag,
+            "10.0.0.1/32",
+        ]);
+        assert!(!r.success(), "{flag} was accepted: {r:?}");
+        assert!(
+            r.stderr.contains(flag) && r.stderr.contains("Drop the flag"),
+            "{r:?}"
+        );
+    }
+    // No remote, no host to name.
+    let r = cilium(&["--flavour", "cilium"]);
+    assert!(
+        !r.success() && r.stderr.contains("[cluster] remote"),
+        "{r:?}"
+    );
+    // The plain form matches addresses, so a url is no use to it.
+    let r = cilium(&["--executor", "10.0.0.1/32", "--remote", REMOTE]);
+    assert!(!r.success() && r.stderr.contains("--remote-cidr"), "{r:?}");
+}
+
 /// `status` reads the workflows file it is given and the refs of the remote it is given,
 /// which here is the staged repository itself.
 #[test]

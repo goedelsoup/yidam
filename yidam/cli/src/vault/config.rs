@@ -120,7 +120,67 @@ pub struct VaultConfig {
     pub path_style: Option<bool>,
 }
 
+/// Where an `s3://` vault's requests go, as the client works it out from the config.
+///
+/// Here and not in the S3 transport, which is compiled only with `vault-s3`: `cluster
+/// network-policy` names the same host in a policy, in any build, and a policy that named a
+/// different host from the one the client calls would fail every pod (#1255).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct S3Place {
+    /// The SigV4 signing scope.
+    pub region: String,
+    /// Scheme and authority, e.g. `https://s3.example.net`.
+    pub endpoint: String,
+    pub path_style: bool,
+}
+
+impl S3Place {
+    /// The scheme, and the authority a request for `bucket` is sent to and signed for.
+    pub fn authority(&self, bucket: &str) -> anyhow::Result<(&str, String)> {
+        let (scheme, authority) = split_endpoint(&self.endpoint)?;
+        Ok(match self.path_style {
+            true => (scheme, authority.to_string()),
+            false => (scheme, format!("{bucket}.{authority}")),
+        })
+    }
+}
+
+pub(super) fn split_endpoint(endpoint: &str) -> anyhow::Result<(&str, &str)> {
+    endpoint
+        .split_once("://")
+        .filter(|(s, a)| !s.is_empty() && !a.is_empty())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "vault endpoint {endpoint:?} has no scheme — expected `https://host[:port]`"
+            )
+        })
+}
+
 impl VaultConfig {
+    /// Where this vault's requests go, were its url `s3://`.
+    pub fn s3_place(&self) -> S3Place {
+        // Every S3-compatible store needs *a* region in the signing scope, and MinIO and
+        // friends conventionally accept this one. Defaulting is better than refusing: a
+        // corpus on a local MinIO has no meaningful region to declare.
+        let region = self
+            .region
+            .clone()
+            .unwrap_or_else(|| "us-east-1".to_string());
+        let endpoint = match &self.endpoint {
+            Some(e) => e.trim_end_matches('/').to_string(),
+            None => format!("https://s3.{region}.amazonaws.com"),
+        };
+        // Path style by default when an endpoint is named: MinIO, Ceph and R2 all want it,
+        // and a custom endpoint is overwhelmingly one of those. AWS itself prefers
+        // virtual-host, which is what the absent-endpoint branch gets.
+        let path_style = self.path_style.unwrap_or(self.endpoint.is_some());
+        S3Place {
+            region,
+            endpoint,
+            path_style,
+        }
+    }
+
     /// The audience, having established there is one.
     pub fn audience(&self) -> &str {
         self.audience.as_deref().unwrap_or("")

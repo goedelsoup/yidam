@@ -11,11 +11,12 @@
 #
 # What it builds:
 #
-#   - a kind cluster with Calico in place of kindnet, which enforces no NetworkPolicy
+#   - a kind cluster with Calico or Cilium in place of kindnet, which enforces no NetworkPolicy
 #   - Argo Workflows at a pinned version, its executor settings fit for `restricted`
-#   - a git server in its own namespace, holding streamflow, with a read key and a write key
+#   - a git server holding streamflow, with a read key and a write key: in its own namespace
+#     under Calico, outside the cluster under Cilium (see `the remote` below)
 #   - the streamflow overlay, as `yidam/cluster/overlays/streamflow` ships it, with a freshly
-#     generated CronWorkflow and NetworkPolicy, in a namespace that enforces `restricted`
+#     generated CronWorkflow and egress policy, in a namespace that enforces `restricted`
 #   - Argo Events at a pinned version, a JetStream EventBus, the `streamflow-on-push` overlay
 #     with a freshly generated `--on-push webhook`, and a hook on the remote that posts each push
 #
@@ -27,6 +28,8 @@
 #
 # Environment:
 #
+#   CNI                  calico (default) or cilium: which CNI enforces the egress policy, and
+#                        so which `--flavour` of `yidam cluster network-policy` is applied
 #   YIDAM_E2E_IMAGE      an image already built from yidam/cluster/Dockerfile; built if unset
 #   YIDAM_E2E_KEEP=1     leave the cluster up afterwards, to look around
 #   YIDAM_E2E_ARTIFACTS  where to write diagnostics on failure (default: a temp dir)
@@ -40,6 +43,8 @@ HERE="$ROOT/yidam/cluster/e2e"
 # Pinned. Argo 3.6 is the floor the generated `synchronization.mutexes` needs.
 ARGO_VERSION=v4.1.4
 CALICO_VERSION=v3.32.2
+# Installed with helm, which `mise run cluster-e2e` pins beside kind and kubectl.
+CILIUM_VERSION=1.20.5
 ARGO_EVENTS_VERSION=v1.9.11
 # A JetStream version that Argo Events release lists in its controller config.
 NATS_VERSION=2.10.29
@@ -47,7 +52,17 @@ NATS_VERSION=2.10.29
 CLUSTER=yidam-e2e
 NS=yidam-e2e
 CORPUS=streamflow
-GIT_HOST=git.git-server.svc.cluster.local
+CNI=${CNI:-calico}
+# Under Cilium the remote is a container on kind's docker network, named by CoreDNS.
+GIT_CONTAINER=yidam-e2e-git
+case "$CNI" in
+  calico) GIT_HOST=git.git-server.svc.cluster.local ;;
+  cilium) GIT_HOST=git.e2e.test ;;
+  *)
+    printf 'error: CNI=%s is not calico or cilium\n' "$CNI" >&2
+    exit 1
+    ;;
+esac
 REMOTE="git@$GIT_HOST:/srv/git/$CORPUS.git"
 VAULT_URL=file:///var/yidam/vault
 BREAK=${YIDAM_E2E_BREAK:-}
@@ -76,7 +91,9 @@ case "$BREAK" in
   *) die "YIDAM_E2E_BREAK=$BREAK is not a break this script knows" ;;
 esac
 
-for tool in docker kind kubectl jq git ssh-keygen tar openssl; do
+tools="docker kind kubectl jq git ssh-keygen tar openssl"
+[ "$CNI" = cilium ] && tools="$tools helm"
+for tool in $tools; do
   command -v "$tool" >/dev/null || die "$tool is not on PATH"
 done
 
@@ -89,6 +106,12 @@ diagnose() {
   kubectl get events -A --sort-by=.lastTimestamp >"$ARTIFACTS/events.txt" 2>&1 || true
   kubectl logs -n argo deploy/workflow-controller >"$ARTIFACTS/workflow-controller.log" 2>&1 || true
   kind export logs "$ARTIFACTS/kind" --name "$CLUSTER" >/dev/null 2>&1 || true
+  if [ "$CNI" = cilium ]; then
+    kubectl get ciliumnetworkpolicies -n "$NS" -o yaml >"$ARTIFACTS/cnp.yml" 2>&1 || true
+    kubectl -n kube-system logs ds/cilium --all-containers >"$ARTIFACTS/cilium.log" 2>&1 || true
+    kubectl -n kube-system get configmap coredns -o yaml >"$ARTIFACTS/coredns.yml" 2>&1 || true
+    docker logs "$GIT_CONTAINER" >"$ARTIFACTS/git-server.log" 2>&1 || true
+  fi
 }
 
 finish() {
@@ -100,6 +123,7 @@ finish() {
     echo "kept: kind cluster $CLUSTER, work dir $WORK"
   else
     kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+    docker rm -f "$GIT_CONTAINER" >/dev/null 2>&1 || true
     rm -rf "$WORK"
   fi
   exit "$status"
@@ -135,12 +159,30 @@ kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
 kind create cluster --name "$CLUSTER" --config "$HERE/kind.yaml"
 kubectl config use-context "kind-$CLUSTER" >/dev/null
 
-log "installing Calico $CALICO_VERSION"
-kubectl apply -f "https://raw.githubusercontent.com/projectcalico/calico/$CALICO_VERSION/manifests/calico.yaml" >/dev/null
-kubectl -n kube-system rollout status daemonset/calico-node --timeout=10m
+case "$CNI" in
+  calico)
+    log "installing Calico $CALICO_VERSION"
+    kubectl apply -f "https://raw.githubusercontent.com/projectcalico/calico/$CALICO_VERSION/manifests/calico.yaml" >/dev/null
+    kubectl -n kube-system rollout status daemonset/calico-node --timeout=10m
+    ;;
+  cilium)
+    # The values Cilium's kind guide gives. Its DNS proxy, which `toFQDNs` needs, is on by
+    # default. kube-proxy stays.
+    log "installing Cilium $CILIUM_VERSION"
+    helm install cilium cilium --repo https://helm.cilium.io/ --version "$CILIUM_VERSION" \
+      --kube-context "kind-$CLUSTER" --namespace kube-system \
+      --set image.pullPolicy=IfNotPresent --set ipam.mode=kubernetes >/dev/null
+    kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
+    kubectl -n kube-system rollout status deployment/cilium-operator --timeout=5m
+    ;;
+esac
 kubectl wait --for=condition=Ready node --all --timeout=5m
 
-kind load docker-image --name "$CLUSTER" "$IMAGE" yidam-e2e-git:local
+if [ "$CNI" = calico ]; then
+  kind load docker-image --name "$CLUSTER" "$IMAGE" yidam-e2e-git:local
+else
+  kind load docker-image --name "$CLUSTER" "$IMAGE"
+fi
 
 log "installing Argo Workflows $ARGO_VERSION"
 kubectl create namespace argo
@@ -156,26 +198,79 @@ kubectl -n argo rollout status deployment/workflow-controller --timeout=5m
 
 # ── the remote ────────────────────────────────────────────────────────────────
 
+#
+# Under Calico the git server is a pod, and the policy places it by its pod IP.
+#
+# Under Cilium the policy places it by name alone (#1255). Cilium's `toFQDNs` gives an address
+# the identity of the name it was resolved from, and a pod IP keeps its own identity, so a rule
+# for a name never matches a pod. The git server is a container on kind's docker network, which
+# the node routes to as it would to any host outside the cluster, and CoreDNS answers its name.
+
 log "starting the git server"
 mkdir -p "$WORK/keys"
 ssh-keygen -q -t ed25519 -N '' -C host -f "$WORK/keys/host"
 ssh-keygen -q -t ed25519 -N '' -C read -f "$WORK/keys/read"
 ssh-keygen -q -t ed25519 -N '' -C write -f "$WORK/keys/write"
-kubectl create namespace git-server
-kubectl -n git-server create secret generic git-server-keys \
-  --from-file=ssh_host_ed25519_key="$WORK/keys/host" \
-  --from-file=read.pub="$WORK/keys/read.pub" \
-  --from-file=write.pub="$WORK/keys/write.pub"
-kubectl -n git-server apply -f "$HERE/git-server.yml"
-kubectl -n git-server rollout status deployment/git --timeout=5m
-GIT_POD=$(kubectl -n git-server get pod -l app=git -o jsonpath='{.items[0].metadata.name}')
-GIT_IP=$(kubectl -n git-server get pod "$GIT_POD" -o jsonpath='{.status.podIP}')
-[ -n "$GIT_IP" ] || die "the git server has no pod IP"
+case "$CNI" in
+  calico)
+    kubectl create namespace git-server
+    kubectl -n git-server create secret generic git-server-keys \
+      --from-file=ssh_host_ed25519_key="$WORK/keys/host" \
+      --from-file=read.pub="$WORK/keys/read.pub" \
+      --from-file=write.pub="$WORK/keys/write.pub"
+    kubectl -n git-server apply -f "$HERE/git-server.yml"
+    kubectl -n git-server rollout status deployment/git --timeout=5m
+    GIT_POD=$(kubectl -n git-server get pod -l app=git -o jsonpath='{.items[0].metadata.name}')
+    GIT_IP=$(kubectl -n git-server get pod "$GIT_POD" -o jsonpath='{.status.podIP}')
+    [ -n "$GIT_IP" ] || die "the git server has no pod IP"
+    ;;
+  cilium)
+    # The files the pod's secret mount holds, under the same names.
+    mkdir -p "$WORK/git-server-keys"
+    cp "$WORK/keys/host" "$WORK/git-server-keys/ssh_host_ed25519_key"
+    cp "$WORK/keys/read.pub" "$WORK/keys/write.pub" "$WORK/git-server-keys/"
+    docker rm -f "$GIT_CONTAINER" >/dev/null 2>&1 || true
+    docker run -d --name "$GIT_CONTAINER" --network kind \
+      -v "$WORK/git-server-keys:/etc/git-server:ro" yidam-e2e-git:local >/dev/null
+    deadline=$((SECONDS + 60))
+    # A count, not `grep -q`: under pipefail, docker killed by a grep that stopped reading fails it.
+    until [ "$(docker logs "$GIT_CONTAINER" 2>&1 | grep -c 'Server listening')" -gt 0 ]; do
+      [ "$SECONDS" -lt "$deadline" ] || die "the git server's sshd never listened"
+      sleep 1
+    done
+    GIT_IP=$(docker inspect -f '{{(index .NetworkSettings.Networks "kind").IPAddress}}' "$GIT_CONTAINER")
+    [ -n "$GIT_IP" ] || die "the git server has no address on the kind network"
+    # The name, as a pod resolves it: a hosts block ahead of the rest of the server block.
+    # Nothing else answers for e2e.test, so every other name falls through.
+    kubectl -n kube-system get configmap coredns -o json \
+      | jq --arg ip "$GIT_IP" --arg host "$GIT_HOST" '
+          .data.Corefile |= sub("^\\.:53 \\{\\n"; ".:53 {\n    hosts {\n       \($ip) \($host)\n       fallthrough\n    }\n")' \
+      >"$WORK/coredns.json"
+    jq -e --arg host "$GIT_HOST" '.data.Corefile | contains($host)' "$WORK/coredns.json" >/dev/null \
+      || die "CoreDNS's Corefile does not open with .:53, so $GIT_HOST was not added"
+    kubectl apply -f "$WORK/coredns.json" >/dev/null
+    kubectl -n kube-system rollout restart deployment/coredns
+    kubectl -n kube-system rollout status deployment/coredns --timeout=5m
+    ;;
+esac
+
+# A command on the git server, as root. `-i` passes stdin, which only a caller that means to
+# feed it asks for: inside a `while read` loop it would eat the loop's input.
+on_remote() {
+  local stdin=()
+  if [ "$1" = -i ]; then
+    stdin=(-i)
+    shift
+  fi
+  case "$CNI" in
+    calico) kubectl -n git-server exec ${stdin[@]+"${stdin[@]}"} "$GIT_POD" -- "$@" ;;
+    cilium) docker exec ${stdin[@]+"${stdin[@]}"} "$GIT_CONTAINER" "$@" ;;
+  esac
+}
 
 # git on the remote, as the remote sees itself. Every assertion below goes through this.
 rgit() {
-  kubectl -n git-server exec "$GIT_POD" -- \
-    git -c safe.directory='*' -C "/srv/git/$CORPUS.git" "$@"
+  on_remote git -c safe.directory='*' -C "/srv/git/$CORPUS.git" "$@"
 }
 
 log "pushing $CORPUS to the remote"
@@ -201,8 +296,8 @@ awk '/^\[/ { inside = ($0 == "[capability.disclosure-envelope]") } inside && /^v
   git -c user.name=Example -c user.email=example@yidam.test commit -qm "genesis: the $CORPUS example"
   git bundle create -q "$WORK/seed.bundle" main
 )
-kubectl cp "$WORK/seed.bundle" "git-server/$GIT_POD:/tmp/seed.bundle"
-kubectl -n git-server exec "$GIT_POD" -- sh -c "
+on_remote -i sh -c 'cat >/tmp/seed.bundle' <"$WORK/seed.bundle"
+on_remote sh -c "
   git clone -q --bare /tmp/seed.bundle /srv/git/$CORPUS.git &&
   git -C /srv/git/$CORPUS.git remote remove origin &&
   chown -R git:git /srv/git/$CORPUS.git"
@@ -253,8 +348,20 @@ cp -R "$ROOT/yidam/cluster" "$WORK/cluster"
 overlay="$WORK/cluster/overlays/$CORPUS"
 yidam cluster workflow --cron "0 0 1 1 *" --image "$IMAGE" --remote "$REMOTE" --vault-url "$VAULT_URL" \
   >"$overlay/$CORPUS.cronworkflow.yml"
-yidam cluster network-policy --vault-url "$VAULT_URL" --executor "$EXECUTOR/32" --remote-cidr "$GIT_IP/32" \
-  >"$overlay/$CORPUS.netpol.yml"
+case "$CNI" in
+  calico)
+    yidam cluster network-policy --vault-url "$VAULT_URL" --executor "$EXECUTOR/32" --remote-cidr "$GIT_IP/32" \
+      >"$overlay/$CORPUS.netpol.yml"
+    ;;
+  cilium)
+    # The remote by name only: `[cluster] remote`, with no executor address and no remote
+    # CIDR. The config is written beside the corpus after the seed was bundled, so the remote
+    # never holds it.
+    printf '[cluster]\nremote = "%s"\n' "$REMOTE" >"$WORK/$CORPUS/.yidam/config.toml"
+    yidam cluster network-policy --flavour cilium --vault-url "$VAULT_URL" \
+      >"$overlay/$CORPUS.netpol.yml"
+    ;;
+esac
 mkdir -p "$overlay/objects/secrets"
 cp "$WORK/keys/read" "$overlay/objects/secrets/git-read.key"
 cp "$WORK/keys/write" "$overlay/objects/secrets/git-write.key"
@@ -611,8 +718,25 @@ done
 
 # The remote's half: a post-receive hook posting each updated ref, as a git host's webhook does.
 # It logs every post and its outcome, so a red run can tell an unsent push from an unrun one.
-HOOK_URL="http://yidam-$CORPUS-eventsource-svc.$NS.svc.cluster.local:12000/push"
-kubectl -n git-server exec -i "$GIT_POD" -- sh -c "
+case "$CNI" in
+  calico) HOOK_URL="http://yidam-$CORPUS-eventsource-svc.$NS.svc.cluster.local:12000/push" ;;
+  cilium)
+    # Outside the cluster, the remote reaches the EventSource as a git host would: through a
+    # port on the node. The NodePort service takes the generated service's selector.
+    deadline=$((SECONDS + 120))
+    until kubectl -n "$NS" get service "yidam-$CORPUS-eventsource-svc" >/dev/null 2>&1; do
+      [ "$SECONDS" -lt "$deadline" ] || die "the EventSource's service was never created"
+      sleep 2
+    done
+    kubectl -n "$NS" expose service "yidam-$CORPUS-eventsource-svc" --name "yidam-e2e-hook" \
+      --type NodePort --port 12000 --target-port 12000 >/dev/null
+    NODE_PORT=$(kubectl -n "$NS" get service yidam-e2e-hook -o jsonpath='{.spec.ports[0].nodePort}')
+    NODE_IP=$(docker inspect -f '{{(index .NetworkSettings.Networks "kind").IPAddress}}' "$CLUSTER-control-plane")
+    [ -n "$NODE_PORT" ] && [ -n "$NODE_IP" ] || die "could not place the EventSource's node port"
+    HOOK_URL="http://$NODE_IP:$NODE_PORT/push"
+    ;;
+esac
+on_remote -i sh -c "
   cat >/srv/git/$CORPUS.git/hooks/post-receive &&
   chmod 755 /srv/git/$CORPUS.git/hooks/post-receive &&
   : >/tmp/hook.log && chown git:git /tmp/hook.log" <<EOF
@@ -630,7 +754,7 @@ EOF
 # A person's push to main: one corpus file changed, which every corpus-reading step reads.
 log "on push: a person pushes to main"
 existing=$(kubectl -n "$NS" get workflows -l "yidam.dev/corpus=$CORPUS" -o name | sort)
-kubectl -n git-server exec "$GIT_POD" -- su git -c "
+on_remote su git -c "
   set -e
   rm -rf /tmp/human && git clone -q -b main /srv/git/$CORPUS.git /tmp/human && cd /tmp/human
   printf '\n# Edited by a person, to make a run owed.\n' >>.yidam/corpus/concept.ont.yml
@@ -686,13 +810,13 @@ else
   fi
   # The hook posted the proposal as well, and the Sensor's filter, not a missing post, is why
   # no run came of it.
-  if kubectl -n git-server exec "$GIT_POD" -- grep -q '^sent refs/heads/propose/' /tmp/hook.log; then
+  if on_remote grep -q '^sent refs/heads/propose/' /tmp/hook.log; then
     pass "the lander's push to propose/* was posted and brought no run"
   else
     fail "the hook posted no push to propose/*"
   fi
 fi
-kubectl -n git-server exec "$GIT_POD" -- cat /tmp/hook.log >"$ARTIFACTS/hook.log" || true
+on_remote cat /tmp/hook.log >"$ARTIFACTS/hook.log" || true
 
 # ── verdict ───────────────────────────────────────────────────────────────────
 
