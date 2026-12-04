@@ -2501,7 +2501,7 @@ fn the_handshake_carries_the_contracts_instructions() {
     }
 }
 
-// ── a declaration's review over MCP (RFC-0077 §5) ────────────────────────────────────────
+// ── a declaration's review over MCP (RFC-0078 §5) ────────────────────────────────────────
 
 /// `licensed_edges` carries `review` from the class file's history: an edge a yidam tool
 /// wrote reads `drafted` with that commit's full name, one an ordinary commit wrote reads

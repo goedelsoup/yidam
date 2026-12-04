@@ -1,4 +1,4 @@
-//! A declaration's review state, read from git history (RFC-0077).
+//! A declaration's review state, read from git history (RFC-0078).
 //!
 //! Each declaration in a class file — the class's own `label` and `description`, each
 //! `properties:` entry, each `edges:` entry — has a *writer*: the commit that introduced its
@@ -48,7 +48,7 @@ pub(crate) struct Review {
 }
 
 /// An edge declaration's key: `relationship`, `target` and `direction`, an absent one read as
-/// the empty string (RFC-0077 §1).
+/// the empty string (RFC-0078 §1).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct EdgeKey {
     relationship: String,
@@ -122,7 +122,7 @@ impl Reviews {
 
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "used by the graph report step of RFC-0077")
+    expect(dead_code, reason = "used by the graph report step of RFC-0078")
 )]
 /// Every class file under `root`'s corpus, as it stands on disk, and its reviews.
 pub(crate) fn read(root: &Path) -> Reviews {
@@ -289,7 +289,7 @@ struct History {
 }
 
 impl History {
-    /// The commit that introduced `value` under `key` (RFC-0077 §2).
+    /// The commit that introduced `value` under `key` (RFC-0078 §2).
     ///
     /// From the tip, the declaration passes to the first parent that holds the same key with
     /// equal content. The commit no parent holds it for is the writer; a commit with no
@@ -381,7 +381,7 @@ struct Writer {
 }
 
 impl Writer {
-    /// RFC-0077 §3: the author email's domain is `yidam` exactly, or a `Proposed-from:`
+    /// RFC-0078 §3: the author email's domain is `yidam` exactly, or a `Proposed-from:`
     /// trailer is present.
     fn drafted(&self) -> bool {
         self.email
@@ -442,7 +442,7 @@ fn states(root: &Path, commits: &[&str]) -> HashMap<String, ReviewState> {
 }
 
 /// Of `good` — commits that verify under the clone's own configuration — those a key some
-/// `electors.md` seat binds signed (RFC-0077 §4).
+/// `electors.md` seat binds signed (RFC-0078 §4).
 ///
 /// Read under the allowed-signers file [`crate::cmd::lint::attest`] generates from the
 /// registry, passed as `-c` for this one read. A commit counts as a seat's when it verifies
@@ -525,7 +525,7 @@ fn records(text: &str) -> impl Iterator<Item = &str> {
         .filter(|r| !r.is_empty())
 }
 
-/// RFC-0077 §7: scratch repositories, one per row of §2's landing table, one per absent case
+/// RFC-0078 §7: scratch repositories, one per row of §2's landing table, one per absent case
 /// in §5, and the signature cases of §3 and §4.
 ///
 /// Every repository sets its identity and `commit.gpgsign=false` as its own local config, and

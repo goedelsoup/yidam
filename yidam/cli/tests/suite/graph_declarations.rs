@@ -85,7 +85,7 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
         &std::fs::read_to_string(basic().join("expected/graph.json")).unwrap(),
     )
     .unwrap();
-    // `review` names a commit the golden redacts, and is `report_goldens`' to pin (RFC-0077 §5).
+    // `review` names a commit the golden redacts, and is `report_goldens`' to pin (RFC-0078 §5).
     let without_review = |mut c: serde_json::Value| {
         let mut stack = vec![&mut c];
         while let Some(v) = stack.pop() {

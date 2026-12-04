@@ -282,7 +282,7 @@ fn redact_first_commit(out: &str) -> String {
 /// reproducible, an opaque forty hex characters moves whenever `stage.toml` gains an earlier
 /// commit, and pinning one would say nothing about whether it is the right one. What the
 /// graph report holds is the `state` beside it; that the commit is the writer's is asserted
-/// against `git rev-parse` by `review.rs`'s own tests (RFC-0077 §5).
+/// against `git rev-parse` by `review.rs`'s own tests (RFC-0078 §5).
 fn redact_review_commit(out: &str) -> String {
     let (open, key) = ("\"review\": {", "\"commit\": \"");
     let mut result = String::with_capacity(out.len());
