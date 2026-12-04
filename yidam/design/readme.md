@@ -229,7 +229,7 @@ No emoji used anywhere in the system.
 ```
 index.js                ← the entry point importers use — every component, re-exported
 styles.css              ← global entry point (imports only)
-tokens.css              ← the token bundle a consumer imports (see _ds_manifest.json)
+tokens.css              ← the token bundle a consumer imports; its @import order is the load order
 tokens/                 ← design tokens
   colors.css
   typography.css
@@ -260,7 +260,7 @@ components/
   knowledge/            ← ClaimMarker, NodeCard, PhaseTag, BranchRef
   measurement/          ← StatusMeter, CoverageBar
 ui_kits/
-  corpus/               ← Corpus Browser interactive prototype
+  web-agent/DESIGN.md   ← the design contract for `export --format web`
 ```
 
 ---
@@ -292,11 +292,32 @@ ui_kits/
 | StatusMeter | measurement | A test run as a bar — asserted / failed / skipped |
 | CoverageBar | measurement | Line coverage with a third state: unmeasured |
 
-**`measurement/` has no card preview yet.** The `.card.html` specimens render out of
-`_ds_bundle.js`, which is design-tool output carrying source hashes; only the tool can rewrite
-it, so a component added by hand has no preview until the next sync. `design_system.rs`
-asserts the gap rather than leaving it to be found by opening a blank card, and the live
-surface at `/yidam/main/quality/` renders both components against real data in the meantime.
+**Component previews live in the Design System artifact, not in this tree.** The system was
+first synced from claude.ai/design, which committed a browser bundle, a manifest and previews
+that rendered out of the bundle. The bundle carried source hashes nothing here could
+reproduce, so it kept every colour literal #519 replaced in the sources. Since #520 the sync
+runs the other way: these files are the only source, and the claude.ai Design System
+artifact ([claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr](https://claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr)) is generated from them, read-only and code-synced.
+`design_system.rs` fails if design-tool output lands back here.
+
+### Re-syncing the artifact
+
+After a change here lands on `main`, rebuild the artifact from it:
+
+1. Read `project/design-system.json` from the artifact and save it, for example to
+   `/tmp/live-index.json`. It holds the logo records, which point at uploaded blobs that
+   nothing here can recreate.
+2. `mise run design-sync /tmp/ds --index /tmp/live-index.json`. This runs
+   `scripts/design-sync.mjs`, which writes the artifact's `project/` tree to `/tmp/ds`:
+   tokens, fonts, the component bundle, a preview and README per component, and the index
+   with only `lastChange` rewritten. It then renders every preview against the bundle and
+   exits non-zero if one throws. It needs `npm ci` in `yidam/editors/web`, for React.
+3. Publish `/tmp/ds/project` to the artifact with the claude.ai artifact tools, for example
+   from Claude Code: `publish_files` in `patch` mode, `project/design-system.json` last. The
+   script does not publish, because nothing in this repository holds a claude.ai credential.
+
+`meta.source` in `tokens.json` records the commit the tree was built from, so build from a
+clean checkout of `main`. The script warns when `yidam/design` has uncommitted changes.
 
 ---
 
@@ -328,4 +349,4 @@ Tokens come separately and are plain CSS:
 
 | Kit | Path | Description |
 |-----|------|-------------|
-| Corpus Browser | `ui_kits/corpus/` | Full interactive prototype of the corpus web interface |
+| Web agent | `ui_kits/web-agent/` | Design contract for the page `export --format web` writes |

@@ -13,7 +13,7 @@
    ─────────────────────────────────────────────────────────────────────── */
 
 /* The design system itself. Relative, resolved by Vite at build time — the docs site
-   is bundled, so this costs no request. `_ds_manifest.json` decides the order inside.
+   is bundled, so this costs no request. `tokens.css` decides the order inside.
    Its fonts are vendored under design/tokens/fonts/, and Vite copies the woff2 files
    into the build, so the site asks no font host for anything (#1680). */
 @import "../../../../design/tokens.css";

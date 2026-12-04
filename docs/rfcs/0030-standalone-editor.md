@@ -99,7 +99,7 @@ excellent — it is that the *authoring* affordance stops at completion in a lin
 
 `export --format web` embeds a static site in the CLI and writes it out — `include_str!` over
 [`assets/web/`](../../yidam/cli/assets/web/), with the design system concatenated into the
-binary by `build.rs` from `_ds_manifest.json`
+binary by `build.rs` from the imports in `tokens.css`
 ([`export_web.rs:12-21`](../../yidam/cli/src/cmd/export_web.rs#L12-L21)). That page is opened
 over `file://` with no process behind it, which is exactly why the design system had to travel
 inside it:

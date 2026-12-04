@@ -2,7 +2,7 @@
  *
  * The import below is the pattern `yidam/web/docs/src/styles/custom.css` set and is the same
  * string: relative, resolved by Vite at build time, so the system travels inside `dist/` and
- * costs no request. `_ds_manifest.json` decides the order inside it, which is not this file's
+ * costs no request. `tokens.css` itself decides the order inside it, which is not this file's
  * to choose — `semantic.css` resolves `var(--text-…)` from the files above it.
  *
  * An earlier draft of this package concatenated the system into a committed copy here, to

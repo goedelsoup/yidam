@@ -1,8 +1,9 @@
 //! The design system's inventory agrees with itself.
 //!
-//! There are four statements of what the system contains, and until #467 nothing compared
-//! them: the files under `components/`, the `components` list in `_ds_manifest.json`, the
-//! prop contracts in `_adherence.oxlintrc.json`, and — new here — the exports in `index.js`.
+//! There are three statements of what the system contains, and until #467 nothing compared
+//! them: the files under `components/`, the prop contracts in `_adherence.oxlintrc.json`,
+//! and — new here — the exports in `index.js`. A fourth, the design tool's manifest, was
+//! deleted with the bundle it described (#520).
 //!
 //! `index.js` is the one that had never existed. `_adherence.oxlintrc.json` has forbidden
 //! importing `components/<group>/**` since it was written, with the message "Import
@@ -52,19 +53,6 @@ fn component_files() -> BTreeSet<String> {
     out
 }
 
-fn manifest_components() -> BTreeSet<String> {
-    let manifest: serde_json::Value =
-        serde_json::from_str(&read(&format!("{DESIGN}/_ds_manifest.json")))
-            .expect("_ds_manifest.json parses");
-    manifest["components"]
-        .as_array()
-        .expect("the manifest declares no components")
-        .iter()
-        .filter_map(|c| c["name"].as_str())
-        .map(str::to_string)
-        .collect()
-}
-
 /// `export { Name } from './…'` in the barrel, comments stripped.
 fn barrel_exports() -> BTreeSet<String> {
     read(&format!("{DESIGN}/index.js"))
@@ -77,24 +65,11 @@ fn barrel_exports() -> BTreeSet<String> {
         .collect()
 }
 
-/// The three inventories name the same components.
+/// The files and the barrel name the same components.
 #[test]
-fn the_files_the_manifest_and_the_barrel_agree() {
+fn the_files_and_the_barrel_agree() {
     let files = component_files();
-    let manifest = manifest_components();
     let barrel = barrel_exports();
-
-    let missing_from_manifest: Vec<&String> = files.difference(&manifest).collect();
-    assert!(
-        missing_from_manifest.is_empty(),
-        "these components exist and `_ds_manifest.json` does not list them: \
-         {missing_from_manifest:?}"
-    );
-    let stale_in_manifest: Vec<&String> = manifest.difference(&files).collect();
-    assert!(
-        stale_in_manifest.is_empty(),
-        "`_ds_manifest.json` lists components with no file: {stale_in_manifest:?}"
-    );
 
     let missing_from_barrel: Vec<&String> = files.difference(&barrel).collect();
     assert!(
@@ -360,83 +335,53 @@ fn props_passed(text: &str, components: &BTreeSet<String>) -> Vec<(String, Strin
     out
 }
 
-/// The generated browser bundle is behind the source, and this says by how much.
+/// Nothing under `yidam/design/` is design-tool output (#520).
 ///
-/// `_ds_bundle.js` is design-tool output: an IIFE that hangs the components off a window
-/// namespace, carrying source hashes, and the `.card.html` previews render out of it. Only
-/// the tool can rewrite it, so a component added by hand has no card until the next sync.
+/// The system was first synced from claude.ai/design, which committed a browser bundle
+/// carrying source hashes no build here could reproduce, a manifest restating the token
+/// imports, and previews that rendered out of the bundle. The bundle could not be edited by
+/// hand, so when #519 replaced its colour literals with tokens in the `.jsx` sources the
+/// bundle kept all eleven of them, and every preview kept showing the old palette.
 ///
-/// That is a real gap and it is stated here rather than left to be discovered by someone
-/// opening a preview and finding it blank. What must not happen is the *other* direction —
-/// a bundle naming a component the source no longer has, which would be a preview rendering
-/// something nobody can edit.
+/// The direction of the sync is now the other way: these sources are the only source, and
+/// the claude.ai Design System artifact is generated from them. What this guards is the
+/// regression — a re-sync from the tool landing its output back in the tree — named by the
+/// markers that output carries rather than by a list of file names.
 #[test]
-fn the_generated_bundle_is_a_subset_of_the_source() {
-    let bundle = read(&format!("{DESIGN}/_ds_bundle.js"));
-    let header = bundle
-        .lines()
-        .next()
-        .and_then(|l| l.strip_prefix("/* @ds-bundle: "))
-        .and_then(|l| l.strip_suffix(" */"))
-        .expect("_ds_bundle.js has no @ds-bundle header");
-    let meta: serde_json::Value = serde_json::from_str(header).expect("the bundle header parses");
-    let bundled: BTreeSet<String> = meta["components"]
-        .as_array()
-        .expect("the bundle header lists no components")
-        .iter()
-        .filter_map(|c| c["name"].as_str())
-        .map(str::to_string)
-        .collect();
-
-    let files = component_files();
-    let phantom: Vec<&String> = bundled.difference(&files).collect();
+fn the_design_system_holds_no_design_tool_output() {
+    let root = repo_root().join(DESIGN);
+    let mut found = Vec::new();
+    for entry in common::repo_walk(&root) {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let rel = path
+            .strip_prefix(repo_root())
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if name.starts_with("_ds_") {
+            found.push(format!("  {rel}: a design-tool file name"));
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        for marker in ["@ds-bundle", "sourceHashes", "_ds_bundle"] {
+            if text.contains(marker) {
+                found.push(format!("  {rel}: carries `{marker}`"));
+            }
+        }
+    }
     assert!(
-        phantom.is_empty(),
-        "`_ds_bundle.js` carries {phantom:?}, which no longer exist in the source. A card \
-         preview would render a component nobody can edit."
+        found.is_empty(),
+        "design-tool output is back in the design system. It cannot be regenerated from \
+         these sources, so it drifts from them on the first edit; publish to the Design System \
+         artifact from the sources instead:\n{}",
+        found.join("\n")
     );
-
-    // The other direction is expected, and what it is allowed to be is derived rather than
-    // counted. A number here would be the roster pattern in miniature: `<= 2` stops meaning
-    // anything the moment a third component is added, and the way it stops meaning something
-    // is a red build that gets its bound bumped.
-    //
-    // The rule instead: everything the bundle lacks is in the group that was added by hand
-    // since the last sync. A hand-added component *elsewhere* is a real question — the tool
-    // owns those groups — and this is where somebody answers it.
-    let unpreviewed: BTreeSet<&String> = files.difference(&bundled).collect();
-    let hand_added: BTreeSet<&String> = component_group_members("measurement")
-        .iter()
-        .filter_map(|n| files.get(n))
-        .collect();
-    let elsewhere: Vec<&&String> = unpreviewed.difference(&hand_added).collect();
-    assert!(
-        elsewhere.is_empty(),
-        "these components are missing from the generated bundle and are not in the group \
-         that was added by hand: {elsewhere:?}. The design tool owns those groups, so either \
-         it has not been re-run since they were edited — in which case their card previews \
-         are stale — or they were written by hand into a group that does not expect it."
-    );
-}
-
-/// The components in one group directory. Discovered, so the group's membership is never
-/// stated twice.
-fn component_group_members(group: &str) -> BTreeSet<String> {
-    let dir = repo_root().join(DESIGN).join("components").join(group);
-    let entries =
-        std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{} is unreadable ({e})", dir.display()));
-    let out: BTreeSet<String> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "jsx"))
-        .map(|p| p.file_stem().unwrap().to_string_lossy().to_string())
-        .collect();
-    assert!(
-        !out.is_empty(),
-        "{} holds no components; the group this test is about has moved",
-        dir.display()
-    );
-    out
 }
 
 /// `Dialog` is a modal dialog to assistive technology and to a keyboard (#1683).

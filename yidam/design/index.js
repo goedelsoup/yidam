@@ -8,10 +8,8 @@
 //
 // #467's quality pages are the system's first consumer. This is the door they come through.
 //
-// `_ds_bundle.js` is not this. It is a generated browser IIFE that hangs the components off
-// `window.YidamDesignSystem_76df35` for the design tool that produced it, and it carries
-// source hashes rather than exports. `design_system.rs` asserts this file and the manifest
-// name the same components, so a component added to one and not the other is a red build
+// `design_system.rs` asserts this file and the files under `components/` name the same
+// components, so a component added to one and not the other is a red build
 // rather than an import that resolves to `undefined` at render time.
 
 export { Avatar } from './components/core/Avatar.jsx';

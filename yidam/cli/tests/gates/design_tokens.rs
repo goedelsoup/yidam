@@ -289,9 +289,9 @@ fn no_surface_declares_a_raw_colour() {
 /// `var(--run-pased-fill)` in a component under `components/` rendered unstyled and passed
 /// every gate, which is the same failure as a consumer's dangling token seen from inside.
 ///
-/// Components and `styles.css` only. The `.card.html` previews and the two interface
-/// prototypes beside them are design-tool output rather than shipped surfaces, and a roster
-/// of dangling references in a prototype is noise this check would then be read past.
+/// Components and `styles.css` only. The `guidelines/*.card.html` specimens exist to show
+/// primitives rather than to ship, and a roster of dangling references in a specimen is noise
+/// this check would then be read past.
 fn system_surfaces() -> Vec<(String, String)> {
     let mut out = Vec::new();
     let root = repo_root().join(DESIGN);
@@ -368,25 +368,15 @@ fn every_token_a_consumer_uses_is_declared_at_the_source() {
     );
 }
 
-/// The bundle imports what the manifest declares, in the order it declares.
+/// The entry point imports the token files that exist, and nothing else decides the order.
 ///
-/// `_ds_manifest.json` has listed the token files since the system was synced and nothing
-/// read the list. Order is load-bearing — `semantic.css` resolves `var(--ink-…)` from the
-/// files above it — so an entry point that reordered them would produce a stylesheet whose
-/// variables silently resolve to nothing.
+/// `tokens.css` is the one statement of what the system is and in what order it loads. Until
+/// #520 a design-tool manifest restated the list and this compared the two; the manifest went
+/// with the bundle, so what is left to check is that every import resolves. Order is
+/// load-bearing — `semantic.css` resolves `var(--ink-…)` from the files above it — and is
+/// guarded where it is consumed, by the `--ink-900` assertion in `build.rs`.
 #[test]
-fn the_entry_point_imports_the_manifests_files_in_order() {
-    let manifest: serde_json::Value =
-        serde_json::from_str(&read(&format!("{DESIGN}/_ds_manifest.json")))
-            .expect("_ds_manifest.json parses");
-    let declared: Vec<String> = manifest["globalCssPaths"]
-        .as_array()
-        .expect("globalCssPaths is an array")
-        .iter()
-        .map(|v| v.as_str().expect("a string").to_string())
-        .collect();
-    assert!(!declared.is_empty(), "the manifest names no CSS");
-
+fn the_entry_point_imports_files_that_exist() {
     let entry = read(&format!("{DESIGN}/tokens.css"));
     let imported: Vec<String> = entry
         .lines()
@@ -394,22 +384,29 @@ fn the_entry_point_imports_the_manifests_files_in_order() {
         .filter_map(|r| r.split('"').next())
         .map(str::to_string)
         .collect();
-
-    assert_eq!(
-        imported, declared,
-        "yidam/design/tokens.css and _ds_manifest.json disagree about what the system is or \
-         in what order it loads"
+    assert!(
+        imported.len() > 5,
+        "tokens.css imports {} file(s); the parse is reading the wrong file",
+        imported.len()
+    );
+    let missing: Vec<&String> = imported
+        .iter()
+        .filter(|rel| !repo_root().join(DESIGN).join(rel).is_file())
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "tokens.css imports files that do not exist: {missing:?}"
     );
 }
 
-/// The binary embeds the same set, and by reading the manifest rather than a list of its own.
+/// The binary embeds the same set, by reading the entry point rather than a list of its own.
 #[test]
 fn the_web_exporter_embeds_the_design_system() {
     let build_rs = read("yidam/cli/build.rs");
     assert!(
-        build_rs.contains("_ds_manifest.json") && build_rs.contains("globalCssPaths"),
-        "build.rs no longer reads the manifest; the exporter's token set is a second opinion \
-         about what the design system contains"
+        build_rs.contains("join(\"tokens.css\")") && build_rs.contains("@import \\\"./"),
+        "build.rs no longer reads the imports in tokens.css; the exporter's token set is a \
+         second opinion about what the design system contains"
     );
     let export = read("yidam/cli/src/cmd/export_web.rs");
     assert!(
