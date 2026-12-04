@@ -29,7 +29,7 @@
 //!   The test rewrites `origin` to this checkout and commits that, so the old task clones a
 //!   local path instead. A clone sees committed `HEAD` only: run locally with uncommitted
 //!   edits, the re-vendor takes the last commit and not the edits. The old task clones with
-//!   `--filter=blob:none`, which never finishes against a shallow repository, so the test
+//!   `--filter=blob:none`, which never finishes against a shallow repository (#2175), so the test
 //!   refuses a shallow checkout up front. Every CI job that runs this suite checks out with
 //!   `fetch-depth: 0`. A real origin on GitHub is never shallow.
 //! - **The old binary.** Not needed. It wrote the fixture (the recipe's two `regen` runs) and
