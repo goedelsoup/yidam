@@ -75,6 +75,15 @@ pub fn open(vault: &str, cfg: &VaultConfig) -> Result<Box<dyn Store>> {
     if let Some(root) = file_store_root(url) {
         return Ok(Box::new(FileStore::new(root?)));
     }
+    if relative_file_path(url).is_some() {
+        // A config's urls are anchored by `resolve` before any store is opened, so this is a
+        // url from a flag. Resolving it against the working directory would be a guess.
+        bail!(
+            "vault url {url:?} names a directory inside a repository, and none is in reach \
+             here.\n  A `file:dir` url is read from `.yidam/config.toml`. Pass an absolute one \
+             instead, `file:///mnt/archive/yidam`."
+        );
+    }
     if url.starts_with("s3://") {
         #[cfg(feature = "vault-s3")]
         return Ok(Box::new(super::s3::S3Store::new(vault, cfg)?));
@@ -90,9 +99,74 @@ pub fn open(vault: &str, cfg: &VaultConfig) -> Result<Box<dyn Store>> {
     }
     bail!(
         "vault url {url:?} has no scheme this build understands.\n  \
-         Supported: `file:///path/to/directory`. `s3://bucket/prefix` is specified in \
-         RFC-0023 and not yet built."
+         Supported: `file:///path/to/directory`, `file:dir` for a directory inside the \
+         repository, and `s3://bucket/prefix`."
     )
+}
+
+/// `url` with a repository-relative `file:` path made absolute against `root`.
+///
+/// `file:vault` names `<root>/vault`, so a committed config can carry its store into every
+/// copy of the repository (#2148). Any other url comes back as it was written.
+///
+/// The spelling has no slashes after the colon. What follows `file://` is a host, and
+/// `file:/path` is one slash short of the absolute form, so neither is read as relative: the
+/// first is refused by [`file_store_root`] and the second here. A `..` component is refused
+/// too. A path that climbs out of the repository names a different place in every copy,
+/// which is the problem this spelling exists to remove.
+pub fn anchor(url: &str, root: &Path) -> Result<String> {
+    let url = url.trim();
+    let Some(rel) = relative_file_path(url) else {
+        return Ok(url.to_string());
+    };
+    if rel.is_empty() {
+        bail!(
+            "vault url {url:?} names no directory.\n  \
+             A repository-relative vault names one, such as `file:vault`."
+        );
+    }
+    if rel.starts_with('/') {
+        bail!(
+            "vault url {url:?} is neither absolute nor relative.\n  \
+             An absolute path takes three slashes, `file:///mnt/archive/yidam`. A directory \
+             inside the repository takes none, `file:vault`."
+        );
+    }
+    let rel = PathBuf::from(percent_decode(rel)?);
+    if rel
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        bail!(
+            "vault url {url:?} climbs out of the repository with `..`.\n  \
+             A relative vault url names a directory inside the repository, so that it is the \
+             same store in every copy. A store anywhere else takes an absolute url, \
+             `file:///mnt/archive/yidam`."
+        );
+    }
+    let abs = std::path::absolute(root.join(&rel))
+        .with_context(|| format!("resolving vault url {url:?} against {}", root.display()))?;
+    let Some(abs) = abs.to_str() else {
+        bail!(
+            "vault url {url:?} resolves to {}, which is not UTF-8 and cannot be written as a url",
+            abs.display()
+        );
+    };
+    Ok(format!("file://{}", abs.replace('%', "%25")))
+}
+
+/// Whether `url` is a `file:dir` url, which only a repository can resolve.
+pub fn is_repository_relative(url: &str) -> bool {
+    relative_file_path(url).is_some()
+}
+
+/// The path of a repository-relative `file:` url, still escaped, or `None` for any other url.
+fn relative_file_path(url: &str) -> Option<&str> {
+    let url = url.trim();
+    if url.starts_with("file://") {
+        return None;
+    }
+    url.strip_prefix("file:")
 }
 
 /// The directory a `file://` vault url names, or `None` for a url of any other scheme.
@@ -122,7 +196,8 @@ fn file_url_path(rest: &str, whole: &str) -> Result<PathBuf> {
             "vault url {whole:?} is not an absolute path.\n  \
              A `file://` url takes three slashes and an absolute path — \
              `file:///mnt/archive/yidam`. What follows two slashes is a host, and a vault \
-             cannot live on one."
+             cannot live on one. A directory inside the repository takes no slashes, \
+             `file:vault`."
         );
     }
     Ok(PathBuf::from(percent_decode(&path)?))
@@ -466,6 +541,69 @@ mod tests {
         let listed = store.temporaries().unwrap();
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!((&listed[0].path, listed[0].bytes), (&part, 7));
+    }
+
+    /// `file:vault` names a directory inside the repository, so a committed config carries
+    /// its store into every copy (#2148).
+    #[test]
+    fn a_relative_file_url_is_anchored_at_the_repository() {
+        let root = Path::new("/srv/corpus");
+        for (url, want) in [
+            ("file:vault", "file:///srv/corpus/vault"),
+            ("file:./store/a", "file:///srv/corpus/store/a"),
+            ("file:My%20Vault", "file:///srv/corpus/My Vault"),
+        ] {
+            assert_eq!(anchor(url, root).unwrap(), want, "for {url}");
+        }
+        let store = open("default", &cfg(&anchor("file:vault", root).unwrap())).unwrap();
+        assert_eq!(store.describe(), "file:///srv/corpus/vault");
+    }
+
+    /// A `%` in the repository's own path survives the trip through a url.
+    #[test]
+    fn an_anchored_url_escapes_the_repository_path() {
+        let url = anchor("file:vault", Path::new("/srv/100%real")).unwrap();
+        assert_eq!(url, "file:///srv/100%25real/vault");
+        let root = file_store_root(&url).unwrap().unwrap();
+        assert_eq!(root, PathBuf::from("/srv/100%real/vault"));
+    }
+
+    #[test]
+    fn every_other_url_is_anchored_as_it_was_written() {
+        for url in [
+            "file:///mnt/archive",
+            "file://localhost/mnt",
+            "file://mnt/archive",
+            "s3://bucket/prefix",
+            "gopher://nope",
+        ] {
+            assert_eq!(anchor(url, Path::new("/srv/corpus")).unwrap(), url);
+        }
+    }
+
+    /// `..` would name a different directory in every copy; `file:/x` is one slash short of
+    /// absolute and is not guessed at either way.
+    #[test]
+    fn a_relative_url_that_leaves_the_repository_or_is_half_absolute_is_refused() {
+        let root = Path::new("/srv/corpus");
+        let err = |u: &str| anchor(u, root).unwrap_err().to_string();
+        assert!(
+            err("file:../elsewhere").contains("climbs out"),
+            "{}",
+            err("file:../elsewhere")
+        );
+        assert!(err("file:vault/../../x").contains("climbs out"));
+        assert!(err("file:%2E%2E/x").contains("climbs out"));
+        assert!(err("file:/mnt/archive").contains("three slashes"));
+        assert!(err("file:").contains("names no directory"));
+    }
+
+    /// From a flag there is no repository to resolve against, and the working directory is
+    /// not one.
+    #[test]
+    fn a_relative_url_that_was_not_anchored_is_refused_by_open() {
+        let err = open_err("file:vault");
+        assert!(err.contains("file:///"), "carries the fix: {err}");
     }
 
     #[test]

@@ -24,7 +24,7 @@ use super::*;
 pub(super) fn check_vault(root: &Path) -> Answer {
     let config = crate::config::load_yidam_config(root).unwrap_or_default();
     let vaults =
-        match crate::vault::resolve(&config.vault) {
+        match crate::vault::resolve(&config.vault, root) {
             Err(e) => return Answer::fail(
                 first_line(&e.to_string()),
                 Some(

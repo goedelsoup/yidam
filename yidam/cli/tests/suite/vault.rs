@@ -896,6 +896,33 @@ fn pull_fetches_what_the_corpus_names_and_the_cache_lacks() {
     run(tmp.path(), &cache, &["vault", "path", &digest]).ok();
 }
 
+/// A committed `file:vault` names a store inside the repository, so a copy of the
+/// repository pulls from the copy's own store (#2148). The original is emptied first: a
+/// pull that still read it would pass here on the original's path and fail anywhere else.
+#[test]
+fn a_repository_relative_vault_travels_with_every_copy() {
+    let tmp = repo(Some(
+        "[vault.default]\nurl = \"file:vault\"\naudience = \"the test suite\"\n",
+    ));
+    let digest = seed_vault(&tmp.path().join("vault"), b"a paper inside the repository");
+    entry(tmp.path(), "paper", &digest, "");
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    let copy = elsewhere.path().join("copy");
+    common::copy_tree(tmp.path(), &copy);
+    std::fs::remove_dir_all(tmp.path().join("vault")).unwrap();
+
+    let cache = elsewhere.path().join("cache");
+    let sub = copy.join(".yidam/catalog");
+    run(&sub, &cache, &["vault", "pull"]).ok();
+    run(&copy, &cache, &["vault", "path", &digest]).ok();
+    let listed = run(&copy, &cache, &["vault", "list"]).ok().said();
+    assert!(
+        listed.contains("copy/vault"),
+        "lists where it resolved: {listed}"
+    );
+}
+
 /// An artifact the corpus names and nowhere holds is a real problem — a reader following a
 /// citation cannot get the document — so `pull` exits nonzero rather than reporting quietly.
 #[test]
@@ -1562,7 +1589,8 @@ fn list_prints_each_vault_block_and_the_cache_line_whole() {
                  path.\n\
                  \x20           A `file://` url takes three slashes and an absolute path — \
                  `file:///mnt/archive/yidam`. What follows two slashes is a host, and a vault \
-                 cannot live on one.\n\
+                 cannot live on one. A directory inside the repository takes no slashes, \
+                 `file:vault`.\n\
                  \n\
                  \x20 cache     {}\n",
                 a.path().display(),
