@@ -25,6 +25,7 @@ use crate::common;
 use common::journey::{Journey, Scratch};
 
 use serde_json::{json, Value};
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
@@ -143,7 +144,7 @@ impl Mcp {
     }
 
     fn send(&mut self, msg: &Value) -> Result<(), String> {
-        self.log.push_str(&format!("→ {msg}\n"));
+        let _ = writeln!(self.log, "→ {msg}");
         let stdin = self.stdin.as_mut().ok_or("the connection is closed")?;
         writeln!(stdin, "{msg}")
             .and_then(|()| stdin.flush())
@@ -187,7 +188,7 @@ impl Mcp {
         if shown["result"].get("structuredContent").is_some() {
             shown["result"].as_object_mut().unwrap().remove("content");
         }
-        self.log.push_str(&format!("← {shown}\n"));
+        let _ = writeln!(self.log, "← {shown}");
         if let Some(e) = reply.get("error") {
             return Err(format!("`{method}` returned a protocol error: {e}"));
         }
@@ -250,10 +251,9 @@ impl Mcp {
             said.push_str(&l);
             said.push('\n');
         }
-        self.log
-            .push_str(&format!("× the server exited: {status}\n"));
+        let _ = writeln!(self.log, "× the server exited: {status}");
         for l in said.lines() {
-            self.log.push_str(&format!("  stderr: {l}\n"));
+            let _ = writeln!(self.log, "  stderr: {l}");
         }
         if !status.success() {
             return Err(format!("the server exited {status} on a clean disconnect"));
@@ -608,10 +608,9 @@ impl Http {
                 }
             }
         }
-        me.log
-            .push_str(&format!("server listening on {}\n", me.addr));
+        let _ = writeln!(me.log, "server listening on {}", me.addr);
         for l in me.banner.lines() {
-            me.log.push_str(&format!("  stderr: {l}\n"));
+            let _ = writeln!(me.log, "  stderr: {l}");
         }
         Ok(me)
     }
@@ -637,20 +636,20 @@ impl Http {
         // its scheme and nothing else.
         let mut shown = format!("→ {method} {path}");
         for (k, v) in headers {
-            req.push_str(&format!("{k}: {v}\r\n"));
+            let _ = writeln!(req, "{k}: {v}\r");
             let v = if k.eq_ignore_ascii_case("authorization") {
                 v.split_whitespace().next().unwrap_or("").to_string() + " <redacted>"
             } else {
                 (*v).to_string()
             };
-            shown.push_str(&format!("  [{k}: {v}]"));
+            let _ = write!(shown, "  [{k}: {v}]");
         }
         req.push_str("\r\n");
         req.push_str(body);
         if !body.is_empty() {
-            shown.push_str(&format!("  {body}"));
+            let _ = write!(shown, "  {body}");
         }
-        self.log.push_str(&format!("{shown}\n"));
+        let _ = writeln!(self.log, "{shown}");
 
         let mut stream = TcpStream::connect_timeout(&self.addr, WAIT)
             .map_err(|e| format!("connecting to {}: {e}", self.addr))?;
@@ -677,8 +676,7 @@ impl Http {
         } else {
             String::new()
         };
-        self.log
-            .push_str(&format!("← {status}  {}{more}\n", shown.replace('\n', " ")));
+        let _ = writeln!(self.log, "← {status}  {}{more}", shown.replace('\n', " "));
         Ok(Resp {
             status,
             head: head.to_string(),
