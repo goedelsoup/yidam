@@ -846,6 +846,38 @@ fn a_one_shot_connection_answers_both_ids_and_exits_at_eof() {
     );
 }
 
+/// A second `propose` at one HEAD is refused with the repairs an agent can make or ask for,
+/// and not the CLI's `--force`, which this tool does not take (#2159).
+#[test]
+fn a_second_propose_names_only_repairs_the_caller_can_make() {
+    let repo = stage_streamflow();
+    let root = repo.path();
+    let mut client = McpClient::spawn(root);
+    let first = client.tool_json("propose", json!({}));
+    let branch = first["branch"]
+        .as_str()
+        .expect("propose reports its branch")
+        .to_string();
+
+    let result = client.call("propose", json!({}));
+    assert_eq!(result["isError"], true, "the second write ran: {result}");
+    let text = result["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.starts_with("propose-refused: "), "{text}");
+    assert!(
+        text.contains(&branch),
+        "the branch that stands is named: {text}"
+    );
+    assert!(
+        text.contains("git log --reverse"),
+        "the review is named: {text}"
+    );
+    assert!(text.contains("person"), "the repair is a person's: {text}");
+    assert!(
+        !text.contains("--force"),
+        "a flag the tool does not take: {text}"
+    );
+}
+
 /// An argument `propose` does not declare is refused before it runs, so it writes nothing
 /// (#1689). `force` is the name a caller reaching for the CLI's `--force` would send, and it
 /// used to be read as absent: the call drafted and wrote a branch as though it were not there.

@@ -454,6 +454,11 @@ fn journey_smoke_an_agent_session_writes_a_proposal_is_refused_and_reconnects() 
     );
     check!(
         j,
+        !refused.text.contains("--force"),
+        "the refusal offers no --force, which this tool does not take (#2159)",
+    );
+    check!(
+        j,
         trim(
             &j.git(&["rev-parse", &format!("refs/heads/{branch}")])
                 .stdout

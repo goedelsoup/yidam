@@ -212,6 +212,48 @@ impl Drop for TempIndex {
     }
 }
 
+/// [`write`]'s refusal of a `propose/<head>` that already stands (#2159).
+///
+/// Typed rather than a `bail!` because it has two readers who can do different things. Its
+/// `Display` is the CLI's text, addressed to a person holding `--force`. The MCP `propose`
+/// tool does not take `force` — replacing the branch discards commits nobody reviewed, and
+/// that is a person's act — so it renders [`AlreadyProposed::for_agent`] instead, which names
+/// only the repairs the caller can make or ask for. One string served to both told an agent to
+/// re-run with a flag it cannot send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlreadyProposed {
+    /// The `propose/<head>` branch that already exists.
+    pub branch: String,
+    /// What the review range starts from: the current branch, or `HEAD` when detached.
+    pub base: String,
+}
+
+impl AlreadyProposed {
+    /// The refusal for a caller that cannot replace the branch.
+    pub fn for_agent(&self) -> String {
+        let Self { branch, base } = self;
+        format!(
+            "{branch} already exists — this HEAD has been proposed on already.\n  \
+             Review it with `git log --reverse {base}..{branch}`. Replacing or rejecting it is \
+             a person's act: ask them to merge it or delete it."
+        )
+    }
+}
+
+impl std::fmt::Display for AlreadyProposed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { branch, base } = self;
+        write!(
+            f,
+            "{branch} already exists — this HEAD has been proposed on already.\n  \
+             Review it with `git log --reverse {base}..{branch}`, delete it to reject it, or \
+             re-run with --force to replace it."
+        )
+    }
+}
+
+impl std::error::Error for AlreadyProposed {}
+
 /// Write every proposal as one commit on `propose/<head>`.
 ///
 /// Refuses an existing branch unless `force`. A re-run at the same HEAD produces the same
@@ -222,12 +264,11 @@ pub fn write(root: &Path, proposals: &[Proposal], force: bool) -> Result<Written
     let (full, short) = head(root)?;
     let branch = branch_for(&short);
     if branch_exists(root, &branch) && !force {
-        bail!(
-            "{branch} already exists — this HEAD has been proposed on already.\n  \
-             Review it with `git log --reverse {}..{branch}`, delete it to reject it, or \
-             re-run with --force to replace it.",
-            current_branch(root).unwrap_or_else(|| "HEAD".into())
-        );
+        return Err(AlreadyProposed {
+            branch,
+            base: current_branch(root).unwrap_or_else(|| "HEAD".into()),
+        }
+        .into());
     }
 
     // Held for the whole function: dropping it deletes the index the commits are built from.
@@ -573,9 +614,21 @@ mod tests {
         )];
         write(root, &one, false).unwrap();
 
-        let err = write(root, &one, false).unwrap_err().to_string();
+        let refused = write(root, &one, false).unwrap_err();
+        let typed = refused
+            .downcast_ref::<AlreadyProposed>()
+            .expect("the refusal is typed, so the MCP surface can render its own text");
+        let err = refused.to_string();
         assert!(err.contains("already exists"), "{err}");
         assert!(err.contains("--force"), "the way out is named: {err}");
+
+        let agent = typed.for_agent();
+        assert!(agent.contains(&typed.branch), "{agent}");
+        assert!(agent.contains("git log --reverse"), "{agent}");
+        assert!(
+            !agent.contains("--force"),
+            "the MCP tool takes no force, so its refusal does not offer one: {agent}"
+        );
 
         write(root, &one, true).expect("--force replaces it");
     }
