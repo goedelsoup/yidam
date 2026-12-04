@@ -223,6 +223,39 @@ A class's metrics follow its columns, each with how two of its figures combine, 
 **Bound** column on its links says how many links each of its rows has, where the class
 declared it.
 
+## A calculator over the inventory
+
+Neither feed says whose network an instance is on. Each reports an instance's account and
+its network, and a shared VPC shows only when the two `owned-by` edges are read together. The
+example declares one calculator that reads them together, in
+[`capabilities.toml`](../../examples/cloud-inventory/.yidam/capabilities.toml).
+[`placement.sh`](../../examples/cloud-inventory/.yidam/capabilities/placement.sh) is handed
+the corpus as `yidam` parsed it and writes one row per instance:
+
+```console
+$ yidam run placement
+yidam run — 1 step(s) in dependency order at e237b53
+
+  ran      placement
+           stale: it has never run against this corpus
+           wrote     .yidam/computed/placement.yml
+           2dfd359  compute: placement — 2 files written at e237b53
+           on main
+
+1 step(s) ran, 0 skipped, 1 commit(s) written.
+
+Your working tree and index were not touched, which means they are now behind HEAD —
+the paths below differ from HEAD until you take them:
+
+    git restore --source=HEAD --worktree --staged -- .yidam/computed/placement.yml .yidam/runs/placement.yml
+
+Nothing was synthesized, no node was authored, and no claim was re-tagged.
+```
+
+The table lands under `.yidam/computed/` in a `compute:` commit, with a receipt naming the
+input commit. Both instances here sit on their own account's network, so `crossing_accounts`
+is 0. The step is stale again whenever the corpus or the script changes.
+
 ## What has and has not been run
 
 Everything above the warehouse is checked here: the transcripts on this page are re-run on

@@ -1,0 +1,18 @@
+# When this corpus owes something. `yidam due` reads these, and `yidam cycle` turns what is due
+# into acts.
+#
+# Two clocks are declared, and on purpose not the catalog's. The incident record is a live
+# system, so a TTL on its entry would read as stale on the day the TTL passed — and an expired
+# catalog entry is a `lint` finding, not just a due date. This corpus's gates stay at zero
+# findings, so how fresh the record is stays a reviewer's call.
+[due]
+# A question left open after the next commit that touches the corpus. A retrospective corpus
+# grows one review at a time, and a question that survives the next review without an answer
+# was not going to be answered by the review process. Saying that out loud is the clock's job.
+questions_after = 1
+
+# An open ask in `.yidam/asks/cloud-inventory/`, once the inventory has moved past its pin.
+# The inventory is a path dependency with no pin, so this clock reads `ok` and counts the asks
+# as being "to a dependency with no pin". Declared anyway: pinning the dependency is one line in
+# `tonpa.toml`, and from then on an unread answer is owed within a month.
+asks_after = 30

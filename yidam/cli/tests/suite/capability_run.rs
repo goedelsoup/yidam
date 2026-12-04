@@ -2526,26 +2526,27 @@ fn a_compute_commit_carries_the_blocks_it_made_stale() {
 /// first step's commit on the tip, whose history is not the group commit's.
 #[test]
 fn a_step_reading_a_block_its_commit_refreshes_is_fresh_as_of_that_commit() {
-    let (example, last) = every_capability()
-        .into_iter()
-        .next()
-        .expect("a capability to run");
-    let e = Example::materialize(&example);
-    let root = e.path();
     let plan_of = |out: &str| -> Vec<serde_json::Value> {
         let report: serde_json::Value = serde_json::from_str(out).unwrap();
         report["steps"].as_array().expect("a steps array").clone()
     };
-    let (out, err, code) = e.run(&["run", &last, "--dry-run", "--format", "json"]);
-    assert_eq!(code, 0, "{out}{err}");
-    let steps: Vec<String> = plan_of(&out)
-        .iter()
-        .map(|s| s["step"].as_str().expect("a step name").to_string())
-        .collect();
-    assert!(
-        steps.len() >= 2,
-        "`{last}` has no step ahead of it, so one group is not tested:\n{out}"
-    );
+    // The first capability whose plan holds two steps. Not simply the first capability: an
+    // example may declare a single calculator with nothing ahead of it (#2141), and a plan of
+    // one is the group this test is not about.
+    let (e, example, last, steps) = every_capability()
+        .into_iter()
+        .find_map(|(example, last)| {
+            let e = Example::materialize(&example);
+            let (out, err, code) = e.run(&["run", &last, "--dry-run", "--format", "json"]);
+            assert_eq!(code, 0, "{out}{err}");
+            let steps: Vec<String> = plan_of(&out)
+                .iter()
+                .map(|s| s["step"].as_str().expect("a step name").to_string())
+                .collect();
+            (steps.len() >= 2).then_some((e, example, last, steps))
+        })
+        .expect("no capability in any example has a step ahead of it, so one group is not tested");
+    let root = e.path();
 
     std::fs::write(
         root.join("PRACTICE.md"),
@@ -2604,4 +2605,88 @@ fn a_step_reading_a_block_its_commit_refreshes_is_fresh_as_of_that_commit() {
             s["step"]
         );
     }
+}
+
+/// **`examples/cloud-inventory` carries one calculator, and it runs as the example ships** (#2141).
+///
+/// The tests above discover every capability and assert what any step must do. This one asserts
+/// what this step computes, because a calculator that ran and wrote the wrong rows passes all of
+/// them. Placement is a fact the graph already holds through two typed paths: the account that
+/// owns an instance, and the account that owns the network it is attached to. Both instances in
+/// the inventory sit in a network their own account owns, so neither crosses an account.
+#[test]
+fn the_cloud_inventory_examples_calculator_places_each_instance() {
+    let e = Example::materialize("cloud-inventory");
+    let root = &e.path();
+    let (out, err, code) = e.run(&["run", "placement", "--format", "json"]);
+    assert_eq!(code, 0, "`yidam run placement` failed:\n{out}{err}");
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let steps = report["steps"].as_array().expect("a steps array");
+    assert_eq!(steps.len(), 1, "placement has nothing ahead of it: {out}");
+    assert_eq!(steps[0]["outcome"], "ran", "{out}");
+    assert_eq!(
+        steps[0]["outputs"],
+        serde_json::json!([".yidam/computed/placement.yml"]),
+        "{out}"
+    );
+    let subject = common::git::out(root, &["log", "-1", "--format=%s"]);
+    assert!(
+        subject.starts_with("compute: placement"),
+        "the run landed `{subject}`"
+    );
+
+    let text = common::git::out(root, &["show", "HEAD:.yidam/computed/placement.yml"]);
+    let table: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    let rows: Vec<(String, String, String, bool)> = table["signals"]
+        .as_sequence()
+        .expect("a signals list")
+        .iter()
+        .map(|r| {
+            let s = |k: &str| {
+                r[k].as_str()
+                    .unwrap_or_else(|| panic!("{k}: {r:?}"))
+                    .to_string()
+            };
+            (
+                s("node"),
+                s("account"),
+                s("network_account"),
+                r["crosses_account"].as_bool().expect("a bool"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                "compute-instance/api-host".to_string(),
+                "account/workloads-prod".to_string(),
+                "account/workloads-prod".to_string(),
+                false
+            ),
+            (
+                "compute-instance/build-runner".to_string(),
+                "account/platform-prod".to_string(),
+                "account/platform-prod".to_string(),
+                false
+            ),
+        ],
+        "{text}"
+    );
+    assert_eq!(table["summary"]["instances"], 2, "{text}");
+    assert_eq!(table["summary"]["crossing_accounts"], 0, "{text}");
+
+    common::git::git(
+        root,
+        &[
+            "restore",
+            "--source=HEAD",
+            "--worktree",
+            "--staged",
+            "--",
+            ".",
+        ],
+    );
+    let (out, err, code) = e.run(&["lint"]);
+    assert_eq!(code, 0, "the computed table leaves a finding:\n{out}{err}");
 }

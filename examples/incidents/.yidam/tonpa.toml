@@ -1,0 +1,14 @@
+# The cloud-inventory corpus, read where it sits.
+#
+# The incident record names services and never the hosts they run on. The inventory names hosts
+# and never the services on them. A question that needs both is a question to the other corpus,
+# so it is asked there — under `.yidam/asks/cloud-inventory/` — and nothing here links to it.
+#
+# A path dependency, as `examples/journalism` declares `property`: nothing is fetched, hashed
+# or locked, and `tonpa status` reports it `[linked]` and unpinned. That is also why the `asks`
+# clock in `yidam due` counts these asks as being "to a dependency with no pin": a working tree
+# read live has no commit to have moved past.
+#
+# The path is relative to the repository root.
+[dependencies.cloud-inventory]
+path = "../cloud-inventory"

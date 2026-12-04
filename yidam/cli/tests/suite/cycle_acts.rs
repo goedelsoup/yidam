@@ -216,3 +216,54 @@ fn a_person_act_carries_no_argv() {
         }
     }
 }
+
+/// `examples/incidents` owes acts as it ships, with nothing changed in the copy (#2141).
+///
+/// The staged streamflow above is put past its TTL to make the catalog clock due. This corpus
+/// declares `[due] questions_after` in its own `config.toml`, and its replayed history leaves
+/// its open questions past that interval. So the act `cycle` names is one the example owes as
+/// committed. It is a person act: answering a question is a resolution event, so it carries no
+/// argv, and nothing here could run it.
+///
+/// The asks clock is declared beside it and reads `ok`, because the asks go to a path dependency
+/// with no pin. It is checked so that a change making it due does not slip past this test.
+#[test]
+fn the_incidents_example_owes_a_person_act_as_committed() {
+    let e = common::Example::materialize("incidents");
+    let (out, err, code) = e.run(&["cycle", "--format", "json"]);
+    assert_eq!(code, 0, "cycle exits zero however much is owed\n{err}");
+    let report: Value = serde_json::from_str(&out).unwrap();
+
+    let questions = report["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| {
+            a["source"] == "owed"
+                && a["why"]
+                    .as_str()
+                    .is_some_and(|w| w.starts_with("the questions clock is due"))
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "incidents declares `questions_after` and owes no act for it: {:#?}",
+                acts(&report)
+            )
+        });
+    assert_eq!(questions["kind"], "person", "{questions}");
+    assert!(questions.get("argv").is_none(), "{questions}");
+
+    let owed = report["owed"].as_array().unwrap();
+    let clock = |id: &str| {
+        owed.iter()
+            .find(|c| c["id"] == id)
+            .unwrap_or_else(|| panic!("no `{id}` clock: {owed:#?}"))
+    };
+    assert_eq!(clock("questions")["state"], "due");
+    assert_eq!(
+        clock("asks")["state"],
+        "ok",
+        "the asks clock moved: {}",
+        clock("asks")
+    );
+}
