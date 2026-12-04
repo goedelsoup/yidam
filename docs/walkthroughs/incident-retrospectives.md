@@ -225,25 +225,35 @@ Asked of the corpora this one depends on:
 
 The corpus also declares when it owes something, in
 [`config.toml`](../../examples/incidents/.yidam/config.toml): an open question older than one
-commit is due. `cycle` reads every clock and names what to do next, and `--brief` cuts it to
-the acts:
+commit is due. `cycle` reads every clock and names what to do next:
 
 ```console
-$ yidam cycle --brief
-yidam cycle --brief — branch main at d81b41f6
-next:
-  1. [person] yidam open-questions  (answering one is a resolution event, not a drafted commit) — the questions clock is due — 2 of 2 open question(s) past 1 commit(s), longest 2 (.yidam/corpus/remediation/load-shed.yml)
-since the last round: no round is recorded for branch `main` — `yidam cycle --record` writes one, and until then there is nothing to compare against (which is not the same as nothing having moved)
-owed:
-  questions — 2 of 2 open question(s) past 1 commit(s), longest 2 (.yidam/corpus/remediation/load-shed.yml)
-blocking: nothing
-in flight: nothing
-Being owed is not being broken. `yidam cycle` is the full report.
+$ yidam cycle
+yidam cycle — /tmp/incidents
+
+owed
+  questions  2 of 2 open question(s) past 1 commit(s), longest 2 (.yidam/corpus/remediation/load-shed.yml)
+  (5 clock(s) have no interval declared and can never come due — `yidam due`)
+
+in flight
+  nothing in flight
+
+blocked
+  nothing is blocked
+
+next
+  owed       yidam open-questions  (answering one is a resolution event, not a drafted commit)
+             → the questions clock is due — 2 of 2 open question(s) past 1 commit(s), longest 2 (.yidam/corpus/remediation/load-shed.yml)
+  practice   this repository holds no kuten, so nothing here declares what its work is aimed at — `yidam kuten adopt <name>` declares one, and holding none is a supported state
+
+1 clock(s) due, nothing blocked.
+Being owed is not being broken. `yidam doctor` answers what is wrong, and `yidam lint` is the gate.
+The order under `next` is this command's — blocked, owed, in flight, practice — and not a kuten's: no profile declares a phase order.
 ```
 
-The questions clock is due, and the act it names is marked `[person]`: answering a question
-is a resolution event, so the act carries no command to run. The asks clock is declared too, and it
-is not due: `cloud-inventory` is a path dependency with no pin, so it cannot have moved past
+The questions clock is due, and the act it names is `yidam open-questions`: answering a
+question is a resolution event, so the act is to read them rather than to draft a commit. The
+asks clock is declared too, and it is not due: `cloud-inventory` is a path dependency with no pin, so it cannot have moved past
 what the asks were read against.
 
 ## What this example does not show
