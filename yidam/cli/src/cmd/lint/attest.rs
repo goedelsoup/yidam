@@ -172,10 +172,10 @@ fn signature_of(root: &Path, allowed: &Path, git_ref: &str) -> Option<(String, S
 /// verification time and never committed, and `yidam lint` writing into the tree it is
 /// linting would be a check with a side effect. Removed on drop, including when a check
 /// panics part-way through.
-struct Generated(std::path::PathBuf);
+pub(crate) struct Generated(pub(crate) std::path::PathBuf);
 
 impl Generated {
-    fn write(content: &str) -> Option<Self> {
+    pub(crate) fn write(content: &str) -> Option<Self> {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
