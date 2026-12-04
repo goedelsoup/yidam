@@ -10,8 +10,9 @@
 //!
 //! - no `.rs` under `yidam/cli` or `yidam/sdks/rust` writes a path into a YAML library,
 //!   outside `yidam/sdks/rust/src/yaml/`;
-//! - inside that directory, only `backend.rs` and `tests.rs` do — the tests compare the
-//!   facade against the library, which is the reason they may;
+//! - inside that directory, only `backend.rs`, `backend_saphyr.rs` and `tests.rs` do — the
+//!   tests compare the facade against the library, which is the reason they may, and
+//!   `backend_saphyr.rs` is the second backend that only tests build (change 3 of #991);
 //! - `yidam/cli/Cargo.toml` declares no YAML library in any dependency table.
 //!
 //! **What is counted as naming one:** a line holding `<crate>::`, `use <crate>` or
@@ -42,7 +43,11 @@ const LIBRARIES: &[&str] = &[
 const FACADE: &str = "yidam/sdks/rust/src/yaml";
 
 /// The files of the facade that may name a library.
-const MAY_NAME_IT: &[&str] = &["backend.rs", "tests.rs"];
+///
+/// `backend_saphyr.rs` is `#[cfg(test)]` and its crate is a dev-dependency, so the shipped
+/// build still has one parser. It is here, and not behind a looser rule, so that a third file
+/// naming a library fails this gate the way a call site does.
+const MAY_NAME_IT: &[&str] = &["backend.rs", "backend_saphyr.rs", "tests.rs"];
 
 /// The two crates whose YAML goes through the facade.
 const CRATES: &[&str] = &["yidam/cli", "yidam/sdks/rust"];
@@ -229,14 +234,27 @@ fn the_cli_declares_no_yaml_library() {
         found.join("\n")
     );
 
-    // The other half: the crate holding the facade does declare one, so the scan above is
-    // looking for something that exists.
+    // The other half: the crate holding the facade does declare them, so the scan above is
+    // looking for something that exists. One in `[dependencies]`, which is what ships, and
+    // one in `[dev-dependencies]`, which only the tests of `backend_saphyr.rs` build. A
+    // second under `[dependencies]` is a second parser in the shipped binary.
     let core = yaml_libraries_in(&manifest_of("yidam/sdks/rust"));
+    let in_table = |table: &str| -> Vec<&String> {
+        core.iter()
+            .filter(|line| line.starts_with(&format!("  [{table}] ")))
+            .collect()
+    };
     assert_eq!(
-        core.len(),
+        in_table("dependencies").len(),
         1,
         "yidam-core declares exactly the facade's backend, and declares it once: {core:?}"
     );
+    assert_eq!(
+        in_table("dev-dependencies").len(),
+        1,
+        "yidam-core declares exactly the test-only backend, and declares it once: {core:?}"
+    );
+    assert_eq!(core.len(), 2, "a YAML library in another table: {core:?}");
 }
 
 #[test]

@@ -16,8 +16,12 @@
 //! (MIT OR Apache-2.0), which every stored file was written with.
 
 mod backend;
+#[cfg(test)]
+mod backend_saphyr;
 pub mod mapping;
 mod number;
+#[cfg(test)]
+mod parser_comparison;
 #[cfg(test)]
 mod tests;
 mod value;
