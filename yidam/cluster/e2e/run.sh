@@ -148,8 +148,15 @@ kubectl apply -n argo --server-side \
   -f "https://github.com/argoproj/argo-workflows/releases/download/$ARGO_VERSION/install.yaml" >/dev/null
 # Argo adds its own `init` and `wait` containers to every pod, and takes their settings from
 # here rather than from the workflow. `restricted` requires them too (docs/cluster-runs.md).
+# The store for archived pod logs, and the controller's setting that archives to it. The logs
+# are for a person reading the kept cluster in Argo's UI; no check below reads one.
+kubectl -n argo apply -f "$HERE/artifact-store.yml"
+kubectl -n argo rollout status deployment/s3 --timeout=5m
 kubectl -n argo patch configmap workflow-controller-configmap --type merge -p "$(
-  jq -n '{data: {executor: "securityContext:\n  runAsNonRoot: true\n  allowPrivilegeEscalation: false\n  capabilities:\n    drop: [ALL]\n  seccompProfile:\n    type: RuntimeDefault\n"}}'
+  jq -n '{data: {
+    executor: "securityContext:\n  runAsNonRoot: true\n  allowPrivilegeEscalation: false\n  capabilities:\n    drop: [ALL]\n  seccompProfile:\n    type: RuntimeDefault\n",
+    artifactRepository: "archiveLogs: true\ns3:\n  endpoint: s3.argo.svc.cluster.local:9000\n  bucket: argo-logs\n  insecure: true\n  createBucketIfNotPresent: {}\n  accessKeySecret: {name: argo-artifacts, key: accessKey}\n  secretKeySecret: {name: argo-artifacts, key: secretKey}\n"
+  }}'
 )"
 kubectl -n argo rollout restart deployment/workflow-controller
 kubectl -n argo rollout status deployment/workflow-controller --timeout=5m
@@ -216,6 +223,7 @@ kubectl create namespace "$NS"
 kubectl label namespace "$NS" \
   pod-security.kubernetes.io/enforce=restricted \
   pod-security.kubernetes.io/warn=restricted
+kubectl -n "$NS" apply -f "$HERE/artifact-access.yml"
 
 # The file-vault component claims `ReadWriteMany` with no storage class, which is the cluster's
 # to provide. kind's local-path provisioner offers only `ReadWriteOnce`, so the claim is bound to
@@ -342,6 +350,11 @@ else
 fi
 admit=$(node_phase "$wf" admit)
 if [ "$admit" = Succeeded ]; then pass "admit ran"; else fail "admit did not succeed: $admit"; fi
+
+# Argo's record of the run holds a log artifact for every pod, so the UI can show each one.
+unarchived=$(kubectl -n "$NS" get workflow "$wf" -o json \
+  | jq -r '.status.nodes // {} | .[] | select(.type == "Pod" and ([.outputs.artifacts[]? | select(.name == "main-logs")] | length) == 0) | .displayName')
+if [ -z "$unarchived" ]; then pass "every pod's log was archived"; else fail "no archived log for: $unarchived"; fi
 
 MAIN=$(rgit rev-parse refs/heads/main)
 if [ "$MAIN" != "$SEED" ]; then
