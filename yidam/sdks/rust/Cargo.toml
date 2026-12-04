@@ -68,6 +68,16 @@ indexmap = "2"
 itoa = "1"
 ryu = "1"
 
+[dev-dependencies]
+# The parser #991 moves to, present for tests only. `src/yaml/backend_saphyr.rs` reads through it
+# with the option set that measured no difference over this repository's tracked YAML, and
+# `src/yaml/parser_comparison.rs` holds that comparison as a gate: every tracked document, read
+# by both backends, is the same tree or is refused by both. It is not in the shipped build, so
+# the parser a consumer gets is still `serde_yaml_ng`. Pinned exactly because the measurement
+# is of this release (2.1.0 is yanked, and 3.0.0 is still a release candidate), and change 4
+# of #991 moves it to `[dependencies]` when the backend switches.
+serde-saphyr = "=2.2.0"
+
 # Dependencies carry no debug info, for the link-count reason `yidam/cli/Cargo.toml` gives.
 # The `build_profile` gate exempted this manifest while it sat in the vendored prelude; it
 # reached it when the SDKs moved out (#1311). A profile in a published crate is read only
