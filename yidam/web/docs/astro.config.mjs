@@ -217,6 +217,7 @@ const sidebar = [
       { slug: 'rfcs/0077-covers-names-the-words-a-corpus-lacks', label: '0077 · covers names the words a corpus lacks' },
       { slug: 'rfcs/0078-a-declaration-reads-its-review-from-history', label: '0078 · a declaration reads its review from history' },
       { slug: 'rfcs/0079-rules-read-another-corpus-through-a-role', label: '0079 · rules read another corpus through a role' },
+      { slug: 'rfcs/0080-a-class-reads-its-fit-from-its-instances', label: '0080 · a class reads its fit from its instances' },
     ],
   },
   {

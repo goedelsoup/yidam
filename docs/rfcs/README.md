@@ -110,6 +110,7 @@ re-deriving it.
 | [0077](0077-covers-names-the-words-a-corpus-lacks.md) | I60 | `covers` names the words a corpus lacks (`yidam covers`, MCP `covers`) | Implemented |
 | [0078](0078-a-declaration-reads-its-review-from-history.md) | I61 | A declaration reads its review state from history (`review`) | Implemented |
 | [0079](0079-rules-read-another-corpus-through-a-role.md) | I62 | A corpus's rules read another corpus through a role, and a law checks they cannot see past it (`yidam intersect`) | Draft |
+| [0080](0080-a-class-reads-its-fit-from-its-instances.md) | I63 | A class reads its fit from what its instances carry (`yidam fit`) | Draft |
 
 ## Reading order
 
