@@ -30,6 +30,503 @@ is to run the filing task and commit.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
 
+## cli/v0.29.0
+
+### `vault gc --damaged` deletes the cached copies whose bytes are wrong
+
+**`yidam vault gc --damaged` re-hashes every cached artifact (#2198).**
+It lists each copy whose bytes do not match its digest, whether this repository names it or not.
+With `--yes` it deletes those copies, and nothing else.
+Orphans and interrupted writes are left for a plain `gc`.
+
+**It is the remedy for a damaged copy no vault holds.**
+`pull --verify` replaces a damaged copy a vault holds.
+A copy recorded `vault: none` has no such source, and plain `gc` keeps it because the corpus names it.
+After the delete, file the right bytes again with `yidam vault put`.
+
+**What changes for you: `vault verify` names the new remedy.**
+Its error now points at `gc --damaged --yes` where it said to delete by hand.
+`pull --verify` says the same for a damaged copy recorded `vault: none`.
+A script that matched the old error text needs the new wording.
+
+### `vault pull --verify` replaces a damaged cached artifact
+
+**`yidam vault pull --verify` re-hashes each cached artifact before it skips it (#2192).**
+A copy whose bytes no longer match its digest is fetched again from its vault.
+The fresh copy replaces the damaged one in the cache.
+A plain `pull` still counts any cached copy as held, without reading it.
+
+**A damaged copy no vault holds stays in place.**
+The run names it and exits non-zero, so you can delete it and file the right bytes again.
+
+**What changes for you: `vault verify` names the new remedy.**
+Its error now points at `pull --verify` instead of a manual delete.
+A script that matched the old error text needs the new wording.
+
+### Materialize refuses a damaged artifact
+
+**`vault materialize` re-hashes each cached artifact and refuses one that no longer matches its digest (#2164).**
+
+It places nothing for that artifact and removes the file an earlier run placed for it.
+It names the cache's copy on stderr and exits non-zero with the remedy `vault verify` gives.
+Delete that copy, then run `vault pull`: the cache counts a damaged copy as held.
+Stdout still lists only the paths placed, and a run with nothing damaged prints what it did before.
+
+### MCP propose refusal names no --force
+
+**The MCP `propose` tool no longer advises `--force` when its branch already exists (#2159).**
+
+The tool takes no `force`, so the refusal names the review command instead.
+It says replacing or rejecting the branch is a person's act: merge it or delete it.
+The refusal still begins `propose-refused`, and the CLI text is unchanged.
+
+### gather asks a pinned path dependency
+
+**`yidam gather` asks a path dependency pinned with `rev` instead of refusing it (#2153).**
+
+It reads the copy under `.yidam/tonpa/<name>/` and cites the commit the lock pins.
+A copy that no longer matches its lock entry is refused, naming `yidam tonpa install`.
+A path dependency with no `rev` is still refused, as a working tree has no commit to cite.
+A cluster gather refuses a pinned path, because an asker has no bundle to fetch for it.
+
+### A vault can live inside the repository
+
+**A `file:` vault url with no slashes names a directory inside the repository (#2148).**
+
+`url = "file:vault"` names `vault/` beside `.yidam/`, in every copy of the repository.
+The path is read from the repository root, not the working directory.
+A path that leaves the repository with `..` is refused.
+`file:/path`, one slash short of absolute, is refused rather than guessed at.
+A cluster run refuses a relative vault, because a pod mounts its vault at an absolute path.
+`yidam vault list` shows the absolute path the url resolved to.
+
+### An edge target that is not a string is an error
+
+**`yidam lint` gains `edge-target-not-a-string`, an error that gates (#2102).**
+It reports a class file whose edge writes `target:` as a number, a boolean, a list or a mapping.
+Such a value names no class.
+The CLI gate read it as a class spelled that way, and the SDKs read it as any class.
+
+A corpus that declares one now fails `yidam lint`.
+Write the class's name, in quotes if it is spelled like a number or a boolean.
+An edge with no `target:` is not reported.
+
+### `[object] paths` takes `!` exceptions
+
+**A glob in `[object] paths` that starts with `!` gives what it covers back to the corpus (#2078).**
+
+Before, the register could not leave out one directory inside the artifact.
+A run that commits derived files into the site meant listing every other part of the site by hand.
+Now `paths = ["web", "!web/src/feeds"]` says the site is artifact except its feeds.
+An exception wins in any order, and nothing beneath it can be claimed back.
+A capability may declare `writes` inside an exception.
+A `writes` glob reaching the rest of the artifact is still refused.
+
+**What changes for you: nothing to do.**
+A repository that hand-listed its artifact to carve out a directory can collapse the list.
+Doing so moves commits between registers, so `kuten check` and `practice` may read differently.
+
+### A step that reads a block its own commit refreshes is fresh after the run
+
+**`yidam run` invokes a step again when its commit's REGEN fold rewrites a file the step reads (#2072).**
+
+Before, the receipt named that file as it stood before the fold.
+`yidam doctor` then reported the step stale as of the commit that ran it.
+The next run invoked it again, reproduced the receipt, and wrote a note.
+Now the second invocation reads the file as the commit lands it, and that receipt is the one committed.
+A block that moves with every receipt cannot settle, and the run names the file to leave out.
+
+**What changes for you: nothing to do.**
+If you narrowed a step's `reads` to leave out a file holding a REGEN block, you may widen it again.
+A run of such a step may invoke it more than once.
+
+### The scaffold's `.gitignore` now ignores `.yidam/embeddings/`
+
+**`yidam embed` writes one record per node and per catalog source, and `git add -A` would have staged them all (#2066).**
+
+`sadhana/root/gitignore` already ignored `.yidam/index/`, the other half of the same build.
+It now ignores `.yidam/embeddings/` too.
+
+**What changes for you: a re-vendor does not carry `.gitignore`, so add the line yourself.**
+Add `.yidam/embeddings/` to your repository's `.gitignore`.
+New derivations get it from the scaffold.
+Nothing in `.yidam/embeddings/` was ever meant to be committed, so if you already committed it, `git rm -r --cached .yidam/embeddings/`.
+
+### A local index no longer counts a restored file as changed
+
+**A local index's stale count now compares against the commit it was built from (#2064).**
+
+Before, any corpus file written after the build counted, whatever its bytes.
+A `git checkout --` or a branch switched away and back raised the count.
+Now a file counts when it differs from the indexed commit and was written since the build.
+A deleted file counts too.
+
+**What changes for you: nothing to do.**
+`yidam doctor`, `yidam index-status` and the `due` index clock may report fewer stale files.
+A `[due] index_after` clock may come due later than it did.
+An index with no recorded commit is still judged by modification time.
+
+### A node can say an edge its class authors is absent on purpose
+
+**`only-instance-of` now reads a node's `withholds:` list (#2052).**
+
+Each entry names a `relationship:` the node's class authors and a `span:`.
+The span quotes the sentence of the node's own prose that says why the edge would be false.
+The finding stops naming a relationship withheld that way.
+Once every relationship the class authors is withheld, the node is not reported.
+
+**What changes for you: a node left bare on purpose can say so, with its reason.**
+Write the reason in the node's prose first, then quote it under `withholds:`.
+An entry whose span the prose does not hold withholds nothing, and the finding names it.
+
+A corpus that writes no `withholds:` sees no change.
+`yidam-core` 0.17, the Python and TypeScript SDKs 0.14 and parity 0.27 read the new field.
+
+### An edge into an open question is no longer measured against it
+
+**`edge-standing-unheld` now skips an endpoint whose `label` begins with `?` (#2051).**
+
+A question's claim property says whether it is answered.
+It does not say how well the corpus knows what bears on it.
+So a `verified` edge from a measure into an open question is no longer reported.
+The other end is still compared, as before.
+
+**What changes for you: mark an open question's label with `?` to take its edges out of the check.**
+Quote the label, as `.yidam/.vendor/prelude/GRAPH.md` says.
+Take the `?` off when the question closes.
+
+A corpus that writes no `?` sees no change.
+The marker still gates nothing, and no check reports a missing one.
+
+### A number after "at" is no longer read as a commit
+
+**`prose-commit-unpinned` no longer reports a decimal number that resolves nowhere (#2050).**
+
+"Gauged at 04187100" names a stream gauge, not a commit.
+A token of digits only, found in no repository, is now left alone.
+A site number, a FIPS code or a compact date no longer needs rewording.
+
+**What changes for you: nothing to do.**
+A token with a letter `a` to `f` that resolves nowhere is still reported.
+A number that resolves in a `path` dependency is still reported, with its owner.
+Prose reworded to avoid the warning can stay as it is.
+
+### A declared table may open with `#` lines
+
+**Every reader of a declared table now skips the `#` and blank lines a file opens with (#2033, RFC-0059).**
+
+The header is the first line after them.
+`lint`, `yidam run`, a `#row=` link, `catalog-profile` and both kits read it the same way.
+A finding names the line of the file, so a header mismatch is reported on the header's line.
+A kit numbers a TSV row by its line in the file, too.
+
+**What changes for you: a dataset whose file opens with `#` lines can now be declared.**
+`catalog-profile` no longer refuses such a file.
+Its draft says which line it read as the header.
+
+A header that is commented out is not read.
+Uncomment that one line, or the first data line is taken as the header and `lint` reports it.
+
+A `#` line after the header is still a row, so `table-shape` still reports it.
+Move such notes above the header, or into the catalog entry.
+
+Both kits are vendored under `.yidam/.vendor/prelude/kit/`, so your next re-vendor brings the new ones.
+Until then a step's kit still takes line 1 as the header.
+
+### A declaration carries its review, read from git history
+
+**MCP contract 0.46.0 adds an optional `review` to each `licensed_edges` edge (Refs #1914).**
+
+The `yidam graph` JSON report adds the same optional `review` to classes, properties and edges.
+It holds a `state` of `drafted`, `attested` or `unattested`, and the `commit` that wrote the declaration.
+Nothing is stored in a class file. The field is derived from git history and omitted where history cannot say.
+
+**What changes for you: nothing to do.**
+A consumer that validates with `additionalProperties: false` against an old schema copy must take the new one.
+`attested` depends on the reading clone's signing configuration, and it gates nothing.
+
+### The warehouse export writes DuckDB too
+
+**`export --format warehouse --dialect duckdb` writes the contract in DuckDB's SQL (#1912, RFC-0074).**
+
+It writes the DDL, each migration, the breaking file, the feeds and the corpus load.
+Without `--dialect`, the export writes what it wrote before.
+
+**What changes for you: nothing, unless you want DuckDB.**
+A feed file may now carry `dialect: duckdb`, and a feed without it is BigQuery's.
+A DuckDB export lists a BigQuery feed as not rendered, and the reverse.
+
+Each export folder holds one dialect, under `ddl/bigquery/` or `ddl/duckdb/`.
+An export of the other dialect into a folder is refused, naming both.
+Use a second `--out` folder to try DuckDB beside BigQuery.
+
+A refused type change now names the contract's types, `float` and `string`, not BigQuery's.
+
+### Two nodes of one kind that cannot be told apart are now reported
+
+**`label-shared` and `class-shape-shared` are new warnings (#1911).**
+
+`label-shared` reports two instances of one class whose labels match.
+It reports two classes whose labels match the same way.
+Case and prose punctuation are folded; signs, digits, decimal points and a leading `?` are kept.
+So `+0.02` and `−0.02` are two labels, and `ρ²` and `ρ` are two labels.
+Instances of different classes are never compared, and a class is never compared with an instance.
+A pair is not reported once either links the other.
+
+`class-shape-shared` reports two classes that declare the same properties and the same edges.
+A class declaring no properties is not compared.
+
+**What changes for you: a corpus that slices one measure several ways under one label sees warnings.**
+Each such instance gets one `label-shared` warning, naming its twins.
+Warnings do not gate.
+Put what tells them apart in the label, link the two if they are related, or merge them.
+For `class-shape-shared`, declare the property or edge that differs, or merge the classes.
+
+A corpus with no shared labels and no two classes of one shape sees no change.
+
+### `catalog-profile` drafts a table's declaration
+
+**`yidam catalog-profile <entry>` reads a dataset's TSV or CSV whole and prints a draft of its `columns:` and `key:` (#1908).**
+
+The entry's one `file` location must name a tracked `.tsv` or `.csv`.
+Each column gets a type, `required`, and closed `values:` where few values repeat.
+A key is drafted only on ten or more rows, and only when one column or pair is unique.
+Each line carries its counts as a comment, so a person can judge it.
+The draft is held to the file before it is printed, and one `lint` would reject is refused.
+
+**What changes for you: nothing until you run it.**
+It writes nothing. Paste the draft into the entry yourself, and `lint` then holds the file to it.
+
+### `bench` goals can expect an absence
+
+**A goal in `.yidam/bench/goals.yml` can now have "nothing" as its correct answer (#1907).**
+
+Before, `bench` refused a goal with an empty `expect`, so a goal set could only ask answerable questions.
+A negative goal carries no `expect`.
+It carries `expect_absent:` with one of the absence codes `yidam query` reports.
+The anchored arm passes when it returns nothing and gives that code.
+The flat arm has no verdict on the index route, and is scored under `--keyword`.
+These goals are in none of the means, and the summary counts them on their own line.
+See [Measuring the corpus](cli-reference.md#measuring-the-corpus).
+
+**What changes for you: nothing to do.**
+A goal set with no negative goal reads and scores as before.
+The JSON report gains `expect_absent` on each goal and `negative` in the summary, both null there.
+A goal set that uses `expect_absent` fails to parse on an older build.
+
+### `covers` says which words of a question the corpus names
+
+**A new core MCP tool, `covers`, says which words of a question the corpus has no name for (#1906).**
+
+**Its twin is the new command `yidam covers "<question>"`.**
+
+The MCP contract moves from 0.43.0 to 0.44.0.
+The tool reads names only: classes, properties, relationships, node labels and slugs.
+It reads no description, makes no model call and makes no retrieval call.
+A pass is advisory and does not mean the question is answerable.
+
+**The call record gains an `unmatched` key on every line.**
+It counts the words of a `covers` question that matched no name, and is null for every other tool.
+It never holds the words.
+
+**What changes for you: nothing, unless a reader of the call record rejects an unknown key.**
+Such a reader must now accept `unmatched`.
+A client that never calls `covers` sees one more tool in the listing.
+
+### A node or a class can declare the other names it goes by
+
+**`aliases:` is read on nodes and classes, and `alias-declaration-invalid` checks it (#1905).**
+
+Each entry is a string, or a `name` with a `kind` of `former` or `abbreviation`.
+A class may also name `alias_properties:`, properties whose values are further names.
+Names are compared as labels are, with case and prose punctuation folded.
+A full stop or apostrophe joins, so `U.A.W.` is `UAW`.
+Signs, digits and symbols are kept, so `AT&T` is not `ATT`.
+
+**What changes for you: a wrong alias is reported, and on a class it gates.**
+An unreadable entry, an empty name, punctuation alone, or one equal to the label or another alias is a finding.
+An `alias_properties:` entry must name a declared `string` or list-of-`string` property.
+It must not name a `retrievable:` one.
+An instance's finding is a warning, and a class's finding is an error.
+
+**`alias-collides` reports an alias that is already another name (#1905).**
+An instance alias equal to another same-class node's label, alias or slug is a warning.
+A class alias equal to another class's name, label or alias is an error.
+The two scopes never cross, and an entry already reported as invalid is not compared.
+
+A corpus that writes no `aliases:` and no `alias_properties:` sees no change.
+`yidam-core` 0.18, the Python and TypeScript SDKs 0.15 and parity 0.28 read the new field.
+
+**A `class` argument may name a class by one of its aliases (#1905).**
+`retrieve`, `list_nodes`, `claims` and `licensed_edges` try the class name first, then each kept alias.
+An answer that went through an alias carries `class_resolved_from`, the argument as written.
+An alias two classes share is rejected as `unknown-class`, naming both classes.
+`yidam retrieve --class` resolves the same way.
+
+**Reads carry the other names (#1905).**
+`get_node` serves `aliases`, the node's own entries and its class's `alias_properties:` values.
+Each entry is `{name}`, with `kind` when it declares one.
+`licensed_edges` lists the class's own `aliases`.
+A `retrieve` result carries `matched_alias` when one of its aliases is the whole query.
+It is null otherwise, and it never changes the rank.
+`yidam graph --format json` gives `nodes[].aliases` and `classes[].aliases` when they are not empty.
+The MCP contract moves from 0.44.0 to 0.45.0.
+
+**`export-rdf` writes aliases as SKOS labels (#1905).**
+A node or class alias is a `skos:altLabel` in both Turtle and JSON-LD.
+A `former` alias is a `skos:hiddenLabel` instead.
+A node's labels include its class's `alias_properties:` values; a class's own are not inherited.
+A corpus with no aliases exports exactly what it did.
+
+**The embed text carries a node's other names (#1905).**
+`yidam embed` writes them right after the label, as `(also <names>)`.
+They are the node's `aliases:` and its class's `alias_properties:` values.
+Only a node's first passage carries them, and a class's own aliases are not embedded.
+`embed.config.json` moves to `format_version` "3" and records `"aliases": "after-label"`.
+
+**What changes for you: an existing index must be rebuilt.**
+Run `yidam embed && yidam index-build`, since `index-build` alone reuses the old text.
+Until then the index still reads, and `yidam doctor` warns that it predates aliases.
+`yidam index-push` refuses a remote index built before this, so push to a new one.
+A corpus that declares no aliases embeds exactly the text it did.
+
+### `initialize` now returns `instructions`
+
+**The MCP handshake carries an `instructions` string saying which tool to start from and how the rest sequence (#1904).**
+
+The MCP contract moves from 0.41.1 to 0.42.0.
+The string is `tools.json`'s own top-level `instructions`, the same for every corpus and tier.
+It names `retrieve` as the place to start and `estimate` as the call before `query` or `pack`.
+It says an empty answer carries an `absence` code, and that `propose` is the one tool that writes.
+It points at `capabilities.yidam` for what this server backs and does not restate it.
+
+**What changes for you: nothing, unless a client shows `instructions` to its model.**
+Such a client now sends about two hundred more words at connect time.
+A client that ignores the field is unaffected, and no tool, argument or answer moves.
+
+### An instance's links are counted against its class's edge bounds
+
+**Two checks count each instance's links against an edge's `cardinality:` (#1903).**
+They count distinct nodes of a target class, leaving an instance for `out` and arriving for `in`.
+
+`edge-cardinality-exceeded` is an error and gates.
+It fires when an instance reaches more than one node through a `one` or `zero-or-one` edge.
+A corpus that declares a bound its links already break fails the gate on the first lint.
+Remove the extra links, or declare the bound `many` or `one-or-more`.
+
+`edge-cardinality-unmet` warns when an instance reaches no node through a `one` or `one-or-more` edge.
+It does not gate.
+
+A class that declares no `cardinality:` sees neither check.
+
+### A class may declare its metrics, and an edge how many
+
+**A class file may carry `metrics:`, and an edge may carry `cardinality:` (#1902, #1903).**
+A metric names an `aggregate`, the `number` it is taken `over`, and the `string` it is grouped `by`.
+A `cardinality` is `one`, `zero-or-one`, `one-or-more` or `many`.
+Both are optional, so nothing is owed by an existing corpus.
+
+Three checks judge the declarations.
+`metric-declaration-invalid` and `edge-cardinality-invalid` are errors and gate.
+`metric-sums-a-ratio` warns on a `sum` over a property whose `unit:` is a percent or ratio.
+It does not gate.
+
+`yidam migrate property` now rewrites a metric's `over:` and `by:` with the property.
+`yidam migrate retype` refuses a change that would leave a metric invalid, and names the metric.
+
+The SDKs read both keys: yidam-core 0.16.0, and the TypeScript and Python SDKs 0.13.0.
+The parity suite is 0.26.0.
+
+### A class's metrics and an edge's bound reach the warehouse and TextQL exports
+
+**`yidam export --format warehouse` writes a class's `metrics:` and its edges' `cardinality:` into `contract.json` (#1902, #1903).**
+A class table gains `metrics`, one entry per metric the class declares.
+Each names its `aggregate`, `over` and `by`, the `unit` of its property, and its `description`.
+The table also gains `cardinality`, one entry per edge the class declares with a bound.
+Each names the `relationship`, `direction`, `targets` and the bound.
+A table that declares neither is written as before, and `format_version` stays 1.
+Neither key adds a column, so no DDL changes.
+A metric or bound that `yidam lint` rejects is left out, and the export prints it as `not exported`.
+
+**`--format textql` writes a Metrics section on each class page that has one.**
+It follows Columns and says how two of a metric's figures combine.
+Links gains a Bound column where the class declared a bound.
+A page whose class declares neither is unchanged.
+
+**Some later edits are now refused as breaking, as a removed column is.**
+Removing a metric, or changing its `aggregate`, `over` or `by`, is refused.
+A metric that becomes invalid reads as removed and is refused too.
+Loosening a bound is refused: `one` to anything else, or `zero-or-one` to `one-or-more` or `many`.
+So is `one-or-more` to `zero-or-one` or `many`, or removing any of those three.
+Adding a metric, editing its description, or tightening a bound is not a change.
+`--allow-breaking` records each under `ddl/bigquery/breaking/` with a reason and no statement.
+BigQuery holds neither a metric nor a bound, so there is no statement to write.
+
+### The graph report and licensed_edges show the declarations
+
+**`yidam graph --format json` carries a class's metrics and an edge's bound (#1902, #1903).**
+Each class may gain `classes[].metrics`, and each edge `classes[].edges[].cardinality`.
+A metric is listed when it has a name, even one `lint` reports.
+It carries the `unit` of the property it is taken `over`, except on a `count`.
+A class that declares neither emits exactly what it emitted before.
+
+The MCP tool `licensed_edges` gives each edge its `cardinality` when it declares one.
+An edge without one has no `cardinality` key, rather than a null.
+The MCP contract moves from 0.42.0 to 0.43.0.
+
+### `cluster network-policy` can write Cilium policies
+
+**`--flavour cilium` writes `CiliumNetworkPolicy`, naming the remote and the vault by host (#1255).**
+
+`--remote <URL>` names the git remote for that flavour, and overrides `[cluster] remote`.
+The default, `--flavour plain`, is the output you have today, unchanged.
+
+**What changes for you: nothing, unless you run Cilium and want names instead of CIDRs.**
+Regenerate with `--flavour cilium`, and list the new file in place of the old one.
+You can then drop the `executor`, `vault` and `sts` lists from `[cluster.egress]`.
+Keep `remote`, since the internet pods still take it as an `except` list.
+The flavour refuses `--executor`, `--vault-cidr` and `--sts-cidr`.
+
+### A procedure two repositories wrote is not sent upstream whole as a skill
+
+**A new guideline, `repeated-procedures.md`, says where a repeated procedure goes (#1183).**
+It names four homes: a domain function, a calculator, a rule, or a skill.
+Only the judgment no function computes and no rule decides is a skill.
+`upstream.md` and `.yidam/skills/README.md` now send a repeated procedure through it.
+
+**The economics domain gains `deflate`.**
+It multiplies a nominal value by the ratio of two index values, and holds no index data.
+Your own calculator chooses the index and aligns the periods, then calls it.
+
+**What changes for you: read the guideline before filing a `from:derived-skill` report.**
+The vendor update does not rewrite an existing `.yidam/skills/README.md`.
+Its old sentence sends a repeated skill upstream whole; edit it by hand if you want the new route.
+
+### Building from source needs Rust 1.89
+
+**The minimum Rust version moves from 1.88 to 1.89, and `yidam-core` moves to 0.19.0 (#991).**
+The toolchain this repository pins moved with it, so every build still verifies the floor.
+
+A released binary is unaffected.
+`cargo install yidam` and a source build now need Rust 1.89 or newer.
+On an older toolchain, cargo resolves `yidam-core` 0.18 and nothing newer.
+Your next re-vendor brings the 1.89 pin in `mise.yidam.toml`, which a source build of your pin uses.
+
+### `yidam-core` reads YAML through its own `yaml` module
+
+**`yidam-core` 0.19.0 adds `yidam_core::yaml`, and five public items now name its types (#991).**
+Nothing is read or written differently, because the same parser and emitter sit underneath.
+A corpus, a receipt and every report are byte for byte what they were.
+
+A released binary needs nothing from you.
+
+**What changes for you: only Rust code of your own that depends on `yidam-core`.**
+`CorpusLink.claim_tag` holds a `yaml::Value`.
+`CorpusInstance.properties` and `CorpusInstance.extra` hold a `yaml::Mapping`.
+`alias::shape` and `alias::alias_verdicts` take the same two types.
+Where your code touches those, write `yidam_core::yaml::` in place of `serde_yaml::`.
+The types keep their method names, so nothing else in that code moves.
+
 ## cli/v0.28.0
 
 ### A `tonpa.toml` that does not load stops `due`
