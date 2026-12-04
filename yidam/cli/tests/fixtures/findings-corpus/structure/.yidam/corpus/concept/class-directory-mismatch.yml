@@ -1,0 +1,6 @@
+class: measure
+label: Class Directory Mismatch
+description: A measure filed under the concept directory.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

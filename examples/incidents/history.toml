@@ -71,3 +71,8 @@ paths = [".yidam/corpus/incident/2026-07-partial-checkout-degradation.yml"]
 message = "decide: contributing factors, and what a remediation's tag is about"
 date = "2026-08-01T12:00:00+00:00"
 paths = [".yidam/decisions", ".yidam/skills"]
+
+[[commit]]
+message = "open: two questions to the cloud inventory, about where the services run"
+date = "2026-08-12T10:30:00+00:00"
+paths = [".yidam/tonpa.toml", ".yidam/asks", ".yidam/config.toml"]

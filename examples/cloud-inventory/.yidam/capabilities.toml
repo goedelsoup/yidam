@@ -1,0 +1,23 @@
+# What may run in this corpus, what it may read, and what it may write.
+#
+# One entry. `placement` answers a question the inventory feeds do not: whether each instance
+# sits on a network its own account owns. Both feeds report an instance's account and its
+# network, and neither reports whose network that is. A shared VPC, or a peering somebody made
+# by hand, is an instance in one account on another account's network, and it shows up only
+# when the two `owned-by` edges are read together.
+#
+# It is a calculator: every value it writes is derived from bytes already committed, so an
+# unchanged corpus computes an unchanged answer and it declares no `ageing_days`. A connector
+# that refreshed the inventory from a cloud would declare one, and `the-fleet-arrives-by-feed`
+# is why this example ships none.
+#
+# `reads` names `.yidam/corpus/**`, so the step is handed `$YIDAM_GRAPH`, the corpus as `yidam`
+# parsed it with every link resolved. It names `.yidam/capabilities/**` because the step runs in
+# a scratch tree holding only what it reads, and its own script is one of those files.
+
+[capability.placement]
+kind   = "calculator"
+run    = ["sh", ".yidam/capabilities/placement.sh"]
+reads  = [".yidam/corpus/**", ".yidam/capabilities/**"]
+writes = [".yidam/computed/**"]
+verb   = "compute"

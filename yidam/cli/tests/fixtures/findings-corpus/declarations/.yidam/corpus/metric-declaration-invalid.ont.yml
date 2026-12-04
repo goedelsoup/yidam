@@ -1,0 +1,13 @@
+class: metric-declaration-invalid
+label: Metric declaration invalid
+description: A class that sums a date.
+properties:
+  - name: reported
+    type: date
+    description: When it was published.
+metrics:
+  - name: total_reported
+    aggregate: sum
+    over: reported
+    description: Summed over a date, which no sum can add.
+edges: []

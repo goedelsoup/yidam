@@ -1,0 +1,10 @@
+class: report
+label: Coined relationship
+description: A report linked by a relationship its class does not declare.
+links:
+  - target: ../report/first.yml
+    relationship: follows
+  - target: ../report/second.yml
+    relationship: mentions
+properties:
+  cases: 5

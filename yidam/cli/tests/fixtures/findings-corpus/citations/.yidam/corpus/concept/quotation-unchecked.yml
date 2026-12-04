@@ -1,0 +1,10 @@
+class: concept
+label: Quotation unchecked
+description: The positive case for quotation-unchecked.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to
+properties:
+  anchors:
+    of: walk-diagram
+    span: a node is reached by following its links

@@ -1,0 +1,5 @@
+class: office
+label: Sheriff
+description: An office two tenures hold over the same years.
+properties:
+  line_complete: "false"

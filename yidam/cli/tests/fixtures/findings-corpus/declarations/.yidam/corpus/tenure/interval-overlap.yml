@@ -1,0 +1,9 @@
+class: tenure
+label: interval-overlap
+description: A second sheriff, who began before the first ended.
+links:
+  - target: ../office/sheriff.yml
+    relationship: of-office
+properties:
+  began: "1890"
+  ended: "1894"

@@ -1,0 +1,14 @@
+class: metric-sums-a-ratio
+label: Metric sums a ratio
+description: A class that sums a percentage.
+properties:
+  - name: share
+    type: number
+    unit: percent
+    description: The share of cases, as a percentage.
+metrics:
+  - name: total_share
+    aggregate: sum
+    over: share
+    description: Two regions at forty percent are not at eighty.
+edges: []

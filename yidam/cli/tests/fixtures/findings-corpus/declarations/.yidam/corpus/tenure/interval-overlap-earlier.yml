@@ -1,0 +1,9 @@
+class: tenure
+label: interval-overlap-earlier
+description: The first sheriff.
+links:
+  - target: ../office/sheriff.yml
+    relationship: of-office
+properties:
+  began: "1889"
+  ended: "1893"

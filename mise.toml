@@ -994,7 +994,7 @@ description = "Full-feature CI for the yidam CLI (all optional features, and the
 run = [
   "cargo fmt --all --manifest-path yidam/cli/Cargo.toml -- --check",
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked -- -D warnings",
-  "cargo nextest run --config-file .config/nextest.toml --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked",
+  "cargo nextest run --config-file .config/nextest.toml --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked --ignore-default-filter",
   "cargo test --doc --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked",
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --all-features --locked -- -D warnings",
   "cargo test --doc --manifest-path yidam/cli/Cargo.toml --all-features --locked",

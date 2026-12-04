@@ -1,0 +1,10 @@
+[[package]]
+name = "upstream"
+url = "https://example.invalid/upstream/bundle.yiz"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+commit = "0123456789abcdef0123456789abcdef01234567"
+
+[[package]]
+name = "bare"
+url = "https://example.invalid/bare/bundle.yiz"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"

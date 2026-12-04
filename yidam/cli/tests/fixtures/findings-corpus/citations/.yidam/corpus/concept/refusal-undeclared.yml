@@ -1,0 +1,9 @@
+class: concept
+label: Refusal undeclared
+description: |
+  The positive case for refusal-undeclared.
+
+  [open] The links do not say whether the walk ends.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to

@@ -1,0 +1,8 @@
+class: property-type-unknown
+label: Property type unknown
+description: A class whose property has a type nothing reads.
+properties:
+  - name: effect
+    type: effect
+    description: A coined type.
+edges: []

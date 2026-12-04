@@ -1,0 +1,9 @@
+class: edge-cardinality-invalid
+label: Edge cardinality invalid
+description: A class whose edge bound is outside the four.
+edges:
+  - relationship: follows
+    target: edge-cardinality-invalid
+    direction: out
+    cardinality: exactly-one
+    description: A bound no reader knows.

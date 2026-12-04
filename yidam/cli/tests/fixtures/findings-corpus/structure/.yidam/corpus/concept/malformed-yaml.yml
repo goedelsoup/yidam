@@ -1,0 +1,6 @@
+class: concept
+label: Malformed YAML
+description: A flow sequence that is opened and never closed.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: [relates-to

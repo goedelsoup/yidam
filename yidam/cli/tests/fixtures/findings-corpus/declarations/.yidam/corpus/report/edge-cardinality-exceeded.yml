@@ -1,0 +1,10 @@
+class: report
+label: Two predecessors
+description: A report that supersedes two others, where its class allows exactly one.
+links:
+  - target: ../report/first.yml
+    relationship: follows
+  - target: ../report/second.yml
+    relationship: follows
+properties:
+  cases: 7

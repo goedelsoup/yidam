@@ -1,0 +1,12 @@
+class: gauge
+label: Gauge
+description: A copy of the measure class under another name, declaring the same contract.
+properties:
+  - name: unit
+    type: string
+    description: The unit the gauge reads in.
+edges:
+  - relationship: measures
+    target: concept
+    direction: out
+    description: The concept the gauge reads.

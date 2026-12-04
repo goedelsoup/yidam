@@ -481,3 +481,42 @@ fn every_emitted_field_is_declared_in_the_schema() {
         }
     }
 }
+
+/// `examples/property` ships the sources it has named and not read as a bibliography (#2141).
+///
+/// The fixtures above are bibliographies of nothing. This one belongs to a worked example, so
+/// what is asserted is that a reader running the README's command gets one catalog entry per
+/// record, each marked as not yet obtained, and that the corpus still lints clean once they are
+/// merged: an unread source is a catalog entry, not a finding.
+#[test]
+fn the_property_examples_bibliography_drafts_its_unread_sources() {
+    let e = common::Example::materialize("property");
+    let root = &e.path();
+    let (code, r) = import(root, &root.join("sources-to-read.bib"), &[]);
+    assert_eq!(code, 0, "{r}");
+    assert_eq!(r["import"]["from"], "bibtex");
+    let want = [
+        "vantry-microfilm-inventory",
+        "vantry-probate-index",
+        "brightwater-addition-plat",
+    ];
+    assert_eq!(keys(&r, "entries"), want);
+    assert!(keys(&r, "refused").is_empty(), "{r}");
+
+    let branch = branch(&r);
+    let short = git(root, &["rev-parse", "--short", "HEAD"]);
+    assert_eq!(branch, format!("propose/import/sources-to-read/{short}"));
+    assert_eq!(
+        git(root, &["log", "-1", "--format=%s", &branch]),
+        "catalog: 3 entries from sources-to-read.bib"
+    );
+    for key in want {
+        let text = show(root, &branch, &format!(".yidam/catalog/{key}.md"));
+        assert!(text.contains("obtained: false\n"), "{key}:\n{text}");
+    }
+
+    git(root, &["merge", "-q", "--ff-only", &branch]);
+    let (out, err, code) = e.run(&["lint"]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("0 finding(s)"), "{out}");
+}

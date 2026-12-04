@@ -1,0 +1,20 @@
+class: tenure
+label: Tenure
+description: One holder's time in one office.
+properties:
+  - name: began
+    type: date
+    description: When the tenure began.
+  - name: ended
+    type: date
+    description: When the tenure ended.
+interval:
+  start: began
+  end: ended
+  exclusive_over: of-office
+  complete: line_complete
+edges:
+  - relationship: of-office
+    target: office
+    direction: out
+    description: The office the tenure holds.

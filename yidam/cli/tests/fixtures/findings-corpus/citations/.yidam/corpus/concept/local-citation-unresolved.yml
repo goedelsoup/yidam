@@ -1,0 +1,9 @@
+class: concept
+label: Local citation unresolved
+description: The positive case for local-citation-unresolved.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to
+cites:
+  - node: concept/walk
+    span: following its links

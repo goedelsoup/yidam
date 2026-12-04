@@ -1,0 +1,8 @@
+class: concept
+label: Claim Property Undeclared
+description: A concept spelling a standing in a property its class did not declare as a claim.
+properties:
+  status: verified
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

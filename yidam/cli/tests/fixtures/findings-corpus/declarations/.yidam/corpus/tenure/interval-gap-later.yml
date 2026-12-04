@@ -1,0 +1,9 @@
+class: tenure
+label: interval-gap-later
+description: The second auditor, a year after the first left.
+links:
+  - target: ../office/interval-gap.yml
+    relationship: of-office
+properties:
+  began: "1894"
+  ended: "1897"
