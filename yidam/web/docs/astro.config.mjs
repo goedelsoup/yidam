@@ -214,6 +214,7 @@ const sidebar = [
       { slug: 'rfcs/0074-duckdb-is-the-second-warehouse-dialect', label: '0074 · duckdb is the second warehouse dialect' },
       { slug: 'rfcs/0075-a-skill-declares-where-it-stops', label: '0075 · a skill declares where it stops' },
       { slug: 'rfcs/0076-a-node-or-class-declares-other-names', label: '0076 · a node or class declares other names' },
+      { slug: 'rfcs/0077-covers-names-the-words-a-corpus-lacks', label: '0077 · covers names the words a corpus lacks' },
     ],
   },
   {
