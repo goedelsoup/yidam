@@ -196,7 +196,7 @@ fn fetch_get(
         // allowed to count as present. A store that hands back the wrong bytes under a name
         // is exactly what content addressing exists to catch, and catching it after the fact
         // would mean a corrupt artifact had already been readable.
-        fetch_into(store.as_ref(), cache, hash, |got| {
+        fetch_into(store.as_ref(), cache, hash, false, |got| {
             anyhow::anyhow!(
                 "vault `{name}` returned bytes that are not {hash}.\n  \
                  asked for {hash}\n  \

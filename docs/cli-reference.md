@@ -1400,7 +1400,7 @@ knowledge claim, only the time to re-fetch.
 | `vault path <sha256>` | Where the artifact sits locally, or exit nonzero — so `… \|\| fetch` works |
 | `vault verify` | Re-hash every cached artifact; exits nonzero if any is not what it claims |
 | `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; `--artifact` and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote |
-| `vault pull` * | Fetch what the corpus names and the cache lacks; `--vault` narrows; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
+| `vault pull` * | Fetch what the corpus names and the cache lacks; `--vault` narrows; `--verify` re-hashes each cached artifact first and replaces a damaged one; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
 | `vault status` | Where each named artifact goes and where it is, grouped by store. `--remote` asks each vault — one HEAD per record, never a bucket listing |
 | `vault gc` | Report cached artifacts no committed file names; `--yes` deletes them |
 | `vault materialize` | Hardlink cached artifacts into `.yidam/vault/<slug>/` under names a person can open; `--entry` narrows |
@@ -1955,7 +1955,7 @@ instead.
 
 It **re-hashes each cached artifact before placing it**. One whose bytes no longer match its digest
 is not placed. A file an earlier run placed for it is removed. The run names the cache's copy and
-exits non-zero. `pull` counts that copy as held, so delete it, then fetch again.
+exits non-zero. `pull --verify` fetches a fresh copy from the vault the corpus routes it to.
 
 ### What `push` refuses
 

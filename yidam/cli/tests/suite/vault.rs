@@ -201,8 +201,9 @@ fn verify_exits_nonzero_when_cached_bytes_are_not_what_they_claim() {
     assert!(said.contains(&digest), "names which artifact: {said}");
     assert!(
         said.contains(
-            "1 cached artifact does not match the name it is filed under. Delete it and fetch \
-             again; the digest in the corpus is what is authoritative."
+            "1 cached artifact does not match the name it is filed under. `yidam vault pull \
+             --verify` fetches a fresh copy if the corpus names it; otherwise delete it by \
+             hand. The digest in the corpus is what is authoritative."
         ),
         "{said}"
     );
@@ -234,8 +235,9 @@ fn verify_says_two_cached_artifacts_do_not_match_when_two_are_corrupt() {
         .said();
     assert!(
         said.contains(
-            "2 cached artifacts do not match the name they are filed under. Delete them and \
-             fetch again; the digest in the corpus is what is authoritative."
+            "2 cached artifacts do not match the name they are filed under. `yidam vault pull \
+             --verify` fetches a fresh copy of each the corpus names; delete the others by \
+             hand. The digest in the corpus is what is authoritative."
         ),
         "{said}"
     );
@@ -282,8 +284,9 @@ fn verify_prints_the_count_and_each_corrupt_artifact_whole() {
         (
             1,
             format!("2 artifacts at {at}\n\ncorrupt  {rotted}\n         hashes to {found}\n"),
-            "Error: 1 cached artifact does not match the name it is filed under. Delete it and \
-             fetch again; the digest in the corpus is what is authoritative.\n"
+            "Error: 1 cached artifact does not match the name it is filed under. `yidam vault \
+             pull --verify` fetches a fresh copy if the corpus names it; otherwise delete it \
+             by hand. The digest in the corpus is what is authoritative.\n"
                 .to_string()
         ),
         "the intact one, {intact}, is not named"
@@ -920,6 +923,79 @@ fn a_repository_relative_vault_travels_with_every_copy() {
     assert!(
         listed.contains("copy/vault"),
         "lists where it resolved: {listed}"
+    );
+}
+
+/// **`pull --verify` replaces a damaged cached copy from its store (#2192).** A plain pull
+/// counts the damaged copy as held and fetches nothing. With the flag, the copy is re-hashed,
+/// named on stderr, and fetched again, so `verify` and `materialize` pass after it.
+#[test]
+fn pull_verify_replaces_a_damaged_copy_a_plain_pull_keeps() {
+    let vault = tempfile::tempdir().unwrap();
+    let digest = seed_vault(vault.path(), b"a paper the vault has");
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    entry(tmp.path(), "paper", &digest, "");
+    run(tmp.path(), &cache, &["vault", "pull"]).ok();
+    let filed = cache.join("sha256").join(&digest[..2]).join(&digest);
+    std::fs::write(&filed, b"not the paper").unwrap();
+    let found = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"not the paper"));
+
+    let plain = run(tmp.path(), &cache, &["vault", "pull"]);
+    plain.ok();
+    assert!(
+        plain.stdout.contains("0 fetched; 1 already cached"),
+        "{}",
+        plain.said()
+    );
+    run(tmp.path(), &cache, &["vault", "verify"]).failed();
+
+    let r = run(tmp.path(), &cache, &["vault", "pull", "--verify"]);
+    r.ok();
+    assert!(
+        r.stderr.contains(&format!(
+            "damaged  {digest} (.yidam/catalog/paper.md)\n         hashes to \
+             {found}; fetching a fresh copy"
+        )),
+        "{}",
+        r.said()
+    );
+    assert!(
+        has_line(
+            &r.stdout,
+            &format!("fetched {digest} from `default` (.yidam/catalog/paper.md)")
+        ),
+        "{}",
+        r.said()
+    );
+    assert!(
+        r.stdout.contains(
+            "1 artifact named by the corpus; 1 fetched; 0 already cached; 0 unavailable; \
+             1 damaged, 1 replaced"
+        ),
+        "{}",
+        r.said()
+    );
+    assert_eq!(std::fs::read(&filed).unwrap(), b"a paper the vault has");
+    run(tmp.path(), &cache, &["vault", "verify"]).ok();
+}
+
+/// `--verify` is for the catalog pull; a derived pull re-hashes its cached copy already.
+#[test]
+fn pull_verify_with_a_derived_artifact_is_refused() {
+    let vault = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    let said = run(
+        tmp.path(),
+        &cache,
+        &["vault", "pull", "--verify", "--index"],
+    )
+    .failed()
+    .said();
+    assert!(
+        said.contains("use `--verify` without `--index`, `--embeddings` or `--bundle`"),
+        "{said}"
     );
 }
 
@@ -3536,8 +3612,8 @@ fn materialize_refuses_a_damaged_artifact_and_removes_its_earlier_file() {
     );
     assert!(
         r.stderr.contains(
-            "1 cached artifact does not match the name it is filed under. Delete it and fetch \
-             again"
+            "1 cached artifact does not match the name it is filed under. `yidam vault pull \
+             --verify`"
         ),
         "{}",
         r.stderr

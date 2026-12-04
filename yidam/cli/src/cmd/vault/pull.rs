@@ -2,15 +2,15 @@
 //!
 //! The entry function, its plan, its walk, the renderers and the summary, with their tests.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{
     cache, configured, fetch_into, group, plan, scope, Aside, Log, Routed, Stores, Transport,
     KEPT_LOCAL,
 };
 use crate::paths::{require_yidam_repo, resolve_root};
-use crate::vault::{self, Cache, Vaults};
-use anyhow::{bail, Result};
+use crate::vault::{self, Cache, ContentHash, Vaults, Verdict};
+use anyhow::{bail, Context, Result};
 
 // ── pull: decide, then fetch, then say (#1643) ───────────────────────────────
 //
@@ -70,12 +70,28 @@ enum PullStep {
     /// Kept local (`vault: none`) and already in this machine's cache, which is the only place
     /// it is routed to: said as an uncached one is, and counted as held (#1782).
     Kept(String),
+    /// Kept local, in this machine's cache, and damaged: `--verify` re-hashed it and its bytes
+    /// are not its digest (#2192). No store holds it, so nothing can replace it, and the copy
+    /// is left where it is. Counted as unavailable.
+    KeptDamaged {
+        line: String,
+        found: ContentHash,
+        at: PathBuf,
+    },
     /// Already in this machine's cache, so nothing is asked of a store for it.
     Held(vault::Named),
+    /// In the cache, and `--verify` found its bytes are not its digest (#2192). It is asked of
+    /// its store as an uncached one is; a step for that follows this one.
+    Damaged { a: vault::Named, found: ContentHash },
     /// Not in the vault it routes to.
     Absent { vault: String, a: vault::Named },
-    /// Fetched from this vault, verified, and filed in the cache.
-    Fetched { vault: String, a: vault::Named },
+    /// Fetched from this vault, verified, and filed in the cache. `replaced` says it was
+    /// written over a damaged copy.
+    Fetched {
+        vault: String,
+        a: vault::Named,
+        replaced: bool,
+    },
 }
 
 /// What a catalog pull walk did.
@@ -99,9 +115,24 @@ impl PullOutcome {
         self.count(|s| matches!(s, PullStep::Held(_) | PullStep::Kept(_)))
     }
 
-    /// Kept aside by the plan, or not in the store it routes to.
+    /// Kept aside by the plan, not in the store it routes to, or kept local and damaged.
     fn unavailable(&self) -> usize {
-        self.count(|s| matches!(s, PullStep::Aside(..) | PullStep::Absent { .. }))
+        self.count(|s| {
+            matches!(
+                s,
+                PullStep::Aside(..) | PullStep::Absent { .. } | PullStep::KeptDamaged { .. }
+            )
+        })
+    }
+
+    /// Cached copies `--verify` found damaged, replaced or not.
+    fn damaged(&self) -> usize {
+        self.count(|s| matches!(s, PullStep::Damaged { .. } | PullStep::KeptDamaged { .. }))
+    }
+
+    /// Damaged copies a fresh fetch was written over.
+    fn replaced(&self) -> usize {
+        self.count(|s| matches!(s, PullStep::Fetched { replaced: true, .. }))
     }
 }
 
@@ -112,34 +143,72 @@ impl PullOutcome {
 /// artifact is cached is never opened, and its credentials are never asked for. A failure ends
 /// the walk where it happened: what was fetched before it is in the cache, and nothing after it
 /// is asked about.
+///
+/// **`verify` re-hashes what the cache holds instead of trusting that it is there (#2192).** A
+/// damaged copy is then outstanding, and a fresh fetch is written over it. One its store lacks
+/// keeps the damaged copy. Without `verify`, a file under the digest's name counts as held.
 fn fetch_pull(
     plan: &PullPlan<'_>,
     transport: &dyn Transport,
     cache: &Cache,
+    verify: bool,
     emit: &mut dyn FnMut(&PullStep),
 ) -> PullOutcome {
     let mut log = Log::new(emit);
-    for (heading, line, kept) in &plan.aside {
-        // The cache is where a `vault: none` artifact is routed, so one it holds is there. An
-        // unroutable one carries no digest here and stays aside, cached or not.
-        let held = kept.as_ref().is_some_and(|h| cache.contains(h));
-        log.push(match held {
-            true => PullStep::Kept(line.clone()),
-            false => PullStep::Aside(heading, line.clone()),
-        });
-    }
+    // What the cache holds, re-hashed when `verify` asks: `Some(found)` for a damaged copy.
+    let held = |hash: &ContentHash| -> Result<Option<Option<ContentHash>>> {
+        if !verify {
+            return Ok(cache.contains(hash).then_some(None));
+        }
+        Ok(match cache.verify(hash)? {
+            Verdict::Absent => None,
+            Verdict::Intact => Some(None),
+            Verdict::Corrupt { found } => Some(Some(found)),
+        })
+    };
     let walked = (|| -> Result<()> {
+        for (heading, line, kept) in &plan.aside {
+            // The cache is where a `vault: none` artifact is routed, so one it holds is there.
+            // An unroutable one carries no digest here and stays aside, cached or not.
+            let verdict = match kept {
+                Some(h) => held(h)
+                    .with_context(|| format!("re-hashing the cached copy of {h}"))?
+                    .map(|found| (h, found)),
+                None => None,
+            };
+            log.push(match verdict {
+                None => PullStep::Aside(heading, line.clone()),
+                Some((_, None)) => PullStep::Kept(line.clone()),
+                Some((h, Some(found))) => PullStep::KeptDamaged {
+                    line: line.clone(),
+                    found,
+                    at: cache.path_of(h),
+                },
+            });
+        }
         for v in &plan.vaults {
-            let (held, outstanding): (Vec<_>, Vec<_>) =
-                v.artifacts.iter().partition(|a| cache.contains(&a.hash));
-            for a in held {
-                log.push(PullStep::Held(a.clone()));
+            // The cache is read for the whole section before its store is opened.
+            let mut outstanding = Vec::new();
+            for a in &v.artifacts {
+                let verdict = held(&a.hash)
+                    .with_context(|| format!("re-hashing the cached copy of {}", a.hash))?;
+                match verdict {
+                    Some(None) => log.push(PullStep::Held(a.clone())),
+                    Some(Some(found)) => {
+                        log.push(PullStep::Damaged {
+                            a: a.clone(),
+                            found,
+                        });
+                        outstanding.push((a, true));
+                    }
+                    None => outstanding.push((a, false)),
+                }
             }
             if outstanding.is_empty() {
                 continue;
             }
             let store = transport.open(v.name, v.cfg)?;
-            for a in outstanding {
+            for (a, replace) in outstanding {
                 if !store.has(&a.hash)? {
                     log.push(PullStep::Absent {
                         vault: v.name.to_string(),
@@ -151,7 +220,7 @@ fn fetch_pull(
                 // that asked for them, so it is told which, as a fetched line is (#1784). A
                 // mismatch already names its record.
                 let mut mismatched = false;
-                fetch_into(store.as_ref(), cache, &a.hash, |found| {
+                fetch_into(store.as_ref(), cache, &a.hash, replace, |found| {
                     mismatched = true;
                     anyhow::anyhow!(
                         "vault `{}` returned bytes that are not {} for {}.\n  \
@@ -170,6 +239,7 @@ fn fetch_pull(
                 log.push(PullStep::Fetched {
                     vault: v.name.to_string(),
                     a: a.clone(),
+                    replaced: replace,
                 });
             }
         }
@@ -181,23 +251,50 @@ fn fetch_pull(
     }
 }
 
+/// The lines a step says on stderr, without the last newline: a damaged copy, and nothing for
+/// the others, which [`render_pull_step`] says itself.
+fn pull_step_warning(step: &PullStep) -> Option<String> {
+    match step {
+        PullStep::Damaged { a, found } => Some(format!(
+            "damaged  {} ({})\n         hashes to {found}; fetching a fresh copy",
+            a.hash, a.rel
+        )),
+        PullStep::KeptDamaged { line, found, at } => Some(format!(
+            "{KEPT_LOCAL}, and damaged: {line}\n         hashes to {found}\n         at {}\n         \
+             No store holds it, so nothing can replace it. Delete that copy and file the right \
+             bytes again with `yidam vault put`.",
+            at.display()
+        )),
+        _ => None,
+    }
+}
+
 fn render_pull_step(step: &PullStep) {
+    if let Some(text) = pull_step_warning(step) {
+        eprintln!("{text}");
+        return;
+    }
     match step {
         PullStep::Aside(heading, line) => eprintln!("{heading}: {line}"),
         PullStep::Kept(line) => eprintln!("{KEPT_LOCAL}: {line}"),
-        PullStep::Held(_) => {}
+        PullStep::Held(_) | PullStep::Damaged { .. } | PullStep::KeptDamaged { .. } => {}
         PullStep::Absent { vault, a } => eprintln!("{} is not in `{vault}` ({})", a.hash, a.rel),
-        PullStep::Fetched { vault, a } => {
+        PullStep::Fetched { vault, a, .. } => {
             println!("fetched {} from `{vault}` ({})", a.hash, a.rel);
         }
     }
 }
 
-/// The lines after the walk, whether or not it finished: a blank line, then the counts.
+/// The lines after the walk, whether or not it finished: a blank line, then the counts. The
+/// damaged count is said only when `--verify` found one, so every other run reads as before.
 fn pull_summary(plan: &PullPlan<'_>, outcome: &PullOutcome, only: Option<&str>) -> String {
     let total = plan.total;
+    let damaged = match outcome.damaged() {
+        0 => String::new(),
+        n => format!("; {n} damaged, {} replaced", outcome.replaced()),
+    };
     format!(
-        "\n{total} artifact{} {}; {} fetched; {} already cached; {} unavailable\n",
+        "\n{total} artifact{} {}; {} fetched; {} already cached; {} unavailable{damaged}\n",
         if total == 1 { "" } else { "s" },
         scope(only),
         outcome.fetched(),
@@ -206,7 +303,7 @@ fn pull_summary(plan: &PullPlan<'_>, outcome: &PullOutcome, only: Option<&str>) 
     )
 }
 
-pub(super) fn pull(at: Option<&Path>, only: Option<&str>) -> Result<()> {
+pub(super) fn pull(at: Option<&Path>, only: Option<&str>, verify: bool) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
     let vaults = configured(&root)?;
@@ -220,7 +317,7 @@ pub(super) fn pull(at: Option<&Path>, only: Option<&str>) -> Result<()> {
         return Ok(());
     }
     let plan = plan_pull(&vaults, planned);
-    let outcome = fetch_pull(&plan, &Stores, &cache, &mut render_pull_step);
+    let outcome = fetch_pull(&plan, &Stores, &cache, verify, &mut render_pull_step);
     // Printed on the error path too, as the push prints its own (#1784): each artifact is
     // cached as it lands, so what was fetched before the failure is kept, and saying so is
     // what tells a second run apart from starting over.
@@ -240,11 +337,8 @@ pub(super) fn pull(at: Option<&Path>, only: Option<&str>) -> Result<()> {
 mod tests {
     use super::*;
 
-    use std::path::PathBuf;
-
     use super::super::tests::{files_under, h8, named, quiet, two_vaults, Fake};
     use super::super::{Dest, NO_ROUTE};
-    use crate::vault::ContentHash;
 
     // ── pull through a fake transport (#1643) ────────────────────────────────
 
@@ -294,7 +388,7 @@ mod tests {
         ];
         let plan = plan_pull(&v, planned);
         let fake = Fake::default();
-        let outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
+        let outcome = fetch_pull(&plan, &fake, &cache, false, &mut quiet);
 
         assert!(outcome.stopped.is_none());
         assert!(fake.calls().is_empty(), "{:?}", fake.calls());
@@ -320,7 +414,7 @@ mod tests {
         fake.hold(&wanted, b"wanted");
         let plan = plan_pull(&v, planned);
         let mut seen = Vec::new();
-        let outcome = fetch_pull(&plan, &fake, &cache, &mut |s: &PullStep| {
+        let outcome = fetch_pull(&plan, &fake, &cache, false, &mut |s: &PullStep| {
             seen.push(s.clone())
         });
 
@@ -383,7 +477,7 @@ mod tests {
         planned.push(stranded);
         let plan = plan_pull(&v, planned);
         let fake = Fake::default();
-        let outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
+        let outcome = fetch_pull(&plan, &fake, &cache, false, &mut quiet);
 
         assert!(outcome.stopped.is_none());
         assert!(
@@ -416,7 +510,7 @@ mod tests {
         fake.hold(&hash, b"other bytes");
         let v = two_vaults();
         let plan = plan_pull(&v, planned);
-        let mut outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
+        let mut outcome = fetch_pull(&plan, &fake, &cache, false, &mut quiet);
 
         let e = outcome.stopped.take().expect("the walk stops");
         assert_eq!(
@@ -456,7 +550,7 @@ mod tests {
         fake.hold(&hash, b"asked-for");
         let v = two_vaults();
         let plan = plan_pull(&v, planned);
-        let outcome = fetch_pull(&plan, &fake, &cache, &mut quiet);
+        let outcome = fetch_pull(&plan, &fake, &cache, false, &mut quiet);
 
         let e = outcome.stopped.expect("the walk stops");
         let chain: Vec<String> = e.chain().map(ToString::to_string).collect();
@@ -492,7 +586,7 @@ mod tests {
             ..healthy.clone()
         };
         let plan = plan_pull(&v, planned);
-        let outcome = fetch_pull(&plan, &failing, &cache, &mut quiet);
+        let outcome = fetch_pull(&plan, &failing, &cache, false, &mut quiet);
 
         assert!(outcome.stopped.is_some());
         assert!(
@@ -516,7 +610,7 @@ mod tests {
         // What the plan set aside is said whether or not the walk finished, as a walk that
         // finishes says it.
         let cache2 = Cache::at(tmp.path().join("cache2"));
-        let finished = fetch_pull(&plan, &Fake::default(), &cache2, &mut quiet);
+        let finished = fetch_pull(&plan, &Fake::default(), &cache2, false, &mut quiet);
         let aside = |steps: &[PullStep]| -> Vec<PullStep> {
             steps
                 .iter()
@@ -526,6 +620,171 @@ mod tests {
         };
         assert_eq!(aside(&outcome.steps), aside(&finished.steps));
         assert_eq!(aside(&outcome.steps).len(), 1);
+    }
+
+    /// Overwrite the cached copy of `r`'s artifact with other bytes, and return what they hash to.
+    fn damage(cache: &Cache, r: &Routed) -> ContentHash {
+        std::fs::write(cache.path_of(&r.a.hash), b"damaged bytes").unwrap();
+        ContentHash::of_bytes(b"damaged bytes")
+    }
+
+    /// **Without `--verify`, a damaged copy counts as held, as it always has (#2192).** Only the
+    /// flag reads the bytes, so a plain pull costs what it did.
+    #[test]
+    fn a_pull_without_verify_counts_a_damaged_copy_as_held() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let planned = vec![named(&cache, tmp.path(), "held", None, true)];
+        damage(&cache, &planned[0]);
+        let v = two_vaults();
+        let plan = plan_pull(&v, planned);
+        let fake = Fake::default();
+        let outcome = fetch_pull(&plan, &fake, &cache, false, &mut quiet);
+
+        assert!(matches!(&outcome.steps[..], [PullStep::Held(_)]));
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+    }
+
+    /// **`--verify` fetches a fresh copy of a damaged one and writes it over the old (#2192).**
+    /// An intact copy is still held, and its store is opened only for the damaged one.
+    #[test]
+    fn a_pull_with_verify_replaces_a_damaged_copy_from_its_store() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let planned = vec![
+            named(&cache, tmp.path(), "intact", None, true),
+            named(&cache, tmp.path(), "broken", None, true),
+            named(&cache, tmp.path(), "fine-elsewhere", Some("sources"), true),
+        ];
+        let hash = planned[1].a.hash.clone();
+        let found = damage(&cache, &planned[1]);
+        let fake = Fake::default();
+        fake.hold(&hash, b"broken");
+        let v = two_vaults();
+        let plan = plan_pull(&v, planned);
+        let mut seen = Vec::new();
+        let outcome = fetch_pull(&plan, &fake, &cache, true, &mut |s: &PullStep| {
+            seen.push(s.clone())
+        });
+
+        assert!(outcome.stopped.is_none());
+        assert_eq!(seen, outcome.steps);
+        assert!(
+            matches!(
+                &outcome.steps[..],
+                [
+                    PullStep::Held(_),
+                    PullStep::Damaged { a: d, found: f },
+                    PullStep::Fetched { a: g, replaced: true, .. },
+                    PullStep::Held(_),
+                ] if d.hash == hash && *f == found && g.hash == hash
+            ),
+            "{:?}",
+            outcome.steps
+        );
+        assert_eq!(
+            fake.calls(),
+            [
+                "open default".to_string(),
+                format!("has default {}", h8(&hash)),
+                format!("get default {}", h8(&hash)),
+            ]
+        );
+        assert_eq!(cache.verify(&hash).unwrap(), Verdict::Intact);
+        assert_eq!(
+            pull_summary(&plan, &outcome, None),
+            "\n3 artifacts named by the corpus; 1 fetched; 2 already cached; 0 unavailable; \
+             1 damaged, 1 replaced\n"
+        );
+        assert_eq!(
+            pull_step_warning(&outcome.steps[1]).unwrap(),
+            format!(
+                "damaged  {hash} (.yidam/catalog/broken.md)\n         hashes to {found}; \
+                 fetching a fresh copy"
+            )
+        );
+        assert!(files_under(cache.root())
+            .iter()
+            .all(|p| p.extension() != Some("incoming".as_ref())));
+    }
+
+    /// **A damaged copy its store lacks is kept, and counted unavailable (#2192).** Nothing
+    /// better is on offer, so the bytes stay for `verify` and `materialize` to name.
+    #[test]
+    fn a_pull_with_verify_keeps_a_damaged_copy_its_store_lacks() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let planned = vec![named(&cache, tmp.path(), "broken", None, true)];
+        let hash = planned[0].a.hash.clone();
+        let found = damage(&cache, &planned[0]);
+        let v = two_vaults();
+        let plan = plan_pull(&v, planned);
+        let outcome = fetch_pull(&plan, &Fake::default(), &cache, true, &mut quiet);
+
+        assert!(
+            matches!(
+                &outcome.steps[..],
+                [PullStep::Damaged { .. }, PullStep::Absent { .. }]
+            ),
+            "{:?}",
+            outcome.steps
+        );
+        assert_eq!(
+            cache.verify(&hash).unwrap(),
+            Verdict::Corrupt { found },
+            "the damaged copy is left as it was"
+        );
+        assert_eq!(
+            pull_summary(&plan, &outcome, None),
+            "\n1 artifact named by the corpus; 0 fetched; 0 already cached; 1 unavailable; \
+             1 damaged, 0 replaced\n"
+        );
+    }
+
+    /// **A kept-local damaged copy has nowhere to be fetched from (#2192).** It is named,
+    /// counted unavailable, and left alone; no store is asked about it.
+    #[test]
+    fn a_pull_with_verify_says_a_kept_local_damaged_copy_cannot_be_fetched() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let planned = vec![named(&cache, tmp.path(), "kept", Some("none"), true)];
+        let hash = planned[0].a.hash.clone();
+        let found = damage(&cache, &planned[0]);
+        let v = two_vaults();
+        let plan = plan_pull(&v, planned);
+        let fake = Fake::default();
+        let outcome = fetch_pull(&plan, &fake, &cache, true, &mut quiet);
+
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+        let [step @ PullStep::KeptDamaged { .. }] = &outcome.steps[..] else {
+            panic!("{:?}", outcome.steps);
+        };
+        let text = pull_step_warning(step).unwrap();
+        assert!(
+            text.starts_with(&format!("{KEPT_LOCAL}, and damaged: ")),
+            "{text}"
+        );
+        assert!(text.contains(&format!("hashes to {found}")), "{text}");
+        assert!(
+            text.contains(&cache.path_of(&hash).display().to_string()),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(
+                "No store holds it, so nothing can replace it. Delete that copy and \
+                 file the right bytes again with `yidam vault put`."
+            ),
+            "{text}"
+        );
+        assert!(matches!(
+            cache.verify(&hash).unwrap(),
+            Verdict::Corrupt { .. }
+        ));
+        assert_eq!(
+            pull_summary(&plan, &outcome, None),
+            "\n1 artifact named by the corpus; 0 fetched; 0 already cached; 1 unavailable; \
+             1 damaged, 0 replaced\n"
+        );
     }
 
     /// A repository with a catalog entry naming each `(body, vault)`, and its cache.
@@ -565,7 +824,7 @@ mod tests {
             (0, 0, 0)
         );
         let fake = Fake::default();
-        let outcome = fetch_pull(&pulled, &fake, &cache, &mut quiet);
+        let outcome = fetch_pull(&pulled, &fake, &cache, false, &mut quiet);
         assert!(outcome.steps.is_empty() && outcome.stopped.is_none());
         assert!(fake.calls().is_empty(), "{:?}", fake.calls());
 
