@@ -211,13 +211,15 @@ fn misplaced_line(cache: &Cache, path: &Path) -> String {
 /// The sentence `verify` ends a failing run with, agreeing with how many artifacts are corrupt.
 pub(super) fn corrupt_verdict(corrupt: usize) -> String {
     if corrupt == 1 {
-        "1 cached artifact does not match the name it is filed under. Delete it and fetch \
-         again; the digest in the corpus is what is authoritative."
+        "1 cached artifact does not match the name it is filed under. `yidam vault pull \
+         --verify` fetches a fresh copy if the corpus names it; otherwise delete it by hand. \
+         The digest in the corpus is what is authoritative."
             .to_string()
     } else {
         format!(
-            "{corrupt} cached artifacts do not match the name they are filed under. Delete them \
-             and fetch again; the digest in the corpus is what is authoritative."
+            "{corrupt} cached artifacts do not match the name they are filed under. `yidam \
+             vault pull --verify` fetches a fresh copy of each the corpus names; delete the \
+             others by hand. The digest in the corpus is what is authoritative."
         )
     }
 }
@@ -230,13 +232,15 @@ mod tests {
     fn a_verify_says_one_corrupt_artifact_does_not_match_and_two_do_not() {
         assert_eq!(
             corrupt_verdict(1),
-            "1 cached artifact does not match the name it is filed under. Delete it and fetch \
-             again; the digest in the corpus is what is authoritative."
+            "1 cached artifact does not match the name it is filed under. `yidam vault pull \
+             --verify` fetches a fresh copy if the corpus names it; otherwise delete it by \
+             hand. The digest in the corpus is what is authoritative."
         );
         assert_eq!(
             corrupt_verdict(2),
-            "2 cached artifacts do not match the name they are filed under. Delete them and \
-             fetch again; the digest in the corpus is what is authoritative."
+            "2 cached artifacts do not match the name they are filed under. `yidam vault pull \
+             --verify` fetches a fresh copy of each the corpus names; delete the others by \
+             hand. The digest in the corpus is what is authoritative."
         );
     }
 
@@ -312,8 +316,9 @@ mod tests {
         );
         assert_eq!(
             outcome.verdict().unwrap_err().to_string(),
-            "1 cached artifact does not match the name it is filed under. Delete it and fetch \
-             again; the digest in the corpus is what is authoritative."
+            "1 cached artifact does not match the name it is filed under. `yidam vault pull \
+             --verify` fetches a fresh copy if the corpus names it; otherwise delete it by \
+             hand. The digest in the corpus is what is authoritative."
         );
     }
 
@@ -421,8 +426,9 @@ mod tests {
         );
         assert_eq!(
             outcome.verdict().unwrap_err().to_string(),
-            "2 cached artifacts do not match the name they are filed under. Delete them and \
-             fetch again; the digest in the corpus is what is authoritative."
+            "2 cached artifacts do not match the name they are filed under. `yidam vault pull \
+             --verify` fetches a fresh copy of each the corpus names; delete the others by \
+             hand. The digest in the corpus is what is authoritative."
         );
     }
 

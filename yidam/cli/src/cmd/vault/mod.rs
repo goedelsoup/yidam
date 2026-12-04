@@ -131,6 +131,9 @@ pub enum VaultCommand {
         /// Fetch the recorded bundle
         #[arg(long)]
         bundle: bool,
+        /// Re-hash each cached artifact first, and fetch a fresh copy of any that is damaged
+        #[arg(long)]
+        verify: bool,
     },
     /// Drop cached artifacts no committed file names
     Gc {
@@ -190,8 +193,14 @@ pub fn run(sub: VaultCommand, at: Option<&Path>) -> Result<()> {
             index,
             embeddings,
             bundle,
+            verify,
         } => match chosen(index, embeddings, bundle) {
-            picked if picked.is_empty() => pull(at, vault.as_deref()),
+            picked if picked.is_empty() => pull(at, vault.as_deref(), verify),
+            _ if verify => bail!(
+                "`--verify` re-hashes the catalog artifacts a pull would skip. A derived pull \
+                 already re-hashes its cached copy before unpacking it, so use `--verify` \
+                 without `--index`, `--embeddings` or `--bundle`."
+            ),
             picked => pull_derived(at, &picked, vault.as_deref()),
         },
         VaultCommand::Gc { yes } => gc(at, yes),
@@ -413,10 +422,14 @@ impl<'e, S> Log<'e, S> {
 /// (#1889): `gc` does not sweep it, because its name carries no process to ask about. A removal
 /// that fails is ignored, so the error a person reads is the fetch's own. `put_file`'s `.part`
 /// is its own to keep; `gc` sweeps that one.
+///
+/// `replace` writes over a cached copy already filed under the digest, for one `pull --verify`
+/// found damaged (#2192). Otherwise a copy already there is kept, as `put_file` keeps one.
 fn fetch_into(
     store: &dyn vault::Store,
     cache: &Cache,
     hash: &ContentHash,
+    replace: bool,
     wrong: impl FnOnce(&ContentHash) -> anyhow::Error,
 ) -> Result<()> {
     let staged = cache.path_of(hash).with_extension("incoming");
@@ -426,7 +439,10 @@ fn fetch_into(
         if found != *hash {
             return Err(wrong(&found));
         }
-        cache.put_file(&staged, hash)?;
+        match replace {
+            true => cache.replace_file(&staged, hash)?,
+            false => cache.put_file(&staged, hash)?,
+        };
         Ok(())
     })();
     let _ = std::fs::remove_file(&staged);

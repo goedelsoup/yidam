@@ -728,7 +728,7 @@ fn fetch_derived(
                     });
                     continue;
                 }
-                fetch_into(store.as_ref(), cache, &hash, |found| {
+                fetch_into(store.as_ref(), cache, &hash, false, |found| {
                     anyhow::anyhow!(
                         "vault `{name}` returned bytes that are not {hash} for the {}.\n  \
                          received {found}\n  Nothing was cached and nothing was unpacked.",

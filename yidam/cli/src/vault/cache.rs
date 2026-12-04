@@ -140,6 +140,23 @@ impl Cache {
         if dest.is_file() {
             return Ok(dest);
         }
+        self.write_file(src, hash)
+    }
+
+    /// File `src` under its digest over whatever is filed there now, and return where it
+    /// landed (#2192).
+    ///
+    /// For a cached copy [`Cache::verify`] found damaged, which [`Cache::put_file`] would keep.
+    /// The caller has hashed `src` against `hash` already. The rename replaces the old file in
+    /// one step, so a reader sees the damaged bytes or the right ones, never neither. A hardlink
+    /// `materialize` placed keeps the old file's bytes, and its next run replaces that link.
+    pub fn replace_file(&self, src: &Path, hash: &ContentHash) -> Result<PathBuf> {
+        self.write_file(src, hash)
+    }
+
+    /// Copy `src` to a temporary beside its digest's path, then rename it into place.
+    fn write_file(&self, src: &Path, hash: &ContentHash) -> Result<PathBuf> {
+        let dest = self.path_of(hash);
         #[expect(
             clippy::expect_used,
             reason = "`dest` is `path_of(hash)`, a join under the cache root, so it always has a parent"
@@ -477,6 +494,31 @@ mod tests {
             std::fs::metadata(&again).unwrap().modified().unwrap(),
             mtime
         );
+    }
+
+    /// **A replace writes over a damaged copy that a put would keep (#2192).** A hardlink to the
+    /// old file keeps the old bytes, because the rename swaps in a new file.
+    #[test]
+    fn replacing_an_artifact_writes_over_a_damaged_copy_a_put_would_keep() {
+        let tmp = TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let src = file_with(tmp.path(), "a", b"right bytes");
+        let hash = ContentHash::of_file(&src).unwrap();
+        let filed = cache.put_file(&src, &hash).unwrap();
+        std::fs::write(&filed, b"wrong bytes").unwrap();
+        let link = tmp.path().join("placed");
+        std::fs::hard_link(&filed, &link).unwrap();
+
+        cache.put_file(&src, &hash).unwrap();
+        assert!(matches!(
+            cache.verify(&hash).unwrap(),
+            Verdict::Corrupt { .. }
+        ));
+        let landed = cache.replace_file(&src, &hash).unwrap();
+        assert_eq!(landed, filed);
+        assert_eq!(cache.verify(&hash).unwrap(), Verdict::Intact);
+        assert_eq!(std::fs::read(&link).unwrap(), b"wrong bytes");
+        assert!(cache.leftovers().unwrap().is_empty());
     }
 
     /// No `.part` file may survive a successful put — one left behind would be counted by a

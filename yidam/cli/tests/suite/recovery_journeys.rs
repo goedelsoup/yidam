@@ -70,10 +70,10 @@ fn exited_pid() -> u32 {
 /// the damage, `gc` removes both, and `pull` fetches what the corpus names, byte for byte.
 ///
 /// The damaged artifact is a draft the corpus no longer names, which is the case `gc` can
-/// clear. A damaged artifact the corpus *does* name `gc` keeps and `pull` serves as already
-/// cached, and `materialize` refuses to place it (#2164); the remedy `verify` and `materialize`
-/// print for that is to delete it by hand, which
-/// `journeys::journey_full_two_clones_share_artifacts_through_a_file_vault` walks.
+/// clear. A damaged artifact the corpus *does* name `gc` keeps and a plain `pull` serves as
+/// already cached, and `materialize` refuses to place it (#2164). The remedy `verify` and
+/// `materialize` print for that is `pull --verify`, which fetches a fresh copy (#2192);
+/// `vault::pull_verify_replaces_a_damaged_copy_a_plain_pull_keeps` walks it.
 #[test]
 fn journey_smoke_a_damaged_cache_is_found_cleared_and_refilled() {
     let mut j = Journey::example("journalism");
