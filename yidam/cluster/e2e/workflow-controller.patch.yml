@@ -1,0 +1,23 @@
+# A merge patch for argo/workflow-controller-configmap, applied by run.sh.
+#
+# `executor` settles the security context of Argo's own `init` and `wait` containers, which
+# `restricted` requires too. `artifactRepository` archives each pod's log to the store
+# artifact-store.yml makes.
+data:
+  executor: |
+    securityContext:
+      runAsNonRoot: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+      seccompProfile:
+        type: RuntimeDefault
+  artifactRepository: |
+    archiveLogs: true
+    s3:
+      endpoint: s3.argo.svc.cluster.local:9000
+      bucket: argo-logs
+      insecure: true
+      createBucketIfNotPresent: {}
+      accessKeySecret: {name: argo-artifacts, key: accessKey}
+      secretKeySecret: {name: argo-artifacts, key: secretKey}

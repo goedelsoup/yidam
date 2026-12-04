@@ -202,8 +202,9 @@ fn verify_exits_nonzero_when_cached_bytes_are_not_what_they_claim() {
     assert!(
         said.contains(
             "1 cached artifact does not match the name it is filed under. `yidam vault pull \
-             --verify` fetches a fresh copy if the corpus names it; otherwise delete it by \
-             hand. The digest in the corpus is what is authoritative."
+             --verify` fetches a fresh copy if the corpus names it and a vault holds it; \
+             `yidam vault gc --damaged --yes` deletes it otherwise. The digest in the corpus \
+             is what is authoritative."
         ),
         "{said}"
     );
@@ -236,8 +237,9 @@ fn verify_says_two_cached_artifacts_do_not_match_when_two_are_corrupt() {
     assert!(
         said.contains(
             "2 cached artifacts do not match the name they are filed under. `yidam vault pull \
-             --verify` fetches a fresh copy of each the corpus names; delete the others by \
-             hand. The digest in the corpus is what is authoritative."
+             --verify` fetches a fresh copy of each the corpus names and a vault holds; `yidam \
+             vault gc --damaged --yes` deletes the rest. The digest in the corpus is what is \
+             authoritative."
         ),
         "{said}"
     );
@@ -285,8 +287,9 @@ fn verify_prints_the_count_and_each_corrupt_artifact_whole() {
             1,
             format!("2 artifacts at {at}\n\ncorrupt  {rotted}\n         hashes to {found}\n"),
             "Error: 1 cached artifact does not match the name it is filed under. `yidam vault \
-             pull --verify` fetches a fresh copy if the corpus names it; otherwise delete it \
-             by hand. The digest in the corpus is what is authoritative.\n"
+             pull --verify` fetches a fresh copy if the corpus names it and a vault holds it; \
+             `yidam vault gc --damaged --yes` deletes it otherwise. The digest in the corpus \
+             is what is authoritative.\n"
                 .to_string()
         ),
         "the intact one, {intact}, is not named"
@@ -997,6 +1000,70 @@ fn pull_verify_with_a_derived_artifact_is_refused() {
         said.contains("use `--verify` without `--index`, `--embeddings` or `--bundle`"),
         "{said}"
     );
+}
+
+/// **`gc --damaged` deletes a damaged copy no vault can replace, and nothing else (#2198).**
+/// The copy is recorded `vault: none`, so `pull --verify` cannot fetch it again. `verify`
+/// names `gc --damaged` for it. Without `--yes` the run lists it and deletes nothing. With
+/// it, the damaged copy goes and the intact orphan beside it stays.
+#[test]
+fn gc_damaged_deletes_a_kept_local_damaged_copy_and_keeps_the_orphan() {
+    let (tmp, cache, digest) = kept_local(Some(b"a local paper"));
+    let orphan = cached(tmp.path(), &cache, b"an orphan nothing names");
+    let filed = cache.join("sha256").join(&digest[..2]).join(&digest);
+    let orphan_at = cache.join("sha256").join(&orphan[..2]).join(&orphan);
+    std::fs::write(&filed, b"not the paper").unwrap();
+    let found = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"not the paper"));
+
+    let said = run(tmp.path(), &cache, &["vault", "verify"])
+        .failed()
+        .said();
+    assert!(
+        said.contains("`yidam vault gc --damaged --yes` deletes it otherwise"),
+        "{said}"
+    );
+
+    let r = run(tmp.path(), &cache, &["vault", "gc", "--damaged"]);
+    r.ok();
+    assert!(
+        r.stdout
+            .contains("  2 cached artifacts re-hashed\n  1 damaged, "),
+        "{}",
+        r.said()
+    );
+    assert!(
+        has_line(
+            &r.stdout,
+            &format!("  {digest}  13 bytes, named by this repository")
+        ),
+        "{}",
+        r.said()
+    );
+    assert!(
+        has_line(&r.stdout, &format!("    hashes to {found}")),
+        "{}",
+        r.said()
+    );
+    assert!(
+        has_line(
+            &r.stdout,
+            "Nothing was deleted. `yidam vault gc --damaged --yes` deletes the above."
+        ),
+        "{}",
+        r.said()
+    );
+    assert!(!r.stdout.contains(&orphan), "{}", r.said());
+    assert!(filed.is_file());
+
+    let r = run(tmp.path(), &cache, &["vault", "gc", "--damaged", "--yes"]);
+    r.ok();
+    assert!(
+        has_line(&r.stdout, "Removed 1 damaged artifact(s), 13 bytes."),
+        "{}",
+        r.said()
+    );
+    assert!(!filed.exists());
+    assert!(orphan_at.is_file());
 }
 
 /// An artifact the corpus names and nowhere holds is a real problem — a reader following a

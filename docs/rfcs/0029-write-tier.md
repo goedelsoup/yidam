@@ -48,6 +48,14 @@
 > **A conditional declaration**. That answers the open question *one `act` tier or two?*: one.
 > The conditional value withholds the whole tier or serves the whole tier. It does not split it.
 
+> **Amended 2026-12-04, the remote write path (#429).** #429 asks for `act` on a server another
+> machine can reach. It is blocked on #427 and it stays blocked: clause 3 is unchanged. Two of
+> its items do not wait on #427's answer, and the repository owner decided both on 2026-12-04.
+> **The branch keeps the name `propose/<head>`, and the second write to it refuses.** **A remote
+> server that writes mounts no write key. It drafts the commits, and the lander pushes them.**
+> The two decisions meet at one rule: the ref is created only where it is absent. Nothing here
+> is built. §2.2 carries both under **Off loopback: one branch, and the lander pushes**.
+
 ## Summary
 
 RFC-0005 froze thirteen MCP tool names and every one of them reads. #474 states the consequence:
@@ -258,6 +266,80 @@ and no migration rewrites it.
 The contract states clause 3's refusal as a MUST, so this is a contract change. It is an additive
 minor, 0.32.0: it permits a server a behaviour, and the refusal shape a client branches on does not
 move.
+
+#### Off loopback: one branch, and the lander pushes *(decided 2026-12-04)*
+
+#429 lists what a server off loopback needs before it may write. The first item is #427's
+identity, and this section does not touch it. The next two are a rule for two authors at one
+HEAD, and a path by which the branch reaches the remote. Neither depends on which subject #427
+yields. Both are decided here, so the build that follows #427 does not argue them again.
+
+**Decision A: the branch keeps its name, and the second write refuses.** `branch_for` in
+`yidam/cli/src/cmd/propose/write.rs` names the branch `propose/<head>`, from HEAD alone. Two
+remote authors at one HEAD write the same branch. #429 offers two repairs: put the subject in
+the name, or have the second write refuse. The second is chosen, for four reasons.
+
+- **A second branch would be a copy.** `propose` takes `dry_run` and nothing else. It drafts
+  from HEAD and the server's own findings, so two authors at one HEAD draft the same proposals.
+  Their commits differ in the committer line and in nothing a reviewer reads. A branch per
+  author hands the reviewer two branches with one content, and each counts against
+  `[cluster] max_open_proposals`.
+- **The name is read as written.** `run`'s proposal route and the lander both write
+  `propose/<head>` through `branch_for`. A run reads the branch back to tell a result it has
+  proposed from one it owes, and `cluster admit` fetches `propose/*` for the same reason.
+- **The namespace below it is taken.** `propose/gather/`, `propose/import/` and
+  `propose/elector/` belong to other writers. A subject in the name needs a rule that keeps it
+  clear of all three.
+- **The name is not where authorship lives.** The decision at the head of this section puts the
+  person on the commit, as committer. The first author is on the branch's commits already.
+
+The second caller gets the answer a caller at a proposed HEAD gets today: the branch exists,
+here is the range to review, and replacing it is a person's act. The wire tool gains no `force`.
+
+**The refusal has to be the write.** Today it is a check made before the write. `write()` asks
+whether the branch exists, builds the commits, and then updates the ref with no expected value.
+Two processes at one HEAD both pass the check and both report success, and the branch holds one
+writer's commits (#2201). On one machine that loses a duplicate. Off loopback it is the only
+thing standing between two authors. So the rule for `propose` is: **the ref is created only
+where it is absent, and that compare-and-swap is the last step of the write.** `run`'s proposal
+route and the lander already end in a compare-and-swap, against the tip they read or against no
+ref. #2201 builds it for `propose`, and it does not wait on #427.
+
+Reversing this at review means a subject in the branch name. Every reader of the exact name
+changes, the three namespaces above need a rule, and the cap counts copies. It also cannot be
+built before #427 says what a subject is.
+
+**Decision B: the server drafts, and the lander pushes.** [Cluster runs](../cluster-runs.md)
+says *"The lander is the one component that may update a ref"* and *"Only the lander mounts the
+write key."* #429 asks what a write-capable remote server answers to that. It obeys it.
+
+- **The server mounts no write key.** It builds the proposal commits in scratch, as a step pod
+  does, and hands them to the vault as a bundle with a record. `cluster land` pushes them to
+  `propose/<head>`. Both sentences in Cluster runs stand as written, and so does the test that
+  tries to break the second.
+- **The landing is create-only, and it is never a re-parent.** The lander pushes with a lease.
+  For a draft the lease expects no ref, which is Decision A's refusal made by the remote. When
+  a step's push loses a race, the lander rebuilds the commit on the new tip, and it commits as
+  the pod. A draft rebuilt that way would carry `yidam cluster` as committer, where #427 put a
+  person. So a draft lands byte for byte, or it does not land.
+- **The lander decides from the commits.** It reads a step's class off the commit and not off
+  the record, and a draft gets the same treatment. What it checks on a draft is the build's to
+  specify. A draft is not a step's commit: it carries no run receipt, and it may be several
+  commits. The lander declines both today. It learns one more kind of landing, as it did for a
+  gather.
+- **This is not #428's server.** That server serves a pinned bundle. It mounts the vault
+  read-only and no key, and it is
+  [read-only by construction](../mcp-server.md#serving-a-bundle-read-only-by-construction). A
+  server that drafts writes to the vault, so it is a second deployment. It still mounts no key.
+
+Reversing this at review means a write key on the serving pod. Two components may then update a
+ref. Both sentences in Cluster runs are rewritten, and the test with them. A pod the network can
+reach holds a credential that can push.
+
+**What stays closed.** Clause 3 is unchanged. A server with a socket off loopback may not
+declare `act` until #427 supplies the author. Neither decision builds anything, and neither
+says what a subject is or how it maps to a committer. Both constrain the build that comes after
+#427. The two things they leave to that build are under **Open questions**.
 
 ### 2.3 `cycle` joins the `act` tier
 
@@ -507,3 +589,12 @@ issue text, which this repository amends by comment, not by RFC.
   into this corpus* a property of who started the server rather than of the corpus that has to
   live with what got written. §2.1's rule is that the declaration is *configuration*, and a
   repository's own committed file is what expresses that.
+- **How a draft reaches the lander** *(opened 2026-12-04, #429)*. Two shapes are open. The
+  server submits a one-node landing, under an account that may create a `Workflow` and nothing
+  else, as the Sensor's account does in [Cluster runs](../cluster-runs.md). Or a scheduled run
+  sweeps the drafts that are pending. The first lands sooner and gives a pod the network can
+  reach one more permission. The build decides.
+- **What `propose` answers before the landing** *(opened 2026-12-04, #429)*. On loopback the
+  answer names a branch that exists. Off loopback it would name a draft that has not landed and
+  may yet lose the race. Either the result says so in a new field, which is a contract minor
+  under §2.5's rule, or the call waits for the landing. Neither needs a new tool.
