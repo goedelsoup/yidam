@@ -1525,19 +1525,7 @@ fn tagged_origin(dir: &std::path::Path) -> [String; 3] {
 
 /// The `NEWEST-RELEASE` fragment as `<task>` ships it.
 fn newest_release_fragment(task: &str) -> String {
-    let run = parse("mise.yidam.toml")[task]["run"]
-        .as_str()
-        .unwrap_or_else(|| panic!("{task}.run"))
-        .to_string();
-    let begin = "# NEWEST-RELEASE BEGIN\n";
-    let start = run
-        .find(begin)
-        .unwrap_or_else(|| panic!("{task} carries no NEWEST-RELEASE fragment"))
-        + begin.len();
-    let end = run[start..]
-        .find("# NEWEST-RELEASE END")
-        .expect("unterminated NEWEST-RELEASE fragment");
-    run[start..start + end].to_string()
+    task_fragment(task, "NEWEST-RELEASE")
 }
 
 /// A re-vendor adopts the newest `cli/v*` release by default, not the origin's HEAD (#1308).
@@ -2001,4 +1989,158 @@ fn a_re_vendor_copies_a_peer_pack_at_its_commit() {
     );
     let (ok, out) = vendor_sources(&repo, &tmp);
     assert!(!ok && out.contains("40-hex"), "{out}");
+}
+
+/// The fragment between `# <name> BEGIN` and `# <name> END` in `<task>`'s `run`.
+fn task_fragment(task: &str, name: &str) -> String {
+    let run = parse("mise.yidam.toml")[task]["run"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{task}.run"))
+        .to_string();
+    let begin = format!("# {name} BEGIN\n");
+    let start = run
+        .find(&begin)
+        .unwrap_or_else(|| panic!("{task} carries no {name} fragment"))
+        + begin.len();
+    let end = run[start..]
+        .find(&format!("# {name} END"))
+        .unwrap_or_else(|| panic!("unterminated {name} fragment in {task}"));
+    run[start..start + end].to_string()
+}
+
+/// The tasks that clone with `--filter=blob:none`, each carrying its own copy of the guard.
+const CLONING_TASKS: [&str; 3] = [
+    "yidam-build-source",
+    "yidam-vendor-status",
+    "yidam-vendor-update",
+];
+
+/// Every filtered clone asks `shallow_local` about its source first, with one guard (#2175).
+///
+/// `git clone --filter=blob:none` against a shallow local repository never finishes: each
+/// promisor fetch starts another, until the machine runs out of processes. A clone site
+/// without the guard is a hang for anyone whose origin is a `--depth` checkout, so the scan is
+/// over every line of the task file, and a fifth site added later fails here.
+#[test]
+fn every_filtered_clone_refuses_a_shallow_origin_first() {
+    let first = task_fragment(CLONING_TASKS[0], "SHALLOW-ORIGIN");
+    for task in &CLONING_TASKS[1..] {
+        assert_eq!(
+            task_fragment(task, "SHALLOW-ORIGIN"),
+            first,
+            "{task} and {} carry different SHALLOW-ORIGIN fragments",
+            CLONING_TASKS[0]
+        );
+    }
+
+    let text = std::fs::read_to_string(repo_root().join("mise.yidam.toml")).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut sites = 0;
+    for (i, line) in lines.iter().enumerate() {
+        let code = line.trim_start();
+        if code.starts_with('#') || code.starts_with("echo ") || !code.contains("git clone") {
+            continue;
+        }
+        if !code.contains("--filter=blob:none") {
+            continue;
+        }
+        sites += 1;
+        let source = if code.contains("\"$url\"") {
+            "\"$url\""
+        } else {
+            "\"$origin\""
+        };
+        let guarded = code.contains(&format!("shallow_local {source}"))
+            || (i > 0
+                && lines[i - 1].trim() == format!("if shallow_local {source}; then exit 1; fi"))
+            || (i > 1
+                && lines[i - 1].trim_start().starts_with("echo ")
+                && lines[i - 2].trim() == format!("if shallow_local {source}; then exit 1; fi"));
+        assert!(
+            guarded,
+            "mise.yidam.toml:{} clones {source} with --filter=blob:none without asking \
+             `shallow_local {source}` first; against a shallow local repository that clone \
+             never finishes (#2175)",
+            i + 1
+        );
+    }
+    assert_eq!(
+        sites, 4,
+        "the scan found {sites} filtered clones, not the four it guards"
+    );
+}
+
+/// `shallow_local` names a shallow local repository, by path or `file://`, and nothing else.
+///
+/// It must never answer for a remote URL (that would cost a network round trip, or refuse a
+/// GitHub origin, which is never shallow), nor for a full local repository.
+#[test]
+fn a_shallow_local_origin_is_refused_before_the_clone() {
+    let dir = tempfile::tempdir().unwrap();
+    let full = dir.path().join("full");
+    std::fs::create_dir(&full).unwrap();
+    init_fixture_repo(&full);
+    for n in 1..=2 {
+        git(
+            &full,
+            &["commit", "--quiet", "--allow-empty", "-m", &format!("c{n}")],
+        );
+    }
+    let shallow = dir.path().join("shallow");
+    git(
+        dir.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--depth",
+            "1",
+            &format!("file://{}", full.display()),
+            &shallow.display().to_string(),
+        ],
+    );
+    assert_eq!(
+        git(&shallow, &["rev-parse", "--is-shallow-repository"]),
+        "true"
+    );
+
+    let fragment = task_fragment("yidam-vendor-update", "SHALLOW-ORIGIN");
+    let ask = |source: &str| -> (bool, String) {
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("set -eu\n{fragment}shallow_local '{source}'"))
+            .current_dir(dir.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .expect("sh");
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    };
+
+    for source in [
+        shallow.display().to_string(),
+        format!("file://{}", shallow.display()),
+    ] {
+        let (refused, why) = ask(&source);
+        assert!(refused, "{source} is shallow and must be refused");
+        assert!(
+            why.contains("fetch --unshallow"),
+            "the refusal for {source} must name the fix: {why}"
+        );
+    }
+    for source in [
+        full.display().to_string(),
+        format!("file://{}", full.display()),
+        "git@github.com:goedelsoup/yidam.git".to_string(),
+        "https://github.com/goedelsoup/yidam.git".to_string(),
+        dir.path().join("absent").display().to_string(),
+    ] {
+        let (refused, why) = ask(&source);
+        assert!(
+            !refused,
+            "{source} is not a shallow local repository: {why}"
+        );
+        assert!(why.is_empty(), "{source} must pass silently: {why}");
+    }
 }

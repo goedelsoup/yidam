@@ -296,6 +296,23 @@ description = "Compile the yidam binary from a pinned commit. Invoked by yidam-b
 tools = { rust = "1.89.0" }
 run = """
 set -eu
+# SHALLOW-ORIGIN BEGIN
+# shallow_local <url>: true, and says why on stderr, when <url> is a local repository cloned
+# with --depth. `git clone --filter=blob:none` against one never finishes: each promisor
+# fetch starts another until the machine runs out of processes (#2175). An origin on GitHub
+# is never shallow; a CI checkout at fetch-depth 1, or a local mirror, is.
+shallow_local() {
+  case "$1" in
+    file://*) shallow_path=${1#file://} ;;
+    *) shallow_path=$1 ;;
+  esac
+  [ -d "$shallow_path" ] || return 1
+  [ "$(git -C "$shallow_path" rev-parse --is-shallow-repository 2>/dev/null)" = true ] || return 1
+  echo "ERROR: $1 is a shallow clone, and cloning it with --filter=blob:none never finishes (#2175)." >&2
+  echo "       Fetch its full history first: git -C $shallow_path fetch --unshallow" >&2
+  echo "       (in GitHub Actions, fetch-depth: 0 on actions/checkout)." >&2
+}
+# SHALLOW-ORIGIN END
 origin="${YIDAM_SOURCE_ORIGIN:-}"
 commit="${YIDAM_SOURCE_COMMIT:-}"
 if [ -z "$origin" ] || [ -z "$commit" ]; then
@@ -306,6 +323,7 @@ if [ -z "$origin" ] || [ -z "$commit" ]; then
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+if shallow_local "$origin"; then exit 1; fi
 git clone --quiet --filter=blob:none "$origin" "$tmp/yidam"
 git -C "$tmp/yidam" checkout --quiet "$commit"
 # What this compiles is `yidam/cli/Cargo.toml`'s `default` set, with one exception. That set
@@ -469,6 +487,23 @@ echo "yidam from somewhere else will answer for this repository."
 description = "Show the pinned yidam commit and whether a newer cli/v* release exists (or YIDAM_REF, if set)."
 run = """
 set -eu
+# SHALLOW-ORIGIN BEGIN
+# shallow_local <url>: true, and says why on stderr, when <url> is a local repository cloned
+# with --depth. `git clone --filter=blob:none` against one never finishes: each promisor
+# fetch starts another until the machine runs out of processes (#2175). An origin on GitHub
+# is never shallow; a CI checkout at fetch-depth 1, or a local mirror, is.
+shallow_local() {
+  case "$1" in
+    file://*) shallow_path=${1#file://} ;;
+    *) shallow_path=$1 ;;
+  esac
+  [ -d "$shallow_path" ] || return 1
+  [ "$(git -C "$shallow_path" rev-parse --is-shallow-repository 2>/dev/null)" = true ] || return 1
+  echo "ERROR: $1 is a shallow clone, and cloning it with --filter=blob:none never finishes (#2175)." >&2
+  echo "       Fetch its full history first: git -C $shallow_path fetch --unshallow" >&2
+  echo "       (in GitHub Actions, fetch-depth: 0 on actions/checkout)." >&2
+}
+# SHALLOW-ORIGIN END
 if [ ! -f .yidam.toml ]; then
   echo "no .yidam.toml — this repo has no recorded yidam provenance"
   exit 1
@@ -536,7 +571,7 @@ fi
 # for free, and nobody pays for a fetch to be told they are current.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-if ! git clone --quiet --filter=blob:none --no-checkout "$origin" "$tmp/y" 2>/dev/null; then
+if shallow_local "$origin" || ! git clone --quiet --filter=blob:none --no-checkout "$origin" "$tmp/y" 2>/dev/null; then
   echo
   echo "$ref is not the pin — run 'mise run yidam-vendor-update' to adopt it"
   echo "(could not fetch $origin for detail)"
@@ -606,6 +641,23 @@ fi
 description = "Re-vendor .yidam/.vendor/prelude/ at the newest cli/v* release and re-pin .yidam.toml. Set YIDAM_REF to target another tag, branch or HEAD."
 run = """
 set -eu
+# SHALLOW-ORIGIN BEGIN
+# shallow_local <url>: true, and says why on stderr, when <url> is a local repository cloned
+# with --depth. `git clone --filter=blob:none` against one never finishes: each promisor
+# fetch starts another until the machine runs out of processes (#2175). An origin on GitHub
+# is never shallow; a CI checkout at fetch-depth 1, or a local mirror, is.
+shallow_local() {
+  case "$1" in
+    file://*) shallow_path=${1#file://} ;;
+    *) shallow_path=$1 ;;
+  esac
+  [ -d "$shallow_path" ] || return 1
+  [ "$(git -C "$shallow_path" rev-parse --is-shallow-repository 2>/dev/null)" = true ] || return 1
+  echo "ERROR: $1 is a shallow clone, and cloning it with --filter=blob:none never finishes (#2175)." >&2
+  echo "       Fetch its full history first: git -C $shallow_path fetch --unshallow" >&2
+  echo "       (in GitHub Actions, fetch-depth: 0 on actions/checkout)." >&2
+}
+# SHALLOW-ORIGIN END
 origin="git@github.com:goedelsoup/yidam.git"
 if [ -f .yidam.toml ]; then
   found=$(sed -n 's/^ *origin *= *"\\(.*\\)"/\\1/p' .yidam.toml)
@@ -662,6 +714,7 @@ if [ -f .yidam.toml ]; then
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+if shallow_local "$origin"; then exit 1; fi
 echo "fetching $origin at $ref …"
 git clone --quiet --filter=blob:none "$origin" "$tmp/yidam"
 if [ "$ref" != "HEAD" ]; then
@@ -841,7 +894,7 @@ while IFS= read -r pin; do
     peers=$((peers + 1))
     clone="$tmp/peer-$peers"
     rm -rf "$clone"
-    if ! git clone --quiet --filter=blob:none "$url" "$clone" || ! git -C "$clone" checkout --quiet "$at"; then
+    if shallow_local "$url" || ! git clone --quiet --filter=blob:none "$url" "$clone" || ! git -C "$clone" checkout --quiet "$at"; then
       echo "ERROR: prelude_sources: '$pin': cannot check out $at from $url" >&2
       refused=1; continue
     fi
