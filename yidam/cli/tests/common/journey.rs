@@ -282,6 +282,74 @@ impl Journey {
         self.record(Action::YidamEnv(env, owned(args)), dir, r, t.elapsed())
     }
 
+    /// Start the binary in `dir` and return without waiting: for two runs at once, or one the
+    /// test interrupts. [`finish`](Self::finish) or [`kill`](Self::kill) records it; a
+    /// [`Started`] dropped without either is killed.
+    pub fn start_in(&mut self, dir: &Path, args: &[&str]) -> Started {
+        let (out, err) = (tempfile::tempfile().unwrap(), tempfile::tempfile().unwrap());
+        let child = binary()
+            .current_dir(dir)
+            .args(args)
+            .stdout(out.try_clone().unwrap())
+            .stderr(err.try_clone().unwrap())
+            .spawn()
+            .expect("starting the program under test");
+        Started {
+            child,
+            args: owned(args),
+            dir: dir.to_path_buf(),
+            out,
+            err,
+            at: Instant::now(),
+        }
+    }
+
+    /// Wait for a started run for at most `bound` from its start, kill it if it is still
+    /// running then, and record it. A killed run exits -1 and says so on stderr.
+    pub fn finish(&mut self, mut s: Started, bound: Duration) -> Run {
+        let exited = loop {
+            match s.child.try_wait().unwrap() {
+                Some(status) => break Some(status),
+                None if s.at.elapsed() >= bound => break None,
+                None => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        let killed = exited
+            .is_none()
+            .then(|| format!("still running after {bound:?}"));
+        self.reap(s, killed)
+    }
+
+    /// Kill a started run now, and record it.
+    pub fn kill(&mut self, s: Started, why: &str) -> Run {
+        self.reap(s, Some(why.to_string()))
+    }
+
+    fn reap(&mut self, mut s: Started, killed: Option<String>) -> Run {
+        use std::io::{Read as _, Seek as _};
+        if killed.is_some() {
+            let _ = s.child.kill();
+        }
+        let status = s.child.wait().unwrap();
+        let read = |f: &mut std::fs::File| {
+            let mut text = String::new();
+            f.rewind().unwrap();
+            f.read_to_string(&mut text).unwrap();
+            text
+        };
+        let (stdout, mut stderr) = (read(&mut s.out), read(&mut s.err));
+        if let Some(why) = killed {
+            let _ = write!(stderr, "\n[killed by the test: {why}]");
+        }
+        let run = Run {
+            stdout,
+            stderr,
+            code: status.code().unwrap_or(-1),
+        };
+        let (args, dir, took) = (std::mem::take(&mut s.args), s.dir.clone(), s.at.elapsed());
+        self.record(Action::Yidam(args), &dir, run, took)
+    }
+
     /// Run the binary in the root; fail the journey unless it exits 0.
     #[track_caller]
     pub fn ok(&mut self, args: &[&str]) -> Run {
@@ -446,6 +514,33 @@ impl Drop for Journey {
             }
         } else {
             println!("{}", self.timing());
+        }
+    }
+}
+
+/// A run of the binary started by [`Journey::start_in`] and not yet waited for.
+pub struct Started {
+    child: std::process::Child,
+    args: Vec<String>,
+    dir: PathBuf,
+    out: std::fs::File,
+    err: std::fs::File,
+    at: Instant,
+}
+
+impl Started {
+    /// Whether it has exited, without waiting.
+    pub fn exited(&mut self) -> bool {
+        self.child.try_wait().unwrap().is_some()
+    }
+}
+
+impl Drop for Started {
+    /// A run the test lost track of, because it panicked first, does not outlive it.
+    fn drop(&mut self) {
+        if !self.args.is_empty() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
         }
     }
 }

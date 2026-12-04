@@ -105,6 +105,7 @@ mod query_goldens;
 mod query_history;
 mod reading_surface;
 mod receipt_compat;
+mod recovery_journeys;
 mod regen_check;
 mod relative_root_links;
 mod release_script;
