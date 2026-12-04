@@ -171,6 +171,10 @@ an artifact another one names looks exactly like an orphan from here. Usually th
 re-fetch — but an artifact recorded `vault: none` is in a cache and nowhere else by decision,
 and there the cache is the only copy.
 
+`yidam vault gc --damaged` re-hashes the whole cache and acts only on copies whose bytes do not
+match their digest. No repository can use such a copy, so `--damaged --yes` deletes nothing of
+value. It is the remedy for a damaged copy no vault holds, such as one recorded `vault: none`.
+
 It also sweeps the `.part` and `.packing` files an interrupted write left, under the same `--yes`.
 A file whose process is still running is a write in progress, and is left alone.
 

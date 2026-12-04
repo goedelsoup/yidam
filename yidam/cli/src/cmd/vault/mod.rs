@@ -140,6 +140,10 @@ pub enum VaultCommand {
         /// Actually delete. Without it this reports and removes nothing.
         #[arg(long)]
         yes: bool,
+        /// Re-hash every cached artifact, and act only on those whose bytes do not match their
+        /// digest
+        #[arg(long)]
+        damaged: bool,
     },
     /// Put cached artifacts in the working tree under names a person can use
     Materialize {
@@ -203,7 +207,7 @@ pub fn run(sub: VaultCommand, at: Option<&Path>) -> Result<()> {
             ),
             picked => pull_derived(at, &picked, vault.as_deref()),
         },
-        VaultCommand::Gc { yes } => gc(at, yes),
+        VaultCommand::Gc { yes, damaged } => gc(at, yes, damaged),
         VaultCommand::Materialize { entry } => materialize(at, entry.as_deref()),
         VaultCommand::Status { remote, vault } => status(at, remote, vault.as_deref()),
     }
@@ -972,7 +976,17 @@ mod args_tests {
         }
         assert!(matches!(
             vault_args(&["gc"]).unwrap().sub,
-            VaultCommand::Gc { yes: false }
+            VaultCommand::Gc {
+                yes: false,
+                damaged: false
+            }
+        ));
+        assert!(matches!(
+            vault_args(&["gc", "--damaged", "--yes"]).unwrap().sub,
+            VaultCommand::Gc {
+                yes: true,
+                damaged: true
+            }
         ));
     }
 

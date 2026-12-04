@@ -1402,7 +1402,7 @@ knowledge claim, only the time to re-fetch.
 | `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; `--artifact` and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote |
 | `vault pull` * | Fetch what the corpus names and the cache lacks; `--vault` narrows; `--verify` re-hashes each cached artifact first and replaces a damaged one; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
 | `vault status` | Where each named artifact goes and where it is, grouped by store. `--remote` asks each vault — one HEAD per record, never a bucket listing |
-| `vault gc` | Report cached artifacts no committed file names; `--yes` deletes them |
+| `vault gc` | Report cached artifacts no committed file names; `--yes` deletes them; `--damaged` re-hashes the whole cache and acts only on copies whose bytes do not match their digest |
 | `vault materialize` | Hardlink cached artifacts into `.yidam/vault/<slug>/` under names a person can open; `--entry` narrows |
 | `vault-status` * | Writes the `<!-- REGEN: yidam vault-status -->` block in README.md. Committed files only — never the cache, never the network. `yidam vault status`, a hyphen apart, is the read-only report; `yidam regen` runs this one with the rest |
 | `catalog-fetch [entry]` * | Follow a catalog entry's declared address, cache the bytes under their digest, record them in `artifacts:`, and commit it as `refresh:`. `--location` narrows to one address; `--bind name=value` fills a `url_template` slot; `--archive` adds the Wayback capture nearest the retrieved date of each identifier whose pack allows it, and `--archive=url` of each url location too; `--dry-run` resolves and writes nothing. Exits nonzero if a publisher refused a location |
@@ -1942,6 +1942,13 @@ repository on this machine. An artifact another one names looks exactly like an 
 Usually deleting one costs a re-fetch. The exception is an artifact recorded `vault: none`, which
 is in a cache and nowhere else *by decision*. For that one the cache is the only copy.
 
+`yidam vault gc --damaged` is a different sweep. It re-hashes every cached artifact and lists
+each one whose bytes do not match its digest, named here or not. It leaves orphans and
+temporaries alone. Deleting a damaged copy loses nothing, because no repository can use its
+bytes. So `--damaged --yes` is safe where a plain `--yes` needs reading first. It reads every
+byte in the cache. Use it for a damaged copy no vault holds, such as one recorded `vault: none`.
+`pull --verify` replaces one that a vault does hold.
+
 `yidam vault materialize` hardlinks cached artifacts to `.yidam/vault/<entry slug>/<slug>.<ext>`.
 Content addressing is right for storage and useless for opening. Nobody wants to hand a colleague
 `9f2c8e…` with no extension. The extension comes from the record's `media_type`, and an unlisted
@@ -1956,6 +1963,7 @@ instead.
 It **re-hashes each cached artifact before placing it**. One whose bytes no longer match its digest
 is not placed. A file an earlier run placed for it is removed. The run names the cache's copy and
 exits non-zero. `pull --verify` fetches a fresh copy from the vault the corpus routes it to.
+`gc --damaged --yes` deletes one no vault holds.
 
 ### What `push` refuses
 

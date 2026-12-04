@@ -261,8 +261,8 @@ fn pull_step_warning(step: &PullStep) -> Option<String> {
         )),
         PullStep::KeptDamaged { line, found, at } => Some(format!(
             "{KEPT_LOCAL}, and damaged: {line}\n         hashes to {found}\n         at {}\n         \
-             No store holds it, so nothing can replace it. Delete that copy and file the right \
-             bytes again with `yidam vault put`.",
+             No store holds it, so nothing can replace it. `yidam vault gc --damaged --yes` \
+             deletes that copy; file the right bytes again with `yidam vault put`.",
             at.display()
         )),
         _ => None,
@@ -771,8 +771,8 @@ mod tests {
         );
         assert!(
             text.ends_with(
-                "No store holds it, so nothing can replace it. Delete that copy and \
-                 file the right bytes again with `yidam vault put`."
+                "No store holds it, so nothing can replace it. `yidam vault gc --damaged \
+                 --yes` deletes that copy; file the right bytes again with `yidam vault put`."
             ),
             "{text}"
         );

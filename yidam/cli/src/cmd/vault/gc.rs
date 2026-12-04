@@ -59,9 +59,15 @@ fn live_set(root: &Path) -> Result<std::collections::BTreeSet<ContentHash>> {
 /// says nothing there, because two machines can share the directory, so age decides: one
 /// older than [`STORE_TEMPORARY_EXPIRES`] is an interrupted write, and a younger one may be a
 /// put in progress and is left. A store of any other scheme is never opened.
-pub(super) fn gc(at: Option<&Path>, yes: bool) -> Result<()> {
+///
+/// **`--damaged` is a different sweep (#2198).** It re-hashes every cached artifact and acts
+/// on those whose bytes do not match their digest, and on nothing else. See [`gc_damaged`].
+pub(super) fn gc(at: Option<&Path>, yes: bool, damaged: bool) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
+    if damaged {
+        return gc_damaged(&root, yes);
+    }
     let stores = store_dirs(&load_yidam_config(&root)?.vault, &root);
     let cache = cache()?;
     let plan = plan_gc(&cache, &live_set(&root)?, &stores, &Disk)?;
@@ -478,6 +484,10 @@ enum GcStep {
     Renewed(vault::Leftover),
     /// Gone from a store before it was removed: its put finished. Not a failure.
     Finished(vault::Leftover),
+    /// A damaged copy removed from the cache (#2198).
+    Cleared(ContentHash, u64),
+    /// A damaged copy left: when the sweep reached it, it hashed to its name, or was gone.
+    Mended(ContentHash),
 }
 
 /// What a sweep did.
@@ -661,7 +671,9 @@ fn render_gc_step(step: &GcStep) {
         | GcStep::Spared(_)
         | GcStep::Expired(_)
         | GcStep::Renewed(_)
-        | GcStep::Finished(_) => {}
+        | GcStep::Finished(_)
+        | GcStep::Cleared(..)
+        | GcStep::Mended(_) => {}
     }
 }
 
@@ -720,6 +732,194 @@ fn gc_summary(plan: &GcPlan<'_>, outcome: &GcOutcome) -> String {
                 store.label
             );
         }
+    }
+    out
+}
+
+// ── gc --damaged: the copies whose bytes are wrong (#2198) ───────────────────
+
+/// **`gc --damaged`: delete the cached copies whose bytes do not hash to their name.**
+///
+/// `pull --verify` (#2192) replaces a damaged copy when a vault holds the artifact. A copy
+/// recorded `vault: none`, or one whose store lost it, has nothing to replace it, and plain
+/// `gc` keeps it because the corpus names it. This is the sweep that reaches it.
+///
+/// It touches nothing else: no orphan and no temporary. Deleting a damaged copy loses nothing,
+/// in this repository or any other sharing the cache, because no reader can use its bytes. So
+/// the remedy `verify` prints can name it without also naming the orphan hazard.
+///
+/// It reads every byte in the cache, which is the cost of asking.
+fn gc_damaged(root: &Path, yes: bool) -> Result<()> {
+    let cache = cache()?;
+    let plan = plan_damaged(&cache, &live_set(root)?)?;
+    print!("{}", damaged_listing(&plan, yes));
+    if !yes || plan.damaged.is_empty() {
+        return Ok(());
+    }
+    let steps = sweep_damaged(&plan, &Disk, &mut render_gc_step);
+    print!("{}", damaged_summary(&steps));
+    let failed = steps
+        .iter()
+        .filter(|s| matches!(s, GcStep::Unremoved { .. }))
+        .count();
+    gc_verdict(failed, 0)
+}
+
+/// One cached copy whose bytes do not hash to the name it is filed under.
+#[derive(Debug, PartialEq, Eq)]
+struct DamagedCopy {
+    /// The name it is filed under.
+    hash: ContentHash,
+    /// What its bytes hash to.
+    found: ContentHash,
+    bytes: u64,
+    /// Whether a committed file in this repository names it.
+    named: bool,
+}
+
+/// What a `gc --damaged` found, settled before anything is removed.
+struct DamagedPlan<'a> {
+    cache: &'a Cache,
+    /// How many cached artifacts were re-hashed.
+    checked: usize,
+    damaged: Vec<DamagedCopy>,
+}
+
+/// Re-hash every artifact in the cache. Reads the cache; removes nothing.
+fn plan_damaged<'a>(
+    cache: &'a Cache,
+    live: &std::collections::BTreeSet<ContentHash>,
+) -> Result<DamagedPlan<'a>> {
+    let entries = cache.entries()?;
+    let mut damaged = Vec::new();
+    for hash in &entries {
+        if let vault::Verdict::Corrupt { found } = cache.verify(hash)? {
+            let bytes = std::fs::metadata(cache.path_of(hash))
+                .map(|m| m.len())
+                .unwrap_or(0);
+            damaged.push(DamagedCopy {
+                hash: hash.clone(),
+                found,
+                bytes,
+                named: live.contains(hash),
+            });
+        }
+    }
+    Ok(DamagedPlan {
+        cache,
+        checked: entries.len(),
+        damaged,
+    })
+}
+
+/// What a `gc --damaged` plan says before anything is removed.
+fn damaged_listing(plan: &DamagedPlan<'_>, yes: bool) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", plan.cache.root().display());
+    let _ = writeln!(
+        out,
+        "  {} cached artifact{} re-hashed",
+        plan.checked,
+        if plan.checked == 1 { "" } else { "s" }
+    );
+    if plan.damaged.is_empty() {
+        let _ = writeln!(out, "  nothing damaged.");
+        return out;
+    }
+    let total: u64 = plan.damaged.iter().map(|d| d.bytes).sum();
+    let _ = writeln!(
+        out,
+        "  {} damaged, {}",
+        plan.damaged.len(),
+        human_size(total)
+    );
+    let _ = writeln!(out);
+    for d in &plan.damaged {
+        let named = if d.named {
+            ", named by this repository"
+        } else {
+            ""
+        };
+        let _ = writeln!(out, "  {}  {}{named}", d.hash, human_size(d.bytes));
+        let _ = writeln!(out, "    hashes to {}", d.found);
+    }
+    let _ = writeln!(out);
+    if !yes {
+        let _ = writeln!(
+            out,
+            "Nothing was deleted. `yidam vault gc --damaged --yes` deletes the above."
+        );
+        let _ = writeln!(out);
+    }
+    let _ = writeln!(
+        out,
+        "  No repository can use a damaged copy, so deleting one loses nothing. Then\n  \
+         `yidam vault pull` fetches each one a vault holds. File one recorded\n  \
+         `vault: none` again with `yidam vault put`."
+    );
+    out
+}
+
+/// Remove what the plan names. Each copy is re-hashed just before its removal: a
+/// `pull --verify` since the listing may have put the right bytes there.
+fn sweep_damaged(
+    plan: &DamagedPlan<'_>,
+    sweeper: &dyn Sweeper,
+    emit: &mut dyn FnMut(&GcStep),
+) -> Vec<GcStep> {
+    let mut log = Log::new(emit);
+    for d in &plan.damaged {
+        match plan.cache.verify(&d.hash) {
+            Ok(vault::Verdict::Corrupt { .. }) => {}
+            Ok(vault::Verdict::Intact | vault::Verdict::Absent) => {
+                log.push(GcStep::Mended(d.hash.clone()));
+                continue;
+            }
+            Err(e) => {
+                log.push(GcStep::Unremoved {
+                    hash: d.hash.clone(),
+                    error: format!("could not re-hash it: {e:#}"),
+                });
+                continue;
+            }
+        }
+        match sweeper.remove(&plan.cache.path_of(&d.hash)) {
+            Ok(()) => log.push(GcStep::Cleared(d.hash.clone(), d.bytes)),
+            Err(e) => log.push(GcStep::Unremoved {
+                hash: d.hash.clone(),
+                error: e.to_string(),
+            }),
+        }
+    }
+    log.steps
+}
+
+/// The lines after a `gc --damaged` sweep.
+fn damaged_summary(steps: &[GcStep]) -> String {
+    let (mut removed, mut bytes, mut failed, mut mended) = (0usize, 0u64, 0usize, 0usize);
+    for step in steps {
+        match step {
+            GcStep::Cleared(_, b) => {
+                removed += 1;
+                bytes += b;
+            }
+            GcStep::Unremoved { .. } => failed += 1,
+            GcStep::Mended(_) => mended += 1,
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Removed {removed} damaged artifact(s), {}{}.",
+        human_size(bytes),
+        could_not_be_removed(failed)
+    );
+    if mended > 0 {
+        let _ = writeln!(
+            out,
+            "Left {mended} alone: it hashed to its name when reached, or was gone."
+        );
     }
     out
 }
@@ -1604,6 +1804,148 @@ mod tests {
         assert_eq!(
             gc_verdict(2, 2).unwrap_err().to_string(),
             "2 could not be removed; 2 stores could not be read."
+        );
+    }
+
+    // ── gc --damaged (#2198) ─────────────────────────────────────────────────
+
+    /// Overwrite the cached copy of `hash` with other bytes, and say what they hash to.
+    fn damage(cache: &Cache, hash: &ContentHash, body: &str) -> ContentHash {
+        std::fs::write(cache.path_of(hash), body).unwrap();
+        ContentHash::of_bytes(body.as_bytes())
+    }
+
+    /// A cache in which every copy is intact has nothing damaged, and the listing says it
+    /// re-hashed them.
+    #[test]
+    fn gc_damaged_finds_nothing_in_an_intact_cache() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let a = filed(&cache, tmp.path(), "a paper");
+        filed(&cache, tmp.path(), "an orphan");
+        let plan = plan_damaged(&cache, &live(&[&a])).unwrap();
+        assert!(plan.damaged.is_empty());
+        assert_eq!(
+            damaged_listing(&plan, false),
+            format!(
+                "{}\n  2 cached artifacts re-hashed\n  nothing damaged.\n",
+                cache.root().display()
+            )
+        );
+    }
+
+    /// `--damaged` lists a damaged copy whether or not the repository names it, and nothing
+    /// else: not the intact orphan and not the interrupted write, which plain `gc` would list.
+    /// Without `--yes` it deletes nothing; with it, exactly the damaged copies go.
+    #[test]
+    fn gc_damaged_removes_only_the_damaged_copies() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let intact = filed(&cache, tmp.path(), "an intact paper");
+        let named = filed(&cache, tmp.path(), "a named paper");
+        let orphan = filed(&cache, tmp.path(), "a damaged orphan");
+        let kept = filed(&cache, tmp.path(), "an intact orphan");
+        let stale = left(&cache, &part(intact.as_str(), EXITED), "half");
+        let named_found = damage(&cache, &named, "rot");
+        let orphan_found = damage(&cache, &orphan, "more rot");
+
+        let plan = plan_damaged(&cache, &live(&[&intact, &named])).unwrap();
+        assert_eq!(plan.checked, 4);
+        let mut got: Vec<(ContentHash, ContentHash, bool)> = plan
+            .damaged
+            .iter()
+            .map(|d| (d.hash.clone(), d.found.clone(), d.named))
+            .collect();
+        got.sort();
+        let mut want = vec![
+            (named.clone(), named_found.clone(), true),
+            (orphan.clone(), orphan_found.clone(), false),
+        ];
+        want.sort();
+        assert_eq!(got, want);
+
+        let mut rows = String::new();
+        for d in &plan.damaged {
+            let tag = if d.named {
+                ", named by this repository"
+            } else {
+                ""
+            };
+            let _ = write!(
+                rows,
+                "  {}  {}{tag}\n    hashes to {}\n",
+                d.hash,
+                human_size(d.bytes),
+                d.found
+            );
+        }
+        let advice = "  No repository can use a damaged copy, so deleting one loses nothing. Then
+  `yidam vault pull` fetches each one a vault holds. File one recorded
+  `vault: none` again with `yidam vault put`.
+";
+        let head = format!(
+            "{}\n  4 cached artifacts re-hashed\n  2 damaged, {}\n\n{rows}\n",
+            cache.root().display(),
+            human_size(3 + 8)
+        );
+        assert_eq!(
+            damaged_listing(&plan, false),
+            format!(
+                "{head}Nothing was deleted. `yidam vault gc --damaged --yes` deletes the \
+                 above.\n\n{advice}"
+            )
+        );
+        assert_eq!(damaged_listing(&plan, true), format!("{head}{advice}"));
+
+        let r = recorder();
+        let steps = sweep_damaged(&plan, &r, &mut quiet);
+        let mut removed = r.removed.borrow().clone();
+        removed.sort();
+        let mut want_removed = vec![cache.path_of(&named), cache.path_of(&orphan)];
+        want_removed.sort();
+        assert_eq!(removed, want_removed);
+        assert!(cache.path_of(&intact).is_file());
+        assert!(cache.path_of(&kept).is_file());
+        assert!(stale.is_file());
+        assert_eq!(
+            damaged_summary(&steps),
+            format!("Removed 2 damaged artifact(s), {}.\n", human_size(11))
+        );
+    }
+
+    /// Each copy is re-hashed just before its removal. One a `pull --verify` mended since the
+    /// listing is left, and a removal the disk refuses is counted, not fatal.
+    #[test]
+    fn gc_damaged_re_hashes_before_removing_and_counts_a_refusal() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let mended = filed(&cache, tmp.path(), "mended later");
+        let refused = filed(&cache, tmp.path(), "refused");
+        damage(&cache, &mended, "rot");
+        damage(&cache, &refused, "rot too");
+        let plan = plan_damaged(&cache, &live(&[&mended, &refused])).unwrap();
+        assert_eq!(plan.damaged.len(), 2);
+
+        std::fs::write(cache.path_of(&mended), "mended later").unwrap();
+        let r = Recorder {
+            refuse: Some(cache.path_of(&refused)),
+            ..Recorder::default()
+        };
+        let steps = sweep_damaged(&plan, &r, &mut quiet);
+
+        assert_eq!(*r.removed.borrow(), vec![cache.path_of(&refused)]);
+        assert!(steps.contains(&GcStep::Mended(mended.clone())));
+        assert!(steps.contains(&GcStep::Unremoved {
+            hash: refused.clone(),
+            error: "the disk said no".to_string(),
+        }));
+        assert_eq!(
+            damaged_summary(&steps),
+            format!(
+                "Removed 0 damaged artifact(s), {}; 1 could not be removed.\n\
+                 Left 1 alone: it hashed to its name when reached, or was gone.\n",
+                human_size(0)
+            )
         );
     }
 }
