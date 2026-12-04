@@ -167,11 +167,13 @@ case "$CNI" in
     ;;
   cilium)
     # The values Cilium's kind guide gives. Its DNS proxy, which `toFQDNs` needs, is on by
-    # default. kube-proxy stays.
+    # default. kube-proxy stays. The operator defaults to two replicas that refuse to share
+    # a node, and kind has one node, so the second would wait for ever.
     log "installing Cilium $CILIUM_VERSION"
     helm install cilium cilium --repo https://helm.cilium.io/ --version "$CILIUM_VERSION" \
       --kube-context "kind-$CLUSTER" --namespace kube-system \
-      --set image.pullPolicy=IfNotPresent --set ipam.mode=kubernetes >/dev/null
+      --set image.pullPolicy=IfNotPresent --set ipam.mode=kubernetes \
+      --set operator.replicas=1 >/dev/null
     kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
     kubectl -n kube-system rollout status deployment/cilium-operator --timeout=5m
     ;;
