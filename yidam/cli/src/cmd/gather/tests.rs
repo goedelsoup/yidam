@@ -203,8 +203,11 @@ fn show(root: &Path, spec: &str) -> String {
 
 fn landed_node(root: &Path, r: &GatherReport, path: &str) -> crate::parse::CorpusInstance {
     let branch = &r.landed.as_ref().unwrap().branch;
-    serde_yaml::from_str::<crate::parse::CorpusInstance>(&show(root, &format!("{branch}:{path}")))
-        .unwrap()
+    yidam_core::yaml::from_str::<crate::parse::CorpusInstance>(&show(
+        root,
+        &format!("{branch}:{path}"),
+    ))
+    .unwrap()
 }
 
 #[test]
@@ -409,7 +412,7 @@ fn nothing_is_imported_and_no_link_leaves_the_corpus() {
             path.starts_with(".yidam/corpus/question/gather-peaks"),
             "{line}"
         );
-        let node = serde_yaml::from_str::<crate::parse::CorpusInstance>(&show(
+        let node = yidam_core::yaml::from_str::<crate::parse::CorpusInstance>(&show(
             &root,
             &format!("{branch}:{path}"),
         ))

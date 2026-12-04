@@ -93,9 +93,9 @@ pub(crate) struct Field {
 /// corpus B cites a top-level `source_note`, and a rule that read one field would fail 107
 /// citations that are correct. A node that does not parse has no prose to find anything in.
 pub(crate) fn prose_fields(text: &str) -> Vec<Field> {
-    fn walk(v: &serde_yaml::Value, out: &mut Vec<Field>) {
+    fn walk(v: &yidam_core::yaml::Value, out: &mut Vec<Field>) {
         match v {
-            serde_yaml::Value::String(s) => out.push(Field {
+            yidam_core::yaml::Value::String(s) => out.push(Field {
                 whole: s.clone(),
                 paragraphs: s
                     .split("\n\n")
@@ -103,13 +103,14 @@ pub(crate) fn prose_fields(text: &str) -> Vec<Field> {
                     .map(str::to_string)
                     .collect(),
             }),
-            serde_yaml::Value::Sequence(items) => items.iter().for_each(|i| walk(i, out)),
-            serde_yaml::Value::Mapping(m) => m.values().for_each(|i| walk(i, out)),
-            serde_yaml::Value::Tagged(t) => walk(&t.value, out),
+            yidam_core::yaml::Value::Sequence(items) => items.iter().for_each(|i| walk(i, out)),
+            yidam_core::yaml::Value::Mapping(m) => m.values().for_each(|i| walk(i, out)),
+            yidam_core::yaml::Value::Tagged(t) => walk(&t.value, out),
             _ => {}
         }
     }
-    let Ok(serde_yaml::Value::Mapping(top)) = serde_yaml::from_str::<serde_yaml::Value>(text)
+    let Ok(yidam_core::yaml::Value::Mapping(top)) =
+        yidam_core::yaml::from_str::<yidam_core::yaml::Value>(text)
     else {
         return Vec::new();
     };
@@ -407,9 +408,9 @@ impl<'a> Cited<'a> {
 pub(crate) fn check_artifact(rel: &str, text: &str, cited: &Cited) -> Option<Derivation> {
     let yaml = artifact_yaml(rel, text)?;
     let mut findings = Vec::new();
-    let artifact: Artifact = match serde_yaml::from_str::<serde_yaml::Value>(&yaml) {
-        Ok(serde_yaml::Value::Mapping(m)) => {
-            match serde_yaml::from_value(serde_yaml::Value::Mapping(m)) {
+    let artifact: Artifact = match yidam_core::yaml::from_str::<yidam_core::yaml::Value>(&yaml) {
+        Ok(yidam_core::yaml::Value::Mapping(m)) => {
+            match yidam_core::yaml::from_value(yidam_core::yaml::Value::Mapping(m)) {
                 Ok(a) => a,
                 Err(e) => {
                     findings.push(finding(

@@ -248,11 +248,11 @@ fn tasks_that_name_no_tools_fail_without_installing() {
 fn the_lint_job_installs_before_its_first_task() {
     let text = std::fs::read_to_string(common::repo_root().join(".github/workflows/ci.yml"))
         .expect("ci.yml reads");
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("ci.yml parses");
+    let doc: yidam_core::yaml::Value = yidam_core::yaml::from_str(&text).expect("ci.yml parses");
     let steps = doc["jobs"]["lint"]["steps"]
         .as_sequence()
         .expect("the lint job has steps");
-    let position = |pred: &dyn Fn(&serde_yaml::Value) -> bool| steps.iter().position(pred);
+    let position = |pred: &dyn Fn(&yidam_core::yaml::Value) -> bool| steps.iter().position(pred);
     let uses_mise = position(&|s| {
         s["uses"]
             .as_str()

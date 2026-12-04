@@ -12,7 +12,7 @@ pub struct Frontmatter {
     /// string, `status: true` there would fail the whole header and take the entry's `obtained`
     /// and `ttl_days` with it — the #1056 failure, reached by adding a field.
     #[serde(default)]
-    pub status: Option<serde_yaml::Value>,
+    pub status: Option<yidam_core::yaml::Value>,
     /// Catalog entries only. What form the source takes — one of [`CATALOG_TYPES`].
     #[serde(default)]
     pub r#type: Option<String>,
@@ -72,11 +72,11 @@ pub struct Frontmatter {
     /// every frontmatter's, and a skill or another catalog entry may already carry a
     /// `columns:` of its own, which a typed field would refuse along with the whole header.
     #[serde(default)]
-    pub columns: Option<serde_yaml::Value>,
+    pub columns: Option<yidam_core::yaml::Value>,
     /// Dataset entries only. The column, or list of columns, that names a row (RFC-0059).
     /// A YAML value for the reason `columns` is one.
     #[serde(default)]
-    pub key: Option<serde_yaml::Value>,
+    pub key: Option<yidam_core::yaml::Value>,
 }
 
 /// One artifact a catalog entry has actually obtained.
@@ -414,7 +414,7 @@ where
 {
     match frontmatter_yaml(text) {
         Ok(None) => (T::default(), None),
-        Ok(Some(yaml)) => match serde_yaml::from_str(yaml) {
+        Ok(Some(yaml)) => match yidam_core::yaml::from_str(yaml) {
             Ok(parsed) => (parsed, None),
             Err(e) => (T::default(), Some(e.to_string())),
         },
@@ -472,7 +472,7 @@ pub struct Decision {
     /// Untyped, because a field no tool read until #1068 was written as both, and a typed
     /// field would turn every record spelling it the other way into a parse failure that
     /// `malformed-yaml` reports as an Error. [`Self::superseded`] is the reading.
-    pub supersedes: Option<serde_yaml::Value>,
+    pub supersedes: Option<yidam_core::yaml::Value>,
 }
 
 impl Decision {
@@ -480,8 +480,8 @@ impl Decision {
     /// names nothing.
     pub fn superseded(&self) -> Vec<&str> {
         match &self.supersedes {
-            Some(serde_yaml::Value::String(s)) => vec![s.trim()],
-            Some(serde_yaml::Value::Sequence(items)) => items
+            Some(yidam_core::yaml::Value::String(s)) => vec![s.trim()],
+            Some(yidam_core::yaml::Value::Sequence(items)) => items
                 .iter()
                 .filter_map(|v| v.as_str())
                 .map(str::trim)
@@ -729,7 +729,7 @@ mod tests {
     #[test]
     fn corpus_instance_empty_links_is_orphan() {
         let yaml = "class: reach\nlabel: Test Reach\nlinks: []\n";
-        let inst: CorpusInstance = serde_yaml::from_str(yaml).unwrap();
+        let inst: CorpusInstance = yidam_core::yaml::from_str(yaml).unwrap();
         assert!(inst.links.unwrap_or_default().is_empty());
     }
 

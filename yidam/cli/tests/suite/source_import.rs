@@ -114,7 +114,7 @@ fn import_drafts_each_record_on_a_proposal_branch_and_leaves_the_checkout_alone(
         let text = show(root, &branch, &format!(".yidam/catalog/{e}.md"));
         assert!(text.contains("obtained: false\n"), "{text}");
         let fm = text.split("---").nth(1).unwrap();
-        let parsed: serde_yaml::Value = serde_yaml::from_str(fm).unwrap();
+        let parsed: yidam_core::yaml::Value = yidam_core::yaml::from_str(fm).unwrap();
         assert_eq!(parsed["name"].as_str(), Some(e), "{text}");
     }
 }

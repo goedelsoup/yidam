@@ -838,7 +838,7 @@ pub(crate) fn free_slug(dir: &Path, base: &str, taken: &[String]) -> String {
 
 /// A YAML scalar, quoted when YAML would read it as something else.
 fn scalar(s: &str) -> String {
-    serde_yaml::to_string(s)
+    yidam_core::yaml::to_string(s)
         .map(|y| y.trim_end().to_string())
         .unwrap_or_else(|_| format!("{s:?}"))
 }

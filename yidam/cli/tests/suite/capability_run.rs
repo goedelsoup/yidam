@@ -351,7 +351,7 @@ fn the_receipt_carries_a_format_version_and_the_commit_it_was_computed_from() {
         let landed = git(&e.path(), &["log", "-1", "--format=%H", "--", &path]);
         let input = git(&e.path(), &["rev-parse", &format!("{landed}^")]);
         let text = git(&e.path(), &["show", &format!("HEAD:{path}")]);
-        let r: serde_yaml::Value = serde_yaml::from_str(&text)
+        let r: yidam_core::yaml::Value = yidam_core::yaml::from_str(&text)
             .unwrap_or_else(|err| panic!("{path} in {example} is not YAML: {err}"));
 
         assert_eq!(
@@ -512,11 +512,11 @@ fn a_dependent_step_runs_against_what_its_dependency_wrote() {
             "the plan did not move the branch exactly once in {name}"
         );
 
-        let receipt = |s: &str| -> serde_yaml::Value {
+        let receipt = |s: &str| -> yidam_core::yaml::Value {
             let text = git(&e.path(), &["show", &format!("HEAD:.yidam/runs/{s}.yml")]);
-            serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("`{s}`'s receipt: {e}"))
+            yidam_core::yaml::from_str(&text).unwrap_or_else(|e| panic!("`{s}`'s receipt: {e}"))
         };
-        let files = |r: &serde_yaml::Value, key: &str| -> Vec<(String, String)> {
+        let files = |r: &yidam_core::yaml::Value, key: &str| -> Vec<(String, String)> {
             let list = match key {
                 "outputs" => &r["outputs"],
                 _ => &r["input"]["files"],

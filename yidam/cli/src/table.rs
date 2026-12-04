@@ -105,7 +105,7 @@ pub(crate) fn declaration(source: &Source) -> Option<Result<Declaration, Vec<Str
 
     let mut parsed: Vec<Column> = Vec::new();
     match columns {
-        serde_yaml::Value::Sequence(items) if !items.is_empty() => {
+        yidam_core::yaml::Value::Sequence(items) if !items.is_empty() => {
             for (i, item) in items.iter().enumerate() {
                 match column(item) {
                     Ok(c) => {
@@ -123,8 +123,8 @@ pub(crate) fn declaration(source: &Source) -> Option<Result<Declaration, Vec<Str
 
     let key: Vec<String> = match &source.key {
         None => Vec::new(),
-        Some(serde_yaml::Value::String(s)) => vec![s.clone()],
-        Some(serde_yaml::Value::Sequence(items)) => {
+        Some(yidam_core::yaml::Value::String(s)) => vec![s.clone()],
+        Some(yidam_core::yaml::Value::Sequence(items)) => {
             let names: Vec<String> = items
                 .iter()
                 .filter_map(|v| v.as_str().map(str::to_string))
@@ -233,17 +233,17 @@ fn stem(rel: &str) -> String {
     base.strip_suffix(".md").unwrap_or(base).to_string()
 }
 
-fn column(item: &serde_yaml::Value) -> Result<Column, String> {
-    let serde_yaml::Value::Mapping(m) = item else {
+fn column(item: &yidam_core::yaml::Value) -> Result<Column, String> {
+    let yidam_core::yaml::Value::Mapping(m) = item else {
         return Err("is not a mapping with a `name` and a `type`".to_string());
     };
-    let get = |k: &str| m.get(serde_yaml::Value::String(k.to_string()));
+    let get = |k: &str| m.get(yidam_core::yaml::Value::String(k.to_string()));
     let name = match get("name") {
-        Some(serde_yaml::Value::String(s)) if !s.trim().is_empty() => s.trim().to_string(),
+        Some(yidam_core::yaml::Value::String(s)) if !s.trim().is_empty() => s.trim().to_string(),
         _ => return Err("has no `name`".to_string()),
     };
     let ty = match get("type") {
-        Some(serde_yaml::Value::String(s)) => s.trim().to_string(),
+        Some(yidam_core::yaml::Value::String(s)) => s.trim().to_string(),
         _ => return Err(format!("`{name}` has no `type`")),
     };
     if REFUSED_TYPES.contains(&ty.as_str()) {
@@ -260,23 +260,23 @@ fn column(item: &serde_yaml::Value) -> Result<Column, String> {
     }
     let required = match get("required") {
         None => false,
-        Some(serde_yaml::Value::Bool(b)) => *b,
+        Some(yidam_core::yaml::Value::Bool(b)) => *b,
         Some(_) => return Err(format!("`{name}`'s `required` is not true or false")),
     };
     let unit = match get("unit") {
         None => None,
-        Some(serde_yaml::Value::String(s)) => Some(s.clone()),
+        Some(yidam_core::yaml::Value::String(s)) => Some(s.clone()),
         Some(_) => return Err(format!("`{name}`'s `unit` is not text")),
     };
     let values = match get("values") {
         None => None,
-        Some(serde_yaml::Value::Sequence(vs)) if ty == "string" => {
+        Some(yidam_core::yaml::Value::Sequence(vs)) if ty == "string" => {
             let out: Vec<String> = vs
                 .iter()
                 .filter_map(|v| match v {
-                    serde_yaml::Value::String(s) => Some(s.clone()),
-                    serde_yaml::Value::Number(n) => Some(n.to_string()),
-                    serde_yaml::Value::Bool(b) => Some(b.to_string()),
+                    yidam_core::yaml::Value::String(s) => Some(s.clone()),
+                    yidam_core::yaml::Value::Number(n) => Some(n.to_string()),
+                    yidam_core::yaml::Value::Bool(b) => Some(b.to_string()),
                     _ => None,
                 })
                 .collect();
@@ -700,8 +700,8 @@ mod tests {
             retrieved: None,
             ttl_days: None,
             artifacts: Vec::new(),
-            columns: Some(serde_yaml::from_str(yaml_columns).unwrap()),
-            key: key.map(|k| serde_yaml::from_str(k).unwrap()),
+            columns: Some(yidam_core::yaml::from_str(yaml_columns).unwrap()),
+            key: key.map(|k| yidam_core::yaml::from_str(k).unwrap()),
             text: String::new(),
             malformed: None,
         }

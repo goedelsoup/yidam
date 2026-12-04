@@ -95,7 +95,7 @@ pub(crate) fn render_corpus_index(link_prefix: &str, corpus: &Corpus) -> String 
 /// The records under `decisions_dir`, read through the corpus model.
 ///
 /// Read there rather than here since #1056: this module's own reader was
-/// `serde_yaml::from_str(&text).unwrap_or_default()`, which is the one construction #676 spent
+/// `yidam_core::yaml::from_str(&text).unwrap_or_default()`, which is the one construction #676 spent
 /// itself removing — it turns a record nobody can read into a record that declares nothing, and
 /// the log below then renders it with its file stem and an em dash. Going through
 /// [`crate::corpus::DecisionRecord`] keeps the parse outcome attached to the record, so
@@ -152,15 +152,15 @@ pub(crate) enum SkillStatus {
 impl SkillStatus {
     /// Read by `skills-index` and by `lint`'s `skill-status-unstated` (#1182), so the two agree
     /// on what counts as stated.
-    pub(crate) fn of(value: Option<&serde_yaml::Value>) -> Self {
-        use serde_yaml::Value;
+    pub(crate) fn of(value: Option<&yidam_core::yaml::Value>) -> Self {
+        use yidam_core::yaml::Value;
         match value {
             None | Some(Value::Null) => Self::Unstated,
             Some(Value::String(s)) if s == "built" => Self::Built,
             Some(Value::String(s)) if s == "stub" => Self::Stub,
             Some(Value::String(s)) => Self::Other(s.clone()),
             Some(other) => Self::Other(
-                serde_yaml::to_string(other)
+                yidam_core::yaml::to_string(other)
                     .unwrap_or_default()
                     .trim()
                     .replace('\n', " "),

@@ -170,7 +170,7 @@ fn a_vault_is_drafted_on_a_branch_and_lint_names_every_edge_to_type() {
     );
 
     let low = show(root, &branch, ".yidam/corpus/concept/low-flow.yml");
-    let node: serde_yaml::Value = serde_yaml::from_str(&low).unwrap();
+    let node: yidam_core::yaml::Value = yidam_core::yaml::from_str(&low).unwrap();
     assert_eq!(node["class"], "concept");
     assert_eq!(node["label"], "Low flow");
     let text = node["description"].as_str().unwrap();

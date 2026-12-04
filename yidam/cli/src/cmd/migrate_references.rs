@@ -472,7 +472,7 @@ pub(crate) fn apply(root: &Path, corpus: &Path, report: &mut MigrateReport) -> a
         // The migration must not produce a state the corpus's own parser cannot read. A node
         // whose YAML this broke would fail `malformed-yaml` on the next lint, and the reader of
         // that finding would have no way to know a migration caused it.
-        if serde_yaml::from_str::<serde_yaml::Value>(&out).is_err() {
+        if yidam_core::yaml::from_str::<yidam_core::yaml::Value>(&out).is_err() {
             report
                 .blocked
                 .push(format!("{file}: the rewrite would not parse as YAML"));

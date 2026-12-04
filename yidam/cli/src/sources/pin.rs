@@ -114,14 +114,14 @@ pub fn is_pack_name(s: &str) -> bool {
 /// `None` when the record has no `prelude_sources` key at all. The vendor step reads that the
 /// same as an empty list.
 pub fn declared(proposals: &str) -> Result<Option<Vec<Result<Pin, String>>>, String> {
-    let doc: serde_yaml::Value = serde_yaml::from_str(proposals)
+    let doc: yidam_core::yaml::Value = yidam_core::yaml::from_str(proposals)
         .map_err(|e| format!("proposals.yml does not parse: {e}"))?;
     let Some(list) = doc.get("prelude_sources") else {
         return Ok(None);
     };
     match list {
-        serde_yaml::Value::Null => Ok(Some(Vec::new())),
-        serde_yaml::Value::Sequence(items) => Ok(Some(
+        yidam_core::yaml::Value::Null => Ok(Some(Vec::new())),
+        yidam_core::yaml::Value::Sequence(items) => Ok(Some(
             items
                 .iter()
                 .map(|item| match item.as_str() {

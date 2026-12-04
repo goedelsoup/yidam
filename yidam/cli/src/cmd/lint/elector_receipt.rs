@@ -57,7 +57,7 @@ impl Occupant {
     /// `None` where the text is not YAML, which is silence rather than a finding: this check is
     /// about disagreement, and an unreadable receipt states nothing to disagree with.
     pub(crate) fn parse(text: &str) -> Option<Self> {
-        serde_yaml::from_str(text).ok()
+        yidam_core::yaml::from_str(text).ok()
     }
 }
 

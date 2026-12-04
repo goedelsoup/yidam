@@ -57,13 +57,13 @@ fn render(root: &Path) -> Result<String> {
         ));
     }
     let text = std::fs::read_to_string(&path).with_context(|| format!("reading {WORKFLOW}"))?;
-    let workflow: serde_yaml::Value =
-        serde_yaml::from_str(&text).with_context(|| format!("parsing {WORKFLOW}"))?;
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&text).with_context(|| format!("parsing {WORKFLOW}"))?;
     Ok(table(&rows(&workflow)))
 }
 
 /// Every `run:` step of every job, in the order the file gives them.
-fn rows(workflow: &serde_yaml::Value) -> Vec<Row> {
+fn rows(workflow: &yidam_core::yaml::Value) -> Vec<Row> {
     let Some(jobs) = workflow["jobs"].as_mapping() else {
         return Vec::new();
     };
@@ -103,7 +103,7 @@ fn rows(workflow: &serde_yaml::Value) -> Vec<Row> {
 }
 
 /// The notes every step of a job inherits: its `if:` and its default working directory.
-fn job_notes(job: &serde_yaml::Value, layers: &[(String, String)]) -> Vec<String> {
+fn job_notes(job: &yidam_core::yaml::Value, layers: &[(String, String)]) -> Vec<String> {
     let mut notes = Vec::new();
     if let Some(cond) = job["if"].as_str() {
         let cond = cond.trim();
@@ -129,7 +129,7 @@ fn job_notes(job: &serde_yaml::Value, layers: &[(String, String)]) -> Vec<String
 /// The scaffold writes `test -f crates/Cargo.toml && echo "crates=true" …` per layer. Each
 /// line that has both a `test -f <path>` and an `echo "<key>=true"` yields `(key, path)`;
 /// a workflow without that shape yields nothing, and the job-level `if:` is quoted as written.
-fn layers(workflow: &serde_yaml::Value) -> Vec<(String, String)> {
+fn layers(workflow: &yidam_core::yaml::Value) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let Some(steps) = workflow["jobs"]["detect"]["steps"].as_sequence() else {
         return found;
@@ -157,7 +157,7 @@ fn layers(workflow: &serde_yaml::Value) -> Vec<(String, String)> {
 
 /// A step's name: `name:` where the author gave one, `id:` failing that, and the command's
 /// first line otherwise — which is what the Actions UI shows for an unnamed step.
-fn step_name(step: &serde_yaml::Value, run: &str) -> String {
+fn step_name(step: &yidam_core::yaml::Value, run: &str) -> String {
     step["name"]
         .as_str()
         .or_else(|| step["id"].as_str())
@@ -285,7 +285,7 @@ jobs:
 "#;
 
     fn parsed() -> Vec<Row> {
-        rows(&serde_yaml::from_str(WORKFLOW_TEXT).unwrap())
+        rows(&yidam_core::yaml::from_str(WORKFLOW_TEXT).unwrap())
     }
 
     /// Every `run:` step, in file order, and no `uses:` step — an action is not a gate a
@@ -383,7 +383,7 @@ jobs:
     fn the_scaffolded_workflow_yields_its_three_corpus_gates() {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let text = std::fs::read_to_string(root.join("sadhana/github/workflows/ci.yml")).unwrap();
-        let rows = rows(&serde_yaml::from_str(&text).unwrap());
+        let rows = rows(&yidam_core::yaml::from_str(&text).unwrap());
         for gate in [
             "`yidam graph-check`",
             "`yidam lint --commits --range origin/main..HEAD`",
