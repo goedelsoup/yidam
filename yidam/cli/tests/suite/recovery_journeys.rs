@@ -785,14 +785,14 @@ fn journey_full_two_landers_race_one_lands_and_the_other_is_refused_then_lands()
         landed["landed"] == steps[won]["sha"] && target.starts_with("propose/gather/units/"),
         "the winner lands its own commit on the gather's branch",
     );
-    // Which words the loser is refused in depends on where the race is lost: after the winner's
-    // push, its read of the remote finds the branch and says it holds a different answer; between
-    // that read and the winner's push, the remote's own ref lock refuses it, and the lander
-    // passes git's words on instead of reading again (#2163). Either way it names the branch and
-    // writes nothing; the wording is not what this journey holds it to.
+    // Wherever the race is lost — its read of the remote after the winner's push, or its own push
+    // in flight against the remote's ref lock — the loser reads the remote again and is refused
+    // in the lander's words, with the instruction to delete the branch (#2163).
     j.expect(
-        runs[lost].stdout.trim().is_empty() && runs[lost].stderr.contains(&target),
-        "the loser is refused, delivers no record on stdout, and names the branch",
+        runs[lost].stdout.trim().is_empty()
+            && runs[lost].stderr.contains(&target)
+            && runs[lost].stderr.contains("holds a different answer"),
+        "the loser is refused, delivers no record on stdout, and says the branch holds a different answer",
     );
     let refusal = j.act("read the loser's record", |_| {
         std::fs::read_to_string(w.join(format!("{}-landed.json", names[lost]))).unwrap_or_default()
@@ -801,7 +801,7 @@ fn journey_full_two_landers_race_one_lands_and_the_other_is_refused_then_lands()
     j.expect(
         refusal["refused"]
             .as_str()
-            .is_some_and(|r| r.contains(&target)),
+            .is_some_and(|r| r.contains(&target) && r.contains("holds a different answer")),
         "and leaves its refusal as a record at --out",
     );
     let tip = remote_ref(w, &format!("refs/heads/{target}"));
