@@ -40,6 +40,7 @@ use crate::common;
 use crate::common::yidam;
 use std::path::{Path, PathBuf};
 
+use common::journey::Journey;
 use common::{examples, examples_on_disk, path_dependencies, repo_root, tracked_under, Example};
 
 /// The example this repository ships to teach from, and the one two tests below know the
@@ -414,44 +415,52 @@ fn every_example_has_live_open_questions() {
 /// checks a *document*, not an example: `docs/quickstart.md` names `concept/low-flow` and
 /// tells the reader to rename it. Running the same steps against another corpus would assert
 /// nothing about the page, and the page is the thing that can be wrong.
+///
+/// A smoke journey (#2139): it ran on every pull request before it was one, and it still does.
 #[test]
-fn the_quickstart_break_and_fix_loop_behaves_as_documented() {
-    let ex = Example::materialize(STREAMFLOW);
+fn journey_smoke_the_quickstart_break_and_fix_loop_behaves_as_documented() {
+    let mut j = Journey::example(STREAMFLOW);
 
-    let (_, _, code) = ex.run(&["graph-check"]);
-    assert_eq!(code, 0, "the example must start clean");
+    // The example must start clean.
+    j.ok(&["graph-check"]);
 
     // Break it exactly the way the quickstart says to.
-    let corpus = ex.path().join(".yidam/corpus/concept");
-    std::fs::rename(
-        corpus.join("low-flow.yml"),
-        corpus.join("low-flow-statistics.yml"),
-    )
-    .unwrap();
+    j.act(
+        "rename concept/low-flow.yml to low-flow-statistics.yml by hand",
+        |root| {
+            let corpus = root.join(".yidam/corpus/concept");
+            std::fs::rename(
+                corpus.join("low-flow.yml"),
+                corpus.join("low-flow-statistics.yml"),
+            )
+            .unwrap();
+        },
+    );
 
-    let (stdout, _, code) = ex.run(&["graph-check"]);
-    assert_ne!(code, 0, "a severed edge must fail the gate: {stdout}");
-    assert!(
-        stdout.contains("broken link"),
-        "the failure must name the broken links: {stdout}"
+    // A severed edge must fail the gate, and the failure must name the broken links.
+    let r = j.fails(&["graph-check"]);
+    j.expect(
+        r.stdout.contains("broken link"),
+        "the failure must name the broken links",
     );
 
     // Undo, and do it the supported way.
-    std::fs::rename(
-        corpus.join("low-flow-statistics.yml"),
-        corpus.join("low-flow.yml"),
-    )
-    .unwrap();
-    let (stdout, stderr, code) =
-        ex.run(&["rename", "concept/low-flow", "concept/low-flow-statistics"]);
-    assert_eq!(code, 0, "rename failed\n{stdout}\n{stderr}");
-    assert!(
-        stdout.contains("link(s) rewritten"),
-        "rename must report the edges it repaired: {stdout}"
+    j.act("move it back by hand", |root| {
+        let corpus = root.join(".yidam/corpus/concept");
+        std::fs::rename(
+            corpus.join("low-flow-statistics.yml"),
+            corpus.join("low-flow.yml"),
+        )
+        .unwrap();
+    });
+    let r = j.ok(&["rename", "concept/low-flow", "concept/low-flow-statistics"]);
+    j.expect(
+        r.stdout.contains("link(s) rewritten"),
+        "rename must report the edges it repaired",
     );
 
-    let (stdout, _, code) = ex.run(&["graph-check"]);
-    assert_eq!(code, 0, "the gate must pass again after rename: {stdout}");
+    // The gate must pass again after rename.
+    j.ok(&["graph-check"]);
 }
 
 /// A catalog rename repairs the `target:` edges that name the entry (#1692).
