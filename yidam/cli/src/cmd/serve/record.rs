@@ -76,6 +76,16 @@
 //! carry a question the corpus could not answer, records an empty set: the questions a corpus
 //! is missing stay digests. What would change this argument is a line that names the caller,
 //! and none does.
+//!
+//! # How many words `covers` could not place, and never which
+//!
+//! [`unmatched`] is the one number from a `covers` answer the line keeps (#1906): how many of the
+//! question's content words matched no name in the corpus. Null on every other tool's line and on
+//! a refusal. It is the count and never the words, and that is the argument above applied
+//! again rather than relaxed: the words a corpus has no name for are the most identifying part
+//! of a question, the part a reader could reconstruct it from, so they are exactly what this
+//! record must not hold. A count says *this question reached past the corpus's vocabulary*,
+//! which is the gap signal, and says nothing a digest does not already withhold.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -220,6 +230,7 @@ fn entry(
         },
         "results": body.and_then(results),
         "node_ids": body.and_then(|b| node_ids(tool, b)),
+        "unmatched": body.and_then(|b| unmatched(tool, b)),
         "degraded": body.and_then(|b| b.get("degraded").and_then(Value::as_bool)),
         // A REJECTION IS NOT AN ABSENCE — `retrieve`'s own distinction, carried here because
         // collapsing it would put a caller's typo and a hole in the corpus in the same bucket,
@@ -269,6 +280,17 @@ fn node_ids(tool: &str, body: &Value) -> Option<Vec<String>> {
             .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_string))
             .collect(),
     )
+}
+
+/// How many of a `covers` question's words matched nothing, or `None` for any other tool.
+///
+/// Read by tool name, as [`node_ids`] is: another tool's `unmatched` key, if one ever grew one,
+/// would answer a different question. The count and never the words; the module doc says why.
+fn unmatched(tool: &str, body: &Value) -> Option<u64> {
+    if tool != "covers" {
+        return None;
+    }
+    body.get("unmatched")?.as_u64()
 }
 
 /// A stable digest of the arguments, and never the arguments.
@@ -518,6 +540,46 @@ mod tests {
         }
     }
 
+    /// A `covers` line keeps how many words matched nothing, never which; every other tool's
+    /// line, and a refused `covers`, records null.
+    #[test]
+    fn only_an_answered_covers_records_unmatched_and_never_the_words() {
+        let answer = ok(json!({
+            "words": [
+                {"word": "knowledge", "matched": true, "kinds": ["label"], "as": "knowledge"},
+                {"word": "hospitals", "matched": false, "kinds": [], "as": null},
+            ],
+            "matched": 1,
+            "unmatched": 1,
+            "share": 0.5,
+            "covered": false,
+            "advisory": "x",
+            "rejected": null,
+            "absence": null,
+        }));
+        let e = entry(
+            "c",
+            "covers",
+            &json!({"question": "knowledge hospitals"}),
+            &answer,
+            Duration::ZERO,
+        );
+        assert_eq!(e["unmatched"], 1);
+        assert_eq!(e["results"], 2);
+        assert!(!e.to_string().contains("hospitals"), "{e}");
+
+        for (tool, outcome) in [
+            ("retrieve", ok(json!({"unmatched": 3, "results": []}))),
+            (
+                "covers",
+                Err("missing required argument: question".to_string()),
+            ),
+        ] {
+            let e = entry("c", tool, &json!({}), &outcome, Duration::ZERO);
+            assert!(e["unmatched"].is_null(), "{tool}: {e}");
+        }
+    }
+
     #[test]
     fn an_entry_names_the_commit_it_answered_from() {
         let e = entry(
@@ -571,6 +633,7 @@ mod tests {
             "outcome",
             "results",
             "node_ids",
+            "unmatched",
             "degraded",
             "rejected",
             "ms",

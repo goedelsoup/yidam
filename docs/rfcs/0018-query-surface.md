@@ -551,12 +551,12 @@ Exit **2** is not available and must not be borrowed. `run` exits 2 at three sit
 *before* `match command`, so no command body can produce it:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:671-686`](../../yidam/cli/src/main.rs#L671-L686): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:677-692`](../../yidam/cli/src/main.rs#L677-L692): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:688`](../../yidam/cli/src/main.rs#L688): *"Err(e) => e.exit()"*);
+  ([`main.rs:694`](../../yidam/cli/src/main.rs#L694): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:697-702`](../../yidam/cli/src/main.rs#L697-L702): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:703-708`](../../yidam/cli/src/main.rs#L703-L708): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
@@ -569,7 +569,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. It
 carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L649-L656): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L655-L662): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. The exit code did not move; the call to `exit` did.
 
@@ -644,18 +644,18 @@ headline promise is that queries are checked before they run. Requiring the clas
 check static, makes property predicates on the anchor well-defined, and maps onto the
 `class_filter` argument `retrieve` already threads through both its vector and keyword paths:
 "let class_filter = args[…].as_str()"
-([`tools.rs:589`](../../yidam/cli/src/cmd/serve/tools.rs#L589)). `*~"…"` remains available and
+([`tools.rs:590`](../../yidam/cli/src/cmd/serve/tools.rs#L590)). `*~"…"` remains available and
 takes the `*` rules above.
 
 - `--anchor-k` defaults to **1**. An anchor is a starting point, not an answer; a five-wide
   anchor followed by a two-hop walk is a flood wearing a type. `retrieve`'s own default of 5,
   "args[…].as_u64().unwrap_or(5)"
-  ([`tools.rs:588`](../../yidam/cli/src/cmd/serve/tools.rs#L588)) is right for retrieval and
+  ([`tools.rs:589`](../../yidam/cli/src/cmd/serve/tools.rs#L589)) is right for retrieval and
   wrong here. The report lists the resolved entry nodes with their scores, so what it anchored
   on is always visible, and `bench` can vary k as part of the budget.
 - **The anchor is local.** `keyword_ranking` chains `state.dep_nodes` after `state.nodes`,
   ".chain(state.dep_nodes.iter())"
-  ([`tools.rs:991-993`](../../yidam/cli/src/cmd/serve/tools.rs#L991-L993)) — correct for
+  ([`tools.rs:992-994`](../../yidam/cli/src/cmd/serve/tools.rs#L992-L994)) — correct for
   retrieval, where an agent should be told the answer lives in a corpus this repository cites.
   A query labelled `"scope": "local"` must not silently enter through a dependency's node, so
   the query's anchor restricts to local nodes on both paths.
@@ -689,7 +689,7 @@ so `query` and `serve` cannot come to disagree about why retrieval is degraded.
 > [`retrieval/vector.rs`](../../yidam/cli/src/retrieval/vector.rs); `vector::retrieve` became
 > `vector::search` and returns *scores* rather than a response, so both branches of the
 > `degraded` shape are now built in one ungated place, where `body` writes
-> "reason.is_some()" ([`tools.rs:925`](../../yidam/cli/src/cmd/serve/tools.rs#L925))
+> "reason.is_some()" ([`tools.rs:926`](../../yidam/cli/src/cmd/serve/tools.rs#L926))
 > — which is the half of the
 > problem this section identified and did not propose fixing.
 

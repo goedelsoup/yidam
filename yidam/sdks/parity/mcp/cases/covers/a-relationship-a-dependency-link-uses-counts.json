@@ -1,0 +1,21 @@
+{
+  "tool": "covers",
+  "why": "`informs` is declared by no local class: only the installed `upstream` ontology names it, and this server reads the local ontology alone. It is still a word of this corpus, because a node `retrieve` can return uses it on a link, and the vocabulary takes relationships from links as well as from declarations. A server that read declared relationships only would call `informs` a gap in a corpus that answers with it.",
+  "call": {
+    "question": "What informs telemetry?"
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "covered"
+    ],
+    "equalsAt": {
+      "covered": true,
+      "words.0.word": "informs",
+      "words.0.kinds": ["relationship"]
+    },
+    "count": {
+      "words": 2
+    }
+  }
+}

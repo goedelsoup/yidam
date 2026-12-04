@@ -300,6 +300,12 @@ enum Command {
     /// Build a context pack for one goal — a query's full answer, filled to a token budget,
     /// with an account of what did not fit
     Pack(yidam::PackArgs),
+    /// Say which of a question's words the corpus names — before the question is asked
+    ///
+    /// Looks each content word up in the corpus's classes, properties, relationships, node
+    /// labels and slugs, as `serve --mcp`'s `covers` tool does. Advisory: exits 0 whether or not
+    /// every word is found, and a pass does not mean the question is answerable.
+    Covers(yidam::CoversArgs),
     /// Quote what a query would cost before running it — nodes matched, and what each
     /// projection would run to in characters and approximate tokens
     Estimate(yidam::EstimateArgs),
@@ -739,6 +745,7 @@ fn run() -> Result<()> {
         Command::Retrieve(args) => args.run(),
         Command::Pack(args) => args.run(),
         Command::Estimate(args) => args.run(),
+        Command::Covers(args) => args.run(),
         Command::Count(args) => args.run(),
         Command::Signal(args) => args.run(),
         Command::Graph(args) => args.run(),

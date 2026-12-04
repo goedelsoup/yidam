@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.43.0",
+    "contract": "0.44.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -1046,3 +1046,14 @@ passes there while saying more than anything checks.
 **A case whose `expect` is `refused` is a call the server must refuse** (contract 0.41.0). The
 answer is a tool error (`isError: true`) whose text contains the string `refused` gives, and it
 carries no `structuredContent`, so there is no `outputSchema` to check it against.
+
+## A question's words (contract 0.44.0)
+
+| Tool | Tier | Answers |
+|---|---|---|
+| `covers` | core | which content words of a plain-language question the corpus has a name for, before the question is asked |
+
+It reads names only, never a description, and makes no retrieval call. It is advisory: a pass says
+the words are present and not that the question is answerable (RFC-0077, #1906). The call record
+gains an `unmatched` key on every line, the count of a `covers` question's unmatched words and
+null for every other tool.
