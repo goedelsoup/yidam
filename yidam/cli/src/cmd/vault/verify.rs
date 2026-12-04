@@ -209,7 +209,7 @@ fn misplaced_line(cache: &Cache, path: &Path) -> String {
 }
 
 /// The sentence `verify` ends a failing run with, agreeing with how many artifacts are corrupt.
-fn corrupt_verdict(corrupt: usize) -> String {
+pub(super) fn corrupt_verdict(corrupt: usize) -> String {
     if corrupt == 1 {
         "1 cached artifact does not match the name it is filed under. Delete it and fetch \
          again; the digest in the corpus is what is authoritative."

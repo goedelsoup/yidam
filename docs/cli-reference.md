@@ -1953,6 +1953,10 @@ grepping `.gitignore`. A repository ignoring it some other way is not reported a
 licensed document in a tracked path is the leak `push` refuses, arriving through `git add -A`
 instead.
 
+It **re-hashes each cached artifact before placing it**. One whose bytes no longer match its digest
+is not placed. A file an earlier run placed for it is removed. The run names the cache's copy and
+exits non-zero. `pull` counts that copy as held, so delete it, then fetch again.
+
 ### What `push` refuses
 
 **`vault push` is the first egress channel `yidam` itself opens.** An artifact must clear two
