@@ -239,6 +239,9 @@ fn the_merged_report_matches_its_golden() {
     //
     // and two jobs still running, one of them the reporting job itself.
     stage.place("jobs.json", "jobs.json");
+    // The coverage matrix (#2151): three examples, and every mark either table uses. Not the
+    // suite's own file, which changes whenever a test does and would move this golden with it.
+    stage.place("coverage-matrix.json", "coverage-matrix.json");
 
     // Relative, as the workflow passes them. `--src` is also the prefix `diff_coverage`
     // filters on, so an absolute path here would match no diff entry and the coverage block
@@ -273,6 +276,8 @@ fn the_merged_report_matches_its_golden() {
         "merge",
         "--jobs",
         "jobs.json",
+        "--matrix",
+        "coverage-matrix.json",
         "--from",
         "fragments",
         "--out",
@@ -407,6 +412,60 @@ fn the_coverage_block_separates_unmeasured_from_uncovered() {
         !unmeasured.iter().any(|f| f["reason"] == "unexplained"),
         "a fixture file was classified as an unexplained absence: {unmeasured:?}"
     );
+}
+
+/// A merge that was not given the matrix says so, and one given a file that is not a grid
+/// writes nothing.
+///
+/// `null` is what the page draws as "not measured". The second half is the case a golden
+/// cannot hold: a row one mark short would put every later cell under the wrong example.
+#[test]
+fn the_matrix_is_null_when_not_given_and_refused_when_it_is_not_a_grid() {
+    let stage = Stage::new("matrix");
+    let junit = stage.place("harness.junit.xml", "junit.xml");
+    stage.run(&[
+        "--gate",
+        "ci (harness)",
+        "--junit",
+        junit.to_str().unwrap(),
+        "--json",
+        "fragments/harness.json",
+    ]);
+    stage.run(&["merge", "--from", "fragments", "--out", "without.json"]);
+    let without = stage.read_json("without.json");
+    assert!(
+        without["quality"]
+            .as_object()
+            .expect("quality object")
+            .contains_key("matrix"),
+        "the key is stated even when nothing was given: {without}"
+    );
+    assert!(without["quality"]["matrix"].is_null());
+
+    let text = std::fs::read_to_string(fixtures().join("coverage-matrix.json")).expect("fixture");
+    let short = text.replacen("\"x-x\"", "\"x-\"", 1);
+    assert_ne!(
+        short, text,
+        "the fixture no longer has the row this shortens"
+    );
+    std::fs::write(stage.path("short.json"), short).expect("write");
+    let out = Command::new(env!("CARGO_BIN_EXE_ci-report"))
+        .current_dir(&stage.root)
+        .args([
+            "merge",
+            "--matrix",
+            "short.json",
+            "--from",
+            "fragments",
+            "--out",
+            "refused.json",
+        ])
+        .output()
+        .expect("runs");
+    assert!(!out.status.success(), "a short row was merged");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("2 mark(s) for 3 example(s)"), "{err}");
+    assert!(!stage.path("refused.json").exists());
 }
 
 /// A merge that finds nothing fails rather than publishing an empty page.

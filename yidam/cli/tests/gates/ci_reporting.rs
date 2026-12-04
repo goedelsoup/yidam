@@ -807,6 +807,43 @@ fn the_runs_job_conclusions_are_fetched_and_reach_the_merge() {
     );
 }
 
+/// The coverage matrix the suite writes is the one the merge is handed (#2151).
+///
+/// Three names for one file, in three places nothing else compares: the test that writes it,
+/// the workflow that passes it, and the flag that reads it. A renamed golden leaves the merge
+/// pointing at a path that is not there, which is a red `quality` job; a dropped flag is
+/// quieter, a report whose matrix is `null` and a page that says "Not measured." on every run.
+#[test]
+fn the_coverage_matrix_the_suite_writes_reaches_the_merge() {
+    let reporter = read("yidam/tests/harness/ci-report/src/main.rs");
+    assert!(
+        reporter.contains("\"--matrix\""),
+        "`ci-report merge` no longer parses `--matrix`, so the workflow is passing a flag it \
+         will reject"
+    );
+
+    // The path the producer names, relative to the CLI crate, read from its own source so
+    // this gate holds no third copy of it.
+    let producer = read("yidam/cli/tests/suite/coverage_matrix.rs");
+    let golden = producer
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("const GOLDEN_JSON: &str = \""))
+        .and_then(|rest| rest.strip_suffix("\";"))
+        .expect("coverage_matrix.rs no longer declares `GOLDEN_JSON` as a one-line literal");
+    let path = format!("yidam/cli/{golden}");
+    assert!(
+        !read(&path).trim().is_empty(),
+        "{path} is what coverage_matrix.rs writes, and it is empty"
+    );
+
+    let quality = job_block("quality");
+    assert!(
+        quality.contains(&format!("--matrix {path}")),
+        "the quality job's merge is not given `--matrix {path}`, so the report carries no \
+         coverage matrix and /quality/tests/ says it was not measured:\n{quality}"
+    );
+}
+
 /// The body of one job in `ci.yml`, comments already stripped.
 ///
 /// Textual rather than parsed: the guards below match on the job's own text and indent, which a

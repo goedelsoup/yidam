@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use crate::census::{Kind, Skip};
 use crate::coverage::{Absence, FileDiff};
 use crate::junit::Run;
+use crate::matrix::Matrix;
 
 /// The contract's major version.
 ///
@@ -108,6 +109,14 @@ pub struct Quality {
     /// on main replaced the report they read.
     #[serde(default)]
     pub run: Option<RunJobs>,
+    /// Which commands and features the CLI suite drives over each example, when the merge was
+    /// given the file the suite writes (#2151).
+    ///
+    /// `None` in a fragment, in a report merged without `--matrix`, and in every report
+    /// written before #2151. Optional for the reason [`Quality::run`] is: a page that is told
+    /// nothing draws "not measured", and a version bump would blank every page to say it.
+    #[serde(default)]
+    pub matrix: Option<Matrix>,
 }
 
 /// The jobs of one CI run, as they stood when the report was assembled.
@@ -579,6 +588,8 @@ pub fn fragment(provenance: &Provenance, gate: Gate) -> Envelope {
             sections: sections(),
             // Likewise: one runner cannot see the others. `merge` fills this in.
             run: None,
+            // The suite's file is one per tree, not one per gate. The merge is given it.
+            matrix: None,
         },
     }
 }
@@ -691,6 +702,9 @@ pub fn merge(fragments: Vec<Envelope>, run: Option<RunJobs>) -> Result<Envelope>
             gates,
             sections,
             run,
+            // Not a fragment's to carry, so not this function's to join: the caller reads the
+            // file and places it.
+            matrix: None,
         },
     })
 }
@@ -1230,6 +1244,10 @@ mod tests {
             .as_object_mut()
             .expect("quality object")
             .remove("run");
+        json["quality"]
+            .as_object_mut()
+            .expect("quality object")
+            .remove("matrix");
         for gate in json["quality"]["gates"]
             .as_array_mut()
             .expect("gates array")
@@ -1242,6 +1260,7 @@ mod tests {
         let back: Envelope =
             serde_json::from_value(json).expect("a pre-#516 report must still be readable");
         assert!(back.quality.run.is_none());
+        assert!(back.quality.matrix.is_none());
         assert!(back.quality.gates.iter().all(|g| g.conclusion.is_none()));
     }
 

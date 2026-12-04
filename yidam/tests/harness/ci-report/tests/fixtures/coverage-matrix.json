@@ -1,0 +1,43 @@
+{
+  "examples": [
+    "genealogy",
+    "incidents",
+    "streamflow"
+  ],
+  "commands": {
+    "covered": 5,
+    "of": 9,
+    "rows": [
+      {
+        "name": "clone",
+        "cells": "---"
+      },
+      {
+        "name": "doctor",
+        "cells": "xxx"
+      },
+      {
+        "name": "lint",
+        "cells": "x-x"
+      }
+    ]
+  },
+  "features": {
+    "covered": 5,
+    "of": 6,
+    "rows": [
+      {
+        "name": "corpus",
+        "cells": "xxx"
+      },
+      {
+        "name": "tonpa.toml",
+        "cells": "-o-"
+      },
+      {
+        "name": "warehouse",
+        "cells": "x-x"
+      }
+    ]
+  }
+}

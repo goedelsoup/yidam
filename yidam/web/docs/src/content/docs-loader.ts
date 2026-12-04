@@ -5,8 +5,8 @@ import { DOCS_BASE, REPO_BASE, docId, findMdFiles, publishedIds, resolveFrom } f
 import { SOURCE_ID, rewriteRepoLinks } from './rewrite-repo-links.ts';
 
 /** The repository this site publishes, and the branch it is built from. */
-const REPO_URL = 'https://github.com/goedelsoup/yidam';
-const BRANCH = 'main';
+export const REPO_URL = 'https://github.com/goedelsoup/yidam';
+export const BRANCH = 'main';
 
 // Parse a simple frontmatter block (---\nkey: value\n---) from raw markdown.
 function parseFrontmatter(raw: string): { data: Record<string, unknown>; body: string } {

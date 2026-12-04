@@ -188,6 +188,49 @@
         }
       }
     ],
+    "matrix": {
+      "commands": {
+        "covered": 5,
+        "of": 9,
+        "rows": [
+          {
+            "cells": "---",
+            "name": "clone"
+          },
+          {
+            "cells": "xxx",
+            "name": "doctor"
+          },
+          {
+            "cells": "x-x",
+            "name": "lint"
+          }
+        ]
+      },
+      "examples": [
+        "genealogy",
+        "incidents",
+        "streamflow"
+      ],
+      "features": {
+        "covered": 5,
+        "of": 6,
+        "rows": [
+          {
+            "cells": "xxx",
+            "name": "corpus"
+          },
+          {
+            "cells": "-o-",
+            "name": "tonpa.toml"
+          },
+          {
+            "cells": "x-x",
+            "name": "warehouse"
+          }
+        ]
+      }
+    },
     "run": {
       "jobs": [
         {

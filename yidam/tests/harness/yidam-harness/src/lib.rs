@@ -247,6 +247,46 @@ pub fn rebaseline(result: PathBuf, reason: String) -> Result<()> {
     Ok(())
 }
 
+/// Where the scenarios live, relative to the template root.
+const SCENARIOS: &str = "yidam/tests/scenarios";
+
+/// Load every scenario file and say which do not parse.
+///
+/// `run` and `judge` both load a scenario and both call a model, so until this existed a
+/// malformed scenario was found by paying for a run. This calls nothing.
+pub fn scenarios(dir: Option<PathBuf>) -> Result<()> {
+    let dir = match dir {
+        Some(dir) => dir,
+        None => find_template_root()?.join(SCENARIOS),
+    };
+    let loaded = scenario::load_dir(&dir)?;
+    // A directory with nothing in it has no malformed scenario either, and passing for that
+    // reason is how a wrong `--dir` would read as a clean result.
+    if loaded.is_empty() {
+        anyhow::bail!("no scenario files in {}", dir.display());
+    }
+
+    let mut failed = 0;
+    for (path, result) in &loaded {
+        match result {
+            Ok(scenario) => println!(
+                "ok    {} ({} seed concepts)",
+                path.display(),
+                scenario.seed_concepts.len()
+            ),
+            Err(e) => {
+                failed += 1;
+                println!("FAIL  {e:#}");
+            }
+        }
+    }
+    if failed > 0 {
+        anyhow::bail!("{failed} of {} scenario file(s) did not load", loaded.len());
+    }
+    println!("{} scenario file(s) loaded", loaded.len());
+    Ok(())
+}
+
 // ── worktree preparation ──────────────────────────────────────────────────────
 
 fn find_template_root() -> Result<PathBuf> {
