@@ -722,7 +722,7 @@ fn add(
         let rel = format!(".yidam/catalog/{entry}.md");
         let mut commit = None;
         if !dry_run {
-            writer.require_clean(root, &[rel.clone()])?;
+            writer.require_clean(root, std::slice::from_ref(&rel))?;
             let (subject, body) = message(&entry, &r);
             commit = writer.commit(
                 root,

@@ -11,8 +11,8 @@ edition = "2021"
 # so it was a promise to everyone installing from crates.io that no gate here ever checked —
 # and it could have broken at any dependency bump without going red. Raising it to the pin
 # makes every existing build the verification. The cost is stated rather than absorbed:
-# anyone on 1.85–1.87 can no longer build this from source.
-rust-version = "1.88.0"
+# anyone on 1.85–1.87 can no longer build this from source. #991 moved pin and floor to 1.89.0.
+rust-version = "1.89.0"
 description = "Corpus analysis and index CLI for yidam-derived repositories"
 license = "MIT"
 repository = "https://github.com/goedelsoup/yidam"
@@ -168,8 +168,8 @@ serde = { version = "1", features = ["derive"] }
 # side of a three-language contract — given `010` it answers `"010"` where PyYAML answers
 # `8` — and 110 fixtures are written against it. A parser resolving scalars differently
 # would be a new contract rather than a maintenance bump, which is what rules out
-# `serde-saphyr`: YAML 1.2, a different scanner, and an MSRV of 1.89, above the pin, which this
-# workspace cannot take regardless.
+# `serde-saphyr`: YAML 1.2 and a different scanner. Its MSRV of 1.89 was a third objection
+# until #991 raised the pin to it.
 #
 # Not fixed by this, and worth knowing before the next person reopens it: the scanner
 # underneath — `unsafe-libyaml`, transitive, unchanged by the fork — is also dtolnay's and
@@ -211,7 +211,7 @@ toml = "1.1"
 regorus = { version = "0.15", default-features = false, features = ["arc", "ast", "regex"] }
 # Parity SDK — reference implementations of classify_commit etc.; the CLI
 # must not re-implement the parity surface (see yidam/sdks/parity/README.md).
-yidam-core = { path = "../sdks/rust", version = "0.18.0" }
+yidam-core = { path = "../sdks/rust", version = "0.19.0" }
 
 # ── `vector-read` (default) — semantic index build, and the vector arm of the
 #    MCP server's `retrieve`. Not `serve` itself: that answers every tool

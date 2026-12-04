@@ -293,7 +293,7 @@ YIDAM_SOURCE_ORIGIN="$origin" YIDAM_SOURCE_COMMIT="$commit" mise run yidam-build
 # the binary matches the commit .yidam.toml records.
 [yidam-build-source]
 description = "Compile the yidam binary from a pinned commit. Invoked by yidam-build; provisions Rust only here."
-tools = { rust = "1.88.0" }
+tools = { rust = "1.89.0" }
 run = """
 set -eu
 origin="${YIDAM_SOURCE_ORIGIN:-}"

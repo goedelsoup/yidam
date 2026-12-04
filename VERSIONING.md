@@ -330,6 +330,11 @@ nothing compiled the floor, so it was an unverified claim rather than a lower on
 now the floor and every build verifies it. The next raise is a decision with a cost, and this
 is where the cost is written down.
 
+Both crates moved 1.88.0 → 1.89.0 for #991, and `yidam-core` went 0.18.0 → 0.19.0 with it. The
+reason is one dependency: `serde-saphyr`, the safe-Rust YAML parser #991 moves to, needs 1.89.
+The cost is that a consumer on 1.88 resolves `yidam-core` 0.18 and nothing newer. The pin moved
+in the same change, so the floor is still the toolchain every gate builds with.
+
 **Semver meaning for the CLI and the extension:**
 
 | Bump | What changed |
