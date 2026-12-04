@@ -298,7 +298,12 @@ awk '/^\[/ { inside = ($0 == "[capability.disclosure-envelope]") } inside && /^v
   git -c user.name=Example -c user.email=example@yidam.test commit -qm "genesis: the $CORPUS example"
   git bundle create -q "$WORK/seed.bundle" main
 )
-on_remote -i sh -c 'cat >/tmp/seed.bundle' <"$WORK/seed.bundle"
+# Copied as a file, not piped through `on_remote -i`: `kubectl exec -i` can close before the
+# last of a binary stream arrives, and a short bundle fails the clone with "early EOF".
+case "$CNI" in
+  calico) kubectl cp "$WORK/seed.bundle" "git-server/$GIT_POD:/tmp/seed.bundle" ;;
+  cilium) docker cp "$WORK/seed.bundle" "$GIT_CONTAINER:/tmp/seed.bundle" ;;
+esac
 on_remote sh -c "
   git clone -q --bare /tmp/seed.bundle /srv/git/$CORPUS.git &&
   git -C /srv/git/$CORPUS.git remote remove origin &&
