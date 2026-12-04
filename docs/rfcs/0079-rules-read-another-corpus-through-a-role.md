@@ -86,10 +86,10 @@ stated where the dependency's graph is built:
 every corpus, so it only asks what every corpus happens to spell alike.
 
 **`gather`** adds an authored map.
-[`Correspondence`](../../yidam/cli/src/cmd/gather/mod.rs#L166) carries two flat maps, class to
+[`Correspondence`](../../yidam/cli/src/cmd/gather/mod.rs#L169) carries two flat maps, class to
 class and property to property, and the loader stops at one step, because
 *"a hop would need a relationship correspondence nobody has authored"*
-([`mod.rs:142-143`](../../yidam/cli/src/cmd/gather/mod.rs#L142-L143)). A gather asks a peer a
+([`mod.rs:145-146`](../../yidam/cli/src/cmd/gather/mod.rs#L145-L146)). A gather asks a peer a
 question. It does not evaluate a rule.
 
 **Rego** reads a document the binary builds from the local repository. Each family is
