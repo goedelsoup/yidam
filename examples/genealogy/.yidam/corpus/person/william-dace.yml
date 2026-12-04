@@ -1,0 +1,14 @@
+class: person
+label: William Dace
+description: |
+  The groom of the 1873 marriage entry and the head of the household enumerated in 1881 are
+  one man. [inference] The census gives his wife as Ellen and his father-in-law as James
+  Marbury, which is the marriage entry's account of who he married.
+properties:
+  name: William Dace
+  claim_tag: inference
+links:
+  - target: ../record/st-ivel-marriage-1873.yml
+    relationship: identified-by
+  - target: ../record/census-1881-dace-household.yml
+    relationship: identified-by

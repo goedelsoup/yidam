@@ -1,0 +1,25 @@
+id: a-marriage-is-an-event-not-an-edge
+summary: A wedding is an event records attest. The bond it began is entailed by a traversal, and no class stores it.
+context: |
+  The obvious model of a marriage is an edge, `person -married-to-> person`. It is what a family
+  tree draws. The seed set's hint argues against it, and the genesis dialogue had to say what
+  replaces it: a `marriage` class modelled as a UFO relator — the bond, with a duration of
+  decades — or the wedding as an `event`, with a duration of an afternoon.
+decision: |
+  A wedding is an `event`, attested by a marriage register entry and involving the two parties.
+  There is no marriage class and no edge between spouses. Whether two people were married at a
+  given date is answered by walking from the wedding to a later record, and is a judgement.
+rationale: |
+  An edge cannot be attested. A marriage has a date, a place, a record that says so, and often
+  two records that disagree about the date, and an edge has nowhere to put any of it.
+
+  A relator class would have somewhere to put it, and nothing to put there. Every record in this
+  domain attests an occurrence — a ceremony took place, a household was enumerated — and none
+  attests a bond directly. A `marriage` node would be populated by inference and would look
+  exactly like the attested nodes beside it, which is the failure the claim tags exist to
+  prevent.
+
+  The cost is real and written down: "were they married in 1881" is a traversal from
+  `event/wedding-of-ellen-marbury-and-william-dace` to the census household plus a judgement,
+  not a field. That is the same trade the property example makes when it refuses an `owner`
+  class — a stored conclusion cannot fail visibly, and a computed one can.

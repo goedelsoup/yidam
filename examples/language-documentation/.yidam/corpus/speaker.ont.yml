@@ -1,0 +1,26 @@
+class: speaker
+label: Speaker
+description: |
+  A person who contributed recordings, as they wish to be identified — here, by a code and
+  nothing else. A speaker is what the questions about a person across sessions are asked of:
+  which sessions a form rests on, and whether a generalisation describes a language or one
+  person's speech. What a speaker agreed to is not here; see
+  decisions/consent-is-a-property-of-an-elicitation.
+properties:
+  - name: code
+    type: string
+    description: The identifier the speaker is cited by, and the only one.
+    required: true
+  - name: identified_as
+    type: string
+    description: How the speaker asked to be identified, in the words they used.
+    required: true
+  - name: claim_tag
+    type: claim
+    description: The standing of what this node says about the speaker.
+edges:
+  - relationship: recorded
+    target: elicitation
+    direction: in
+    description: A session this speaker spoke in. Written in the elicitation.
+edge_policy: exhaustive

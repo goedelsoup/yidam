@@ -1,0 +1,13 @@
+class: speaker
+label: SP-02
+description: |
+  A speaker of Tokyo Japanese who spoke in two of this project's sessions, the same
+  conversation as SP-01 and a word list of their own, and asked to be cited by code only.
+  [verified]
+properties:
+  code: SP-02
+  identified_as: By code only.
+  claim_tag: verified
+links:
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from

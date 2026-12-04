@@ -1,0 +1,27 @@
+class: event
+label: Birth of Ellen Marbury
+description: |
+  The parish register records a baptism on 4 March 1849, which is evidence of a birth shortly
+  before. [verified]
+
+  The 1881 census schedule gives an age implying a birth between April 1851 and April 1852.
+  [verified]
+
+  These are incompatible and the corpus does not choose between them. [open] The register is
+  the stronger witness — written on the day, by the clergyman who performed the
+  baptism — and the census age was reported by an unknown member of the household thirty-two
+  years later. That is an argument for 1849 and it is not a resolution; a resolution needs a
+  third record, and none has been found.
+properties:
+  event_type: birth
+  date: 1849, or 1851–52; the records disagree
+  claim_tag: open
+links:
+  - target: ../person/ellen-marbury.yml
+    relationship: involves
+  - target: ../person/james-marbury.yml
+    relationship: involves
+  - target: ../../catalog/st-ivel-parish-registers.md
+    relationship: sourced-from
+  - target: ../../catalog/census-1881-enumerators-books.md
+    relationship: sourced-from

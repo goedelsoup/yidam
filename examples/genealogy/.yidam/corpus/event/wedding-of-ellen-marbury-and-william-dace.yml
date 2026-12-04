@@ -1,0 +1,23 @@
+class: event
+label: Wedding of Ellen Marbury and William Dace
+description: |
+  Ellen Marbury and William Dace were married by banns at St Ivel's on 11 June 1873.
+  [verified] One record attests it, and it is the kind of record made at the ceremony by the
+  person conducting it.
+
+  The bond the wedding began is not a node. Whether they were still married in 1881 is a traversal
+  from this event to the census household, and a judgement; see
+  `decisions/a-marriage-is-an-event-not-an-edge`.
+properties:
+  event_type: wedding
+  date: 1873-06-11
+  claim_tag: verified
+links:
+  - target: ../person/ellen-marbury.yml
+    relationship: involves
+  - target: ../person/william-dace.yml
+    relationship: involves
+  - target: ../person/james-marbury.yml
+    relationship: involves
+  - target: ../../catalog/st-ivel-parish-registers.md
+    relationship: sourced-from

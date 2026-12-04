@@ -1,0 +1,16 @@
+class: etymology
+label: テレビ terebi, clipped from テレビジョン terebijon
+description: |
+  テレビ terebi is the clipped form of テレビジョン terebijon, a borrowing of English
+  "television". It keeps the first three morae of the long form, te-re-bi of te-re-bi-jo-n,
+  and the long form is still in dictionaries. [verified]
+
+  An origin can be this settled, and most are not. It is here beside the origin of 神 so the
+  two tags can be read against each other.
+properties:
+  claim_tag: verified
+links:
+  - target: ../lexeme/terebi.yml
+    relationship: proposed-for
+  - target: ../../catalog/wiktionary-japanese-entries.md
+    relationship: sourced-from

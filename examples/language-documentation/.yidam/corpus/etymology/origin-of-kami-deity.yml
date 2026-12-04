@@ -1,0 +1,26 @@
+class: etymology
+label: The origin of 神 kami, "deity"
+description: |
+  The oldest proposal derives 神 kami, "deity", from 上 kami, "above": a god is what is above.
+  It is still the one most often repeated. [inference]
+
+  Against it, Old Japanese spelled the two words differently. The man'yōgana of the eighth
+  century keep two series of syllables that later merged, and they write the second syllable
+  of 神 with the otsu-rui mi (often transcribed kamï) and that of 上 with the kō-rui mi
+  (kami). On that evidence the words were already distinct when they were first written, and
+  the derivation owes an account of how they came apart that it does not give. The bound form
+  かむ kamu- in compounds such as 神奈備 kamunabi points the other way, to a stem *kamu with
+  kamï from *kamu-i. [inference]
+
+  Most treatments since the two series were described take the second view. This corpus records
+  that as the state of the argument and not as a resolution: it holds no Old Japanese
+  attestation of its own, and an etymology adopted on secondary authority is exactly what a
+  `[verified]` tag here would hide. What would settle it is evidence from before the earliest
+  texts, and there is none. [open]
+properties:
+  claim_tag: open
+links:
+  - target: ../lexeme/kami-deity.yml
+    relationship: proposed-for
+  - target: ../lexeme/kami-above.yml
+    relationship: rests-on

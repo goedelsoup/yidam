@@ -1,0 +1,30 @@
+class: lexeme
+label: 雨 あめ ame, "rain"
+description: |
+  雨, read あめ (ame), "rain". Accented on the first mora: high then low, á.me, and a
+  following particle is low — 雨が (áme ga). [verified]
+
+  Both speakers say it so in both word lists, and SP-01 says it so in the conversation, where
+  nobody had asked for it. That agrees with the standard description of Tokyo accent. It is
+  one half of the pair this corpus uses to show that the romanization does not identify a
+  word: 飴 is spelled ame too.
+properties:
+  orthography: 雨
+  kana: あめ
+  romanization: ame
+  gloss: rain
+  accent: "[1] atamadaka — á.me, high then low"
+  claim_tag: verified
+links:
+  - target: ame-candy.yml
+    relationship: same-kana-as
+  - target: ../elicitation/2026-03-11-sp-01-word-list.yml
+    relationship: attested-in
+  - target: ../elicitation/2026-03-18-sp-01-sp-02-conversation.yml
+    relationship: attested-in
+  - target: ../elicitation/2026-04-02-sp-02-word-list.yml
+    relationship: attested-in
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from
+  - target: ../../catalog/wiktionary-japanese-entries.md
+    relationship: sourced-from

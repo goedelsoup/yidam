@@ -1,0 +1,16 @@
+id: a-lexeme-is-not-its-romanization
+summary: A lexeme's spelling, kana and romanization are three fields, and no one of them names the node.
+context: |
+  A corpus kept in ASCII file names keys words by romanization by default — `ame.yml` — and
+  Japanese makes that wrong immediately. 雨 "rain" and 飴 "candy" are both あめ, both ame; 神
+  "deity" and 上 "upper part" are both かみ, both kami.
+decision: |
+  `orthography`, `kana` and `romanization` are separate required properties, and the node is
+  named by romanization and gloss together: `ame-rain`, `ame-candy`, `kami-deity`,
+  `kami-above`. Accent is a fourth field, not a mark on the romanization.
+rationale: |
+  The pairs differ in exactly the places a single key would erase. 雨 and 飴 differ in spelling
+  and in accent, and not in kana or romanization. 神 and 上 differ in spelling, and in Old
+  Japanese spelling too, which is the whole of the argument on etymology/origin-of-kami-deity.
+  A corpus keyed by romanization would have one node where the evidence has two words, and the
+  etymology could not even be stated.

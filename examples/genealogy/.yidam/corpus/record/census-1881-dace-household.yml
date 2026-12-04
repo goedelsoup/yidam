@@ -1,0 +1,22 @@
+class: record
+label: 1881 census schedule, the Dace household
+description: |
+  The enumerator's book for St Ivel's parish lists William Dace, head, married, 34,
+  agricultural labourer; Ellen Dace, wife, married, 29; and James Marbury, father-in-law,
+  widower, 67, in one dwelling on census night, 3 April 1881. [verified]
+
+  The householder's schedule was filled in by whoever in the house could write, or by the
+  enumerator from what he was told at the door, and the book does not record which. Ellen's
+  age of 29 on census night implies a birth between April 1851 and April 1852.
+properties:
+  record_type: census-schedule
+  created: 1881-04-03
+  informant: Unrecorded — a member of the household.
+  claim_tag: verified
+links:
+  - target: ../event/enumeration-of-the-dace-household-1881.yml
+    relationship: attests
+  - target: ../event/birth-of-ellen-marbury.yml
+    relationship: attests
+  - target: ../../catalog/census-1881-enumerators-books.md
+    relationship: sourced-from

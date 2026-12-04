@@ -1,0 +1,34 @@
+class: event
+label: Event
+foundational_type:
+  ontology: ufo
+  type: event
+description: |
+  Something that happened at a time and a place: a birth, a baptism, a wedding, an enumeration.
+  An event is the join — records attest it, and it involves people — so it is where two records
+  disagreeing have somewhere to disagree.
+
+  A wedding is an event. The bond it began is not modelled; see
+  `decisions/a-marriage-is-an-event-not-an-edge`.
+properties:
+  - name: event_type
+    type: string
+    values: [birth, baptism, wedding, enumeration]
+    required: true
+  - name: date
+    type: string
+    description: The date the records support, or the range they leave open. Never one record's date silently preferred.
+    required: true
+  - name: claim_tag
+    type: claim
+    description: The standing of what the attesting records, read together, establish.
+edges:
+  - relationship: attests
+    target: record
+    direction: in
+    description: A record asserting this event happened. Written in the record.
+  - relationship: involves
+    target: person
+    direction: out
+    description: A person this event happened to or concerned.
+edge_policy: exhaustive

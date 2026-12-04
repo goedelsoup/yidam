@@ -1,0 +1,27 @@
+class: lexeme
+label: 飴 あめ ame, "candy"
+description: |
+  飴, read あめ (ame), "candy, boiled sweets". Unaccented: low then high, a.mé, and a
+  following particle stays high — 飴が (amé ga). [verified]
+
+  Said alone, 飴 and 雨 can be hard to tell apart; the particle frame is what separates them,
+  which is why both word lists use it. The kana and the romanization are identical to 雨's,
+  and the word is not.
+properties:
+  orthography: 飴
+  kana: あめ
+  romanization: ame
+  gloss: candy; boiled sweets
+  accent: "[0] heiban — a.mé, low then high, and high on a following particle"
+  claim_tag: verified
+links:
+  - target: ame-rain.yml
+    relationship: same-kana-as
+  - target: ../elicitation/2026-03-11-sp-01-word-list.yml
+    relationship: attested-in
+  - target: ../elicitation/2026-04-02-sp-02-word-list.yml
+    relationship: attested-in
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from
+  - target: ../../catalog/wiktionary-japanese-entries.md
+    relationship: sourced-from
