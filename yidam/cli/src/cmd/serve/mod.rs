@@ -502,8 +502,8 @@ impl ServerState {
 /// where it is vacuous, and `--bind` over HTTP.
 ///
 /// `oauth` is whether that socket verifies who each caller is (#427). It does not lift
-/// clause 3 — a verified subject is half of a remote author, and the per-author branch and push
-/// path that make the other half are #429 — but it changes what the refusal says is missing,
+/// clause 3 — a verified subject is half of a remote author, and the remote write path (the
+/// server drafts, the lander pushes) that makes the other half is #429 — but it changes what the refusal says is missing,
 /// so an operator who configured `--oauth` is told what is left rather than what they did.
 pub(crate) fn act_declared(root: &Path, bind: Option<&str>, oauth: bool) -> Result<ActDecision> {
     use crate::config::Act;
@@ -537,8 +537,8 @@ pub(crate) fn act_declared(root: &Path, bind: Option<&str>, oauth: bool) -> Resu
                 ),
                 (true, n) => format!(
                     "`--oauth` verifies each caller's subject, and `[serve.oauth.authors]` maps \
-                     {n} of them to committers, but writing as a remote author still needs a \
-                     branch and a push per author, which is #429"
+                     {n} of them to committers, but writing as a remote author still needs the \
+                     remote write path, where the lander pushes a draft, which is #429"
                 ),
             };
             format!(
@@ -1080,7 +1080,7 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
 /// last caller rather than this one.
 ///
 /// Only a [`Caller::Subject`] answers RFC-0029 §2.2's question — *what identity reaches
-/// `propose`* — and nothing reads it yet: the per-author branch that would is #429. Until then
+/// `propose`* — and nothing reads it yet: #429's remote write path will. Until then
 /// an off-loopback bind declares no `act` tool at all ([`act_declared`]), so no `act` call
 /// arrives here that would need it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1098,7 +1098,7 @@ pub(crate) enum Caller {
     Token,
     /// HTTP with a verified OAuth access token: its `sub`, issued by the configured issuer
     /// for this resource.
-    Subject(#[allow(dead_code, reason = "read by #429's per-author branch")] String),
+    Subject(#[allow(dead_code, reason = "read by #429's remote write path")] String),
 }
 
 /// [`handle`], for a caller the transport identified.

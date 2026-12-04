@@ -232,8 +232,8 @@ identity provider's access tokens. Each request carries the token's `sub` to the
 **stable subject claim** the composition sentence asks for, mapped as it asks.
 
 Clause 3 is unchanged. A server off loopback still may not declare `act`. A verified, mapped
-subject is necessary for a remote author, and not sufficient. The per-author branch and push path
-are #429. The refusal now names which of the three is missing: a subject, a mapping, or #429.
+subject is necessary for a remote author, and not sufficient. The write path is #429, under
+**Off loopback: one branch, and the lander pushes** below. The refusal now names which of the three is missing: a subject, a mapping, or #429.
 
 #### A conditional declaration *(decided 2026-11-05)*
 

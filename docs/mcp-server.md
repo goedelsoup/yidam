@@ -366,8 +366,8 @@ committers in `.yidam/config.toml`:
 The map is configured, never read from a token's `email` claim. A provider controls its claims;
 the corpus controls who commits to it.
 
-`[serve] act` still stays refused off loopback. A remote author also needs a branch and a push of
-its own. That is #429. Until then the refusal names what is configured and what is missing.
+`[serve] act` still stays refused off loopback. A remote author also needs a write path: the server drafts,
+and the lander pushes. That is #429. Until then the refusal names what is configured and what is missing.
 
 **Declined, on purpose:**
 

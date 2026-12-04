@@ -368,7 +368,7 @@ pub(crate) fn call(state: &mut ServerState, name: &str, args: &Value) -> Value {
 /// [`call`], from a caller a transport identified.
 ///
 /// `_caller` is who sent the call, as the transport verified it (#427). Nothing reads it yet:
-/// #429's per-author branch is its consumer, and until then no `act` tool is declared where a
+/// #429's remote write path is its consumer, and until then no `act` tool is declared where a
 /// caller could be anyone but the local author.
 pub(crate) fn call_as(
     state: &mut ServerState,
