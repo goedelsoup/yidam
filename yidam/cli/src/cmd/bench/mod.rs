@@ -684,6 +684,11 @@ pub fn run(root: &std::path::Path, budget: usize, keyword: bool) -> Result<Bench
     let set = parse_goals(&std::fs::read_to_string(&goals_path)?)?;
 
     let mut state = ServerState::load(root)?;
+    // A benchmark is not an agent. The load opens the record when the corpus declares one, and
+    // the flat arm dispatches through `tools::call`, the one write site — so left in place a run
+    // would append a `retrieve` line per flat goal and no `query` line for the anchored arm,
+    // counting as usage and showing the two arms unevenly.
+    state.record = None;
     let retrieval = match keyword {
         // Replaces whatever was loaded, so an indexed corpus answers exactly as one with no
         // index does, and no model is ever asked to load.
