@@ -138,6 +138,7 @@ mod task_layer;
 mod template_root;
 mod template_source_packs;
 mod unanswerable;
+mod upgrade_journey;
 mod upgrade_offers;
 mod upkeep_args;
 mod vault;

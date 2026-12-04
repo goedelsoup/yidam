@@ -152,6 +152,18 @@ pub fn yidam_from(ambient: impl Fn(&str) -> Option<std::ffi::OsString>) -> Comma
     cleared_from(env!("CARGO_BIN_EXE_yidam"), ambient)
 }
 
+/// Copy the built binary to `<root>/.yidam/bin/yidam`, the pin a derived repository's `mise`
+/// tasks resolve.
+///
+/// Here, so a test that installs the pin need not name the binary's path itself. Whatever then
+/// reaches the copy — `mise`, the pin itself — starts through [`cleared`], for the reason
+/// `binary_spawns` gives.
+pub fn install_pin(root: &Path) {
+    let bin = root.join(".yidam/bin");
+    std::fs::create_dir_all(&bin).expect("creating .yidam/bin");
+    std::fs::copy(env!("CARGO_BIN_EXE_yidam"), bin.join("yidam")).expect("installing the pin");
+}
+
 /// Any program, started in the environment [`yidam`] gives the built binary.
 ///
 /// For a program that is, or that goes on to start, a copy of the build which [`yidam`]
