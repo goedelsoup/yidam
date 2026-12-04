@@ -37,8 +37,8 @@ fn mise() -> toml::Table {
     read("mise.toml").parse().expect("mise.toml is not TOML")
 }
 
-fn workflow() -> serde_yaml::Value {
-    serde_yaml::from_str(&read(".github/workflows/ci.yml")).expect("ci.yml is not YAML")
+fn workflow() -> yidam_core::yaml::Value {
+    yidam_core::yaml::from_str(&read(".github/workflows/ci.yml")).expect("ci.yml is not YAML")
 }
 
 /// The mise `[env]` variable holding the CLI's default features less `vector-read`.
@@ -284,19 +284,19 @@ fn evaluate(condition: &str) -> bool {
 }
 
 /// The jobs of ci.yml, by id.
-fn jobs(wf: &serde_yaml::Value) -> BTreeMap<String, serde_yaml::Value> {
+fn jobs(wf: &yidam_core::yaml::Value) -> BTreeMap<String, yidam_core::yaml::Value> {
     wf.get("jobs")
-        .and_then(serde_yaml::Value::as_mapping)
+        .and_then(yidam_core::yaml::Value::as_mapping)
         .expect("ci.yml has no jobs")
         .iter()
         .map(|(k, v)| (k.as_str().expect("job id").to_string(), v.clone()))
         .collect()
 }
 
-fn needs(job: &serde_yaml::Value) -> Vec<String> {
+fn needs(job: &yidam_core::yaml::Value) -> Vec<String> {
     match job.get("needs") {
-        Some(serde_yaml::Value::String(s)) => vec![s.clone()],
-        Some(serde_yaml::Value::Sequence(v)) => v
+        Some(yidam_core::yaml::Value::String(s)) => vec![s.clone()],
+        Some(yidam_core::yaml::Value::Sequence(v)) => v
             .iter()
             .filter_map(|n| n.as_str().map(str::to_string))
             .collect(),
@@ -308,11 +308,11 @@ fn needs(job: &serde_yaml::Value) -> Vec<String> {
 ///
 /// A job without `always()` in its condition is skipped when a job it needs is skipped, so
 /// that is followed through `needs`.
-fn pull_request_jobs(wf: &serde_yaml::Value) -> BTreeSet<String> {
+fn pull_request_jobs(wf: &yidam_core::yaml::Value) -> BTreeSet<String> {
     let all = jobs(wf);
     fn runs(
         id: &str,
-        all: &BTreeMap<String, serde_yaml::Value>,
+        all: &BTreeMap<String, yidam_core::yaml::Value>,
         memo: &mut BTreeMap<String, bool>,
     ) -> bool {
         if let Some(r) = memo.get(id) {
@@ -322,8 +322,8 @@ fn pull_request_jobs(wf: &serde_yaml::Value) -> BTreeSet<String> {
             .get(id)
             .unwrap_or_else(|| panic!("a ci.yml job needs `{id}`, which is not a job"));
         let condition = match job.get("if") {
-            Some(serde_yaml::Value::String(s)) => s.clone(),
-            Some(serde_yaml::Value::Bool(b)) => b.to_string(),
+            Some(yidam_core::yaml::Value::String(s)) => s.clone(),
+            Some(yidam_core::yaml::Value::Bool(b)) => b.to_string(),
             None => "true".to_string(),
             Some(other) => panic!("`{id}` has a non-string `if`: {other:?}"),
         };
@@ -342,18 +342,18 @@ fn pull_request_jobs(wf: &serde_yaml::Value) -> BTreeSet<String> {
 }
 
 /// The values one `${{ matrix.KEY }}` takes in a job.
-fn matrix_values(job: &serde_yaml::Value, key: &str) -> Vec<String> {
+fn matrix_values(job: &yidam_core::yaml::Value, key: &str) -> Vec<String> {
     let matrix = job.get("strategy").and_then(|s| s.get("matrix"));
     let mut out: Vec<String> = Vec::new();
     if let Some(list) = matrix
         .and_then(|m| m.get(key))
-        .and_then(serde_yaml::Value::as_sequence)
+        .and_then(yidam_core::yaml::Value::as_sequence)
     {
         out.extend(list.iter().filter_map(|v| v.as_str().map(str::to_string)));
     }
     if let Some(rows) = matrix
         .and_then(|m| m.get("include"))
-        .and_then(serde_yaml::Value::as_sequence)
+        .and_then(yidam_core::yaml::Value::as_sequence)
     {
         out.extend(
             rows.iter()
@@ -376,9 +376,9 @@ fn mise_run_tasks(line: &str) -> Vec<String> {
 }
 
 /// The mise tasks a job's steps run, with its matrix expanded.
-fn job_tasks(id: &str, job: &serde_yaml::Value) -> Vec<String> {
+fn job_tasks(id: &str, job: &yidam_core::yaml::Value) -> Vec<String> {
     job.get("steps")
-        .and_then(serde_yaml::Value::as_sequence)
+        .and_then(yidam_core::yaml::Value::as_sequence)
         .into_iter()
         .flatten()
         .flat_map(|step| step_tasks(id, job, step))
@@ -386,9 +386,13 @@ fn job_tasks(id: &str, job: &serde_yaml::Value) -> Vec<String> {
 }
 
 /// The mise tasks one step of a job runs, with the job's matrix expanded.
-fn step_tasks(id: &str, job: &serde_yaml::Value, step: &serde_yaml::Value) -> Vec<String> {
+fn step_tasks(
+    id: &str,
+    job: &yidam_core::yaml::Value,
+    step: &yidam_core::yaml::Value,
+) -> Vec<String> {
     let mut out = Vec::new();
-    let Some(run) = step.get("run").and_then(serde_yaml::Value::as_str) else {
+    let Some(run) = step.get("run").and_then(yidam_core::yaml::Value::as_str) else {
         return out;
     };
     for line in run.lines() {
@@ -468,8 +472,8 @@ fn reached(mise: &toml::Table, root: &str) -> (BTreeSet<String>, BTreeSet<String
 }
 
 /// The keys of a workflow `env:` mapping.
-fn yaml_env_keys(v: Option<&serde_yaml::Value>) -> BTreeSet<String> {
-    v.and_then(serde_yaml::Value::as_mapping)
+fn yaml_env_keys(v: Option<&yidam_core::yaml::Value>) -> BTreeSet<String> {
+    v.and_then(yidam_core::yaml::Value::as_mapping)
         .into_iter()
         .flatten()
         .filter_map(|(k, _)| k.as_str().map(str::to_string))
@@ -478,7 +482,7 @@ fn yaml_env_keys(v: Option<&serde_yaml::Value>) -> BTreeSet<String> {
 
 /// Each `(job, task, variables)` where a pull-request job runs `mise run <task>` with
 /// variables set around it, by the workflow, the job or the step, less `RUNNER_ENV`.
-fn pull_request_task_env(wf: &serde_yaml::Value) -> Vec<(String, String, BTreeSet<String>)> {
+fn pull_request_task_env(wf: &yidam_core::yaml::Value) -> Vec<(String, String, BTreeSet<String>)> {
     let all = jobs(wf);
     let workflow_env = yaml_env_keys(wf.get("env"));
     let mut out = Vec::new();
@@ -487,7 +491,7 @@ fn pull_request_task_env(wf: &serde_yaml::Value) -> Vec<(String, String, BTreeSe
         let job_env = yaml_env_keys(job.get("env"));
         for step in job
             .get("steps")
-            .and_then(serde_yaml::Value::as_sequence)
+            .and_then(yidam_core::yaml::Value::as_sequence)
             .into_iter()
             .flatten()
         {
@@ -846,7 +850,7 @@ fn mise_run_ci_sets_what_a_pull_request_step_sets() {
         set_by_pr.extend(yaml_env_keys(all[&id].get("env")));
         for step in all[&id]
             .get("steps")
-            .and_then(serde_yaml::Value::as_sequence)
+            .and_then(yidam_core::yaml::Value::as_sequence)
             .into_iter()
             .flatten()
         {

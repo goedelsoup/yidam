@@ -1,0 +1,8 @@
+class: concept
+label: Edge target class
+description: A concept whose relates-to link lands on a report, where its class names concept.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+  - target: ../report/first.yml
+    relationship: relates-to

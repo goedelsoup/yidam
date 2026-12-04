@@ -1,0 +1,12 @@
+class: concept
+label: Entry source unresolved
+description: Holds one evidenced observation whose source names nothing held.
+properties:
+  observations:
+    - label: breadth-first reaches every node at depth one first
+      standing: inference
+      source: no-such-entry
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+    claim_tag: inference

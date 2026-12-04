@@ -1,0 +1,5 @@
+class: office
+label: Auditor
+description: An office whose line of holders is marked complete, with a year nobody held it.
+properties:
+  line_complete: "true"

@@ -169,7 +169,7 @@ struct Table {
     #[serde(default)]
     format_version: Option<u32>,
     #[serde(default)]
-    signals: Option<Vec<serde_yaml::Mapping>>,
+    signals: Option<Vec<yidam_core::yaml::Mapping>>,
 }
 
 /// Which kind of tree a read is over, and therefore which questions it may ask of it.
@@ -326,7 +326,7 @@ impl Signals {
                     continue;
                 }
             };
-            let table: Table = match serde_yaml::from_str(&text) {
+            let table: Table = match yidam_core::yaml::from_str(&text) {
                 Ok(t) => t,
                 Err(e) => {
                     out.problem(&[&rel], format!("{rel} does not parse as YAML: {e}"));
@@ -572,11 +572,11 @@ fn node_file(reference: &str) -> String {
 /// Numbers stay numbers and booleans stay booleans. #1030 is about a corpus having no way to
 /// declare a numeric *property*; a signal is not a property, so nothing here has to flatten a
 /// number into a string to carry it.
-fn scalar(v: &serde_yaml::Value) -> Option<Value> {
+fn scalar(v: &yidam_core::yaml::Value) -> Option<Value> {
     match v {
-        serde_yaml::Value::Bool(b) => Some(Value::Bool(*b)),
-        serde_yaml::Value::String(s) => Some(Value::String(s.clone())),
-        serde_yaml::Value::Number(n) => match (n.as_i64(), n.as_f64()) {
+        yidam_core::yaml::Value::Bool(b) => Some(Value::Bool(*b)),
+        yidam_core::yaml::Value::String(s) => Some(Value::String(s.clone())),
+        yidam_core::yaml::Value::Number(n) => match (n.as_i64(), n.as_f64()) {
             (Some(i), _) => Some(Value::from(i)),
             (None, Some(f)) => serde_json::Number::from_f64(f).map(Value::Number),
             _ => None,
@@ -585,7 +585,7 @@ fn scalar(v: &serde_yaml::Value) -> Option<Value> {
     }
 }
 
-fn scalar_str(v: &serde_yaml::Value) -> Option<String> {
+fn scalar_str(v: &yidam_core::yaml::Value) -> Option<String> {
     v.as_str().map(str::to_string)
 }
 

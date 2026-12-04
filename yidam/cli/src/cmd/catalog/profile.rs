@@ -748,8 +748,8 @@ fn scalar(s: &str) -> String {
         && s.chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ' '))
         && matches!(
-            serde_yaml::from_str::<serde_yaml::Value>(&format!("[{s}]")),
-            Ok(serde_yaml::Value::Sequence(v)) if v.len() == 1 && v[0].as_str() == Some(s)
+            yidam_core::yaml::from_str::<yidam_core::yaml::Value>(&format!("[{s}]")),
+            Ok(yidam_core::yaml::Value::Sequence(v)) if v.len() == 1 && v[0].as_str() == Some(s)
         );
     if plain {
         return s.to_string();
@@ -1144,7 +1144,7 @@ mod tests {
             "trail ",
         ] {
             let yaml = format!("[{}]", scalar(s));
-            let v: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+            let v: yidam_core::yaml::Value = yidam_core::yaml::from_str(&yaml).unwrap();
             assert_eq!(v[0].as_str(), Some(s), "{yaml}");
         }
         assert_eq!(scalar("filing_id"), "filing_id");

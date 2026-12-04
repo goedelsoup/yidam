@@ -170,7 +170,7 @@ fn a_vault_is_drafted_on_a_branch_and_lint_names_every_edge_to_type() {
     );
 
     let low = show(root, &branch, ".yidam/corpus/concept/low-flow.yml");
-    let node: serde_yaml::Value = serde_yaml::from_str(&low).unwrap();
+    let node: yidam_core::yaml::Value = yidam_core::yaml::from_str(&low).unwrap();
     assert_eq!(node["class"], "concept");
     assert_eq!(node["label"], "Low flow");
     let text = node["description"].as_str().unwrap();
@@ -425,4 +425,69 @@ fn every_emitted_field_is_declared_in_the_schema() {
             );
         }
     }
+}
+
+/// `examples/property` ships a folder of reading-room notes, and they import as it ships (#2141).
+///
+/// Every test above writes its corpus here. This one imports into a worked example, so the notes
+/// link nodes somebody wrote for their own reasons: two parties, the parcel and the unlocated 1961
+/// instrument, found by file name across classes. One link names a lender the corpus has no node
+/// for, and stays text.
+///
+/// After the merge, `lint` names every edge the import wrote, because `untyped-wikilink` is a
+/// relationship no class declares. That is the work the import leaves, and the example says so.
+#[test]
+fn the_property_examples_reading_room_imports_as_draft_instruments() {
+    let e = common::Example::materialize("property");
+    let root = &e.path();
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let (out, err, code) = e.run(&[
+        "import",
+        "notes",
+        "reading-room",
+        "--class",
+        "instrument",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let r = &report["notes"];
+    assert_eq!(list(r, "nodes", "node"), ["1952-mortgage", "1960-release"]);
+    assert_eq!(
+        r["nodes"][0]["edges"],
+        serde_json::json!([
+            "../party/thomas-calloway.yml",
+            "../parcel/lot-14-brightwater.yml",
+            "../instrument/1960-release.yml"
+        ])
+    );
+    assert_eq!(
+        r["nodes"][1]["edges"],
+        serde_json::json!([
+            "../instrument/1952-mortgage.yml",
+            "../party/thomas-calloway.yml",
+            "../instrument/1961-indexed-conveyance.yml"
+        ])
+    );
+    assert_eq!(list(r, "dangling", "link"), ["Vantry Savings and Loan"]);
+    assert!(r["refused"].as_array().unwrap().is_empty(), "{r}");
+
+    let short = git(root, &["rev-parse", "--short", "HEAD"]);
+    let branch = format!("propose/import/reading-room/{short}");
+    assert_eq!(r["branch"], branch.as_str());
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(root, &["status", "--porcelain"]), "");
+    assert_eq!(
+        git(root, &["log", "-1", "--format=%s", &branch]),
+        "migrate: 2 notes from reading-room as draft instrument nodes"
+    );
+
+    git(root, &["merge", "-q", "--ff-only", &branch]);
+    let (said, _, _) = e.run(&["lint"]);
+    let named = said
+        .lines()
+        .filter(|l| l.starts_with("  ") && l.contains("`untyped-wikilink`"))
+        .count();
+    assert_eq!(named, 6, "one finding per edge the import wrote:\n{said}");
 }

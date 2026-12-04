@@ -1,0 +1,19 @@
+class: person
+label: James Marbury
+description: |
+  The father named in the 1849 baptism entry and the 1873 marriage entry, and the
+  father-in-law enumerated in the Dace household in 1881, are one man. [inference]
+
+  Both register entries give his occupation as labourer and his abode as St Ivel's parish,
+  and the census age puts his birth around 1814. No record of his own birth has been
+  searched for, so nothing here says where he came from.
+properties:
+  name: James Marbury
+  claim_tag: inference
+links:
+  - target: ../record/st-ivel-baptism-1849.yml
+    relationship: identified-by
+  - target: ../record/st-ivel-marriage-1873.yml
+    relationship: identified-by
+  - target: ../record/census-1881-dace-household.yml
+    relationship: identified-by

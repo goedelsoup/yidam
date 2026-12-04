@@ -590,8 +590,8 @@ fn yaml_token(value: &str) -> String {
         && value.trim() == value
         && !value.contains(['"', '\'', ',', '[', ']', '{', '}', '#', '\n'])
         && matches!(
-            serde_yaml::from_str::<serde_yaml::Value>(value),
-            Ok(serde_yaml::Value::String(s)) if s == value
+            yidam_core::yaml::from_str::<yidam_core::yaml::Value>(value),
+            Ok(yidam_core::yaml::Value::String(s)) if s == value
         );
     if plain {
         value.to_string()
@@ -1027,7 +1027,7 @@ fn plan_property_rename(
         // cannot place — a flow mapping, a quoted key — is refused rather than left behind.
         let carried = crate::parse::parse_instance(&text)
             .properties
-            .is_some_and(|m| m.contains_key(serde_yaml::Value::String(old.to_string())));
+            .is_some_and(|m| m.contains_key(yidam_core::yaml::Value::String(old.to_string())));
         if carried && keys.len() == before {
             report.blocked.push(format!(
                 "{file}: `{old}` is written on a line migrate cannot rewrite — write \
@@ -1172,8 +1172,8 @@ fn plan_value_rename(
         let held = crate::parse::parse_instance(&text)
             .properties
             .as_ref()
-            .and_then(|m| m.get(serde_yaml::Value::String(property.to_string())))
-            .and_then(serde_yaml::Value::as_str)
+            .and_then(|m| m.get(yidam_core::yaml::Value::String(property.to_string())))
+            .and_then(yidam_core::yaml::Value::as_str)
             == Some(from);
         if held {
             report.blocked.push(format!(
@@ -1247,13 +1247,13 @@ enum Requote {
 /// 2. It still says what the corpus wrote. `"0x1A"` unquoted is the number **26** — serde_yaml
 ///    reads bases the gate's own parser does not — and a retype that turned a code into 26
 ///    while reporting success would be the invention this module exists to refuse.
-fn requote(new_type: &str, value: &serde_yaml::Value, written: &str) -> Requote {
-    use serde_yaml::Value;
+fn requote(new_type: &str, value: &yidam_core::yaml::Value, written: &str) -> Requote {
+    use yidam_core::yaml::Value;
     // The line has to be the one this value was read from. `written` comes from a text scan
     // and `value` from a parse of the whole document, and a key that is not the property's
     // own — or a block scalar, whose value is not on this line at all — would offer bytes
     // that say something else.
-    if serde_yaml::from_str::<Value>(written).ok().as_ref() != Some(value) {
+    if yidam_core::yaml::from_str::<Value>(written).ok().as_ref() != Some(value) {
         return Requote::Nothing;
     }
     // Which way to write it is the *value's* shape and not the new type's: text in quotes has
@@ -1265,7 +1265,7 @@ fn requote(new_type: &str, value: &serde_yaml::Value, written: &str) -> Requote 
         (Value::Number(_) | Value::Bool(_), None) => (format!("\"{written}\""), "quoting"),
         _ => return Requote::Nothing,
     };
-    let Ok(parsed) = serde_yaml::from_str::<Value>(&candidate) else {
+    let Ok(parsed) = yidam_core::yaml::from_str::<Value>(&candidate) else {
         return Requote::Nothing;
     };
     if super::lint::checks::property_type_violation(new_type, &parsed).is_some() {
@@ -1286,7 +1286,7 @@ fn requote(new_type: &str, value: &serde_yaml::Value, written: &str) -> Requote 
         _ => false,
     };
     if !reads_back {
-        let read = serde_yaml::to_string(&parsed)
+        let read = yidam_core::yaml::to_string(&parsed)
             .unwrap_or_default()
             .trim()
             .to_string();
@@ -1368,7 +1368,7 @@ fn plan_property_retype(
         let Some(value) = inst
             .properties
             .as_ref()
-            .and_then(|m| m.get(serde_yaml::Value::String(property.to_string())))
+            .and_then(|m| m.get(yidam_core::yaml::Value::String(property.to_string())))
         else {
             continue;
         };
@@ -1383,7 +1383,7 @@ fn plan_property_retype(
                 });
                 match (outcome, located) {
                     (Requote::Write(to), Some((line, from))) => {
-                        let parsed = serde_yaml::from_str(&to).ok();
+                        let parsed = yidam_core::yaml::from_str(&to).ok();
                         values.push((rel(root, &path), line, from, to));
                         parsed
                     }
@@ -1956,7 +1956,7 @@ fn write_record(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let body = serde_yaml::to_string(&record)?;
+    let body = yidam_core::yaml::to_string(&record)?;
     std::fs::write(&path, format!("{RECORD_HEADER}{body}"))?;
     report.record = rel(root, &path);
     report.applied = true;
@@ -3020,8 +3020,8 @@ mod tests {
         );
     }
 
-    fn yaml(text: &str) -> serde_yaml::Value {
-        serde_yaml::from_str(text).unwrap()
+    fn yaml(text: &str) -> yidam_core::yaml::Value {
+        yidam_core::yaml::from_str(text).unwrap()
     }
 
     /// The conversion, or the clause explaining why there is none. `Nothing` reads as an empty

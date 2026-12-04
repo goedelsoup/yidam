@@ -1,0 +1,23 @@
+class: elicitation
+label: 2026-04-02, SP-02, word list
+description: |
+  SP-02 read the same accent pairs as SP-01's word list, in the same frames. Both of SP-02's
+  forms of 雨 and 飴 agree with SP-01's. [verified]
+
+  SP-02 was asked at the end whether anything was to be withheld, and withheld nothing. That
+  answer is recorded as an answer: a session where nobody asked would carry no
+  `withheld_uses` at all, and could not be published from.
+properties:
+  recorded_on: 2026-04-02
+  mode: elicited
+  permitted_uses: >-
+    Analysis within this project; citation of word forms with their accent and this session's
+    date; publication of the audio of the word list, with the session cited by date and
+    speaker code.
+  withheld_uses: Nothing. Asked at the end of the session.
+  claim_tag: verified
+links:
+  - target: ../speaker/sp-02.yml
+    relationship: recorded
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from

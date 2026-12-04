@@ -856,7 +856,8 @@ Peers that give different answers under one key get a second `?` node citing eac
 
 Nothing is imported, no edge is drawn, and no claim is merged. Deciding between answers is yours.
 Every peer is reported: `answered`, `empty`, `unaligned`, `refused`, `missing` or `undeclared`.
-A path dependency is `refused`, because a working tree has no commit to cite.
+A live path dependency is `refused`, because a working tree has no commit to cite.
+A pinned path is asked from its copy under `.yidam/tonpa/`, at its locked commit.
 A repeat over unchanged peers writes nothing and reports `unchanged`.
 Each asked peer gets a v2 receipt at `.yidam/runs/gather/<name>/<peer>.yml`, in the first commit.
 
@@ -1951,6 +1952,10 @@ It **refuses to write until `.yidam/vault/` is ignored**. It asks `git check-ign
 grepping `.gitignore`. A repository ignoring it some other way is not reported as broken. A
 licensed document in a tracked path is the leak `push` refuses, arriving through `git add -A`
 instead.
+
+It **re-hashes each cached artifact before placing it**. One whose bytes no longer match its digest
+is not placed. A file an earlier run placed for it is removed. The run names the cache's copy and
+exits non-zero. `pull` counts that copy as held, so delete it, then fetch again.
 
 ### What `push` refuses
 

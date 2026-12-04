@@ -1,0 +1,8 @@
+class: concept
+label: Undeclared Property
+description: A concept carrying a property its class does not declare.
+properties:
+  colour: blue
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

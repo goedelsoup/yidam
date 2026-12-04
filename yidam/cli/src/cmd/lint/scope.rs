@@ -304,7 +304,7 @@ fn node_id(path: &str) -> String {
 /// orphan checks resolve them, so an edge written `../class/x.yml` and one written
 /// `class/x.yml` are one edge here too.
 fn links_of(path: &str, text: &str) -> BTreeSet<(String, String)> {
-    let inst: crate::parse::CorpusInstance = match serde_yaml::from_str(text) {
+    let inst: crate::parse::CorpusInstance = match yidam_core::yaml::from_str(text) {
         Ok(i) => i,
         // A revision that does not parse declares no edges. It is not this check's job to
         // report malformed YAML, and refusing to audit the resolution because one blob is

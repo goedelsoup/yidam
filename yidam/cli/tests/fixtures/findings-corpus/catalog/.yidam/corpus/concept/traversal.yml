@@ -1,0 +1,20 @@
+class: concept
+label: Traversal
+description: >-
+  Reaching a node by following its links. It draws on
+  [an aged record](../../catalog/catalog-expired.md),
+  [a malformed location](../../catalog/catalog-location-malformed.md),
+  [an untyped source](../../catalog/catalog-type-unknown.md),
+  [a list of its readers](../../catalog/catalog-used-by-declared.md),
+  [a digestless artifact](../../catalog/catalog-artifact-malformed.md),
+  [an unroutable artifact](../../catalog/catalog-artifact-unroutable.md),
+  [an unread source](../../catalog/catalog-unobtained-but-cited.md),
+  [a missing commit](../../catalog/catalog-pin-unresolved.md),
+  [an abbreviated commit](../../catalog/catalog-pin-abbreviated.md),
+  [a missing symbol](../../catalog/catalog-pin-symbol-missing.md),
+  [an unreachable dependency](../../catalog/catalog-pin-unchecked.md) and
+  [a registered survey](../../catalog/registered-survey.md).
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+    claim_tag: inference

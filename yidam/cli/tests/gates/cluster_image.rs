@@ -15,8 +15,8 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{} unreadable: {e}", p.display()))
 }
 
-fn workflow() -> serde_yaml::Value {
-    serde_yaml::from_str(&read(".github/workflows/cluster-image.yml"))
+fn workflow() -> yidam_core::yaml::Value {
+    yidam_core::yaml::from_str(&read(".github/workflows/cluster-image.yml"))
         .expect("cluster-image.yml is not parseable YAML")
 }
 
@@ -130,10 +130,11 @@ fn the_pull_request_build_reaches_every_input_of_the_image() {
 /// A tag publishes the image, from the one set of steps pull requests run.
 #[test]
 fn a_cli_tag_publishes_the_image_through_the_same_workflow() {
-    let release: serde_yaml::Value =
-        serde_yaml::from_str(&read(".github/workflows/release.yml")).expect("release.yml parses");
+    let release: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&read(".github/workflows/release.yml"))
+            .expect("release.yml parses");
     let jobs = release["jobs"].as_mapping().expect("release.yml has jobs");
-    let callers: Vec<&serde_yaml::Value> = jobs
+    let callers: Vec<&yidam_core::yaml::Value> = jobs
         .values()
         .filter(|j| j["uses"].as_str() == Some("./.github/workflows/cluster-image.yml"))
         .collect();

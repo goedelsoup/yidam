@@ -644,18 +644,18 @@ headline promise is that queries are checked before they run. Requiring the clas
 check static, makes property predicates on the anchor well-defined, and maps onto the
 `class_filter` argument `retrieve` already threads through both its vector and keyword paths:
 "let class_filter = args[…].as_str()"
-([`tools.rs:578`](../../yidam/cli/src/cmd/serve/tools.rs#L578)). `*~"…"` remains available and
+([`tools.rs:586`](../../yidam/cli/src/cmd/serve/tools.rs#L586)). `*~"…"` remains available and
 takes the `*` rules above.
 
 - `--anchor-k` defaults to **1**. An anchor is a starting point, not an answer; a five-wide
   anchor followed by a two-hop walk is a flood wearing a type. `retrieve`'s own default of 5,
   "args[…].as_u64().unwrap_or(5)"
-  ([`tools.rs:683`](../../yidam/cli/src/cmd/serve/tools.rs#L683)) is right for retrieval and
+  ([`tools.rs:691`](../../yidam/cli/src/cmd/serve/tools.rs#L691)) is right for retrieval and
   wrong here. The report lists the resolved entry nodes with their scores, so what it anchored
   on is always visible, and `bench` can vary k as part of the budget.
 - **The anchor is local.** `keyword_ranking` chains `state.dep_nodes` after `state.nodes`,
   ".chain(state.dep_nodes.iter())"
-  ([`tools.rs:1073`](../../yidam/cli/src/cmd/serve/tools.rs#L1073)) — correct for
+  ([`tools.rs:1081`](../../yidam/cli/src/cmd/serve/tools.rs#L1081)) — correct for
   retrieval, where an agent should be told the answer lives in a corpus this repository cites.
   A query labelled `"scope": "local"` must not silently enter through a dependency's node, so
   the query's anchor restricts to local nodes on both paths.
@@ -689,7 +689,7 @@ so `query` and `serve` cannot come to disagree about why retrieval is degraded.
 > [`retrieval/vector.rs`](../../yidam/cli/src/retrieval/vector.rs); `vector::retrieve` became
 > `vector::search` and returns *scores* rather than a response, so both branches of the
 > `degraded` shape are now built in one ungated place, where `body` writes
-> "reason.is_some()" ([`tools.rs:1005`](../../yidam/cli/src/cmd/serve/tools.rs#L1005))
+> "reason.is_some()" ([`tools.rs:1013`](../../yidam/cli/src/cmd/serve/tools.rs#L1013))
 > — which is the half of the
 > problem this section identified and did not propose fixing.
 

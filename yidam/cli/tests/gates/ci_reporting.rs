@@ -1324,8 +1324,8 @@ const REQUIRED_CHECKS: [(&str, &str, Option<&str>); 2] = [
     ("ci (quality report)", "quality", None),
 ];
 
-fn ci_doc() -> serde_yaml::Value {
-    serde_yaml::from_str(&read(".github/workflows/ci.yml"))
+fn ci_doc() -> yidam_core::yaml::Value {
+    yidam_core::yaml::from_str(&read(".github/workflows/ci.yml"))
         .unwrap_or_else(|e| panic!(".github/workflows/ci.yml does not parse: {e}"))
 }
 
@@ -1335,7 +1335,7 @@ fn ci_doc() -> serde_yaml::Value {
 /// and no `needs` runs. A job whose condition is `always()` runs whatever its `needs` did. Any
 /// other condition is refused, even one that does hold on `merge_group`, because a queue whose
 /// required check is skipped waits for it until the entry times out.
-fn may_not_report_on_merge_group(job: &serde_yaml::Value) -> Option<String> {
+fn may_not_report_on_merge_group(job: &yidam_core::yaml::Value) -> Option<String> {
     let condition = job.get("if").map(|v| match v.as_str() {
         Some(s) => s
             .trim()
@@ -1369,9 +1369,12 @@ fn the_workflow_runs_for_a_merge_queue() {
     let doc = ci_doc();
     let on = doc
         .get("on")
-        .and_then(serde_yaml::Value::as_mapping)
+        .and_then(yidam_core::yaml::Value::as_mapping)
         .unwrap_or_else(|| panic!("ci.yml has no `on:` mapping, so this gate read nothing"));
-    let events: Vec<&str> = on.keys().filter_map(serde_yaml::Value::as_str).collect();
+    let events: Vec<&str> = on
+        .keys()
+        .filter_map(yidam_core::yaml::Value::as_str)
+        .collect();
     assert!(
         events.contains(&"merge_group"),
         "ci.yml no longer has a `merge_group` trigger, so a merge queue's entries run no CI and \
@@ -1389,7 +1392,7 @@ fn every_required_check_reports_on_a_merge_queue_entry() {
     let doc = ci_doc();
     let jobs = doc
         .get("jobs")
-        .and_then(serde_yaml::Value::as_mapping)
+        .and_then(yidam_core::yaml::Value::as_mapping)
         .unwrap_or_else(|| panic!("ci.yml has no `jobs:` mapping"));
     let mut problems = Vec::new();
     for (check, id, row) in REQUIRED_CHECKS {
@@ -1399,7 +1402,7 @@ fn every_required_check_reports_on_a_merge_queue_entry() {
         };
         let name = job
             .get("name")
-            .and_then(serde_yaml::Value::as_str)
+            .and_then(yidam_core::yaml::Value::as_str)
             .unwrap_or_default();
         if let Some(row) = row {
             let rows = job["strategy"]["matrix"]["include"]
@@ -1438,8 +1441,8 @@ fn every_required_check_reports_on_a_merge_queue_entry() {
 /// The rule reads the job's own condition and `needs`, and nothing else passes it.
 #[test]
 fn only_an_unconditioned_job_or_an_always_job_reports_on_every_entry() {
-    let parse = |text: &str| -> serde_yaml::Value {
-        serde_yaml::from_str(text).unwrap_or_else(|e| panic!("fixture does not parse: {e}"))
+    let parse = |text: &str| -> yidam_core::yaml::Value {
+        yidam_core::yaml::from_str(text).unwrap_or_else(|e| panic!("fixture does not parse: {e}"))
     };
     let bare = parse("runs-on: ubuntu-latest\n");
     let needs_bare = parse("needs: [ci]\nruns-on: ubuntu-latest\n");

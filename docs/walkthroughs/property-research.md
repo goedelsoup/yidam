@@ -243,6 +243,50 @@ edit rather than a rewrite — which is the second reason the gap is a node.
 a claim about what was known at a date, and reproducing the state of the chain as of a commit
 is the difference between a record of an examination and a snapshot of the current best guess.
 
+### Notes and sources not yet in the graph
+
+The examination did not start in the corpus. The examiner kept notes in the reading room, one
+file per instrument, in a note-taking app that links with `[[double brackets]]`. Two of them
+are in [`reading-room/`](../../examples/property/reading-room/). `import notes` drafts each one
+as a node, and turns each link into an edge where a note or a node has that name:
+
+```console
+$ yidam import notes reading-room --class instrument
+reading-room: 2 notes, 2 drafted as instrument, 0 refused.
+  drafted .yidam/corpus/instrument/1952-mortgage.yml  3 edges
+  drafted .yidam/corpus/instrument/1960-release.yml  3 edges
+
+Links to nothing, kept as text:
+  1952 mortgage.md (line 6): no note in the import and no node is named `Vantry Savings and Loan`
+
+ff31d82 migrate: 2 notes from reading-room as draft instrument nodes on propose/import/reading-room/73f23da
+  review: git log --reverse -p HEAD..propose/import/reading-room/73f23da
+  then:   type each `untyped-wikilink` edge `lint` names, and git merge propose/import/reading-room/73f23da
+```
+
+The drafts are on a proposal branch, and the checkout is unchanged. Each edge is
+`untyped-wikilink`, because a link in a note says two things are related and does not say how.
+`lint` names every one once the branch is merged. Typing them is the work that is left, and
+here it is the hard part: a mortgage is an interest short of fee, and its edges do not fit
+`grantor`, `grantee` and `conveys` cleanly. That is why this example leaves the branch
+unmerged.
+
+The sources the examination has named and not read are a bibliography,
+[`sources-to-read.bib`](../../examples/property/sources-to-read.bib). `source import` drafts a
+catalog entry for each, marked as not yet obtained:
+
+```console
+$ yidam source import sources-to-read.bib
+sources-to-read.bib: 3 records, 3 drafted, 0 refused.
+  drafted .yidam/catalog/vantry-microfilm-inventory.md  no location
+  drafted .yidam/catalog/vantry-probate-index.md  no location
+  drafted .yidam/catalog/brightwater-addition-plat.md  no location
+
+b63abd4 catalog: 3 entries from sources-to-read.bib on propose/import/sources-to-read/73f23da
+  review: git log --reverse -p HEAD..propose/import/sources-to-read/73f23da
+  accept: git merge propose/import/sources-to-read/73f23da
+```
+
 ## What this example does not show
 
 **It does not resolve the parcel.** Lot-and-block description means the plat fixes the

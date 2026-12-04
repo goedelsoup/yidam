@@ -101,7 +101,7 @@ pub fn backfill_history(target: &Path, since_ref: Option<&str>) -> Result<()> {
                         Some(c.body.clone())
                     },
                 };
-                std::fs::write(&path, serde_yaml::to_string(&record)?)
+                std::fs::write(&path, yidam_core::yaml::to_string(&record)?)
                     .with_context(|| format!("writing {}", path.display()))?;
                 written += 1;
                 println!("  {short} [Epistemic]   {} — written", c.subject);
@@ -237,7 +237,7 @@ mod tests {
 
         let text =
             std::fs::read_to_string(root.join(".yidam").join("decisions").join(&files[0])).unwrap();
-        let d: crate::parse::Decision = serde_yaml::from_str(&text).unwrap();
+        let d: crate::parse::Decision = yidam_core::yaml::from_str(&text).unwrap();
         assert_eq!(
             d.summary.as_deref(),
             Some("establish: confounding as a corpus concept")

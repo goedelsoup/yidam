@@ -1,0 +1,32 @@
+class: person
+label: Person
+foundational_type:
+  ontology: ufo
+  type: kind
+description: |
+  Somebody records point at: a name, and the events that involve them. Two baptismal entries, a
+  census line and a headstone may attest one person or two people who shared a name in one
+  parish, and the person node is where that identification is recorded and argued.
+
+  A person carries nothing a record could contradict. A birth year, a parent, a place of
+  residence is something a record asserts about an event, so it lives on the event and the
+  record attesting it — never as a field here, where a second record would have nowhere to
+  disagree. See `decisions/a-person-carries-nothing-a-record-could-contradict`.
+properties:
+  - name: name
+    type: string
+    description: The name as the person is identified in this corpus — one spelling, chosen and argued.
+    required: true
+  - name: claim_tag
+    type: claim
+    description: The standing of the identification — that every record linked here is about one person.
+edges:
+  - relationship: identified-by
+    target: record
+    direction: out
+    description: A record the identification rests on — one line of the argument that it is this person.
+  - relationship: involves
+    target: event
+    direction: in
+    description: An event this person took part in or was the subject of. Written in the event.
+edge_policy: exhaustive

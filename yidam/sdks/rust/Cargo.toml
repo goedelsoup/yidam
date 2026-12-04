@@ -1,6 +1,6 @@
 [package]
 name = "yidam-core"
-version = "0.18.0"
+version = "0.19.0"
 edition = "2021"
 description = "Yidam corpus types and parity surface — Rust reference implementation"
 license = "MIT"
@@ -11,8 +11,9 @@ repository = "https://github.com/goedelsoup/yidam"
 # This is the published half, so raising it from 1.85 in #463 is the change a crates.io
 # consumer feels: it narrows who can build `yidam-core`. It was raised because 1.85 was
 # unverified — no gate ever compiled it — and an unchecked floor on a published library is
-# worse than a higher checked one. VERSIONING.md records what bump that implies.
-rust-version = "1.88.0"
+# worse than a higher checked one. VERSIONING.md records what bump that implies, and the
+# 1.88.0 → 1.89.0 raise that followed in #991 (this crate's 0.19.0).
+rust-version = "1.89.0"
 
 [lib]
 name = "yidam_core"
@@ -45,14 +46,37 @@ serde = { version = "1", features = ["derive"] }
 toml = "1.1"
 # The ontology compiler reads `.ont.yml` and emits JSON Schema. Both are the corpus's own
 # serialization formats rather than this crate reaching for a convenience.
-#
-# Aliased to `serde_yaml_ng` for the reason `cli/Cargo.toml` gives at length. This crate is
-# the *reference* side of the parity contract, so the requirement here is sharper than
-# maintenance: the fork's parse path is byte-identical to `0.9.34`, which is what keeps the
-# 110 fixtures in `../parity/fixtures` measuring the languages against each other rather
-# than against a parser change.
-serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 serde_json = "1"
+# YAML. Every `.ont.yml`, corpus node, receipt and frontmatter block is read and written
+# through `src/yaml/`, in this crate and in the CLI. That module owns the tree (`Value`,
+# `Mapping`, `Number`) and is the only code that names the crates below; the `yaml_facade`
+# gate in `yidam/cli/tests/gates` fails anything else that does.
+#
+# `serde_yaml_ng` is the parser and emitter underneath, and #991 replaces it. It is the
+# maintained fork of dtolnay's archived `serde_yaml`, with a parse path identical to
+# `0.9.34`. `yidam/sdks/parity/README.md` pins this parser's scalar resolution as the Rust
+# side of a three-language contract: given `010` it answers `"010"` where PyYAML answers
+# `8`, and the fixtures in `../parity/fixtures` are written against that. The scanner under
+# it, `unsafe-libyaml`, is archived too, and `deny.toml` carries a dated ignore for it. The
+# safe-Rust replacement, `serde-saphyr`, has no tree type of its own. Owning the tree here
+# is what makes that switch a change to `src/yaml/backend.rs` and not to every call site.
+serde_yaml_ng = "0.10"
+# What the owned tree is built from: an insertion-ordered map for `Mapping`, and the integer
+# and float formatters `Number` prints with. All three were already in this lockfile, under
+# `serde_yaml_ng` and `serde_json`, so they add no package.
+indexmap = "2"
+itoa = "1"
+ryu = "1"
+
+[dev-dependencies]
+# The parser #991 moves to, present for tests only. `src/yaml/backend_saphyr.rs` reads through it
+# with the option set that measured no difference over this repository's tracked YAML, and
+# `src/yaml/parser_comparison.rs` holds that comparison as a gate: every tracked document, read
+# by both backends, is the same tree or is refused by both. It is not in the shipped build, so
+# the parser a consumer gets is still `serde_yaml_ng`. Pinned exactly because the measurement
+# is of this release (2.1.0 is yanked, and 3.0.0 is still a release candidate), and change 4
+# of #991 moves it to `[dependencies]` when the backend switches.
+serde-saphyr = "=2.2.0"
 
 # Dependencies carry no debug info, for the link-count reason `yidam/cli/Cargo.toml` gives.
 # The `build_profile` gate exempted this manifest while it sat in the vendored prelude; it

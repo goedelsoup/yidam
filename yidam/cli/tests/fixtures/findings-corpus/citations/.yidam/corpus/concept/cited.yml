@@ -1,0 +1,8 @@
+class: concept
+label: Cited
+description: >-
+  Reaching a node by following its links [inference]. Whether the walk
+  is bounded is [open].
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to

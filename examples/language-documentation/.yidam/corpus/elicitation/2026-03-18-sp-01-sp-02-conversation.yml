@@ -1,0 +1,26 @@
+class: elicitation
+label: 2026-03-18, SP-01 and SP-02, conversation
+description: |
+  SP-01 and SP-02 talked for forty minutes about what they had watched growing up, with no
+  word list and no prompts after the first question. テレビ (terebi, "television") occurs in
+  it, unprompted, from both speakers. [verified]
+
+  The conversation turned to family members partway through, and both speakers asked at the
+  end that nothing above the level of a word be taken from it.
+properties:
+  recorded_on: 2026-03-18
+  mode: naturalistic
+  permitted_uses: >-
+    Analysis within this project, and citation of single word forms with this session's
+    date.
+  withheld_uses: >-
+    No sentence from this session is quoted anywhere, in any publication, in any language.
+    The audio does not leave the project's storage.
+  claim_tag: verified
+links:
+  - target: ../speaker/sp-01.yml
+    relationship: recorded
+  - target: ../speaker/sp-02.yml
+    relationship: recorded
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from

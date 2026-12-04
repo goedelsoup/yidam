@@ -1,0 +1,2 @@
+[dependencies.upstream]
+github = "example/upstream"

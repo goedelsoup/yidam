@@ -29,7 +29,10 @@
 //!
 //! A commit sha, the `--at` timestamp, SigV4's `x-amz-date` and an absolute path rooted at a
 //! machine directory belong to the run rather than to the corpus, and are replaced on **both**
-//! sides — the page's and the fresh output's. Nothing else is. A content hash is not
+//! sides — the page's and the fresh output's. Nothing else is. The corpus root is its own
+//! token, so the path under it is still compared: this run's root, and any machine path on the
+//! page that ends in the corpus's name, are both `<ROOT>`, and `UPDATE_GOLDENS` records the
+//! root as `/tmp/<corpus>` (#2149). A content hash is not
 //! run-varying and stays checked in full, which is why the hex rule is bounded by length
 //! rather than by shape: the 64-character hashes in the vault transcript are compared
 //! literally, and so is the canonical request path they are signed with.
@@ -312,7 +315,7 @@ fn run_setup_from(
 /// on purpose: git abbreviates to seven or eight, and the artifact hashes in the vault
 /// transcript are sixty-four and are compared in full. Forty is included because that is the
 /// unabbreviated form, and `redact_run` in `query_goldens` redacts it for the same reason.
-fn redact(text: &str, root: &Path) -> String {
+fn redact(text: &str, root: &Path, corpus: &str) -> String {
     let iso = regex::Regex::new(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
         .expect("iso");
     let amz = regex::Regex::new(r"\d{8}T\d{6}Z").expect("amz");
@@ -342,10 +345,33 @@ fn redact(text: &str, root: &Path) -> String {
     let text = text
         .replace(&canonical.display().to_string(), "<ROOT>")
         .replace(&root.display().to_string(), "<ROOT>");
+    // The root the *page* recorded is not this run's: it is whatever directory the run that
+    // wrote it materialized into, or the [`shown_root`] it was rewritten to. Left to the
+    // abspath rule it would become `<PATH>` while this run's became `<ROOT>`, and a block that
+    // prints the root could never compare equal on the run after the one that wrote it
+    // (#2149). Any machine path whose last component is the corpus's name is a root.
+    let recorded_root = regex::Regex::new(&format!(
+        r"/(?:Users|home|root|var|tmp|private)(?:/[^\s,)/]+)*?/{}([/\s,)]|$)",
+        regex::escape(corpus)
+    ))
+    .expect("recorded root");
+    let text = recorded_root.replace_all(&text, "<ROOT>$1").into_owned();
     let text = iso.replace_all(&text, "<TIME>").into_owned();
     let text = amz.replace_all(&text, "<AMZDATE>").into_owned();
     let text = abspath.replace_all(&text, "<PATH>").into_owned();
     hex.replace_all(&text, "<HEX>").into_owned()
+}
+
+/// The root as a rewritten page records it: `/tmp/<corpus>`, not the run's temp directory.
+///
+/// The run's directory is random, so writing it would churn every block that prints it on
+/// every update, and it names a directory no reader has. [`redact`] reads this form back as
+/// the root, as it does any machine path ending in the corpus's name.
+fn shown_root(text: &str, root: &Path, corpus: &str) -> String {
+    let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let shown = format!("/tmp/{corpus}");
+    text.replace(&canonical.display().to_string(), &shown)
+        .replace(&root.display().to_string(), &shown)
 }
 
 /// Everything one command wrote, in the order a terminal would have shown it.
@@ -515,8 +541,8 @@ fn every_walkthrough_transcript_is_still_the_output() {
                     .join("\n");
                 checked += 1;
                 if !update {
-                    let want = redact(t.output.trim_end_matches('\n'), &ex.path());
-                    let have = redact(&got, &ex.path());
+                    let want = redact(t.output.trim_end_matches('\n'), &ex.path(), &corpus);
+                    let have = redact(&got, &ex.path(), &corpus);
                     assert_eq!(
                         want,
                         have,
@@ -533,12 +559,12 @@ fn every_walkthrough_transcript_is_still_the_output() {
                 // A block whose only difference is a fresh commit sha keeps the text it
                 // has: rewriting it would churn the page on every update and bury the one
                 // block that actually moved.
-                let settled = if redact(t.output.trim_end_matches('\n'), &ex.path())
-                    == redact(&got, &ex.path())
+                let settled = if redact(t.output.trim_end_matches('\n'), &ex.path(), &corpus)
+                    == redact(&got, &ex.path(), &corpus)
                 {
                     t.output.trim_end_matches('\n').to_string()
                 } else {
-                    got
+                    shown_root(&got, &ex.path(), &corpus)
                 };
                 fresh.push(Transcript {
                     command: t.command.clone(),
@@ -611,5 +637,55 @@ fn a_setup_fence_s_binary_does_not_see_the_suite_s_environment() {
         1,
         "`yidam vault put` cached nothing where the page's own environment says, so this \
          test shows nothing about what it saw"
+    );
+}
+
+/// A block that prints the corpus root stays green on the run after the one that wrote it
+/// (#2149).
+///
+/// Each run materializes into a new temp directory, so the root the page recorded is never
+/// this run's. Both have to redact to `<ROOT>`: the recorded one used to fall to the abspath
+/// rule and become `<PATH>`, and no rewrite of the page could make the two meet.
+#[test]
+fn a_recorded_root_from_another_run_is_still_the_root() {
+    let wrote = tempfile::tempdir().unwrap();
+    let checks = tempfile::tempdir().unwrap();
+    let wrote_root = wrote.path().join("journalism");
+    let checks_root = checks.path().join("journalism");
+    std::fs::create_dir_all(&wrote_root).unwrap();
+    std::fs::create_dir_all(&checks_root).unwrap();
+    let line = |root: &Path| {
+        format!(
+            "cycle 2 — {}\nsee {}/notes/a.md",
+            root.display(),
+            root.display()
+        )
+    };
+
+    // What UPDATE_GOLDENS wrote, what a raw path from that run would be, and what a reader
+    // hand-editing the page would write, each against this run.
+    let rewritten = shown_root(&line(&wrote_root), &wrote_root, "journalism");
+    assert_eq!(
+        rewritten,
+        "cycle 2 — /tmp/journalism\nsee /tmp/journalism/notes/a.md"
+    );
+    let have = redact(&line(&checks_root), &checks_root, "journalism");
+    assert_eq!(have, "cycle 2 — <ROOT>\nsee <ROOT>/notes/a.md");
+    for page in [rewritten, line(&wrote_root)] {
+        assert_eq!(redact(&page, &checks_root, "journalism"), have, "{page}");
+    }
+
+    // Still compared: the path under the root, and a machine path that is not a root.
+    assert_ne!(
+        redact("see /tmp/journalism/notes/b.md", &checks_root, "journalism"),
+        redact(
+            &format!("see {}/notes/a.md", checks_root.display()),
+            &checks_root,
+            "journalism"
+        )
+    );
+    assert_eq!(
+        redact("cache /tmp/journalism-old/x", &checks_root, "journalism"),
+        "cache <PATH>"
     );
 }

@@ -186,19 +186,75 @@ vocabulary rather than conventional commits, so the split is real:
 
 ```console
 $ yidam log --epistemic
-7f280153  [E]  decide: contributing factors, and what a remediation's tag is about
-387857fb  [E]  establish: load shedding merged; nobody has checked it
-809c868b  [E]  establish: a retry budget, merged and not yet confirmed
-9bbf2822  [E]  establish: coalescing shipped, and held through two expiry events
-1a103946  [E]  establish: the March review's two carried factors
-1b41018d  [E]  genesis: incidents — the retrospective corpus
+c53e2b67  [E]  open: two questions to the cloud inventory, about where the services run
+59dd42be  [E]  decide: contributing factors, and what a remediation's tag is about
+2dfe85be  [E]  establish: load shedding merged; nobody has checked it
+6f111955  [E]  establish: a retry budget, merged and not yet confirmed
+f462b628  [E]  establish: coalescing shipped, and held through two expiry events
+1becac4d  [E]  establish: the March review's two carried factors
+ec381b82  [E]  genesis: incidents — the retrospective corpus
 
-10 commit(s): 6 epistemic, 4 operational — showing epistemic
+11 commit(s): 7 epistemic, 4 operational — showing epistemic
 ```
 
 *The review changed what we believe* is `establish:`. *The timeline was pulled from the
-incident record* is `extract:`. Four of the ten commits here are the pipeline moving and six
-are the understanding changing, and the two are not the same activity.
+incident record* is `extract:`. Four of the eleven commits here are the pipeline moving and
+seven are the understanding changing, and the two are not the same activity.
+
+## Asking the corpus next door
+
+Two of the questions a retrospective raises are not this corpus's to answer. Which host
+`checkout-api` runs on, and whether `session-store` runs on any, are questions about the fleet.
+The fleet is the `cloud-inventory` example, the one the
+[warehouse walkthrough](corpus-to-warehouse.md) runs against. This corpus names it as
+a path dependency in [`tonpa.toml`](../../examples/incidents/.yidam/tonpa.toml) and asks it
+under [`.yidam/asks/cloud-inventory/`](../../examples/incidents/.yidam/asks/cloud-inventory/).
+Each ask records the inventory commit it was asked against. `open-questions` lists them after
+the corpus's own:
+
+```console
+$ yidam open-questions
+- [SEV3 — brief checkout degradation, no customer impact recorded](.yidam/corpus/incident/2026-07-partial-checkout-degradation.yml)
+- [Shed load at the queue boundary](.yidam/corpus/remediation/load-shed.yml)
+
+Asked of the corpora this one depends on:
+
+- [Is `checkout-api` the public API that `api-host` runs?](.yidam/asks/cloud-inventory/is-checkout-api-on-api-host.md) — `cloud-inventory` `compute-instance/api-host` at `e2aa2d38`
+- [Which instance does `session-store` run on, if any?](.yidam/asks/cloud-inventory/where-does-session-store-run.md) — `cloud-inventory` at `e2aa2d38`
+```
+
+The corpus also declares when it owes something, in
+[`config.toml`](../../examples/incidents/.yidam/config.toml): an open question older than one
+commit is due. `cycle` reads every clock and names what to do next:
+
+```console
+$ yidam cycle
+yidam cycle — /tmp/incidents
+
+owed
+  questions  2 of 2 open question(s) past 1 commit(s), longest 2 (.yidam/corpus/remediation/load-shed.yml)
+  (5 clock(s) have no interval declared and can never come due — `yidam due`)
+
+in flight
+  nothing in flight
+
+blocked
+  nothing is blocked
+
+next
+  owed       yidam open-questions  (answering one is a resolution event, not a drafted commit)
+             → the questions clock is due — 2 of 2 open question(s) past 1 commit(s), longest 2 (.yidam/corpus/remediation/load-shed.yml)
+  practice   this repository holds no kuten, so nothing here declares what its work is aimed at — `yidam kuten adopt <name>` declares one, and holding none is a supported state
+
+1 clock(s) due, nothing blocked.
+Being owed is not being broken. `yidam doctor` answers what is wrong, and `yidam lint` is the gate.
+The order under `next` is this command's — blocked, owed, in flight, practice — and not a kuten's: no profile declares a phase order.
+```
+
+The questions clock is due, and the act it names is `yidam open-questions`: answering a
+question is a resolution event, so the act is to read them rather than to draft a commit. The
+asks clock is declared too, and it is not due: `cloud-inventory` is a path dependency with no pin, so it cannot have moved past
+what the asks were read against.
 
 ## What this example does not show
 

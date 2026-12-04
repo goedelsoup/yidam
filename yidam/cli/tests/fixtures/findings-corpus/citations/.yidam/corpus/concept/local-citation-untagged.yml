@@ -1,0 +1,9 @@
+class: concept
+label: Local citation untagged
+description: The positive case for local-citation-untagged.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to
+cites:
+  - node: concept/cited
+    span: following its links

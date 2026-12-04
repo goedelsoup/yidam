@@ -1,0 +1,11 @@
+class: concept
+label: External citation pin moved
+description: The positive case for external-citation-pin-moved.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to
+cites:
+  - package: upstream
+    node: concept/index
+    commit: 7654321
+    span: A node is found by its key

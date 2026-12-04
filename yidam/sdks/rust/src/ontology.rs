@@ -84,19 +84,19 @@ pub struct OntologyMetric {
 /// `metrics:` read leniently: anything that is not a list declares none, and an entry is a
 /// metric only when it is a mapping with a non-empty `name`. Every other key reads as absent
 /// when it is missing or of the wrong shape. Nothing is validated here (RFC-0071).
-fn lenient_metrics(value: &serde_yaml::Value) -> Vec<OntologyMetric> {
+fn lenient_metrics(value: &crate::yaml::Value) -> Vec<OntologyMetric> {
     let Some(items) = value.as_sequence() else {
         return Vec::new();
     };
-    let str_of = |m: &serde_yaml::Mapping, k: &str| {
+    let str_of = |m: &crate::yaml::Mapping, k: &str| {
         m.get(k)
-            .and_then(serde_yaml::Value::as_str)
+            .and_then(crate::yaml::Value::as_str)
             .unwrap_or_default()
             .to_string()
     };
     items
         .iter()
-        .filter_map(serde_yaml::Value::as_mapping)
+        .filter_map(crate::yaml::Value::as_mapping)
         .map(|m| OntologyMetric {
             name: str_of(m, "name"),
             aggregate: str_of(m, "aggregate"),
@@ -183,23 +183,23 @@ pub struct OntologyProperty {
 fn lenient_fields<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Vec<OntologyProperty>, D::Error> {
-    let value = <serde_yaml::Value as serde::Deserialize>::deserialize(d)?;
+    let value = <crate::yaml::Value as serde::Deserialize>::deserialize(d)?;
     Ok(lenient_properties(&value))
 }
 
-fn lenient_properties(value: &serde_yaml::Value) -> Vec<OntologyProperty> {
+fn lenient_properties(value: &crate::yaml::Value) -> Vec<OntologyProperty> {
     let Some(items) = value.as_sequence() else {
         return Vec::new();
     };
-    let str_of = |m: &serde_yaml::Mapping, k: &str| {
+    let str_of = |m: &crate::yaml::Mapping, k: &str| {
         m.get(k)
-            .and_then(serde_yaml::Value::as_str)
+            .and_then(crate::yaml::Value::as_str)
             .unwrap_or_default()
             .to_string()
     };
     items
         .iter()
-        .filter_map(serde_yaml::Value::as_mapping)
+        .filter_map(crate::yaml::Value::as_mapping)
         .map(|m| OntologyProperty {
             name: str_of(m, "name"),
             property_type: str_of(m, "type"),
@@ -207,14 +207,14 @@ fn lenient_properties(value: &serde_yaml::Value) -> Vec<OntologyProperty> {
             unit: str_of(m, "unit"),
             values: m
                 .get("values")
-                .and_then(serde_yaml::Value::as_sequence)
+                .and_then(crate::yaml::Value::as_sequence)
                 .map(|v| {
                     v.iter()
                         .filter_map(|i| i.as_str().map(str::to_string))
                         .collect()
                 })
                 .unwrap_or_default(),
-            required: m.get("required").and_then(serde_yaml::Value::as_bool) == Some(true),
+            required: m.get("required").and_then(crate::yaml::Value::as_bool) == Some(true),
             items: str_of(m, "items"),
             fields: m.get("fields").map(lenient_properties).unwrap_or_default(),
         })
@@ -349,32 +349,32 @@ impl std::error::Error for ClassParseError {}
 /// costs the class its other declarations. The Python and TypeScript readers do the same,
 /// and the parity fixtures hold all three to it.
 pub fn parse_class(name: &str, content: &str) -> Result<OntologyClass, ClassParseError> {
-    let doc: serde_yaml::Value = serde_yaml::from_str(content).map_err(|e| ClassParseError {
+    let doc: crate::yaml::Value = crate::yaml::from_str(content).map_err(|e| ClassParseError {
         reason: e.to_string(),
     })?;
-    let empty = serde_yaml::Mapping::new();
+    let empty = crate::yaml::Mapping::new();
     let map = match &doc {
-        serde_yaml::Value::Null => &empty,
-        serde_yaml::Value::Mapping(m) => m,
+        crate::yaml::Value::Null => &empty,
+        crate::yaml::Value::Mapping(m) => m,
         _ => {
             return Err(ClassParseError {
                 reason: "a class definition is a mapping, and this document is not one".into(),
             })
         }
     };
-    let str_of = |m: &serde_yaml::Mapping, k: &str| {
+    let str_of = |m: &crate::yaml::Mapping, k: &str| {
         m.get(k)
-            .and_then(serde_yaml::Value::as_str)
+            .and_then(crate::yaml::Value::as_str)
             .unwrap_or_default()
             .to_string()
     };
     let edges = map
         .get("edges")
-        .and_then(serde_yaml::Value::as_sequence)
+        .and_then(crate::yaml::Value::as_sequence)
         .map(|items| {
             items
                 .iter()
-                .filter_map(serde_yaml::Value::as_mapping)
+                .filter_map(crate::yaml::Value::as_mapping)
                 .map(|e| OntologyEdge {
                     relationship: str_of(e, "relationship"),
                     target: str_of(e, "target"),

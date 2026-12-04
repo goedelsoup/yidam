@@ -1,0 +1,11 @@
+class: concept
+label: External citation span drift
+description: The positive case for external-citation-span-drift.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to
+cites:
+  - package: upstream
+    node: concept/index
+    commit: 0123456
+    span: a node is found by walking its links

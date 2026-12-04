@@ -1,0 +1,16 @@
+class: speaker
+label: SP-01
+description: |
+  A speaker of Tokyo Japanese who spoke in two of this project's sessions, one prompted and one
+  a conversation, and asked to be cited by code only. [verified]
+
+  Nothing else about SP-01 is recorded here. Age, place of upbringing and the rest of what an
+  analysis of accent would want are in the project's session log, under the same terms as
+  the recordings, and are not copied into this repository.
+properties:
+  code: SP-01
+  identified_as: By code only.
+  claim_tag: verified
+links:
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from

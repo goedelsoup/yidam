@@ -1,0 +1,7 @@
+class: foundational-type-malformed
+label: Foundational type malformed
+description: A class whose foundational alignment names an ontology it cannot.
+foundational_type:
+  ontology: dolce
+  type: abstract
+edges: []

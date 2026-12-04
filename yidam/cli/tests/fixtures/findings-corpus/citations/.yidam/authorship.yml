@@ -1,0 +1,5 @@
+imported:
+  - path: docs/imported/
+    from: an upstream walk guide
+  - path: docs/authorship-region-stale/
+    from: a directory that is not here

@@ -1,0 +1,10 @@
+class: concept
+label: External citation unresolved
+description: The positive case for external-citation-unresolved.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to
+cites:
+  - package: absent
+    node: concept/index
+    span: a node is found by its key

@@ -1,0 +1,19 @@
+class: record
+label: St Ivel's marriage register, entry of 11 June 1873
+description: |
+  The marriage register records William Dace, bachelor, of full age, and Ellen Marbury,
+  spinster, of full age, married by banns on 11 June 1873, the bride's father James Marbury,
+  labourer. [verified]
+
+  "Of full age" means twenty-one or over and nothing more precise. It is consistent with a
+  birth in 1849 and with one in 1851, and so it settles nothing about the birth year.
+properties:
+  record_type: marriage-register
+  created: 1873-06-11
+  informant: The parties, before the officiating clergyman and two witnesses.
+  claim_tag: verified
+links:
+  - target: ../event/wedding-of-ellen-marbury-and-william-dace.yml
+    relationship: attests
+  - target: ../../catalog/st-ivel-parish-registers.md
+    relationship: sourced-from

@@ -1,0 +1,10 @@
+class: concept
+label: Node Too Long
+description: |
+  A concept whose description runs past the three lines
+  its class allows.
+  The class declares a ceiling of three,
+  and this block holds four.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

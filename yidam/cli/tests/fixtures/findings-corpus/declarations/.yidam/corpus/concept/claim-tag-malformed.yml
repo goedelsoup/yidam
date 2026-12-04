@@ -1,0 +1,6 @@
+class: concept
+label: Claim tag malformed
+description: An estimate that reads as tagged and is not. [verified — Pearl 2009]
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

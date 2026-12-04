@@ -1609,7 +1609,7 @@ mod tests {
     /// against, arriving from the direction nobody watches.
     #[test]
     fn both_schemas_accept_the_prose_declaration_the_gate_reads() {
-        let class: Value = serde_yaml::from_str(
+        let class: Value = yidam_core::yaml::from_str(
             "class: finding\nlabel: Finding\ndescription: A thing asserted.\nprose: [summary, findings]\n",
         )
         .unwrap();
@@ -1623,7 +1623,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
 
-        let universal: Value = serde_yaml::from_str("prose: [summary]\n").unwrap();
+        let universal: Value = yidam_core::yaml::from_str("prose: [summary]\n").unwrap();
         let validator = jsonschema::validator_for(&corpus_universal_schema()).unwrap();
         assert!(
             validator.validate(&universal).is_ok(),
@@ -1642,7 +1642,7 @@ mod tests {
     fn the_schema_accepts_the_interval_the_gate_reads_and_refuses_what_it_cannot() {
         let validator = jsonschema::validator_for(&corpus_ontology_schema()).unwrap();
         let class = |interval: &str| -> Value {
-            serde_yaml::from_str(&format!(
+            yidam_core::yaml::from_str(&format!(
                 "class: tenure\nlabel: Tenure\ndescription: A holding.\ninterval:\n{interval}"
             ))
             .unwrap()
@@ -1667,7 +1667,7 @@ mod tests {
     /// And a node keeping its prose in a declared field validates without a `description`.
     #[test]
     fn a_node_validates_with_prose_in_a_declared_field_and_no_description() {
-        let node: Value = serde_yaml::from_str(
+        let node: Value = yidam_core::yaml::from_str(
             "class: finding\nlabel: L\nsummary: It says this.\nlinks:\n  - target: ../finding.ont.yml\n    relationship: instance-of\n",
         )
         .unwrap();

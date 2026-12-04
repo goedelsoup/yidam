@@ -126,7 +126,7 @@ fn universal_prose(text: &str) -> Vec<String> {
         #[serde(default)]
         prose: Vec<String>,
     }
-    let f: Fields = serde_yaml::from_str(text).unwrap_or_default();
+    let f: Fields = yidam_core::yaml::from_str(text).unwrap_or_default();
     f.prose.iter().filter_map(|k| clean(k)).collect()
 }
 

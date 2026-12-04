@@ -4,15 +4,31 @@
 still not be able to say which of them it is allowed to publish — because the permission was
 granted in a conversation and written down nowhere a machine can read.*
 
-**This is a sketch.** There is no corpus and **no command output on this page** — every block
-below is illustrative YAML showing the *shape*, not a transcript. What is runnable is the seed
-set at
-[`samudaya/examples/language-documentation/`](../../samudaya/examples/language-documentation/).
+The corpus is
+[`examples/language-documentation/`](../../examples/language-documentation/README.md) — twelve
+instances across four classes, two catalog sources, two decisions, a skill, and a domain
+article sealed at genesis. It is the seed set at
+[`samudaya/examples/language-documentation/`](../../samudaya/examples/language-documentation/)
+after a bootstrap, and every `console` block on this page is re-run against it by the test
+suite.
 
-**No language, community, speaker or archive is named on this page, and that is deliberate.**
-The subject here is consent, and illustrating a consent argument with a real community's
-material would be indefensible. Speakers appear as codes because that is what an archive
-actually does.
+## Why the words are Japanese
+
+**The subject here is consent, and the example had to be chosen so that it asks nobody's.**
+Illustrating a consent argument with a real community's recordings would be indefensible.
+Inventing data in a real language that has a community and little published description is
+worse in a different way: a linguist excerpting it would be quoting fabricated evidence about a
+language somebody speaks.
+
+So the words are standard Japanese — 雨 and 飴, 神 and 上, テレビ — each with the spelling,
+reading and Tokyo accent any dictionary gives it. A language with a large published standard
+has nothing in its dictionary words for anyone to withhold. **The sessions and the speakers are
+invented**: SP-01 and SP-02 are codes for nobody, and the three sessions never took place.
+Speakers appear as codes because that is what an archive actually does.
+
+It also makes this the one example whose corpus is not in English. Three scripts, and a
+romanization beside them, are a better test of a corpus's assumptions than any amount of
+ASCII.
 
 ## The work, before a corpus
 
@@ -36,6 +52,16 @@ the person who negotiated it is still on the project.
 
 ## The ontology dialogue
 
+Four classes, as the seed set proposed them:
+
+```console
+$ yidam graph-check
+Checked 12 instances across 4 classes — all clean.
+
+$ yidam lint
+lint: 0 finding(s), no errors
+```
+
 **`elicitation`** — a recording session. Who spoke, who else was present, when, where, in what
 setting, and under what agreement. Almost every property a linguist later conditions on lives
 here rather than in the transcript, including whether the speaker was answering prompts or
@@ -43,7 +69,19 @@ narrating — elicited and naturalistic data carry different evidential weight f
 claim, and a corpus that cannot tell them apart will average them.
 
 **`lexeme`** — the unit a dictionary entry is about. Held separately from the attestations
-supporting it and from any analysis of it.
+supporting it and from any analysis of it — and, here, from its romanization.
+雨 "rain" and 飴 "candy" are both あめ, both *ame*; a corpus keyed by romanization has one node
+where the evidence has two words
+([`decisions/a-lexeme-is-not-its-romanization`](../../examples/language-documentation/.yidam/decisions/a-lexeme-is-not-its-romanization.yml)).
+Spelling, kana and romanization are three fields, and accent is a fourth:
+
+```console
+$ yidam query 'lexeme[romanization=ame]' --select label,properties.accent
+2 result(s)
+  飴 あめ ame, "candy"  ()  properties.accent=[0] heiban — a.mé, low then high, and high on a following particle
+  雨 あめ ame, "rain"  ()  properties.accent=[1] atamadaka — á.me, high then low
+1 step(s), 0 edge(s) walked, 5 of 12 node(s) read, ~57 token(s)
+```
 
 **`speaker`** — a person who contributed recordings, as they wish to be identified. A class,
 not a field, because the questions worth asking are about a speaker *across* sessions: how a
@@ -66,33 +104,26 @@ The failure is not hypothetical and it is not malicious. It is what happens when
 gains a new member who reads the field, sees a permission, and quotes a 2019 session in a 2027
 publication that nobody discussed with anybody.
 
-```yaml
-# illustrative — the shape, not a run
-class: elicitation
-label: Elicitation
-description: |
-  A recording session, and the terms it was made under.
-properties:
-  - name: recorded_on
-    type: date
-  - name: mode
-    type: string
-    description: Elicited or naturalistic — different evidential weight, not a detail.
-  - name: permitted_uses
-    type: text
-    description: What was agreed, for this session, in the words it was agreed in.
-  - name: withheld_uses
-    type: text
-    description: What was explicitly not agreed. Absent is not the same as none.
-edges:
-  - relationship: recorded
-    target: speaker
-    direction: out
+So the terms are on the session
+([`decisions/consent-is-a-property-of-an-elicitation`](../../examples/language-documentation/.yidam/decisions/consent-is-a-property-of-an-elicitation.yml)),
+and they differ from one session to the next for the same speaker:
+
+```console
+$ yidam query 'speaker~"SP-01" <-recorded- elicitation' --select label,properties.mode,properties.withheld_uses
+2 result(s)
+  2026-03-11, SP-01, word list  ()  properties.mode=elicited  properties.withheld_uses=The audio does not leave the project's storage: no clip of SP-01's voice is published or shared, and nothing from the session is used to train or evaluate a speech model.
+  2026-03-18, SP-01 and SP-02, conversation  ()  properties.mode=naturalistic  properties.withheld_uses=No sentence from this session is quoted anywhere, in any publication, in any language. The audio does not leave the project's storage.
+  anchored on speaker/sp-01.yml (0.31) — keyword search, not similarity (no_index); run `yidam embed && yidam index-build` to build one
+2 step(s), 2 edge(s) walked, 4 of 12 node(s) read, ~130 token(s)
 ```
 
-Note `withheld_uses` sitting beside `permitted_uses`. An empty `withheld_uses` means *nothing
-was withheld*; a **missing** one means nobody asked. Those are different states and the corpus
-has to be able to hold both — which is the same discipline the
+SP-01 agreed to word-by-word citation of a word list, and a week later withheld every sentence
+of a conversation. A field on SP-01 holds one of those, and whichever it holds misreports the
+other.
+
+Note `withheld_uses` sitting beside `permitted_uses`. A value of *nothing* means somebody asked
+and nothing was withheld — SP-02's word list of 2026-04-02 says exactly that; a **missing** one
+means nobody asked. Those are different states and the corpus has to be able to hold both — which is the same discipline the
 [incident walkthrough](incident-retrospectives.md) applies to a remediation nobody checked.
 
 ## The strongest habit in the example set, at higher stakes
@@ -102,6 +133,13 @@ has to be able to hold both — which is the same discipline the
 > **A source, and what it does not answer.** `catalog/usgs-nwis.md` spends as much space on
 > what NWIS *cannot* tell you as on what it publishes. That section is the one most often left
 > out of a catalog entry and the one most worth having.
+
+Both catalog entries here end with a section headed *What it may not be used for*. For
+[the project's recordings](../../examples/language-documentation/.yidam/catalog/project-session-recordings.md)
+it is per-session terms; for
+[Wiktionary](../../examples/language-documentation/.yidam/catalog/wiktionary-japanese-entries.md)
+it is a licence that requires attribution and share-alike, which is why the corpus paraphrases
+it and never quotes it.
 
 For a stream gage, that section is about **epistemic limits** — the record cannot tell you the
 rating curve. For a fieldwork recording it is about **permission**, and the same sentence
@@ -128,10 +166,15 @@ not party to the derived repository's later decisions**, and a norm that evapora
 protects them for exactly as long as nobody has started working yet.
 
 So the rule is sealed into the derived repository's `.yidam/constitution/` by the genesis
-commit, where it governs that repository's resolutions for its lifetime. `yidam samudaya-audit` flags any
+commit — here,
+[`a-source-states-what-it-forbids.md`](../../examples/language-documentation/.yidam/constitution/a-source-states-what-it-forbids.md) — where it governs that repository's resolutions for its lifetime. `yidam samudaya-audit` flags any
 constitutional augmentation before genesis and asks that it be checked against the
 constitution's existing articles — a review that is a feature of this seed rather than an
 obstacle to it. A rule governing a repository for its lifetime should be read by a person once.
+
+The seed set ships the article as prose and no Rego rule beside it, and that is honest rather
+than unfinished: what it governs is how a source is read, and no rule over `yidam sangha` can
+see that. `yidam lint` reads `.yidam/constitution/` for rules and finds none to evaluate here.
 
 Documentary linguistics has spent two decades building this into its archives: deposits carry
 access conditions, and the CARE principles for Indigenous data governance make the point that a
@@ -142,26 +185,31 @@ permission to *hold* material is not a permission to *publish* it.
 A contested etymology is the easiest case in any of these walkthroughs, because a corpus
 reporting every etymology as settled is visibly wrong to any practitioner who opens it.
 
-```yaml
-# illustrative — not a run
-class: etymology
-label: Proposed origin — borrowing
-description: |
-  Proposed as a borrowing, on the phonological correspondence set given in the analysis and on
-  the semantic field it shares with the donor candidate. [inference]
+Here the contested origin is that of 神 *kami*, "deity". The oldest proposal derives it from
+上 *kami*, "above". Against it, the man'yōgana of eighth-century Old Japanese write the second
+syllable of the two words with different series of characters — 神 with the *otsu-rui* mi, 上
+with the *kō-rui* — so the words were already distinct when first written. The corpus holds
+both, `[inference]`, on one node tagged `[open]`:
 
-  A competing derivation treats it as inherited, and accounts for the same correspondence as a
-  conditioned reflex. [inference]
+```console
+$ yidam query 'etymology' --select label,properties.claim_tag
+2 result(s)
+  The origin of 神 kami, "deity"  ()  properties.claim_tag=open
+  テレビ terebi, clipped from テレビジョン terebijon  ()  properties.claim_tag=verified
+1 step(s), 0 edge(s) walked, 2 of 12 node(s) read, ~45 token(s)
 
-  The two are incompatible and this corpus does not choose. [open] Deciding between them needs
-  attestation from a period neither proposal has evidence from, and no such attestation has
-  been located.
-properties:
-  claim_tag: open
+$ yidam open-questions
+- [The origin of 神 kami, "deity"](.yidam/corpus/etymology/origin-of-kami-deity.yml)
 ```
 
-Two proposals, both `[inference]`, and the resolution `[open]`. Not "we are unsure" — *these
-two accounts are incompatible, and here is the evidence that would settle it.* The action item
+
+Two proposals, both `[inference]`, and the resolution `[open]` — beside a clipping, テレビ from
+テレビジョン, that is `[verified]`, so the two tags can be read against each other. Most
+treatments since the two series were described take the second view, and
+[`etymology/origin-of-kami-deity`](../../examples/language-documentation/.yidam/corpus/etymology/origin-of-kami-deity.yml)
+says so. It records that as the state of the argument and not as a resolution: the corpus holds
+no Old Japanese attestation of its own, and an etymology adopted on secondary authority is
+exactly what a `[verified]` tag would hide. The action item
 is legible from the claim, which is the whole reason the tag is structural rather than
 editorial.
 
@@ -186,27 +234,24 @@ cd ../my-documentation && yidam samudaya-audit
 The audit will flag the constitutional augmentation for review before genesis. Read it. It is
 about to become an article governing that repository for its lifetime, and that is the point.
 
-## What this sketch does not show
-
-**It has no corpus, so it has no run.** Nothing here is command output and none of the YAML has
-been linted. The worked walkthroughs — [property](property-research.md),
-[journalism](investigative-journalism.md), [incidents](incident-retrospectives.md) — ship gated
-corpora and real transcripts.
+## What this example does not show
 
 **It does not show interlinear data.** The structure of an interlinear record is a real
 convention worth knowing — surface line, morpheme breakdown, gloss line, free translation, with
-the standard gloss abbreviations — and filling one in would mean inventing language data. A
-linguist excerpting invented data is a worse outcome than a reader not seeing an example.
+the standard gloss abbreviations. This corpus holds words and no sentence, and one of its
+sessions is the reason: both speakers withheld every sentence of the conversation.
 
 **It does not model the community as a party.** Authority over material frequently rests with a
 body rather than with an individual speaker, and that body's decisions are not a property of any
 elicitation. Representing it properly is a genuine design problem this page does not attempt.
 
-**It does not enforce anything.** `withheld_uses` is text, and no gate reads it. What the
+**It does not enforce anything.** `withheld_uses` is text, and no gate reads it.
+[`skills/check-a-citation-against-its-sessions.md`](../../examples/language-documentation/.yidam/skills/check-a-citation-against-its-sessions.md)
+is how a person reads it. What the
 apparatus enforces is one layer down — `.yidam/private-paths` and `redistributable` on an
 artifact record are machine-actionable and are what `vault push` refuses on. The prose is what a
 person has to read, and this page is arguing for writing it down, not for automating it.
 
-**No real language, community, speaker or archive appears.** The conventions are real: the shape
-of an elicitation-session record, the standard interlinear gloss abbreviations, the metadata
-fields a language archive requires, and the CARE principles. The material is not.
+**No real speaker, community, session or archive appears.** The words are real and public, and
+so are the conventions: the shape of an elicitation-session record, the metadata fields a
+language archive requires, and the CARE principles. The sessions and the speakers are not.

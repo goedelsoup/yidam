@@ -11,8 +11,8 @@ edition = "2021"
 # so it was a promise to everyone installing from crates.io that no gate here ever checked —
 # and it could have broken at any dependency bump without going red. Raising it to the pin
 # makes every existing build the verification. The cost is stated rather than absorbed:
-# anyone on 1.85–1.87 can no longer build this from source.
-rust-version = "1.88.0"
+# anyone on 1.85–1.87 can no longer build this from source. #991 moved pin and floor to 1.89.0.
+rust-version = "1.89.0"
 description = "Corpus analysis and index CLI for yidam-derived repositories"
 license = "MIT"
 repository = "https://github.com/goedelsoup/yidam"
@@ -153,29 +153,6 @@ walkdir = "2"
 # native libraries.
 regex = "1"
 serde = { version = "1", features = ["derive"] }
-# `serde_yaml` the name, `serde_yaml_ng` the crate. dtolnay archived the original and
-# published it as `0.9.34+deprecated`; every node, class and source in a corpus is parsed
-# through it, so this is not a parser to leave unpatched.
-#
-# A `package =` alias rather than 170 rewritten call sites, because the fork is a fork and
-# not a rewrite. Diffed against `0.9.34`, four files differ and the whole parse path —
-# `de.rs`, `loader.rs`, `libyaml/`, `ser.rs`, `mapping.rs` — is identical; the two diffs
-# that touch code at all are `i64::max_value()` → `i64::MAX` and a borrow in
-# `value/index.rs`. Same five dependencies, MSRV 1.64, far below this crate's pin.
-#
-# That identity is the reason for the choice and not a convenience.
-# `yidam/sdks/parity/README.md` pins this parser's YAML 1.1 scalar resolution as the Rust
-# side of a three-language contract — given `010` it answers `"010"` where PyYAML answers
-# `8` — and 110 fixtures are written against it. A parser resolving scalars differently
-# would be a new contract rather than a maintenance bump, which is what rules out
-# `serde-saphyr`: YAML 1.2, a different scanner, and an MSRV of 1.89, above the pin, which this
-# workspace cannot take regardless.
-#
-# Not fixed by this, and worth knowing before the next person reopens it: the scanner
-# underneath — `unsafe-libyaml`, transitive, unchanged by the fork — is also dtolnay's and
-# also archived. This buys a maintained wrapper over an unmaintained scanner, which is one
-# level and not the stack. Replacing that level is the contract change described above.
-serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 serde_json = "1"
 # In every build since `due`'s coverage clock (#1491) reads a universe out of a CSV column as
 # well as a JSON path. Was optional under `source-transforms`; the owner accepted the cost —
@@ -211,7 +188,7 @@ toml = "1.1"
 regorus = { version = "0.15", default-features = false, features = ["arc", "ast", "regex"] }
 # Parity SDK — reference implementations of classify_commit etc.; the CLI
 # must not re-implement the parity surface (see yidam/sdks/parity/README.md).
-yidam-core = { path = "../sdks/rust", version = "0.18.0" }
+yidam-core = { path = "../sdks/rust", version = "0.19.0" }
 
 # ── `vector-read` (default) — semantic index build, and the vector arm of the
 #    MCP server's `retrieve`. Not `serve` itself: that answers every tool
@@ -672,15 +649,6 @@ ci-report = { path = "../tests/harness/ci-report" }
 # order it was written in and `replay` has a history to reconstruct. Costs no package: it is
 # already a dependency above, and naming it here is what lets a test use it.
 toml = "1.1"
-# Parses the shipped kuten profiles in `kuten_prohibitions.rs`. The five prohibitions are
-# guarded against the *tree* a profile declares and never against its text, because a guard
-# that greps a whole file is satisfied by that file's own comments — which is precisely what
-# a profile explaining the prohibition it is breaking would do. Costs no package: already a
-# dependency above, and naming it here is what lets a test use it.
-# The rename is repeated rather than inherited: `package =` binds per table, so a
-# dev-dependency written `serde_yaml = "0.9"` would pull the archived crate back in
-# beside the fork. `[dependencies]` above explains the alias.
-serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 quick-xml = "0.42"
 tempfile = "3"
 jsonschema = { version = "0.64.0", default-features = false }

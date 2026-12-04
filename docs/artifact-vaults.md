@@ -50,6 +50,11 @@ audience = "Who can read this store, and why that is acceptable."
 applied to a store. It is a statement of intent, not a security control — one that lives in the
 repository and outlasts the person who made it. What is enforced is that somebody wrote one.
 
+A store can live inside the repository. `url = "file:vault"` names `vault/` beside `.yidam/`.
+It is the same store in every copy of the repository, wherever the copy is.
+The path is relative to the repository root, not the working directory, and may not use `..`.
+A cluster run refuses this spelling, because a pod mounts its vault at an absolute path.
+
 `s3://bucket/prefix` works too, with `region`, `endpoint` and `path_style` for anything
 S3-compatible. **Credentials come from the environment only** — `.yidam/config.toml` is
 committed and must never carry one. See [CLI reference](cli-reference.md#s3-compatible-stores)
@@ -157,7 +162,8 @@ Content addressing is right for storage and useless for opening. `yidam vault ma
 hardlinks cached artifacts into `.yidam/vault/<entry slug>/<slug>.<ext>` so a person, a
 connector, or a PDF reader has a real file with a real name. It refuses to write until
 `.yidam/vault/` is ignored by git — a licensed document in a tracked path is the leak `push`
-refuses, arriving through `git add -A` instead.
+refuses, arriving through `git add -A` instead. It also refuses a cached artifact whose bytes no
+longer match its digest. It names that copy, to delete and fetch again.
 
 `yidam vault gc` reports cached artifacts no committed file names, and deletes nothing until
 `--yes`. Read the list first: the cache is shared by every yidam repository on this machine, so

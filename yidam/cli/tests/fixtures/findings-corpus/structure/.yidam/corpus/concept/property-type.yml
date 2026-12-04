@@ -1,0 +1,8 @@
+class: concept
+label: Property Type
+description: A concept whose rank is a word where the class declares a number.
+properties:
+  rank: second
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

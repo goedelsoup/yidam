@@ -3,6 +3,7 @@
 #
 # The secret holds the store's demo credentials, which the `wait` container reads. The policy
 # lets a corpus pod reach the store and nothing else new: the base egress policy denies it.
+# It selects every corpus's pods, since the run deploys two corpora into the namespace.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -14,11 +15,11 @@ stringData:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: yidam-streamflow-egress-artifacts
+  name: yidam-e2e-egress-artifacts
 spec:
   podSelector:
-    matchLabels:
-      yidam.dev/corpus: streamflow
+    matchExpressions:
+      - { key: yidam.dev/corpus, operator: Exists }
   policyTypes: [Egress]
   egress:
     - to:

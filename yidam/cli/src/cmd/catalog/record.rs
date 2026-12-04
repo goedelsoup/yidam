@@ -2,7 +2,7 @@
 //!
 //! # Why this is a textual splice and not a YAML round-trip
 //!
-//! `serde_yaml::to_string` of a parsed entry would be a correct YAML document and the wrong
+//! `yidam_core::yaml::to_string` of a parsed entry would be a correct YAML document and the wrong
 //! file. It reorders keys into struct order, drops every comment, re-wraps block scalars,
 //! normalises quoting, and renders `used-by` as `used_by` unless every rename is mirrored on
 //! the way out. A catalog entry is a hand-written document whose prose *is* the substance —
@@ -682,11 +682,14 @@ The system of record. **Parameter 00060** is discharge.
             from: Some(ArtifactOrigin::Location(1)),
             ..artifact("aa")
         };
-        let both = append_artifacts(&once, &[capture.clone()]).unwrap();
+        let both = append_artifacts(&once, std::slice::from_ref(&capture)).unwrap();
         let held = crate::parse::parse_frontmatter(&both).artifacts.unwrap();
         assert_eq!(held.len(), 2);
         assert_eq!(held[1].from, Some(ArtifactOrigin::Location(1)));
-        assert_eq!(append_artifacts(&both, &[capture.clone()]).unwrap(), both);
+        assert_eq!(
+            append_artifacts(&both, std::slice::from_ref(&capture)).unwrap(),
+            both
+        );
 
         let unplaced = append_artifacts(
             ENTRY,

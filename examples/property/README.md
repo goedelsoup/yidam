@@ -46,6 +46,8 @@ somebody's property — and this one is meant to be copied.
   decisions/owner-is-not-a-class.yml
   decisions/an-unlocated-instrument-is-a-node.yml
   skills/trace-a-chain-of-title.md
+reading-room/             two notes on instruments not yet in the graph
+sources-to-read.bib       three sources not yet obtained
 history.toml              the order this corpus was written in
 ```
 
@@ -85,6 +87,16 @@ root of title.
 space on what the index cannot tell you than on what it holds: it is keyed by name, so a
 spelling variant hides an entry; recording establishes that a document was presented and
 nothing about its effect; and unrecorded interests leave no trace to find.
+
+**Material that has not reached the graph.** Two things sit outside `.yidam/` on purpose.
+[`reading-room/`](reading-room/) holds two notes taken at the recorder's office, on a 1952
+mortgage and its 1960 release, written with wikilinks as a researcher would write them.
+`yidam import notes reading-room --class instrument` drafts them as instrument nodes on a
+`propose/import/` branch, and reports the link it cannot resolve: the lender is a name, not a
+party in this corpus. [`sources-to-read.bib`](sources-to-read.bib) lists three sources the
+examination has not obtained, and `yidam source import` drafts each as a catalog entry with
+`obtained: false`. Neither is merged here. A mortgage is an interest short of fee, which the
+`instrument` class does not yet model, so deciding where it goes is the examiner's call.
 
 ## Running the gates
 

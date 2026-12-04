@@ -1,0 +1,51 @@
+class: lexeme
+label: Lexeme
+description: |
+  The unit a dictionary entry is about: one word, held apart from the sessions it was said in
+  and from any account of where it came from. Its spelling, its kana and its romanization are
+  three fields, and none of them identifies it alone; see
+  decisions/a-lexeme-is-not-its-romanization.
+properties:
+  - name: orthography
+    type: string
+    description: The word as standard Japanese writes it — kanji, kana, or both.
+    required: true
+  - name: kana
+    type: string
+    description: The reading in hiragana, or in katakana for a word written in katakana.
+    required: true
+  - name: romanization
+    type: string
+    description: Hepburn, with no accent mark; the accent is its own field.
+    required: true
+  - name: gloss
+    type: string
+    required: true
+  - name: accent
+    type: string
+    description: |
+      Tokyo pitch accent, as the downstep number and the pattern it names — or why this corpus
+      does not record it.
+  - name: claim_tag
+    type: claim
+    description: The standing of the entry — that the word is what this node says it is.
+edges:
+  - relationship: attested-in
+    target: elicitation
+    direction: out
+    description: A session in which a speaker said this word.
+  - relationship: same-kana-as
+    target: lexeme
+    direction: out
+    description: |
+      Another word written with the same kana and romanized the same. Written in both, because
+      the two are a pair from either end.
+  - relationship: proposed-for
+    target: etymology
+    direction: in
+    description: A proposed origin of this word. Written in the etymology.
+  - relationship: rests-on
+    target: etymology
+    direction: in
+    description: An etymology whose argument cites this word as evidence. Written in the etymology.
+edge_policy: exhaustive

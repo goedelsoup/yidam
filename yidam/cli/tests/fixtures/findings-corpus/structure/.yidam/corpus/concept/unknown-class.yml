@@ -1,0 +1,6 @@
+class: method
+label: Unknown Class
+description: An instance naming a class the ontology does not declare.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

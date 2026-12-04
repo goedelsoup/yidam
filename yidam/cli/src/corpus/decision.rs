@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 /// A decision record, and whether its bytes were the document they were read as.
 ///
 /// The fourth record a yidam repository is written in, and the last one whose parse failure was
-/// invisible. `read_decision` was `serde_yaml::from_str(&text).unwrap_or_default()`, so one
+/// invisible. `read_decision` was `yidam_core::yaml::from_str(&text).unwrap_or_default()`, so one
 /// unclosed quote turned a record that governed a phase into a `Decision` with no `id:` and no
 /// `summary:` — which [`crate::cmd::decisions::decision_id`] then names by its file stem and
 /// the log renders with an em dash. Nothing in the repository could say the difference between

@@ -1,0 +1,23 @@
+class: person
+label: Ellen Marbury
+description: |
+  The child baptised at St Ivel's in March 1849, the bride of the 1873 marriage entry, and the
+  wife enumerated as Ellen Dace in 1881 are one person. [inference]
+
+  The identification rests on two lines of research that do not depend on each other. The
+  marriage entry names the bride's father as James Marbury, labourer, as the baptism entry
+  does. The 1881 household holds a James Marbury, father-in-law, at an age that fits a man
+  having a child in 1849. Either line alone could be a second family using the same names in
+  the same parish; together they rule out the cases this corpus could think of, and that is
+  the standard `skills/decide-an-identity` writes down.
+
+  The one thing the records do not agree on is when she was born, and that disagreement lives
+  on `event/birth-of-ellen-marbury`, not here.
+properties:
+  name: Ellen Marbury
+  claim_tag: inference
+links:
+  - target: ../record/st-ivel-marriage-1873.yml
+    relationship: identified-by
+  - target: ../record/census-1881-dace-household.yml
+    relationship: identified-by

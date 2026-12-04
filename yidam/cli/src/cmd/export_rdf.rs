@@ -75,7 +75,7 @@ struct Alignment {
 /// `bfo_anchor:` from the old `domain-computer.md` still exports, and `lint` now names the
 /// field so the repair is visible rather than silent.
 fn alignment_of(content: &str) -> Option<Alignment> {
-    let v = serde_yaml::from_str::<serde_yaml::Value>(content).ok()?;
+    let v = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(content).ok()?;
     let ft = &v["foundational_type"];
     if let Some(ontology) = ft["ontology"].as_str() {
         return Some(Alignment {
@@ -561,7 +561,20 @@ pub(crate) fn render_rdf_turtle(model: &DomainModel) -> Result<String> {
         .with_prefix("prov", PROV_NS)?
         .with_prefix("xsd", XSD_NS)?
         .for_writer(Vec::new());
-    for triple in graph.iter() {
+    // `Graph::iter` walks interned ids, and oxrdf's interner hashes with a
+    // per-process `RandomState`, so its order changes every run (#2145).
+    // Sort by the N-Triples form of each term so one corpus always writes
+    // one file; oxttl folds the now-adjacent subjects and predicates into
+    // `;` and `,` lists. The graph holds no blank nodes, so the key is total.
+    let mut triples: Vec<_> = graph.iter().collect();
+    triples.sort_by_cached_key(|t| {
+        (
+            t.subject.to_string(),
+            t.predicate.as_str().to_owned(),
+            t.object.to_string(),
+        )
+    });
+    for triple in triples {
         serializer.serialize_triple(triple)?;
     }
     let bytes = serializer.finish()?;
@@ -1012,10 +1025,29 @@ mod tests {
         assert!(ttl.contains("skos:exactMatch <http://purl.obolibrary.org/obo/BFO_0000001>"));
     }
 
+    /// #2145: `oxrdf::Graph` iterates in interned-id order, and its
+    /// interner hashes with a fresh `RandomState` per graph, so an
+    /// unsorted walk writes the same triples in a different order each
+    /// render. Every `Graph::new()` here gets its own hash keys, so
+    /// rendering a few times in one process is enough to catch it.
+    #[test]
+    fn turtle_is_byte_identical_across_renders() {
+        let model = test_model();
+        let first = render_rdf_turtle(&model).unwrap();
+        for _ in 0..8 {
+            assert_eq!(
+                render_rdf_turtle(&model).unwrap(),
+                first,
+                "the same corpus must export the same Turtle"
+            );
+        }
+    }
+
     #[test]
     fn unresolved_target_becomes_owl_thing() {
-        // Parse rather than substring-match: triple order in the Turtle
-        // output follows Graph iteration order, which is not stable.
+        // Parse rather than substring-match: oxttl folds a subject's
+        // triples into one `;`-separated block, so the exact line a
+        // triple lands on depends on its neighbours.
         let ttl = render_rdf_turtle(&test_model()).unwrap();
         let triples: Vec<_> = oxttl::TurtleParser::new()
             .for_reader(ttl.as_bytes())

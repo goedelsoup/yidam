@@ -1,0 +1,24 @@
+class: elicitation
+label: 2026-03-11, SP-01, word list
+description: |
+  SP-01 read a list of words aloud, each alone and then in the frame それは＿です
+  (sore wa ＿ desu, "that is ＿"), and again before the particle が (ga). The frame is what
+  makes an unaccented word audible: 飴 (ame, "candy") stays high on the particle and 雨 (ame,
+  "rain") falls before it. [verified]
+
+  The terms were agreed at the start of the session and read back at the end.
+properties:
+  recorded_on: 2026-03-11
+  mode: elicited
+  permitted_uses: >-
+    Analysis within this project, and citation of single word forms, with their accent and
+    this session's date, in the project's publications.
+  withheld_uses: >-
+    The audio does not leave the project's storage: no clip of SP-01's voice is published or
+    shared, and nothing from the session is used to train or evaluate a speech model.
+  claim_tag: verified
+links:
+  - target: ../speaker/sp-01.yml
+    relationship: recorded
+  - target: ../../catalog/project-session-recordings.md
+    relationship: sourced-from

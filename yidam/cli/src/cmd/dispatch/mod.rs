@@ -240,7 +240,7 @@ pub(crate) fn config_digest(decl: &Declaration, files: &[File]) -> Result<String
                 .any(|g| crate::kuten::glob_covers(g, &f.path))
         })
         .collect();
-    let text = serde_yaml::to_string(&Operative {
+    let text = yidam_core::yaml::to_string(&Operative {
         run: &decl.run,
         files: selected,
     })

@@ -313,7 +313,7 @@ impl Held {
 /// and an entry whose source cites are one set.
 pub(crate) fn entry_sources(
     claim_paths: &[String],
-    properties: Option<&serde_yaml::Mapping>,
+    properties: Option<&yidam_core::yaml::Mapping>,
 ) -> Vec<(String, String)> {
     let mut lists: Vec<&str> = claim_paths
         .iter()
@@ -322,14 +322,14 @@ pub(crate) fn entry_sources(
     lists.dedup();
     let mut out = Vec::new();
     for list in lists {
-        let Some(serde_yaml::Value::Sequence(entries)) = properties.and_then(|p| p.get(list))
+        let Some(yidam_core::yaml::Value::Sequence(entries)) = properties.and_then(|p| p.get(list))
         else {
             continue;
         };
         for (i, entry) in entries.iter().enumerate() {
             let Some(source) = entry
                 .get(ENTRY_SOURCE_KEY)
-                .and_then(serde_yaml::Value::as_str)
+                .and_then(yidam_core::yaml::Value::as_str)
             else {
                 continue;
             };
@@ -389,7 +389,7 @@ pub fn entry_source_unresolved(
 ///
 /// **Untyped on the way in, because the class schema admits two spellings.** `type: claim`
 /// licenses a bare standing and a list of them, and [`crate::parse::CorpusLink::claim_tag`] is
-/// held as a [`serde_yaml::Value`] rather than guessing which a corpus meant. So the reading
+/// held as a [`yidam_core::yaml::Value`] rather than guessing which a corpus meant. So the reading
 /// happens here, once, for both checks.
 enum Standing {
     /// No `claim_tag:` key at all, or one holding nothing.
@@ -412,7 +412,7 @@ enum Standing {
 /// stores and the `[open]` a corpus writes after being told the scan needs brackets, and it
 /// admits a qualified tag — `[verified — as proposed]` — as the standing it names. An edge's
 /// field is graded by exactly the rule a node's field is.
-fn standing_of(value: Option<&serde_yaml::Value>) -> Standing {
+fn standing_of(value: Option<&yidam_core::yaml::Value>) -> Standing {
     // Extraction is [`crate::claims::link_tag_spellings`] — the same one the reporting
     // surfaces read through (#857). Two extractions is how a finding that says *untagged* and
     // a tally that counts the tag come to describe one edge two ways.

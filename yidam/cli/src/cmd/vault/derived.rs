@@ -1211,7 +1211,7 @@ mod tests {
             hash: hash.clone(),
             path: ".yidam/bundle.yiz".to_string(),
         };
-        assert_eq!(outcome.steps, [unpacked.clone()]);
+        assert_eq!(outcome.steps, std::slice::from_ref(&unpacked));
         assert_eq!(outcome.missing(), 0);
         assert_eq!(std::fs::read(bundle_at(&root)).unwrap(), b"a bundle");
         assert!(cache.contains(&hash));

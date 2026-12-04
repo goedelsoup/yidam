@@ -41,6 +41,9 @@ history.toml                the order this corpus was written in
   decisions/root-cause-is-not-a-class.yml
   decisions/a-remediations-tag-is-about-working.yml
   skills/read-the-set-not-the-document.md
+  tonpa.toml                the inventory this corpus depends on
+  asks/cloud-inventory/     two questions put to it
+  config.toml               when an open question is owed an answer
 ```
 
 ## What each piece is here to demonstrate
@@ -67,7 +70,15 @@ other's documents.
 no factor concluded. It is here because a process that only records the incidents worth writing
 up produces counts that measure attention rather than the system.
 
-**A history worth replaying.** [`history.toml`](history.toml) names ten commits with their
+**Questions for the corpus next door.** Where a service runs is a question about the fleet,
+not about incidents. [`.yidam/tonpa.toml`](.yidam/tonpa.toml) names
+[`examples/cloud-inventory`](../cloud-inventory/README.md) as a path dependency, and
+[`.yidam/asks/cloud-inventory/`](.yidam/asks/cloud-inventory/) holds two questions put to it,
+each recording the inventory commit it was asked against.
+[`.yidam/config.toml`](.yidam/config.toml) says an open question is owed an answer after one
+commit, so `yidam cycle` names an act as this corpus ships.
+
+**A history worth replaying.** [`history.toml`](history.toml) names eleven commits with their
 dates. `yidam/cli/tests/suite/example_corpus.rs` replays them when materialising this example;
 examples without a manifest get the single genesis commit they always did.
 
@@ -75,6 +86,7 @@ examples without a manifest get the single genesis commit they always did.
 
 ```sh
 cp -R examples/incidents /tmp/incidents
+cp -R examples/cloud-inventory /tmp/cloud-inventory   # the dependency the asks name
 cd /tmp/incidents && git init -q && git add -A && git commit -qm "genesis: incidents"
 yidam graph-check     # 13 instances across 4 classes — all clean
 yidam lint            # 0 finding(s), no errors

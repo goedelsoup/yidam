@@ -860,7 +860,7 @@ pub(crate) fn fetch_in(
     let root = root.to_path_buf();
     let catalog = yidam_catalog_dir(&root);
     let entries = select(&catalog, opts.entry.as_deref())?;
-    let vaults = crate::vault::resolve(&crate::config::load_yidam_config(&root)?.vault)?;
+    let vaults = crate::vault::resolve(&crate::config::load_yidam_config(&root)?.vault, &root)?;
     let cache = Cache::resolve(|k| std::env::var(k).ok())?;
     let env = |k: &str| std::env::var(k).ok();
     let contact = transport::contact(&env).map_err(anyhow::Error::msg)?;
@@ -949,7 +949,7 @@ pub(crate) fn fetch_in(
         // Checked before a byte moves, so the refusal names a person's uncommitted work
         // rather than the edit this command is about to make.
         if !opts.dry_run {
-            writer.require_clean(&root, &[rel.clone()])?;
+            writer.require_clean(&root, std::slice::from_ref(&rel))?;
         }
 
         // The entry as it was before this run, so a carry, and the date a lookup asks for,

@@ -139,9 +139,10 @@ that merely resembles it.
 `yidam` is also on [crates.io](https://crates.io/crates/yidam), so `cargo install yidam` works
 — but it re-resolves dependencies the same way, and pinning the tag is the reproducible form.
 
-**MSRV is Rust 1.88**, which is the toolchain this repository pins. It read 1.85 here and in
+**MSRV is Rust 1.89**, which is the toolchain this repository pins. It read 1.85 here and in
 `Cargo.toml` while every gate built 1.88 and nothing compiled the floor — an unverified promise
-rather than a lower one — so #463 raised it to the pin, where every build verifies it.
+rather than a lower one — so #463 raised it to the pin, where every build verifies it. The pin
+and the floor then moved to 1.89 together, in #991.
 
 ## Verify the install
 

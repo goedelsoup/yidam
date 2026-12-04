@@ -1,0 +1,16 @@
+id: consent-is-a-property-of-an-elicitation
+summary: There is no consent class and no consent field on speaker; terms are recorded on each elicitation.
+context: |
+  The bootstrap dialogue considered a `consent` class, and a `consent` field on `speaker`.
+  Both read naturally: a speaker consents, so the speaker carries it.
+decision: |
+  What a speaker agreed to is recorded on the elicitation it was agreed for, as
+  `permitted_uses` and `withheld_uses`, scoped to that session's date and purpose. A speaker
+  carries a code and how they asked to be identified, and nothing about permission.
+rationale: |
+  A permission on the speaker covers every session that speaker is ever in, including ones it
+  was never granted for. SP-01 agreed to the word list of 2026-03-11 being cited word by word,
+  and withheld every sentence of the conversation a week later; a field on SP-01 holds one of
+  those, and whichever it holds misreports the other. The failure is not malice. It is the
+  next person on the project reading a field, seeing a permission, and quoting a session
+  nobody discussed with anybody.

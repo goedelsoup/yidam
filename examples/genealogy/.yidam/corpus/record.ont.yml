@@ -1,0 +1,35 @@
+class: record
+label: Record
+foundational_type:
+  ontology: ufo
+  type: kind
+description: |
+  A specific artifact, created at a specific time by somebody with a specific reason to know:
+  a register entry a clerk wrote within days, a census line an enumerator took from whoever
+  answered the door. Its evidentiary weight is a property of the record, not of the fact it
+  asserts, so the creator and the distance from the event are recorded here.
+properties:
+  - name: record_type
+    type: string
+    values: [parish-register, census-schedule, marriage-register]
+    required: true
+  - name: created
+    type: string
+    description: When the record was made, as precisely as the record itself says.
+    required: true
+  - name: informant
+    type: string
+    description: Who supplied what the record says — not who wrote it down. Often unknown, and then it says so.
+  - name: claim_tag
+    type: claim
+    description: The standing of the transcription — that the record says what this node says it says.
+edges:
+  - relationship: attests
+    target: event
+    direction: out
+    description: An event this record asserts happened. The only way a fact enters this corpus.
+  - relationship: identified-by
+    target: person
+    direction: in
+    description: A person whose identification this record is one line of. Written in the person.
+edge_policy: exhaustive

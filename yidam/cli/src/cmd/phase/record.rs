@@ -134,11 +134,11 @@ impl Record {
     }
 
     pub fn to_yaml(&self) -> Result<String> {
-        serde_yaml::to_string(self).context("serializing the phase record")
+        yidam_core::yaml::to_string(self).context("serializing the phase record")
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        serde_yaml::from_str(text).context("parsing the phase record")
+        yidam_core::yaml::from_str(text).context("parsing the phase record")
     }
 
     /// Whether `step` is already recorded as done, which is what makes a run resumable.

@@ -7,6 +7,18 @@ fail-fast = false
 # (`source_check`, under coverage on `ci (cli · full-feature coverage)`), so this is over 25
 # times that.
 slow-timeout = { period = "120s", terminate-after = 3 }
+# Journeys (#2139) are tagged by their test's name, `journey_smoke_…` or `journey_full_…`, and
+# this is where the tag selects. Every mise task runs under this profile, so `ci (cli)` runs the
+# smoke journeys with the rest of the suite and skips the full ones; `ci-cli-full` passes
+# `--ignore-default-filter`, which is how `cli-full` runs them. `tests/common/journey.rs`
+# refuses a journey named neither way, so nothing reaches CI untagged.
+default-filter = "not test(/journey_full_/)"
+
+# A journey prints one timing line when it finishes. Shown, so the line is in the log and in
+# the JUnit report the PR-budget decision in #2138 is measured from.
+[[profile.ci.overrides]]
+filter = "test(/journey_(smoke|full)_/)"
+success-output = "final"
 
 [profile.ci.junit]
 path = "junit.xml"

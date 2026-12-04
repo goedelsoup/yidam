@@ -12,10 +12,10 @@ struct Placed {
 ///
 /// A number is text here because YAML reads an unquoted `1893` as one, and `property-type`
 /// reports that as a malformed date without gating — so the interval should still be read.
-fn date_scalar(v: &serde_yaml::Value) -> Option<String> {
+fn date_scalar(v: &yidam_core::yaml::Value) -> Option<String> {
     match v {
-        serde_yaml::Value::String(s) => Some(s.trim().to_string()),
-        serde_yaml::Value::Number(n) => Some(n.to_string()),
+        yidam_core::yaml::Value::String(s) => Some(s.trim().to_string()),
+        yidam_core::yaml::Value::Number(n) => Some(n.to_string()),
         _ => None,
     }
 }
@@ -71,8 +71,8 @@ fn capacity_of(target: &Node, capacity: Option<&str>) -> Option<usize> {
     let value = target.inst.properties.as_ref().and_then(|m| m.get(cap));
     let n = match value {
         None => return Some(1),
-        Some(serde_yaml::Value::Number(n)) => n.as_u64(),
-        Some(serde_yaml::Value::String(s)) => s.trim().parse::<u64>().ok(),
+        Some(yidam_core::yaml::Value::Number(n)) => n.as_u64(),
+        Some(yidam_core::yaml::Value::String(s)) => s.trim().parse::<u64>().ok(),
         Some(_) => None,
     };
     n.filter(|&n| n >= 1).map(|n| n as usize)
@@ -384,8 +384,8 @@ fn line_complete(target: &Node, complete: &str) -> Option<bool> {
         .and_then(|m| m.get(complete));
     match value {
         None => Some(false),
-        Some(serde_yaml::Value::Bool(b)) => Some(*b),
-        Some(serde_yaml::Value::String(s)) => s.trim().parse::<bool>().ok(),
+        Some(yidam_core::yaml::Value::Bool(b)) => Some(*b),
+        Some(yidam_core::yaml::Value::String(s)) => s.trim().parse::<bool>().ok(),
         Some(_) => None,
     }
 }

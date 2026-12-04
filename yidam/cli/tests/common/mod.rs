@@ -9,6 +9,7 @@
 
 pub mod git;
 pub mod golden;
+pub mod journey;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ pub fn canonical_repo_root() -> PathBuf {
 /// One definition, so a file that asks for stderr, or for the two streams together, asks the
 /// same way every other file does. `tests/suite/one_definitions.rs` holds every suite and
 /// gates file to it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Run {
     pub stdout: String,
     pub stderr: String,
@@ -149,6 +150,18 @@ pub fn yidam() -> Command {
 /// `std::env::set_var`, which would race every other test thread.
 pub fn yidam_from(ambient: impl Fn(&str) -> Option<std::ffi::OsString>) -> Command {
     cleared_from(env!("CARGO_BIN_EXE_yidam"), ambient)
+}
+
+/// Copy the built binary to `<root>/.yidam/bin/yidam`, the pin a derived repository's `mise`
+/// tasks resolve.
+///
+/// Here, so a test that installs the pin need not name the binary's path itself. Whatever then
+/// reaches the copy — `mise`, the pin itself — starts through [`cleared`], for the reason
+/// `binary_spawns` gives.
+pub fn install_pin(root: &Path) {
+    let bin = root.join(".yidam/bin");
+    std::fs::create_dir_all(&bin).expect("creating .yidam/bin");
+    std::fs::copy(env!("CARGO_BIN_EXE_yidam"), bin.join("yidam")).expect("installing the pin");
 }
 
 /// Any program, started in the environment [`yidam`] gives the built binary.
@@ -922,9 +935,12 @@ impl Example {
         }
 
         // A real repository: `lint` reads history for `orphan-in` dating, and every path in
-        // the corpus resolves from the toplevel.
+        // the corpus resolves from the toplevel. The branch is named: without `-b` it follows
+        // `init.defaultBranch`, which is `master` on a runner with no config, and a test that
+        // reads `main` (a round record is `.yidam/loop/<branch>.json`) passes only where the
+        // machine's own config says `main`.
         for args in [
-            vec!["init", "-q"],
+            vec!["init", "-q", "-b", "main"],
             vec!["config", "user.email", "example@yidam.test"],
             vec!["config", "user.name", "Example"],
         ] {

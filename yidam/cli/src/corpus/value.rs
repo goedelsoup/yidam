@@ -15,19 +15,22 @@
 ///
 /// Anything else is left alone rather than reported: a corpus is free to coin a type, and a
 /// check that failed on every type it had not heard of would make coining one impossible.
-pub(crate) fn property_type_violation(declared: &str, value: &serde_yaml::Value) -> Option<String> {
-    let scalar = |v: &serde_yaml::Value| match v {
-        serde_yaml::Value::String(s) => Ok(s.clone()),
-        serde_yaml::Value::Null => Err("is empty".to_string()),
-        serde_yaml::Value::Sequence(_) => Err("is a list".to_string()),
-        serde_yaml::Value::Mapping(_) => Err("is a mapping".to_string()),
+pub(crate) fn property_type_violation(
+    declared: &str,
+    value: &yidam_core::yaml::Value,
+) -> Option<String> {
+    let scalar = |v: &yidam_core::yaml::Value| match v {
+        yidam_core::yaml::Value::String(s) => Ok(s.clone()),
+        yidam_core::yaml::Value::Null => Err("is empty".to_string()),
+        yidam_core::yaml::Value::Sequence(_) => Err("is a list".to_string()),
+        yidam_core::yaml::Value::Mapping(_) => Err("is a mapping".to_string()),
         // The classic YAML surprise: `parameter: 00060` is the number 60, and the code the
         // corpus meant is gone by the time anything reads it.
         other => Err(format!(
             "is {}, not text — quote it",
             match other {
-                serde_yaml::Value::Bool(_) => "a boolean",
-                serde_yaml::Value::Number(_) => "a number",
+                yidam_core::yaml::Value::Bool(_) => "a boolean",
+                yidam_core::yaml::Value::Number(_) => "a number",
                 _ => "not text",
             }
         )),
@@ -44,11 +47,13 @@ pub(crate) fn property_type_violation(declared: &str, value: &serde_yaml::Value)
         // written a one-element list without meaning to. Rejecting it would put this check
         // in disagreement with the counter about the same bytes.
         crate::claims::CLAIM_PROPERTY_TYPE => match value {
-            serde_yaml::Value::Sequence(items) => items.iter().find_map(|i| match i.as_str() {
-                Some(s) if crate::claims::tag_of(s).is_some() => None,
-                Some(s) => Some(not_a_tag(s)),
-                None => Some("holds a value that is not text".to_string()),
-            }),
+            yidam_core::yaml::Value::Sequence(items) => {
+                items.iter().find_map(|i| match i.as_str() {
+                    Some(s) if crate::claims::tag_of(s).is_some() => None,
+                    Some(s) => Some(not_a_tag(s)),
+                    None => Some("holds a value that is not text".to_string()),
+                })
+            }
             other => match scalar(other) {
                 Err(why) => Some(why),
                 Ok(s) if crate::claims::tag_of(&s).is_some() => None,
@@ -76,15 +81,15 @@ pub(crate) fn property_type_violation(declared: &str, value: &serde_yaml::Value)
         // [`numeric_value`], which `query`'s ordering shares for the reason `iso_date_parts`
         // gives: a second parser is a corpus where `lint` accepts what `query` will not order.
         "number" => match value {
-            serde_yaml::Value::Number(n) => match numeric_value(&n.to_string()) {
+            yidam_core::yaml::Value::Number(n) => match numeric_value(&n.to_string()) {
                 Some(_) => None,
                 None => Some(format!("`{n}` is not a finite number")),
             },
-            serde_yaml::Value::String(s) => match numeric_value(s) {
+            yidam_core::yaml::Value::String(s) => match numeric_value(s) {
                 Some(_) => Some(format!("`{}` is text, not a number — unquote it", s.trim())),
                 None => Some(format!("`{}` is not a number", s.trim())),
             },
-            serde_yaml::Value::Bool(_) => Some("is a boolean, not a number".to_string()),
+            yidam_core::yaml::Value::Bool(_) => Some("is a boolean, not a number".to_string()),
             other => scalar(other).err(),
         },
         // **A value that names its document** (RFC-0046). The shape is all this can test —
@@ -96,12 +101,12 @@ pub(crate) fn property_type_violation(declared: &str, value: &serde_yaml::Value)
         // anything. What `items:` or `fields:` add is [`declared_violation`]'s, because they
         // live on the declaration and this predicate is handed only its type.
         LIST_PROPERTY_TYPE => match value {
-            serde_yaml::Value::Sequence(items) if items.is_empty() => {
+            yidam_core::yaml::Value::Sequence(items) if items.is_empty() => {
                 Some("is an empty list — leave the property out instead".to_string())
             }
-            serde_yaml::Value::Sequence(_) => None,
-            serde_yaml::Value::Null => Some("is empty".to_string()),
-            serde_yaml::Value::Mapping(_) => {
+            yidam_core::yaml::Value::Sequence(_) => None,
+            yidam_core::yaml::Value::Null => Some("is empty".to_string()),
+            yidam_core::yaml::Value::Mapping(_) => {
                 Some("is a mapping, not a list — write it as a one-item list".to_string())
             }
             _ => Some("is not a list — write it as a one-item list".to_string()),
@@ -173,7 +178,7 @@ pub(crate) fn list_declaration_problem(p: &crate::corpus::ClassProperty) -> Opti
 /// list of text.
 pub(crate) fn declared_violation(
     p: &crate::corpus::ClassProperty,
-    value: &serde_yaml::Value,
+    value: &yidam_core::yaml::Value,
 ) -> Option<String> {
     let why = property_type_violation(&p.r#type, value);
     if why.is_some() {
@@ -182,7 +187,7 @@ pub(crate) fn declared_violation(
     match p.r#type.as_str() {
         "string" => declared_value_violation(&p.values, value),
         LIST_PROPERTY_TYPE if list_declaration_problem(p).is_none() => {
-            let serde_yaml::Value::Sequence(entries) = value else {
+            let yidam_core::yaml::Value::Sequence(entries) = value else {
                 return None;
             };
             entries.iter().enumerate().find_map(|(i, entry)| {
@@ -201,10 +206,13 @@ pub(crate) fn declared_violation(
 }
 
 /// One item of an `items:` list, held to the scalar arm its type names and to the list's set.
-fn item_violation(p: &crate::corpus::ClassProperty, item: &serde_yaml::Value) -> Option<String> {
+fn item_violation(
+    p: &crate::corpus::ClassProperty,
+    item: &yidam_core::yaml::Value,
+) -> Option<String> {
     // The one-or-a-list tolerance is the property's: an item is one tag, and a list inside
     // a list is the shape being wrong, whatever the claim arm would accept on its own.
-    if let serde_yaml::Value::Sequence(_) = item {
+    if let yidam_core::yaml::Value::Sequence(_) = item {
         return Some("is a list — an item is one value".into());
     }
     property_type_violation(&p.items, item).or_else(|| {
@@ -218,9 +226,9 @@ fn item_violation(p: &crate::corpus::ClassProperty, item: &serde_yaml::Value) ->
 /// every field declared `required: true`, and each field held to its own declaration.
 fn record_violation(
     fields: &[crate::corpus::ClassProperty],
-    entry: &serde_yaml::Value,
+    entry: &yidam_core::yaml::Value,
 ) -> Option<String> {
-    let serde_yaml::Value::Mapping(map) = entry else {
+    let yidam_core::yaml::Value::Mapping(map) = entry else {
         return Some("is not a record — each item is a mapping of the declared fields".into());
     };
     for key in map.keys() {
@@ -233,7 +241,7 @@ fn record_violation(
                 .join(", ");
             return Some(format!(
                 "has `{}`, which no field declares — the fields are {named}",
-                serde_yaml::to_string(key).unwrap_or_default().trim()
+                yidam_core::yaml::to_string(key).unwrap_or_default().trim()
             ));
         }
     }
@@ -260,12 +268,12 @@ fn record_violation(
 /// the schema it exists to be no stricter than.
 pub(crate) fn declared_value_violation(
     values: &[String],
-    value: &serde_yaml::Value,
+    value: &yidam_core::yaml::Value,
 ) -> Option<String> {
     if values.is_empty() {
         return None;
     }
-    let serde_yaml::Value::String(s) = value else {
+    let yidam_core::yaml::Value::String(s) = value else {
         return None;
     };
     if values.iter().any(|v| v == s) {

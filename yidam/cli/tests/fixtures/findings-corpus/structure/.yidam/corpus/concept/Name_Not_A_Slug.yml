@@ -1,0 +1,6 @@
+class: concept
+label: Name Not A Slug
+description: A concept whose file name has capitals and underscores.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

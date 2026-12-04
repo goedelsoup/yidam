@@ -422,7 +422,7 @@ run = "scripts/receipt-compat.sh"
 # reason. kubectl 1.34 embeds kustomize 5.7.1, the version [tools] pins, so `kubectl apply -k`
 # builds what `cluster_run.rs` built.
 [tasks.cluster-e2e]
-description = "Run streamflow on a kind cluster under Argo and check what landed on the remote. Needs Docker."
+description = "Run streamflow and cloud-inventory on a kind cluster under Argo and check what landed on the remote. Needs Docker."
 # helm installs Cilium under `CNI=cilium`. A task inherits its caller's environment, so
 # `CNI=cilium mise run cluster-e2e` reaches the script; calico is the default.
 tools = { "aqua:kubernetes-sigs/kind" = "0.33.0", "aqua:kubernetes/kubernetes/kubectl" = "1.34.12", "aqua:helm/helm" = "3.22.1" }
@@ -994,7 +994,7 @@ description = "Full-feature CI for the yidam CLI (all optional features, and the
 run = [
   "cargo fmt --all --manifest-path yidam/cli/Cargo.toml -- --check",
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked -- -D warnings",
-  "cargo nextest run --config-file .config/nextest.toml --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked",
+  "cargo nextest run --config-file .config/nextest.toml --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked --ignore-default-filter",
   "cargo test --doc --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked",
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --all-features --locked -- -D warnings",
   "cargo test --doc --manifest-path yidam/cli/Cargo.toml --all-features --locked",

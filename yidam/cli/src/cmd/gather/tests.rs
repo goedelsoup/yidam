@@ -203,8 +203,11 @@ fn show(root: &Path, spec: &str) -> String {
 
 fn landed_node(root: &Path, r: &GatherReport, path: &str) -> crate::parse::CorpusInstance {
     let branch = &r.landed.as_ref().unwrap().branch;
-    serde_yaml::from_str::<crate::parse::CorpusInstance>(&show(root, &format!("{branch}:{path}")))
-        .unwrap()
+    yidam_core::yaml::from_str::<crate::parse::CorpusInstance>(&show(
+        root,
+        &format!("{branch}:{path}"),
+    ))
+    .unwrap()
 }
 
 #[test]
@@ -271,6 +274,79 @@ fn a_path_dependency_is_refused_with_the_reason_and_never_read() {
         .contains("path dependency"));
     assert_eq!((sibling.matched, sibling.asked.as_deref()), (0, None));
     assert!(r.cites.iter().all(|c| c.package != "sibling"));
+}
+
+/// `name`, installed by [`peer`], made a pinned path as `tonpa add ../<name>@<commit>` leaves
+/// one (#1466): declared with `path` and `rev`, locked by the digest of the copy written under
+/// `.yidam/tonpa/<name>/`, with no `bundle.yiz` beside it.
+fn pin_path(root: &Path, name: &str) {
+    let base = root.join(format!(".yidam/tonpa/{name}"));
+    std::fs::remove_file(base.join("bundle.yiz")).unwrap();
+    let lock_path = crate::paths::tonpa_lock_path(root);
+    let mut lock = crate::deps::load_lock(&lock_path).unwrap();
+    let entry = lock.packages.iter_mut().find(|p| p.name == name).unwrap();
+    let commit = entry.commit.clone().unwrap();
+    entry.url = format!("../{name}");
+    entry.sha256 = crate::deps::corpus_digest(&base.join("corpus")).unwrap();
+    entry.rev = Some(commit.clone());
+    std::fs::write(&lock_path, toml::to_string(&lock).unwrap()).unwrap();
+    let config = crate::paths::tonpa_config_path(root);
+    let mut toml = std::fs::read_to_string(&config).unwrap();
+    use std::fmt::Write as _;
+    writeln!(
+        toml,
+        "\n[dependencies.{name}]\npath = \"../{name}\"\nrev = \"{commit}\""
+    )
+    .unwrap();
+    std::fs::write(&config, toml).unwrap();
+    fixture::commit(root, "tonpa: pin a path");
+}
+
+/// #2153: a pinned path is installed and locked, so it is asked from its copy and cited at
+/// the lock's commit, not refused as a working tree.
+#[test]
+fn a_pinned_path_is_asked_from_its_copy_and_cited_at_its_commit() {
+    let (_d, root) = world();
+    pin_path(&root, "alpha");
+    let r = run(&root, &opts(false, false)).unwrap();
+    assert_eq!(outcomes(&r)["alpha"], Outcome::Answered, "{:?}", r.peers);
+    let alpha: Vec<_> = r.cites.iter().filter(|c| c.package == "alpha").collect();
+    assert!(!alpha.is_empty());
+    assert!(alpha.iter().all(|c| c.commit == "aaa1111"), "{alpha:?}");
+    // The live path beside it is still refused.
+    assert_eq!(outcomes(&r)["sibling"], Outcome::Refused);
+}
+
+#[test]
+fn a_pinned_path_whose_copy_is_not_the_locked_one_is_refused() {
+    let (_d, root) = world();
+    pin_path(&root, "alpha");
+    fixture::write(
+        &root,
+        ".yidam/tonpa/alpha/corpus/station/little-falls.yml",
+        "class: station\nlabel: edited\nproperties:\n  usgs_id: \"01646500\"\n  flood_peak: 1\n",
+    );
+    fixture::commit(&root, "tonpa: edit the copy by hand");
+    let r = run(&root, &opts(true, false)).unwrap();
+    let alpha = r.peers.iter().find(|p| p.package == "alpha").unwrap();
+    assert_eq!(alpha.outcome, Outcome::Refused);
+    assert!(
+        alpha.reason.as_deref().unwrap().contains("tonpa install"),
+        "{alpha:?}"
+    );
+}
+
+/// A cluster asker fetches its peer by the lock's url, and a pinned path's url is a sibling
+/// checkout no pod has.
+#[test]
+fn a_cluster_refuses_a_pinned_path_before_planning_an_ask() {
+    let (_d, root) = world();
+    pin_path(&root, "alpha");
+    let (peers, asks) = plan_at(&root, "peaks").unwrap();
+    assert!(asks.iter().all(|a| a.peer != "alpha"));
+    let alpha = peers.iter().find(|p| p.package == "alpha").unwrap();
+    assert_eq!(alpha.outcome, Outcome::Refused);
+    assert!(alpha.reason.as_deref().unwrap().contains("pinned path"));
 }
 
 #[test]
@@ -409,7 +485,7 @@ fn nothing_is_imported_and_no_link_leaves_the_corpus() {
             path.starts_with(".yidam/corpus/question/gather-peaks"),
             "{line}"
         );
-        let node = serde_yaml::from_str::<crate::parse::CorpusInstance>(&show(
+        let node = yidam_core::yaml::from_str::<crate::parse::CorpusInstance>(&show(
             &root,
             &format!("{branch}:{path}"),
         ))
