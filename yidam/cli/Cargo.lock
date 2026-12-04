@@ -4673,7 +4673,7 @@ dependencies = [
 
 [[package]]
 name = "yidam"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "anyhow",
  "arrow-array",

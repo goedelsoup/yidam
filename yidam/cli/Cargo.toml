@@ -1,6 +1,6 @@
 [package]
 name = "yidam"
-version = "0.28.0"
+version = "0.29.0"
 edition = "2021"
 # The toolchain the root rust-toolchain.toml names, and it must stay that.
 # The resolver (with incompatible-rust-versions = "fallback") uses it to avoid dependencies
