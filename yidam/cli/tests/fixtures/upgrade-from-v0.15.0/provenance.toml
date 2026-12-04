@@ -1,0 +1,18 @@
+# Where derived.bundle came from. recipe.sh beside it regenerates it, and the upgrade journey
+# (tests/suite/upgrade_journey.rs) refuses a bundle whose `main` is not `head`.
+
+# The release the derived repository was bootstrapped from, and the commit it pins.
+tag = "cli/v0.15.0"
+commit = "f80c3d75a9572086099dc3c60a7ba43737399972"
+
+# `main` in the bundle. A commit id names every byte of every file under it, so the same id
+# from a rerun of the recipe is the byte-for-byte check.
+head = "d1051e497b5cf101c537c9b0204f9d262ea8acf8"
+
+# The binary the recipe ran for bootstrap's step 8.5 `yidam regen`: the tag's own source,
+# built with `cargo build --release --locked`. The journey itself runs no binary but the one
+# under test.
+binary = "yidam 0.15.0, built from the source at the tag"
+
+# How it was run.
+recipe = "yidam/cli/tests/fixtures/upgrade-from-v0.15.0/recipe.sh <that binary>"
