@@ -124,6 +124,25 @@ pub const NORMS: &[Norm] = &[
         statement: "inherited yidam prelude; not modified in derived repos",
         reads: "no commit outside `vendor:`/`consume:`/`genesis:` touched `.yidam/.vendor/`",
     },
+    Norm {
+        id: "class-change-argued",
+        document: "GRAPH.md",
+        statement: "**argument** — why the class was wrong — belongs in `.yidam/decisions/`",
+        reads: "of the commits after the root that change a class file, how many touch \
+                `.yidam/decisions/` in the same commit",
+    },
+    // The sentence is about the command, so this row reads reach and not obedience: a
+    // hand-written `migrate:` commit applied no migration and broke no rule (RFC-0080 §6).
+    // A record is written once and never edited, so "touches the directory" and "adds a
+    // record" are one reading, and the first is the one `--name-only` can give.
+    Norm {
+        id: "migration-recorded",
+        document: "GRAPH.md",
+        statement: "Each applied migration writes a record to `.yidam/migrations/` naming the \
+                    operation",
+        reads: "of the commits that lead with `migrate:` and change a class file, how many \
+                touch `.yidam/migrations/` — how much restructuring went through the command",
+    },
 ];
 
 // ── one repository's reading ──────────────────────────────────────────────────
@@ -297,6 +316,92 @@ fn vendor_edits(root: &Path) -> Option<usize> {
     )
 }
 
+/// How a history changed its classes: RFC-0080 §6.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct ClassChanges {
+    /// Commits after the root, merges aside, that touch a class file.
+    changed: usize,
+    /// Of `changed`, those touching `.yidam/decisions/` in the same commit.
+    argued: usize,
+    /// Of `changed`, those leading with `migrate:`.
+    migrations: usize,
+    /// Of `migrations`, those touching `.yidam/migrations/` in the same commit.
+    recorded: usize,
+}
+
+/// Count the commits that change a class, and how each was accompanied.
+///
+/// The root is left out because it *writes* the ontology and changes nothing: a `genesis:`
+/// commit has no earlier class to have been wrong about. A commit with two parents is left
+/// out whatever its subject, because `git log --name-only` prints no names for one and it
+/// would be counted as touching nothing.
+///
+/// No rate is normalised by age. A member with one class change it argued and a member with
+/// ninety it did not are both reported as what they are.
+fn class_changes(subjects: &[crate::git::subjects::Subject]) -> ClassChanges {
+    let mut out = ClassChanges::default();
+    for s in subjects {
+        if s.parents != 1
+            || !s
+                .paths
+                .iter()
+                .any(|p| crate::cmd::lint::history::is_class(p))
+        {
+            continue;
+        }
+        out.changed += 1;
+        if s.paths.iter().any(|p| p.starts_with(".yidam/decisions/")) {
+            out.argued += 1;
+        }
+        if s.verb == "migrate" {
+            out.migrations += 1;
+            if s.paths.iter().any(|p| p.starts_with(".yidam/migrations/")) {
+                out.recorded += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Whether the prelude a member vendored states a norm, whitespace aside.
+///
+/// Read here and not through [`Vintage`], which answers two questions about the vocabulary
+/// and is serialised into every report: a sentence-level question belongs beside the row
+/// that asks it. Whitespace is collapsed because a prelude paragraph gets rewrapped, which is
+/// the trap [`Vintage::read`] records.
+fn vendored_states(root: &Path, norm: &Norm) -> bool {
+    let collapsed = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    std::fs::read_to_string(root.join(".yidam/.vendor/prelude").join(norm.document))
+        .is_ok_and(|text| collapsed(&text).contains(&collapsed(norm.statement)))
+}
+
+/// One of the two class-change rows, from its counts.
+fn class_change_reading(
+    root: &Path,
+    id: &'static str,
+    of: usize,
+    held: usize,
+    none: &str,
+    evidence: String,
+) -> Reading {
+    let norm = NORMS.iter().find(|n| n.id == id);
+    let (verdict, evidence) = if !norm.is_some_and(|n| vendored_states(root, n)) {
+        (
+            Verdict::Vintage,
+            "the vendored GRAPH.md does not hold the sentence".to_string(),
+        )
+    } else if of == 0 {
+        (Verdict::Unmeasurable, none.to_string())
+    } else {
+        (verdict_of(held == of), evidence)
+    };
+    Reading {
+        norm: id,
+        verdict,
+        evidence,
+    }
+}
+
 /// Classes that declared what being pointed at means for them, and how many behave as
 /// declared, at the last commit that touched the corpus.
 ///
@@ -402,6 +507,30 @@ fn read_one(root: &Path, m: &Measurement, vintage: &Vintage) -> Vec<Reading> {
             evidence: format!("{n} commit(s) edited the vendored prelude outside a re-vendor"),
         },
     });
+
+    let c = class_changes(&crate::git::subjects::read_subjects(root, None));
+    out.push(class_change_reading(
+        root,
+        "class-change-argued",
+        c.changed,
+        c.argued,
+        "no commit after the root has changed a class file",
+        format!(
+            "{} of {} commit(s) changing a class file touch .yidam/decisions/",
+            c.argued, c.changed
+        ),
+    ));
+    out.push(class_change_reading(
+        root,
+        "migration-recorded",
+        c.migrations,
+        c.recorded,
+        "no `migrate:` commit has changed a class file",
+        format!(
+            "{} of {} `migrate:` commit(s) changing a class file touch .yidam/migrations/",
+            c.recorded, c.migrations
+        ),
+    ));
 
     out
 }
@@ -1018,6 +1147,105 @@ fn render_accretion(out: &mut String, a: &accretion::Accretion) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn commit(verb: &str, parents: usize, paths: &[&str]) -> crate::git::subjects::Subject {
+        crate::git::subjects::Subject {
+            hash: String::new(),
+            verb: verb.to_string(),
+            text: String::new(),
+            parents,
+            paths: paths.iter().map(|p| (*p).to_string()).collect(),
+            body: String::new(),
+        }
+    }
+
+    const CLASS: &str = ".yidam/corpus/gauge.ont.yml";
+
+    #[test]
+    fn a_class_change_is_counted_with_what_came_beside_it() {
+        let c = class_changes(&[
+            commit("revise", 1, &[CLASS]),
+            commit("revise", 1, &[CLASS, ".yidam/decisions/0004-gauge.md"]),
+            commit("migrate", 1, &[CLASS, ".yidam/corpus/gauge/a.yml"]),
+            commit("migrate", 1, &[CLASS, ".yidam/migrations/0001-rename.yml"]),
+        ]);
+        assert_eq!(
+            c,
+            ClassChanges {
+                changed: 4,
+                argued: 1,
+                migrations: 2,
+                recorded: 1,
+            }
+        );
+    }
+
+    /// The root writes the ontology and a merge prints no paths. Neither changed a class.
+    #[test]
+    fn the_root_and_a_merge_change_no_class() {
+        let c = class_changes(&[
+            commit("genesis", 0, &[CLASS]),
+            commit("resolve", 2, &[CLASS]),
+        ]);
+        assert_eq!(c, ClassChanges::default());
+    }
+
+    /// A node, a nested file that happens to end `.ont.yml`, and a decision alone are not
+    /// class changes, and a `migrate:` over nodes alone is not one either.
+    #[test]
+    fn only_a_class_file_is_a_class_change() {
+        let c = class_changes(&[
+            commit("extract", 1, &[".yidam/corpus/gauge/a.yml"]),
+            commit("extract", 1, &[".yidam/corpus/gauge/b.ont.yml"]),
+            commit("decide", 1, &[".yidam/decisions/0001-x.md"]),
+            commit(
+                "migrate",
+                1,
+                &[".yidam/corpus/gauge/a.yml", ".yidam/migrations/1.yml"],
+            ),
+        ]);
+        assert_eq!(c, ClassChanges::default());
+    }
+
+    fn vendoring(text: &str) -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join(".yidam/.vendor/prelude");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("GRAPH.md"), text).unwrap();
+        tmp
+    }
+
+    fn argued(root: &Path, of: usize, held: usize) -> Reading {
+        class_change_reading(root, "class-change-argued", of, held, "none", "some".into())
+    }
+
+    /// A member whose prelude never stated the rule was not told it, however it behaved.
+    #[test]
+    fn a_prelude_without_the_sentence_is_vintage_and_never_lost() {
+        let tmp = vendoring("# Graph\n\nNothing about arguments.\n");
+        assert_eq!(argued(tmp.path(), 9, 0).verdict, Verdict::Vintage);
+        let bare = tempfile::tempdir().unwrap();
+        assert_eq!(argued(bare.path(), 9, 0).verdict, Verdict::Vintage);
+    }
+
+    /// The sentence rewrapped is still the sentence.
+    #[test]
+    fn a_rewrapped_sentence_is_read_and_the_counts_decide() {
+        let tmp = vendoring(
+            "The **argument** — why the class\nwas wrong — belongs in\n`.yidam/decisions/`, and\n",
+        );
+        let r = argued(tmp.path(), 0, 0);
+        assert_eq!(
+            (r.verdict, r.evidence.as_str()),
+            (Verdict::Unmeasurable, "none")
+        );
+        assert_eq!(argued(tmp.path(), 3, 3).verdict, Verdict::Conforming);
+        let r = argued(tmp.path(), 3, 2);
+        assert_eq!(
+            (r.verdict, r.evidence.as_str()),
+            (Verdict::Divergent, "some")
+        );
+    }
 
     #[test]
     fn letters_are_assigned_without_running_out() {
