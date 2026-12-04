@@ -21,6 +21,12 @@
 //!
 //! It is nonetheless not free, and `orphan-in` on a healthy corpus has nothing to explain —
 //! so [`super::run_checks`] calls this only when there are orphans to date.
+//!
+//! The sizing has to hold for a fold as well as for the walk. A fold visits every live node
+//! in every frame, so a predicate that parses the node costs commits × nodes parses, however
+//! cheaply the blobs were read. [`open_question_age`] did that, and at 603 commits over 4,100
+//! nodes it ran for 153 seconds (#2208). It now reads a node only in a frame that could have
+//! changed the answer, which a [`Frame`] names in `changed`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
@@ -312,6 +318,11 @@ pub(crate) struct Frame<'a> {
     /// [`open_question_age`] asks a question of the *text* — a `[open]` tag in prose — that
     /// no reduction of the edges can answer.
     pub text: &'a HashMap<String, &'a str>,
+    /// The instance nodes this commit wrote: added, or given new content.
+    ///
+    /// A fold that asks something of a node's text need not ask again while the text stands,
+    /// and without this it cannot tell. A deleted node is not here. It is absent from `text`.
+    pub changed: &'a HashSet<&'a str>,
     /// Which properties carried an evidence tag **at this commit**, not today.
     ///
     /// A class that grew a `type: claim` property last month did not make last year's
@@ -392,6 +403,7 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
 
     for c in &commits {
         let mut touched = false;
+        let mut changed: HashSet<&str> = HashSet::new();
         for ch in &c.changes {
             let content = || blobs.get(&ch.blob).map(String::as_str).unwrap_or("");
             if is_instance(&ch.path) {
@@ -402,6 +414,7 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
                 } else {
                     out.insert(ch.path.clone(), targets_of(&ch.path, content()));
                     text.insert(ch.path.clone(), content());
+                    changed.insert(&ch.path);
                 }
             } else if is_class(&ch.path) {
                 touched = true;
@@ -442,6 +455,7 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
             ts: c.ts,
             out: &out,
             text: &text,
+            changed: &changed,
             claim_fields: &claim_fields,
             cited,
             source_classes: &source_classes,
@@ -524,7 +538,12 @@ pub fn uncited_age(root: &Path) -> HashMap<String, Age> {
 /// [`crate::parse::CorpusInstance`]. Its outcome is dropped, because a node that did not
 /// parse at some past commit is not a question at that commit and an age has nowhere to say
 /// otherwise.
-fn is_open(path: &str, content: &str, fields: &crate::claims::ClaimFields) -> bool {
+///
+/// The answer comes back with what it was read against, so [`open_question_age`] can tell
+/// when it still stands.
+fn read_open(path: &str, content: &str, fields: &crate::claims::ClaimFields) -> Standing {
+    #[cfg(test)]
+    READS.with(|n| n.set(n.get() + 1));
     let (inst, _malformed): (crate::parse::CorpusInstance, _) =
         crate::corpus::parse_or_default(content);
     let label = inst.label.unwrap_or_default();
@@ -535,7 +554,33 @@ fn is_open(path: &str, content: &str, fields: &crate::claims::ClaimFields) -> bo
     // reports do not agree is holding. The fallback is this reader's own: a historical node
     // that named no class still lived in a class directory.
     let class = inst.class.unwrap_or_else(|| class_of(path));
-    crate::claims::owes(&label, content, fields.for_class(&class))
+    let fields = fields.for_class(&class).to_vec();
+    let open = crate::claims::owes(&label, content, &fields);
+    Standing {
+        class,
+        fields,
+        open,
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times [`read_open`] ran on this thread. The cost a test can assert, where a
+    /// timing could not be pinned.
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether one node owed a question when it was last read, and what that reading depended on.
+///
+/// The content is one input and the class's claim fields are the other. `claim_tag: open` in
+/// a property is a question only while the class types that property as a claim, so an edit
+/// to an `.ont.yml` can open or close a node that no commit touched.
+struct Standing {
+    /// The class the node resolved to: its declared `class:`, else its directory.
+    class: String,
+    /// That class's claim fields at the commit of the reading.
+    fields: Vec<String>,
+    open: bool,
 }
 
 /// For every node that owes an open question at HEAD, how long it has been one.
@@ -554,9 +599,31 @@ fn is_open(path: &str, content: &str, fields: &crate::claims::ClaimFields) -> bo
 /// read per frame and any commit in which it did not hold ends the residence — an answered
 /// question that a later commit reopens is a new question, and carrying the old date would
 /// report a corpus as having ignored something it in fact resolved.
+///
+/// **Read per frame, parsed per revision** (#2208). The condition is still asked of every
+/// live node in every frame. The answer is carried from the last frame unless this commit
+/// wrote the node or its class's claim fields differ from the ones the answer was read
+/// against. Those are the only two inputs [`read_open`] has. The parses are therefore sized
+/// by instance revisions, as the walk is, plus one per instance of a class each time that
+/// class's claim fields change.
+///
+/// The fields are compared per class, not the ontology as a whole. Most `.ont.yml` commits
+/// leave every class's claim fields as they were, and each would otherwise cost a full
+/// re-read of the corpus.
 pub fn open_question_age(root: &Path) -> HashMap<String, Age> {
+    let mut standing: HashMap<String, Standing> = HashMap::new();
     age_while(root, |f, node, content| {
-        is_open(node, content, f.claim_fields)
+        if !f.changed.contains(node.as_str()) {
+            if let Some(s) = standing.get(node) {
+                if f.claim_fields.for_class(&s.class) == s.fields.as_slice() {
+                    return s.open;
+                }
+            }
+        }
+        let read = read_open(node, content, f.claim_fields);
+        let open = read.open;
+        standing.insert(node.clone(), read);
+        open
     })
 }
 
@@ -590,7 +657,7 @@ fn moved_from(path: &str, content: &str) -> Option<String> {
 /// more, so a later node that reuses the old path is not mistaken for it.
 fn age_while(
     root: &Path,
-    holds: impl Fn(&Frame<'_>, &String, &str) -> bool,
+    mut holds: impl FnMut(&Frame<'_>, &String, &str) -> bool,
 ) -> HashMap<String, Age> {
     // Value is (sha, ts, index of the frame at which the condition began). The index becomes
     // a count once the walk is over and the total is known; it cannot be a count while the
@@ -1290,6 +1357,138 @@ mod tests {
             since.get(".yidam/corpus/lead/x.yml").map(|a| day(a.ts)),
             Some("2026-02-01".to_string()),
             "read through today's ontology this would say 2026-01-01: {since:?}"
+        );
+    }
+
+    /// The other direction, on a node no commit touched after the first.
+    ///
+    /// `lead` stops typing `claim_tag` as a claim in February and types it again in March.
+    /// The node's bytes never change, so an answer carried on the bytes alone would keep the
+    /// January date through both.
+    #[test]
+    fn a_class_that_drops_the_property_ends_the_age_of_a_node_nobody_touched() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+
+        let untyped = "class: lead\nproperties:\n  - name: claim_tag\n    type: string\n";
+        let typed = "class: lead\nproperties:\n  - name: claim_tag\n    type: claim\n";
+        let key = ".yidam/corpus/lead/x.yml";
+
+        std::fs::create_dir_all(root.join(".yidam/corpus")).unwrap();
+        std::fs::write(root.join(".yidam/corpus/lead.ont.yml"), typed).unwrap();
+        node(
+            root,
+            "lead/x.yml",
+            "class: lead\nlabel: X\nproperties:\n  claim_tag: open\n",
+        );
+        commit(root, "2026-01-01", "establish: x under a typed lead");
+        assert!(open_question_age(root).contains_key(key));
+
+        std::fs::write(root.join(".yidam/corpus/lead.ont.yml"), untyped).unwrap();
+        commit(root, "2026-02-01", "revise: lead's claim_tag is a string");
+        let since = open_question_age(root);
+        assert!(
+            !since.contains_key(key),
+            "the property carries no tag now, so x owes nothing: {since:?}"
+        );
+
+        std::fs::write(root.join(".yidam/corpus/lead.ont.yml"), typed).unwrap();
+        commit(
+            root,
+            "2026-03-01",
+            "revise: lead's claim_tag carries a tag again",
+        );
+        let since = open_question_age(root);
+        assert_eq!(
+            since.get(key).map(|a| (day(a.ts), a.commits)),
+            Some(("2026-03-01".to_string(), 1)),
+            "{since:?}"
+        );
+    }
+
+    /// The fold parses a node once per revision, not once per frame (#2208).
+    ///
+    /// Six questions, then eight commits that each rewrite the first. That is fourteen
+    /// instance revisions over nine frames. Parsing every live node in every frame is
+    /// fifty-four reads. The count is asserted because a timing cannot be pinned.
+    #[test]
+    fn a_node_is_parsed_once_per_revision_and_not_once_per_frame() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+
+        const NODES: usize = 6;
+        const REWRITES: usize = 8;
+        for i in 0..NODES {
+            node(
+                root,
+                &format!("concept/n{i}.yml"),
+                &format!("class: concept\nlabel: N{i}\ndescription: it is `[open]`\n"),
+            );
+        }
+        commit(root, "2026-01-01", "open: six questions");
+        for r in 0..REWRITES {
+            node(
+                root,
+                "concept/n0.yml",
+                &format!("class: concept\nlabel: N0\ndescription: draft {r} is `[open]`\n"),
+            );
+            commit(
+                root,
+                &format!("2026-02-{:02}", r + 1),
+                "revise: n0, still open",
+            );
+        }
+
+        READS.with(|n| n.set(0));
+        let since = open_question_age(root);
+        let reads = READS.with(std::cell::Cell::get);
+        assert_eq!(
+            reads,
+            NODES + REWRITES,
+            "one read per instance revision; per frame it is {}",
+            NODES * (REWRITES + 1)
+        );
+
+        // The carried answers are the answers. A rewrite that leaves the node open does not
+        // restart it, and a node nobody rewrote has aged through every frame.
+        for i in 0..NODES {
+            let key = format!(".yidam/corpus/concept/n{i}.yml");
+            assert_eq!(
+                since.get(&key).map(|a| (day(a.ts), a.commits)),
+                Some(("2026-01-01".to_string(), REWRITES + 1)),
+                "{key}: {since:?}"
+            );
+        }
+    }
+
+    /// A path that leaves and comes back is read again, though its bytes are the same.
+    ///
+    /// The carried answer belongs to a node while it stands. The returning node is a new one
+    /// and dates from its own commit.
+    #[test]
+    fn a_question_deleted_and_written_again_dates_from_its_return() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+
+        let asking = "class: concept\nlabel: A\ndescription: it is `[open]`\n";
+        node(root, "concept/b.yml", "class: concept\nlabel: B\n");
+        node(root, "concept/a.yml", asking);
+        commit(root, "2026-01-01", "open: whether a holds");
+        std::fs::remove_file(root.join(".yidam/corpus/concept/a.yml")).unwrap();
+        commit(root, "2026-02-01", "withdraw: a");
+        node(root, "concept/a.yml", asking);
+        commit(root, "2026-03-01", "open: a, again");
+
+        let since = open_question_age(root);
+        assert_eq!(
+            since
+                .get(".yidam/corpus/concept/a.yml")
+                .map(|a| (day(a.ts), a.commits)),
+            Some(("2026-03-01".to_string(), 1)),
+            "{since:?}"
         );
     }
 
