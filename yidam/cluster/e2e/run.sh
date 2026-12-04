@@ -211,12 +211,11 @@ kubectl apply -n argo --server-side \
 # are for a person reading the kept cluster in Argo's UI; no check below reads one.
 kubectl -n argo apply -f "$HERE/artifact-store.yml"
 kubectl -n argo rollout status deployment/s3 --timeout=5m
-kubectl -n argo patch configmap workflow-controller-configmap --type merge -p "$(
-  jq -n '{data: {
-    executor: "securityContext:\n  runAsNonRoot: true\n  allowPrivilegeEscalation: false\n  capabilities:\n    drop: [ALL]\n  seccompProfile:\n    type: RuntimeDefault\n",
-    artifactRepository: "archiveLogs: true\ns3:\n  endpoint: s3.argo.svc.cluster.local:9000\n  bucket: argo-logs\n  insecure: true\n  createBucketIfNotPresent: {}\n  accessKeySecret: {name: argo-artifacts, key: accessKey}\n  secretKeySecret: {name: argo-artifacts, key: secretKey}\n"
-  }}'
-)"
+# Both settings are in a file, not built in a command substitution: macOS's bash 3.2 loses
+# the quoting inside a multi-line `"$( … )"`, brace-expands the `{name: …, key: …}` there,
+# and patched in something else (#2161).
+kubectl -n argo patch configmap workflow-controller-configmap --type merge \
+  --patch-file "$HERE/workflow-controller.patch.yml"
 kubectl -n argo rollout restart deployment/workflow-controller
 kubectl -n argo rollout status deployment/workflow-controller --timeout=5m
 
