@@ -29,7 +29,7 @@ pub(super) fn classes_by_name(classes: &[Class]) -> HashMap<&str, &Class> {
 }
 
 /// The properties an instance actually wrote, in file order.
-fn instance_properties(n: &Node) -> Vec<(String, &serde_yaml::Value)> {
+fn instance_properties(n: &Node) -> Vec<(String, &yidam_core::yaml::Value)> {
     n.inst
         .properties
         .iter()
@@ -1495,12 +1495,12 @@ mod tests {
     fn known_types_are_exactly_the_graded_ones() {
         for t in KNOWN_PROPERTY_TYPES {
             assert!(
-                property_type_violation(t, &serde_yaml::Value::Null).is_some(),
+                property_type_violation(t, &yidam_core::yaml::Value::Null).is_some(),
                 "`{t}` is listed as known and grades nothing"
             );
         }
         for v in ["~", "definitely-true", "[1, 2]", "{ a: 1 }", "7", "\"\""] {
-            let value: serde_yaml::Value = serde_yaml::from_str(v).unwrap();
+            let value: yidam_core::yaml::Value = yidam_core::yaml::from_str(v).unwrap();
             assert_eq!(property_type_violation("effect", &value), None, "{v}");
         }
     }

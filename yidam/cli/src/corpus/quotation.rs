@@ -30,17 +30,17 @@ pub struct Quotation {
 /// reason, one type over. A value is one mapping or a non-empty list of them, and a mapping
 /// carries `of:` and `span:`, optionally `sha256:`, and nothing else: a fourth key is a typo
 /// of one of those three more often than a field, and the compiled schema refuses it too.
-pub(crate) fn read(value: &serde_yaml::Value) -> Result<Vec<Quotation>, String> {
+pub(crate) fn read(value: &yidam_core::yaml::Value) -> Result<Vec<Quotation>, String> {
     match value {
-        serde_yaml::Value::Mapping(m) => one(m).map(|q| vec![q]),
-        serde_yaml::Value::Sequence(items) if items.is_empty() => {
+        yidam_core::yaml::Value::Mapping(m) => one(m).map(|q| vec![q]),
+        yidam_core::yaml::Value::Sequence(items) if items.is_empty() => {
             Err("is an empty list — a quotation names what it quotes".to_string())
         }
-        serde_yaml::Value::Sequence(items) => items
+        yidam_core::yaml::Value::Sequence(items) => items
             .iter()
             .enumerate()
             .map(|(i, item)| match item {
-                serde_yaml::Value::Mapping(m) => {
+                yidam_core::yaml::Value::Mapping(m) => {
                     one(m).map_err(|why| format!("entry {} {why}", i + 1))
                 }
                 _ => Err(format!(
@@ -49,12 +49,12 @@ pub(crate) fn read(value: &serde_yaml::Value) -> Result<Vec<Quotation>, String> 
                 )),
             })
             .collect(),
-        serde_yaml::Value::Null => Err("is empty".to_string()),
+        yidam_core::yaml::Value::Null => Err("is empty".to_string()),
         _ => Err("is not a quotation — write `of:` and `span:` beneath it".to_string()),
     }
 }
 
-fn one(m: &serde_yaml::Mapping) -> Result<Quotation, String> {
+fn one(m: &yidam_core::yaml::Mapping) -> Result<Quotation, String> {
     let mut of = None;
     let mut span = None;
     let mut sha256 = None;
@@ -72,8 +72,8 @@ fn one(m: &serde_yaml::Mapping) -> Result<Quotation, String> {
             }
         };
         match v {
-            serde_yaml::Value::String(s) if !s.trim().is_empty() => *slot = Some(s.clone()),
-            serde_yaml::Value::String(_) | serde_yaml::Value::Null => {}
+            yidam_core::yaml::Value::String(s) if !s.trim().is_empty() => *slot = Some(s.clone()),
+            yidam_core::yaml::Value::String(_) | yidam_core::yaml::Value::Null => {}
             _ => return Err(format!("has `{key}:` holding something that is not text")),
         }
     }

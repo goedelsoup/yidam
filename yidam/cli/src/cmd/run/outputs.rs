@@ -95,8 +95,7 @@ fn parse_problem(path: &str, bytes: &[u8]) -> Option<String> {
     let (what, message, line) = if yaml {
         // Every document of a multi-document stream, as a report artifact may be one. A
         // computed table is still one document: `Signals` refuses the stream itself.
-        let e = serde_yaml::Deserializer::from_str(text)
-            .find_map(|doc| <serde_yaml::Value as serde::Deserialize>::deserialize(doc).err())?;
+        let e = yidam_core::yaml::documents(text).find_map(Result::err)?;
         let line = e.location().map(|l| l.line());
         ("YAML", e.to_string(), line)
     } else {

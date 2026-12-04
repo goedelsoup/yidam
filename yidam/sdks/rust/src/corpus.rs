@@ -70,7 +70,7 @@ pub struct CorpusLink {
     /// A standing, or a list of them — the class schema admits both spellings, so this is
     /// held untyped rather than guessing which a corpus meant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub claim_tag: Option<serde_yaml::Value>,
+    pub claim_tag: Option<crate::yaml::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
@@ -128,10 +128,10 @@ pub struct NotRefusal {
 /// two kept every field it held. `refusal-span-drift` reports the spanless entry instead.
 impl<'de> Deserialize<'de> for NotRefusal {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let entry = serde_yaml::Value::deserialize(d)?;
+        let entry = crate::yaml::Value::deserialize(d)?;
         let span = entry
             .get("span")
-            .and_then(serde_yaml::Value::as_str)
+            .and_then(crate::yaml::Value::as_str)
             .map(str::to_string);
         Ok(Self { span })
     }
@@ -157,11 +157,11 @@ pub struct Withheld {
 /// key that is not a string, is an entry with that key absent, never an unreadable node.
 impl<'de> Deserialize<'de> for Withheld {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let entry = serde_yaml::Value::deserialize(d)?;
+        let entry = crate::yaml::Value::deserialize(d)?;
         let key = |k: &str| {
             entry
                 .get(k)
-                .and_then(serde_yaml::Value::as_str)
+                .and_then(crate::yaml::Value::as_str)
                 .map(str::to_string)
         };
         Ok(Self {
@@ -183,7 +183,7 @@ pub struct CorpusInstance {
     /// class in `<class>.ont.yml`, so a struct here would be a second, weaker declaration of
     /// the same thing.
     #[serde(default)]
-    pub properties: Option<serde_yaml::Mapping>,
+    pub properties: Option<crate::yaml::Mapping>,
     #[serde(default)]
     pub links: Option<Vec<CorpusLink>>,
     #[serde(default)]
@@ -227,7 +227,7 @@ pub struct CorpusInstance {
     pub withholds: Option<Vec<Withheld>>,
     /// Every other top-level key, kept rather than dropped. See the module note.
     #[serde(flatten)]
-    pub extra: serde_yaml::Mapping,
+    pub extra: crate::yaml::Mapping,
 }
 
 /// Parse one corpus node.
@@ -240,11 +240,11 @@ pub struct CorpusInstance {
 /// contested (#587) and it does not belong in the parser.
 ///
 /// **Unparseable is the default instance, not an error.** Every call site in the CLI already
-/// spells this `serde_yaml::from_str(&text).unwrap_or_default()`, ten times over. A node that
+/// spells this `yidam_core::yaml::from_str(&text).unwrap_or_default()`, ten times over. A node that
 /// will not parse is reported by the gate that reads it, and a parser that panicked or
 /// returned `Err` here would take a whole corpus down for one bad file.
 pub fn parse_instance(text: &str) -> CorpusInstance {
-    serde_yaml::from_str(text).unwrap_or_default()
+    crate::yaml::from_str(text).unwrap_or_default()
 }
 
 impl CorpusInstance {
@@ -255,7 +255,7 @@ impl CorpusInstance {
     /// they are *compared*. A fixture that could not tell a declared key from a coined one
     /// would pass while the split it exists to check was broken.
     pub fn to_json(&self) -> serde_json::Value {
-        fn yaml_to_json(v: &serde_yaml::Value) -> serde_json::Value {
+        fn yaml_to_json(v: &crate::yaml::Value) -> serde_json::Value {
             serde_json::to_value(v).unwrap_or(serde_json::Value::Null)
         }
         serde_json::json!({
@@ -263,7 +263,7 @@ impl CorpusInstance {
             "label": self.label,
             "description": self.description,
             "properties": self.properties.as_ref().map(|m| {
-                yaml_to_json(&serde_yaml::Value::Mapping(m.clone()))
+                yaml_to_json(&crate::yaml::Value::Mapping(m.clone()))
             }),
             "links": self.links.as_ref().map(|links| {
                 links
@@ -311,7 +311,7 @@ impl CorpusInstance {
                     })
                     .collect::<Vec<_>>()
             }),
-            "extra": yaml_to_json(&serde_yaml::Value::Mapping(self.extra.clone())),
+            "extra": yaml_to_json(&crate::yaml::Value::Mapping(self.extra.clone())),
         })
     }
 }

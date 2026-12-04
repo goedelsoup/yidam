@@ -19,11 +19,11 @@
 
 use std::path::PathBuf;
 
-fn workflow() -> serde_yaml::Value {
+fn workflow() -> yidam_core::yaml::Value {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/edit.yml");
     let text =
         std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{} unreadable: {e}", p.display()));
-    serde_yaml::from_str(&text).expect("edit.yml parses")
+    yidam_core::yaml::from_str(&text).expect("edit.yml parses")
 }
 
 /// Every `npm publish` in the workflow, as the shell will see it.

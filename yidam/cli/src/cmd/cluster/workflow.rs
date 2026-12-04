@@ -1303,7 +1303,8 @@ mod tests {
             push: Push::DeployKey,
         };
         let text = spec(&s);
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("the spec parses");
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&text).expect("the spec parses");
         let templates = doc["templates"].as_sequence().expect("templates");
         for t in templates {
             let name = t["name"].as_str().unwrap();
@@ -1324,7 +1325,7 @@ mod tests {
                 ),
             }
             if matches!(name, "step" | "survey" | "ask" | "gather") {
-                let args = serde_yaml::to_string(&t["container"]).unwrap();
+                let args = yidam_core::yaml::to_string(&t["container"]).unwrap();
                 assert!(!args.contains("--remote"), "step names a remote:\n{args}");
             }
         }
@@ -1368,7 +1369,8 @@ mod tests {
             },
         };
         let text = spec(&s);
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("the spec parses");
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&text).expect("the spec parses");
         let mut landed = false;
         for t in doc["templates"].as_sequence().expect("templates") {
             let name = t["name"].as_str().unwrap();
@@ -1381,7 +1383,7 @@ mod tests {
                 .as_sequence()
                 .map(|e| e.iter().filter_map(|v| v["name"].as_str()).collect())
                 .unwrap_or_default();
-            let body = serde_yaml::to_string(c).unwrap();
+            let body = yidam_core::yaml::to_string(c).unwrap();
             if name == "land" {
                 landed = true;
                 assert!(mounts.contains(&"git-write"), "{mounts:?}");
@@ -1492,7 +1494,7 @@ mod tests {
             cleanup: Cleanup::builtin(),
             push: Push::DeployKey,
         };
-        let doc: serde_yaml::Value = serde_yaml::from_str(&spec(&s)).unwrap();
+        let doc: yidam_core::yaml::Value = yidam_core::yaml::from_str(&spec(&s)).unwrap();
         let step = doc["templates"]
             .as_sequence()
             .unwrap()
@@ -1537,7 +1539,8 @@ mod tests {
             push: Push::DeployKey,
         };
         let text = spec(&s);
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("the spec parses");
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&text).expect("the spec parses");
         let tasks = doc["templates"][0]["dag"]["tasks"].as_sequence().unwrap();
         let names: Vec<&str> = tasks.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
@@ -1609,7 +1612,8 @@ mod tests {
             cleanup: Cleanup::builtin(),
             push: Push::DeployKey,
         };
-        let doc: serde_yaml::Value = serde_yaml::from_str(&spec(&s)).expect("the spec parses");
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&spec(&s)).expect("the spec parses");
         // The volume types `restricted` allows; a hostPath, say, fails admission.
         const ALLOWED: &[&str] = &[
             "configMap",
@@ -1731,7 +1735,7 @@ mod tests {
             let mut s = every_template();
             s.cron = cron.map(str::to_string);
             s.on_push = on_push;
-            let doc: serde_yaml::Value = serde_yaml::from_str(&spec(&s)).unwrap();
+            let doc: yidam_core::yaml::Value = yidam_core::yaml::from_str(&spec(&s)).unwrap();
             let mutexes = doc["synchronization"]["mutexes"].as_sequence().unwrap();
             assert_eq!(mutexes.len(), 1);
             assert_eq!(mutexes[0]["name"].as_str(), Some("yidam-corpus"));
@@ -1780,7 +1784,7 @@ mod tests {
 
     /// The `yidam cluster` subcommand a container template runs: what it *is*, whatever it is
     /// called.
-    fn subcommand(t: &serde_yaml::Value) -> Option<&str> {
+    fn subcommand(t: &yidam_core::yaml::Value) -> Option<&str> {
         t["container"]["command"].as_sequence()?.get(2)?.as_str()
     }
 
@@ -1793,8 +1797,8 @@ mod tests {
     /// repeat are asserted to, so a walk that read nothing cannot pass.
     #[test]
     fn no_land_template_carries_a_retry_strategy() {
-        let doc: serde_yaml::Value =
-            serde_yaml::from_str(&spec(&every_template())).expect("the spec parses");
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&spec(&every_template())).expect("the spec parses");
         assert!(
             doc.get("templateDefaults").is_none(),
             "templateDefaults would reach the lander too"
@@ -1831,7 +1835,8 @@ mod tests {
     #[test]
     fn every_pod_is_bounded_and_every_run_is_collected() {
         let s = every_template();
-        let doc: serde_yaml::Value = serde_yaml::from_str(&spec(&s)).expect("the spec parses");
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&spec(&s)).expect("the spec parses");
         assert_eq!(doc["podGC"]["strategy"].as_str(), Some("OnPodSuccess"));
         assert_eq!(
             doc["ttlStrategy"]["secondsAfterSuccess"].as_u64(),
@@ -1873,8 +1878,8 @@ mod tests {
     /// shared by all would both be wrong here.
     #[test]
     fn a_capability_bounds_reach_only_its_own_step() {
-        let doc: serde_yaml::Value =
-            serde_yaml::from_str(&spec(&every_template())).expect("the spec parses");
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&spec(&every_template())).expect("the spec parses");
         let templates = doc["templates"].as_sequence().unwrap();
         let memory = |name: &str| {
             templates
@@ -1923,7 +1928,7 @@ mod tests {
     }
 
     /// The container templates `spec` writes, by name.
-    fn containers(doc: &serde_yaml::Value) -> Vec<&serde_yaml::Value> {
+    fn containers(doc: &yidam_core::yaml::Value) -> Vec<&yidam_core::yaml::Value> {
         doc["templates"]
             .as_sequence()
             .expect("templates")
@@ -1934,7 +1939,7 @@ mod tests {
 
     /// The policies for [`every_template`]'s corpus, parsed, with the remote declared so every
     /// kind's rules are written in full.
-    fn every_policy() -> Vec<serde_yaml::Value> {
+    fn every_policy() -> Vec<yidam_core::yaml::Value> {
         let s = super::super::egress::Settings::new(
             "corpus".into(),
             None,
@@ -1950,15 +1955,14 @@ mod tests {
         parsed(&super::super::egress::policies(&s))
     }
 
-    fn parsed(text: &str) -> Vec<serde_yaml::Value> {
-        use serde::Deserialize;
-        serde_yaml::Deserializer::from_str(text)
-            .map(|d| serde_yaml::Value::deserialize(d).expect("a policy parses"))
+    fn parsed(text: &str) -> Vec<yidam_core::yaml::Value> {
+        yidam_core::yaml::documents(text)
+            .map(|d| d.expect("a policy parses"))
             .collect()
     }
 
     /// [`every_policy`] as Cilium writes it (#1255).
-    fn every_cilium_policy() -> Vec<serde_yaml::Value> {
+    fn every_cilium_policy() -> Vec<yidam_core::yaml::Value> {
         use super::super::egress::{Named, Place, Settings};
         let named = Named {
             remote: vec![Place::Name("git.example.com".into())],
@@ -1977,8 +1981,8 @@ mod tests {
     /// a cluster in a way no test here would show.
     #[test]
     fn every_template_is_selected_by_exactly_one_kind_policy() {
-        let doc: serde_yaml::Value =
-            serde_yaml::from_str(&spec(&every_template())).expect("the spec parses");
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&spec(&every_template())).expect("the spec parses");
         for (policies, field) in [
             (every_policy(), "podSelector"),
             (every_cilium_policy(), "endpointSelector"),
@@ -1988,11 +1992,11 @@ mod tests {
     }
 
     fn selected_by_exactly_one(
-        doc: &serde_yaml::Value,
-        policies: &[serde_yaml::Value],
+        doc: &yidam_core::yaml::Value,
+        policies: &[yidam_core::yaml::Value],
         field: &str,
     ) {
-        let selector = |p: &serde_yaml::Value| -> Vec<(String, String)> {
+        let selector = |p: &yidam_core::yaml::Value| -> Vec<(String, String)> {
             p["spec"][field]["matchLabels"]
                 .as_mapping()
                 .expect("matchLabels")
@@ -2045,8 +2049,8 @@ mod tests {
     /// let out. Landers and the pods holding a read key are found by their command.
     #[test]
     fn a_calculator_pod_reaches_the_vault_alone() {
-        let doc: serde_yaml::Value =
-            serde_yaml::from_str(&spec(&every_template())).expect("the spec parses");
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&spec(&every_template())).expect("the spec parses");
         let kind = |template: &str| {
             containers(&doc)
                 .into_iter()
@@ -2124,7 +2128,7 @@ mod tests {
 
         let git = by("yidam-corpus-egress-remote");
         assert_eq!(
-            serde_yaml::to_string(&git["egress"]).unwrap(),
+            yidam_core::yaml::to_string(&git["egress"]).unwrap(),
             "- to:\n  - ipBlock:\n      cidr: 198.51.100.0/24\n"
         );
         assert_eq!(

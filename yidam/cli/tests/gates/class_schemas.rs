@@ -88,7 +88,7 @@ fn every_instance_matches_its_schema(name: &str) {
             }
             let text = std::fs::read_to_string(&path).unwrap();
             let instance: serde_json::Value =
-                serde_yaml::from_str(&text).expect("instance parses as YAML");
+                yidam_core::yaml::from_str(&text).expect("instance parses as YAML");
 
             let errors: Vec<String> = validator
                 .iter_errors(&instance)

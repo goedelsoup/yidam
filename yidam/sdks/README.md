@@ -448,9 +448,10 @@ pub fn is_slug(s: &str) -> bool
 ### Dependencies
 
 - `serde` — derive for the model types
-- `serde_yaml` — the crate `serde_yaml_ng`, imported under the old name. `Cargo.toml`
-  aliases it because the original is archived (#931). Its parse path is byte-identical to
-  `0.9.34`, which keeps the scalar resolution the fixtures pin
+- `serde_yaml_ng` — the parser and emitter under `yidam_core::yaml`, the one module that
+  names it (#991). The fork of the archived `serde_yaml` (#931): its parse path is
+  byte-identical to `0.9.34`, which keeps the scalar resolution the fixtures pin
+- `indexmap`, `itoa`, `ryu` — what `yaml::Mapping` and `yaml::Number` are built from
 - `serde_json` — the JSON forms and the compiled schema
 - `toml` — parity fixture I/O
 

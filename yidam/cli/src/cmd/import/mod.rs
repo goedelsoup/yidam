@@ -484,18 +484,18 @@ fn split_frontmatter(text: &str) -> Refusable<(Vec<String>, &str, usize)> {
     for (n, line) in rest.split_inclusive('\n').enumerate() {
         if matches!(line.trim_end(), "---" | "...") {
             let yaml = &rest[..offset];
-            let keys = match serde_yaml::from_str::<serde_yaml::Value>(yaml) {
-                Ok(serde_yaml::Value::Mapping(m)) => m
+            let keys = match yidam_core::yaml::from_str::<yidam_core::yaml::Value>(yaml) {
+                Ok(yidam_core::yaml::Value::Mapping(m)) => m
                     .keys()
                     .map(|k| match k {
-                        serde_yaml::Value::String(s) => s.clone(),
-                        other => serde_yaml::to_string(other)
+                        yidam_core::yaml::Value::String(s) => s.clone(),
+                        other => yidam_core::yaml::to_string(other)
                             .unwrap_or_default()
                             .trim()
                             .to_string(),
                     })
                     .collect(),
-                Ok(serde_yaml::Value::Null) => vec![],
+                Ok(yidam_core::yaml::Value::Null) => vec![],
                 Ok(_) => {
                     return Err((Some(1), "its frontmatter is not a mapping of keys".into()));
                 }
@@ -643,7 +643,7 @@ fn node_text(class: &str, n: &NoteNode, note: &Note) -> Result<String> {
             })
             .collect(),
     };
-    serde_yaml::to_string(&file).with_context(|| format!("writing {}", n.path))
+    yidam_core::yaml::to_string(&file).with_context(|| format!("writing {}", n.path))
 }
 
 fn message(name: &str, r: &Notes) -> (String, String) {

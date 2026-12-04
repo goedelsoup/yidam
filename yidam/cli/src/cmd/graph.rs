@@ -32,7 +32,7 @@ use crate::corpus::{normalize, resolve_target, Corpus, Omission};
 /// One declared property, as this report serialises it.
 ///
 /// **A wire shape, and since #1116 not a parser.** This module used to carry an
-/// `OntologyFile` and `serde_yaml::from_str` every `.ont.yml` itself — the fourth reader of a
+/// `OntologyFile` and `yidam_core::yaml::from_str` every `.ont.yml` itself — the fourth reader of a
 /// class file, beside `claims`, `prose`, `retrievable` and the corpus model that had already
 /// read the same bytes. What kept it here was that [`crate::corpus::ClassProperty`] declared
 /// no `description` and [`crate::corpus::Class`] no `label`, so the model could not answer
@@ -212,10 +212,10 @@ fn ont_aliases(kept: Vec<crate::corpus::KeptAlias>) -> Vec<OntAlias> {
 /// The `name` rule is [`crate::corpus::Class::metric_verdicts`]'s, so an entry this report
 /// leaves out is exactly one `lint` names by position rather than by name.
 fn kept_metrics(class: &crate::corpus::Class) -> Vec<OntMetric> {
-    let text = |entry: &serde_yaml::Mapping, key: &str| {
+    let text = |entry: &yidam_core::yaml::Mapping, key: &str| {
         entry
             .get(key)
-            .and_then(serde_yaml::Value::as_str)
+            .and_then(yidam_core::yaml::Value::as_str)
             // Blank reads as absent, as `reference` reads it for the lint; a value that is
             // not blank is kept exactly as written.
             .filter(|s| !s.trim().is_empty())
@@ -472,7 +472,7 @@ fn graph_data_with(read: &Corpus, reviews: &crate::cmd::review::Reviews) -> Grap
                         cardinality: e
                             .cardinality
                             .as_ref()
-                            .and_then(serde_yaml::Value::as_str)
+                            .and_then(yidam_core::yaml::Value::as_str)
                             .filter(|s| !s.is_empty())
                             .map(str::to_string),
                         review: review
