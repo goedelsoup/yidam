@@ -24,6 +24,8 @@ After bootstrap, a derived repository has two tiers:
 - `.yidam/corpus/` — the living knowledge graph
 - `.yidam/tonpa.toml` and `.yidam/tonpa/` — the corpora this one depends on, and where they land
 - `.yidam/asks/` — questions this repository put to those corpora *(created on first use)*
+- `.yidam/roles/` — rules written once, in their own terms, for other corpora *(created on first use)*
+- `.yidam/intersections/` — which of this repository's terms a role's terms mean *(created on first use)*
 - `.yidam/decisions/` — structured records of choices made during this repo's life
 - `.yidam/capabilities.toml` — what may run here, what it reads and what it writes
 - `.yidam/runs/` — one receipt per capability: what ran, against what, producing which bytes
@@ -456,6 +458,26 @@ does not name it, and no derived repository has yet declared a dependency.
 Questions to the corpora this one depends on, one file each under `.yidam/asks/<package>/`.
 Authored, committed, never a corpus node. The format is in
 [agent-conduct.md](agent-conduct.md#when-you-have-a-question-for-a-corpus-you-depend-on).
+
+---
+
+## `.yidam/roles/` (optional)
+
+A rule corpus's norms, written in a vocabulary of the role's own, one directory per role.
+
+**What belongs here:** `<role>/role.toml` naming the norm class, the property holding each
+norm's query, and the role's classes, properties and relationships; and `<role>/fixtures/*.toml`,
+small subjects in the role's terms. `yidam intersect check` runs every norm against every
+fixture.
+
+---
+
+## `.yidam/intersections/` (optional)
+
+One binding per file, `<name>.toml`: a subject corpus, one layer naming a role in a live path
+dependency, and which of the subject's classes, properties and relationships each role term
+means. `yidam intersect run <name>` reports which subject nodes each norm applies to, and every
+term the binding leaves unbound as a gap. `yidam intersect check` fails on a gap.
 
 ---
 

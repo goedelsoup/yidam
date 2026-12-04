@@ -196,14 +196,14 @@ pub use cmd::{
     DecisionsLogArgs, DeriveArgs, DiffArgs, DispatchArgs, DoctorArgs, DueArgs, EmbedArgs,
     EstimateArgs, ExportArgs, ExportOptions, FormatArg, GatesArgs, GatherArgs, GraphArgs,
     GraphCheckArgs, HookArgs, HookEvent, ImportArgs, IndexBuildArgs, IndexPushArgs,
-    IndexStatusArgs, IndexVerifyArgs, InitArgs, KutenArgs, LineCitation, LineFragment, LintArgs,
-    LintCheck, LintViolation, LogArgs, MigrateArgs, ModelArgs, NeighborsArgs, OpenQuestionsArgs,
-    OverlayArgs, PackArgs, PackagesIndexArgs, PhaseArgs, PhasesArgs, PolicyArgs, PracticeArgs,
-    PreludeNorm, ProposeArgs, QueryArgs, RecordArgs, RegenArgs, Relocation, RenameArgs, ReplayArgs,
-    RetrieveArgs, RootArg, RoutesArgs, RunArgs, SamudayaAuditArgs, SanghaArgs, SchemaArgs,
-    ScoreArgs, ServeArgs, SignalArgs, SkillsIndexArgs, SourceArgs, StatusArgs, VaultArgs,
-    VaultStatusArgs, VocabularyArgs, ACT_KINDS, COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES,
-    LINT_SEVERITIES, PRELUDE_NORMS,
+    IndexStatusArgs, IndexVerifyArgs, InitArgs, IntersectArgs, KutenArgs, LineCitation,
+    LineFragment, LintArgs, LintCheck, LintViolation, LogArgs, MigrateArgs, ModelArgs,
+    NeighborsArgs, OpenQuestionsArgs, OverlayArgs, PackArgs, PackagesIndexArgs, PhaseArgs,
+    PhasesArgs, PolicyArgs, PracticeArgs, PreludeNorm, ProposeArgs, QueryArgs, RecordArgs,
+    RegenArgs, Relocation, RenameArgs, ReplayArgs, RetrieveArgs, RootArg, RoutesArgs, RunArgs,
+    SamudayaAuditArgs, SanghaArgs, SchemaArgs, ScoreArgs, ServeArgs, SignalArgs, SkillsIndexArgs,
+    SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VocabularyArgs, ACT_KINDS, COMMIT_KINDS,
+    CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
 };
 /// The generator `yidam bench --scaling` builds its corpora with, so a journey can write one
 /// to disk and run the commands over it (#2144). Hidden: the generator is the benchmark's.

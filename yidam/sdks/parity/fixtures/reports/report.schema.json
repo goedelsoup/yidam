@@ -97,6 +97,316 @@
           "description": "Records nothing in the artifact links to, repository-relative and sorted. Where to look, NOT a list of defects: most records have no reason to be cited by code, and a consumer MUST NOT count these as findings."
         }
       }
+    },
+    "intersect_file": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "description": "One role file the evaluation read, and its content hash. With the pins, enough to say which bytes the rows were computed from.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Relative to the role's corpus root."
+        },
+        "sha256": {
+          "type": "string"
+        }
+      }
+    },
+    "intersect_failure": {
+      "type": "object",
+      "required": [
+        "norm",
+        "query",
+        "code",
+        "message"
+      ],
+      "description": "A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's. A failure fails both commands.",
+      "properties": {
+        "layer": {
+          "type": "string",
+          "description": "The layer's corpus. Absent on a failure under `roles[]`, which has no subject."
+        },
+        "norm": {
+          "type": "string",
+          "description": "The norm node's id in the rule corpus."
+        },
+        "query": {
+          "type": "string",
+          "description": "The query that was refused: the norm's `selects` as written, or its translation into the subject's terms."
+        },
+        "code": {
+          "type": "string",
+          "description": "The query checker's refusal code."
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "intersect_run": {
+      "type": "object",
+      "required": [
+        "intersection",
+        "subject",
+        "layers",
+        "norms",
+        "gaps",
+        "failures"
+      ],
+      "description": "One binding evaluated: the shape `intersect run` emits at the top level, and each item of `intersect check`'s `intersections`.",
+      "properties": {
+        "intersection": {
+          "type": "string",
+          "description": "The binding's name: `.yidam/intersections/<name>.toml`."
+        },
+        "subject": {
+          "$ref": "#/$defs/intersect_subject"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_layer"
+          }
+        },
+        "norms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_norm"
+          }
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_gap"
+          }
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_failure"
+          }
+        }
+      }
+    },
+    "intersect_subject": {
+      "type": "object",
+      "required": [
+        "corpus",
+        "pin"
+      ],
+      "description": "The corpus the binding reads, and the version it was read at.",
+      "properties": {
+        "corpus": {
+          "type": "string",
+          "description": "`.` for the repository's own corpus, otherwise the dependency's name."
+        },
+        "pin": {
+          "type": "string",
+          "description": "`local` for the repository's own corpus, `unpinned` for a path dependency or for a fetched one with no lock entry, otherwise the locked commit or sha256."
+        }
+      }
+    },
+    "intersect_layer": {
+      "type": "object",
+      "required": [
+        "corpus",
+        "role",
+        "pin",
+        "files"
+      ],
+      "description": "The rule corpus a binding reads its norms from, through one role.",
+      "properties": {
+        "corpus": {
+          "type": "string",
+          "description": "The layer's dependency name."
+        },
+        "role": {
+          "type": "string",
+          "description": "The role: `.yidam/roles/<role>/` in the layer."
+        },
+        "pin": {
+          "type": "string",
+          "description": "Always `unpinned`: a layer must be a live path dependency, which has no lock entry to pin it by."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_file"
+          }
+        }
+      }
+    },
+    "intersect_norm": {
+      "type": "object",
+      "required": [
+        "layer",
+        "norm",
+        "alignment",
+        "applies_to"
+      ],
+      "description": "One norm and the subject nodes its translated `selects` returned.",
+      "properties": {
+        "layer": {
+          "type": "string"
+        },
+        "norm": {
+          "type": "string"
+        },
+        "alignment": {
+          "enum": [
+            "aligned",
+            "partial",
+            "unaligned"
+          ],
+          "description": "`aligned`: every term the query names is bound. `partial`: a predicate property is unbound, so the combinations that need it were dropped and `unasked` names them. `unaligned`: a class or relationship is unbound, so the query was not run and `applies_to` is empty."
+        },
+        "unasked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`partial` only: the role properties the subject has no binding for. Absent otherwise."
+        },
+        "applies_to": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Subject node ids, sorted. A consumer MUST NOT read an empty list on an `unaligned` norm as the norm selecting nothing."
+        }
+      }
+    },
+    "intersect_gap": {
+      "type": "object",
+      "required": [
+        "kind",
+        "layer",
+        "term",
+        "subject_class",
+        "norms"
+      ],
+      "description": "Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "unbound-term",
+            "unaligned-norm",
+            "missing-property",
+            "unbound-subject-class",
+            "empty-norm"
+          ],
+          "description": "Listed in this order (RFC-0079 \u00a79)."
+        },
+        "layer": {
+          "type": "string"
+        },
+        "term": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The role term at issue, or null when the gap is not about one."
+        },
+        "subject_class": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The subject class at issue, or null when the gap is not about one."
+        },
+        "norms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The norms the gap affects, sorted."
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`missing-property` only: the selected nodes that carry no value for the property. Absent otherwise."
+        }
+      }
+    },
+    "intersect_role": {
+      "type": "object",
+      "required": [
+        "corpus",
+        "role",
+        "description",
+        "files",
+        "norms",
+        "failures"
+      ],
+      "description": "One role in the repository's rule corpus, its norms checked against the role's own fixtures.",
+      "properties": {
+        "corpus": {
+          "type": "string",
+          "description": "Always `.`: `intersect check` reads the roles of the corpus it runs in."
+        },
+        "role": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "description": "The role's own description, from `role.toml`."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_file"
+          }
+        },
+        "norms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "norm",
+              "fixtures"
+            ],
+            "properties": {
+              "norm": {
+                "type": "string"
+              },
+              "fixtures": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "fixture",
+                    "applies_to"
+                  ],
+                  "properties": {
+                    "fixture": {
+                      "type": "string",
+                      "description": "The fixture file's stem."
+                    },
+                    "applies_to": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixture node ids the norm selected, sorted."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_failure"
+          }
+        }
+      }
     }
   },
   "properties": {
@@ -430,7 +740,7 @@
     },
     "passed": {
       "type": "boolean",
-      "description": "`graph-check`, `regen --check`, `index-verify`, `doctor` and `source check`. The gate verdict. A consumer MUST NOT recompute it. On `due` it is true unless `--strict` was passed and a clock is due \u2014 being owed is not a failure, and this field is here so a consumer does not infer one. On `cycle` it is true unless `--strict` was passed and something is owed OR blocking."
+      "description": "`graph-check`, `regen --check`, `index-verify`, `doctor`, `source check` and `intersect check`. The gate verdict. A consumer MUST NOT recompute it. On `due` it is true unless `--strict` was passed and a clock is due \u2014 being owed is not a failure, and this field is here so a consumer does not infer one. On `cycle` it is true unless `--strict` was passed and something is owed OR blocking."
     },
     "failed": {
       "type": "integer",
@@ -1703,61 +2013,132 @@
       "description": "`vocabulary` only. Disagreements between GRAPH.md's tables and the certified lists. Empty is the expected state; non-empty means the document and the predicate that gates on it have come apart, and the document is the half that is wrong. Three SDKs carry a comment saying the constants are 'kept in sync with prelude/GRAPH.md' and nothing verified it until this field existed."
     },
     "subject": {
-      "type": "object",
-      "description": "`vocabulary --check` only. One subject line checked the way `lint --commits` checks a committed one \u2014 but before the commit exists. Absent when `--check` was not given.",
-      "required": [
-        "text",
-        "verb",
-        "kind",
-        "recognized",
-        "violations"
-      ],
-      "properties": {
-        "text": {
-          "type": "string",
-          "description": "The first line, trimmed. Only the subject is checked."
-        },
-        "verb": {
-          "type": "string",
-          "description": "Everything before the first `: `, exactly as `classify_commit` reads it. Empty when there is no such separator."
-        },
-        "kind": {
-          "$ref": "#/$defs/commit_kind",
-          "description": "What the commit would be filed as. Total: every subject gets a kind, including one whose verb is unrecognized \u2014 which is precisely how a scoped operational verb ends up filed as Epistemic."
-        },
-        "recognized": {
-          "type": "boolean",
-          "description": "Whether `verb` is in the closed vocabulary. Not the verdict: `violations` is. A subject git wraps — `Revert \"…\"`, `fixup! …` — has no `verb` of its own and is judged by the subject inside the wrapper, and a generated merge subject or a commit staging only `[object]` paths is not judged at all, so either can read `false` here with no violations."
-        },
-        "violations": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "rule",
-              "severity",
-              "message"
-            ],
-            "properties": {
-              "rule": {
-                "enum": [
-                  "scope-suffix",
-                  "unrecognized-verb",
-                  "no-verb"
+      "description": "Two commands, two shapes, told apart by their required fields: `vocabulary --check`'s subject line has `text` and no `corpus`, and `intersect run`'s subject corpus has `corpus` and no `text`.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "`vocabulary --check` only. One subject line checked the way `lint --commits` checks a committed one \u2014 but before the commit exists. Absent when `--check` was not given.",
+          "required": [
+            "text",
+            "verb",
+            "kind",
+            "recognized",
+            "violations"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "The first line, trimmed. Only the subject is checked."
+            },
+            "verb": {
+              "type": "string",
+              "description": "Everything before the first `: `, exactly as `classify_commit` reads it. Empty when there is no such separator."
+            },
+            "kind": {
+              "$ref": "#/$defs/commit_kind",
+              "description": "What the commit would be filed as. Total: every subject gets a kind, including one whose verb is unrecognized \u2014 which is precisely how a scoped operational verb ends up filed as Epistemic."
+            },
+            "recognized": {
+              "type": "boolean",
+              "description": "Whether `verb` is in the closed vocabulary. Not the verdict: `violations` is. A subject git wraps \u2014 `Revert \"\u2026\"`, `fixup! \u2026` \u2014 has no `verb` of its own and is judged by the subject inside the wrapper, and a generated merge subject or a commit staging only `[object]` paths is not judged at all, so either can read `false` here with no violations."
+            },
+            "violations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "rule",
+                  "severity",
+                  "message"
                 ],
-                "description": "`scope-suffix` is separate from `unrecognized-verb` deliberately: it has a known cause and a known double cost, and saying so is the difference between a squiggle that teaches and one that scolds."
-              },
-              "severity": {
-                "$ref": "#/$defs/severity",
-                "description": "Read from the `unrecognized-verb` lint check rather than restated \u2014 all three rules are sub-cases of it. A consumer MUST render at this severity and not escalate: a squiggle stricter than the gate is an editor asserting a verdict nobody agreed to."
-              },
-              "message": {
-                "type": "string"
+                "properties": {
+                  "rule": {
+                    "enum": [
+                      "scope-suffix",
+                      "unrecognized-verb",
+                      "no-verb"
+                    ],
+                    "description": "`scope-suffix` is separate from `unrecognized-verb` deliberately: it has a known cause and a known double cost, and saying so is the difference between a squiggle that teaches and one that scolds."
+                  },
+                  "severity": {
+                    "$ref": "#/$defs/severity",
+                    "description": "Read from the `unrecognized-verb` lint check rather than restated \u2014 all three rules are sub-cases of it. A consumer MUST render at this severity and not escalate: a squiggle stricter than the gate is an editor asserting a verdict nobody agreed to."
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
               }
+            }
+          },
+          "title": "a vocabulary --check subject line"
+        },
+        {
+          "title": "an intersect subject corpus",
+          "type": "object",
+          "required": [
+            "corpus",
+            "pin"
+          ],
+          "description": "`intersect run` only. The corpus the binding reads, and the version it was read at.",
+          "properties": {
+            "corpus": {
+              "type": "string",
+              "description": "`.` for the repository's own corpus, otherwise the dependency's name."
+            },
+            "pin": {
+              "type": "string",
+              "description": "`local` for the repository's own corpus, `unpinned` for a path dependency or for a fetched one with no lock entry, otherwise the locked commit or sha256."
             }
           }
         }
-      }
+      ]
+    },
+    "intersection": {
+      "type": "string",
+      "description": "`intersect run` only. The binding's name: `.yidam/intersections/<name>.toml`."
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_layer"
+      },
+      "description": "`intersect run` only."
+    },
+    "norms": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_norm"
+      },
+      "description": "`intersect run` only."
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_gap"
+      },
+      "description": "`intersect run` only. Never affects its exit status: that is `intersect check`'s verdict."
+    },
+    "failures": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_failure"
+      },
+      "description": "`intersect run` only. Non-empty fails the command."
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_role"
+      },
+      "description": "`intersect check` only. Every role under `.yidam/roles/`."
+    },
+    "intersections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_run"
+      },
+      "description": "`intersect check` only. Every binding under `.yidam/intersections/`, each as `intersect run` would report it."
     },
     "corpus_dir": {
       "type": "string",

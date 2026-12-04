@@ -138,7 +138,7 @@ export interface YidamReportEnvelope {
    */
   checks?: (ALintCheck | ADoctorCheck)[];
   /**
-   * `graph-check`, `regen --check`, `index-verify`, `doctor` and `source check`. The gate verdict. A consumer MUST NOT recompute it. On `due` it is true unless `--strict` was passed and a clock is due — being owed is not a failure, and this field is here so a consumer does not infer one. On `cycle` it is true unless `--strict` was passed and something is owed OR blocking.
+   * `graph-check`, `regen --check`, `index-verify`, `doctor`, `source check` and `intersect check`. The gate verdict. A consumer MUST NOT recompute it. On `due` it is true unless `--strict` was passed and a clock is due — being owed is not a failure, and this field is here so a consumer does not infer one. On `cycle` it is true unless `--strict` was passed and something is owed OR blocking.
    */
   passed?: boolean;
   /**
@@ -944,37 +944,37 @@ export interface YidamReportEnvelope {
    */
   drift?: string[];
   /**
-   * `vocabulary --check` only. One subject line checked the way `lint --commits` checks a committed one — but before the commit exists. Absent when `--check` was not given.
+   * Two commands, two shapes, told apart by their required fields: `vocabulary --check`'s subject line has `text` and no `corpus`, and `intersect run`'s subject corpus has `corpus` and no `text`.
    */
-  subject?: {
-    /**
-     * The first line, trimmed. Only the subject is checked.
-     */
-    text: string;
-    /**
-     * Everything before the first `: `, exactly as `classify_commit` reads it. Empty when there is no such separator.
-     */
-    verb: string;
-    /**
-     * How `classify_commit` files a commit, declared once. Total by construction: operational verbs are the explicitly marked case and every other verb is epistemic, which the Dafny spec proves — so this enum is closed and a third member would be a change to that proof, not to a report.
-     */
-    kind: "epistemic" | "operational";
-    /**
-     * Whether `verb` is in the closed vocabulary. Not the verdict: `violations` is. A subject git wraps — `Revert "…"`, `fixup! …` — has no `verb` of its own and is judged by the subject inside the wrapper, and a generated merge subject or a commit staging only `[object]` paths is not judged at all, so either can read `false` here with no violations.
-     */
-    recognized: boolean;
-    violations: {
-      /**
-       * `scope-suffix` is separate from `unrecognized-verb` deliberately: it has a known cause and a known double cost, and saying so is the difference between a squiggle that teaches and one that scolds.
-       */
-      rule: "scope-suffix" | "unrecognized-verb" | "no-verb";
-      /**
-       * Read from the `unrecognized-verb` lint check rather than restated — all three rules are sub-cases of it. A consumer MUST render at this severity and not escalate: a squiggle stricter than the gate is an editor asserting a verdict nobody agreed to.
-       */
-      severity: "error" | "warn" | "info";
-      message: string;
-    }[];
-  };
+  subject?: AVocabularyCheckSubjectLine | AnIntersectSubjectCorpus;
+  /**
+   * `intersect run` only. The binding's name: `.yidam/intersections/<name>.toml`.
+   */
+  intersection?: string;
+  /**
+   * `intersect run` only.
+   */
+  layers?: IntersectLayer[];
+  /**
+   * `intersect run` only.
+   */
+  norms?: IntersectNorm[];
+  /**
+   * `intersect run` only. Never affects its exit status: that is `intersect check`'s verdict.
+   */
+  gaps?: IntersectGap[];
+  /**
+   * `intersect run` only. Non-empty fails the command.
+   */
+  failures?: IntersectFailure[];
+  /**
+   * `intersect check` only. Every role under `.yidam/roles/`.
+   */
+  roles?: IntersectRole[];
+  /**
+   * `intersect check` only. Every binding under `.yidam/intersections/`, each as `intersect run` would report it.
+   */
+  intersections?: IntersectRun[];
   /**
    * `corpus-index`, `graph`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` — the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`.
    */
@@ -3088,6 +3088,227 @@ export interface ADoctorCheck {
  */
 export interface Span1 {
   line: number;
+}
+/**
+ * `vocabulary --check` only. One subject line checked the way `lint --commits` checks a committed one — but before the commit exists. Absent when `--check` was not given.
+ */
+export interface AVocabularyCheckSubjectLine {
+  /**
+   * The first line, trimmed. Only the subject is checked.
+   */
+  text: string;
+  /**
+   * Everything before the first `: `, exactly as `classify_commit` reads it. Empty when there is no such separator.
+   */
+  verb: string;
+  /**
+   * How `classify_commit` files a commit, declared once. Total by construction: operational verbs are the explicitly marked case and every other verb is epistemic, which the Dafny spec proves — so this enum is closed and a third member would be a change to that proof, not to a report.
+   */
+  kind: "epistemic" | "operational";
+  /**
+   * Whether `verb` is in the closed vocabulary. Not the verdict: `violations` is. A subject git wraps — `Revert "…"`, `fixup! …` — has no `verb` of its own and is judged by the subject inside the wrapper, and a generated merge subject or a commit staging only `[object]` paths is not judged at all, so either can read `false` here with no violations.
+   */
+  recognized: boolean;
+  violations: {
+    /**
+     * `scope-suffix` is separate from `unrecognized-verb` deliberately: it has a known cause and a known double cost, and saying so is the difference between a squiggle that teaches and one that scolds.
+     */
+    rule: "scope-suffix" | "unrecognized-verb" | "no-verb";
+    /**
+     * Read from the `unrecognized-verb` lint check rather than restated — all three rules are sub-cases of it. A consumer MUST render at this severity and not escalate: a squiggle stricter than the gate is an editor asserting a verdict nobody agreed to.
+     */
+    severity: "error" | "warn" | "info";
+    message: string;
+  }[];
+}
+/**
+ * `intersect run` only. The corpus the binding reads, and the version it was read at.
+ */
+export interface AnIntersectSubjectCorpus {
+  /**
+   * `.` for the repository's own corpus, otherwise the dependency's name.
+   */
+  corpus: string;
+  /**
+   * `local` for the repository's own corpus, `unpinned` for a path dependency or for a fetched one with no lock entry, otherwise the locked commit or sha256.
+   */
+  pin: string;
+}
+/**
+ * The rule corpus a binding reads its norms from, through one role.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_layer".
+ */
+export interface IntersectLayer {
+  /**
+   * The layer's dependency name.
+   */
+  corpus: string;
+  /**
+   * The role: `.yidam/roles/<role>/` in the layer.
+   */
+  role: string;
+  /**
+   * Always `unpinned`: a layer must be a live path dependency, which has no lock entry to pin it by.
+   */
+  pin: string;
+  files: IntersectFile[];
+}
+/**
+ * One role file the evaluation read, and its content hash. With the pins, enough to say which bytes the rows were computed from.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_file".
+ */
+export interface IntersectFile {
+  /**
+   * Relative to the role's corpus root.
+   */
+  path: string;
+  sha256: string;
+}
+/**
+ * One norm and the subject nodes its translated `selects` returned.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_norm".
+ */
+export interface IntersectNorm {
+  layer: string;
+  norm: string;
+  /**
+   * `aligned`: every term the query names is bound. `partial`: a predicate property is unbound, so the combinations that need it were dropped and `unasked` names them. `unaligned`: a class or relationship is unbound, so the query was not run and `applies_to` is empty.
+   */
+  alignment: "aligned" | "partial" | "unaligned";
+  /**
+   * `partial` only: the role properties the subject has no binding for. Absent otherwise.
+   */
+  unasked?: string[];
+  /**
+   * Subject node ids, sorted. A consumer MUST NOT read an empty list on an `unaligned` norm as the norm selecting nothing.
+   */
+  applies_to: string[];
+}
+/**
+ * Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_gap".
+ */
+export interface IntersectGap {
+  /**
+   * Listed in this order (RFC-0079 §9).
+   */
+  kind:
+    "unbound-term" | "unaligned-norm" | "missing-property" | "unbound-subject-class" | "empty-norm";
+  layer: string;
+  /**
+   * The role term at issue, or null when the gap is not about one.
+   */
+  term: string | null;
+  /**
+   * The subject class at issue, or null when the gap is not about one.
+   */
+  subject_class: string | null;
+  /**
+   * The norms the gap affects, sorted.
+   */
+  norms: string[];
+  /**
+   * `missing-property` only: the selected nodes that carry no value for the property. Absent otherwise.
+   */
+  nodes?: string[];
+}
+/**
+ * A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's. A failure fails both commands.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_failure".
+ */
+export interface IntersectFailure {
+  /**
+   * The layer's corpus. Absent on a failure under `roles[]`, which has no subject.
+   */
+  layer?: string;
+  /**
+   * The norm node's id in the rule corpus.
+   */
+  norm: string;
+  /**
+   * The query that was refused: the norm's `selects` as written, or its translation into the subject's terms.
+   */
+  query: string;
+  /**
+   * The query checker's refusal code.
+   */
+  code: string;
+  message: string;
+}
+/**
+ * One role in the repository's rule corpus, its norms checked against the role's own fixtures.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_role".
+ */
+export interface IntersectRole {
+  /**
+   * Always `.`: `intersect check` reads the roles of the corpus it runs in.
+   */
+  corpus: string;
+  role: string;
+  /**
+   * The role's own description, from `role.toml`.
+   */
+  description: string;
+  files: IntersectFile[];
+  norms: {
+    norm: string;
+    fixtures: {
+      /**
+       * The fixture file's stem.
+       */
+      fixture: string;
+      /**
+       * Fixture node ids the norm selected, sorted.
+       */
+      applies_to: string[];
+    }[];
+  }[];
+  failures: IntersectFailure[];
+}
+/**
+ * One binding evaluated: the shape `intersect run` emits at the top level, and each item of `intersect check`'s `intersections`.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_run".
+ */
+export interface IntersectRun {
+  /**
+   * The binding's name: `.yidam/intersections/<name>.toml`.
+   */
+  intersection: string;
+  subject: IntersectSubject;
+  layers: IntersectLayer[];
+  norms: IntersectNorm[];
+  gaps: IntersectGap[];
+  failures: IntersectFailure[];
+}
+/**
+ * The corpus the binding reads, and the version it was read at.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_subject".
+ */
+export interface IntersectSubject {
+  /**
+   * `.` for the repository's own corpus, otherwise the dependency's name.
+   */
+  corpus: string;
+  /**
+   * `local` for the repository's own corpus, `unpinned` for a path dependency or for a fetched one with no lock entry, otherwise the locked commit or sha256.
+   */
+  pin: string;
 }
 /**
  * Links from the artifact into `.yidam/`.

@@ -51,6 +51,7 @@ pub(crate) mod gather;
 mod index_push;
 // Ungated: every build parses `index-push`, and the one without the push refuses it.
 mod index_push_args;
+pub(crate) mod intersect;
 pub(crate) mod kuten;
 pub(crate) mod lint;
 mod log;
@@ -138,6 +139,7 @@ pub use index_build_args::IndexBuildArgs;
 pub use index_push_args::IndexPushArgs;
 pub use index_verify::IndexVerifyArgs;
 pub use init::{InitArgs, DEFAULT_CLASSES};
+pub use intersect::IntersectArgs;
 pub use kuten::KutenArgs;
 pub use lint::args::LintArgs;
 pub use lint::{

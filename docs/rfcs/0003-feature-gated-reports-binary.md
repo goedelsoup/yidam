@@ -135,7 +135,7 @@ So absent capabilities announce themselves and name the fix, instead of disappea
 
 **Confine `tokio` to `index`.** `main` was `#[tokio::main]` when this was written
 (`main.rs:132-133` at `7a6a9875`, the commit that added this RFC; since `96afd0ad` it is a
-plain function, [`main.rs:655-656`](../../yidam/cli/src/main.rs#L655-L656): *"fn main() { … if let Err(e) = run() {"*),
+plain function, [`main.rs:666-667`](../../yidam/cli/src/main.rs#L666-L667): *"fn main() { … if let Err(e) = run() {"*),
 but the only async commands were `index-build` (`cmd/index_build.rs:44` at `7a6a9875`, where it was
 `pub async fn index_build`; it is synchronous today) and the `tonpa` subtree
 ([`cmd/tonpa/mod.rs:53`](../../yidam/cli/src/cmd/tonpa/mod.rs#L53): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,

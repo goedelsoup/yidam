@@ -116,6 +116,8 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     ("gates", &[], Tell::Writes("README.md")),
     ("routes", &[], Tell::Writes("AGENTS.md")),
     ("graph", &["--format", "json"], Tell::Envelope),
+    // `--root` is the group's, before the subcommand; the runner puts it there.
+    ("intersect", &["check", "--format", "json"], Tell::Envelope),
     ("graph-check", &["--format", "json"], Tell::Envelope),
     // Behind the same `cfg` as the dispatch arm in `main.rs`. Where both features are on, which
     // the default build is, `index_push` resolves the root first thing and a directory that is

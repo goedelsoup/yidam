@@ -1325,22 +1325,65 @@ pub fn paths_of(
 
 /// Does a report schema declare `path`? Walks `properties` and `items` the way [`paths_of`] builds
 /// them, so the two notations are the same notation.
+///
+/// At each step it carries every subschema that applies there — the node, and whatever a local
+/// `$ref`, `oneOf`, `anyOf` or `allOf` folds into it — and a segment is declared when any of
+/// them declares it. `report_goldens.rs`'s `applicable` says why a set and not a recursion:
+/// `subject` is two shapes under one key, and `intersect`'s rows are `$defs` reached by `$ref`.
 pub fn declares(schema: &serde_json::Value, path: &str) -> bool {
-    let mut node = schema;
+    fn expand<'a>(
+        root: &'a serde_json::Value,
+        node: &'a serde_json::Value,
+        out: &mut Vec<&'a serde_json::Value>,
+    ) {
+        out.push(node);
+        if let Some(target) = node
+            .get("$ref")
+            .and_then(|r| r.as_str())
+            .and_then(|r| r.strip_prefix('#'))
+            .and_then(|pointer| root.pointer(pointer))
+        {
+            expand(root, target, out);
+        }
+        for keyword in ["oneOf", "anyOf", "allOf"] {
+            for branch in node
+                .get(keyword)
+                .and_then(|b| b.as_array())
+                .into_iter()
+                .flatten()
+            {
+                expand(root, branch, out);
+            }
+        }
+    }
+    fn step<'a>(
+        root: &'a serde_json::Value,
+        nodes: &[&'a serde_json::Value],
+        child: impl Fn(&'a serde_json::Value) -> Option<&'a serde_json::Value>,
+    ) -> Vec<&'a serde_json::Value> {
+        let mut out = Vec::new();
+        for node in nodes {
+            if let Some(next) = child(node) {
+                expand(root, next, &mut out);
+            }
+        }
+        out
+    }
+    let mut nodes = Vec::new();
+    expand(schema, schema, &mut nodes);
     for segment in path.split('.') {
         let (key, arrays) = match segment.split_once("[]") {
             Some((key, rest)) => (key, rest.matches("[]").count() + 1),
             None => (segment, 0),
         };
-        node = match node.get("properties").and_then(|p| p.get(key)) {
-            Some(child) => child,
-            None => return false,
-        };
+        nodes = step(schema, &nodes, |n| {
+            n.get("properties").and_then(|p| p.get(key))
+        });
         for _ in 0..arrays {
-            node = match node.get("items") {
-                Some(items) => items,
-                None => return false,
-            };
+            nodes = step(schema, &nodes, |n| n.get("items"));
+        }
+        if nodes.is_empty() {
+            return false;
         }
     }
     true

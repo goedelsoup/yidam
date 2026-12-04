@@ -29,14 +29,16 @@ import type { Envelope, Present, Row } from './reports.ts'
 /** One verb. `when` is the **When** column, or empty when no GRAPH.md was found. */
 export type Verb = Row<'verbs'>
 
-export type SubjectCheck = Exclude<YidamReportEnvelope['subject'], undefined>
+// `subject` is shared with `intersect run`, whose subject is a corpus and not a line: the
+// schema declares both as a `oneOf`, and `vocabulary --check` only ever emits this branch.
+export type SubjectCheck = Extract<Exclude<YidamReportEnvelope['subject'], undefined>, { text: string }>
 
 export type SubjectViolation = SubjectCheck['violations'][number]
 
 /** `vocabulary`, and `vocabulary --check`, which adds `subject`. */
 export type VocabularyReport = Envelope &
   Present<YidamReportEnvelope, 'source' | 'verbs' | 'drift'> &
-  Pick<YidamReportEnvelope, 'subject'>
+  { subject?: SubjectCheck }
 
 /**
  * Whether the cursor is in the verb position.
