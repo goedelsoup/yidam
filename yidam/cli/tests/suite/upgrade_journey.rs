@@ -142,8 +142,17 @@ fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
     let root: PathBuf = j.root();
     let bundle = template.join(FIXTURE).join("derived.bundle");
 
-    // The fixture, as provenance.toml says it is.
-    j.git(&["clone", "-q", &bundle.display().to_string(), "."]);
+    // The fixture, as provenance.toml says it is. The bundle carries `main` and no `HEAD`, so
+    // a clone without `-b` checks out whatever `init.defaultBranch` names, and on a machine
+    // with no setting that is `master`, which the bundle does not have.
+    j.git(&[
+        "clone",
+        "-q",
+        "-b",
+        "main",
+        &bundle.display().to_string(),
+        ".",
+    ]);
     let fixture_head = head(&mut j);
     j.expect(
         fixture_head == recorded_head(),
