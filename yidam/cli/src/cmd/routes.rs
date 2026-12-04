@@ -89,7 +89,7 @@ pub(crate) fn block(root: &Path) -> Result<String> {
 }
 
 pub(crate) fn parse(text: &str) -> Result<Routes> {
-    Ok(serde_yaml::from_str(text)?)
+    Ok(yidam_core::yaml::from_str(text)?)
 }
 
 /// The block's text, with every link reaching the prelude through `prefix`.

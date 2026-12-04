@@ -1118,7 +1118,7 @@ fn draft(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Draft>> {
     };
     nodes.push((
         format!("{dir}/gather-{name}.yml"),
-        serde_yaml::to_string(&node)?,
+        yidam_core::yaml::to_string(&node)?,
         label,
         settled.cites.iter().map(|c| c.package.clone()).collect(),
     ));
@@ -1142,7 +1142,7 @@ fn draft(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Draft>> {
         };
         nodes.push((
             format!("{dir}/gather-{name}-{}.yml", slug(&d.key)),
-            serde_yaml::to_string(&node)?,
+            yidam_core::yaml::to_string(&node)?,
             label,
             packages.into_iter().map(str::to_string).collect(),
         ));

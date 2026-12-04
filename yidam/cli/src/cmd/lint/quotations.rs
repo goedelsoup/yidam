@@ -467,8 +467,8 @@ mod tests {
 
     const MESSAGE: &str = "Therefore, a veto of this item\n  is in the public interest.\n";
 
-    fn yaml(s: &str) -> serde_yaml::Value {
-        serde_yaml::from_str(s).unwrap()
+    fn yaml(s: &str) -> yidam_core::yaml::Value {
+        yidam_core::yaml::from_str(s).unwrap()
     }
 
     /// A corpus with one `provision` node quoting `anchors`, a catalog entry recording the

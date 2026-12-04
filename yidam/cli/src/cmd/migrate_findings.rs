@@ -247,7 +247,7 @@ pub(crate) fn apply(root: &Path, corpus: &Path, report: &mut MigrateReport) -> a
         } else {
             Some(out.clone())
         };
-        if yaml.is_none_or(|y| serde_yaml::from_str::<serde_yaml::Value>(&y).is_err()) {
+        if yaml.is_none_or(|y| yidam_core::yaml::from_str::<yidam_core::yaml::Value>(&y).is_err()) {
             report
                 .blocked
                 .push(format!("{file}: the rewrite would not parse as YAML"));

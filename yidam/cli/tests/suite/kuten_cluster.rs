@@ -253,14 +253,14 @@ fn measured_members() -> Vec<Member> {
     let path = repo_root().join("yidam/prelude/kuten/inquiry/kuten.yml");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} is unreadable ({e})", path.display()));
-    let doc: serde_yaml::Value =
-        serde_yaml::from_str(&text).expect("the shipped inquiry profile is YAML");
+    let doc: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&text).expect("the shipped inquiry profile is YAML");
     let rows = doc
         .get("measured")
         .and_then(|m| m.get("members"))
         .cloned()
         .expect("the shipped profile records the members its bands were fitted from");
-    serde_yaml::from_value(rows).expect("`measured.members` is a list of raw counts")
+    yidam_core::yaml::from_value(rows).expect("`measured.members` is a list of raw counts")
 }
 
 /// **The proof obligation, on the numbers rather than on shapes standing in for them.**

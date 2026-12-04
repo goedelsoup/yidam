@@ -20,7 +20,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use serde_yaml::Value;
+use yidam_core::yaml::Value;
 
 use crate::corpus::Class;
 
@@ -321,7 +321,7 @@ fn declarations(rel: &str, text: &str) -> Option<Decls> {
     if class.malformed.is_some() {
         return None;
     }
-    let doc: Value = serde_yaml::from_str(text).ok()?;
+    let doc: Value = yidam_core::yaml::from_str(text).ok()?;
     let field = |name: &str| doc.get(name).cloned().unwrap_or(Value::Null);
     let entries = |name: &str| match doc.get(name) {
         Some(Value::Sequence(entries)) => entries.as_slice(),

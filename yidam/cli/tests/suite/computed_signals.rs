@@ -98,7 +98,7 @@ fn declared_signal_names(root: &Path) -> BTreeSet<String> {
     #[derive(serde::Deserialize, Default)]
     struct Table {
         #[serde(default)]
-        signals: Vec<serde_yaml::Mapping>,
+        signals: Vec<yidam_core::yaml::Mapping>,
     }
     let mut names = BTreeSet::new();
     let Ok(entries) = std::fs::read_dir(root.join(COMPUTED)) else {
@@ -108,7 +108,7 @@ fn declared_signal_names(root: &Path) -> BTreeSet<String> {
         let Ok(text) = std::fs::read_to_string(entry.path()) else {
             continue;
         };
-        let table: Table = serde_yaml::from_str(&text).unwrap_or_default();
+        let table: Table = yidam_core::yaml::from_str(&text).unwrap_or_default();
         for row in table.signals {
             for key in row.keys().filter_map(|k| k.as_str()) {
                 if key != "node" {

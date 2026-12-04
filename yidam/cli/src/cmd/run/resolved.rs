@@ -45,7 +45,7 @@
 
 use std::fmt::Write as _;
 
-use serde_yaml::Value;
+use yidam_core::yaml::Value;
 
 use crate::corpus::{resolve_target, Class, Node};
 

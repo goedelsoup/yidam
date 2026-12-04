@@ -10,9 +10,9 @@
 //! when two labels would be.
 
 use super::{Class, Node};
-use serde_yaml::Value;
 use std::fmt;
 use yidam_core::alias::{alias_verdicts, shape, Alias, AliasFault, AliasKind, AliasVerdict};
+use yidam_core::yaml::Value;
 
 use super::fold_label;
 

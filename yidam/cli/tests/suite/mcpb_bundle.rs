@@ -50,10 +50,10 @@ fn manifest(version: &str, platform: &str) -> Value {
     })
 }
 
-fn release_workflow() -> serde_yaml::Value {
+fn release_workflow() -> yidam_core::yaml::Value {
     let text = std::fs::read_to_string(repo_root().join(".github/workflows/release.yml"))
         .expect("reading release.yml");
-    serde_yaml::from_str(&text).expect("release.yml must parse as YAML")
+    yidam_core::yaml::from_str(&text).expect("release.yml must parse as YAML")
 }
 
 /// The targets the release builds, paired with the MCPB platform each is bundled for.
@@ -266,7 +266,7 @@ fn the_release_publishes_and_attests_the_bundle() {
 /// read past the comments that mention the key.
 #[test]
 fn the_bundle_channel_arms_itself_on_the_first_release_that_can_build_one() {
-    let wf: serde_yaml::Value = serde_yaml::from_str(
+    let wf: yidam_core::yaml::Value = yidam_core::yaml::from_str(
         &std::fs::read_to_string(repo_root().join(".github/workflows/install-channels.yml"))
             .expect("reading install-channels.yml"),
     )

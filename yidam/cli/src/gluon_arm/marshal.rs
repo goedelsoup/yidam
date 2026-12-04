@@ -234,16 +234,16 @@ fn id_of(rel: &str) -> String {
 /// empty string, which is a key the ontology cannot have declared and two such keys colliding
 /// with each other — the silent loss [`Value::Unrepresentable`] exists to refuse. Every scalar
 /// is rendered as written, and the shapes that are not scalars are rendered rather than dropped.
-fn key_of(k: &serde_yaml::Value) -> String {
+fn key_of(k: &yidam_core::yaml::Value) -> String {
     match k {
-        serde_yaml::Value::String(s) => s.clone(),
-        serde_yaml::Value::Bool(b) => b.to_string(),
-        serde_yaml::Value::Number(n) => n.to_string(),
-        serde_yaml::Value::Null => "~".to_string(),
+        yidam_core::yaml::Value::String(s) => s.clone(),
+        yidam_core::yaml::Value::Bool(b) => b.to_string(),
+        yidam_core::yaml::Value::Number(n) => n.to_string(),
+        yidam_core::yaml::Value::Null => "~".to_string(),
         // A sequence or a mapping used as a key. Legal YAML, not something an ontology declares,
         // and still better named than blank: the calculator that meets one should be able to
         // print what it met.
-        other => serde_yaml::to_string(other)
+        other => yidam_core::yaml::to_string(other)
             .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
             .unwrap_or_else(|e| format!("<unreadable key: {e}>")),
     }
@@ -277,15 +277,15 @@ fn signal_read(v: &serde_json::Value) -> Value {
 }
 
 /// One YAML value as far as [`Value`] can read it. See the module note.
-fn value_of(v: &serde_yaml::Value) -> Value {
+fn value_of(v: &yidam_core::yaml::Value) -> Value {
     match v {
-        serde_yaml::Value::Null => Value::Empty,
-        serde_yaml::Value::Bool(b) => Value::Flag(*b),
-        serde_yaml::Value::String(s) => Value::Text(s.clone()),
+        yidam_core::yaml::Value::Null => Value::Empty,
+        yidam_core::yaml::Value::Bool(b) => Value::Flag(*b),
+        yidam_core::yaml::Value::String(s) => Value::Text(s.clone()),
         // An integer stays an integer at the width gluon actually uses. A number too large for
         // even that — YAML admits a `u64` past `i64::MAX` — is a `Number`, which is lossy and
         // says so, rather than a wrap that does not.
-        serde_yaml::Value::Number(n) => match (n.as_i64(), n.as_f64()) {
+        yidam_core::yaml::Value::Number(n) => match (n.as_i64(), n.as_f64()) {
             (Some(i), _) => Value::Int(i),
             (None, Some(f)) => Value::Number(f),
             _ => Value::Unrepresentable,
@@ -403,9 +403,13 @@ pub(crate) fn project(
 /// Inbound, `Empty` is a property key written with no value and `Unrepresentable` is a shape no
 /// declared property type describes, and a calculator has to be able to see both rather than have
 /// them hidden. Outbound they say the script is emitting a signal it has no value for.
-fn signal_value(step: &str, place: &str, signal: &Signal) -> anyhow::Result<serde_yaml::Value> {
+fn signal_value(
+    step: &str,
+    place: &str,
+    signal: &Signal,
+) -> anyhow::Result<yidam_core::yaml::Value> {
     use anyhow::bail;
-    use serde_yaml::Value as Yaml;
+    use yidam_core::yaml::Value as Yaml;
 
     Ok(match &signal.value {
         Value::Text(s) => Yaml::from(s.clone()),
@@ -442,7 +446,7 @@ fn signal_value(step: &str, place: &str, signal: &Signal) -> anyhow::Result<serd
 /// produced, and it is the first time the producing side of the contract is in the binary that owns
 /// [`crate::computed::FORMAT_VERSION`].
 ///
-/// Built as a [`serde_yaml::Value`] and serialized, rather than `write!` by line. The reader is
+/// Built as a [`yidam_core::yaml::Value`] and serialized, rather than `write!` by line. The reader is
 /// `serde_yaml`, so the writer being anything else is two spellings of one format — and a signal
 /// whose value is `a: b` or `#` or an empty string is a quoting question a `printf` gets wrong once
 /// and then in every committed file.
@@ -472,7 +476,7 @@ fn signal_value(step: &str, place: &str, signal: &Signal) -> anyhow::Result<serd
 /// emitted none.
 pub(crate) fn render(step: &str, script: &str, computed: &Computed) -> anyhow::Result<String> {
     use anyhow::bail;
-    use serde_yaml::{Mapping, Value as Yaml};
+    use yidam_core::yaml::{Mapping, Value as Yaml};
 
     let mut rows = Vec::with_capacity(computed.signals.len());
     let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
@@ -574,7 +578,7 @@ pub(crate) fn render(step: &str, script: &str, computed: &Computed) -> anyhow::R
         root.insert(Yaml::from("summary"), Yaml::Mapping(summary));
     }
 
-    let body = serde_yaml::to_string(&Yaml::Mapping(root))?;
+    let body = yidam_core::yaml::to_string(&Yaml::Mapping(root))?;
     Ok(format!(
         "# Computed by the `{step}` calculator (RFC-0042's typed arm) and committed by `yidam run`.\n\
          # Recomputed from the corpus; edit the corpus, not this file.\n\
@@ -919,7 +923,7 @@ mod tests {
         let text = render("x", ".yidam/capabilities/x.glu", &computed).unwrap();
         let s = read_back("x", &["gage/one"], &text);
 
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+        let doc: yidam_core::yaml::Value = yidam_core::yaml::from_str(&text).unwrap();
         let summary = doc.get("summary").expect("the block is written");
         assert_eq!(
             summary.get("nodes").and_then(|v| v.as_i64()),
