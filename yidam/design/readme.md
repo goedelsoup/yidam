@@ -300,6 +300,25 @@ runs the other way: these files are the only source, and the claude.ai Design Sy
 artifact ([claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr](https://claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr)) is generated from them, read-only and code-synced.
 `design_system.rs` fails if design-tool output lands back here.
 
+### Re-syncing the artifact
+
+After a change here lands on `main`, rebuild the artifact from it:
+
+1. Read `project/design-system.json` from the artifact and save it, for example to
+   `/tmp/live-index.json`. It holds the logo records, which point at uploaded blobs that
+   nothing here can recreate.
+2. `mise run design-sync /tmp/ds --index /tmp/live-index.json`. This runs
+   `scripts/design-sync.mjs`, which writes the artifact's `project/` tree to `/tmp/ds`:
+   tokens, fonts, the component bundle, a preview and README per component, and the index
+   with only `lastChange` rewritten. It then renders every preview against the bundle and
+   exits non-zero if one throws. It needs `npm ci` in `yidam/editors/web`, for React.
+3. Publish `/tmp/ds/project` to the artifact with the claude.ai artifact tools, for example
+   from Claude Code: `publish_files` in `patch` mode, `project/design-system.json` last. The
+   script does not publish, because nothing in this repository holds a claude.ai credential.
+
+`meta.source` in `tokens.json` records the commit the tree was built from, so build from a
+clean checkout of `main`. The script warns when `yidam/design` has uncommitted changes.
+
 ---
 
 ## Importing

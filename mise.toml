@@ -651,6 +651,15 @@ run = [
 # Both tasks need `rsvg-convert` (librsvg): the generator only for the Marketplace PNG, the
 # guard for all of it, because the gate is measured on real renders rather than argued about.
 
+[tasks.design-sync]
+# yidam/design is the only source of the claude.ai Design System artifact (#520). This builds
+# the artifact's `project/` tree into the given directory and smoke-renders every preview; the
+# publish itself goes through the claude.ai artifact tools (yidam/design/readme.md, "Re-syncing
+# the artifact"). esbuild is pinned here because no workspace depends on it.
+description = "Build the Design System artifact's project tree from yidam/design: `mise run design-sync <out-dir> [--index <live index>]`."
+tools = { "npm:esbuild" = "0.27.7" }
+run = "node scripts/design-sync.mjs"
+
 [tasks.mark-generate]
 description = "Regenerate every logo asset from one geometry, and the Marketplace PNG from its SVG."
 run = [
