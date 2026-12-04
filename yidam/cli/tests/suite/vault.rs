@@ -3486,6 +3486,68 @@ fn materialize_names_two_artifacts_of_one_extension_by_digest_and_a_rerun_replac
     );
 }
 
+/// **A cached artifact whose bytes no longer match its digest is not placed (#2164).** The cache
+/// still counts it as held, so `pull` fetches nothing; `materialize` re-hashes it, removes the
+/// file an earlier run linked to it, names the cache's copy, and fails with `verify`'s remedy.
+/// The intact artifact beside it is placed as before.
+#[test]
+fn materialize_refuses_a_damaged_artifact_and_removes_its_earlier_file() {
+    let (_store, tmp, cache) = materializing();
+    let paper = cached(tmp.path(), &cache, b"%PDF-1.4 a paper");
+    let data = cached(tmp.path(), &cache, b"a,b\n1,2\n");
+    entry(
+        tmp.path(),
+        "paper",
+        &paper,
+        "    media_type: application/pdf\n",
+    );
+    entry(tmp.path(), "data", &data, "    media_type: text/csv\n");
+    run(tmp.path(), &cache, &["vault", "materialize"]).ok();
+    let placed = tmp.path().join(".yidam/vault/paper/paper.pdf");
+    assert!(placed.is_file());
+
+    // Damage the cache's copy in place, as a disk fault or a hand edit would.
+    let copy = cache.join("sha256").join(&paper[..2]).join(&paper);
+    std::fs::write(&copy, b"not the paper").unwrap();
+
+    let r = run(tmp.path(), &cache, &["vault", "materialize"]);
+    r.failed();
+    assert_eq!(r.stdout, ".yidam/vault/data/data.csv\n");
+    assert!(
+        r.stderr.contains(&format!(
+            "damaged  {paper}\n         hashes to {}\n         at {}\n         not placed at \
+             .yidam/vault/paper/paper.pdf; the copy an earlier run placed there was removed\n",
+            {
+                use sha2::Digest as _;
+                hex::encode(sha2::Sha256::digest(b"not the paper"))
+            },
+            copy.display()
+        )),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        r.stderr.contains(
+            "\n1 materialized; 0 not cached (`yidam vault pull` fetches them); 1 damaged (not \
+             placed)\n"
+        ),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        r.stderr.contains(
+            "1 cached artifact does not match the name it is filed under. Delete it and fetch \
+             again"
+        ),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        !placed.exists(),
+        "the damaged bytes are not left under the entry's name"
+    );
+}
+
 /// The refusal says nothing on stdout and writes nothing, not even the directory it names.
 #[test]
 fn materialize_refused_prints_no_path_and_writes_nothing() {

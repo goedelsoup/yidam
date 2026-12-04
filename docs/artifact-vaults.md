@@ -162,7 +162,8 @@ Content addressing is right for storage and useless for opening. `yidam vault ma
 hardlinks cached artifacts into `.yidam/vault/<entry slug>/<slug>.<ext>` so a person, a
 connector, or a PDF reader has a real file with a real name. It refuses to write until
 `.yidam/vault/` is ignored by git — a licensed document in a tracked path is the leak `push`
-refuses, arriving through `git add -A` instead.
+refuses, arriving through `git add -A` instead. It also refuses a cached artifact whose bytes no
+longer match its digest. It names that copy, to delete and fetch again.
 
 `yidam vault gc` reports cached artifacts no committed file names, and deletes nothing until
 `--yes`. Read the list first: the cache is shared by every yidam repository on this machine, so
