@@ -1,0 +1,9 @@
+{
+  "tool": "get_node",
+  "why": "A node that declares no alias answers `aliases: []`. The key is required, so a caller never has to tell an empty list from a server too old to say (contract 0.44.0).",
+  "call": { "id": "concept/traversal" },
+  "expect": {
+    "fields": ["aliases"],
+    "count": { "aliases": 0 }
+  }
+}

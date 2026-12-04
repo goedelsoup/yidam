@@ -1,4 +1,4 @@
-use yidam_core::{corpus, embed, git, graph, markers, ontology, uri};
+use yidam_core::{alias, corpus, embed, git, graph, markers, ontology, uri};
 
 fn fixture_dir(function: &str) -> std::path::PathBuf {
     // CARGO_MANIFEST_DIR = yidam/sdks/rust/
@@ -503,5 +503,38 @@ fn parity_split_passages() {
             expected,
             "{description}"
         );
+    }
+}
+
+// ── read_aliases ──────────────────────────────────────────────────────────────
+
+/// The aliases are compared as parsed JSON, for `parse_instance`'s reason. Each name is kept as
+/// written: how two names compare is the CLI's. Fixtures write no `yes`, `no`, `on` or `off`
+/// alias: PyYAML reads those as booleans, which is `parse_instance`'s out-of-contract scalar.
+#[test]
+fn parity_read_aliases() {
+    let fixtures = load_fixtures("read_aliases");
+    assert!(!fixtures.is_empty(), "no read_aliases fixtures found");
+
+    for fx in &fixtures {
+        let description = fx["description"].as_str().unwrap_or("");
+        let input = &fx["input"];
+        let names: Vec<String> = input["alias_properties"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{description}: [input] declares no `alias_properties`"))
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        let instance = corpus::parse_instance(input["content"].as_str().unwrap());
+        let got: Vec<serde_json::Value> = alias::read_aliases(&instance, &names)
+            .iter()
+            .map(alias::Alias::to_json)
+            .collect();
+
+        let want: serde_json::Value =
+            serde_json::from_str(fx["expected"]["aliases"].as_str().unwrap())
+                .unwrap_or_else(|e| panic!("{description}: fixture aliases are not JSON: {e}"));
+
+        assert_eq!(serde_json::Value::Array(got), want, "{description}");
     }
 }

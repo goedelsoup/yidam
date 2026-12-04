@@ -1,0 +1,25 @@
+function = "read_aliases"
+description = "An entry that cannot be read is dropped and the rest are kept: a number, a list, an unknown kind, no name, a name that is not text, an unknown key, a name that is empty or whitespace alone"
+
+[input]
+alias_properties = []
+content = """
+aliases:
+  - 1984
+  - [UAW]
+  - {name: Auto Workers, kind: nickname}
+  - {kind: former}
+  - {name: 12}
+  - {name: Auto Workers, note: x}
+  - "  "
+  - "\t "
+  - ""
+  - kept
+"""
+
+[expected]
+aliases = """
+[
+  {"name": "kept", "kind": null, "property": null}
+]
+"""

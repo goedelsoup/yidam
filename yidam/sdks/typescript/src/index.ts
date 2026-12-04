@@ -1,3 +1,4 @@
+export * from './alias.ts'
 export * from './corpus.ts'
 export * from './embed.ts'
 export * from './git.ts'

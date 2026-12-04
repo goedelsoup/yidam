@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from yidam_core import corpus, embed, git, graph, markers, ontology, uri
+from yidam_core import alias, corpus, embed, git, graph, markers, ontology, uri
 
 FIXTURES_DIR = Path(__file__).parent.parent.parent.parent / "parity" / "fixtures"
 
@@ -239,3 +239,19 @@ def test_parity_split_passages():
         inp = fx["input"]
         got = embed.split_passages(inp["label"], inp["text"], inp["max_chars"])
         assert got == fx["expected"]["passages"], fx["description"]
+
+
+def test_parity_read_aliases():
+    """Compared as parsed JSON. Each name is kept as written: how two names compare is the CLI's.
+
+    Fixtures write no ``yes``, ``no``, ``on`` or ``off`` alias: PyYAML reads those as booleans,
+    which is ``parse_instance``'s out-of-contract scalar.
+    """
+    fixtures = load_fixtures("read_aliases")
+    assert fixtures, "no read_aliases fixtures"
+    for fx in fixtures:
+        inp = fx["input"]
+        assert "alias_properties" in inp, f"{fx['description']}: [input] declares no `alias_properties`"
+        got = alias.read_aliases(corpus.parse_instance(inp["content"]), inp["alias_properties"])
+        want = json.loads(fx["expected"]["aliases"])
+        assert [vars(a) for a in got] == want, fx["description"]

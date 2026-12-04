@@ -367,7 +367,7 @@ scalar — no ctrl-click, no completion, no hover.
   Nothing surfaced reverse traversal for corpus nodes: `used-by` covers catalog entries only,
   and `orphan-in` reports the *absence* of inbound edges without ever naming the present ones.
 - **Hover** — the target's label, class, degree in both directions, and description.
-- **Completion** on `relationship:` and on `target:`.
+- **Completion** on `relationship:` and on `target:`. A `target:` also matches a node's `aliases:` (RFC-0076), and names the alias that matched.
 - **New node** — class, label, filename, description, then **its first edge**. Cancelling at
   that step writes nothing: a node with no outgoing edge is a lint error the moment it
   exists, so a command that scaffolded one would be offering to break the gate.

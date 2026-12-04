@@ -1,0 +1,13 @@
+{
+  "tool": "get_node",
+  "why": "`get_node` serves the other names a node goes by, as `aliases` (contract 0.44.0, RFC-0076). It holds the entries `lint` keeps: the node's own `aliases:`, then its class's `alias_properties:` values. Each is its name as written, and its kind when it declares one. `knowledge-graph` keeps one, `KG`, an abbreviation. A node that declares none answers an empty list, never a missing key.",
+  "call": { "id": "concept/knowledge-graph" },
+  "expect": {
+    "fields": ["aliases"],
+    "count": { "aliases": 1 },
+    "equalsAt": {
+      "aliases.0.name": "KG",
+      "aliases.0.kind": "abbreviation"
+    }
+  }
+}

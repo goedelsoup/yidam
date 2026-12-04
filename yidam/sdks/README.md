@@ -57,10 +57,11 @@ yidam/sdks/
 
 ## Modules
 
-Each SDK exports the same eight modules.
+Each SDK exports the same nine modules.
 
 | Module | What it holds |
 |---|---|
+| `alias` | `Alias`, `AliasKind`; the other names a node or class declares, each as written (RFC-0076) |
 | `corpus` | `CorpusInstance`, `CorpusLink`, `ExternalCitation`, `Refusal`, `NotRefusal`, `Withheld`; `parse_instance` and the JSON form |
 | `embed` | `EmbedFields`; the text a node is embedded as, and its split into passages |
 | `git` | `CommitKind`, `CommitEvent`; commit classification and the verb vocabulary |
@@ -70,7 +71,7 @@ Each SDK exports the same eight modules.
 | `prose` | `ALWAYS`; what a node says, given the keys its class declared |
 | `uri` | `Kind`, `Reference`; the reference grammar of RFC-0032 |
 
-The TypeScript `exports` map lists these eight as `@yidam/core/<module>`, and `.` re-exports
+The TypeScript `exports` map lists these nine as `@yidam/core/<module>`, and `.` re-exports
 all of them. The Rust crate declares them as `pub mod` in `src/lib.rs`, and the Python
 package imports them in `yidam_core/__init__.py`.
 
@@ -283,6 +284,7 @@ and that directory disagree. Signatures are in Rust form.
 | `reference_conforms` | `(r: &Reference) -> bool`. Whether every segment is a slug, so it needs no escaping in any rendering, and whether its fragment names something for its kind. |
 | `compose_embed_text` | `(inst: &CorpusInstance, fields: &EmbedFields) -> String`. Compose the one string a node is embedded as, from the node and the three field lists its class declared: `prose_keys`, `prose_properties`, `retrievable_properties`. |
 | `split_passages` | `(label: &str, text: &str, max_chars: usize) -> Vec<String>`. Split a composed embed text into passages no longer than a character budget, each led by the node's label (RFC-0060). `PASSAGE_MAX_CHARS` is the shipped budget. |
+| `read_aliases` | `(inst: &CorpusInstance, alias_properties: &[String]) -> Vec<Alias>`. The node's other names: its own `aliases:`, then the values of the properties its class names in `alias_properties:`, each as written (RFC-0076). An entry that cannot be read is dropped. Duplicates and an alias equal to the label are kept for the caller to judge. |
 
 Each fixture is a TOML file pairing one of these functions with an input and its canonical
 output. Each SDK's test suite loads every fixture directory and compares its own answer.
@@ -413,6 +415,14 @@ pub fn parse_class(name: &str, content: &str) -> Result<OntologyClass, ClassPars
 pub fn source_classes(classes: &[OntologyClass]) -> BTreeSet<String>
 pub fn compile_class_schema(class: &OntologyClass) -> Value
 
+// yidam_core::alias — the other names a node or class declares (RFC-0076)
+pub enum AliasKind { Former, Abbreviation }
+pub struct Alias { pub name, pub kind, pub property }
+pub enum AliasFault { NotAList, NotAnEntry, NameMissing, NameNotAString, NameEmpty, KindUnknown, UnknownKey, NotAString }
+pub struct AliasVerdict { pub property, pub index, pub judgement: Result<Alias, AliasFault> }
+pub fn alias_verdicts(aliases: Option<&Value>, properties: Option<&Mapping>, alias_properties: &[String]) -> Vec<AliasVerdict>
+pub fn read_aliases(inst: &CorpusInstance, alias_properties: &[String]) -> Vec<Alias>
+
 // yidam_core::prose — what a node says, given the keys its class declared
 pub const ALWAYS: &str = "description"
 pub fn of<'a>(inst: &'a CorpusInstance, keys: &[String], properties: &[String]) -> Vec<(String, &'a str)>
@@ -505,6 +515,11 @@ export function parseClass(name: string, content: string): OntologyClass  // thr
 export function sourceClasses(classes: OntologyClass[]): Set<string>
 export function compileClassSchema(cls: OntologyClass): Record<string, unknown>
 
+// @yidam/core/alias — the other names a node or class declares (RFC-0076)
+export type AliasKind = 'former' | 'abbreviation'
+export interface Alias { name, kind, property }
+export function readAliases(inst: CorpusInstance, aliasProperties: string[]): Alias[]
+
 // @yidam/core/prose — what a node says, given the keys its class declared
 export const ALWAYS = 'description'
 export function proseOf(inst: CorpusInstance, keys: string[], properties: string[]): [string, string][]
@@ -575,6 +590,16 @@ def source_classes(classes: list[OntologyClass]) -> set[str]: ...
 def compile_class_schema(cls: OntologyClass) -> dict: ...
 # Also OntologyClass, OntologyProperty, OntologyEdge, OntologyMetric,
 # ClassParseError (a ValueError), LIST_ITEM_TYPES and CLAIM_TOKENS.
+
+# yidam_core.alias — the other names a node or class declares (RFC-0076)
+KINDS = ("former", "abbreviation")
+@dataclass
+class Alias:
+    name: str
+    kind: str | None
+    property: str | None
+
+def read_aliases(inst, alias_properties: list[str]) -> list[Alias]: ...
 
 # yidam_core.prose — what a node says, given the keys its class declared
 ALWAYS = "description"

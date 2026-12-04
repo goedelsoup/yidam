@@ -51,7 +51,14 @@ export type GraphLink = Exclude<SchemaNode['links'], undefined>[number]
  * it marks these optional; `graph` emits every one. `node` is corpus-relative — a node's
  * identity throughout.
  */
-export type GraphNode = Present<SchemaNode, 'node' | 'class' | 'label' | 'description' | 'links'>
+export type GraphNode = Present<SchemaNode, 'node' | 'class' | 'label' | 'description' | 'links'> & {
+  /**
+   * Other names the node declares (RFC-0076). Absent from a report whose binary predates the
+   * field, and read defensively through `aliasesOfRow`: an entry the CLI would lint is ignored
+   * here, not an error.
+   */
+  aliases?: unknown
+}
 
 type SchemaProperty = SchemaClass['properties'][number]
 
@@ -227,10 +234,62 @@ export function hoverFor(graph: GraphReport, id: string): string | null {
 
 // ── completion ───────────────────────────────────────────────────────────────
 
+/** One other name a node declares. `kind` is `former`, `abbreviation`, or absent. */
+export interface Alias {
+  name: string
+  kind?: string
+}
+
+/**
+ * The usable entries of a node's `aliases`: a non-empty string, or a map with a non-empty
+ * string `name` and an optional string `kind`. Anything else is dropped silently — `lint`
+ * reports it, and an editor that threw on a half-typed entry would be worse than one that
+ * skipped it.
+ */
+export function aliasesOfRow(raw: unknown): Alias[] {
+  if (!Array.isArray(raw)) return []
+  const out: Alias[] = []
+  for (const e of raw) {
+    if (typeof e === 'string') {
+      if (e.trim()) out.push({ name: e })
+    } else if (e && typeof e === 'object' && !Array.isArray(e)) {
+      const { name, kind } = e as { name?: unknown; kind?: unknown }
+      if (typeof name !== 'string' || !name.trim()) continue
+      out.push(typeof kind === 'string' && kind ? { name, kind } : { name })
+    }
+  }
+  return out
+}
+
+/** How an alias reads in a completion's `detail`. */
+export function aliasLabel(a: Alias): string {
+  return a.kind === 'former' ? `former name: ${a.name}` : `alias: ${a.name}`
+}
+
+/**
+ * The alias `typed` matches, if any: a case-insensitive substring match, the first by
+ * declaration order. `undefined` for empty input, so an unfiltered list gains no noise.
+ */
+export function matchedAlias(c: Candidate, typed: string): Alias | undefined {
+  const t = typed.trim().toLowerCase()
+  if (!t) return undefined
+  return c.aliases?.find((a) => a.name.toLowerCase().includes(t))
+}
+
+/**
+ * What VS Code filters on: the label, unchanged, then every alias. A node with no aliases
+ * gets its label back, so matching is as it was.
+ */
+export function filterTextOf(c: Candidate): string {
+  return c.aliases?.length ? [c.label, ...c.aliases.map((a) => a.name)].join(' ') : c.label
+}
+
 export interface Candidate {
   label: string
   detail: string
   documentation: string
+  /** Other names of the node this offers (RFC-0076); absent when it declares none. */
+  aliases?: Alias[]
   /** 0 sorts first. Declared beats observed beats everything. */
   rank: number
 }
@@ -320,7 +379,14 @@ export function targetCandidates(graph: GraphReport, fromId: string, relationshi
     if (id === fromId) return
     const existing = candidates.get(id)
     if (existing && existing.rank <= rank) return
-    candidates.set(id, { label: relativeFrom(fromId, id), detail, documentation, rank })
+    const aliases = aliasesOfRow(nodeById(graph, id)?.aliases)
+    candidates.set(id, {
+      label: relativeFrom(fromId, id),
+      detail,
+      documentation,
+      rank,
+      ...(aliases.length ? { aliases } : {}),
+    })
   }
 
   for (const edge of declared) {

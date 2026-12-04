@@ -1,0 +1,21 @@
+function = "read_aliases"
+description = "Two entries that differ only in case or punctuation are both kept, and so is one equal to the label: those are findings, and the reader does not hide them"
+
+[input]
+alias_properties = []
+content = """
+label: UAW
+aliases:
+  - U.A.W.
+  - uaw
+  - UAW
+"""
+
+[expected]
+aliases = """
+[
+  {"name": "U.A.W.", "kind": null, "property": null},
+  {"name": "uaw", "kind": null, "property": null},
+  {"name": "UAW", "kind": null, "property": null}
+]
+"""

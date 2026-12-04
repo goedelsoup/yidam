@@ -388,6 +388,16 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::metric_declaration_invalid(i.classes()),
     },
     Entry {
+        spec: &checks::ALIAS_DECLARATION_INVALID,
+        asked: Asked::Always,
+        run: |i| checks::alias_declaration_invalid(i.nodes(), i.classes()),
+    },
+    Entry {
+        spec: &checks::ALIAS_COLLIDES,
+        asked: Asked::Always,
+        run: |i| checks::alias_collides(i.nodes(), i.classes()),
+    },
+    Entry {
         spec: &checks::METRIC_SUMS_A_RATIO,
         asked: Asked::Always,
         run: |i| checks::metric_sums_a_ratio(i.classes()),

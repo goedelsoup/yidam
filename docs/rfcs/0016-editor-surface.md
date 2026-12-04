@@ -84,7 +84,7 @@ gating against `.yidam/lint-baseline.yml`
 ([`lint/mod.rs`](../../yidam/cli/src/cmd/lint/mod.rs), and the rationale in its module doc:
 conflating the two "produces a gate that is either permanently red or permanently ignored").
 Two distinct things fail it — a violation not in the baseline, and a baseline entry that no
-longer occurs ([`lint/mod.rs:1305`](../../yidam/cli/src/cmd/lint/mod.rs#L1305): *"the baseline is stale"*).
+longer occurs ([`lint/mod.rs:1315`](../../yidam/cli/src/cmd/lint/mod.rs#L1315): *"the baseline is stale"*).
 
 An extension that renders every finding as an Error reproduces exactly the failure the baseline
 was designed to prevent, one layer up: a Problems panel permanently full of inherited debt is a
@@ -103,7 +103,7 @@ is quiet and delayed: the edit works locally, survives review, and disappears at
 ### The one editor integration that exists is a copy-paste
 
 `yidam schema --settings` prints a `yaml.schemas` mapping for the user to paste into
-`.vscode/settings.json` ([`editor_settings_for`](../../yidam/cli/src/cmd/schema.rs#L931)).
+`.vscode/settings.json` ([`editor_settings_for`](../../yidam/cli/src/cmd/schema.rs#L981)).
 It works, and it is the whole of the editor story. It requires a third-party extension, a manual
 step at genesis, and a second manual step whenever the schema set changes. The doc comment on
 `editor_settings` names Neovim and Helix as targets too — a signal worth keeping (see Phase 3).
@@ -295,7 +295,7 @@ rewritten in one transaction, refused outright if any edge would dangle. That cl
 the docs warn about three times and currently guard zero times.
 
 And it is how Neovim and Helix get all of this for free — users the codebase already names in
-[`editor_settings`](../../yidam/cli/src/cmd/schema.rs#L921-L926). The VS Code extension did not
+[`editor_settings`](../../yidam/cli/src/cmd/schema.rs#L971-L976). The VS Code extension did not
 become a thin LSP client. It keeps its own providers beside the views, decorations, and SCM
 integration that are genuinely VS Code-shaped. The server answers the same requests for every
 other editor, completion included, and the two ranking copies read one shared fixture.

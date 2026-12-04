@@ -1,0 +1,12 @@
+function = "read_aliases"
+description = "An aliases key that is not a list yields no aliases rather than one: the reader does not guess"
+
+[input]
+alias_properties = []
+content = """
+label: United Auto Workers
+aliases: UAW
+"""
+
+[expected]
+aliases = "[]"

@@ -1,0 +1,13 @@
+{
+  "tool": "licensed_edges",
+  "capability": "ontology",
+  "why": "`licensed_edges` resolves a `class` argument by name, then by kept alias (contract 0.44.0, RFC-0076). `idea` names `concept`, so the answer is `concept`'s edges, under its own name. It also lists the class's other names as `aliases`, so an agent about to write a link sees what else the class is called.",
+  "call": { "class": "idea" },
+  "expect": {
+    "equals": { "class": "concept", "declares_edges": true, "class_resolved_from": "idea" },
+    "nonEmpty": ["edges"],
+    "count": { "aliases": 1 },
+    "equalsAt": { "aliases.0.name": "idea" },
+    "absentAt": ["aliases.0.kind"]
+  }
+}

@@ -32,6 +32,44 @@ fn non_empty_string() -> Value {
     json!({ "type": "string", "minLength": 1 })
 }
 
+/// The `aliases:` shape, on a node and on a class alike (RFC-0076).
+///
+/// The schema states the entry's form, and `alias-declaration-invalid` judges what a shape
+/// cannot: a name of punctuation alone, a name equal to the label, a repeat.
+fn aliases(owner: &str) -> Value {
+    json!({
+        "type": "array",
+        "default": [],
+        "description": format!(
+            "Other names {owner} goes by, beside its label (RFC-0076): a former name, an \
+             abbreviation, a variant spelling. Each is a string, or a `name` with a `kind`. \
+             Names are compared as labels are, with case and prose punctuation folded; \
+             `alias-declaration-invalid` reports an entry equal to the label or to another \
+             entry."
+        ),
+        "items": {
+            "oneOf": [
+                non_empty_string(),
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": non_empty_string(),
+                        "kind": {
+                            "type": "string",
+                            "enum": ["former", "abbreviation"],
+                            "description": "`former` for a name it used to have, \
+                                            `abbreviation` for a shortened form. Left out \
+                                            for any other variant."
+                        }
+                    },
+                    "required": ["name"],
+                    "additionalProperties": false
+                }
+            ]
+        }
+    })
+}
+
 /// The shape a value of `type: claim` may take — one standing, or a list of them.
 ///
 /// **Not an `enum`, and the reason is that the reader is not one either.**
@@ -71,6 +109,7 @@ pub fn corpus_node_schema() -> Value {
             "class": non_empty_string(),
             "label": non_empty_string(),
             "description": non_empty_string(),
+            "aliases": aliases("this node"),
             "properties": {
                 "type": "object",
                 "default": {},
@@ -540,6 +579,17 @@ pub fn corpus_ontology_schema() -> Value {
                     "required": ["name", "aggregate"],
                     "additionalProperties": false
                 }
+            },
+            "aliases": aliases("this class"),
+            "alias_properties": {
+                "type": "array",
+                "default": [],
+                "description": "Properties whose values are further names of each instance \
+                                (RFC-0076): a ticker, a former name kept as data. Each names a \
+                                property this class declares, of type `string` or a `list` of \
+                                `string`, and not `retrievable:`. An instance's values there \
+                                are read as its aliases, under the same rules.",
+                "items": non_empty_string()
             }
         },
         "required": ["class", "label", "description"],

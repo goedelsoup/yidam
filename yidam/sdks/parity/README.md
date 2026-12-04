@@ -21,6 +21,7 @@ is a build error — `mise run parity` enforces it before running any SDK tests.
 | `reference_conforms` | Whether every segment of a `Reference` is a slug, so it needs no escaping in any rendering — and whether its fragment names something, per kind |
 | `compose_embed_text` | Compose the one string a node is embedded as, out of the node and the three field lists its class declared |
 | `split_passages` | Split a composed embed text into passages no longer than a character budget, each led by the node's label (RFC-0060) |
+| `read_aliases` | Read a node's other names — its `aliases:` and the properties its class names in `alias_properties:` — each kept as written (RFC-0076) |
 
 The parity surface is versioned in [`VERSION`](VERSION). Any change to a function's
 contract — input shape, output shape, or classification logic — requires bumping this
@@ -63,6 +64,13 @@ languages can agree on it; lengths are Unicode scalar values, which TypeScript h
 `Array.from` rather than `.length`, and `a-character-outside-the-bmp-counts-once.toml` is there to
 catch the difference. A cut is a space or a tab and nothing else, because each language's idea
 of whitespace differs past ASCII.
+
+**`read_aliases` reads names and does not compare them.** RFC-0076 lets a node declare its other
+spellings, and an embedding text written in any language lists them. So which entries are names,
+and in what order, is held here. Each name is kept exactly as written. Whether two names are one is
+the CLI's question, answered by the fold its label checks use, and no SDK repeats it. A name that
+is empty or `White_Space` alone is dropped. The fixtures write no `yes`, `no`, `on` or `off` alias:
+PyYAML reads those as booleans, the out-of-contract scalar `parse_instance` already names.
 
 **`references:` is a named field, not a key that survives `extra`.** A node's reference to a thing
 that is not a node — an issue, a crate, a catalog entry — goes in `references:`, as a **string** in

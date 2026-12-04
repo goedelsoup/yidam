@@ -1,0 +1,27 @@
+function = "read_aliases"
+description = "The class's alias properties are read after aliases, in the order the class lists them; a string is one name, a list is many, a non-string entry is dropped, an absent or null property is none, and a property the class does not name is not read"
+
+[input]
+alias_properties = ["formerly", "ticker", "absent", "empty"]
+content = """
+label: Acme Corporation
+aliases: [Acme]
+properties:
+  ticker: ACME
+  formerly:
+    - Acme Widget Co.
+    - 4
+    - Acme Holdings
+  empty: null
+  motto: Acme Forever
+"""
+
+[expected]
+aliases = """
+[
+  {"name": "Acme", "kind": null, "property": null},
+  {"name": "Acme Widget Co.", "kind": null, "property": "formerly"},
+  {"name": "Acme Holdings", "kind": null, "property": "formerly"},
+  {"name": "ACME", "kind": null, "property": "ticker"}
+]
+"""

@@ -1,0 +1,12 @@
+function = "read_aliases"
+description = "A node that writes no aliases, or writes null, has none"
+
+[input]
+alias_properties = ["ticker"]
+content = """
+label: Acme Corporation
+aliases: null
+"""
+
+[expected]
+aliases = "[]"

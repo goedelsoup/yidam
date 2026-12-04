@@ -1,0 +1,4 @@
+class: notion
+label: Notion
+description: A second class whose name the concept class also claims as an alias.
+edges: []

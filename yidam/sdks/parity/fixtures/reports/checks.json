@@ -60,6 +60,14 @@
     "rationale": "A `metrics:` entry names a `count` of the class's instances, or the `sum`, `avg`, `min` or `max` of one `number` property, optionally split `by` one `string` property. An entry with no name, an aggregate outside the five, an `over` or `by` naming no property of the right type, or a name a property or another metric already has, is a figure nobody can compute or tell apart. Each entry is judged alone, and a reported entry is not exported; the rest of the class is unaffected (RFC-0071)."
   },
   {
+    "id": "alias-declaration-invalid",
+    "rationale": "`aliases:` lists the other names a node or a class goes by, each a string or a `{name, kind}` with `kind` `former` or `abbreviation`. An entry that is not one of those, an empty name or punctuation alone, or a name equal to the label or to an earlier entry once case and prose punctuation fold as labels do, adds no name anything can find it by. A class's `alias_properties:` names `string` or list-of-`string` properties it declares, and not `retrievable:` ones. An instance's finding is a warning; a class's is an error, because every instance reads it (RFC-0076)."
+  },
+  {
+    "id": "alias-collides",
+    "rationale": "An alias is a name its node or class is found by. An instance's alias equal to the label, an alias or the slug of another instance of its class, once case and prose punctuation fold as labels do, finds two nodes, and a search by it cannot say which was meant. A class's alias equal to the name, the label or an alias of another class makes a class argument ambiguous. Instances are compared within their class, classes with classes, and never one with the other, so `Mercury` the planet and the element are two names. An entry `alias-declaration-invalid` reports is not compared. An instance's finding is a warning, because two people can share a name; a class's is an error, because no two classes are meant to (RFC-0076)."
+  },
+  {
     "id": "metric-sums-a-ratio",
     "rationale": "A sum of percentages or ratios is almost always a number with no meaning: two regions at 40% are not at 80%. A `sum` metric whose `over` property declares `unit: percent`, `%` or `ratio` is reported; `avg`, `min` and `max` over one are not. A warning, not an error, because a closed list of units can be wrong both ways: it cannot see a ratio declared with no unit, and the metric it reports is still valid and still exported (RFC-0071)."
   },

@@ -285,20 +285,29 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// **53 words in `GRAPH.md`**: the paragraph after the sink classes naming `withholds:`, its
 /// `relationship:` and `span:`, and that a span the prose does not hold withholds nothing. All
 /// four moved by the same 53, so nothing else did.
+///
+/// **Raised by 28 on *Before you write or revise a node* and *Before you change a class*, on
+/// both routes, when a node or a class could declare the other names it goes by (#1905,
+/// RFC-0076).** The delta is **28 words in `GRAPH.md`**: the `alias-declaration-invalid` row of
+/// the class-contract table. All four moved by the same 28, so nothing else did.
+///
+/// **Raised by 21 more on the same four, when an alias could collide with another node's or
+/// another class's name (#1905, RFC-0076 step 2).** The delta is **21 words in `GRAPH.md`**:
+/// the `alias-collides` row of the class-contract table. All four moved by the same 21.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_172),
+    ("AGENTS.md", "Before you write or revise a node", 7_221),
     ("AGENTS.md", "Before you run a phase", 4_650),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_697,
     ),
-    ("AGENTS.md", "Before you change a class", 5_395),
+    ("AGENTS.md", "Before you change a class", 5_444),
     ("AGENTS.md", "Before you retrieve", 3_039),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_149,
+        8_198,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_627),
     (
@@ -306,7 +315,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_674,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_372),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_421),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_016),
 ];
 
@@ -568,7 +577,17 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// is **53 words in `GRAPH.md`**, the `withholds:` paragraph, the same 53 the node and class
 /// routes moved by. 21,337 + 53 is this figure exactly. The seven nodes that asked for it are in
 /// `GRAPH.evidence.md` and charged to [`PAIR_FLOOR`].
-const BOOTSTRAP_CEILING: usize = 21_390;
+///
+/// **Raised to 21,418 when a node or a class could declare the other names it goes by (#1905,
+/// RFC-0076).** The delta is **28 words in `GRAPH.md`**: the `alias-declaration-invalid` row of
+/// the class-contract table, the same 28 the node and class routes moved by. 21,390 + 28 is this
+/// figure exactly.
+///
+/// **Raised to 21,439 when an alias could collide with another node's or another class's name
+/// (#1905, RFC-0076 step 2).** The delta is **21 words in `GRAPH.md`**: the `alias-collides`
+/// row of the class-contract table, the same 21 the node and class routes moved by. 21,418 + 21
+/// is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_439;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

@@ -16,6 +16,7 @@
 //! Before it there was only a walk, called from twenty-five sites, and each caller
 //! reassembled from paths whatever part of a corpus it needed.
 
+pub(crate) mod alias;
 pub(crate) mod cardinality;
 pub(crate) mod class;
 pub(crate) mod decision;
@@ -40,6 +41,7 @@ pub(crate) mod views;
 // `crate::corpus::` — where a curated list would go stale the moment a field type is added,
 // and would emit an unused-import warning (a denied lint here) for every name the non-test
 // build happens not to mention.
+pub(crate) use alias::*;
 pub(crate) use cardinality::*;
 pub(crate) use class::*;
 pub(crate) use decision::*;

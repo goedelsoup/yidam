@@ -1,0 +1,12 @@
+{
+  "tool": "list_nodes",
+  "capability": "ontology",
+  "why": "`list_nodes` resolves a `class` argument the way `retrieve` does: a class name first, then a kept alias under the label fold (contract 0.44.0, RFC-0076). `IDEA` names `concept`, so the listing is the one `concept` gives, and `class_resolved_from` says the argument was an alias.",
+  "call": { "class": "IDEA" },
+  "expect": {
+    "nonEmpty": ["nodes"],
+    "count": { "nodes": 4 },
+    "everyItemHas": { "nodes": { "class": "concept" } },
+    "equalsAt": { "class_resolved_from": "IDEA" }
+  }
+}

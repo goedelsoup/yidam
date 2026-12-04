@@ -194,7 +194,7 @@ pub(crate) use yidam_core::uri::is_slug;
 /// From `rel` rather than `path`, because `rel` is what the finding reports and what a node's
 /// id is derived from — and because a caller constructing a `Node` for a test gives `rel` the
 /// corpus-shaped value and `path` whatever the temp dir handed it.
-fn stem_of(rel: &str) -> &str {
+pub(super) fn stem_of(rel: &str) -> &str {
     let last = rel.rsplit('/').next().unwrap_or(rel);
     last.strip_suffix(".ont.yml")
         .or_else(|| last.strip_suffix(".yml"))
@@ -1219,6 +1219,8 @@ mod tests {
             foundational_type: None,
             dead_alignment_fields: vec![],
             metrics: vec![],
+            aliases: None,
+            alias_properties: None,
             malformed: None,
         };
         let instance = |class: &str, file: &str| {
@@ -1267,6 +1269,8 @@ mod tests {
             foundational_type: None,
             dead_alignment_fields: vec![],
             metrics: vec![],
+            aliases: None,
+            alias_properties: None,
             malformed: None,
         };
         let concept = Class {
@@ -1286,6 +1290,8 @@ mod tests {
             foundational_type: None,
             dead_alignment_fields: vec![],
             metrics: vec![],
+            aliases: None,
+            alias_properties: None,
             malformed: None,
         };
         let classes = [gage, concept];
@@ -1325,6 +1331,8 @@ mod tests {
             foundational_type: None,
             dead_alignment_fields: vec![],
             metrics: vec![],
+            aliases: None,
+            alias_properties: None,
             malformed: None,
         };
         let classes = [reach];
@@ -1358,6 +1366,8 @@ mod tests {
             foundational_type: None,
             dead_alignment_fields: vec![],
             metrics: vec![],
+            aliases: None,
+            alias_properties: None,
             malformed: None,
         };
         let b = Class {
@@ -1377,6 +1387,8 @@ mod tests {
             foundational_type: None,
             dead_alignment_fields: vec![],
             metrics: vec![],
+            aliases: None,
+            alias_properties: None,
             malformed: None,
         };
         let classes = [a, b];
@@ -1406,6 +1418,8 @@ mod tests {
             foundational_type: None,
             dead_alignment_fields: vec![],
             metrics: vec![],
+            aliases: None,
+            alias_properties: None,
             malformed: None,
         };
         assert!(

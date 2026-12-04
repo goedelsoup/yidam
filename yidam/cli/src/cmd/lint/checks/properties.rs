@@ -522,6 +522,8 @@ mod tests {
             foundational_type: None,
             dead_alignment_fields: vec![],
             metrics: vec![],
+            aliases: None,
+            alias_properties: None,
             malformed: None,
         }
     }
@@ -797,6 +799,8 @@ mod tests {
             foundational_type: None,
             dead_alignment_fields: vec![],
             metrics: vec![],
+            aliases: None,
+            alias_properties: None,
             malformed: None,
         }
     }

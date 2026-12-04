@@ -1,0 +1,29 @@
+function = "read_aliases"
+description = "A name is kept exactly as written: case, punctuation, surrounding spaces and any script are the caller's to compare, and a name of punctuation alone is still a name"
+
+[input]
+alias_properties = []
+content = """
+label: United Auto Workers
+aliases:
+  - U.A.W.
+  - "O'Brien"
+  - AT&T
+  - "  Ford–Hamilton\\tand  Co. "
+  - Straße
+  - ΟΔΟΣ
+  - "..."
+"""
+
+[expected]
+aliases = """
+[
+  {"name": "U.A.W.", "kind": null, "property": null},
+  {"name": "O'Brien", "kind": null, "property": null},
+  {"name": "AT&T", "kind": null, "property": null},
+  {"name": "  Ford–Hamilton\\tand  Co. ", "kind": null, "property": null},
+  {"name": "Straße", "kind": null, "property": null},
+  {"name": "ΟΔΟΣ", "kind": null, "property": null},
+  {"name": "...", "kind": null, "property": null}
+]
+"""

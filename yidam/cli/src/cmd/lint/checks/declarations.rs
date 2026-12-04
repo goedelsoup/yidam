@@ -1,5 +1,5 @@
 use super::*;
-use crate::corpus::{Aggregate, Cardinality, GroupFault};
+use crate::corpus::{alias_findings, fold_label, Aggregate, Cardinality, GroupFault, KeptAlias};
 
 // ── what a class declares for the warehouse: metrics and edge bounds ─────────
 
@@ -34,6 +34,265 @@ pub fn metric_declaration_invalid(classes: &[Class]) -> Check {
         })
         .collect();
     Check::new(&METRIC_DECLARATION_INVALID, violations)
+}
+
+// ── the other names a node or a class goes by ───────────────────────────────
+
+pub const ALIAS_DECLARATION_INVALID: CheckSpec = CheckSpec {
+    id: "alias-declaration-invalid",
+    title: "Node or class declares an alias that cannot be read or adds no name",
+    // Warn is the instance's level. A finding on a class is raised to Error per violation,
+    // because a class's declaration governs every instance (RFC-0076 §4).
+    severity: Severity::Warn,
+    rationale: "`aliases:` lists the other names a node or a class goes by, each a string or a \
+         `{name, kind}` with `kind` `former` or `abbreviation`. An entry that is not one of \
+         those, an empty name or punctuation alone, or a name equal to the label or to an earlier \
+         entry once case and prose punctuation fold as labels do, adds no name anything can \
+         find it by. A class's \
+         `alias_properties:` names `string` or list-of-`string` properties it declares, and \
+         not `retrievable:` ones. An instance's finding is a warning; a class's is an error, \
+         because every instance reads it (RFC-0076).",
+};
+
+/// One finding per alias entry that cannot be read or adds no name, on instances and on
+/// classes, and one per `alias_properties:` entry that names no property of names.
+///
+/// An instance is read against its class's [`Class::alias_sources`], so a property the class
+/// names wrongly is reported once, on the class, and read from no instance. A class's own
+/// `aliases:` stand beside its label and its name; its findings are raised to Error.
+pub fn alias_declaration_invalid(nodes: &[Node], classes: &[Class]) -> Check {
+    let by_name = classes_by_name(classes);
+    let mut violations = Vec::new();
+    for n in nodes {
+        let class = by_name.get(class_of(n).as_str()).copied();
+        for (place, name, finding) in alias_findings(n.alias_entries(class), &n.alias_beside()) {
+            violations.push(Violation::new(&n.rel, entry_detail(&place, name, &finding)));
+        }
+    }
+    for c in classes {
+        for (place, name, finding) in alias_findings(c.own_alias_verdicts(), &c.alias_beside()) {
+            violations.push(
+                Violation::new(&c.rel, entry_detail(&place, name, &finding)).at(Severity::Error),
+            );
+        }
+        for v in c.alias_property_verdicts() {
+            let Err(fault) = v.judgement else { continue };
+            let place = match v.index {
+                Some(i) => format!("alias_properties[{i}]"),
+                None => "alias_properties".to_string(),
+            };
+            violations
+                .push(Violation::new(&c.rel, format!("`{place}` {fault}")).at(Severity::Error));
+        }
+    }
+    Check::new(&ALIAS_DECLARATION_INVALID, violations)
+}
+
+fn entry_detail(place: &str, name: Option<String>, finding: &impl std::fmt::Display) -> String {
+    match name {
+        Some(name) => format!("`{place}` `{name}` {finding}"),
+        None => format!("`{place}` {finding}"),
+    }
+}
+
+pub const ALIAS_COLLIDES: CheckSpec = CheckSpec {
+    id: "alias-collides",
+    title: "Alias that is already another node's or another class's name",
+    // Warn is the instance's level. A finding on a class is raised to Error per violation,
+    // because a class alias two classes claim makes a class argument ambiguous (RFC-0076 §4).
+    severity: Severity::Warn,
+    rationale: "An alias is a name its node or class is found by. An instance's alias equal to \
+         the label, an alias or the slug of another instance of its class, once case and prose \
+         punctuation fold as labels do, finds two nodes, and a search by it cannot say which \
+         was meant. A class's alias equal to the name, the label or an alias of another class \
+         makes a class argument ambiguous. Instances are compared within their class, classes \
+         with classes, and never one with the other, so `Mercury` the planet and the element \
+         are two names. An entry `alias-declaration-invalid` reports is not compared. An \
+         instance's finding is a warning, because two people can share a name; a class's is \
+         an error, because no two classes are meant to (RFC-0076).",
+};
+
+/// How another node or class holds a name an alias collides with. Ordered by which a finding
+/// names when one holds it more than one way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Held {
+    Name,
+    Label,
+    Alias,
+    Slug,
+}
+
+impl Held {
+    fn what(self) -> &'static str {
+        match self {
+            Self::Name => "the name",
+            Self::Label => "the label",
+            Self::Alias => "an alias",
+            Self::Slug => "the slug",
+        }
+    }
+}
+
+/// Every folded name in one scope, with who holds it and how: an index into the nodes or the
+/// classes compared.
+type HeldNames = HashMap<String, Vec<(usize, Held)>>;
+
+/// How many others a finding names before it counts the rest.
+const ALIAS_OTHERS_NAMED: usize = 3;
+
+/// Each other once, by the first way [`Held`] orders that it holds the name, sorted by who.
+fn alias_others<'a>(found: impl Iterator<Item = (&'a str, Held)>) -> Vec<(&'a str, Held)> {
+    let mut best: BTreeMap<&str, Held> = BTreeMap::new();
+    for (who, held) in found {
+        best.entry(who)
+            .and_modify(|b| *b = (*b).min(held))
+            .or_insert(held);
+    }
+    best.into_iter().collect()
+}
+
+/// `the label of `a`, an alias of `b``, naming the first [`ALIAS_OTHERS_NAMED`] and counting
+/// the rest. `kind` goes before each name: `class ` on the class side.
+fn alias_others_named(others: &[(&str, Held)], kind: &str) -> String {
+    let shown = others
+        .iter()
+        .take(ALIAS_OTHERS_NAMED)
+        .map(|(who, held)| format!("{} of {kind}`{who}`", held.what()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match others.len().saturating_sub(ALIAS_OTHERS_NAMED) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
+}
+
+/// An alias that is already another node's name within its class, or another class's name
+/// (RFC-0076 §4).
+///
+/// **Two scopes that never cross.** An instance's alias is compared with the label, the aliases
+/// and the slug of every other instance of its class; a class's alias with the name, the label
+/// and the aliases of every other class. A node search and a class argument are two lookups,
+/// and neither reads the other's names, so an instance alias equal to a class name is nothing.
+/// Nor is an alias equal to a node of another class: `Mercury` is a planet and an element.
+///
+/// **Compared by [`fold_label`]**, the fold `alias-declaration-invalid` uses, so the two agree
+/// on what one name is. A slug is folded as written: a hyphen between
+/// two letters or digits is a space, so `united-auto-workers` is `United Auto Workers`.
+///
+/// **Only the entries [`alias_declaration_invalid`] lets through are compared**
+/// ([`Node::kept_aliases`]), so one mistake is one finding: an alias that repeats the node's
+/// own label is that check's, and is not also reported here against a twin that shares the
+/// label (that pair is for `label-shared`, #2081).
+///
+/// **One finding per alias entry, on the file that declares it, naming the others**, as
+/// `label-shared` (#2081) reports each node of a pair. So two nodes that both declare `UAW` are two
+/// findings, one on each, and the baseline's `(check, node)` identity holds on both sides; an
+/// alias equal to a label that another node holds and declares no alias for is one finding.
+/// Built from one folded-name map per class, so a class of thousands is not a pairwise scan.
+pub fn alias_collides(nodes: &[Node], classes: &[Class]) -> Check {
+    let by_name = classes_by_name(classes);
+    let mut violations = Vec::new();
+
+    let of: Vec<String> = nodes.iter().map(class_of).collect();
+    let kept: Vec<Vec<KeptAlias>> = nodes
+        .iter()
+        .zip(&of)
+        .map(|(n, c)| n.kept_aliases(by_name.get(c.as_str()).copied()))
+        .collect();
+    let mut instances: HashMap<&str, HeldNames> = HashMap::new();
+    for (i, n) in nodes.iter().enumerate() {
+        if of[i].is_empty() {
+            continue;
+        }
+        let names = instances.entry(of[i].as_str()).or_default();
+        let label = n.inst.label.as_deref().map(fold_label);
+        let aliases = kept[i].iter().map(|a| (a.folded.clone(), Held::Alias));
+        let held = label
+            .map(|l| (l, Held::Label))
+            .into_iter()
+            .chain(aliases)
+            .chain([(fold_label(stem_of(&n.rel)), Held::Slug)]);
+        for (folded, h) in held.filter(|(f, _)| !f.is_empty()) {
+            names.entry(folded).or_default().push((i, h));
+        }
+    }
+    for (i, n) in nodes.iter().enumerate() {
+        let class = of[i].as_str();
+        let Some(names) = instances.get(class) else {
+            continue;
+        };
+        for a in &kept[i] {
+            let Some(held) = names.get(&a.folded) else {
+                continue;
+            };
+            let others = alias_others(
+                held.iter()
+                    .filter(|(j, _)| *j != i)
+                    .map(|&(j, h)| (nodes[j].rel.as_str(), h)),
+            );
+            if others.is_empty() {
+                continue;
+            }
+            violations.push(Violation::new(
+                &n.rel,
+                format!(
+                    "`{}` `{}` is also {} in `{class}` once case and punctuation fold, so a \
+                     search by it cannot say which node is meant",
+                    a.place,
+                    a.name,
+                    alias_others_named(&others, ""),
+                ),
+            ));
+        }
+    }
+
+    let own: Vec<Vec<KeptAlias>> = classes.iter().map(Class::kept_aliases).collect();
+    let mut ontology: HeldNames = HashMap::new();
+    for (i, c) in classes.iter().enumerate() {
+        let aliases = own[i].iter().map(|a| (a.folded.clone(), Held::Alias));
+        let held = [
+            (fold_label(&c.name), Held::Name),
+            (fold_label(&c.label), Held::Label),
+        ]
+        .into_iter()
+        .chain(aliases);
+        for (folded, h) in held.filter(|(f, _)| !f.is_empty()) {
+            ontology.entry(folded).or_default().push((i, h));
+        }
+    }
+    for (i, c) in classes.iter().enumerate() {
+        for a in &own[i] {
+            let Some(held) = ontology.get(&a.folded) else {
+                continue;
+            };
+            // Another class is another name: a second file declaring this class is not one.
+            let others = alias_others(
+                held.iter()
+                    .filter(|(j, _)| classes[*j].name != c.name)
+                    .map(|&(j, h)| (classes[j].name.as_str(), h)),
+            );
+            if others.is_empty() {
+                continue;
+            }
+            violations.push(
+                Violation::new(
+                    &c.rel,
+                    format!(
+                        "`{}` `{}` is also {} once case and punctuation fold, so a class \
+                         argument `{}` cannot say which class is meant",
+                        a.place,
+                        a.name,
+                        alias_others_named(&others, "class "),
+                        a.name,
+                    ),
+                )
+                .at(Severity::Error),
+            );
+        }
+    }
+
+    violations.sort_by(|a, b| a.node.cmp(&b.node));
+    Check::new(&ALIAS_COLLIDES, violations)
 }
 
 /// The units a sum cannot add. Closed and short on purpose (RFC-0071 §3).
@@ -385,5 +644,478 @@ mod tests {
              cardinality: many\n",
         )
         .is_empty());
+    }
+
+    // ── alias-declaration-invalid ────────────────────────────────────────────
+
+    const UNION: &str = "class: union\nlabel: Union\ndescription: A labour union.\n\
+        properties:\n  \
+        - {name: ticker, type: string, description: d}\n  \
+        - {name: formerly, type: list, items: string, description: d}\n  \
+        - {name: founded, type: date, description: d}\n";
+
+    fn union(extra: &str) -> Class {
+        Class::parse(".yidam/corpus/union.ont.yml", format!("{UNION}{extra}"))
+    }
+
+    fn member(text: &str) -> Node {
+        let rel = ".yidam/corpus/union/uaw.yml";
+        Node::parse(PathBuf::from(rel), rel, text)
+    }
+
+    fn aliases(nodes: &[Node], classes: &[Class]) -> Vec<(String, String, Option<Severity>)> {
+        alias_declaration_invalid(nodes, classes)
+            .violations
+            .iter()
+            .map(|v| (v.node.clone(), v.detail.clone(), v.severity))
+            .collect()
+    }
+
+    #[test]
+    fn a_well_declared_node_and_class_pass() {
+        let c = union("aliases: [Labor Union, {name: Trade Union, kind: former}]\nalias_properties: [ticker, formerly]\n");
+        let n = member(
+            "class: union\nlabel: United Auto Workers\ndescription: d\n\
+             aliases: [UAW, {name: International Union UAW, kind: former}]\n\
+             properties:\n  ticker: UAWX\n  formerly: [Auto Workers Union]\n",
+        );
+        assert!(aliases(&[n], &[c]).is_empty());
+    }
+
+    #[test]
+    fn every_instance_fault_is_a_warning() {
+        let c = union("alias_properties: [ticker, formerly]\n");
+        let n = member(
+            "class: union\nlabel: UAW\n\
+             aliases:\n  - U.A.W.\n  - {name: Auto Workers, kind: nickname}\n  - 7\n  \
+             - {kind: former}\n  - \"..\"\n  - Auto Workers\n  - auto-workers\n\
+             properties:\n  ticker: [3]\n  formerly: [AUTO WORKERS, Other]\n",
+        );
+        let got = aliases(&[n], &[c]);
+        let details: Vec<&str> = got.iter().map(|(_, d, _)| d.as_str()).collect();
+        assert_eq!(
+            details,
+            vec![
+                "`aliases[0]` `U.A.W.` is the label `UAW` once case and punctuation fold",
+                "`aliases[1]` has `kind: nickname`; a kind is `former` or `abbreviation`, or is left out",
+                "`aliases[2]` is a number, not a string or a `{name, kind}` mapping",
+                "`aliases[3]` has no `name:`",
+                "`aliases[4]` `..` is punctuation alone, so it names nothing",
+                "`aliases[6]` `auto-workers` repeats `aliases[5]` once case and punctuation fold",
+                "`properties.ticker[0]` is a number, not a string",
+                "`properties.formerly[0]` `AUTO WORKERS` repeats `aliases[5]` once case and punctuation fold",
+            ]
+        );
+        assert!(
+            got.iter().all(|(_, _, s)| s.is_none()),
+            "an instance finding stays a warning"
+        );
+    }
+
+    #[test]
+    fn aliases_that_is_not_a_list_is_one_warning() {
+        let got = aliases(&[member("label: UAW\naliases: UAW\n")], &[union("")]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].1, "`aliases` is a string, not a list");
+    }
+
+    #[test]
+    fn every_class_fault_is_an_error() {
+        let c = union(
+            "aliases: [Union, unions, UNIONS, {name: 4}]\n\
+             alias_properties: [ticker, absent, founded, 5]\n",
+        );
+        let got = aliases(&[], &[c]);
+        let details: Vec<&str> = got.iter().map(|(_, d, _)| d.as_str()).collect();
+        assert_eq!(
+            details,
+            vec![
+                "`aliases[0]` `Union` is the label `Union` once case and punctuation fold",
+                "`aliases[2]` `UNIONS` repeats `aliases[1]` once case and punctuation fold",
+                "`aliases[3]` has a `name:` that is a number",
+                "`alias_properties[1]` names `absent`, which the class does not declare",
+                "`alias_properties[2]` names `founded`, whose type is `date`; an alias property \
+                 is `string` or a `list` of `string`",
+                "`alias_properties[3]` is a number, not a property name",
+            ]
+        );
+        assert!(got
+            .iter()
+            .all(|(n, _, s)| n == ".yidam/corpus/union.ont.yml" && *s == Some(Severity::Error)));
+    }
+
+    #[test]
+    fn a_class_alias_stands_beside_the_class_name() {
+        let c = Class::parse(
+            ".yidam/corpus/labor_union.ont.yml",
+            "class: labor_union\nlabel: Union\ndescription: d\naliases: [Labor Union]\n",
+        );
+        let got = aliases(&[], &[c]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            got[0].1,
+            "`aliases[0]` `Labor Union` is the class name `labor_union` once case and punctuation fold"
+        );
+    }
+
+    #[test]
+    fn a_retrievable_alias_property_is_an_error_and_is_not_read() {
+        let c = Class::parse(
+            ".yidam/corpus/union.ont.yml",
+            "class: union\nlabel: Union\ndescription: d\nproperties:\n  \
+             - {name: ticker, type: string, retrievable: true, description: d}\n\
+             alias_properties: ticker\n",
+        );
+        let n = member("label: UAW\nproperties: {ticker: UAW}\n");
+        let got = aliases(&[n], &[c]);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(
+            got[0].1,
+            "`alias_properties` is a string, not a list of property names"
+        );
+        let c = Class::parse(
+            ".yidam/corpus/union.ont.yml",
+            "class: union\nlabel: Union\ndescription: d\nproperties:\n  \
+             - {name: ticker, type: string, retrievable: true, description: d}\n\
+             alias_properties: [ticker]\n",
+        );
+        let n = member("label: UAW\nproperties: {ticker: UAW}\n");
+        let got = aliases(&[n], &[c]);
+        assert_eq!(got.len(), 1, "the instance's ticker is not read: {got:?}");
+        assert!(got[0].1.contains("which is also `retrievable:`"));
+    }
+
+    #[test]
+    fn an_alias_is_not_prose() {
+        // `node-too-long` and `missing-description` read the declared prose keys, and
+        // `aliases:` is not one: a node of names alone has said nothing.
+        let n = member("label: UAW\naliases: [United Auto Workers, U.A.W.]\n");
+        let prose = crate::prose::ProseFields::default();
+        assert!(crate::prose::text(&n.inst, &prose, "union").is_empty());
+        assert!(!missing_description(std::slice::from_ref(&n), &prose).passed());
+    }
+
+    // ── alias-collides ───────────────────────────────────────────────────────
+
+    fn at(class: &str, slug: &str, text: &str) -> Node {
+        let rel = format!(".yidam/corpus/{class}/{slug}.yml");
+        Node::parse(PathBuf::from(&rel), &rel, format!("class: {class}\n{text}"))
+    }
+
+    fn kind(name: &str, text: &str) -> Class {
+        Class::parse(
+            format!(".yidam/corpus/{name}.ont.yml"),
+            format!("class: {name}\ndescription: d\n{text}"),
+        )
+    }
+
+    fn collides(nodes: &[Node], classes: &[Class]) -> Vec<(String, String, Option<Severity>)> {
+        alias_collides(nodes, classes)
+            .violations
+            .iter()
+            .map(|v| (v.node.clone(), v.detail.clone(), v.severity))
+            .collect()
+    }
+
+    #[test]
+    fn an_alias_that_is_another_instances_label_is_a_warning_on_the_alias() {
+        let got = collides(
+            &[
+                at(
+                    "union",
+                    "uaw",
+                    "label: United Auto Workers\naliases: [U.A.W.]\n",
+                ),
+                at("union", "local-12", "label: UAW\n"),
+            ],
+            &[union("")],
+        );
+        assert_eq!(
+            got,
+            vec![(
+                ".yidam/corpus/union/uaw.yml".to_string(),
+                "`aliases[0]` `U.A.W.` is also the label of `.yidam/corpus/union/local-12.yml` \
+                 in `union` once case and punctuation fold, so a search by it cannot say which \
+                 node is meant"
+                    .to_string(),
+                None,
+            )]
+        );
+    }
+
+    /// Both declared the name, so each is told, as `label-shared` (#2081) tells each of a pair.
+    #[test]
+    fn two_instances_sharing_an_alias_are_each_reported() {
+        let got = collides(
+            &[
+                at(
+                    "union",
+                    "uaw",
+                    "label: United Auto Workers\naliases: [The Union]\n",
+                ),
+                at("union", "cio", "label: CIO\naliases: [the union]\n"),
+            ],
+            &[union("")],
+        );
+        let got: Vec<(&str, &str)> = got
+            .iter()
+            .map(|(n, d, _)| (n.as_str(), d.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    ".yidam/corpus/union/cio.yml",
+                    "`aliases[0]` `the union` is also an alias of `.yidam/corpus/union/uaw.yml` \
+                     in `union` once case and punctuation fold, so a search by it cannot say \
+                     which node is meant"
+                ),
+                (
+                    ".yidam/corpus/union/uaw.yml",
+                    "`aliases[0]` `The Union` is also an alias of `.yidam/corpus/union/cio.yml` \
+                     in `union` once case and punctuation fold, so a search by it cannot say \
+                     which node is meant"
+                ),
+            ]
+        );
+    }
+
+    /// A slug folds as a label does, so its hyphens are spaces; the node's own slug is its own.
+    #[test]
+    fn a_slug_is_a_name_and_a_nodes_own_slug_is_not_a_collision() {
+        let got = collides(
+            &[
+                at(
+                    "union",
+                    "united-auto-workers",
+                    "label: UAW\naliases: [United Auto Workers]\n",
+                ),
+                at(
+                    "union",
+                    "local-12",
+                    "label: Local 12\naliases: [United Auto-Workers]\n",
+                ),
+            ],
+            &[union("")],
+        );
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].0, ".yidam/corpus/union/local-12.yml");
+        assert!(
+            got[0].1.contains(
+                "is also an alias of `.yidam/corpus/union/united-auto-workers.yml` in `union`"
+            ),
+            "the label and alias outrank the slug when one node holds the name twice: {got:?}"
+        );
+        assert_eq!(got[1].0, ".yidam/corpus/union/united-auto-workers.yml");
+        assert!(got[1]
+            .1
+            .contains("is also an alias of `.yidam/corpus/union/local-12.yml`"));
+
+        let got = collides(
+            &[
+                at("union", "united-auto-workers", "label: UAW\n"),
+                at(
+                    "union",
+                    "local-12",
+                    "label: Local 12\naliases: [United Auto Workers]\n",
+                ),
+            ],
+            &[union("")],
+        );
+        assert_eq!(got.len(), 1);
+        assert!(got[0].1.contains(
+            "is also the slug of `.yidam/corpus/union/united-auto-workers.yml` in `union`"
+        ));
+    }
+
+    /// `Mercury` the planet and `Mercury` the element are two nodes.
+    #[test]
+    fn an_alias_equal_to_a_node_of_another_class_is_nothing() {
+        let got = collides(
+            &[
+                at("planet", "mercury", "label: Mercury\n"),
+                at("element", "hg", "label: Hg\naliases: [Mercury, planet]\n"),
+            ],
+            &[
+                kind("planet", "label: Planet\n"),
+                kind("element", "label: Element\n"),
+            ],
+        );
+        assert!(got.is_empty(), "{got:?}");
+    }
+
+    /// RFC-0076 §4: a class argument and a node search are two lookups.
+    #[test]
+    fn the_instance_and_class_scopes_do_not_cross() {
+        let got = collides(
+            &[
+                at(
+                    "organization",
+                    "ford",
+                    "label: Ford\naliases: [Company, organization]\n",
+                ),
+                at("person", "henry-ford", "label: Henry Ford\n"),
+            ],
+            &[
+                kind("organization", "label: Organization\naliases: [company]\n"),
+                kind("person", "label: Person\naliases: [Henry Ford]\n"),
+            ],
+        );
+        assert!(got.is_empty(), "{got:?}");
+    }
+
+    /// One mistake, one finding: an entry `alias-declaration-invalid` reports is not compared.
+    #[test]
+    fn an_entry_the_declaration_check_reports_is_not_compared() {
+        let nodes = [
+            // Repeats its own label, which a twin also holds: `label-shared`'s pair, not this.
+            at(
+                "union",
+                "uaw",
+                "label: UAW\naliases: [U.A.W., '...', 7, {kind: former}]\n",
+            ),
+            at("union", "uaw-2", "label: UAW\n"),
+            // The repeat is that check's; the first entry is compared, once.
+            at("union", "cio", "label: CIO\naliases: [AFL, a.f.l.]\n"),
+            at("union", "afl", "label: AFL\n"),
+        ];
+        let got = collides(&nodes, &[union("")]);
+        let details: Vec<&str> = got.iter().map(|(_, d, _)| d.as_str()).collect();
+        assert_eq!(details.len(), 1, "{details:?}");
+        assert!(details[0].starts_with("`aliases[0]` `AFL` is also the label of"));
+        assert!(!alias_declaration_invalid(&nodes, &[union("")]).passed());
+    }
+
+    /// A class's `alias_properties:` values are aliases on both sides of the comparison.
+    #[test]
+    fn alias_property_values_take_part() {
+        let c = union("alias_properties: [ticker, formerly]\n");
+        let got = collides(
+            &[
+                at(
+                    "union",
+                    "uaw",
+                    "label: United Auto Workers\nproperties: {ticker: CIO}\n",
+                ),
+                at(
+                    "union",
+                    "cio",
+                    "label: Congress of Industrial Organizations\n",
+                ),
+                at(
+                    "union",
+                    "afl",
+                    "label: AFL\nproperties: {formerly: [Federation]}\n",
+                ),
+                at("union", "fed", "label: Fed\naliases: [federation]\n"),
+            ],
+            std::slice::from_ref(&c),
+        );
+        let got: Vec<(&str, &str)> = got
+            .iter()
+            .map(|(n, d, _)| (n.as_str(), d.as_str()))
+            .collect();
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert_eq!(got[0].0, ".yidam/corpus/union/afl.yml");
+        assert!(got[0].1.starts_with(
+            "`properties.formerly[0]` `Federation` is also an alias of \
+             `.yidam/corpus/union/fed.yml`"
+        ));
+        assert_eq!(got[1].0, ".yidam/corpus/union/fed.yml");
+        assert!(got[1]
+            .1
+            .contains("is also an alias of `.yidam/corpus/union/afl.yml`"));
+        assert_eq!(got[2].0, ".yidam/corpus/union/uaw.yml");
+        assert!(got[2].1.starts_with(
+            "`properties.ticker` `CIO` is also the slug of `.yidam/corpus/union/cio.yml`"
+        ));
+
+        // A property the class does not name is not an alias.
+        let got = collides(
+            &[
+                at("union", "uaw", "label: UAW\nproperties: {founded: CIO}\n"),
+                at("union", "cio", "label: CIO\n"),
+            ],
+            &[c],
+        );
+        assert!(got.is_empty(), "{got:?}");
+    }
+
+    #[test]
+    fn a_class_alias_that_is_another_classs_name_label_or_alias_is_an_error() {
+        let classes = [
+            kind(
+                "organization",
+                "label: Organization\naliases: [Company, firm, Body]\n",
+            ),
+            kind("company", "label: Corporation\n"),
+            kind("business", "label: Firm\n"),
+            kind("assembly", "label: Assembly\naliases: [body]\n"),
+        ];
+        let got = collides(&[], &classes);
+        let details: Vec<(&str, &str)> = got
+            .iter()
+            .map(|(n, d, _)| (n.as_str(), d.as_str()))
+            .collect();
+        assert_eq!(
+            details,
+            vec![
+                (
+                    ".yidam/corpus/assembly.ont.yml",
+                    "`aliases[0]` `body` is also an alias of class `organization` once case and \
+                     punctuation fold, so a class argument `body` cannot say which class is meant"
+                ),
+                (
+                    ".yidam/corpus/organization.ont.yml",
+                    "`aliases[0]` `Company` is also the name of class `company` once case and \
+                     punctuation fold, so a class argument `Company` cannot say which class is \
+                     meant"
+                ),
+                (
+                    ".yidam/corpus/organization.ont.yml",
+                    "`aliases[1]` `firm` is also the label of class `business` once case and \
+                     punctuation fold, so a class argument `firm` cannot say which class is meant"
+                ),
+                (
+                    ".yidam/corpus/organization.ont.yml",
+                    "`aliases[2]` `Body` is also an alias of class `assembly` once case and \
+                     punctuation fold, so a class argument `Body` cannot say which class is meant"
+                ),
+            ]
+        );
+        assert!(got.iter().all(|(_, _, s)| *s == Some(Severity::Error)));
+    }
+
+    /// The class's own name and label are `alias-declaration-invalid`'s, and a class with no
+    /// other class to collide with has nothing to report.
+    #[test]
+    fn a_class_alias_equal_to_its_own_name_is_not_a_collision() {
+        let classes = [
+            kind(
+                "labor_union",
+                "label: Union\naliases: [Labor Union, union, Guild]\n",
+            ),
+            kind("guild_hall", "label: Hall\n"),
+        ];
+        assert!(collides(&[], &classes).is_empty());
+        assert!(!alias_declaration_invalid(&[], &classes).passed());
+    }
+
+    #[test]
+    fn a_finding_names_three_others_and_counts_the_rest() {
+        let mut nodes: Vec<Node> = ["a", "b", "c", "d", "e"]
+            .iter()
+            .map(|s| at("union", s, "label: Local\n"))
+            .collect();
+        nodes.push(at("union", "uaw", "label: UAW\naliases: [local]\n"));
+        let got = collides(&nodes, &[union("")]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            got[0].1,
+            "`aliases[0]` `local` is also the label of `.yidam/corpus/union/a.yml`, the label \
+             of `.yidam/corpus/union/b.yml`, the label of `.yidam/corpus/union/c.yml` and 2 \
+             more in `union` once case and punctuation fold, so a search by it cannot say \
+             which node is meant"
+        );
     }
 }
