@@ -935,9 +935,12 @@ impl Example {
         }
 
         // A real repository: `lint` reads history for `orphan-in` dating, and every path in
-        // the corpus resolves from the toplevel.
+        // the corpus resolves from the toplevel. The branch is named: without `-b` it follows
+        // `init.defaultBranch`, which is `master` on a runner with no config, and a test that
+        // reads `main` (a round record is `.yidam/loop/<branch>.json`) passes only where the
+        // machine's own config says `main`.
         for args in [
-            vec!["init", "-q"],
+            vec!["init", "-q", "-b", "main"],
             vec!["config", "user.email", "example@yidam.test"],
             vec!["config", "user.name", "Example"],
         ] {
