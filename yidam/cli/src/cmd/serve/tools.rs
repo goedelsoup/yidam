@@ -478,7 +478,9 @@ fn act(state: &mut ServerState, name: &str, args: &Value) -> Option<Result<Value
 /// without the branch asks for it; a caller that wants to replace an existing `propose/<head>`
 /// is asking to discard commits nobody reviewed, and the repair — delete the branch, or merge
 /// it — is a person's. The CLI keeps `--force` because a person can see what they are
-/// replacing.
+/// replacing. So the refusal of a branch that already stands is rendered here from
+/// [`crate::cmd::propose::write::AlreadyProposed::for_agent`], which names those repairs and
+/// not the flag (#2159).
 ///
 /// **The snapshot is reloaded after a write**, so the `get_node` the agent runs next answers
 /// from the corpus this call produced. See [`ServerState::reload`] for what that changed about
@@ -491,8 +493,14 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
         force: false,
         format: crate::report::Format::Json,
     };
-    let report = crate::cmd::propose::run(&state.root, &opts)
-        .map_err(|e| format!("propose-refused: {e}"))?;
+    let report = crate::cmd::propose::run(&state.root, &opts).map_err(|e| {
+        // The CLI's text for this one ends "re-run with --force", which this tool does not
+        // take (#2159). Every other refusal reads the same on both surfaces.
+        match e.downcast_ref::<crate::cmd::propose::write::AlreadyProposed>() {
+            Some(already) => format!("propose-refused: {}", already.for_agent()),
+            None => format!("propose-refused: {e}"),
+        }
+    })?;
     let wrote = report.written.is_some();
     let value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
 
