@@ -1,0 +1,45 @@
+# An S3 store for Argo's archived pod logs, in the `argo` namespace. `run.sh` points the
+# controller's `artifactRepository` at it, with `archiveLogs` on. Nothing in it is under test;
+# it exists so a person looking at the kept cluster can read every node's log in Argo's UI.
+#
+# SeaweedFS rather than MinIO, whose images are no longer published. The credentials are demo
+# values, and the data lives in an emptyDir.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3
+  labels:
+    app: s3
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: s3
+  template:
+    metadata:
+      labels:
+        app: s3
+    spec:
+      containers:
+        - name: weed
+          image: chrislusf/seaweedfs:4.56
+          args: ["server", "-dir=/data", "-s3", "-s3.port=9000", "-ip.bind=0.0.0.0"]
+          env:
+            - { name: AWS_ACCESS_KEY_ID, value: demo-access }
+            - { name: AWS_SECRET_ACCESS_KEY, value: demo-secret-key }
+          ports:
+            - containerPort: 9000
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: data, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3
+spec:
+  selector:
+    app: s3
+  ports:
+    - { port: 9000, targetPort: 9000 }
