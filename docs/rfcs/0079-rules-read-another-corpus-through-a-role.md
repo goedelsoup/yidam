@@ -2,9 +2,9 @@
 
 - **Status:** Draft
 - **Commands:** `intersect check`, `intersect run`
+- **Surface:** `path examples/fleet-controls`
 - **Track:** I62
 - **Relates to:**
-  - Parent epic: #2116 — this RFC is #2117, and specifies #2118 through #2124, one per phase
   - RFC-0018 (the query grammar `selects` is written in, and the `check` and `execute` pair a
     translated query runs through, once inside the subject's own graph)
   - RFC-0024 (the embedded Rego engine, its denied builtins and its time limit, and the
@@ -37,6 +37,7 @@
     The three rule-form properties are ordinary properties a norm class declares (§2).
   - **The bump.** Minor for the CLI in each phase. A derived repository owes nothing on
     upgrade (Migration).
+- **Parent epic:** #2116 — this RFC is #2117, and specifies #2118 through #2124, one per phase
 - **Downstream reference case:** an in-repo pair. `examples/cloud-inventory` is the host and
   the subject, and a new `examples/fleet-controls` is the rule corpus (Roadmap, Phase 5).
   `examples/fleet-controls` does not exist yet. No external consumer has asked for this.
@@ -486,7 +487,7 @@ classes. No field is added to any of those types.
 A verdict comes from a new Rego family, declared in Rust as every family is. RFC-0026 gives
 the reason a family's rule of composition is
 *"declared in the Rust that owns the family"*
-([`RFC-0026:355-356`](0026-orchestrator-layer.md#L355-L356)): written anywhere else, it can be
+([`RFC-0026:362-363`](0026-orchestrator-layer.md#L362-L363)): written anywhere else, it can be
 edited out. This family's rule is that norms do not compose at all.
 
 **One engine per norm.** Each norm's module is loaded alone, with its `_test.rego` and nothing
@@ -526,7 +527,7 @@ says whether the value was missing from the node or unbound for its class.
 **What the family does not do.** It refuses nothing and gates nothing. RFC-0026 draws the
 line this stays behind:
 *"policy decides whether a run happens; it does not decide what a run may say"*
-([`RFC-0026:366-367`](0026-orchestrator-layer.md#L366-L367)). A verdict is a row in a report.
+([`RFC-0026:373-374`](0026-orchestrator-layer.md#L373-L374)). A verdict is a row in a report.
 
 ### 7. `measures`: the quantity
 
@@ -599,7 +600,7 @@ differs.
 The first two variations test the rule. The third tests the binary: an added node can only
 change a row if the reduct or the translation let it through.
 
-**The planted norm.** A law that has never failed has not been shown to test anything. The
+**The planted pair.** A law that has never failed has not been shown to test anything. The
 suite carries a scratch rule corpus with two norms written to break it. One marks an asset
 `violated` when its id sorts first. One reads `input.nodes[0]`. `intersect check` must report
 both, and the test fails if either passes.
@@ -919,13 +920,22 @@ Each phase is one change with its own tests. Phases 1 to 5 are the first version
 | Phase | Issue | What lands |
 |---|---|---|
 | 1 | #2117 | This RFC, as a Draft. |
-| 2 | #2118 | The role and binding loaders, `selects` and its translation, `intersect check` and `intersect run`, the report schema, applicability and gaps. The RFC moves to Accepted. |
+| 2 | #2118 | The role and binding loaders, `selects` and its translation, `intersect check` and `intersect run`, the report schema, applicability and gaps. The RFC moves to Accepted, which needs #2128 first. |
 | 3 | #2119 | `judges`: the reduct, the verdict family, the law and the planted norms. |
 | 4 | #2120 | `measures`: the reduct as a `Corpus`, and the declined measure in a light build. |
-| 5 | #2121 | The reference case: `examples/fleet-controls`, the two files in `examples/cloud-inventory`, and a walkthrough. |
+| 5 | #2121 | The reference case: `examples/fleet-controls`, the two files in `examples/cloud-inventory`, and a walkthrough. The RFC moves to Implemented. |
 | 6 | #2122 | Layers, the host as a layer, `[[precedence]]` and the overlap listing. |
 | 7 | #2123 | Rule files travel pinned: the bundle entry, the pinned materialisation and the lock field. |
 | 8 | #2124 | The landed record. Needs its own decision first (§12). |
+
+The status follows the two header lines. This RFC is a Draft while nothing its header
+declares exists. Phase 2 builds both commands, and a Draft may declare nothing that exists, so the status moves to Accepted there. It stays Accepted through
+Phases 3 and 4, because the reference case is the one declared entry still unbuilt. The
+status gate does not allow that today. Once every declared command is in the binary it fails
+Accepted, and it fails Implemented while a declared path is missing. #2128 makes the first
+of those read the Surface line as well, and Phase 2 depends on it. Phase 5 lands the last
+thing the header names, and the status moves to Implemented with the first version. Phases
+6 to 8 then extend an Implemented RFC. #2116 records what is still open.
 
 Phase 3 builds the reduct function and Phase 4 reuses it. If Phase 4 has to change it, that
 is a sign §5 was wrong about the two serialisations sharing one content.
