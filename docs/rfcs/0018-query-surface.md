@@ -551,12 +551,12 @@ Exit **2** is not available and must not be borrowed. `run` exits 2 at three sit
 *before* `match command`, so no command body can produce it:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:677-692`](../../yidam/cli/src/main.rs#L677-L692): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:688-703`](../../yidam/cli/src/main.rs#L688-L703): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:694`](../../yidam/cli/src/main.rs#L694): *"Err(e) => e.exit()"*);
+  ([`main.rs:705`](../../yidam/cli/src/main.rs#L705): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:703-708`](../../yidam/cli/src/main.rs#L703-L708): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:714-719`](../../yidam/cli/src/main.rs#L714-L719): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
@@ -569,7 +569,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. It
 carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L655-L662): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L666-L673): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. The exit code did not move; the call to `exit` did.
 

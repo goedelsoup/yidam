@@ -1,0 +1,1705 @@
+//! `yidam intersect`: one corpus's rules, read against another corpus through a role
+//! (RFC-0079, Phase 2, #2118).
+//!
+//! A **role** is a directory in the rule corpus, `.yidam/roles/<role>/`, whose `role.toml`
+//! declares abstract classes, their typed properties, and the relationships between them. The
+//! rule corpus's **norms** are ordinary nodes of the class the role names, and each carries a
+//! `selects` query written in the role's vocabulary. A **binding**,
+//! `.yidam/intersections/<name>.toml`, is authored by the host and says how a **subject**
+//! corpus fills the role.
+//!
+//! This phase answers one question: which subject nodes does each norm apply to, and what
+//! could not be asked. It does it with the query checker and executor `query` already has.
+//! A role becomes a schema the checker reads, so a norm is typechecked with no subject in
+//! sight. A norm's `selects` is translated into the subject's names, one query per
+//! combination of subject classes, and each translation passes the subject's own check before
+//! it runs. No executor is written here, and nothing is written to disk.
+//!
+//! `judges` and `measures` are read and carried in the role, and evaluated by nothing yet:
+//! they are Phases 3 and 4.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+use clap::Subcommand;
+use serde::{Deserialize, Serialize};
+
+use crate::cmd::lint::checks::class_of;
+use crate::cmd::query::{check, exec, lang};
+use crate::corpus::{Class, Edges, Node};
+use crate::report::Format;
+use crate::universal::Universal;
+
+#[derive(Debug, Subcommand)]
+pub enum IntersectCommand {
+    /// Check every role against its fixtures and every binding against its subject
+    ///
+    /// With a name, checks that one binding. Exits nonzero on a load error, a norm the role
+    /// or the subject refuses, or any gap.
+    Check {
+        /// A binding under `.yidam/intersections/`, without `.toml`
+        name: Option<String>,
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
+    /// Say which subject nodes each norm of a binding applies to, and what could not be asked
+    ///
+    /// Exits nonzero on a load error or a norm that could not be evaluated, and not on a gap.
+    Run {
+        /// A binding under `.yidam/intersections/`, without `.toml`
+        name: String,
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
+}
+
+/// `yidam intersect`'s arguments.
+#[derive(clap::Args, Debug)]
+pub struct IntersectArgs {
+    #[command(flatten)]
+    root: crate::cmd::RootArg,
+    #[command(subcommand)]
+    sub: IntersectCommand,
+}
+
+impl IntersectArgs {
+    /// Run `yidam intersect` as these arguments ask.
+    pub fn run(self) -> Result<()> {
+        run(self.root.as_deref(), self.sub)
+    }
+}
+
+pub fn run(root: Option<&Path>, sub: IntersectCommand) -> Result<()> {
+    let root = crate::paths::resolve_root(root)?;
+    crate::paths::require_yidam_repo(&root)?;
+    match sub {
+        IntersectCommand::Check { name, format } => check_command(&root, name.as_deref(), format),
+        IntersectCommand::Run { name, format } => {
+            let report = evaluate_binding(&root, &name)?;
+            let passed = report.failures.is_empty();
+            crate::report::gate(&root, format, report, passed, print_run)
+        }
+    }
+}
+
+// ── the files ─────────────────────────────────────────────────────────────────
+
+/// `role.toml`, as written.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleFile {
+    #[serde(default)]
+    description: String,
+    norms: NormsDecl,
+    #[serde(default)]
+    classes: BTreeMap<String, RoleClassDecl>,
+    #[serde(default)]
+    relationships: BTreeMap<String, RoleRelDecl>,
+}
+
+/// The local class whose nodes are the norms, and the property carrying each rule form.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NormsDecl {
+    class: String,
+    selects: String,
+    // Read so a role that names them loads. Phases 3 and 4 evaluate them.
+    #[serde(default)]
+    #[allow(dead_code)]
+    judges: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    measures: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleClassDecl {
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    properties: BTreeMap<String, RolePropDecl>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RolePropDecl {
+    r#type: String,
+    #[serde(default)]
+    description: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleRelDecl {
+    from: String,
+    to: String,
+    #[serde(default)]
+    description: String,
+}
+
+/// A fixture: a small subject written in the role's own vocabulary.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FixtureFile {
+    #[serde(default)]
+    nodes: Vec<FixtureNode>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FixtureNode {
+    id: String,
+    class: String,
+    #[serde(default)]
+    properties: BTreeMap<String, toml::Value>,
+    #[serde(default)]
+    links: Vec<FixtureLink>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FixtureLink {
+    relationship: String,
+    to: String,
+}
+
+/// `.yidam/intersections/<name>.toml`, as written.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BindingFile {
+    subject: SubjectDecl,
+    #[serde(default)]
+    layers: Vec<LayerDecl>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SubjectDecl {
+    corpus: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LayerDecl {
+    corpus: String,
+    role: String,
+    /// Role class → the subject classes under it.
+    #[serde(default)]
+    classes: BTreeMap<String, Vec<String>>,
+    /// Role class → subject class → role property → subject property.
+    #[serde(default)]
+    properties: BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>>,
+    /// Role relationship → the subject relationship, and which way it is written.
+    #[serde(default)]
+    relationships: BTreeMap<String, RelBinding>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RelBinding {
+    relationship: String,
+    direction: Direction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Direction {
+    Same,
+    Reversed,
+}
+
+// ── a corpus, opened ──────────────────────────────────────────────────────────
+
+/// A corpus read for this command: the host's own, or a dependency's.
+struct Opened {
+    /// `"."`, or the dependency's name.
+    name: String,
+    /// The `.yidam/` directory, where `roles/` sits beside `corpus/`.
+    yidam_dir: PathBuf,
+    nodes: Vec<Node>,
+    edges: Edges,
+    classes: Vec<Class>,
+    universal: Universal,
+    /// The prefix [`exec::id_of`] strips.
+    corpus_dir: String,
+    /// What a node's `rel` is prefixed with to make it a path from the corpus's own root.
+    rel_prefix: &'static str,
+    pin: String,
+}
+
+impl Opened {
+    fn host(root: &Path) -> Self {
+        let graph = crate::cmd::query::Graph::load(root);
+        Self {
+            name: ".".to_string(),
+            yidam_dir: root.join(".yidam"),
+            nodes: graph.nodes,
+            edges: graph.edges,
+            classes: graph.classes,
+            universal: graph.universal,
+            corpus_dir: graph.corpus_dir,
+            rel_prefix: "",
+            pin: "local".to_string(),
+        }
+    }
+
+    fn dependency(root: &Path, name: &str) -> Result<Self> {
+        let Some(dep) = crate::deps::resolved(root)?
+            .into_iter()
+            .find(|d| d.name == name)
+        else {
+            bail!(
+                "`{name}` is not `.` and not a dependency this repository can read: declare it \
+                 in .yidam/tonpa.toml, and fetch it if it is not a path"
+            );
+        };
+        let dir = dep.corpus_dir;
+        let owner = dir.parent().unwrap_or(&dir).to_path_buf();
+        let overlay = crate::corpus::Overlay::default();
+        let nodes =
+            crate::corpus::load_nodes(&owner, &crate::walk::walk_corpus_instances(&dir), &overlay);
+        let pin = match dep.kind {
+            crate::deps::DependencyKind::Path => "unpinned".to_string(),
+            crate::deps::DependencyKind::Fetched => {
+                let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
+                lock.packages
+                    .into_iter()
+                    .find(|p| p.name == name)
+                    .map(|p| p.commit.unwrap_or(p.sha256))
+                    .unwrap_or_else(|| "unpinned".to_string())
+            }
+        };
+        Ok(Self {
+            name: name.to_string(),
+            yidam_dir: owner.clone(),
+            edges: Edges::build(&nodes),
+            nodes,
+            classes: crate::corpus::load_classes(
+                &owner,
+                &crate::walk::walk_ont_files(&dir),
+                &overlay,
+            ),
+            universal: Universal::parse(
+                &std::fs::read_to_string(dir.join("universal.yml")).unwrap_or_default(),
+            ),
+            corpus_dir: "corpus".to_string(),
+            rel_prefix: ".yidam/",
+            pin,
+        })
+    }
+
+    fn class(&self, name: &str) -> Option<&Class> {
+        self.classes.iter().find(|c| c.name == name)
+    }
+
+    fn schema(&self) -> check::Schema<'_> {
+        check::Schema {
+            classes: &self.classes,
+            universal: &self.universal,
+            authored: exec::authored(&self.nodes),
+        }
+    }
+
+    /// The declared type of a property on a class, or `None` when neither the class nor the
+    /// universal properties declare it.
+    fn property_type(&self, class: &str, property: &str) -> Option<String> {
+        self.universal
+            .declared_type_for(self.class(class), property)
+            .map(str::to_string)
+    }
+}
+
+/// A rule layer must be a live path dependency (RFC-0079 §11). Anything else is refused by
+/// name, with no fallback, because Phase 7 is where rule files travel pinned.
+fn require_live_path_layer(root: &Path, name: &str) -> Result<()> {
+    if name == "." {
+        bail!(
+            "a layer names `.`, the host itself; the host as a layer is RFC-0079 Phase 6 and \
+             this version reads one rule corpus, a live path dependency"
+        );
+    }
+    let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
+    match config.dependencies.get(name) {
+        Some(dep) if dep.is_live_path() => Ok(()),
+        Some(dep) if dep.pinned_path().is_some() => bail!(
+            "layer `{name}` is a pinned path dependency (`rev = …`); a rule layer is read from \
+             a live path dependency only until rule files travel pinned (RFC-0079 Phase 7)"
+        ),
+        Some(_) => bail!(
+            "layer `{name}` is a fetched bundle; a rule layer is read from a live path \
+             dependency only until rule files travel pinned (RFC-0079 Phase 7)"
+        ),
+        None => {
+            let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
+            if lock.packages.iter().any(|p| p.name == name) {
+                bail!(
+                    "layer `{name}` is a bundled copy under .yidam/tonpa/; a rule layer is \
+                     read from a live path dependency only until rule files travel pinned \
+                     (RFC-0079 Phase 7)"
+                )
+            }
+            bail!("layer `{name}` is not a dependency declared in .yidam/tonpa.toml")
+        }
+    }
+}
+
+// ── roles ─────────────────────────────────────────────────────────────────────
+
+/// One norm: a node of the role's norm class, and its `selects` parsed.
+struct Norm {
+    /// `class/name`.
+    id: String,
+    /// The node file, from the rule corpus's root.
+    rel: String,
+    sha256: String,
+    selects: String,
+    /// `Err` is a `selects` that does not parse — a failure, reported, rather than a load
+    /// error, because it is the same kind of mistake as one the role's check refuses.
+    query: std::result::Result<lang::Query, check::Rejection>,
+}
+
+struct Fixture {
+    name: String,
+    rel: String,
+    sha256: String,
+    nodes: Vec<Node>,
+    edges: Edges,
+}
+
+struct Role {
+    name: String,
+    file: RoleFile,
+    toml_rel: String,
+    toml_sha256: String,
+    schema: Vec<Class>,
+    universal: Universal,
+    norms: Vec<Norm>,
+    fixtures: Vec<Fixture>,
+}
+
+impl Role {
+    fn schema(&self) -> check::Schema<'_> {
+        check::Schema {
+            classes: &self.schema,
+            universal: &self.universal,
+            authored: BTreeMap::new(),
+        }
+    }
+
+    /// Every file this role contributed, with its hash.
+    fn files(&self, with_fixtures: bool) -> Vec<FileRow> {
+        let mut files = vec![FileRow {
+            path: self.toml_rel.clone(),
+            sha256: self.toml_sha256.clone(),
+        }];
+        files.extend(self.norms.iter().map(|n| FileRow {
+            path: n.rel.clone(),
+            sha256: n.sha256.clone(),
+        }));
+        if with_fixtures {
+            files.extend(self.fixtures.iter().map(|f| FileRow {
+                path: f.rel.clone(),
+                sha256: f.sha256.clone(),
+            }));
+        }
+        files
+    }
+}
+
+/// Every role a corpus carries, sorted by name.
+///
+/// All of them, even when one is asked for: a class named as the norm class by two roles is a
+/// load error, and that cannot be seen from one role.
+fn load_roles(corpus: &Opened) -> Result<Vec<Role>> {
+    let dir = corpus.yidam_dir.join("roles");
+    let mut names: Vec<String> = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().to_str().map(str::to_string))
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", dir.display())),
+    };
+    names.sort();
+
+    let mut roles: Vec<Role> = Vec::new();
+    for name in names {
+        let role = load_role(corpus, &dir.join(&name), &name)?;
+        if let Some(other) = roles
+            .iter()
+            .find(|r| r.file.norms.class == role.file.norms.class)
+        {
+            bail!(
+                "roles `{}` and `{name}` in `{}` both name `{}` as their norm class; a class \
+                 holds the norms of one role only",
+                other.name,
+                corpus.name,
+                role.file.norms.class
+            );
+        }
+        roles.push(role);
+    }
+    Ok(roles)
+}
+
+fn load_role(corpus: &Opened, dir: &Path, name: &str) -> Result<Role> {
+    let toml_path = dir.join("role.toml");
+    let toml_rel = format!(".yidam/roles/{name}/role.toml");
+    let bytes = std::fs::read(&toml_path)
+        .with_context(|| format!("role `{name}` has no readable {toml_rel}"))?;
+    let file: RoleFile = toml::from_str(&String::from_utf8_lossy(&bytes))
+        .with_context(|| format!("{toml_rel} in `{}` does not load", corpus.name))?;
+
+    for (rel, decl) in &file.relationships {
+        for end in [&decl.from, &decl.to] {
+            if !file.classes.contains_key(end) {
+                bail!("{toml_rel}: relationship `{rel}` names `{end}`, which the role does not declare as a class");
+            }
+        }
+    }
+
+    let schema = role_schema(name, &file)?;
+    let norms = load_norms(corpus, name, &file)?;
+    let fixtures = load_fixtures(dir, name, &file)?;
+
+    Ok(Role {
+        name: name.to_string(),
+        toml_rel,
+        toml_sha256: crate::deps::sha256_hex(&bytes),
+        file,
+        schema,
+        universal: Universal::parse(""),
+        norms,
+        fixtures,
+    })
+}
+
+/// The role as class files the query checker can read.
+///
+/// Each relationship is an edge on its `from` class, and every class is `exhaustive`, so a
+/// hop the role does not declare is refused rather than allowed by silence.
+fn role_schema(role: &str, file: &RoleFile) -> Result<Vec<Class>> {
+    let mut out = Vec::new();
+    for (name, decl) in &file.classes {
+        let properties: Vec<serde_json::Value> = decl
+            .properties
+            .iter()
+            .map(|(p, d)| {
+                serde_json::json!({ "name": p, "type": d.r#type, "description": d.description })
+            })
+            .collect();
+        let edges: Vec<serde_json::Value> = file
+            .relationships
+            .iter()
+            .filter(|(_, r)| &r.from == name)
+            .map(|(rel, r)| {
+                serde_json::json!({
+                    "relationship": rel,
+                    "target": r.to,
+                    "direction": "out",
+                    "description": r.description,
+                })
+            })
+            .collect();
+        let doc = serde_json::json!({
+            "class": name,
+            "label": name,
+            "description": decl.description,
+            "edge_policy": "exhaustive",
+            "properties": properties,
+            "edges": edges,
+        });
+        let text = yidam_core::yaml::to_string(&doc)
+            .with_context(|| format!("writing role `{role}`'s class `{name}` as a schema"))?;
+        out.push(Class::parse(
+            format!(".yidam/roles/{role}/{name}.ont.yml"),
+            text,
+        ));
+    }
+    Ok(out)
+}
+
+fn load_norms(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Norm>> {
+    let mut norms = Vec::new();
+    for node in &corpus.nodes {
+        if class_of(node) != file.norms.class {
+            continue;
+        }
+        let id = node_id(node, &corpus.corpus_dir);
+        let Some(selects) = exec::node_scalars(node, &file.norms.selects)
+            .into_iter()
+            .next()
+        else {
+            bail!(
+                "norm `{id}` of role `{role}` carries no `{}`; every norm says what it selects",
+                file.norms.selects
+            );
+        };
+        let query = lang::parse(&selects).map_err(|e| check::Rejection {
+            step: e.token,
+            code: check::code::PARSE,
+            message: e.message,
+        });
+        if let Ok(q) = &query {
+            for step in &q.steps {
+                if step.class == "*" {
+                    bail!(
+                        "norm `{id}` selects `*`; a norm names the role's classes, and `*` \
+                         would be read against whatever the subject declares"
+                    );
+                }
+                if step.anchor.is_some() {
+                    bail!(
+                        "norm `{id}` selects by a semantic anchor; an anchor ranks by an \
+                         embedding of the subject, which the rule corpus did not compute"
+                    );
+                }
+            }
+        }
+        norms.push(Norm {
+            id,
+            rel: format!("{}{}", corpus.rel_prefix, node.rel),
+            sha256: crate::deps::sha256_hex(node.text.as_bytes()),
+            selects,
+            query,
+        });
+    }
+    norms.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(norms)
+}
+
+fn load_fixtures(dir: &Path, role: &str, file: &RoleFile) -> Result<Vec<Fixture>> {
+    let fixtures_dir = dir.join("fixtures");
+    let mut paths: Vec<PathBuf> = match std::fs::read_dir(&fixtures_dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", fixtures_dir.display())),
+    };
+    paths.sort();
+
+    let mut out = Vec::new();
+    for path in paths {
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let rel = format!(".yidam/roles/{role}/fixtures/{stem}.toml");
+        let bytes = std::fs::read(&path).with_context(|| format!("reading {rel}"))?;
+        let parsed: FixtureFile = toml::from_str(&String::from_utf8_lossy(&bytes))
+            .with_context(|| format!("{rel} does not load"))?;
+        let nodes = fixture_nodes(&rel, file, &parsed)?;
+        out.push(Fixture {
+            name: stem,
+            rel,
+            sha256: crate::deps::sha256_hex(&bytes),
+            edges: Edges::build(&nodes),
+            nodes,
+        });
+    }
+    Ok(out)
+}
+
+/// A fixture's nodes, built in memory as the node files they stand for.
+///
+/// Each is parsed by [`Node::parse`] from the YAML a node file would hold, under a path no
+/// corpus has, so the executor and the edge resolver read it exactly as they read a node on
+/// disk.
+fn fixture_nodes(rel: &str, role: &RoleFile, fixture: &FixtureFile) -> Result<Vec<Node>> {
+    let mut classes: BTreeMap<&str, &str> = BTreeMap::new();
+    for n in &fixture.nodes {
+        let Some(class) = role.classes.get(&n.class) else {
+            bail!(
+                "{rel}: node `{}` is of class `{}`, which the role does not declare",
+                n.id,
+                n.class
+            );
+        };
+        if classes.insert(&n.id, &n.class).is_some() {
+            bail!("{rel}: two nodes are called `{}`", n.id);
+        }
+        if let Some(p) = n
+            .properties
+            .keys()
+            .find(|p| !class.properties.contains_key(*p))
+        {
+            bail!(
+                "{rel}: node `{}` sets `{p}`, which the role does not declare on `{}`",
+                n.id,
+                n.class
+            );
+        }
+    }
+
+    let mut nodes = Vec::new();
+    for n in &fixture.nodes {
+        let mut links = Vec::new();
+        for link in &n.links {
+            let Some(decl) = role.relationships.get(&link.relationship) else {
+                bail!(
+                    "{rel}: node `{}` links by `{}`, which the role does not declare",
+                    n.id,
+                    link.relationship
+                );
+            };
+            if decl.from != n.class {
+                bail!(
+                    "{rel}: node `{}` links by `{}`, which the role authors on `{}`",
+                    n.id,
+                    link.relationship,
+                    decl.from
+                );
+            }
+            let Some(target_class) = classes.get(link.to.as_str()) else {
+                bail!(
+                    "{rel}: node `{}` links to `{}`, which the fixture does not hold",
+                    n.id,
+                    link.to
+                );
+            };
+            if *target_class != decl.to {
+                bail!(
+                    "{rel}: node `{}` links by `{}` to a `{target_class}`; the role says it lands on `{}`",
+                    n.id,
+                    link.relationship,
+                    decl.to
+                );
+            }
+            links.push(serde_json::json!({
+                "target": format!("../{target_class}/{}.yml", link.to),
+                "relationship": link.relationship,
+            }));
+        }
+        let properties: serde_json::Map<String, serde_json::Value> = n
+            .properties
+            .iter()
+            .map(|(k, v)| (k.clone(), toml_to_json(v)))
+            .collect();
+        let doc = serde_json::json!({
+            "class": n.class,
+            "label": n.id,
+            "properties": properties,
+            "links": links,
+        });
+        let text = yidam_core::yaml::to_string(&doc)
+            .with_context(|| format!("{rel}: writing node `{}`", n.id))?;
+        let node_rel = format!("corpus/{}/{}.yml", n.class, n.id);
+        nodes.push(Node::parse(
+            PathBuf::from("/fixture").join(&node_rel),
+            node_rel,
+            text,
+        ));
+    }
+    Ok(nodes)
+}
+
+fn toml_to_json(value: &toml::Value) -> serde_json::Value {
+    match value {
+        toml::Value::String(s) => serde_json::Value::String(s.clone()),
+        toml::Value::Integer(i) => serde_json::Value::from(*i),
+        toml::Value::Float(f) => serde_json::Value::from(*f),
+        toml::Value::Boolean(b) => serde_json::Value::Bool(*b),
+        toml::Value::Datetime(d) => serde_json::Value::String(d.to_string()),
+        toml::Value::Array(a) => serde_json::Value::Array(a.iter().map(toml_to_json).collect()),
+        toml::Value::Table(t) => serde_json::Value::Object(
+            t.iter()
+                .map(|(k, v)| (k.clone(), toml_to_json(v)))
+                .collect(),
+        ),
+    }
+}
+
+/// A node's id as the report spells it: `class/name`, without the file's extension.
+fn node_id(node: &Node, corpus_dir: &str) -> String {
+    strip_yml(exec::id_of(node, corpus_dir))
+}
+
+fn strip_yml(id: String) -> String {
+    match id.strip_suffix(".yml") {
+        Some(stripped) => stripped.to_string(),
+        None => id,
+    }
+}
+
+// ── the binding ───────────────────────────────────────────────────────────────
+
+/// A binding's one layer, checked against its role and its subject.
+struct Layer {
+    corpus: String,
+    classes: BTreeMap<String, Vec<String>>,
+    properties: BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>>,
+    relationships: BTreeMap<String, RelBinding>,
+}
+
+impl Layer {
+    fn subject_classes(&self, role_class: &str) -> &[String] {
+        self.classes
+            .get(role_class)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    fn property(&self, role_class: &str, subject_class: &str, role_prop: &str) -> Option<&str> {
+        self.properties
+            .get(role_class)?
+            .get(subject_class)?
+            .get(role_prop)
+            .map(String::as_str)
+    }
+
+    /// The role class a subject class sits under, if any.
+    fn role_class_of(&self, subject_class: &str) -> Option<&str> {
+        self.classes
+            .iter()
+            .find(|(_, v)| v.iter().any(|s| s == subject_class))
+            .map(|(k, _)| k.as_str())
+    }
+}
+
+fn binding_path(root: &Path, name: &str) -> PathBuf {
+    root.join(".yidam")
+        .join("intersections")
+        .join(format!("{name}.toml"))
+}
+
+/// Every binding the host authors, by name.
+fn binding_names(root: &Path) -> Result<Vec<String>> {
+    let dir = root.join(".yidam").join("intersections");
+    let mut names: Vec<String> = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+            .filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(str::to_string))
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", dir.display())),
+    };
+    names.sort();
+    Ok(names)
+}
+
+/// Check the binding's maps against the role and the subject. Each failure here is a mistake
+/// in the binding, so a load error; what the binding leaves out is a gap, computed later.
+fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Result<Layer> {
+    let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+    for (role_class, subject_classes) in &decl.classes {
+        if !role.file.classes.contains_key(role_class) {
+            bail!(
+                "{file}: `{role_class}` is not a class of role `{}`",
+                role.name
+            );
+        }
+        for sc in subject_classes {
+            if subject.class(sc).is_none() {
+                bail!(
+                    "{file}: `{sc}` is not a class the subject `{}` declares",
+                    subject.name
+                );
+            }
+            if let Some(prev) = seen.insert(sc, role_class) {
+                if prev != role_class {
+                    bail!(
+                        "{file}: subject class `{sc}` sits under both `{prev}` and \
+                         `{role_class}`; a subject class has one role class per layer"
+                    );
+                }
+            }
+        }
+    }
+
+    for (role_class, by_subject) in &decl.properties {
+        let Some(class_decl) = role.file.classes.get(role_class) else {
+            bail!(
+                "{file}: `{role_class}` is not a class of role `{}`",
+                role.name
+            );
+        };
+        for (sc, props) in by_subject {
+            if !decl
+                .classes
+                .get(role_class)
+                .is_some_and(|v| v.iter().any(|s| s == sc))
+            {
+                bail!(
+                    "{file}: properties are mapped for `{role_class}` on `{sc}`, which the \
+                     binding does not put under `{role_class}`"
+                );
+            }
+            for (role_prop, subject_prop) in props {
+                let Some(prop_decl) = class_decl.properties.get(role_prop) else {
+                    bail!(
+                        "{file}: `{role_class}.{role_prop}` is not a property role `{}` declares",
+                        role.name
+                    );
+                };
+                let Some(subject_type) = subject.property_type(sc, subject_prop) else {
+                    bail!(
+                        "{file}: `{sc}.{subject_prop}` is not a property the subject `{}` declares",
+                        subject.name
+                    );
+                };
+                if subject_type != prop_decl.r#type {
+                    bail!(
+                        "{file}: `{role_class}.{role_prop}` is a `{}` and `{sc}.{subject_prop}` \
+                         is a `{subject_type}`; a bound property keeps the role's type",
+                        prop_decl.r#type
+                    );
+                }
+            }
+        }
+    }
+
+    for (role_rel, binding) in &decl.relationships {
+        let Some(rel_decl) = role.file.relationships.get(role_rel) else {
+            bail!(
+                "{file}: `{role_rel}` is not a relationship of role `{}`",
+                role.name
+            );
+        };
+        // The subject edge is written by the class on this end, and the query checker
+        // licenses a hop from the authoring class's `edges:` — so every subject class on the
+        // authoring end must declare it.
+        let (author, other) = match binding.direction {
+            Direction::Same => (&rel_decl.from, &rel_decl.to),
+            Direction::Reversed => (&rel_decl.to, &rel_decl.from),
+        };
+        let targets: Vec<&String> = decl.classes.get(other).into_iter().flatten().collect();
+        for sc in decl.classes.get(author).into_iter().flatten() {
+            let declared = subject.class(sc).is_some_and(|c| {
+                c.edges.iter().any(|e| {
+                    e.relationship == binding.relationship
+                        && e.direction.as_deref() != Some("in")
+                        && (e.target == "*" || targets.iter().any(|t| **t == e.target))
+                })
+            });
+            if !declared {
+                bail!(
+                    "{file}: `{role_rel}` is bound to `{}` {}, and subject class `{sc}` under \
+                     `{author}` declares no `{}` edge to a class under `{other}`",
+                    binding.relationship,
+                    match binding.direction {
+                        Direction::Same => "the same way round",
+                        Direction::Reversed => "reversed",
+                    },
+                    binding.relationship
+                );
+            }
+        }
+    }
+
+    Ok(Layer {
+        corpus: decl.corpus,
+        classes: decl.classes,
+        properties: decl.properties,
+        relationships: decl.relationships,
+    })
+}
+
+// ── translation ───────────────────────────────────────────────────────────────
+
+enum Translation {
+    /// The role terms with no binding at all. Nothing is evaluated.
+    Unaligned(Vec<String>),
+    Translated {
+        queries: Vec<lang::Query>,
+        /// Subject classes a predicate could not be put to.
+        unasked: BTreeSet<String>,
+    },
+}
+
+/// `selects`, in the subject's names: one query per combination of subject classes.
+fn translate(query: &lang::Query, layer: &Layer) -> Translation {
+    let mut unbound: Vec<String> = Vec::new();
+    for step in &query.steps {
+        if layer.subject_classes(&step.class).is_empty() && !unbound.contains(&step.class) {
+            unbound.push(step.class.clone());
+        }
+    }
+    for hop in &query.hops {
+        if !layer.relationships.contains_key(&hop.relationship)
+            && !unbound.contains(&hop.relationship)
+        {
+            unbound.push(hop.relationship.clone());
+        }
+    }
+    if !unbound.is_empty() {
+        return Translation::Unaligned(unbound);
+    }
+
+    let mut combinations: Vec<Vec<&String>> = vec![Vec::new()];
+    for step in &query.steps {
+        combinations = combinations
+            .into_iter()
+            .flat_map(|c| {
+                layer.subject_classes(&step.class).iter().map(move |s| {
+                    let mut c = c.clone();
+                    c.push(s);
+                    c
+                })
+            })
+            .collect();
+    }
+
+    let hops: Vec<lang::Hop> = query
+        .hops
+        .iter()
+        .filter_map(|h| {
+            let b = layer.relationships.get(&h.relationship)?;
+            Some(lang::Hop {
+                relationship: b.relationship.clone(),
+                direction: match (b.direction, h.direction) {
+                    (Direction::Same, d) => d,
+                    (Direction::Reversed, lang::Dir::Out) => lang::Dir::In,
+                    (Direction::Reversed, lang::Dir::In) => lang::Dir::Out,
+                },
+            })
+        })
+        .collect();
+
+    let mut queries = Vec::new();
+    let mut unasked = BTreeSet::new();
+    'combination: for combination in combinations {
+        let mut steps = Vec::new();
+        for (step, subject_class) in query.steps.iter().zip(&combination) {
+            let mut filter = Vec::new();
+            for pred in &step.filter {
+                match layer.property(&step.class, subject_class, &pred.prop) {
+                    Some(prop) => filter.push(lang::Pred {
+                        prop: prop.to_string(),
+                        ..pred.clone()
+                    }),
+                    None => {
+                        unasked.insert((*subject_class).clone());
+                        continue 'combination;
+                    }
+                }
+            }
+            steps.push(lang::Step {
+                class: (*subject_class).clone(),
+                anchor: None,
+                filter,
+            });
+        }
+        queries.push(lang::Query {
+            steps,
+            hops: hops.clone(),
+        });
+    }
+    Translation::Translated { queries, unasked }
+}
+
+/// A query as it would be written.
+fn spell(query: &lang::Query) -> String {
+    let step = |s: &lang::Step| match s.filter.is_empty() {
+        true => s.class.clone(),
+        false => format!(
+            "{}[{}]",
+            s.class,
+            s.filter
+                .iter()
+                .map(lang::Pred::spelled)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    let mut out = String::new();
+    for (i, s) in query.steps.iter().enumerate() {
+        if i > 0 {
+            let hop = &query.hops[i - 1];
+            match hop.direction {
+                lang::Dir::Out => {
+                    let _ = write!(out, " -{}-> ", hop.relationship);
+                }
+                lang::Dir::In => {
+                    let _ = write!(out, " <-{}- ", hop.relationship);
+                }
+            }
+        }
+        out.push_str(&step(s));
+    }
+    out
+}
+
+// ── the report ────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Serialize)]
+pub struct FileRow {
+    pub path: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SubjectRow {
+    pub corpus: String,
+    pub pin: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LayerRow {
+    pub corpus: String,
+    pub role: String,
+    pub pin: String,
+    pub files: Vec<FileRow>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NormRow {
+    pub layer: String,
+    pub norm: String,
+    /// `aligned`, `partial` or `unaligned`.
+    pub alignment: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unasked: Vec<String>,
+    pub applies_to: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Gap {
+    /// One of [`GAP_KINDS`].
+    pub kind: &'static str,
+    pub layer: String,
+    pub term: Option<String>,
+    pub subject_class: Option<String>,
+    pub norms: Vec<String>,
+    /// For `missing-property`: the selected nodes that carry no value.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<String>,
+}
+
+/// The five kinds of gap, in the order the report lists them (RFC-0079 §9).
+pub const GAP_KINDS: [&str; 5] = [
+    "unbound-term",
+    "unaligned-norm",
+    "missing-property",
+    "unbound-subject-class",
+    "empty-norm",
+];
+
+/// A norm that could not be evaluated: refused by the role's check, or, translated, by the
+/// subject's.
+#[derive(Debug, Serialize)]
+pub struct Failure {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
+    pub norm: String,
+    pub query: String,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RunReport {
+    pub intersection: String,
+    pub subject: SubjectRow,
+    pub layers: Vec<LayerRow>,
+    pub norms: Vec<NormRow>,
+    pub gaps: Vec<Gap>,
+    pub failures: Vec<Failure>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FixtureRow {
+    pub fixture: String,
+    pub applies_to: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RoleNormRow {
+    pub norm: String,
+    pub fixtures: Vec<FixtureRow>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RoleRow {
+    pub corpus: String,
+    pub role: String,
+    pub description: String,
+    pub files: Vec<FileRow>,
+    pub norms: Vec<RoleNormRow>,
+    pub failures: Vec<Failure>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CheckReport {
+    pub roles: Vec<RoleRow>,
+    pub intersections: Vec<RunReport>,
+    /// The gate's verdict: no failure and no gap anywhere.
+    pub passed: bool,
+}
+
+// ── evaluation ────────────────────────────────────────────────────────────────
+
+/// The role's own check of a norm, or the failure that refuses it.
+fn role_checked(
+    role: &Role,
+    norm: &Norm,
+) -> std::result::Result<(lang::Query, check::Checked), Box<Failure>> {
+    let refuse = |code: String, message: String| {
+        Box::new(Failure {
+            layer: None,
+            norm: norm.id.clone(),
+            query: norm.selects.clone(),
+            code,
+            message,
+        })
+    };
+    let query = match &norm.query {
+        Ok(q) => q.clone(),
+        Err(r) => return Err(refuse(r.code.to_string(), r.message.clone())),
+    };
+    match check::check(&query, &role.schema()) {
+        Ok(checked) => Ok((query, checked)),
+        Err(r) => Err(refuse(r.code.to_string(), r.message)),
+    }
+}
+
+/// Every norm of a role against every fixture.
+fn evaluate_role(role: &Role) -> RoleRow {
+    let mut norms = Vec::new();
+    let mut failures = Vec::new();
+    for norm in &role.norms {
+        let (query, checked) = match role_checked(role, norm) {
+            Ok(q) => q,
+            Err(f) => {
+                failures.push(*f);
+                continue;
+            }
+        };
+        let fixtures = role
+            .fixtures
+            .iter()
+            .map(|fixture| {
+                let outcome = exec::execute(
+                    &query,
+                    &checked,
+                    &fixture.nodes,
+                    &fixture.edges,
+                    "corpus",
+                    None,
+                );
+                let mut applies_to: Vec<String> =
+                    outcome.matched.into_iter().map(strip_yml).collect();
+                applies_to.sort();
+                FixtureRow {
+                    fixture: fixture.name.clone(),
+                    applies_to,
+                }
+            })
+            .collect();
+        norms.push(RoleNormRow {
+            norm: norm.id.clone(),
+            fixtures,
+        });
+    }
+    RoleRow {
+        corpus: ".".to_string(),
+        role: role.name.clone(),
+        description: role.file.description.clone(),
+        files: role.files(true),
+        norms,
+        failures,
+    }
+}
+
+/// The roles in the steps and hops of a query: `(classes, relationships)`.
+fn terms(query: &lang::Query) -> (BTreeSet<&str>, BTreeSet<&str>) {
+    (
+        query.steps.iter().map(|s| s.class.as_str()).collect(),
+        query.hops.iter().map(|h| h.relationship.as_str()).collect(),
+    )
+}
+
+/// Load one binding, evaluate its layer's norms against its subject, and report.
+fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
+    let path = binding_path(root, name);
+    let file = format!(".yidam/intersections/{name}.toml");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let known = binding_names(root)?;
+            bail!(
+                "no binding `{name}`: {file} does not exist{}",
+                match known.is_empty() {
+                    true => String::from(", and this repository authors none"),
+                    false => format!(" (this repository authors {})", known.join(", ")),
+                }
+            )
+        }
+        Err(e) => return Err(e).with_context(|| format!("reading {file}")),
+    };
+    let binding: BindingFile =
+        toml::from_str(&text).with_context(|| format!("{file} does not load"))?;
+
+    let mut layers = binding.layers;
+    let decl = match layers.len() {
+        0 => bail!("{file} names no layer"),
+        1 => layers.remove(0),
+        n => bail!(
+            "{file} names {n} layers; one layer per binding until RFC-0079 Phase 6 adds \
+             layers and precedence"
+        ),
+    };
+    if decl.corpus == binding.subject.corpus {
+        bail!(
+            "{file}: the subject and the layer are both `{}`; a corpus's rules are read \
+             against another corpus",
+            decl.corpus
+        );
+    }
+
+    let subject = match binding.subject.corpus.as_str() {
+        "." => Opened::host(root),
+        dep => Opened::dependency(root, dep)?,
+    };
+    require_live_path_layer(root, &decl.corpus)?;
+    let rules = Opened::dependency(root, &decl.corpus)?;
+    let roles = load_roles(&rules)?;
+    let Some(role) = roles.iter().find(|r| r.name == decl.role) else {
+        bail!(
+            "{file}: `{}` carries no role `{}`{}",
+            decl.corpus,
+            decl.role,
+            match roles.is_empty() {
+                true => String::new(),
+                false => format!(
+                    " (it carries {})",
+                    roles
+                        .iter()
+                        .map(|r| r.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            }
+        );
+    };
+    let layer = check_layer(decl, role, &subject, &file)?;
+
+    let subject_schema = subject.schema();
+    let by_id: BTreeMap<String, &Node> = subject
+        .nodes
+        .iter()
+        .map(|n| (node_id(n, &subject.corpus_dir), n))
+        .collect();
+
+    let mut norms = Vec::new();
+    let mut failures = Vec::new();
+    let mut unaligned_gaps = Vec::new();
+    let mut empty_gaps = Vec::new();
+    // (term, subject class) → (nodes, norms)
+    let mut missing: BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)> =
+        BTreeMap::new();
+    let mut parsed: Vec<(&Norm, lang::Query)> = Vec::new();
+
+    for norm in &role.norms {
+        let query = match role_checked(role, norm) {
+            Ok((q, _)) => q,
+            Err(mut f) => {
+                f.layer = Some(layer.corpus.clone());
+                failures.push(*f);
+                continue;
+            }
+        };
+        match translate(&query, &layer) {
+            Translation::Unaligned(terms) => {
+                unaligned_gaps.push(Gap {
+                    kind: "unaligned-norm",
+                    layer: layer.corpus.clone(),
+                    term: Some(terms.join(", ")),
+                    subject_class: None,
+                    norms: vec![norm.id.clone()],
+                    nodes: Vec::new(),
+                });
+                norms.push(NormRow {
+                    layer: layer.corpus.clone(),
+                    norm: norm.id.clone(),
+                    alignment: "unaligned",
+                    unasked: Vec::new(),
+                    applies_to: Vec::new(),
+                });
+            }
+            Translation::Translated { queries, unasked } => {
+                let mut selected: BTreeSet<String> = BTreeSet::new();
+                let mut failed = false;
+                for translated in &queries {
+                    match check::check(translated, &subject_schema) {
+                        Ok(checked) => {
+                            let outcome = exec::execute(
+                                translated,
+                                &checked,
+                                &subject.nodes,
+                                &subject.edges,
+                                &subject.corpus_dir,
+                                None,
+                            );
+                            selected.extend(outcome.matched.into_iter().map(strip_yml));
+                        }
+                        // A combination whose hop the subject's schema does not license
+                        // joins two classes no edge can join: it selects nothing, and is no
+                        // more a failure than a predicate no node satisfies. The binding's
+                        // load already refused a relationship whose authoring end lacks it.
+                        Err(r) if r.code == check::code::UNLICENSED_HOP => {}
+                        Err(r) => {
+                            failed = true;
+                            failures.push(Failure {
+                                layer: Some(layer.corpus.clone()),
+                                norm: norm.id.clone(),
+                                query: spell(translated),
+                                code: r.code.to_string(),
+                                message: r.message,
+                            });
+                        }
+                    }
+                }
+                if failed {
+                    // The selection would be a part read as the whole.
+                    continue;
+                }
+                for id in &selected {
+                    let Some(node) = by_id.get(id) else { continue };
+                    let sc = class_of(node);
+                    let Some(rc) = layer.role_class_of(&sc) else {
+                        continue;
+                    };
+                    let Some(bound) = layer.properties.get(rc).and_then(|m| m.get(&sc)) else {
+                        continue;
+                    };
+                    for (role_prop, subject_prop) in bound {
+                        if exec::node_scalars(node, subject_prop).is_empty() {
+                            let entry = missing
+                                .entry((format!("{rc}.{role_prop}"), sc.clone()))
+                                .or_default();
+                            entry.0.insert(id.clone());
+                            entry.1.insert(norm.id.clone());
+                        }
+                    }
+                }
+                if selected.is_empty() {
+                    empty_gaps.push(Gap {
+                        kind: "empty-norm",
+                        layer: layer.corpus.clone(),
+                        term: None,
+                        subject_class: None,
+                        norms: vec![norm.id.clone()],
+                        nodes: Vec::new(),
+                    });
+                }
+                norms.push(NormRow {
+                    layer: layer.corpus.clone(),
+                    norm: norm.id.clone(),
+                    alignment: match unasked.is_empty() {
+                        true => "aligned",
+                        false => "partial",
+                    },
+                    unasked: unasked.into_iter().collect(),
+                    applies_to: selected.into_iter().collect(),
+                });
+            }
+        }
+        parsed.push((norm, query));
+    }
+
+    // Unbound terms, each with the norms it cost.
+    let mut gaps = Vec::new();
+    let naming = |pred: &dyn Fn(&lang::Query) -> bool| -> Vec<String> {
+        parsed
+            .iter()
+            .filter(|(_, q)| pred(q))
+            .map(|(n, _)| n.id.clone())
+            .collect()
+    };
+    for (role_class, decl) in &role.file.classes {
+        let subject_classes = layer.subject_classes(role_class);
+        if subject_classes.is_empty() {
+            gaps.push(Gap {
+                kind: "unbound-term",
+                layer: layer.corpus.clone(),
+                term: Some(role_class.clone()),
+                subject_class: None,
+                norms: naming(&|q| terms(q).0.contains(role_class.as_str())),
+                nodes: Vec::new(),
+            });
+            continue;
+        }
+        for sc in subject_classes {
+            for role_prop in decl.properties.keys() {
+                if layer.property(role_class, sc, role_prop).is_none() {
+                    gaps.push(Gap {
+                        kind: "unbound-term",
+                        layer: layer.corpus.clone(),
+                        term: Some(format!("{role_class}.{role_prop}")),
+                        subject_class: Some(sc.clone()),
+                        norms: naming(&|q| {
+                            q.steps.iter().any(|s| {
+                                &s.class == role_class
+                                    && s.filter.iter().any(|p| &p.prop == role_prop)
+                            })
+                        }),
+                        nodes: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+    for role_rel in role.file.relationships.keys() {
+        if !layer.relationships.contains_key(role_rel) {
+            gaps.push(Gap {
+                kind: "unbound-term",
+                layer: layer.corpus.clone(),
+                term: Some(role_rel.clone()),
+                subject_class: None,
+                norms: naming(&|q| terms(q).1.contains(role_rel.as_str())),
+                nodes: Vec::new(),
+            });
+        }
+    }
+    gaps.extend(unaligned_gaps);
+    for ((term, sc), (nodes, norms)) in missing {
+        gaps.push(Gap {
+            kind: "missing-property",
+            layer: layer.corpus.clone(),
+            term: Some(term),
+            subject_class: Some(sc),
+            norms: norms.into_iter().collect(),
+            nodes: nodes.into_iter().collect(),
+        });
+    }
+    let mut subject_classes: Vec<&str> = subject.classes.iter().map(|c| c.name.as_str()).collect();
+    subject_classes.sort();
+    subject_classes.dedup();
+    for sc in subject_classes {
+        if layer.role_class_of(sc).is_none() {
+            gaps.push(Gap {
+                kind: "unbound-subject-class",
+                layer: layer.corpus.clone(),
+                term: None,
+                subject_class: Some(sc.to_string()),
+                norms: Vec::new(),
+                nodes: Vec::new(),
+            });
+        }
+    }
+    gaps.extend(empty_gaps);
+    // Stable, so each kind keeps the order it was found in.
+    gaps.sort_by_key(|g| GAP_KINDS.iter().position(|k| *k == g.kind));
+
+    Ok(RunReport {
+        intersection: name.to_string(),
+        subject: SubjectRow {
+            corpus: subject.name.clone(),
+            pin: subject.pin.clone(),
+        },
+        layers: vec![LayerRow {
+            corpus: layer.corpus.clone(),
+            role: role.name.clone(),
+            pin: rules.pin.clone(),
+            files: role.files(false),
+        }],
+        norms,
+        gaps,
+        failures,
+    })
+}
+
+fn check_command(root: &Path, name: Option<&str>, format: Format) -> Result<()> {
+    let (roles, names) = match name {
+        Some(name) => (Vec::new(), vec![name.to_string()]),
+        None => {
+            let host = Opened::host(root);
+            let roles = load_roles(&host)?;
+            (
+                roles.iter().map(evaluate_role).collect(),
+                binding_names(root)?,
+            )
+        }
+    };
+    let intersections = names
+        .iter()
+        .map(|n| evaluate_binding(root, n))
+        .collect::<Result<Vec<_>>>()?;
+    let passed = roles.iter().all(|r: &RoleRow| r.failures.is_empty())
+        && intersections
+            .iter()
+            .all(|r| r.failures.is_empty() && r.gaps.is_empty());
+    let report = CheckReport {
+        roles,
+        intersections,
+        passed,
+    };
+    crate::report::gate(root, format, report, passed, print_check)
+}
+
+// ── text ──────────────────────────────────────────────────────────────────────
+
+fn print_failures(failures: &[Failure]) {
+    if failures.is_empty() {
+        return;
+    }
+    println!("  failures:");
+    for f in failures {
+        println!(
+            "    {}: `{}` refused ({}): {}",
+            f.norm, f.query, f.code, f.message
+        );
+    }
+}
+
+fn print_run(report: &RunReport) {
+    for layer in &report.layers {
+        println!(
+            "{}: subject `{}` ({}), layer `{}` role `{}` ({})",
+            report.intersection,
+            report.subject.corpus,
+            report.subject.pin,
+            layer.corpus,
+            layer.role,
+            layer.pin
+        );
+    }
+    for norm in &report.norms {
+        println!();
+        match norm.unasked.is_empty() {
+            true => println!("  {}  {}", norm.norm, norm.alignment),
+            false => println!(
+                "  {}  {} (unasked: {})",
+                norm.norm,
+                norm.alignment,
+                norm.unasked.join(", ")
+            ),
+        }
+        if norm.applies_to.is_empty() && norm.alignment != "unaligned" {
+            println!("    (applies to nothing)");
+        }
+        for node in &norm.applies_to {
+            println!("    {node}");
+        }
+    }
+    if !report.gaps.is_empty() {
+        println!();
+        println!("  gaps:");
+        for gap in &report.gaps {
+            let mut line = format!("    {}", gap.kind);
+            if let Some(term) = &gap.term {
+                let _ = write!(line, "  {term}");
+            }
+            if let Some(sc) = &gap.subject_class {
+                let _ = write!(line, "  on {sc}");
+            }
+            if !gap.nodes.is_empty() {
+                let _ = write!(line, "  at {}", gap.nodes.join(", "));
+            }
+            if !gap.norms.is_empty() {
+                let _ = write!(line, "  ({})", gap.norms.join(", "));
+            }
+            println!("{line}");
+        }
+    }
+    if !report.failures.is_empty() {
+        println!();
+    }
+    print_failures(&report.failures);
+}
+
+fn print_check(report: &CheckReport) {
+    if report.roles.is_empty() && report.intersections.is_empty() {
+        println!("No roles under .yidam/roles/ and no bindings under .yidam/intersections/.");
+        return;
+    }
+    for role in &report.roles {
+        println!("role `{}`: {}", role.role, role.description);
+        for norm in &role.norms {
+            println!("  {}", norm.norm);
+            for fixture in &norm.fixtures {
+                println!(
+                    "    {}: {}",
+                    fixture.fixture,
+                    match fixture.applies_to.is_empty() {
+                        true => "nothing".to_string(),
+                        false => fixture.applies_to.join(", "),
+                    }
+                );
+            }
+        }
+        print_failures(&role.failures);
+        println!();
+    }
+    for run in &report.intersections {
+        print_run(run);
+        println!();
+    }
+    println!(
+        "{}",
+        match report.passed {
+            true => "passed",
+            false => "failed: a norm was refused, or the binding left a gap",
+        }
+    );
+}
+
+#[cfg(test)]
+mod args_tests {
+    use clap::Parser;
+    use std::path::Path;
+
+    use super::{IntersectArgs, IntersectCommand};
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(flatten)]
+        args: IntersectArgs,
+    }
+
+    fn parse(argv: &[&str]) -> Result<IntersectArgs, clap::Error> {
+        Harness::try_parse_from(std::iter::once("intersect").chain(argv.iter().copied()))
+            .map(|h| h.args)
+    }
+
+    #[test]
+    fn intersect_declares_root_and_two_subcommands_one_of_which_is_required() {
+        assert_eq!(
+            crate::cmd::args::declared::<Harness>(),
+            [crate::cmd::args::ROOT_DECLARED]
+        );
+        let (required, names) = crate::cmd::args::subcommands::<Harness>();
+        assert!(required);
+        assert_eq!(names, ["check", "run"]);
+    }
+
+    #[test]
+    fn check_takes_an_optional_name_and_run_requires_one() {
+        let a = parse(&["--root", "there", "check"]).unwrap();
+        assert_eq!(a.root.as_deref(), Some(Path::new("there")));
+        assert!(matches!(a.sub, IntersectCommand::Check { name: None, .. }));
+        let a = parse(&["check", "evidence", "--format", "json"]).unwrap();
+        assert!(matches!(
+            a.sub,
+            IntersectCommand::Check { name: Some(n), format } if n == "evidence" && format.is_json()
+        ));
+        let a = parse(&["run", "evidence"]).unwrap();
+        assert!(matches!(a.sub, IntersectCommand::Run { name, .. } if name == "evidence"));
+        assert!(parse(&["run"]).is_err());
+        assert!(parse(&[]).is_err());
+    }
+
+    #[test]
+    fn the_gap_kinds_are_the_five_rfc_0079_names() {
+        assert_eq!(
+            super::GAP_KINDS,
+            [
+                "unbound-term",
+                "unaligned-norm",
+                "missing-property",
+                "unbound-subject-class",
+                "empty-norm"
+            ]
+        );
+    }
+}

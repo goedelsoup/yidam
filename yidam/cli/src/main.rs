@@ -514,6 +514,17 @@ enum Command {
     ///
     /// See docs/rfcs/0026-orchestrator-layer.md §8.
     Gather(yidam::GatherArgs),
+    /// Read a dependency's rules against a corpus, through a role it declares
+    ///
+    /// A role, `.yidam/roles/<role>/role.toml` in the rule corpus, declares abstract classes,
+    /// properties and relationships, and the class whose nodes are its norms. Each norm's
+    /// `selects` is a query in the role's words. A binding, `.yidam/intersections/<name>.toml`,
+    /// says how a subject corpus fills the role. `run` translates each norm into the subject's
+    /// names, runs it with `query`'s executor, and reports which nodes it applies to and what
+    /// could not be asked. `check` gates the same, and every role against its fixtures.
+    ///
+    /// Writes nothing. See docs/rfcs/0079-rules-read-another-corpus-through-a-role.md.
+    Intersect(yidam::IntersectArgs),
     /// Run agent electors on a question and propose each position onto its seat
     ///
     /// Each seat declares its occupant in `.yidam/sangha/dispatch/<seat>.toml` on its own
@@ -737,6 +748,7 @@ fn run() -> Result<()> {
         Command::Cohort(args) => args.run(),
         Command::Run(args) => args.run(),
         Command::Gather(args) => args.run(),
+        Command::Intersect(args) => args.run(),
         Command::Dispatch(args) => args.run(),
         Command::Propose(args) => args.run(),
         Command::Rename(args) => args.run(),

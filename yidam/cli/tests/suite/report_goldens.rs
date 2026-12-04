@@ -611,6 +611,16 @@ const NO_REPORT: &[(&str, &str)] = &[
          `cohort.rs`, which asserts the envelope and that the report names no repository",
     ),
     (
+        "intersect run",
+        "needs a role in a rule corpus and a binding naming it, and this fixture holds \
+         neither: staging them would put a second corpus under every golden here. \
+         `intersect.rs` stages both and holds every emitted path to this schema",
+    ),
+    (
+        "intersect check",
+        "reads every role and binding, and this fixture holds none — see `intersect run`",
+    ),
+    (
         "covers",
         "emits the MCP contract's own `covers` response shape — one shape for one answer, \
          dispatched through the same `tools::call` an agent reaches, and declaring it again in \
@@ -2593,6 +2603,42 @@ const UNREACHED: &[(&str, &str)] = &[
         "source_packs[]",
         "`source list` lists the enabled packs, and this fixture holds none — see `packs[]`. \
          `source_add.rs` stages one and holds every emitted path to this schema",
+    ),
+    (
+        "subject.corpus",
+        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+    ),
+    (
+        "subject.pin",
+        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+    ),
+    (
+        "intersection",
+        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+    ),
+    (
+        "layers",
+        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+    ),
+    (
+        "norms",
+        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+    ),
+    (
+        "gaps",
+        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+    ),
+    (
+        "failures",
+        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+    ),
+    (
+        "roles",
+        "`intersect check` is on NO_REPORT — see `intersect run`",
+    ),
+    (
+        "intersections",
+        "`intersect check` is on NO_REPORT — see `intersect run`",
     ),
     (
         "search",

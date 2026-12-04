@@ -9,8 +9,8 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 157,
-    "of": 525,
+    "covered": 158,
+    "of": 532,
     "rows": [
       {
         "name": "agents-index",
@@ -167,6 +167,10 @@
       {
         "name": "init",
         "cells": "-----xx"
+      },
+      {
+        "name": "intersect",
+        "cells": "------x"
       },
       {
         "name": "kuten",

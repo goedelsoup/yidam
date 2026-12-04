@@ -616,7 +616,12 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **Raised to 21,605 when an edge's target had to be a string (#2102).** The delta is **24
 /// words in `GRAPH.md`**: the `edge-target-not-a-string` row of the class-contract table, the
 /// same 24 the node and class routes moved by. 21,581 + 24 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_605;
+///
+/// **Raised to 21,760 when `directories.md` documented `.yidam/roles/` and
+/// `.yidam/intersections/` (#2118, RFC-0079 Phase 2).** The delta is **155 words in
+/// `directories.md`**: the two tier-list bullets and the two sections. 21,605 + 155 is this
+/// figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_760;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
