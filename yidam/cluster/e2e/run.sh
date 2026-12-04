@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cluster-e2e: run the streamflow example on a real cluster, and check the remote (#1237, #1235).
+# cluster-e2e: run two examples on a real cluster, and check the remote (#1237, #1235, #2143).
 #
 #   mise run cluster-e2e
 #
@@ -19,9 +19,20 @@
 #     generated CronWorkflow and egress policy, in a namespace that enforces `restricted`
 #   - Argo Events at a pinned version, a JetStream EventBus, the `streamflow-on-push` overlay
 #     with a freshly generated `--on-push webhook`, and a hook on the remote that posts each push
+#   - cloud-inventory beside streamflow, in the same namespace and on the same git server, with
+#     an overlay made from streamflow's by renaming the corpus: no example but streamflow ships one
 #
 # streamflow is changed in one place before it is pushed: `disclosure-envelope` establishes
 # rather than computes, so the run has an epistemic step to propose (as cluster_run.rs does).
+#
+# After its on-push runs, a person drops the `after` that orders disclosure-envelope behind
+# travel-tier, and a run made by hand lands both from one pin. The second lander is refused
+# because the first moved what it reads, and the next admitted run lands it.
+#
+# cloud-inventory is the second corpus because its one calculator, `placement`, reads a join
+# streamflow's do not: an instance's `owned-by` account against the account owning the network
+# it is `attached-to`. A person re-attaching one instance to the other account's network changes
+# that answer for that instance alone, which a recompute either gets right or does not.
 #
 # Every check reads the remote or the cluster's record of what ran, never a pod's log. A pod's
 # log is not provenance (docs/cluster-runs.md).
@@ -51,7 +62,10 @@ NATS_VERSION=2.10.29
 
 CLUSTER=yidam-e2e
 NS=yidam-e2e
+# The corpus every section below reads, until the last one moves to SECOND. `yidam`, `rgit`,
+# `submit` and `REMOTE` follow it.
 CORPUS=streamflow
+SECOND=cloud-inventory
 CNI=${CNI:-calico}
 # Under Cilium the remote is a container on kind's docker network, named by CoreDNS.
 GIT_CONTAINER=yidam-e2e-git
@@ -63,7 +77,8 @@ case "$CNI" in
     exit 1
     ;;
 esac
-REMOTE="git@$GIT_HOST:/srv/git/$CORPUS.git"
+remote_for() { printf 'git@%s:/srv/git/%s.git' "$GIT_HOST" "$1"; }
+REMOTE=$(remote_for "$CORPUS")
 VAULT_URL=file:///var/yidam/vault
 BREAK=${YIDAM_E2E_BREAK:-}
 RUN_TIMEOUT=${YIDAM_E2E_RUN_TIMEOUT:-1800}
@@ -282,12 +297,39 @@ rgit() {
   on_remote git -c safe.directory='*' -C "/srv/git/$CORPUS.git" "$@"
 }
 
+# The corpus's tracked files, as the test suites materialize an example, at $WORK/$CORPUS.
+copy_example() {
+  git -C "$ROOT" ls-files -z "examples/$CORPUS" | tar --null -cf - -C "$ROOT" -T - | tar -xf - -C "$WORK"
+  mv "$WORK/examples/$CORPUS" "$WORK/$CORPUS"
+  [ -f "$WORK/$CORPUS/.yidam/capabilities.toml" ] || die "$CORPUS was not copied, or runs nothing: no capabilities.toml"
+}
+
+# $WORK/$CORPUS committed as its genesis, and cloned bare onto the remote. Sets SEED.
+push_seed() {
+  (
+    cd "$WORK/$CORPUS"
+    git init -q -b main
+    git add -A
+    git -c user.name=Example -c user.email=example@yidam.test commit -qm "genesis: the $CORPUS example"
+    git bundle create -q "$WORK/$CORPUS.bundle" main
+  )
+  # Copied as a file, not piped through `on_remote -i`: `kubectl exec -i` can close before the
+  # last of a binary stream arrives, and a short bundle fails the clone with "early EOF".
+  case "$CNI" in
+    calico) kubectl cp "$WORK/$CORPUS.bundle" "git-server/$GIT_POD:/tmp/$CORPUS.bundle" ;;
+    cilium) docker cp "$WORK/$CORPUS.bundle" "$GIT_CONTAINER:/tmp/$CORPUS.bundle" ;;
+  esac
+  on_remote sh -c "
+    git clone -q --bare /tmp/$CORPUS.bundle /srv/git/$CORPUS.git &&
+    git -C /srv/git/$CORPUS.git remote remove origin &&
+    chown -R git:git /srv/git/$CORPUS.git"
+  SEED=$(rgit rev-parse refs/heads/main)
+  pass "remote seeded with $CORPUS at $SEED"
+}
+
 log "pushing $CORPUS to the remote"
-# The tracked files only, as the test suites materialize an example.
-git -C "$ROOT" ls-files -z "examples/$CORPUS" | tar --null -cf - -C "$ROOT" -T - | tar -xf - -C "$WORK"
-mv "$WORK/examples/$CORPUS" "$WORK/$CORPUS"
+copy_example
 manifest="$WORK/$CORPUS/.yidam/capabilities.toml"
-[ -f "$manifest" ] || die "$CORPUS was not copied: no $manifest"
 awk '
   /^\[/ { inside = ($0 == "[capability.disclosure-envelope]") }
   inside && !done && /^verb *= *"compute"/ { sub(/"compute"/, "\"establish\""); done = 1 }
@@ -298,46 +340,38 @@ mv "$manifest.new" "$manifest"
 # assertions would fail for a reason that is not the cluster's.
 awk '/^\[/ { inside = ($0 == "[capability.disclosure-envelope]") } inside && /^verb *= *"establish"/ { found = 1 } END { exit !found }' "$manifest" \
   || die "disclosure-envelope was not switched to establish"
-(
-  cd "$WORK/$CORPUS"
-  git init -q -b main
-  git add -A
-  git -c user.name=Example -c user.email=example@yidam.test commit -qm "genesis: the $CORPUS example"
-  git bundle create -q "$WORK/seed.bundle" main
-)
-# Copied as a file, not piped through `on_remote -i`: `kubectl exec -i` can close before the
-# last of a binary stream arrives, and a short bundle fails the clone with "early EOF".
-case "$CNI" in
-  calico) kubectl cp "$WORK/seed.bundle" "git-server/$GIT_POD:/tmp/seed.bundle" ;;
-  cilium) docker cp "$WORK/seed.bundle" "$GIT_CONTAINER:/tmp/seed.bundle" ;;
-esac
-on_remote sh -c "
-  git clone -q --bare /tmp/seed.bundle /srv/git/$CORPUS.git &&
-  git -C /srv/git/$CORPUS.git remote remove origin &&
-  chown -R git:git /srv/git/$CORPUS.git"
-SEED=$(rgit rev-parse refs/heads/main)
-pass "remote seeded at $SEED"
+push_seed
 
 # ── the corpus's namespace ────────────────────────────────────────────────────
 
-log "deploying the $CORPUS overlay into $NS (restricted)"
+log "creating $NS (restricted)"
 kubectl create namespace "$NS"
 kubectl label namespace "$NS" \
   pod-security.kubernetes.io/enforce=restricted \
   pod-security.kubernetes.io/warn=restricted
 kubectl -n "$NS" apply -f "$HERE/artifact-access.yml"
 
-# The file-vault component claims `ReadWriteMany` with no storage class, which is the cluster's
-# to provide. kind's local-path provisioner offers only `ReadWriteOnce`, so the claim is bound to
-# a volume on the one node. The directory belongs to the pods' uid: a hostPath ignores fsGroup.
-docker exec "$CLUSTER-control-plane" sh -c 'mkdir -p /var/local/yidam-vault && chown 1000:1000 /var/local/yidam-vault'
 DEFAULT_CLASS=$(kubectl get storageclass -o json \
   | jq -r '.items[] | select(.metadata.annotations["storageclass.kubernetes.io/is-default-class"] == "true") | .metadata.name')
-kubectl apply -f - <<EOF
+EXECUTOR=$(kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes \
+  -o jsonpath='{.items[0].endpoints[0].addresses[0]}')
+[ -n "$EXECUTOR" ] || die "could not read the API server's endpoint address"
+cp -R "$ROOT/yidam/cluster" "$WORK/cluster"
+
+# The corpus's overlay at $WORK/cluster/overlays/$CORPUS, deployed into $NS.
+deploy_overlay() {
+  log "deploying the $CORPUS overlay into $NS"
+  # The file-vault component claims `ReadWriteMany` with no storage class, which is the
+  # cluster's to provide. kind's local-path provisioner offers only `ReadWriteOnce`, so the claim
+  # is bound to a volume on the one node, one directory per corpus. The directory belongs to the
+  # pods' uid: a hostPath ignores fsGroup.
+  local vault=/var/local/yidam-vault/$CORPUS overlay="$WORK/cluster/overlays/$CORPUS"
+  docker exec "$CLUSTER-control-plane" sh -c "mkdir -p $vault && chown 1000:1000 $vault"
+  kubectl apply -f - <<EOF
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: yidam-e2e-vault
+  name: yidam-e2e-vault-$CORPUS
 spec:
   capacity:
     storage: 10Gi
@@ -348,44 +382,40 @@ spec:
     namespace: $NS
     name: yidam-$CORPUS-vault
   hostPath:
-    path: /var/local/yidam-vault
+    path: $vault
     type: Directory
 EOF
 
-EXECUTOR=$(kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes \
-  -o jsonpath='{.items[0].endpoints[0].addresses[0]}')
-[ -n "$EXECUTOR" ] || die "could not read the API server's endpoint address"
+  # The overlay, with the two generated files it lists regenerated for this cluster. The
+  # schedule never comes round in a run; the CronWorkflow is also suspended once applied, and
+  # each run below is submitted from it.
+  yidam cluster workflow --cron "0 0 1 1 *" --image "$IMAGE" --remote "$REMOTE" --vault-url "$VAULT_URL" \
+    >"$overlay/$CORPUS.cronworkflow.yml"
+  case "$CNI" in
+    calico)
+      yidam cluster network-policy --vault-url "$VAULT_URL" --executor "$EXECUTOR/32" --remote-cidr "$GIT_IP/32" \
+        >"$overlay/$CORPUS.netpol.yml"
+      ;;
+    cilium)
+      # The remote by name only: `[cluster] remote`, with no executor address and no remote
+      # CIDR. The config is written beside the corpus after the seed was bundled, so the remote
+      # never holds it.
+      printf '[cluster]\nremote = "%s"\n' "$REMOTE" >"$WORK/$CORPUS/.yidam/config.toml"
+      yidam cluster network-policy --flavour cilium --vault-url "$VAULT_URL" \
+        >"$overlay/$CORPUS.netpol.yml"
+      ;;
+  esac
+  mkdir -p "$overlay/objects/secrets"
+  cp "$WORK/keys/read" "$overlay/objects/secrets/git-read.key"
+  cp "$WORK/keys/write" "$overlay/objects/secrets/git-write.key"
+  printf '%s %s\n' "$GIT_HOST" "$(cut -d' ' -f1,2 "$WORK/keys/host.pub")" >"$overlay/objects/secrets/known_hosts"
+  cp "$overlay/$CORPUS.cronworkflow.yml" "$overlay/$CORPUS.netpol.yml" "$ARTIFACTS/"
 
-# The shipped overlay, with the two generated files it lists regenerated for this cluster. The
-# schedule never comes round in a run; the CronWorkflow is also suspended once applied, and each
-# run below is submitted from it.
-cp -R "$ROOT/yidam/cluster" "$WORK/cluster"
-overlay="$WORK/cluster/overlays/$CORPUS"
-yidam cluster workflow --cron "0 0 1 1 *" --image "$IMAGE" --remote "$REMOTE" --vault-url "$VAULT_URL" \
-  >"$overlay/$CORPUS.cronworkflow.yml"
-case "$CNI" in
-  calico)
-    yidam cluster network-policy --vault-url "$VAULT_URL" --executor "$EXECUTOR/32" --remote-cidr "$GIT_IP/32" \
-      >"$overlay/$CORPUS.netpol.yml"
-    ;;
-  cilium)
-    # The remote by name only: `[cluster] remote`, with no executor address and no remote
-    # CIDR. The config is written beside the corpus after the seed was bundled, so the remote
-    # never holds it.
-    printf '[cluster]\nremote = "%s"\n' "$REMOTE" >"$WORK/$CORPUS/.yidam/config.toml"
-    yidam cluster network-policy --flavour cilium --vault-url "$VAULT_URL" \
-      >"$overlay/$CORPUS.netpol.yml"
-    ;;
-esac
-mkdir -p "$overlay/objects/secrets"
-cp "$WORK/keys/read" "$overlay/objects/secrets/git-read.key"
-cp "$WORK/keys/write" "$overlay/objects/secrets/git-write.key"
-printf '%s %s\n' "$GIT_HOST" "$(cut -d' ' -f1,2 "$WORK/keys/host.pub")" >"$overlay/objects/secrets/known_hosts"
-cp "$overlay/$CORPUS.cronworkflow.yml" "$overlay/$CORPUS.netpol.yml" "$ARTIFACTS/"
-
-kubectl apply -k "$overlay" -n "$NS"
-kubectl -n "$NS" patch cronworkflow "yidam-$CORPUS" --type merge -p '{"spec":{"suspend":true}}'
-kubectl -n "$NS" wait --for=jsonpath='{.status.phase}'=Bound "pvc/yidam-$CORPUS-vault" --timeout=2m
+  kubectl apply -k "$overlay" -n "$NS"
+  kubectl -n "$NS" patch cronworkflow "yidam-$CORPUS" --type merge -p '{"spec":{"suspend":true}}'
+  kubectl -n "$NS" wait --for=jsonpath='{.status.phase}'=Bound "pvc/yidam-$CORPUS-vault" --timeout=2m
+}
+deploy_overlay
 
 # ── runs ──────────────────────────────────────────────────────────────────────
 
@@ -449,7 +479,8 @@ node_phase() {
     | jq -r --arg n "$2" '[.status.nodes // {} | .[] | select(.displayName == $n)][0].phase // "absent"'
 }
 
-refs() { rgit for-each-ref --format='%(refname) %(objectname)'; }
+# The remote's refs: the corpus's, or the named one's.
+refs() { on_remote git -c safe.directory='*' -C "/srv/git/${1:-$CORPUS}.git" for-each-ref --format='%(refname) %(objectname)'; }
 
 # ── the first run: admitted, lands, proposes ──
 
@@ -837,6 +868,256 @@ else
   fi
 fi
 on_remote cat /tmp/hook.log >"$ARTIFACTS/hook.log" || true
+
+# ── two landers, one pin ──────────────────────────────────────────────────────
+#
+# The generated run lands one step at a time, each on the last one's landing. Here two steps
+# step from the same pin and land in turn, as two landers racing would (#2143). travel-tier
+# lands first and rewrites `.yidam/computed/travel-tier.yml`, which disclosure-envelope reads,
+# so disclosure-envelope's landing is refused: it computed from a file that has since moved.
+# A later run's retry lands it on what travel-tier left. The hook is removed first, so a push
+# here brings no run of its own.
+
+log "two landers: travel-tier and disclosure-envelope from one pin"
+on_remote rm -f "/srv/git/$CORPUS.git/hooks/post-receive"
+
+# The person's push that makes both owed: travel-tier's script says something new in its
+# output's header, and disclosure-envelope computes again and no longer waits on travel-tier.
+mkdir -p "$WORK/edit/.yidam/capabilities"
+awk '
+  /^\[/ { inside = ($0 == "[capability.disclosure-envelope]") }
+  inside && /^verb *= *"establish"/ { sub(/"establish"/, "\"compute\""); n++ }
+  inside && /^after *= *\["travel-tier"\]/ { n++; next }
+  { print }
+  END { exit n != 2 }
+' "$WORK/$CORPUS/.yidam/capabilities.toml" >"$WORK/edit/.yidam/capabilities.toml" \
+  || die "disclosure-envelope's verb and after were not both found in the manifest"
+sed 's/edit the corpus, not this file\./edit the corpus or the calculator, not this file./' \
+  "$WORK/$CORPUS/.yidam/capabilities/travel-tier.sh" >"$WORK/edit/.yidam/capabilities/travel-tier.sh"
+if cmp -s "$WORK/$CORPUS/.yidam/capabilities/travel-tier.sh" "$WORK/edit/.yidam/capabilities/travel-tier.sh"; then
+  die "travel-tier.sh's header line was not found"
+fi
+case "$CNI" in
+  calico) kubectl cp "$WORK/edit" "git-server/$GIT_POD:/tmp/edit" ;;
+  cilium) docker cp "$WORK/edit" "$GIT_CONTAINER:/tmp/edit" ;;
+esac
+on_remote sh -c "chown -R git:git /tmp/edit && su git -c '
+  set -e
+  rm -rf /tmp/human && git clone -q -b main /srv/git/$CORPUS.git /tmp/human && cd /tmp/human
+  cp -R /tmp/edit/. .
+  git -c user.name=Person -c user.email=person@yidam.test commit -qam \"revise: travel-tier says what to edit, and nothing orders disclosure-envelope after it\"
+  git push -q origin HEAD:main'"
+REVISED=$(rgit rev-parse refs/heads/main)
+pass "a person pushed $REVISED"
+
+# The applied run, cut to a pin and two steps from it. Each lands as the generated run lands;
+# disclosure-envelope's lander waits for travel-tier's, so which one is refused is fixed.
+staged() {
+  kubectl -n "$NS" get cronworkflow "yidam-$CORPUS" -o json \
+    | jq --arg bundle "{{=jsonpath(tasks['pin'].outputs.parameters.output, '\$.bundle')}}" '
+        def step($s): {name: "step-\($s)", template: "step", depends: "pin.Succeeded",
+          arguments: {parameters: [{name: "step", value: $s}, {name: "bundle", value: $bundle}]}};
+        def land($s; $depends): {name: "land-\($s)", template: "land", depends: $depends,
+          arguments: {parameters: [{name: "step-output", value: "{{tasks.step-\($s).outputs.parameters.output}}"}]}};
+        {apiVersion, kind: "Workflow",
+         metadata: {generateName: "yidam-\(.metadata.labels["yidam.dev/corpus"])-two-landers-", labels: .metadata.labels},
+         spec: .spec.workflowSpec}
+        | if any(.spec.templates[]; .name == "run") then . else error("no run template") end
+        | .spec.templates |= map(if .name == "run" then .dag.tasks = [
+            {name: "pin", template: "pin"},
+            step("travel-tier"), step("disclosure-envelope"),
+            land("travel-tier"; "step-travel-tier.Succeeded"),
+            land("disclosure-envelope"; "land-travel-tier.Succeeded && step-disclosure-envelope.Succeeded")
+          ] else . end)' \
+    | kubectl -n "$NS" create -f - -o jsonpath='{.metadata.name}'
+}
+wf=$(staged)
+phase=$(await "$wf")
+if [ "$phase" = Failed ]; then
+  pass "$wf failed, as a run with a refused landing does"
+else
+  fail "$wf ended $phase, not Failed"
+  failed_nodes "$wf"
+fi
+for node in pin step-travel-tier step-disclosure-envelope land-travel-tier; do
+  got=$(node_phase "$wf" "$node")
+  [ "$got" = Succeeded ] || fail "$node ended $got"
+done
+got=$(node_phase "$wf" land-disclosure-envelope)
+if [ "$got" = Failed ]; then
+  pass "land-disclosure-envelope was refused"
+else
+  fail "land-disclosure-envelope ended $got, not Failed"
+fi
+refusal=$(kubectl -n "$NS" get workflow "$wf" -o json \
+  | jq -r '[.status.nodes // {} | .[] | select(.displayName == "land-disclosure-envelope")
+            | .outputs.parameters[]? | select(.name == "output") | .value][0] // ""')
+if printf '%s' "$refusal" | jq -e '(.refused // "") | contains("touched what it reads")' >/dev/null 2>&1; then
+  pass "the refusal says why: $(printf '%s' "$refusal" | jq -r .refused | head -1)"
+else
+  fail "land-disclosure-envelope's record is not a refusal over what it reads: $refusal"
+fi
+
+# After the refusal: travel-tier's landing is main, on the person's push, and nothing of
+# disclosure-envelope's is.
+TIER=$(rgit rev-parse refs/heads/main)
+if [ "$(rgit rev-parse "$TIER~1")" = "$REVISED" ] && rgit cat-file -e "$TIER:.yidam/runs/travel-tier.yml" 2>/dev/null; then
+  pass "main is travel-tier's landing, on $REVISED"
+else
+  fail "main ($TIER) is not one travel-tier landing on $REVISED: $(rgit log --format='%h %s' "$REVISED..$TIER" | tr '\n' ';')"
+fi
+if rgit diff-tree --no-commit-id --name-only -r "$REVISED..$TIER" | grep -q '^\.yidam/runs/disclosure-envelope\.yml$'; then
+  fail "a receipt for disclosure-envelope reached main"
+else
+  pass "no receipt for disclosure-envelope reached main"
+fi
+
+# The retry: the next run owes disclosure-envelope, not travel-tier, and lands it on travel-tier's
+# landing. travel-support and travel-tier-typed read travel-tier's output too, and land with it.
+log "two landers: the next run retries disclosure-envelope"
+wf=$(submit)
+phase=$(await "$wf")
+if [ "$phase" = Succeeded ]; then
+  pass "$wf succeeded"
+else
+  fail "$wf ended $phase"
+  failed_nodes "$wf"
+fi
+owed=$(kubectl -n "$NS" get workflow "$wf" -o json \
+  | jq -c '[.status.nodes // {} | .[] | select(.displayName == "admit") | .outputs.parameters[]? | select(.name == "output") | .value][0] // "{}" | fromjson | .stale // []')
+if printf '%s' "$owed" | jq -e 'index("disclosure-envelope") != null and index("travel-tier") == null' >/dev/null; then
+  pass "admit owed disclosure-envelope and not travel-tier: $owed"
+else
+  fail "admit's stale list is $owed"
+fi
+receipt=$(rgit log -1 --format=%H "$TIER..refs/heads/main" -- .yidam/runs/disclosure-envelope.yml)
+if [ -n "$receipt" ]; then
+  subject=$(rgit log -1 --format=%s "$receipt")
+  case "$subject" in
+    compute:*) pass "disclosure-envelope landed: $receipt '$subject'" ;;
+    *) fail "disclosure-envelope's receipt came in '$subject', not a compute: commit" ;;
+  esac
+  input=$(rgit show "$receipt:.yidam/runs/disclosure-envelope.yml" | awk '/^input:/ { i = 1; next } i && /^  commit:/ { print $2; exit }')
+  if [ -n "$input" ] && rgit merge-base --is-ancestor "$TIER" "$input" 2>/dev/null; then
+    pass "its receipt's input $input holds travel-tier's landing"
+  else
+    fail "its receipt's input '$input' does not hold travel-tier's landing $TIER"
+  fi
+else
+  fail "no commit after $TIER carries disclosure-envelope's receipt"
+fi
+wf=$(submit)
+await "$wf" >/dev/null
+pin=$(node_phase "$wf" pin)
+case "$pin" in
+  Skipped | Omitted | absent) pass "the run after the retry was not admitted ($pin)" ;;
+  *) fail "the run after the retry was admitted ($pin)" ;;
+esac
+
+# ── a second corpus ───────────────────────────────────────────────────────────
+#
+# cloud-inventory, beside streamflow in the same namespace and on the same remote (#2143). Its
+# overlay is streamflow's with the name changed, which is what a second corpus's overlay is: the
+# prefix, the label and the two generated files. Its one calculator, placement, joins two hops
+# of the graph, so a person re-attaching one instance to another account's network changes one
+# answer, and the assertions read that answer. Streamflow's refs must not move while it runs.
+
+FIRST=$CORPUS
+first_refs=$(refs)
+CORPUS=$SECOND
+REMOTE=$(remote_for "$CORPUS")
+log "a second corpus: $CORPUS"
+overlay="$WORK/cluster/overlays/$CORPUS"
+mkdir -p "$overlay/objects"
+sed "s/$FIRST/$CORPUS/g" "$WORK/cluster/overlays/$FIRST/kustomization.yaml" >"$overlay/kustomization.yaml"
+sed "s/$FIRST/$CORPUS/g" "$WORK/cluster/overlays/$FIRST/objects/kustomization.yaml" >"$overlay/objects/kustomization.yaml"
+cp "$WORK/cluster/overlays/$FIRST/objects/serve.patch.yml" "$overlay/objects/"
+if grep -q "$FIRST" "$overlay/kustomization.yaml" "$overlay/objects/kustomization.yaml"; then
+  die "$CORPUS's overlay still names $FIRST"
+fi
+copy_example
+push_seed
+deploy_overlay
+
+# placement's answer on main: for one instance, or the summary. Empty if main has none.
+placement() { rgit show "refs/heads/main:.yidam/computed/placement.yml" 2>/dev/null || true; }
+signal() {
+  placement \
+    | awk -v n="compute-instance/$1" -v f="$2:" '$1 == "-" && $2 == "node:" { inside = ($3 == n); next } inside && $1 == f { print $2; exit }'
+}
+crossing() {
+  placement | awk '$1 == "crossing_accounts:" { print $2; exit }'
+}
+
+log "$CORPUS run 1: admitted, lands placement"
+wf=$(submit)
+phase=$(await "$wf")
+if [ "$phase" = Succeeded ]; then
+  pass "$wf succeeded"
+else
+  fail "$wf ended $phase"
+  failed_nodes "$wf"
+fi
+placed=$(rgit log -1 --format=%H "$SEED..refs/heads/main" -- .yidam/runs/placement.yml)
+if [ -n "$placed" ] && [ "$(rgit log -1 --format=%s "$placed" | cut -d: -f1)" = compute ]; then
+  pass "placement landed with its receipt: $placed"
+else
+  fail "no compute: commit on main carries placement's receipt"
+fi
+got="$(signal api-host network_account) $(signal api-host crosses_account) $(crossing)"
+if [ "$got" = "account/workloads-prod false 0" ]; then
+  pass "api-host sits on its own account's network, and no instance crosses"
+else
+  fail "api-host's network account, crossing, and the count crossing are '$got', not 'account/workloads-prod false 0'"
+fi
+
+# A person moves api-host onto the platform account's network.
+log "$CORPUS run 2: a person re-attaches api-host"
+on_remote su git -c "
+  set -e
+  rm -rf /tmp/human && git clone -q -b main /srv/git/$CORPUS.git /tmp/human && cd /tmp/human
+  f=.yidam/corpus/compute-instance/api-host.yml
+  sed 's|target: ../network/workloads-main.yml|target: ../network/platform-default.yml|' \$f >\$f.new && mv \$f.new \$f
+  grep -q 'target: ../network/platform-default.yml' \$f
+  git -c user.name=Person -c user.email=person@yidam.test commit -qam 'revise: api-host moves to the platform network'
+  git push -q origin HEAD:main"
+MOVED=$(rgit rev-parse refs/heads/main)
+wf=$(submit)
+phase=$(await "$wf")
+if [ "$phase" = Succeeded ] && [ "$(node_phase "$wf" pin)" = Succeeded ]; then
+  pass "$wf was admitted and succeeded"
+else
+  fail "$wf ended $phase, pin $(node_phase "$wf" pin)"
+  failed_nodes "$wf"
+fi
+if rgit log --format=%s "$MOVED..refs/heads/main" | grep -q '^compute: placement'; then
+  pass "placement landed again on the person's push"
+else
+  fail "no compute: placement commit after $MOVED"
+fi
+got="$(signal api-host network_account) $(signal api-host crosses_account) $(signal build-runner crosses_account) $(crossing)"
+if [ "$got" = "account/platform-prod true false 1" ]; then
+  pass "api-host now crosses into account/platform-prod, build-runner does not, and one instance crosses"
+else
+  fail "after the move: '$got', not 'account/platform-prod true false 1'"
+fi
+
+log "$CORPUS run 3: owes nothing"
+before=$(refs)
+wf=$(submit)
+await "$wf" >/dev/null
+pin=$(node_phase "$wf" pin)
+case "$pin" in
+  Skipped | Omitted | absent) pass "pin did not run ($pin)" ;;
+  *) fail "pin ran ($pin): a third submission was admitted" ;;
+esac
+[ "$before" = "$(refs)" ] || fail "$CORPUS's refs moved on a run that owed nothing"
+
+if [ "$first_refs" = "$(refs "$FIRST")" ]; then
+  pass "$FIRST's refs did not move while $CORPUS ran"
+else
+  fail "$FIRST's refs moved while $CORPUS ran"
+fi
 
 # ── verdict ───────────────────────────────────────────────────────────────────
 

@@ -7,8 +7,11 @@
 # commits and their receipts on the branch, the epistemic step on `propose/*`, a second
 # submission that moves nothing, and a write key that cannot push from a step pod. Last, with
 # Argo Events installed, a push to the remote submits the run itself (#1235): one admitted run
-# for a person's push, one turned away for each of the lander's pushes to main. The script
-# is `yidam/cluster/e2e/run.sh`, and `mise run cluster-e2e` runs it locally.
+# for a person's push, one turned away for each of the lander's pushes to main. Two landers
+# from one pin come next (#2143): the second is refused because the first moved what it read,
+# and the next run lands it. Last, cloud-inventory is deployed beside streamflow in the same
+# namespace, runs, and answers again after a person's edit, while streamflow's refs stay put.
+# The script is `yidam/cluster/e2e/run.sh`, and `mise run cluster-e2e` runs it locally.
 #
 # It runs twice, once under each CNI the policy is generated for. Calico enforces the plain
 # NetworkPolicy, which places the remote by CIDR. Cilium enforces `--flavour cilium`, which

@@ -1123,6 +1123,132 @@ fn a_landing_re_parents_over_an_unrelated_commit_and_refuses_over_a_moved_input(
     );
 }
 
+/// Two landers from one pin (#2143), where the second reads what the first writes and does
+/// not say so with `after`. The step command refuses a pin whose `after` is stale, so a
+/// declared order never gets this far. An undeclared one does, and the lander is the last
+/// place it is caught. The generated workflow steps one landing at a time, so it never hands
+/// two steps one pin; this test does that by hand. The first step lands. The second is
+/// refused and lands nothing. Its retry is the next admission, which finds it stale at the
+/// new tip.
+#[test]
+fn of_two_landers_from_one_pin_the_reader_is_refused_and_lands_on_its_retry() {
+    let c = Cluster::new();
+    run_admitted(&c, c.admit()["stale"].as_array().unwrap());
+    assert_eq!(c.admit()["admitted"], false, "the corpus did not settle");
+
+    // A person revises the first calculator, so its output changes, and drops the `after`
+    // that ordered the second behind it. Both steps read `.yidam/capabilities/**` and the
+    // manifest, so both are owed at once.
+    let revised = c.push_to_main("revise: travel-tier says what to edit", |root| {
+        let script = root.join(".yidam/capabilities/travel-tier.sh");
+        let text = std::fs::read_to_string(&script).unwrap();
+        let from = "edit the corpus, not this file.";
+        assert!(text.contains(from), "travel-tier.sh changed shape");
+        let text = text.replacen(from, "edit the corpus or the calculator, not this file.", 1);
+        std::fs::write(script, text).unwrap();
+
+        let manifest = root.join(".yidam/capabilities.toml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        let after = "after  = [\"travel-tier\"]\n";
+        assert_eq!(
+            text.matches(after).count(),
+            1,
+            "streamflow's manifest changed shape"
+        );
+        std::fs::write(manifest, text.replacen(after, "", 1)).unwrap();
+    });
+    // In name order now: with no `after`, nothing orders them.
+    let admission = c.admit();
+    assert_eq!(
+        admission["stale"],
+        serde_json::json!(["disclosure-envelope", "travel-tier"]),
+        "{admission}"
+    );
+
+    let pin = c.pin();
+    let first = c.step("travel-tier", s(&pin["bundle"]));
+    let second = c.step("disclosure-envelope", s(&pin["bundle"]));
+    for step in [&first, &second] {
+        assert_eq!(step["outcome"], "ran", "{step}");
+        assert_eq!(step["input"], revised.as_str(), "both stepped on one pin");
+    }
+
+    let landed = c.land(&first);
+    assert_eq!(s(&landed["landed"]), s(&first["sha"]), "{landed}");
+    let after_first = c.main_tip();
+    assert_ne!(
+        out(
+            &c.remote(),
+            &[
+                "rev-parse",
+                &format!("{revised}:.yidam/computed/travel-tier.yml")
+            ]
+        ),
+        out(
+            &c.remote(),
+            &[
+                "rev-parse",
+                &format!("{after_first}:.yidam/computed/travel-tier.yml")
+            ]
+        ),
+        "the first landing moved what the second reads, or there is no conflict to see"
+    );
+
+    // ── the second lander, refused ──
+    let (stdout, stderr, code) = c.land_raw(&second);
+    assert_ne!(
+        code, 0,
+        "an envelope over the old tiers landed over the new ones:\n{stdout}"
+    );
+    assert!(stderr.contains("touched what it reads"), "{stderr}");
+    let refused = c.landed_record();
+    assert_eq!(refused["step"], "disclosure-envelope", "{refused}");
+    assert_eq!(refused["input"], revised.as_str());
+    assert!(refused.get("landed").is_none(), "{refused}");
+    assert_eq!(
+        c.main_tip(),
+        after_first,
+        "main is where the first landing left it"
+    );
+    assert!(
+        !succeeded(&c.remote(), &["cat-file", "-e", s(&second["sha"])]),
+        "the refused commit never reached the remote"
+    );
+    assert_ne!(
+        committed_receipt(&c, "disclosure-envelope")["input"]["commit"].as_str(),
+        Some(revised.as_str()),
+        "main holds no envelope computed at the pin"
+    );
+
+    // ── its retry ──
+    let retry = c.admit();
+    assert_eq!(retry["admitted"], true, "{retry}");
+    assert_eq!(
+        retry["stale"],
+        serde_json::json!(["disclosure-envelope"]),
+        "the first landing holds, and the refused step is what is owed: {retry}"
+    );
+    let landings = run_admitted(&c, retry["stale"].as_array().unwrap());
+    let retried = s(&landings[0]["landed"]);
+    assert_eq!(landings[0]["target"], "main", "{}", landings[0]);
+    assert_eq!(c.main_tip(), retried);
+    assert_eq!(
+        out(&c.remote(), &["rev-parse", &format!("{retried}^")]),
+        after_first,
+        "the retry sits on the first landing"
+    );
+    assert_eq!(
+        committed_receipt(&c, "disclosure-envelope")["input"]["commit"].as_str(),
+        Some(after_first.as_str()),
+        "and was computed from the tiers the first landing wrote"
+    );
+    assert_eq!(
+        c.admit()["admitted"],
+        false,
+        "nothing is owed after the retry"
+    );
+}
+
 // ── what status reads ─────────────────────────────────────────────────────────────
 
 /// `cluster status` over what the real lander left at `--out` (#1236), wrapped as Argo keeps
