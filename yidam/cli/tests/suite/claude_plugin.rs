@@ -260,6 +260,40 @@ fn every_skill_declares_the_name_of_its_own_directory() {
     }
 }
 
+/// Every skill's frontmatter is YAML that a YAML parser reads, beside the splitter above and
+/// not in place of it (#2146).
+///
+/// The splitter takes everything after a line's first colon, so a plain scalar holding `: `
+/// passes it. A YAML parser refuses that line as a second mapping value, and a loader that
+/// parses frontmatter strictly would drop the skill. `storing-an-artifact` shipped that way
+/// from #1679 until this test.
+#[test]
+fn every_skill_frontmatter_parses_as_yaml() {
+    for (_, dir) in marketplace_plugins() {
+        for (name, text) in skills(&dir) {
+            let block = text
+                .strip_prefix("---\n")
+                .and_then(|rest| rest.find("\n---").map(|end| &rest[..end]))
+                .unwrap_or_else(|| panic!("skills/{name}/SKILL.md has no `---` frontmatter block"));
+            let doc: yidam_core::yaml::Value =
+                yidam_core::yaml::from_str(block).unwrap_or_else(|e| {
+                    panic!(
+                        "skills/{name}/SKILL.md frontmatter is not YAML ({e}). A plain scalar \
+                         holding `: ` is the usual cause; reword it or quote the value."
+                    )
+                });
+            for key in ["name", "description"] {
+                assert!(
+                    doc.get(key)
+                        .and_then(yidam_core::yaml::Value::as_str)
+                        .is_some(),
+                    "skills/{name}/SKILL.md frontmatter parses, but `{key}` is not a string in it"
+                );
+            }
+        }
+    }
+}
+
 /// The plugin's skills are authored, not copied out of the prelude.
 ///
 /// `yidam/prelude/skills/` holds `bootstrap.md`, an agent prompt for an **empty** repository

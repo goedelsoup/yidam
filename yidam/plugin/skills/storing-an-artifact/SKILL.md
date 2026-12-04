@@ -1,6 +1,6 @@
 ---
 name: storing-an-artifact
-description: Use in a repository with a .yidam/ directory when bytes are too large, too derived or too licensed for git: a fetched paper or PDF, a built vector index, an embeddings set or a bundle that a second machine needs. Covers putting, pushing, pulling and checking artifacts in a vault, and what a push refuses to send. Runs the CLI, since no tool of the server writes to a store. Triggers on "vault", "store this PDF", "share the index", "push the index", "yidam vault", "content address", "redistributable", "private-paths", "index.lock", "where do the bytes live".
+description: Use in a repository with a .yidam/ directory when bytes are too large, too derived or too licensed for git, such as a fetched paper or PDF, a built vector index, an embeddings set or a bundle that a second machine needs. Covers putting, pushing, pulling and checking artifacts in a vault, and what a push refuses to send. Runs the CLI, since no tool of the server writes to a store. Triggers on "vault", "store this PDF", "share the index", "push the index", "yidam vault", "content address", "redistributable", "private-paths", "index.lock", "where do the bytes live".
 ---
 
 # Storing an artifact
