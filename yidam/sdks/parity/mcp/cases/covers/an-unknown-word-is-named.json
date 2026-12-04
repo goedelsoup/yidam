@@ -1,0 +1,32 @@
+{
+  "tool": "covers",
+  "why": "The useful output. `hospitals` is in no name this corpus wrote down, and the answer names it rather than lowering a score: a client is told which word to rephrase or which gap to report. `covered` is false although three of four words matched, because one unplaced word is enough for a question to reach past the corpus, and `absence` stays null because words were compared; an unmatched word is a finding, not an empty answer.",
+  "call": {
+    "question": "Which knowledge graph enables hospitals?"
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "matched",
+      "unmatched",
+      "share",
+      "covered",
+      "rejected",
+      "absence"
+    ],
+    "equalsAt": {
+      "matched": 3,
+      "unmatched": 1,
+      "share": 0.75,
+      "covered": false,
+      "absence": null,
+      "words.3.word": "hospitals",
+      "words.3.matched": false,
+      "words.3.kinds": [],
+      "words.3.as": null
+    },
+    "count": {
+      "words": 4
+    }
+  }
+}

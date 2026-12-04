@@ -1,0 +1,25 @@
+{
+  "tool": "covers",
+  "corpus": "corpus-unschematised",
+  "why": "No `.ont.yml` here, so no class is declared, yet both nodes say `class: gage`. A server that took class names from declarations alone would call `gage` a gap in a corpus made of nothing else. A node's own class is a name the corpus wrote down, and it counts. The rest of the question is in the two labels.",
+  "call": {
+    "question": "What is the ramping rate at the gage?"
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "covered",
+      "absence"
+    ],
+    "equalsAt": {
+      "covered": true,
+      "unmatched": 0,
+      "absence": null,
+      "words.2.word": "gage",
+      "words.2.kinds": ["class"]
+    },
+    "count": {
+      "words": 3
+    }
+  }
+}

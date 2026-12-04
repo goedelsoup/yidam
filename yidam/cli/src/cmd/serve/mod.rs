@@ -21,6 +21,7 @@ mod absence;
 pub(crate) mod bound;
 #[cfg(feature = "serve-http")]
 mod bundle;
+mod covers;
 #[cfg(feature = "serve-http")]
 pub(crate) mod http;
 mod prompts;

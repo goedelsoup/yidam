@@ -1823,6 +1823,45 @@ fn a_query_that_returned_nothing_is_recorded_as_zero_rows() {
     assert_eq!(line["rejected"], false, "{line}");
 }
 
+/// A `covers` line keeps how many words the corpus had no name for, and never which (#1906).
+///
+/// The unmatched words are the most identifying part of a question, so they are what the record
+/// must not hold; the count is the gap signal without them. Every other tool's line carries the
+/// key as null, so a reader never has to tell *not applicable* from *a writer too old to say*.
+#[test]
+fn a_recorded_covers_keeps_the_unmatched_count_and_never_the_words() {
+    let repo = recording_repo();
+    let question = "Which knowledge graph enables zzqqxxwv hospitals?";
+    let answer = {
+        let mut client = McpClient::spawn(repo.path());
+        client.initialize();
+        let answer = client.tool_json("covers", json!({"question": question}));
+        client.tool_json("list_nodes", json!({}));
+        answer
+    };
+    assert_eq!(answer["unmatched"], 2, "{answer}");
+
+    let lines = record_lines(repo.path());
+    assert_eq!(lines.len(), 2, "{lines:#?}");
+    assert_eq!(lines[0]["tool"], "covers");
+    assert_eq!(lines[0]["unmatched"], answer["unmatched"], "{}", lines[0]);
+    assert!(
+        lines[1].get("unmatched").is_some_and(Value::is_null),
+        "every line carries the key, null where it does not apply: {}",
+        lines[1]
+    );
+
+    let text = std::fs::read_to_string(repo.path().join(".yidam/record/calls.jsonl")).unwrap();
+    for word in question.split(|c: char| !c.is_alphanumeric()) {
+        if word.len() > 3 {
+            assert!(
+                !text.to_lowercase().contains(&word.to_lowercase()),
+                "the question word {word:?} reached the record:\n{text}"
+            );
+        }
+    }
+}
+
 /// Which nodes came back, and they are those nodes (#1020).
 ///
 /// A row count answered *which queries came back empty* and not *which nodes were never
@@ -2385,7 +2424,7 @@ fn retrieve_is_described_as_a_search_not_a_semantic_one() {
 
 /// `initialize` answers with the contract's `instructions` (contract 0.42.0, #1904).
 ///
-/// The tool descriptions are read one at a time, so a client learns eighteen tools and not the
+/// The tool descriptions are read one at a time, so a client learns nineteen tools and not the
 /// order to call them in. The string is the contract's own, verbatim, and every tool it names
 /// in backticks is a tool `tools.json` lists: a string of its own would be a second freeze, and
 /// the first rename would leave it sending a model to a tool that is not there.
