@@ -22,6 +22,7 @@
 use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -270,18 +271,20 @@ fn a_cluster_gathering_from(j: &mut Journey, work: &Path, peers: &[Peer]) {
             .to_string();
         let mut lock = String::new();
         for p in peers {
-            spec.push_str(&format!(
+            let _ = write!(
+                spec,
                 "\n[peers.{}]\nclasses = {{ gage = \"station\" }}\nproperties = {{ parameter = \
                  \"code\", units = \"unit\" }}\n",
                 p.name
-            ));
-            lock.push_str(&format!(
+            );
+            let _ = write!(
+                lock,
                 "[[package]]\nname = \"{}\"\nurl = \"{}\"\nsha256 = \"{}\"\ncommit = \"{}\"\n\n",
                 p.name,
                 p.url,
                 sha256_hex(&p.bytes),
                 p.commit
-            ));
+            );
         }
         write(root, ".yidam/gathers/units.toml", &spec);
         write(root, ".yidam/tonpa/tonpa.lock", &lock);
