@@ -340,6 +340,21 @@ impl Journey {
         out
     }
 
+    /// Record something that happened outside any command this helper ran, with the text it
+    /// produced: the exchanges of a long-lived child — an MCP session's requests and replies,
+    /// an HTTP server's answers — which a step that runs to completion cannot hold. It lands
+    /// in the transcript as a `~` step with `output` as its stdout, so a failure prints what
+    /// the child said, not only that the test gave up.
+    pub fn note(&mut self, what: &str, output: &str, took: Duration) {
+        let root = self.root();
+        let run = Run {
+            stdout: output.to_string(),
+            stderr: String::new(),
+            code: 0,
+        };
+        self.record(Action::By(what.to_string()), &root, run, took);
+    }
+
     /// Assert something about the journey's state; on failure, print the transcript.
     #[track_caller]
     pub fn expect(&mut self, holds: bool, what: &str) {
@@ -446,6 +461,12 @@ impl Drop for Journey {
             }
         } else {
             println!("{}", self.timing());
+            // Asked for by name: the whole transcript of a journey that passed, for the one
+            // that is meant to be read (#2143's MCP session, which #2098 wants as a README
+            // block). Off by default, so a passing run still prints one line.
+            if std::env::var_os("YIDAM_JOURNEY_TRANSCRIPT").is_some() {
+                println!("{}", self.transcript());
+            }
         }
     }
 }
