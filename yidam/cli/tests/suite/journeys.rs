@@ -112,15 +112,23 @@ fn journey_smoke_a_first_run_goes_from_init_to_export() {
     j.git(&["add", "-A"]);
     j.git(&["commit", "-q", "-m", "genesis: gages"]);
 
-    // A draft source: one commit by the catalog, an entry nobody has read yet.
+    // A draft source: one commit by the catalog, an entry nobody has read yet. What the entry
+    // is called depends on the build. Without `source-transforms` nothing reads the pack's
+    // recorded answer and the entry is named after the locator; with it the describe names
+    // the paper, and the entry takes the title. `source_add.rs` holds the same pair.
+    let slug = if cfg!(feature = "source-transforms") {
+        "the-effects-of-age-and-central-field-loss-on-head-scanning"
+    } else {
+        "doi-10-1167-tvst-8-5-14"
+    };
     j.ok(&["source", "add", "doi:10.1167/tvst.8.5.14", "--offline"]);
     let subject = j.git(&["log", "-1", "--format=%s"]).stdout;
     j.expect(
-        subject.trim() == "catalog: doi-10-1167-tvst-8-5-14 from doi:10.1167/tvst.8.5.14",
-        &format!("source add commits the entry as a `catalog:` commit, not `{subject}`"),
+        subject.trim() == format!("catalog: {slug} from doi:10.1167/tvst.8.5.14"),
+        &format!("source add commits `{slug}` as a `catalog:` commit, not `{subject}`"),
     );
     let entry = j.act("read the entry it wrote", |root| {
-        std::fs::read_to_string(root.join(".yidam/catalog/doi-10-1167-tvst-8-5-14.md")).unwrap()
+        std::fs::read_to_string(root.join(format!(".yidam/catalog/{slug}.md"))).unwrap()
     });
     j.expect(
         entry.contains("obtained: false"),
