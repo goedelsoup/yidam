@@ -119,6 +119,7 @@ mod run_route_claims;
 mod run_stamps;
 mod s3vectors_live;
 mod samudaya_examples;
+mod scale_journey;
 mod schema_ownership;
 mod score_range;
 mod serve_http;

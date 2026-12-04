@@ -205,6 +205,10 @@ pub use cmd::{
     VaultStatusArgs, VocabularyArgs, ACT_KINDS, COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES,
     LINT_SEVERITIES, PRELUDE_NORMS,
 };
+/// The generator `yidam bench --scaling` builds its corpora with, so a journey can write one
+/// to disk and run the commands over it (#2144). Hidden: the generator is the benchmark's.
+#[doc(hidden)]
+pub use cmd::{generate_scaling_corpus, scaling_config, SynthCorpus, SynthNode};
 
 /// The `kind` a samudaya seed file declares, or `None` where it declares none.
 ///
