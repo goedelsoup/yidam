@@ -25,6 +25,8 @@ directory its instances live in — before you write the link.
 - An edge that declares a bound carries `cardinality`, as written: how many nodes each instance
   links to through that relationship. An edge without the key declares no bound. Whether the
   value is one the gate reads is for `yidam lint` to say.
+- An edge carries `review` where git history can speak for it: its `state` is `drafted`,
+  `attested` or `unattested`, and its `commit` wrote the declaration. It gates nothing.
 
 ## What licensing is not about
 

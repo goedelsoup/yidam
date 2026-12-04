@@ -1,6 +1,7 @@
 # RFC-0077 — A declaration reads its review state from history
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `path yidam/cli/src/cmd/review.rs`
 - **Track:** I60
 - **Relates to:**
   - #1914 (an `.ont.yml` declaration carries no review state, so a description a person
@@ -114,10 +115,12 @@ A class file `.yidam/corpus/<class>.ont.yml` holds three kinds of declaration:
 
 Content is compared as parsed YAML values. Comments, whitespace, the order of keys inside an
 entry and the entry's position in its list do not count. An absent `target` or `direction`
-is part of the key as an empty string.
+is part of the key as an empty string, and so is a missing `name` on a property or a missing
+`relationship` on an edge. The class declaration is the pair `label` and `description`.
 
 Two entries of one file that share a key have no single history, so neither carries `review`.
-A revision of the file that does not parse holds no declarations.
+A revision of the file that does not parse holds no declarations. "Parses" is the verdict of
+`Class::parse`: a file that `yidam lint` reports as malformed holds none here either.
 
 Identity is the path, as it is for a node in `history.rs`. A class file moved to a new name
 is a new file, and its declarations date from the commit that put it there.
@@ -128,13 +131,14 @@ The writer of a declaration is the commit that introduced its present content. I
 by walking git's simplified history of the one file:
 
 ```text
-git rev-list --parents HEAD -- .yidam/corpus/<class>.ont.yml
+git rev-list --parents --topo-order HEAD -- .yidam/corpus/<class>.ont.yml
 ```
 
 That is git's default history simplification, with parents rewritten. It lists the commits
 that change the file. A merge whose file equals one parent's is left out, and the walk
 follows that parent. A merge is kept only when its file differs from every parent's. Each
 listed commit's blob is read in one `git cat-file --batch`, as `read_blobs` does.
+`--topo-order` lists no parent before its children, so the first commit listed is the tip.
 
 The walk for one declaration starts at the first commit listed, whose file is `HEAD`'s:
 
@@ -143,6 +147,9 @@ The walk for one declaration starts at the first commit listed, whose file is `H
    key and equal content. Continue from that parent at step 1.
 3. When no parent holds it, `C` is the writer. A commit with no parent is the writer of
    whatever reaches it.
+
+A revision in which the key is duplicated holds neither entry, so no parent of the child
+holds it and the walk ends there: the child is the writer.
 
 So a commit that edits one property is the writer of that property alone. A commit that
 restores an earlier wording is the writer of the restored wording, because the commit before
@@ -209,9 +216,14 @@ A writer commit that is not `drafted` is `attested` when both hold:
    that configuration trusts. A good signature by an unknown key is `U`, and reads
    `unattested`.
 2. **The signer is not a seat.** The same commit is read a second time under the
-   allowed-signers file `attest.rs` generates from `electors.md`. `G` there means a key some
-   seat row binds signed the commit, and it reads `unattested`. This second read happens
-   only when the first says `G` and the registry binds a key.
+   allowed-signers file `attest.rs` generates from `electors.md`, passed as configuration of
+   that one read. A commit is a seat's when that read gives `%G?` = `G` and `%GS` names a
+   seat principal. The principal check is needed because an OpenPGP signature reads `G`
+   under any SSH allowed-signers file, which plays no part in checking it, and an OpenPGP
+   signature is a person's. A seat's commit reads `unattested`. This second read happens
+   only when the first says `G` and the registry binds a key. When it cannot run, because the
+   generated file cannot be written or git refuses, every commit of the first read counts as
+   a seat's, so a failed read leaves the state `unattested` and never `attested`.
 
 Anything else is `unattested`: no signature, an unknown key, a bad, expired or revoked one,
 a seat's key, or a machine with no `ssh-keygen`.
@@ -264,7 +276,8 @@ The field is absent, and never null, when history cannot say:
   untracked. No commit wrote those bytes.
 - the declaration's key is shared by two entries (§1).
 
-**`licensed_edges`.** Each edge the tool returns carries `review` beside `cardinality`:
+**`licensed_edges`.** The server reads every class's reviews once at load, from the same
+class text its classes are built from, and refreshes them on reload. Each edge the tool returns carries `review` beside `cardinality`:
 
 ```json
 {
@@ -286,7 +299,8 @@ The field is absent, and never null, when history cannot say:
 The edge's `outputSchema` gains one optional property, an object requiring `state` and
 `commit`, both strings. `state` carries no `enum` in the schema: a 2025-06-18 client refuses
 a result outside the schema, so the three words are frozen in the tool's `response.notes`
-and a later fourth does not stop a client working. The contract moves from 0.43.0 to 0.44.0.
+and a later fourth does not stop a client working. The graph report's schema reads `state`
+as a plain string for the same reason. The contract moves from 0.43.0 to 0.44.0.
 The notes state the limit in §6 in words, so a client that reads only prose does not take
 `attested` for approval.
 
@@ -320,7 +334,9 @@ declaration, each one `unattested`, and that reaches the new schema path in a go
 commit name is redacted as `first_commit` is, for the reason `report_goldens.rs` gives.
 `drafted`, `attested` and the absent cases are held by the unit tests in §7.
 
-Both surfaces call one function. The derivation is not written twice.
+The graph report reads the reviews once per run. Both surfaces call one function. The
+derivation is not written twice, and its cost is one `rev-list` per class file, one
+`cat-file --batch` for every revision, and one or two `log` calls over the writer commits.
 
 ### 6. What `attested` means, and what it does not
 
@@ -342,15 +358,14 @@ The field changes nothing about retrieval. No tool ranks, filters or withholds b
 promoted to another by any command: the only way a declaration's state moves is that a
 different commit becomes its writer.
 
-### 7. Build order and tests
+### 7. Tests and prose
 
-1. The derivation, in the CLI, with unit tests over scratch repositories: one per row of the
-   table in §2, one per absent case in §5, the tool signal beating a signature, and a seat
-   key reading `unattested`. A test signs with a key made in the scratch directory and
-   passes the allowed-signers path as configuration of that repository alone.
-2. `licensed_edges`, with the contract bump.
-3. The graph report, with the schema.
-4. Prose: the MCP page, the CLI reference and the release note.
+The derivation has unit tests over scratch repositories: one per row of the table in §2, one
+per absent case in §5, the tool signal beating a signature, and a seat key reading
+`unattested`. A test signs with a key made in the scratch directory and passes the
+allowed-signers path as configuration of that repository alone. `licensed_edges` and the
+graph report each have a case that reaches the field. The MCP page, the CLI reference and the
+release note describe it.
 
 ## What this does not touch
 
@@ -405,12 +420,11 @@ telling its clones which keys to trust. yidam asks for neither.
 
 1. **Does a `Co-authored-by:` trailer with a `@yidam` address count as the tool signal?**
    Some hosts add one to a squash for each squashed author, which would keep `drafted`
-   across the last row of §2's table. Written: no. The decided signals are the author and
-   `Proposed-from:`, and a third is cheap to add once a corpus shows the loss.
+   across the last row of §2's table. No. The signals are the author and `Proposed-from:`,
+   and a third is cheap to add once a corpus shows the loss.
 2. **Does an absent field say why it is absent?** A reader cannot tell a shallow clone from
-   an uncommitted edit. Written: no reason is carried. The four cases in §5 are each visible
-   to the person at the clone, and a reason code is a second closed set to version.
-3. **Does a `human` seat's key attest?** Written: no (§4).
-4. **Is the derivation cached?** A long-running `serve --mcp` answers many `licensed_edges`
-   calls at one `HEAD`. Written: computed per class file, and whether to keep the result
-   keyed by `HEAD` is the implementation's to measure.
+   an uncommitted edit. No reason is carried. The four cases in §5 are each visible to the
+   person at the clone, and a reason code is a second closed set to version.
+3. **Does a `human` seat's key attest?** No (§4).
+4. **Is the derivation cached?** The server computes it once at load and again on reload, and
+   the graph report once per run. Nothing is kept across loads.
