@@ -1,0 +1,9 @@
+class: concept
+label: Refusal span drift
+description: The positive case for refusal-span-drift.
+refuses:
+  - span: The links do not say the walk ends.
+    inference: the walk is bounded
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to

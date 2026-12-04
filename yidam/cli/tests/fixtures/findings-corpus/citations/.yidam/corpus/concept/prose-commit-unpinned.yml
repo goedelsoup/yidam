@@ -1,0 +1,6 @@
+class: concept
+label: Prose commit unpinned
+description: The positive case for prose-commit-unpinned, read at 0badc0de in a corpus this one does not hold.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to

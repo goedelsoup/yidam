@@ -1,0 +1,18 @@
+class: concept
+label: Concept
+description: A unit of understanding in the structure findings corpus.
+max_lines: 3
+properties:
+  - name: rank
+    type: number
+    required: false
+    description: Where the concept sits in a reading order.
+  - name: status
+    type: string
+    required: false
+    description: Where the concept is in its drafting.
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

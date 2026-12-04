@@ -1,0 +1,6 @@
+class: measure
+label: Missing Property
+description: A measure that omits the unit its class requires.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: measures

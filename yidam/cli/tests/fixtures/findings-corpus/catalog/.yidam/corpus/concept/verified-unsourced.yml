@@ -1,0 +1,7 @@
+class: concept
+label: Verified unsourced
+description: Every traversal terminates on a finite graph. [verified]
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+    claim_tag: inference

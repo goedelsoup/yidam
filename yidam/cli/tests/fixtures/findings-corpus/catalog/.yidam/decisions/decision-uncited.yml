@@ -1,0 +1,8 @@
+id: decision-uncited
+summary: A decision record no file, edge or later record refers to.
+context: |
+  The findings corpus needs one record that nothing names.
+decision: |
+  Nothing names it.
+rationale: |
+  So that decision-uncited has a positive case.

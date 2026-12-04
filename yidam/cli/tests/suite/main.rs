@@ -66,6 +66,7 @@ mod elector_commitments;
 mod embed_dry_run;
 mod embed_records;
 mod example_corpus;
+mod findings_corpus;
 mod first_corpus;
 mod gather;
 mod git_hygiene;

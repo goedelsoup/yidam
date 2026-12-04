@@ -1,0 +1,7 @@
+class: concept
+label: Source unregistered
+description: Traversal order is discussed at https://example.net/unregistered/traversal-order which no catalog entry registers.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+    claim_tag: inference

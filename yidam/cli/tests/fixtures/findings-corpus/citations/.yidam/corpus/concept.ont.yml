@@ -1,0 +1,13 @@
+class: concept
+label: Concept
+description: A unit of understanding in the citations findings corpus.
+properties:
+  - name: anchors
+    type: quotation
+    required: false
+    description: The words in a catalogued document this concept rests on.
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

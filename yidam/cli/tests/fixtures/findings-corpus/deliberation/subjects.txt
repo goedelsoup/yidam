@@ -1,0 +1,2 @@
+tinker: an off-vocabulary subject
+adopt: a baseline no record carries\n\nBaseline: rigpa/invented

@@ -1,0 +1,8 @@
+class: concept
+label: Edge source unresolved
+description: Authors one edge whose source names no catalog entry and no decision record.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+    claim_tag: inference
+    source: no-such-entry

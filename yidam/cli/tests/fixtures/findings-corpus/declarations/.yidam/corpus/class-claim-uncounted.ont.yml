@@ -1,0 +1,6 @@
+class: class-claim-uncounted
+label: Class claim uncounted
+description: |
+  A change made after an incident.
+  It shipped and held. [verified]
+edges: []

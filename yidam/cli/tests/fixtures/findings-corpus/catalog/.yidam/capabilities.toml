@@ -1,0 +1,6 @@
+[capability.calculator-script]
+kind   = "calculator"
+run    = { gluon = ".yidam/capabilities/calculator-script.glu" }
+reads  = [".yidam/corpus/**", ".yidam/capabilities/**"]
+writes = [".yidam/computed/**"]
+verb   = "compute"

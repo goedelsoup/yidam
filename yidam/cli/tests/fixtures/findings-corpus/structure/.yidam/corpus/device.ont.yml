@@ -1,0 +1,4 @@
+class: device
+label: Device
+description: An instrument the corpus says a Rust type implements, when no type does.
+implemented_by: Device

@@ -1,0 +1,10 @@
+class: concept
+label: External citation unpinned
+description: The positive case for external-citation-unpinned.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to
+cites:
+  - package: bare
+    node: concept/index
+    span: A node is found by its key
