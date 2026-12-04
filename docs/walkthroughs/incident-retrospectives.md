@@ -228,6 +228,13 @@ The corpus also declares when it owes something, in
 commit is due. `cycle` reads every clock and names what to do next, and `--brief` cuts it to
 the acts:
 
+<!-- transcript-setup -->
+```sh
+# The output below names the branch. `git init` calls it `main` or `master`, depending on
+# `init.defaultBranch`; this page records `main`.
+git branch -M main
+```
+
 ```console
 $ yidam cycle --brief
 yidam cycle --brief — branch main at d81b41f6
