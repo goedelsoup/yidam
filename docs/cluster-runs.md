@@ -557,7 +557,8 @@ A receipt is on the ref.
 `mise run cluster-e2e` runs streamflow and cloud-inventory on kind, under Calico or Cilium, Argo Workflows 4.1 and Argo Events 1.9.
 `CNI=calico` is the default, and `CNI=cilium` runs the same checks under Cilium. CI runs both.
 It needs Docker, and builds the image from the checkout. The script is
-[run.sh](../yidam/cluster/e2e/run.sh).
+[run.sh](../yidam/cluster/e2e/run.sh). It runs under bash 3.2, the one macOS ships, as well as
+under bash 5.
 
 It applies the overlay in a namespace that enforces `restricted`. The git server's hook posts
 each push to the `EventSource`. Then it reads the remote and the runs, never a log:
