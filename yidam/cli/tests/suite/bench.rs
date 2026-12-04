@@ -197,6 +197,58 @@ fn bench_refuses_when_the_flat_arm_would_be_keyword_search() {
     );
 }
 
+/// The committed negative goal, run end to end (#1907).
+///
+/// Under `--keyword`, because that needs no index and no model, and because the goal's entry
+/// step carries no anchor text: the anchored arm's answer is the same on every route. What
+/// this holds is the part the unit tests cannot — that the query engine's absence reaches the
+/// report, by the code the goal names, and that the goal moves none of the means.
+#[test]
+fn the_committed_negative_goal_passes_on_the_anchored_arm_and_stays_out_of_the_means() {
+    let dir = staged_example();
+    let out = bench(dir.path(), &["--keyword", "--format", "json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    let goals = json["goals"].as_array().expect("goals");
+    let negative: Vec<&serde_json::Value> = goals
+        .iter()
+        .filter(|g| !g["expect_absent"].is_null())
+        .collect();
+    assert_eq!(
+        negative.len(),
+        1,
+        "the example commits one negative goal: {json}"
+    );
+    let goal = negative[0];
+    assert_eq!(goal["counts_toward_ratio"], false);
+    assert_eq!(
+        goal["anchored"]["absence"], goal["expect_absent"],
+        "the anchored arm gave another reason, or none: {goal}"
+    );
+    assert_eq!(goal["anchored"]["negative"], "pass", "{goal}");
+    assert!(goal["anchored"]["precision"].is_null(), "{goal}");
+    // Keyword search matches the words the question shares with the value the stations do
+    // publish, and so hands back nodes for a question that has no answer.
+    assert_eq!(goal["flat"]["negative"], "fail", "{goal}");
+    assert!(goal["full_scan"].get("negative").is_none(), "{goal}");
+
+    let summary = &json["summary"];
+    assert_eq!(summary["negative"]["goals"], 1);
+    assert_eq!(summary["negative"]["anchored_passed"], 1);
+    assert_eq!(summary["negative"]["flat_passed"], 0);
+    let counted =
+        summary["compared"].as_u64().unwrap() + summary["reported_only"].as_u64().unwrap();
+    assert_eq!(
+        counted as usize,
+        goals.len() - 1,
+        "a negative goal is counted on its own line and in neither of the others: {summary}"
+    );
+}
+
 /// `--keyword` is the measurement the refusal above declines to take by accident (#1672).
 ///
 /// The same staged corpus, with no index and no model, now runs: every arm that resolves
