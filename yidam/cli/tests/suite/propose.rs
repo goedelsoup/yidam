@@ -257,6 +257,56 @@ fn a_second_run_at_the_same_head_refuses_and_force_replaces() {
     );
 }
 
+/// Two writers at one HEAD, started together, as two editors on one checkout are (#2201).
+///
+/// Exactly one may be told its proposal is on the branch, and the committer on the branch is
+/// that one. Before the update was conditional both exited 0 and one's commit was on no ref.
+/// The committers differ because that is the field that names the person, and because two
+/// runs by one committer inside a second build the same commit and hide the overwrite.
+#[test]
+fn two_writers_at_one_head_do_not_both_succeed() {
+    for trial in 0..5 {
+        let dir = fixture();
+        let root = dir.path();
+        let start = |name: &str| {
+            yidam()
+                .current_dir(root)
+                .arg("propose")
+                .env("GIT_COMMITTER_NAME", name)
+                .env("GIT_COMMITTER_EMAIL", format!("{name}@example.org"))
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .expect("starting the program under test")
+        };
+        let (ada, ben) = (start("ada"), start("ben"));
+        let runs = [
+            ("ada", common::Run::from(ada.wait_with_output().unwrap())),
+            ("ben", common::Run::from(ben.wait_with_output().unwrap())),
+        ];
+
+        let won: Vec<&str> = runs
+            .iter()
+            .filter(|(_, r)| r.success())
+            .map(|(n, _)| *n)
+            .collect();
+        assert_eq!(
+            won.len(),
+            1,
+            "trial {trial}: exactly one writer lands; ada said {:?}, ben said {:?}",
+            runs[0].1.said(),
+            runs[1].1.said()
+        );
+        let (_, lost) = runs.iter().find(|(_, r)| !r.success()).unwrap();
+        assert!(lost.stderr.contains("already exists"), "{}", lost.stderr);
+        assert_eq!(
+            git(root, &["log", "-1", "--format=%cn", &branch(root)]),
+            won[0],
+            "trial {trial}: the branch holds the commit of the writer that was refused"
+        );
+    }
+}
+
 /// The findings are read from the working tree and the commits are built on HEAD, so a corpus
 /// that differs from HEAD would have every proposal drafted from one and applied to the other.
 #[test]

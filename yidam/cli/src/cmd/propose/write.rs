@@ -254,21 +254,36 @@ impl std::fmt::Display for AlreadyProposed {
 
 impl std::error::Error for AlreadyProposed {}
 
+/// git's spelling of *must not exist*, as the expected value of a ref.
+const ABSENT: &str = "0000000000000000000000000000000000000000";
+
+/// The sha `branch` stands at, or `None` where it does not exist.
+fn branch_tip(root: &Path, branch: &str) -> Option<String> {
+    crate::git::Git::new(root)
+        .args(["rev-parse", "--verify", "--quiet"])
+        .rev(format!("refs/heads/{branch}"))
+        .try_run()
+        .filter(|sha| !sha.is_empty())
+}
+
 /// Write every proposal as one commit on `propose/<head>`.
 ///
 /// Refuses an existing branch unless `force`. A re-run at the same HEAD produces the same
 /// proposals in the same order but not byte-identical commits, because the committer date is
 /// real and this will not falsify it to buy an idempotent sha. So the honest options are
 /// refuse or replace, and refusing is the default.
+///
+/// **The refusal is the write, not the check before it** (#2201). The branch is read once,
+/// here, and [`land`] moves the ref only if it still holds what was read: nothing by default,
+/// and under `force` the commit a person could see when they asked to replace it. The early
+/// return below is the same answer given before the commits are built; a writer that arrives
+/// between it and the update gets that answer from `land`.
 pub fn write(root: &Path, proposals: &[Proposal], force: bool) -> Result<Written> {
     let (full, short) = head(root)?;
     let branch = branch_for(&short);
-    if branch_exists(root, &branch) && !force {
-        return Err(AlreadyProposed {
-            branch,
-            base: current_branch(root).unwrap_or_else(|| "HEAD".into()),
-        }
-        .into());
+    let standing = branch_tip(root, &branch);
+    if standing.is_some() && !force {
+        return Err(already_proposed(root, branch).into());
     }
 
     // Held for the whole function: dropping it deletes the index the commits are built from.
@@ -328,13 +343,47 @@ pub fn write(root: &Path, proposals: &[Proposal], force: bool) -> Result<Written
             commits: vec![],
         });
     }
-    git(
+    land(root, &branch, &parent, standing.as_deref())?;
+    Ok(Written { branch, commits })
+}
+
+fn already_proposed(root: &Path, branch: String) -> AlreadyProposed {
+    AlreadyProposed {
+        branch,
+        base: current_branch(root).unwrap_or_else(|| "HEAD".into()),
+    }
+}
+
+/// Move `branch` to `tip`, only if it still stands where [`write`] read it.
+///
+/// `update-ref <ref> <new> <old>` is a compare-and-swap, and the all-zero sha is git's
+/// spelling of *must not exist* — the form `run` and `phase` land with. It is the last thing
+/// a write does, because a second check placed nearer the update would narrow the interval
+/// and leave it open.
+///
+/// A lost race answers [`AlreadyProposed`], the refusal the early check gives, so both
+/// surfaces render it as they already do. Which failure it was is decided by reading the ref
+/// again rather than by git's wording: a branch that no longer holds `expected` was written
+/// by somebody else, and any other failure is git's own and is passed on as it came.
+fn land(root: &Path, branch: &str, tip: &str, expected: Option<&str>) -> Result<()> {
+    let moved = git(
         root,
         None,
-        &["update-ref", &format!("refs/heads/{branch}"), &parent],
+        &[
+            "update-ref",
+            &format!("refs/heads/{branch}"),
+            tip,
+            expected.unwrap_or(ABSENT),
+        ],
         None,
-    )?;
-    Ok(Written { branch, commits })
+    );
+    match moved {
+        Ok(_) => Ok(()),
+        Err(_) if branch_tip(root, branch).as_deref() != expected => {
+            Err(already_proposed(root, branch.to_string()).into())
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// `git commit-tree`, with the tool as author and whoever ran it as committer.
@@ -631,6 +680,82 @@ mod tests {
         );
 
         write(root, &one, true).expect("--force replaces it");
+    }
+
+    /// A commit on HEAD that is on no ref: what a writer holds just before it lands.
+    fn loose_commit(root: &Path, note: &str) -> String {
+        let head = show(root, &["rev-parse", "HEAD"]);
+        let tree = show(root, &["rev-parse", "HEAD^{tree}"]);
+        commit_tree(root, &tree, &head, note, (AUTHOR_NAME, AUTHOR_EMAIL)).unwrap()
+    }
+
+    fn point(root: &Path, branch: &str, sha: &str) {
+        git(
+            root,
+            None,
+            &["update-ref", &format!("refs/heads/{branch}"), sha],
+            None,
+        )
+        .unwrap();
+    }
+
+    /// The race itself, with the other writer played by hand (#2201): the check found no
+    /// branch, the commits were built, and a branch arrived before the update. A test that
+    /// calls `write` twice in one process passes whether or not the update is conditional.
+    #[test]
+    fn a_branch_that_arrives_after_the_check_is_refused_and_left_as_it_is() {
+        let dir = repo();
+        let root = dir.path();
+        let branch = branch_for(&head(root).unwrap().1);
+        let theirs = loose_commit(root, "open: theirs");
+        let ours = loose_commit(root, "open: ours");
+        assert_ne!(theirs, ours);
+
+        point(root, &branch, &theirs);
+        let refused = land(root, &branch, &ours, None).unwrap_err();
+
+        let typed = refused
+            .downcast_ref::<AlreadyProposed>()
+            .expect("a lost race is the refusal the check gives, typed the same way");
+        assert_eq!(typed.branch, branch);
+        assert_eq!(
+            branch_tip(root, &branch).as_deref(),
+            Some(theirs.as_str()),
+            "the branch that got there first was overwritten"
+        );
+    }
+
+    /// `--force` replaces the branch a person could see, and not one written since.
+    #[test]
+    fn force_replaces_the_branch_it_read_and_refuses_one_that_moved() {
+        let dir = repo();
+        let root = dir.path();
+        let branch = branch_for(&head(root).unwrap().1);
+        let seen = loose_commit(root, "open: seen");
+        let since = loose_commit(root, "open: since");
+        let ours = loose_commit(root, "open: ours");
+
+        point(root, &branch, &since);
+        let refused = land(root, &branch, &ours, Some(&seen)).unwrap_err();
+        assert!(
+            refused.downcast_ref::<AlreadyProposed>().is_some(),
+            "{refused}"
+        );
+        assert_eq!(branch_tip(root, &branch).as_deref(), Some(since.as_str()));
+
+        land(root, &branch, &ours, Some(&since)).expect("unmoved, so it is replaced");
+        assert_eq!(branch_tip(root, &branch).as_deref(), Some(ours.as_str()));
+    }
+
+    /// A failure that is not a lost race is git's own, and is not dressed as one.
+    #[test]
+    fn a_failed_update_on_an_unmoved_branch_is_not_called_already_proposed() {
+        let dir = repo();
+        let root = dir.path();
+        let branch = branch_for(&head(root).unwrap().1);
+        let err = land(root, &branch, "not-a-sha", None).unwrap_err();
+        assert!(err.downcast_ref::<AlreadyProposed>().is_none(), "{err}");
+        assert!(!branch_exists(root, &branch));
     }
 
     /// Nothing to propose writes no ref. An empty branch would read as a run that found
