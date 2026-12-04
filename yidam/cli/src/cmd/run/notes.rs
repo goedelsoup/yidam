@@ -252,6 +252,30 @@ pub(crate) fn unshared(root: &Path) -> bool {
         .any(reads)
 }
 
+/// The steps that make [`unshared`] false, for `doctor` to print.
+///
+/// The check reads configured fetch refspecs, so the first step adds one. The push comes before
+/// any fetch: on a remote that has never held the ref a fetch of it is fatal, while the push
+/// creates it. A push the remote refuses means it already holds a diverged copy, and then the
+/// fetch (which the new refspec now carries) and the merge are the way through (RFC-0052 §2.4).
+pub(crate) fn remedy(root: &Path) -> String {
+    let remotes = git(root, None, &["remote"], None).unwrap_or_default();
+    let mut names = remotes.lines().map(str::trim).filter(|n| !n.is_empty());
+    let first = names.next().unwrap_or("origin");
+    let remote = if remotes.lines().any(|n| n.trim() == "origin") {
+        "origin"
+    } else {
+        first
+    };
+    format!(
+        "git config --add remote.{remote}.fetch '+{REF}:refs/notes-remote/{remote}/yidam-runs'; \
+         git push {remote} {REF}; \
+         if the push is refused because {remote} already holds the ref, git fetch {remote}, then \
+         git notes --ref=yidam-runs merge -s cat_sort_uniq refs/notes-remote/{remote}/yidam-runs, \
+         then git push {remote} {REF}"
+    )
+}
+
 /// Whether a fetch refspec's source side matches [`REF`].
 fn reads(spec: &str) -> bool {
     let spec = spec.trim().trim_start_matches('+');

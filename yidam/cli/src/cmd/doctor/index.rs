@@ -206,11 +206,7 @@ pub(super) fn check_computed(root: &Path) -> Answer {
                  reads it, so another clone re-runs those steps",
                 crate::cmd::run::notes::REF
             ),
-            Some(
-                "git fetch origin refs/notes/yidam-runs:refs/notes-remote/origin/yidam-runs, \
-                 then git notes --ref=yidam-runs merge -s cat_sort_uniq \
-                 refs/notes-remote/origin/yidam-runs, then git push origin refs/notes/yidam-runs",
-            ),
+            Some(&crate::cmd::run::notes::remedy(root)),
         );
     }
 

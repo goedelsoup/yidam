@@ -56,7 +56,7 @@ declaration anywhere that says there should have been one.**
 ### The only coverage prose in the model is about a search
 
 The word occurs once, in `GRAPH.md`'s description of the `scope` verb
-([`GRAPH.md:706-707`](../../yidam/prelude/GRAPH.md#L706-L707)):
+([`GRAPH.md:716-717`](../../yidam/prelude/GRAPH.md#L716-L717)):
 
 > a negative result about coverage is the only durable record that the coverage was checked
 
@@ -69,7 +69,7 @@ has no place to record one that is about a class rather than about an act.
 
 RFC-0028 §5 reserved `kind: coverage` as a named, unimplemented value rather than leaving a
 blank to be invented twice, and the reservation is a live short-circuit
-([`kuten.rs:800-808`](../../yidam/cli/src/kuten.rs#L800-L808)): a corpus that declares the
+([`kuten.rs:883-890`](../../yidam/cli/src/kuten.rs#L883-L890)): a corpus that declares the
 coverage pressure gets `unmeasurable` naming #578, and the band answers nothing. That is the
 right behaviour for an unimplemented rule and it is a standing cost — the question-pressure slot
 ships with half its vocabulary inert.

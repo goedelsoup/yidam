@@ -69,4 +69,4 @@ docs/rfcs/0031-node-prose-model.md → ../../yidam/cli/src/corpus/class.rs#L57-L
 docs/rfcs/0032-reference-grammar.md → ../../yidam/cli/src/cmd/serve/resources.rs#L56
 docs/rfcs/0032-reference-grammar.md → ../../yidam/cli/src/cmd/serve/resources.rs#L56
 docs/rfcs/0032-reference-grammar.md → ../../yidam/cli/src/cmd/serve/resources.rs#L56
-docs/rfcs/0035-class-extent.md → ../../yidam/cli/src/kuten.rs#L800-L808
+docs/rfcs/0035-class-extent.md → ../../yidam/cli/src/kuten.rs#L883-L890

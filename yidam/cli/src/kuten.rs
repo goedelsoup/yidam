@@ -196,7 +196,8 @@ pub enum Touch {
 /// repositories.
 #[derive(Debug, Clone, Default)]
 pub struct Registers {
-    /// Globs naming the object register. Empty means the repository has one register.
+    /// Globs naming the object register, as read: an exception keeps its leading `!`. No
+    /// glob without one means the repository has one register.
     object: Vec<String>,
 }
 
@@ -224,19 +225,45 @@ impl Registers {
     }
 
     /// The registers a given set of object globs describes.
+    ///
+    /// A glob written `!pattern` is an exception (#2078): what it covers is corpus even where
+    /// another glob claims it as object. Whitespace after the `!` and a trailing `/` are read
+    /// as they are for any other glob, and a `!` with nothing after it is dropped.
     pub fn of_globs(object: Vec<String>) -> Self {
         Self {
             object: object
                 .into_iter()
-                .map(|g| g.trim().trim_end_matches('/').to_string())
-                .filter(|g| !g.is_empty())
+                .filter_map(|g| {
+                    let g = g.trim();
+                    let (bang, g) = match g.strip_prefix('!') {
+                        Some(rest) => ("!", rest.trim_start()),
+                        None => ("", g),
+                    };
+                    let g = g.trim_end_matches('/');
+                    (!g.is_empty()).then(|| format!("{bang}{g}"))
+                })
                 .collect(),
         }
     }
 
     /// Whether any object path is declared at all.
+    ///
+    /// Exceptions alone declare nothing: they carve corpus out of an object that is not there.
     pub fn declares_object(&self) -> bool {
-        !self.object.is_empty()
+        self.claims().next().is_some()
+    }
+
+    /// The globs that claim paths for the object register.
+    fn claims(&self) -> impl Iterator<Item = &str> {
+        self.object
+            .iter()
+            .filter(|g| !g.starts_with('!'))
+            .map(String::as_str)
+    }
+
+    /// The globs that give paths back to the corpus, without their `!`.
+    fn exceptions(&self) -> impl Iterator<Item = &str> {
+        self.object.iter().filter_map(|g| g.strip_prefix('!'))
     }
 
     /// The object globs, as read.
@@ -250,12 +277,22 @@ impl Registers {
     /// corpus is what the vocabulary governs and what the kuten bands read, so a declaration
     /// that could claim it — `paths = ["**"]` — would empty both readings at once. The glob
     /// still claims every other path it covers.
+    ///
+    /// **An exception wins wherever it covers, whatever order the globs are written in**
+    /// (#2078). `["web", "!web/src/feeds"]` says the site is artifact except one directory of
+    /// derived files a run commits as corpus work. There is no re-inclusion beneath an
+    /// exception, unlike `.gitignore`, and that is what keeps the `writes` refusal in
+    /// [`crate::capabilities`] sound: it asks this question of a glob's literal prefix only,
+    /// and since an exception covers everything beneath what it names, a prefix that is
+    /// corpus by exception has nothing beneath it that is object.
     pub fn register_of(&self, path: &str) -> Register {
         let path = path.trim_start_matches("./");
         if path == ".yidam" || path.starts_with(".yidam/") {
             return Register::Corpus;
         }
-        if self.object.iter().any(|g| glob_covers(g, path)) {
+        if self.claims().any(|g| glob_covers(g, path))
+            && !self.exceptions().any(|g| glob_covers(g, path))
+        {
             Register::Object
         } else {
             Register::Corpus
@@ -2092,6 +2129,49 @@ mod tests {
         assert!(r.declares_object());
         assert_eq!(r.register_of("web/a.tsx"), Register::Object);
         assert_eq!(r.register_of("README.md"), Register::Corpus);
+    }
+
+    /// #2078: a site that is artifact except one directory a run commits into, said in two
+    /// globs instead of one glob per sibling of that directory.
+    #[test]
+    fn an_exception_gives_a_directory_back_to_the_corpus_in_any_order() {
+        for globs in [
+            vec!["web".to_string(), "!web/src/feeds/**".to_string()],
+            vec!["! web/src/feeds/".to_string(), "web/**".to_string()],
+        ] {
+            let r = Registers::of_globs(globs);
+            assert!(r.declares_object());
+            for p in ["web/index.html", "web/src/app.tsx", "web/src/feedsx/a.json"] {
+                assert_eq!(r.register_of(p), Register::Object, "{p}");
+            }
+            for p in [
+                "web/src/feeds",
+                "web/src/feeds/a.json",
+                "web/src/feeds/x/b.xml",
+            ] {
+                assert_eq!(r.register_of(p), Register::Corpus, "{p}");
+            }
+        }
+    }
+
+    /// No re-inclusion beneath an exception: the `writes` refusal reads a literal prefix, and
+    /// that is sound only if a prefix that is corpus has no object beneath it.
+    #[test]
+    fn an_exception_wins_over_a_narrower_claim_beneath_it() {
+        let r = Registers::of_globs(vec![
+            "!web/src/feeds".into(),
+            "web/src/feeds/keep/**".into(),
+        ]);
+        assert_eq!(r.register_of("web/src/feeds/keep/a.json"), Register::Corpus);
+    }
+
+    /// Exceptions with nothing to except, and a bare `!`, declare no object.
+    #[test]
+    fn exceptions_alone_declare_no_object() {
+        let r = Registers::of_globs(vec!["!web/src/feeds".into(), "!".into(), " ! ".into()]);
+        assert!(!r.declares_object());
+        assert_eq!(r.globs(), ["!web/src/feeds"]);
+        assert_eq!(r.register_of("web/index.html"), Register::Corpus);
     }
 
     /// A repository with no `.yidam/config.toml` at all — which is every one of the six that

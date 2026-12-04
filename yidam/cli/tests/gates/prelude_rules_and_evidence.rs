@@ -286,6 +286,13 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// `relationship:` and `span:`, and that a span the prose does not hold withholds nothing. All
 /// four moved by the same 53, so nothing else did.
 ///
+/// **Raised by 60 on every occasion and by a further 54 on *Before you write or revise a node*
+/// and *Before you change a class*, on both routes, when `yidam lint` gained `label-shared` and
+/// `class-shape-shared` (#1911).** The deltas are **60 words in `GRAPH.md`**, the `label-shared`
+/// paragraph under *Nodes*, which every occasion reads, and **54 in `GRAPH.md`**, the
+/// `class-shape-shared` paragraph under *The class contract*. The three occasions that skip the
+/// contract moved by 60, the two that read it by 114, and each pair of routes by the same.
+///
 /// **Raised by 28 on *Before you write or revise a node* and *Before you change a class*, on
 /// both routes, when a node or a class could declare the other names it goes by (#1905,
 /// RFC-0076).** The delta is **28 words in `GRAPH.md`**: the `alias-declaration-invalid` row of
@@ -295,28 +302,28 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// another class's name (#1905, RFC-0076 step 2).** The delta is **21 words in `GRAPH.md`**:
 /// the `alias-collides` row of the class-contract table. All four moved by the same 21.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_221),
-    ("AGENTS.md", "Before you run a phase", 4_650),
+    ("AGENTS.md", "Before you write or revise a node", 7_335),
+    ("AGENTS.md", "Before you run a phase", 4_710),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
-        4_697,
+        4_757,
     ),
-    ("AGENTS.md", "Before you change a class", 5_444),
-    ("AGENTS.md", "Before you retrieve", 3_039),
+    ("AGENTS.md", "Before you change a class", 5_558),
+    ("AGENTS.md", "Before you retrieve", 3_099),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_198,
+        8_312,
     ),
-    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_627),
+    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_687),
     (
         "sadhana/root/AGENTS.md",
         "Before a claim crosses a corpus boundary",
-        5_674,
+        5_734,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_421),
-    ("sadhana/root/AGENTS.md", "Before you retrieve", 4_016),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_535),
+    ("sadhana/root/AGENTS.md", "Before you retrieve", 4_076),
 ];
 
 /// Ceiling on the bootstrap path, in words: **the measured figure at `b52e031`, with no slack.**
@@ -578,16 +585,21 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// routes moved by. 21,337 + 53 is this figure exactly. The seven nodes that asked for it are in
 /// `GRAPH.evidence.md` and charged to [`PAIR_FLOOR`].
 ///
-/// **Raised to 21,418 when a node or a class could declare the other names it goes by (#1905,
-/// RFC-0076).** The delta is **28 words in `GRAPH.md`**: the `alias-declaration-invalid` row of
-/// the class-contract table, the same 28 the node and class routes moved by. 21,390 + 28 is this
-/// figure exactly.
+/// **Raised to 21,504 when `yidam lint` gained `label-shared` and `class-shape-shared` (#1911).**
+/// The delta is **114 words in `GRAPH.md`**: the `label-shared` paragraph under *Nodes* (60) and
+/// the `class-shape-shared` paragraph under *The class contract* (54), the same 114 the node and
+/// class routes moved by. 21,390 + 114 is this figure exactly. The measurement over 19 derived
+/// corpora is in `GRAPH.evidence.md` and charged to [`PAIR_FLOOR`].
 ///
-/// **Raised to 21,439 when an alias could collide with another node's or another class's name
+/// **Raised to 21,532 when a node or a class could declare the other names it goes by (#1905,
+/// RFC-0076).** The delta is **28 words in `GRAPH.md`**: the `alias-declaration-invalid` row of
+/// the class-contract table, the same 28 the node and class routes moved by. 21,504 + 28 is 21,532.
+///
+/// **Raised to 21,553 when an alias could collide with another node's or another class's name
 /// (#1905, RFC-0076 step 2).** The delta is **21 words in `GRAPH.md`**: the `alias-collides`
-/// row of the class-contract table, the same 21 the node and class routes moved by. 21,418 + 21
+/// row of the class-contract table, the same 21 the node and class routes moved by. 21,532 + 21
 /// is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_439;
+const BOOTSTRAP_CEILING: usize = 21_553;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

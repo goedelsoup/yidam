@@ -52,6 +52,8 @@ fn a_build_that_cannot_span_says_local_and_names_no_corpus() {
     assert_eq!(code, 0, "{stderr}");
     let body = payload(&stdout);
     assert_eq!(body["scope"], "local");
+    // A keyword answer used no index, so it has no staleness to report: null, not zero (#2063).
+    assert!(body["stale_nodes"].is_null(), "{stdout}");
     let rows = body["results"].as_array().expect("results is an array");
     assert!(!rows.is_empty(), "nothing came back:\n{stdout}");
     for row in rows {

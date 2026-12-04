@@ -589,6 +589,11 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::missing_label(i.nodes()),
     },
     Entry {
+        spec: &checks::LABEL_SHARED,
+        asked: Asked::Always,
+        run: |i| checks::label_shared(i.nodes(), i.edges(), i.classes()),
+    },
+    Entry {
         spec: &checks::MISSING_DESCRIPTION,
         asked: Asked::Always,
         run: |i| checks::missing_description(i.nodes(), i.prose_fields()),
@@ -709,6 +714,11 @@ const ROSTER: &[Entry] = &[
         spec: &checks::CLASS_ASSERTS_PURPOSE,
         asked: Asked::Always,
         run: |i| checks::class_asserts_purpose(i.classes()),
+    },
+    Entry {
+        spec: &checks::CLASS_SHAPE_SHARED,
+        asked: Asked::Always,
+        run: |i| checks::class_shape_shared(i.classes()),
     },
     Entry {
         spec: &checks::CLASS_CLAIM_UNCOUNTED,

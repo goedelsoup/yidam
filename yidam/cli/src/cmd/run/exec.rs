@@ -334,6 +334,27 @@ pub fn materialize(root: &Path, commit: &str, cap: &Capability) -> Result<Inputs
         }
     }
 
+    // The other half of the same failure: the manifest is read from the working tree and the
+    // step's files from `commit`, so a script that exists on disk and not in the commit is
+    // planned and then exits 127. Same rule as above — decided by what exists, with the
+    // working tree as the second place to look. Relative names only, so `/bin/sh` is not one.
+    for arg in cap.run.file_candidates() {
+        let rel = Path::new(arg);
+        let local = rel.is_relative()
+            && rel
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)));
+        if local && !tracked.contains(&arg.as_str()) && root.join(rel).is_file() {
+            bail!(
+                "`{arg}` exists in the working tree and is not in {}, the commit this run reads \
+                 its files from.\n  A step is invoked in a tree built from that commit, so it \
+                 would stand in a directory that does not contain the file it was told to run \
+                 and exit 127.\n  Commit it, then run again.",
+                &commit[..commit.len().min(12)]
+            );
+        }
+    }
+
     let dir = Scratch::new("in")?;
     // `--prefix` wants a trailing separator, and the paths arrive on stdin so that a corpus
     // with more files than an argv can hold is not a different case.

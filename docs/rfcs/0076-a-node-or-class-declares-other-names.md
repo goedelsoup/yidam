@@ -109,13 +109,17 @@ for an instance, from the properties its class named. It never fails: an entry i
 is dropped from the list and reported by `alias-declaration-invalid` (§4), so one malformed
 entry costs itself and not the node. This is the shape RFC-0071 chose for `metrics:`.
 
-Normalisation is one function, shared with #1911: Unicode case-fold, a full stop or an
-apostrophe removed, every other punctuation character replaced by a space, whitespace
-collapsed. So `U.A.W.` and `UAW` are one name, and so are `O'Brien` and `OBrien`. `AT&T` and
-`ATT` are two, because a character that separates words in one name joins them in another and
-the rule cannot tell which. Two names are the same when their normal forms are equal. It is
-used for matching, for collision, and for nothing else; the file keeps the spelling as
-written.
+Normalisation is one function, shared with #1911, which shipped it first, and it is now `fold_label` in
+`yidam/cli/src/corpus/fold.rs`: lowercase, a full stop or an apostrophe removed, a
+named set of prose punctuation replaced by a space, whitespace collapsed. So `U.A.W.` and
+`UAW` are one name, and so are `O'Brien` and `OBrien`. Three things are kept, because each is
+all that tells two labels apart: a `.` or `,` between two digits, so `1.5` is not `15`; a
+sign, so `+0.02` is not `−0.02`; and a `?`, so an open question is not the node it asks about.
+A hyphen is a space between two letters or digits and a sign anywhere else. Every character
+the function does not name is kept, `&` among them, so `AT&T` and `ATT` are two: a character
+that separates words in one name joins them in another and the rule cannot tell which. Two
+names are the same when their normal forms are equal. It is used for matching, for collision,
+and for nothing else; the file keeps the spelling as written.
 
 An alias is not prose. It is not counted by `node-too-long` or satisfied by
 `missing-description`, for the reason `retrievable` is a separate axis from `prose`.

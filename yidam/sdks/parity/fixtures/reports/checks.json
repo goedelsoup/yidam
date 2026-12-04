@@ -208,6 +208,10 @@
     "rationale": "The label is what every index, export, and graph rendering shows. Without it a reader gets a filename, which is an identifier chosen for stability rather than for saying what the thing is."
   },
   {
+    "id": "label-shared",
+    "rationale": "The label is what every index, export, and graph rendering shows, so two instances of one class under one label are two rows a reader cannot tell apart, and may be one thing written twice. Two classes under one label are the same question asked of the ontology. Labels are compared after folding case and prose punctuation, and never signs, digits or superscripts: `+0.02` and `−0.02` are two labels. Instances are compared within a class only, and a class only with a class. A pair is quiet once either links the other, or either class declares an edge to the other, because that is the corpus saying it knows they are two. Otherwise say in the label what tells them apart, or merge them. Warn, because every pair measured in 19 corpora is one measure sliced several ways under one name: a label that says too little, and no duplicate."
+  },
+  {
     "id": "missing-description",
     "rationale": "The prose is the node's content. An instance with properties and links but nothing said about it records that something exists without recording what is known about it. What counts as prose is what the ontology declares — a node carrying a `summary` and no `description` has said something, and reporting it here would report the corpus using a vocabulary it declared."
   },
@@ -302,6 +306,10 @@
   {
     "id": "class-asserts-purpose",
     "rationale": "A claim tag attaches to a claim somebody makes on a node. A class definition is read differently — it is the meaning every instance takes on by being filed under the class, asserted identically and untagged for each. So a class whose description states a reason ('deployed to obtain an outcome the ordinary path would not yield') states it where no tag attributes it, and the checks that run on tags read past it. The case this was written from survived five resolutions and three arguments about its instances. Rewrite the description to say what an instance IS — the observable shape, the admission conditions — and move any characterization of why to a field that attributes it, or to `analytic_note`, which this check does not read.\n\nThat last clause is a rule about what THIS check reads, not a claim about what corpora contain. Class prose does carry evidence tags — measured over 17 corpora, 3 classes in 3 of them do — and #603 was filed because that fact was inferable only by porting the matcher downstream. Two other checks read what this one does not: `claim-tag-malformed` scans every field of the class file, `analytic_note` included, and `class-claim-uncounted` reports the tags there at `Info`. Neither contradicts the escape hatch above. The first reports a tag that is MALFORMED, so a well-formed tag in `analytic_note` stays exactly as fine as this sentence offers; the second reports a count and gates on nothing."
+  },
+  {
+    "id": "class-shape-shared",
+    "rationale": "A class is told from another by what its instances carry: the properties it types and the edges it licenses. Two classes that declare the same of both are one contract under two names, and nothing an instance holds says which class it belongs in. Names and types are compared, and each edge's relationship, target and direction; descriptions are not, because a copy is usually reworded. A class that declares no properties is not compared. There is nothing to exempt: declaring the property or edge that differs is what makes them two, and an edge from one to the other is such a difference. Warn, because no pair exists among 238 classes in 19 corpora and the first one found may be meant."
   },
   {
     "id": "class-claim-uncounted",
