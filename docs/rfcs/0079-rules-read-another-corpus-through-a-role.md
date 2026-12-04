@@ -1,0 +1,986 @@
+# RFC-0079 — A corpus's rules read another corpus through a role (`intersect`)
+
+- **Status:** Draft
+- **Commands:** `intersect check`, `intersect run`
+- **Surface:** `path examples/fleet-controls`
+- **Track:** I62
+- **Relates to:**
+  - RFC-0018 (the query grammar `selects` is written in, and the `check` and `execute` pair a
+    translated query runs through, once inside the subject's own graph)
+  - RFC-0024 (the embedded Rego engine, its denied builtins and its time limit, and the
+    `_test.rego` convention in which an undefined test is a failure)
+  - RFC-0026 (a Rego family's composition is declared in the Rust that owns it, and a policy
+    does not decide what a run may say; §8's `gather`, whose one-step limit names the
+    relationship correspondence this RFC authors)
+  - RFC-0042 (the typed calculator arm: the `Corpus -> Computed` entry point, the closed
+    prelude, and the feature that keeps the engine out of the default build)
+  - RFC-0056 (an output is read back before it is committed). Nothing in v1 uses it. Phase 8
+    inherits it (§12).
+  - RFC-0063 (a pinned path dependency and its `export_sha256`, the model for the lock field
+    in §11)
+  - RFC-0032 (the `class/name` reference the report writes a node as, and `because` is
+    written in)
+  - RFC-0001 (the report contract `intersect run --format json` emits on)
+- **Versioning layers touched:**
+  - **CLI.** One command group, `intersect`, with `check` and `run` (§8, §9). No existing
+    command changes. No lint check is added (§8).
+  - **Reports.** One new report schema, the `intersect` report (§9). `report.schema.json` and
+    the editor types generated from it gain it.
+  - **Directories.** Two new directories under `.yidam/`: `roles/` in a rule corpus (§1) and
+    `intersections/` in a host (§3). A repository with neither is read exactly as today.
+  - **Bundle format and lock.** Phase 7 only (§11). The archive gains `roles/**` and the lock
+    gains one hash field. Both are additions.
+  - **Prelude.** `guidelines/directories.md` gains a section for each new directory in
+    Phase 2. Phase 7 edits the sentence in `guidelines/agent-conduct.evidence.md` that lists
+    what a bundle carries.
+  - **MCP contract, SDKs, parity functions, class schema.** None. No `.ont.yml` key is added.
+    The three rule-form properties are ordinary properties a norm class declares (§2).
+  - **The bump.** Minor for the CLI in each phase. A derived repository owes nothing on
+    upgrade (Migration).
+- **Parent epic:** #2116 — this RFC is #2117, and specifies #2118 through #2124, one per phase
+- **Downstream reference case:** an in-repo pair. `examples/cloud-inventory` is the host and
+  the subject, and a new `examples/fleet-controls` is the rule corpus (Roadmap, Phase 5).
+  `examples/fleet-controls` does not exist yet. No external consumer has asked for this.
+  The request is the design conversation #2116 records.
+
+## Summary
+
+A corpus that holds rules, and a corpus those rules are about, are two corpora today with
+nothing between them. This RFC proposes the thing between them. A rule corpus declares a
+**role**: the classes, properties and relationships its rules are written against. Its rules
+are ordinary nodes called **norms**. A host authors a **binding** that says which of a subject
+corpus's classes, properties and relationships fill the role. `yidam intersect run` evaluates
+every norm against the subject through that binding and prints a report.
+
+A norm never names the subject's vocabulary, and it never sees a subject node's name. It sees
+the subject as a **reduct**: the bound classes and properties under the role's names, links
+resolved, node ids replaced by opaque tokens. One law says what that buys: rename or reorder
+the subject, and the results are renamed and reordered the same way and are otherwise equal.
+`yidam intersect check` tests the law on every norm, and a norm that fails it yields no rows.
+
+Three rule forms are in the first version, because one of them alone would not show the
+design holds. A typed query says which nodes a norm applies to. A Rego module gives a verdict
+on each. A gluon script computes a quantity. A fourth output, the gap report, says what the
+binding left unbound. The first version prints the report and commits nothing.
+
+## Problem
+
+### Two corpora, and nothing that reads one against the other
+
+The running example is a controls corpus and an inventory. The controls corpus says what must
+be true of a fleet: every asset has one owner, an asset older than a date is due a review.
+The inventory says what the fleet is. The same shape is a style guide and a manuscript, or a
+business's rules and a description of its code. A statute and a business is one more
+instance, and nothing here is specific to it.
+
+In each pair the rules are written once and read against many subjects, and each subject
+names its own classes. An inventory calls a machine `compute-instance`. Another calls it
+`vm`. The controls corpus cannot name either.
+
+### What crosses a corpus boundary today, and where each stops
+
+**`query --across`** runs one query once per corpus, each against its own schema. The reason is
+stated where the dependency's graph is built:
+*"no execution ever holds two corpora's nodes at once"*
+([`mod.rs:112`](../../yidam/cli/src/cmd/query/mod.rs#L112)). The query text is the same for
+every corpus, so it only asks what every corpus happens to spell alike.
+
+**`gather`** adds an authored map.
+[`Correspondence`](../../yidam/cli/src/cmd/gather/mod.rs#L166) carries two flat maps, class to
+class and property to property, and the loader stops at one step, because
+*"a hop would need a relationship correspondence nobody has authored"*
+([`mod.rs:142-143`](../../yidam/cli/src/cmd/gather/mod.rs#L142-L143)). A gather asks a peer a
+question. It does not evaluate a rule.
+
+**Rego** reads a document the binary builds from the local repository. Each family is
+declared in Rust, and its input is local. `cmd/lint/articles.rs`'s `input` hands a rule the
+sangha report and each node's file and class, and nothing else. No family loads a
+dependency's module, and none is handed another corpus's nodes.
+
+**Gluon** reads `gluon_arm::marshal::Corpus`, built from the local corpus for a capability
+the local `capabilities.toml` declares.
+
+**Rule files do not travel.** The bundle layout documented at the top of `cmd/bundle.rs` lists
+a manifest, the corpus, skills, decisions and the index.
+[`read_corpus_at`](../../yidam/cli/src/cmd/tonpa/pinned.rs#L50) materialises a pinned path
+dependency from `.yidam/corpus` alone, and
+[`tree_digest`](../../yidam/cli/src/deps.rs#L526) hashes the same tree. A dependency's Rego or
+gluon file is in no archive and under no hash.
+
+### Why the names are the whole problem
+
+A rule that names `compute-instance` is a rule about one inventory. The conduct norms say why
+matching strings is not a way round that:
+*"A shared class name is not agreement."*
+([`agent-conduct.md:307`](../../yidam/prelude/guidelines/agent-conduct.md#L307)).
+
+Class names are the visible half. A rule that can read a node's id, its label or its prose
+can single out one subject's node, and then its answer depends on what that subject called
+something. A rule corpus is only reusable if its rules cannot do that. The requirement is the
+one the summary states as a law, and it needs two things nothing provides today: a vocabulary
+the rules are written in that belongs to the rule corpus, and a view of the subject with the
+subject's own names removed.
+
+## Proposal
+
+Three terms are used throughout. The **rule corpus** holds a role and its norms. The
+**subject** is the corpus the norms are read against. The **host** is the repository that
+authors the binding and runs the command. The subject is the host's own corpus or one of its
+dependencies. A rule corpus is one of the host's dependencies, or from Phase 6 the host
+itself.
+
+Nothing below exists. Every command, file, key and report field is proposed.
+
+### 1. The role
+
+A role is a directory in the rule corpus, `.yidam/roles/<role>/`, holding `role.toml` and the
+rule files beside it. The directory name is the role's name.
+
+`role.toml` declares what a subject must have for the norms to mean anything. It declares
+abstract classes, each with typed properties, and relationships between them. It also names
+the local class whose nodes are the norms, and the property on that class that carries each
+rule form.
+
+```toml
+# examples/fleet-controls/.yidam/roles/fleet/role.toml
+description = "A fleet of assets, each answered for by an owner."
+
+[norms]
+class = "control"
+selects = "selects"
+judges = "judges"
+measures = "measures"
+
+[classes.asset]
+description = "Something the fleet runs, or routes through."
+
+[classes.asset.properties]
+placement = { type = "string", description = "Where it runs." }
+commissioned = { type = "date", description = "When it entered service." }
+
+[classes.owner]
+description = "Whoever answers for an asset."
+
+[classes.owner.properties]
+reference = { type = "string", description = "How the owner is known outside the fleet." }
+
+[relationships.holds]
+from = "owner"
+to = "asset"
+description = "The owner answers for the asset."
+```
+
+Property types are RFC-0018's: the types a class file may declare, and so the types the
+query's operators are checked against. A relationship has one authoring end, `from`, as an
+edge in a class file does.
+
+A role is enough to check a norm with no subject in sight. `intersect check` synthesises a
+schema from the role and passes each norm's `selects` through the same `query::check` a local
+query goes through. A rule corpus therefore learns that a norm names a property the role does
+not declare when it commits the norm, not when some host binds it.
+
+A class may be named as the norm class by one role only. A second role naming it is a load
+error.
+
+**Fixtures.** A role may carry `fixtures/*.toml`: small subjects written directly in the
+role's vocabulary, so they need no binding. `intersect check` evaluates every norm against
+every fixture, which is how a rule corpus tests the law with no subject installed (§8).
+
+```toml
+# examples/fleet-controls/.yidam/roles/fleet/fixtures/orphan.toml
+[[nodes]]
+id = "a1"
+class = "asset"
+
+[[nodes]]
+id = "a2"
+class = "asset"
+
+[[nodes]]
+id = "o1"
+class = "owner"
+links = [{ relationship = "holds", to = "a1" }]
+```
+
+Fixtures are `.toml` and not `.yml`. `walk_linkable_files` in `yidam/cli/src/walk.rs` reads
+every `.md` and `.yml` under `.yidam/` for lint's link checks, and a fixture written as a
+`.yml` node would be scanned as corpus prose it is not. A `.yml` beside real nodes also reads
+as a node to a person.
+
+### 2. The norm, and its three rule forms
+
+A norm is an ordinary node of the class the role names. It is authored, tagged, linked and
+reviewed like any other node in the rule corpus. Three of its properties are rule forms, and a
+norm carries any subset of the last two:
+
+| Property | Holds | Gives |
+|---|---|---|
+| `selects` | an RFC-0018 query in the role's vocabulary | which subject nodes the norm applies to |
+| `judges` | the name of a Rego module beside `role.toml` | a verdict on each selected node |
+| `measures` | the name of a gluon script beside `role.toml` | a quantity on each selected node |
+
+`selects` is required. A norm with only `selects` is an applicability rule: it says what is in
+scope and nothing more. The three properties are declared in the norm class's own `.ont.yml`
+as strings. No class-schema key is added.
+
+One norm per form, as the reference case would carry them. Each is written in the role's
+vocabulary and names nothing an inventory would recognise.
+
+A norm with a query alone:
+
+```yaml
+# examples/fleet-controls/.yidam/corpus/control/commissioning-review.yml
+class: control
+label: commissioning-review
+description: |
+  An asset that entered service before the review date is in scope of the review. [inference]
+properties:
+  selects: asset[commissioned<2025-06-01]
+  claim_tag: inference
+links:
+  - target: ../control.ont.yml
+    relationship: instance-of
+  - target: ../objective/accountability.yml
+    relationship: serves
+```
+
+A norm with a verdict:
+
+```yaml
+# examples/fleet-controls/.yidam/corpus/control/single-owner.yml
+class: control
+label: single-owner
+description: |
+  Every asset is held by exactly one owner. [verified]
+properties:
+  selects: asset
+  judges: single-owner.rego
+  claim_tag: verified
+```
+
+```rego
+# examples/fleet-controls/.yidam/roles/fleet/single-owner.rego
+package norm
+
+holders(asset) := {o.id |
+	some o in input.nodes
+	o.class == "owner"
+	some l in o.links
+	l.relationship == "holds"
+	l.to == asset
+}
+
+satisfied contains id if {
+	some id in input.selected
+	count(holders(id)) == 1
+}
+
+violated contains id if {
+	some id in input.selected
+	count(holders(id)) != 1
+}
+```
+
+A norm with a quantity:
+
+```yaml
+# examples/fleet-controls/.yidam/corpus/control/holdings.yml
+class: control
+label: holdings
+description: |
+  How many assets each owner answers for. [verified]
+properties:
+  selects: owner
+  measures: holdings.glu
+  claim_tag: verified
+```
+
+```text
+\corpus ->
+    // holdings: how many assets each owner holds. A sketch. The file Phase 5 lands is the
+    // one that has to typecheck.
+    let held node =
+        foldable.foldl
+            (\k link ->
+                if link.relationship == "holds" then
+                    match link.resolved with
+                    | Some _ -> k + 1
+                    | None -> k
+                else k)
+            0
+            node.links
+
+    { signals =
+        foldable.foldl
+            (\rows node ->
+                if node.class == "owner" then
+                    array.append rows
+                        [{ node = node.id,
+                           values = [{ name = "assets_held", value = Int (held node) }] }]
+                else rows)
+            []
+            corpus.nodes,
+      summary = [] }
+```
+
+### 3. The binding
+
+A binding is a file the host authors, `.yidam/intersections/<name>.toml`. It is never
+inferred. It names the subject, then one or more layers. A layer is a rule corpus, one of its
+roles, and the maps that say how the subject fills that role.
+
+```toml
+# examples/cloud-inventory/.yidam/intersections/controls.toml
+[subject]
+corpus = "."
+
+[[layers]]
+corpus = "fleet-controls"
+role = "fleet"
+
+[layers.classes]
+asset = ["compute-instance", "network"]
+owner = ["account"]
+
+[layers.properties.asset.compute-instance]
+placement = "zone"
+commissioned = "created"
+
+[layers.properties.owner.account]
+reference = "account_id"
+
+[layers.relationships.holds]
+relationship = "owned-by"
+direction = "reversed"
+```
+
+`corpus` is `"."` for the host's own corpus or the name of a dependency in `.yidam/tonpa.toml`.
+The subject and a layer may not name the same corpus.
+
+The three maps are not `gather`'s `Correspondence`, which is one name to one name in both of
+its maps. The inventory shows why that does not fit.
+
+**A role class maps to a set of subject classes.** In `examples/cloud-inventory` a
+`compute-instance` and a `network` are each owned by an `account`. Both are assets. A query
+over `asset` is the union of the two (§4). A subject class may sit under one role class per
+layer, so every subject node has one role class in the reduct.
+
+**Properties are mapped per pair of role class and subject class.** `compute-instance`
+declares `zone` and `created`. `network` declares neither. So `placement` and `commissioned`
+are bound for one of `asset`'s two subject classes and unbound for the other. The declared
+type of the subject property must be the role's. A mismatch is a load error and not a gap,
+because it is a mistake in the binding rather than something the subject lacks.
+
+**A relationship is mapped with its direction.** The role says an owner `holds` an asset. The
+inventory writes the edge from the other end: an instance is `owned-by` an account.
+`direction` is `same` or `reversed`. It has to be stated, because a link lives on the node
+that wrote it, and `check_hop` in `yidam/cli/src/cmd/query/check.rs` licenses a hop from the
+authoring class's `edges:`. The loader holds the binding to that: for `reversed`, every
+subject class under `asset` must declare an `owned-by` edge to a subject class under `owner`.
+
+A role relationship that takes two subject hops, an asset in a project in an account, is not
+bindable in the first version. It is left unbound and reported as a gap (§9).
+
+Every name on the right of a map is checked against the subject's schema when the binding
+loads. An unknown subject name is a load error. A role name left out of a map is not an error.
+It is a gap, and the report says what it cost.
+
+### 4. Translating `selects`
+
+`selects` is written against the role. Applicability is computed by translating it into the
+subject's vocabulary and running it with the existing executor, inside the subject's own
+graph. This is the path RFC-0026 §8 describes for `gather`, extended by the two things the
+binding has that `Correspondence` lacks.
+
+**Union.** A step over a role class becomes one query per subject class under it. A
+multi-step query becomes one query per combination. `asset` in the inventory is two queries,
+`compute-instance` and `network`, and the selection is the union of what they match.
+
+**Direction.** A hop over a role relationship becomes a hop over the bound subject
+relationship, turned round when the binding says `reversed`. The role's
+`owner -holds-> asset[placement?]` becomes `account <-owned-by- compute-instance[zone?]`.
+
+**Gaps.** A predicate on a property that is unbound for one subject class cannot be put to
+that class. That combination is dropped, the norm is marked `partial`, and the report names
+the class under the norm's `unasked`. The second half of the example above,
+`account <-owned-by- network`, is dropped for that reason: `placement` has no reading on a
+`network`. A step over a role class or a relationship with no binding at all cannot be
+translated anywhere. The norm is `unaligned` and is not evaluated.
+
+A query row may carry more than nodes. The selection is the set of nodes at the query's last
+step.
+
+Two parts of the grammar are load errors in a `selects`: the `*` class, and a semantic anchor.
+An anchor ranks by an embedding, and the rule corpus did not compute the subject's.
+
+Each translated query passes the subject's own `check` before it runs. No hop crosses a
+corpus, for the reason `query --across` already gives, and no new executor is written.
+
+### 5. The reduct
+
+Applicability needs only names translated. A Rego rule and a gluon script need the subject
+itself, and they must not see its names. The reduct is what they are handed. One function
+builds it, from a subject and one layer of a binding, and both rule forms read its output.
+
+| Part of a subject node | In the reduct |
+|---|---|
+| class | the role class it is bound under |
+| a bound property | kept, under the role's property name, value as written |
+| an unbound property | dropped |
+| a link over a bound relationship, landing on a bound node | kept under the role's name, on the role's `from` end, pointing at a token |
+| any other link | dropped |
+| the node's id | replaced by a token |
+| label, description | blank |
+| a link's `target:` as written | blank |
+| `references` | empty |
+| a node of an unbound class | absent |
+
+**Why each blank is a blank.** A label is the subject's own name for the node. A description is
+the subject's prose, and it carries the subject's class names and its tags. A written
+`target:` is a path, `../account/workloads-prod.yml`, which spells a subject class and a node
+name. `references` are citations in the subject's terms. Any one of them handed to a rule
+would let the rule tell one subject from another by its spelling.
+
+**Tokens.** A token is the first sixteen hex digits of SHA-256 over a seed and the node's id.
+It has a fixed width and no order that follows the subject's. Two seeds are constants in the
+binary, so a run is reproducible and so is `check` (§8). The binary keeps the map from token to
+node and uses it once, to write the report's rows in the subject's names.
+
+**Links are re-homed.** A `reversed` relationship is written by the asset in the subject and
+by the owner in the role. The reduct puts the link where the role says it is authored, so a
+rule reads `holds` on an owner whatever the subject did.
+
+**Values pass through.** A bound property's value reaches the rule as the subject wrote it.
+The reduct renames, and does not translate values. A norm that compares `placement` to a
+string is reading the subject's spelling of a zone. That is a real limit on what the law
+covers, and it is stated again in §8 and in the open questions.
+
+The reduct has two serialisations of the same content. For Rego it is a JSON document:
+
+```json
+{
+  "selected": ["5d0c41a9e2b7f316", "9e77a02c4b1d8f50"],
+  "nodes": [
+    {
+      "id": "5d0c41a9e2b7f316",
+      "class": "asset",
+      "properties": { "placement": "eu-west-1b", "commissioned": "2025-01-14" },
+      "links": []
+    },
+    {
+      "id": "c3a1f08e6d9b2274",
+      "class": "owner",
+      "properties": { "reference": "111122223333" },
+      "links": [{ "relationship": "holds", "to": "5d0c41a9e2b7f316" }]
+    }
+  ]
+}
+```
+
+For gluon it is the `marshal::Corpus` the typed arm already takes. `NodeView::id` is the
+token, `NodeView::class` the role class, `Link::resolved` the token the link lands on, and
+`label`, `description`, `Link::target` and `references` are empty. `classes` holds the role's
+classes. No field is added to any of those types.
+
+### 6. `judges`: the verdict family
+
+A verdict comes from a new Rego family, declared in Rust as every family is. RFC-0026 gives
+the reason a family's rule of composition is
+*"declared in the Rust that owns the family"*
+([`RFC-0026:362-363`](0026-orchestrator-layer.md#L362-L363)): written anywhere else, it can be
+edited out. This family's rule is that norms do not compose at all.
+
+**One engine per norm.** Each norm's module is loaded alone, with its `_test.rego` and nothing
+else, through [`Policies::sealed`](../../yidam/cli/src/policy/mod.rs#L255). No module from
+`.yidam/policy/`, no default, and no other norm is in scope. That is why every module can
+declare the same package, `norm`, and why one norm cannot read or override another.
+
+**The builtin scan is called explicitly.** `sealed` does not run it.
+[`Policies::disallowed_builtins`](../../yidam/cli/src/policy/mod.rs#L372) is reached today only
+through `Policies::load`. The verdict family calls it on each engine before evaluating, and a
+module that names a denied namespace is a rule failure. This matters more here than for any
+existing family, because the module was written by another repository.
+
+**Two sets.** The family asks the engine for `data.norm.violated` and `data.norm.satisfied`,
+through a `members` method that sits beside `Policies::refusals` and returns a set where that
+one returns messages. The input is the reduct of §5. Each set holds tokens.
+
+| A selected node is in | Verdict |
+|---|---|
+| `satisfied` only | `satisfied` |
+| `violated` only | `violated` |
+| neither | `undetermined` |
+| both | no verdict. A rule failure. |
+
+A set that holds a token outside the selection, a result that is not a set of strings, and an
+evaluation that runs past the engine's existing time limit are rule failures too. A rule
+failure withholds every verdict of that norm and is listed under the report's `failures`. It
+is never written as a verdict, because a broken rule has not judged anything.
+
+`undetermined` is an answer and not an error. A rule that needs `placement` to judge a node,
+and is handed a node with no `placement`, should put that node in neither set. The gap report
+says whether the value was missing from the node or unbound for its class.
+
+**Tests.** A `_test.rego` beside the module is run by `intersect check` under the convention
+`yidam policy test` already has: every `test_*` rule runs, and an undefined one fails.
+
+**What the family does not do.** It refuses nothing and gates nothing. RFC-0026 draws the
+line this stays behind:
+*"policy decides whether a run happens; it does not decide what a run may say"*
+([`RFC-0026:373-374`](0026-orchestrator-layer.md#L373-L374)). A verdict is a row in a report.
+
+### 7. `measures`: the quantity
+
+A quantity comes from a gluon script with the entry point the typed arm already has,
+`Corpus -> Computed`, run through
+[`gluon_arm::evaluate`](../../yidam/cli/src/gluon_arm/mod.rs#L199). The corpus it is applied to
+is the reduct. The closed prelude, the refusal of the import macro and the call budget are
+RFC-0042's and are unchanged.
+
+**How a script learns the selection.** `Corpus` has no field for it, and none is added.
+`Corpus::signals` carries one row per selected token, with one signal, `selected`, set true.
+That field already means what a step was told before it ran. A script whose `selects` is a
+bare class can ignore it and filter by class, as the sketch in §2 does.
+
+**What comes back.** Each returned row is keyed by a token and carries named values. A row
+keyed by a token outside the selection is a rule failure, as it is for a verdict. A text
+value that is exactly a token is read back as the node it names, so a measure may answer with
+a node. `Computed::summary` is carried into the report as the norm's summary.
+
+Signal names are scoped to the norm in the report. Nothing is committed in the first version,
+so the corpus-wide uniqueness `Signals::load` enforces on `.yidam/computed/` does not apply.
+
+**A build without the engine.** `calculators-gluon` is outside the default feature set. A
+binary built without it reports the measure as `declined`, with the reason naming the
+feature, in the way `yidam run` already declines a gluon step. A declined measure is not a
+failure and yields no rows. `intersect check` prints it on its own line, so a rule corpus
+that checks its measures in a light build can see that it did not.
+
+### 8. The law
+
+Write `evaluate(S, B)` for the applicability, verdict and quantity rows that a subject `S` and
+a binding `B` produce.
+
+```text
+For every g that renames S's classes, properties, relationships and node ids,
+and reorders its nodes, properties and links:
+
+    evaluate(g·S, g·B) = g·evaluate(S, B)
+
+For every set U of nodes whose classes B does not bind, with any links:
+
+    evaluate(S ∪ U, B) = evaluate(S, B)
+```
+
+`g·B` is the binding with the same renaming applied to the subject names on the right of its
+maps. `g` acts on a row by renaming the node the row is about. The law says nothing about
+property values. `g` does not act on them (§5).
+
+**What holds by construction.** A rule is handed the reduct and nothing else. The reduct is
+built from role names, and the subject's class, property and relationship names are not in
+it. A renaming of those, with the binding renamed to match, produces the same reduct. One
+suite test holds the binary to that on a scratch pair: it renames a subject's classes and
+its binding together and compares the reports.
+
+**What `check` tests, per norm and per subject.** Three things reach a rule that the names do
+not cover, and `intersect check` varies each.
+
+1. **Tokens.** The reduct is built again under the second seed, so every node has a different
+   token. A rule that compares, sorts or pattern-matches ids answers differently.
+2. **Order.** Nodes, properties and links are emitted in a second order. A rule that takes
+   the first element of anything answers differently.
+3. **Unbound nodes.** Nodes of a class the layer does not bind are added in memory, linked to
+   and from bound nodes by a relationship the layer does not bind. Nothing is written.
+
+The norm is evaluated under each. Its rows are mapped back through the token map and compared
+as sets with the first evaluation's. Any difference is the finding
+`intersection-not-equivariant`, which names the norm, the variation and the first row that
+differs.
+
+The first two variations test the rule. The third tests the binary: an added node can only
+change a row if the reduct or the translation let it through.
+
+**The planted pair.** A law that has never failed has not been shown to test anything. The
+suite carries a scratch rule corpus with two norms written to break it. One marks an asset
+`violated` when its id sorts first. One reads `input.nodes[0]`. `intersect check` must report
+both, and the test fails if either passes.
+
+**`run` applies it too.** `check` on a role's fixtures shows a norm holds the law on those
+fixtures. It does not show it for a host's subject. `intersect run` evaluates under the same
+three variations, and a norm that fails is a rule failure whose rows are withheld. `check` is
+the same evaluation with no report, for a rule corpus's fixtures and for CI.
+
+With no argument `intersect check` covers everything the repository has: each role under
+`.yidam/roles/` against its fixtures, and each binding under `.yidam/intersections/` against
+its subject.
+
+**Why this is not a lint check.** `lint` runs on every commit and reads files. Evaluating a
+norm runs code another repository wrote. That code is bounded: no denied builtin, a time
+limit, a closed prelude, a call budget. It is still a different act from reading, and the
+host should choose it by running a command whose name says so. Authoring a binding is that
+choice. `lint` never evaluates a norm.
+
+### 9. The four outputs, and the report
+
+| Output | From | A row says |
+|---|---|---|
+| Applicability | `selects` (§4) | this norm applies to this node |
+| Verdict | `judges` (§6) | `satisfied`, `violated` or `undetermined` for this norm and node |
+| Quantity | `measures` (§7) | a named value for this norm and node |
+| Gap | the binding and the subject | what could not be asked, and why |
+
+A gap has one of five kinds:
+
+| Kind | Meaning |
+|---|---|
+| `unbound-term` | A role class or relationship, or a role property for one subject class, has no entry in the binding. |
+| `unaligned-norm` | A norm's `selects` names a role class or relationship with no binding. It was not evaluated. |
+| `missing-property` | A selected node carries no value for a property that is bound for its class. |
+| `unbound-subject-class` | A subject class sits under no role class. Its nodes are invisible to every norm of the layer. |
+| `empty-norm` | A norm was evaluated and selected nothing. |
+
+`intersect run controls --format json`, in `examples/cloud-inventory` as Phase 5 would leave
+it. The envelope RFC-0001 gives every report is omitted, and hashes are cut short.
+
+```json
+{
+  "intersection": "controls",
+  "subject": { "corpus": ".", "pin": "local" },
+  "layers": [
+    {
+      "corpus": "fleet-controls",
+      "role": "fleet",
+      "pin": "unpinned",
+      "files": [
+        { "path": ".yidam/roles/fleet/role.toml", "sha256": "9c1e…" },
+        { "path": ".yidam/corpus/control/single-owner.yml", "sha256": "77a0…" },
+        { "path": ".yidam/roles/fleet/single-owner.rego", "sha256": "41b7…" },
+        { "path": ".yidam/roles/fleet/holdings.glu", "sha256": "e03a…" }
+      ]
+    }
+  ],
+  "norms": [
+    {
+      "layer": "fleet-controls",
+      "norm": "control/commissioning-review",
+      "alignment": "partial",
+      "unasked": ["network"],
+      "applies_to": ["compute-instance/api-host", "compute-instance/build-runner"]
+    },
+    {
+      "layer": "fleet-controls",
+      "norm": "control/single-owner",
+      "alignment": "aligned",
+      "applies_to": [
+        "compute-instance/api-host", "compute-instance/build-runner",
+        "network/platform-default", "network/workloads-main"
+      ],
+      "verdicts": [
+        { "node": "compute-instance/api-host", "verdict": "satisfied" },
+        { "node": "compute-instance/build-runner", "verdict": "satisfied" },
+        { "node": "network/platform-default", "verdict": "satisfied" },
+        { "node": "network/workloads-main", "verdict": "satisfied" }
+      ]
+    },
+    {
+      "layer": "fleet-controls",
+      "norm": "control/holdings",
+      "alignment": "aligned",
+      "applies_to": ["account/platform-prod", "account/workloads-prod"],
+      "quantities": [
+        { "node": "account/platform-prod", "name": "assets_held", "value": 2 },
+        { "node": "account/workloads-prod", "name": "assets_held", "value": 2 }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "kind": "unbound-term", "layer": "fleet-controls",
+      "term": "asset.commissioned", "subject_class": "network",
+      "norms": ["control/commissioning-review"]
+    },
+    {
+      "kind": "unbound-term", "layer": "fleet-controls",
+      "term": "asset.placement", "subject_class": "network", "norms": []
+    }
+  ],
+  "failures": []
+}
+```
+
+The inventory satisfies `single-owner` everywhere, which is what its own `account` class says
+of it. The violated and undetermined cases are in the role's fixtures: `orphan.toml` in §1
+has an asset nobody holds.
+
+**What the report records about its inputs.** `files` lists every file the layer contributed
+to the evaluation, with its SHA-256 as read: `role.toml`, each norm's node file, and each
+rule and test file. Only four are shown above. `pin` is the locked revision of a pinned
+dependency, `unpinned` for a live path dependency, and `local` for the host's own corpus. A
+reader of a report can tell from it alone whether the same inputs can be had again.
+
+**Exit status.** `intersect check` exits non-zero on a load error, a failing test, or any
+finding. `intersect run` exits non-zero on a load error or a rule failure, because the report
+is then incomplete. A `violated` verdict does not change the exit status in the first version
+(open question 1).
+
+The text format prints the same content as tables, one per norm, then the gaps.
+
+### 10. Layers and precedence
+
+Phase 6. Until then a binding has one layer.
+
+A subject may be read against several rule corpora at once: a group's controls and a site's,
+a house style and a series style. Each is a `[[layers]]` entry with its own role and its own
+maps, because two rule corpora need not share a vocabulary. The host's own corpus may be a
+layer, with `corpus = "."`, when the host holds rules about a dependency.
+
+Each layer is evaluated alone. Its norms see its reduct. No layer's rule can read another
+layer's rows, and no verdict is merged with another.
+
+Two layers will sometimes judge one node differently. This RFC does not settle that, and the
+conduct norms say why it should not:
+*"Two corpora may contradict each other permanently, and both records stand"*
+([`agent-conduct.md:351-352`](../../yidam/prelude/guidelines/agent-conduct.md#L351-L352)). What
+the host can do is say which one it follows, in its own name:
+
+```toml
+[[precedence]]
+over = "group-controls"
+by = "site-controls:rule/shared-custody"
+because = "ruling/site-custody-prevails"
+```
+
+`over` and `by` each name a layer, or one norm in a layer. `because` names a node in the
+host's own corpus, and a missing node is a load error. The host's reason is then a local
+node, tagged at the host's standard and open to the host's review, like anything else the
+host asserts.
+
+Precedence changes no verdict. Both rows are emitted. Where both sides have a verdict on one
+node, the row on the `over` side gains `preempted_by`, carrying the `by` side and the
+`because` node. A reader who disagrees with the host still has both answers.
+
+Nodes selected by norms of more than one layer, with no `[[precedence]]` entry between them,
+are listed under the report's `overlaps`. They are listed and not judged. Whether two norms
+about one node disagree is not something the binary can know.
+
+The order of `[[layers]]` is the order of the report and nothing else. It never decides
+between two rows (open question 8).
+
+### 11. How rule files travel
+
+A rule corpus is a dependency, and a dependency arrives in one of three forms. Each needs the
+role directory to arrive with the corpus.
+
+| Form | First version | Phase 7 |
+|---|---|---|
+| Live path dependency | Roles are read in place, from the dependency's own `.yidam/roles/`. Reported `unpinned`. | Unchanged. |
+| Pinned path dependency | A load error as a layer. Materialisation carries `.yidam/corpus` only. | Materialisation carries `.yidam/roles/**`, and the lock records its hash. |
+| Fetched bundle | A load error as a layer. The archive has no entry for a role. | The archive gains `roles/**`, and `DomainModel` gains a field for it. |
+
+The load error names the form and says why. It does not fall back to reading the role from
+somewhere unpinned, because the report would then claim a pin it does not have.
+
+Any form may fill the **subject** seat from Phase 2. A subject needs its corpus and its class
+files, and every form already carries both.
+
+**The bundle.** A new archive entry is an addition, by the format's own rule:
+*"Consumers MUST ignore unknown fields and unknown archive paths."*
+([`bundle.rs:65`](../../yidam/cli/src/cmd/bundle.rs#L65)). An older CLI unpacks the corpus and
+skips the role. The conduct norms' evidence page lists what a bundle carries, and Phase 7
+edits that sentence.
+
+**The lock.** `tree_digest` is defined over the corpus tree, and nothing else goes into it. A
+role's files need a hash of their own. RFC-0063's `export_sha256` is the model: an optional
+field on `LockedPackage`, absent when the dependency has no role. Its name, and whether one
+hash covers every role, are open (question 9). RFC-0063 also records the hazard that comes
+with an optional lock field. A CLI from before the change rewrites the lock without it.
+
+**The reference case is unpinned.** `examples/cloud-inventory` would depend on
+`../fleet-controls` as `examples/journalism` depends on `../property`, a live path inside one
+repository. That cannot be pinned, so the in-repo pair reports `unpinned` and exercises the
+first row of the table only. Pinned seats, a dependency as the subject, and two layers are
+covered by suite tests over scratch repositories.
+
+### 12. Why the first version commits nothing
+
+`intersect run` prints a report and writes no file. Three things would have to be decided
+before it wrote one, and none of them is decided here.
+
+**Whose assertion a row is.** `.yidam/computed/` is committed because
+*"a computed quantity is an assertion this repository is making"*
+([`directories.md:856`](../../yidam/prelude/guidelines/directories.md#L856)). A quantity from
+`holdings.glu` was computed by a rule the host did not write. When the subject is a
+dependency, the row is also about a node the host does not own, and `computed.rs` already
+turns away a signal that names another corpus. When the subject is the host, the row is about
+a local node, and the difficulty is only the first one. Neither case is the assertion that
+directory was built for.
+
+**What it would rest on.** With a live path dependency the rule is whatever the sibling's
+working tree held that minute. The report says `unpinned` and gives hashes, which is honest
+for a printed report and too little for a committed one. The conduct norms ask for more of
+anything taken from a dependency: a local node, in this corpus's terms, at this corpus's
+standard, saying where it came from.
+
+**How it would be checked later.** A committed row needs a reader that can tell it has gone
+stale: the rule file changed, the binding changed, or the subject did.
+
+Phase 8 is where those are answered, and it is the riskiest phase. Its outline is a record
+under `.yidam/runs/intersect/<name>/`, as `gather` keeps its runs, written only when every
+seat is pinned or is the local corpus at `HEAD`, and read back before it is committed, as
+RFC-0056 requires of a calculator's output. A row would carry the rule file's hash and each
+seat's pin, so `derive check` could hold it to them. This RFC does not specify that record.
+Phase 8 needs its own decision, recorded as an amendment here or as its own RFC, before any
+of it is built.
+
+## What this does not touch
+
+- **No edge crosses a corpus.** The binding maps names. It creates no link from a host node
+  to a dependency's node, and a foreign node is still not an edge target.
+- **No merged graph.** Each translated query runs inside one corpus. The reduct is built
+  from one subject, and no evaluation holds two subjects.
+- **`gather` is unchanged.** Its `Correspondence` and its one-step limit stay. Converging the
+  two is the template shape in the roadmap, not this RFC.
+- **`query --across` is unchanged.**
+- **The existing Rego families are unchanged.** `.yidam/policy/` is not consulted by the
+  verdict family, and the verdict family is not consulted by `policy` or by the domain
+  articles.
+- **`yidam run` and `.yidam/computed/` are unchanged.** A measure is not a capability, has no
+  entry in `capabilities.toml`, and commits nothing.
+- **`lint` is unchanged.** No check is added, and none evaluates a norm.
+- **No class-schema key, no MCP tool, no SDK function, no parity function.**
+- **A dependency's standing does not transfer.** A norm tagged `[verified]` in the rule
+  corpus is verified by that corpus's electors. The report does not restate the tag as the
+  host's.
+
+## Migration & compatibility
+
+A derived repository owes nothing on upgrade. Both directories are new, and a repository with
+neither is read exactly as it is today. No existing file, report, lock or bundle changes
+before Phase 7.
+
+Phase 7 adds an archive entry and a lock field. An older CLI ignores the entry and drops the
+field when it rewrites the lock, as RFC-0063 found for `export`. A host that pins a rule
+corpus therefore pins its CLI at that release or later. Phase 7 states that in its upgrade
+note.
+
+## Alternatives considered
+
+- **Do nothing.** A rule corpus can be read by a person against a subject, and an agent can
+  be asked to. That is what happens today. It produces prose, no two readings are held to
+  agree, and nothing says what the rule corpus could not see. The gap report alone is worth
+  the binding.
+- **Extend `gather`.** `gather` already translates one step through a correspondence. Adding
+  relationships to it gives applicability. It gives neither verdicts nor quantities, its
+  correspondence is one to one, and it has no notion of a rule. The binding is a different
+  type, and the roadmap carries the question of folding `gather` onto it.
+- **Let the rule corpus name the subject's classes.** This is the cheapest design: a
+  dependency's Rego reads the host's nodes as they are. It makes a rule corpus a rule corpus
+  for one subject, and it makes every rule a reader of the host's ids and prose. The law
+  could not be stated, let alone tested.
+- **Infer the binding.** Class names, descriptions and embeddings could propose a map. A
+  proposal is useful and could be a later tool. An inferred binding that is then evaluated is
+  an agreement nobody made, about two vocabularies neither side controls.
+- **One rule form.** A query alone gives applicability and gaps and is the smallest first
+  version. It would not test the design. The reduct exists for the two forms that run code,
+  and the law exists for the reduct. A first version without them would defer the part most
+  likely to be wrong.
+- **A new rule language.** A language with no way to mention an id would hold the law by
+  construction. The repository already has two embedded languages with their engines, tests
+  and bounds. The reduct and the law get the same property from them, with one function and
+  one check.
+- **A lint check for the law.** Rejected in §8.
+- **Resolve precedence in the binary.** A rule that later layers win, or that `violated`
+  beats `satisfied`, would make the report shorter. It would also make the binary the forum
+  between two corpora that the conduct norms say should not be built.
+- **Commit the rows from the start.** Rejected in §12.
+
+## Falsifier
+
+This RFC is wrong if either of two things is found.
+
+The first is a reference norm that cannot be written without a subject class name. The check
+is Phase 5. Each of the three norms in `examples/fleet-controls` must be written in the
+`fleet` role's vocabulary alone, and must yield rows against `examples/cloud-inventory`
+through a binding that changes no inventory class and no inventory node. If one of them
+needs `compute-instance` in the rule corpus, the role is not an interface and the design
+fails.
+
+The second is the law passing a norm it should fail. The check is the planted pair in §8. If
+`intersect check` accepts the norm that sorts ids, or the one that reads the first node, the
+law tests nothing and the claim in the summary is unsupported.
+
+A weaker result would also count against the design without sinking it: if most real norms
+turn out to compare enumerated values, then the reduct renames what matters least, and value
+crosswalks (open question 3) are the feature rather than a follow-up.
+
+## Roadmap
+
+Each phase is one change with its own tests. Phases 1 to 5 are the first version.
+
+| Phase | Issue | What lands |
+|---|---|---|
+| 1 | #2117 | This RFC, as a Draft. |
+| 2 | #2118 | The role and binding loaders, `selects` and its translation, `intersect check` and `intersect run`, the report schema, applicability and gaps. The RFC moves to Accepted, which needs #2128 first. |
+| 3 | #2119 | `judges`: the reduct, the verdict family, the law and the planted norms. |
+| 4 | #2120 | `measures`: the reduct as a `Corpus`, and the declined measure in a light build. |
+| 5 | #2121 | The reference case: `examples/fleet-controls`, the two files in `examples/cloud-inventory`, and a walkthrough. The RFC moves to Implemented. |
+| 6 | #2122 | Layers, the host as a layer, `[[precedence]]` and the overlap listing. |
+| 7 | #2123 | Rule files travel pinned: the bundle entry, the pinned materialisation and the lock field. |
+| 8 | #2124 | The landed record. Needs its own decision first (§12). |
+
+The status follows the two header lines. This RFC is a Draft while nothing its header
+declares exists. Phase 2 builds both commands, and a Draft may declare nothing that exists, so the status moves to Accepted there. It stays Accepted through
+Phases 3 and 4, because the reference case is the one declared entry still unbuilt. The
+status gate does not allow that today. Once every declared command is in the binary it fails
+Accepted, and it fails Implemented while a declared path is missing. #2128 makes the first
+of those read the Surface line as well, and Phase 2 depends on it. Phase 5 lands the last
+thing the header names, and the status moves to Implemented with the first version. Phases
+6 to 8 then extend an Implemented RFC. #2116 records what is still open.
+
+Phase 3 builds the reduct function and Phase 4 reuses it. If Phase 4 has to change it, that
+is a sign §5 was wrong about the two serialisations sharing one content.
+
+This RFC is one of four shapes an intersection between corpora can take. All four are
+tracked, and only the first is specified.
+
+| Shape | What meets what | Tracked | What it adds beyond this RFC |
+|---|---|---|---|
+| Norm × subject | one corpus's rules, another's nodes | #2116, Phases 1 to 8 | Nothing. This RFC. |
+| Formula × subject | one corpus's parameters, another's quantities | #2125, a follow-up RFC | A norm's own properties as a calculator's parameters, and precedence between quantities from two layers. |
+| Template × fillers | one role, many subjects | #2126, a follow-up RFC | One role read against several subjects and collated, and `gather`'s `Correspondence` folded onto the binding. |
+| Change × standing state | one corpus's change, another's rules, at two pins | #2127, a follow-up RFC | Node identity between corpora, and evaluation at two revisions. The hardest of the four. Nothing here assumes it. |
+
+Four smaller items are tracked on #2116 and specified nowhere yet: value crosswalks for
+enumerated properties, relationship bindings of two hops, whether `intersect run` may exit
+non-zero on a `violated` verdict, and an MCP tool.
+
+## Open questions
+
+1. **Should `intersect run` be able to fail on `violated`?** Not in the first version. The
+   position is a config key that is absent by default, so a host opts in. A default of
+   failing would make a dependency's rule a gate on the host's CI the day it is installed.
+2. **Can a relationship bind to two hops?** Not in the first version, and it is reported as
+   a gap. It needs a rule for what the reduct's single link stands for when two paths reach
+   one node.
+3. **Should values be crosswalked?** Open, and the question most likely to change the
+   design. The law covers names and ids and says nothing about values (§5, §8). A binding
+   could map a role's enumerated values to a subject's. Whether it should is unclear before
+   the reference norms are written.
+4. **Where does a landed record live, and what does a landed row assert?** Phase 8. §12
+   gives the outline and not the answer.
+5. **How is overlap between layers with no declared precedence shown?** §10 lists the nodes.
+   Whether the list is useful, or only long, needs two real layers.
+6. **Should a fixture carry its expected rows?** §1's fixtures are inputs only, and the law
+   is what is tested on them. Expected rows would make a fixture a test of the norm as well.
+   The `_test.rego` beside a module already does that for a verdict, and nothing does for a
+   measure.
+7. **Should a rule be able to tell an unbound property from a missing value?** In §5 it
+   cannot. Both are a node with no value, and the gap report tells them apart for the reader.
+   A marker in the reduct would let a rule answer `undetermined` on purpose, at the cost of
+   one more thing every rule must handle.
+8. **Does the order of layers ever matter?** §10 says no. If it never does, `[[layers]]`
+   need not be described as ordered at all.
+9. **What is the lock field called, and what does it cover?** One hash over `roles/**`, or
+   one per role. One per role lets a host see which role moved. Phase 7 decides.
+10. **Is a declined measure a pass?** §7 says `check` exits zero and prints it. A rule
+    corpus that runs `check` only in a light build has then never tested its measures.
