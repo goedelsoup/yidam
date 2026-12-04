@@ -659,6 +659,22 @@ pub(crate) fn deliver<T: Serialize>(
 /// it could otherwise have landed — the *"additive fields strand old producers"* failure,
 /// in a spot where it strands a whole workflow. `the_step_record_carries_the_receipts_path_and_none_of_its_fields`
 /// is what goes red if that happens.
+/// `url`, refused when it names a directory inside the repository (#2148).
+///
+/// A pod reaches a `file://` vault as a volume mounted at the url's path, and a `file:dir`
+/// url has no path of its own until a checkout resolves it. Mounting it at the path this
+/// machine resolves it to would name a directory no pod has.
+pub(crate) fn mountable_vault_url(url: String) -> Result<String> {
+    if crate::vault::is_repository_relative(&url) {
+        anyhow::bail!(
+            "vault url {url:?} names a directory inside the repository, and a cluster run \
+             mounts a `file://` vault as a volume at an absolute path. Pass \
+             `--vault-url file:///…` naming where the volume is, or use an `s3://` vault"
+        );
+    }
+    Ok(url)
+}
+
 pub(crate) fn read_step_output(arg: &str) -> Result<StepOutput> {
     let text = match arg.strip_prefix('@') {
         Some(path) => std::fs::read_to_string(path)
@@ -737,6 +753,22 @@ pub(crate) fn commits_as_the_pod(root: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pod mounts a `file://` vault at its path, and `file:dir` has none until a checkout
+    /// resolves it (#2148).
+    #[test]
+    fn a_repository_relative_vault_is_refused_for_a_cluster_run() {
+        let err = mountable_vault_url("file:vault".into())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("--vault-url file:///"),
+            "carries the fix: {err}"
+        );
+        for ok in ["file:///mnt/vault", "s3://bucket/prefix"] {
+            assert_eq!(mountable_vault_url(ok.into()).unwrap(), ok);
+        }
+    }
 
     /// The thing the module doc says: the step surface cannot name a ref.
     ///

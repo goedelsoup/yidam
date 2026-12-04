@@ -62,7 +62,7 @@ fn live_set(root: &Path) -> Result<std::collections::BTreeSet<ContentHash>> {
 pub(super) fn gc(at: Option<&Path>, yes: bool) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
-    let stores = store_dirs(&load_yidam_config(&root)?.vault);
+    let stores = store_dirs(&load_yidam_config(&root)?.vault, &root);
     let cache = cache()?;
     let plan = plan_gc(&cache, &live_set(&root)?, &stores, &Disk)?;
     print!("{}", gc_listing(&plan, yes));
@@ -143,11 +143,16 @@ struct StoreDir {
 
 /// The directories the repository's `file://` vaults name, each once. A url of any other
 /// scheme is skipped by its text: no store is opened and no client is built.
-fn store_dirs(declared: &BTreeMap<String, vault::VaultConfig>) -> Vec<StoreDir> {
+/// A `file:dir` url names a directory inside `repo`.
+fn store_dirs(declared: &BTreeMap<String, vault::VaultConfig>, repo: &Path) -> Vec<StoreDir> {
     let mut out: Vec<StoreDir> = Vec::new();
     let mut seen: BTreeMap<PathBuf, usize> = BTreeMap::new();
     for (name, cfg) in declared {
-        let Some(root) = vault::file_store_root(&cfg.url) else {
+        let root = match vault::anchor(&cfg.url, repo) {
+            Ok(url) => vault::file_store_root(&url),
+            Err(e) => Some(Err(e)),
+        };
+        let Some(root) = root else {
             continue;
         };
         let root = match root {
@@ -1238,7 +1243,10 @@ mod tests {
         let root = tmp.join("store");
         std::fs::create_dir_all(&root).unwrap();
         let url = format!("file://{}", root.display());
-        (root, store_dirs(&declared(&[("default", &url)])))
+        (
+            root,
+            store_dirs(&declared(&[("default", &url)]), Path::new("/repo")),
+        )
     }
 
     /// Write a store temporary for `digest`, as an interrupted put leaves it, and record when
@@ -1453,10 +1461,13 @@ mod tests {
         let outer = tmp.path().join("vault");
         let inner = outer.join("sources");
         std::fs::create_dir_all(&inner).unwrap();
-        let stores = store_dirs(&declared(&[
-            ("default", &format!("file://{}", outer.display())),
-            ("sources", &format!("file://{}", inner.display())),
-        ]));
+        let stores = store_dirs(
+            &declared(&[
+                ("default", &format!("file://{}", outer.display())),
+                ("sources", &format!("file://{}", inner.display())),
+            ]),
+            Path::new("/repo"),
+        );
         assert_eq!(stores.len(), 2, "{stores:?}");
         let digest = ContentHash::of_bytes(b"a paper").as_str().to_string();
         let day_old = Some(now() - hours(30));
@@ -1496,7 +1507,10 @@ mod tests {
         std::fs::create_dir_all(held.parent().unwrap()).unwrap();
         std::fs::write(&held, "a paper").unwrap();
         let absent = format!("file://{}", tmp.path().join("nowhere").display());
-        stores.extend(store_dirs(&declared(&[("sources", &absent)])));
+        stores.extend(store_dirs(
+            &declared(&[("sources", &absent)]),
+            Path::new("/repo"),
+        ));
         assert_eq!(stores.len(), 2);
 
         let without = plan_gc(&cache, &live(&[&paper]), &[], &r).unwrap();
@@ -1523,12 +1537,15 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let spelled = format!("file://{}", root.display());
         let respelled = format!("file://{}/../store", root.display());
-        let dirs = store_dirs(&declared(&[
-            ("a", &spelled),
-            ("b", "ftp://example.invalid/vault"),
-            ("c", &respelled),
-            ("d", "file://relative/dir"),
-        ]));
+        let dirs = store_dirs(
+            &declared(&[
+                ("a", &spelled),
+                ("b", "ftp://example.invalid/vault"),
+                ("c", &respelled),
+                ("d", "file://relative/dir"),
+            ]),
+            Path::new("/repo"),
+        );
 
         assert_eq!(dirs.len(), 2, "{dirs:?}");
         assert_eq!(dirs[0].vaults, ["a", "c"]);

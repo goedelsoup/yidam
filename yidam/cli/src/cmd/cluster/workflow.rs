@@ -378,6 +378,7 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
                 &format!("[vault.{vault_name}] url"),
             )
         })?;
+    let vault_url = super::mountable_vault_url(vault_url)?;
 
     let slug = slug(root);
     let names = Names::resolve(&slug, &cfg.cluster.names)?;

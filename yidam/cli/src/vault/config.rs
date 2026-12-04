@@ -58,6 +58,7 @@
 //! somebody wrote one, which is the only part a program can be responsible for.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use anyhow::{bail, Result};
 use serde::Deserialize;
@@ -99,7 +100,8 @@ pub const LOCAL_ONLY: &str = "none";
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct VaultConfig {
-    /// Where the store is — `file:///…` or `s3://bucket/prefix`.
+    /// Where the store is — `file:///…`, `file:dir` inside the repository, or
+    /// `s3://bucket/prefix`. [`resolve`] makes a `file:dir` url absolute.
     pub url: String,
     /// Who can read this store, in prose. Required; see the module header.
     #[serde(default)]
@@ -346,7 +348,16 @@ impl Vaults {
 /// declares `holds`.** The tempting alternative is to let an unclaimed vault be the catch-all
 /// for whatever the others did not take, and that is precisely the silent routing an isolation
 /// boundary exists to prevent — it would put a licensed PDF in the public bucket by default.
-pub fn resolve(vaults: &BTreeMap<String, VaultConfig>) -> Result<Vaults> {
+///
+/// `root` is the repository the config was read from. A `file:vault` url is made absolute
+/// against it here, so every store opened through the result names one directory whatever
+/// the working directory is (#2148).
+pub fn resolve(vaults: &BTreeMap<String, VaultConfig>, root: &Path) -> Result<Vaults> {
+    let mut anchored = vaults.clone();
+    for cfg in anchored.values_mut() {
+        cfg.url = super::store::anchor(&cfg.url, root)?;
+    }
+    let vaults = &anchored;
     for (name, cfg) in vaults {
         if cfg.audience().trim().is_empty() {
             bail!(
@@ -422,7 +433,7 @@ pub fn resolve(vaults: &BTreeMap<String, VaultConfig>) -> Result<Vaults> {
         }
     }
 
-    Ok(Vaults(vaults.clone()))
+    Ok(Vaults(anchored))
 }
 
 #[cfg(test)]
@@ -439,11 +450,11 @@ mod tests {
     }
 
     fn ok(toml_src: &str) -> Vaults {
-        resolve(&parse(toml_src).unwrap()).expect("this config should resolve")
+        resolve(&parse(toml_src).unwrap(), Path::new("/repo")).expect("this config should resolve")
     }
 
     fn err(toml_src: &str) -> String {
-        resolve(&parse(toml_src).unwrap())
+        resolve(&parse(toml_src).unwrap(), Path::new("/repo"))
             .map(|_| ())
             .expect_err("this config should be refused")
             .to_string()

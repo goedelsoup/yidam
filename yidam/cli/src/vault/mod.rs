@@ -62,7 +62,7 @@ pub use policy::{
     derived_may_push, derived_sources, may_push, named_artifacts, read_private_paths, Disposition,
     Named,
 };
-pub use store::{file_store_root, open, FileStore, Store};
+pub use store::{anchor, file_store_root, is_repository_relative, open, FileStore, Store};
 
 #[cfg(feature = "vault-s3")]
 pub use s3::{S3Store, SignedRequest, MAX_SINGLE_PUT};

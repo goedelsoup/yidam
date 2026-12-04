@@ -444,7 +444,7 @@ fn cache() -> Result<Cache> {
 /// a store.
 fn configured(root: &Path) -> Result<Vaults> {
     let config = load_yidam_config(root)?;
-    vault::resolve(&config.vault)
+    vault::resolve(&config.vault, root)
 }
 
 /// Whether a vault's store could be opened.
@@ -500,7 +500,7 @@ fn render_vault_status(root: &Path) -> Result<String> {
     // Read leniently. A malformed vault section is reported by `doctor` and by `vault list`;
     // taking the README block down over it would replace a specific diagnosis with a missing
     // section.
-    let vaults = vault::resolve(&config.vault).unwrap_or_default();
+    let vaults = vault::resolve(&config.vault, root).unwrap_or_default();
     let named = vault::named_artifacts(root);
     let lock = vault::load_lock(root)?;
 
@@ -742,7 +742,7 @@ mod tests {
             .iter()
             .map(|(n, a, h)| (n.to_string(), cfg(a, h)))
             .collect();
-        vault::resolve(&map).unwrap()
+        vault::resolve(&map, Path::new("/repo")).unwrap()
     }
 
     /// A catalog artifact whose bytes are `body`, filed in `cache` when `cached`.

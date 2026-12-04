@@ -168,6 +168,7 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
                  so the policies differ"
             )
         })?;
+    let vault_url = super::mountable_vault_url(vault_url)?;
     let slug = super::workflow::slug(root);
     let namespace = cfg.cluster.namespace.clone();
     match o.flavour {
