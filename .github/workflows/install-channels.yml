@@ -127,6 +127,72 @@ jobs:
             *) echo "::error::install.sh installed '$out'; expected version ${{ needs.released.outputs.version }}"; exit 1 ;;
           esac
 
+  # ── curl | sh, on the oldest glibc a prebuilt binary serves (#1805) ─────────
+  #
+  # `installer-linux` runs on trixie, above the 2.39 floor, so it only ever
+  # fetches the default build. The `-keyword` assets are served to glibc 2.35
+  # to 2.38 and nothing ran them before this job: release.yml checks that the
+  # x86_64 one prints its features, on the ubuntu-22.04 runner that built it,
+  # and never downloads either one.
+  #
+  # ubuntu:22.04 is glibc 2.35, the bottom of the band. That floor was inferred
+  # from the build image and the dependency tree, and this is the first host
+  # that runs a keyword binary there. Both architectures: the arm runner is
+  # the only one here that executes the aarch64 keyword tarball.
+  #
+  # Same clean container as `installer-linux`, and no token for the same
+  # reason: a reader of the README has none.
+  installer-linux-keyword:
+    name: install.sh (linux ${{ matrix.arch }}, glibc 2.35)
+    needs: released
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    container: ubuntu:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Nothing but what install.sh claims to need
+        run: |
+          set -eux
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates tar
+      # If the image's glibc ever leaves the band, install.sh hands it the
+      # default build and the version check below still passes. This step
+      # notices that, so the job cannot quietly stop checking the keyword build.
+      - name: The host is in the keyword band
+        run: |
+          set -eu
+          v=$(getconf GNU_LIBC_VERSION)
+          echo "$v"
+          case "$v" in
+            "glibc 2.35"|"glibc 2.36"|"glibc 2.37"|"glibc 2.38") ;;
+            *) echo "::error::this container has '$v', outside 2.35 to 2.38, so it no longer tests the keyword build"; exit 1 ;;
+          esac
+      - name: The line the README documents
+        run: curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh
+      # `set -eu` for the reason `installer-linux` gives: /bin/sh here is dash.
+      # Running `--version` at all is the load test, since a binary linked
+      # against a newer glibc fails before it prints anything. The feature list
+      # tells the two builds apart: the keyword one lacks `vector-read`.
+      - name: yidam --version, and which build
+        run: |
+          set -eu
+          out=$("$HOME/.local/bin/yidam" --version)
+          echo "$out"
+          case "$out" in
+            "yidam ${{ needs.released.outputs.version }} "*) ;;
+            *) echo "::error::install.sh installed '$out'; expected version ${{ needs.released.outputs.version }}"; exit 1 ;;
+          esac
+          case "$out" in
+            *vector-read*) echo "::error::install.sh installed the default build on glibc 2.35, not the keyword build"; exit 1 ;;
+          esac
+
   # The darwin tarballs are cross-compiled and are the ones most likely to be
   # unrunnable rather than merely absent — a macOS runner is the only thing here
   # that executes them.
