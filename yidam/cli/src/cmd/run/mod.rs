@@ -501,6 +501,9 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
         };
         let mut prepared = state(&at, &parent).with_context(lost)?;
         let (mut input, mut short) = (input, short);
+        // The commit the step's files are materialized from, which a re-run over its own
+        // commit's REGEN fold starts from too (#2072).
+        let mut read_at = at.clone();
 
         // A stale step with another verb than the open group's closes that group before it
         // runs. Its input commit has to be known when it is invoked, because it is exported to
@@ -516,15 +519,9 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
             short.clone_from(&batch.short_base);
             parent.clone_from(&batch.tip);
             prepared = state(&batch.tip, &parent).with_context(lost)?;
+            read_at.clone_from(&batch.tip);
         }
-        let Prepared {
-            inputs,
-            resolved_digest,
-            script_digest,
-            tables_digest,
-            input_state,
-            verdict,
-        } = prepared;
+        let verdict = &prepared.verdict;
 
         let mut report = StepReport {
             step: name.to_string(),
@@ -536,7 +533,7 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
             because: verdict.because().to_string(),
             outcome: Outcome::Skipped,
             input_commit: Some(short.clone()),
-            inputs: inputs.files.len(),
+            inputs: prepared.inputs.files.len(),
             outputs: Vec::new(),
             receipt: receipt_path.clone(),
             committed: None,
@@ -563,48 +560,54 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
                 format!("`{name}` was not run; the steps ahead of it in the plan landed")
             })?;
         }
-        exec::check_tables_read(&inputs).with_context(lost)?;
-        let produced = exec::invoke(cap, &inputs, name, &input).with_context(lost)?;
-        exec::check_declared(cap, &produced.outputs).with_context(lost)?;
-        exec::check_tables_written(&inputs.tables, &produced.outputs).with_context(lost)?;
-        outputs::check_readable(root, &parent, &produced.outputs).with_context(lost)?;
-
-        let receipt = Receipt {
-            format_version: receipt::FORMAT_VERSION,
-            step: name.to_string(),
-            kind: cap.kind.as_str(),
-            verb: cap.verb.clone(),
-            run: cap.run.clone(),
-            input_state,
-            input: Input {
-                commit: input.clone(),
-                manifest_sha256: manifest_sha256.clone(),
-                config_sha256: config_sha256.clone(),
-                reads: cap.reads.clone(),
-                files: inputs.files.clone(),
-                resolved_graph_sha256: resolved_digest.clone(),
-                script_sha256: script_digest.clone(),
-                tables_sha256: tables_digest.clone(),
-            },
-            writes: cap.writes.clone(),
-            outputs: produced
-                .outputs
-                .iter()
-                .map(|(path, bytes)| File {
-                    path: path.clone(),
-                    sha256: sha256(bytes),
-                })
-                .collect(),
-            model: None,
-            version: cap.run.gluon().and_then(|_| receipt::this_version()),
-            config: None,
-            image_digest: None,
+        // The step invoked over `p`'s inputs, and the receipt that records it. A closure because
+        // a step whose commit's REGEN fold rewrites a file it reads is invoked again over the
+        // file as it lands (#2072).
+        let invoke = |p: &Prepared| -> Result<(exec::Produced, Receipt)> {
+            exec::check_tables_read(&p.inputs)?;
+            let produced = exec::invoke(cap, &p.inputs, name, &input)?;
+            exec::check_declared(cap, &produced.outputs)?;
+            exec::check_tables_written(&p.inputs.tables, &produced.outputs)?;
+            outputs::check_readable(root, &parent, &produced.outputs)?;
+            let receipt = Receipt {
+                format_version: receipt::FORMAT_VERSION,
+                step: name.to_string(),
+                kind: cap.kind.as_str(),
+                verb: cap.verb.clone(),
+                run: cap.run.clone(),
+                input_state: p.input_state.clone(),
+                input: Input {
+                    commit: input.clone(),
+                    manifest_sha256: manifest_sha256.clone(),
+                    config_sha256: config_sha256.clone(),
+                    reads: cap.reads.clone(),
+                    files: p.inputs.files.clone(),
+                    resolved_graph_sha256: p.resolved_digest.clone(),
+                    script_sha256: p.script_digest.clone(),
+                    tables_sha256: p.tables_digest.clone(),
+                },
+                writes: cap.writes.clone(),
+                outputs: produced
+                    .outputs
+                    .iter()
+                    .map(|(path, bytes)| File {
+                        path: path.clone(),
+                        sha256: sha256(bytes),
+                    })
+                    .collect(),
+                model: None,
+                version: cap.run.gluon().and_then(|_| receipt::this_version()),
+                config: None,
+                image_digest: None,
+            };
+            Ok((produced, receipt))
         };
+        let (mut produced, mut receipt) = invoke(&prepared).with_context(lost)?;
 
         report.outcome = Outcome::Ran;
         report.outputs = produced.outputs.iter().map(|(p, _)| p.clone()).collect();
         report.unchanged_outputs = outputs_already_committed(root, &parent, &produced.outputs);
-        report.step_stderr = (!produced.stderr.is_empty()).then_some(produced.stderr);
+        report.step_stderr = (!produced.stderr.is_empty()).then(|| produced.stderr.clone());
 
         // RFC-0052 §2.2: a run that reproduced its committed receipt writes a note on it, not a
         // commit. On the branch, and on the proposal route only with no pending proposal, where
@@ -657,29 +660,95 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
             }
         }
 
-        let mut landing: Vec<(String, Vec<u8>)> = produced.outputs.clone();
-        landing.push((
-            receipt_path.clone(),
-            receipt.to_yaml().with_context(lost)?.into_bytes(),
-        ));
+        let landing_of =
+            |produced: &exec::Produced, receipt: &Receipt| -> Result<Vec<(String, Vec<u8>)>> {
+                let mut landing = produced.outputs.clone();
+                landing.push((receipt_path.clone(), receipt.to_yaml()?.into_bytes()));
+                Ok(landing)
+            };
+        // Objects only, folded quietly. On the branch, so a dependent later in the group reads
+        // the REGEN blocks this step made stale as they will land rather than as they were;
+        // the group commit folds again against the base, which is what lands and what says so
+        // (RFC-0067 §1). On the proposal route, only to see what the fold does: `commit`
+        // builds it again, and says so.
+        let build_quietly = |landing: &[(String, Vec<u8>)]| {
+            build_step(
+                root,
+                &parent,
+                cap,
+                name,
+                landing,
+                &short,
+                route,
+                Fold::Quiet,
+            )
+        };
+        let mut landing = landing_of(&produced, &receipt).with_context(lost)?;
+        let mut built = build_quietly(&landing).with_context(lost)?;
+
+        // **A fold that rewrites what the step reads** (#2072). The receipt above was computed
+        // over the files as they stood at `read_at`, and the commit refreshes a REGEN block in
+        // one of them, so the step would be stale as of the commit that ran it — and the next
+        // run would invoke it again only to reproduce this receipt and write a note on it.
+        // Instead the step is invoked again here, over those files as its commit lands them,
+        // so its receipt names the bytes it read and those are the bytes the commit holds.
+        //
+        // Rounds, because the second receipt is a different file and a block can be a function
+        // of receipts. Bounded, because such a block moves every time the receipt does, and
+        // that step cannot be fresh as of its own commit whatever runs: it lands as the last
+        // round left it, and the note says which declaration to narrow.
+        let mut refolded: BTreeSet<String> = BTreeSet::new();
+        let mut ran_over = tree_of(root, &read_at).with_context(lost)?;
+        let mut rounds = 0;
+        // What the step's commit lands is the group commit's tree, folded against the base, not
+        // the objects-only commit on the tip: a block that is a function of history reads the
+        // tip's extra commits, so the two folds differ.
+        let lands_with = |landing: &[(String, Vec<u8>)], built: &Option<Built>| match route {
+            Route::Branch => batch.preview(root, landing),
+            Route::Proposal => Ok(built.clone()),
+        };
+        let mut landed = lands_with(&landing, &built).with_context(lost)?;
+        while let Some(b) = &landed {
+            refolded.extend(
+                b.folded
+                    .iter()
+                    .filter(|p| cap.reads.iter().any(|g| crate::kuten::glob_covers(g, p)))
+                    .cloned(),
+            );
+            if refolded.is_empty() {
+                break;
+            }
+            let lands = landed_reads(root, &read_at, &b.sha, &refolded).with_context(lost)?;
+            if lands == ran_over {
+                break;
+            }
+            if rounds == REFOLD_ROUNDS {
+                eprintln!(
+                    "note: `{name}` reads {}, and the REGEN block there moves each time this \
+                     step's receipt does, so the step is stale as of the commit that ran it. \
+                     Narrow its `reads` to leave that file out.",
+                    refolded.iter().cloned().collect::<Vec<_>>().join(", ")
+                );
+                break;
+            }
+            rounds += 1;
+            prepared = state(&lands, &parent).with_context(lost)?;
+            (produced, receipt) = invoke(&prepared).with_context(lost)?;
+            landing = landing_of(&produced, &receipt).with_context(lost)?;
+            built = build_quietly(&landing).with_context(lost)?;
+            landed = lands_with(&landing, &built).with_context(lost)?;
+            ran_over = lands;
+        }
+        if rounds > 0 {
+            report.inputs = prepared.inputs.files.len();
+            report.outputs = produced.outputs.iter().map(|(p, _)| p.clone()).collect();
+            report.unchanged_outputs = outputs_already_committed(root, &parent, &produced.outputs);
+            report.step_stderr = (!produced.stderr.is_empty()).then(|| produced.stderr.clone());
+        }
+
         match route {
             Route::Branch => {
-                // Objects only, folded quietly, so a dependent later in the group reads the
-                // REGEN blocks this step made stale as they will land rather than as they were.
-                // The group commit folds again against the base, which is what lands and what
-                // says so (RFC-0067 §1).
-                if let Some(built) = build_step(
-                    root,
-                    &parent,
-                    cap,
-                    name,
-                    &landing,
-                    &short,
-                    route,
-                    Fold::Quiet,
-                )
-                .with_context(lost)?
-                {
+                if let Some(built) = built {
                     batch.add(steps.len(), cap, name, landing, built.sha);
                 }
             }
@@ -720,6 +789,64 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
         skipped,
         committed,
     })
+}
+
+/// How many times a step is invoked again over a REGEN fold that rewrote a file it reads, before
+/// it lands as the last round left it (#2072). One settles a block that is a function of the
+/// corpus; the second is for a block that read the first round's receipt.
+const REFOLD_ROUNDS: usize = 2;
+
+/// The tree `commit` holds.
+fn tree_of(root: &Path, commit: &str) -> Result<String> {
+    git(
+        root,
+        None,
+        &["rev-parse", &format!("{commit}^{{tree}}")],
+        None,
+    )
+}
+
+/// `at`'s tree with each of `paths` as `built` holds it, or without it where `built` has none.
+///
+/// The files a step reads, as its commit lands them, and nothing else moved: the step's own
+/// outputs are not in it, so a step whose `reads` cover its `writes` is not handed what it
+/// just wrote (#2072).
+fn landed_reads(root: &Path, at: &str, built: &str, paths: &BTreeSet<String>) -> Result<String> {
+    let scratch = TempIndex::new(root, "refold")?;
+    let index = scratch.path().to_path_buf();
+    git(root, Some(&index), &["read-tree", at], None)?;
+    for path in paths {
+        match git(
+            root,
+            None,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{built}:{path}"),
+            ],
+            None,
+        ) {
+            Ok(blob) => git(
+                root,
+                Some(&index),
+                &[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    &format!("100644,{blob},{path}"),
+                ],
+                None,
+            )?,
+            Err(_) => git(
+                root,
+                Some(&index),
+                &["update-index", "--force-remove", "--", path],
+                None,
+            )?,
+        };
+    }
+    git(root, Some(&index), &["write-tree"], None)
 }
 
 /// What a step's inputs resolved to, and whether its committed result still stands.
@@ -809,6 +936,21 @@ impl Batch {
             landing,
         });
         self.tip = sha;
+    }
+
+    /// The tree the open group's commit would have with `landing` as its last member, built on
+    /// the base as an unreferenced commit, so its fold is the one the group commit makes.
+    fn preview(&self, root: &Path, landing: &[(String, Vec<u8>)]) -> Result<Option<Built>> {
+        let members = self.open.iter().flat_map(|g| &g.members);
+        let union = last_writer_wins(members.map(|m| m.landing.as_slice()).chain([landing]));
+        build(
+            root,
+            &self.base,
+            &union,
+            Fold::Quiet,
+            String::new(),
+            "preview\n".to_string(),
+        )
     }
 
     /// Build the open group's commit on the base, which then becomes the base and the tip.
@@ -1463,6 +1605,7 @@ pub(crate) fn digest_of(root: &Path, rel: &str) -> String {
 /// holds a credential for the ref. What this returns is a fact about the object store; what
 /// [`commit`] adds is the one ref write, and the two are separated so that separation can be
 /// deployed rather than described (RFC-0026 §7).
+#[derive(Clone)]
 pub(crate) struct Built {
     pub sha: String,
     pub subject: String,
@@ -1540,19 +1683,27 @@ fn build_step(
     build(root, parent, landing, fold, subject, message)
 }
 
+/// Every file the landings write, in order, the last writer's bytes winning.
+fn last_writer_wins<'a>(
+    landings: impl Iterator<Item = &'a [(String, Vec<u8>)]>,
+) -> Vec<(String, Vec<u8>)> {
+    let mut union: Vec<(String, Vec<u8>)> = Vec::new();
+    for landing in landings {
+        for (path, bytes) in landing {
+            union.retain(|(p, _)| p != path);
+            union.push((path.clone(), bytes.clone()));
+        }
+    }
+    union
+}
+
 /// A group of landing steps as one commit on `base` (RFC-0067 §2).
 ///
 /// Its tree is `base` with every file the group wrote, the last writer winning, and one REGEN
 /// fold over all of them against `base`. A group of one reads as the commit that step would
 /// have landed alone.
 fn build_group(root: &Path, base: &str, short_base: &str, group: &Group) -> Result<Option<Built>> {
-    let mut landing: Vec<(String, Vec<u8>)> = Vec::new();
-    for member in &group.members {
-        for (path, bytes) in &member.landing {
-            landing.retain(|(p, _)| p != path);
-            landing.push((path.clone(), bytes.clone()));
-        }
-    }
+    let landing = last_writer_wins(group.members.iter().map(|m| m.landing.as_slice()));
     let (subject, message) = match group.members.as_slice() {
         [one] => {
             let subject = subject(&group.verb, &one.step, one.landing.len(), short_base);

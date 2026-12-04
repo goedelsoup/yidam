@@ -2437,12 +2437,20 @@ fn an_epistemic_run_at_the_proposal_cap_opens_no_new_branch() {
 /// of history, so the commit a run lands moves it.
 #[test]
 fn a_compute_commit_carries_the_blocks_it_made_stale() {
-    let (example, step) = every_capability()
+    let (example, last) = every_capability()
         .into_iter()
         .next()
         .expect("a capability to run");
     let e = Example::materialize(&example);
     let root = e.path();
+    // The plan's first step, so no step ahead of it in the run has folded the block already.
+    let (out, err, code) = e.run(&["run", &last, "--dry-run", "--format", "json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let plan: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let step = plan["steps"][0]["step"]
+        .as_str()
+        .expect("a step in the plan")
+        .to_string();
     std::fs::write(
         root.join("PRACTICE.md"),
         "# Practice\n\n<!-- REGEN: yidam practice\n-->\n_placeholder_\n<!-- /REGEN -->\n",
@@ -2504,4 +2512,96 @@ fn a_compute_commit_carries_the_blocks_it_made_stale() {
     );
     let (out, err, code) = e.run(&["regen", "--check"]);
     assert_eq!(code, 0, "stale after the run:\n{out}{err}");
+}
+
+/// **#2072. A step whose `reads` cover a file the fold refreshes is fresh as of its own commit.**
+///
+/// The fold rewrites the block after the step has read the file, so a receipt computed over the
+/// file as it stood named bytes the commit no longer holds: `doctor` called the step stale, and
+/// the next run invoked it again only to reproduce the receipt and write a note on it. The run
+/// invokes it again itself, over the file as its commit lands it.
+///
+/// The practice block, because its content is a function of history: any commit moves it. Every
+/// step in a plan of two reads it: the first reads it before any fold, and the second after the
+/// first step's commit on the tip, whose history is not the group commit's.
+#[test]
+fn a_step_reading_a_block_its_commit_refreshes_is_fresh_as_of_that_commit() {
+    let (example, last) = every_capability()
+        .into_iter()
+        .next()
+        .expect("a capability to run");
+    let e = Example::materialize(&example);
+    let root = e.path();
+    let plan_of = |out: &str| -> Vec<serde_json::Value> {
+        let report: serde_json::Value = serde_json::from_str(out).unwrap();
+        report["steps"].as_array().expect("a steps array").clone()
+    };
+    let (out, err, code) = e.run(&["run", &last, "--dry-run", "--format", "json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let steps: Vec<String> = plan_of(&out)
+        .iter()
+        .map(|s| s["step"].as_str().expect("a step name").to_string())
+        .collect();
+    assert!(
+        steps.len() >= 2,
+        "`{last}` has no step ahead of it, so one group is not tested:\n{out}"
+    );
+
+    std::fs::write(
+        root.join("PRACTICE.md"),
+        "# Practice\n\n<!-- REGEN: yidam practice\n-->\n_placeholder_\n<!-- /REGEN -->\n",
+    )
+    .unwrap();
+    let manifest = root.join(".yidam/capabilities.toml");
+    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    for step in &steps {
+        let after = in_table(&text, step, |t| {
+            t.replacen("reads  = [", "reads  = [\"PRACTICE.md\", ", 1)
+        });
+        assert_ne!(text, after, "`{step}` declares no `reads` to extend");
+        text = after;
+    }
+    std::fs::write(&manifest, text).unwrap();
+    common::git::git(&root, &["add", "PRACTICE.md", ".yidam/capabilities.toml"]);
+    common::git::git(
+        &root,
+        &["commit", "-q", "-m", "scaffold: read a practice block"],
+    );
+    let (out, err, code) = e.run(&["regen", "--commit"]);
+    assert_eq!(code, 0, "{out}{err}");
+    common::git::git(
+        &root,
+        &[
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "docs: after the refresh",
+        ],
+    );
+
+    let (out, err, code) = e.run(&["run", &last]);
+    assert_eq!(
+        code, 0,
+        "`yidam run {last}` failed in {example}:\n{out}{err}"
+    );
+    assert!(
+        !err.contains("landed without"),
+        "the fold was skipped: {err}"
+    );
+    let files = git(&root, &["show", "--name-only", "--format=", "HEAD"]);
+    assert!(
+        files.lines().any(|f| f == "PRACTICE.md"),
+        "the commit does not carry the block the steps read, so this asserts nothing:\n{files}"
+    );
+
+    let (out, err, code) = e.run(&["run", &last, "--dry-run", "--format", "json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    for s in plan_of(&out) {
+        assert_eq!(
+            s["freshness"], "fresh",
+            "`{}` is stale as of the commit that ran it:\n{out}",
+            s["step"]
+        );
+    }
 }
