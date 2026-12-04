@@ -81,6 +81,7 @@ mod index_verify;
 mod init_corpus;
 mod install_channels;
 mod install_glibc;
+mod journeys;
 mod kuten_cluster;
 mod library_surface;
 mod lint_install_retry;

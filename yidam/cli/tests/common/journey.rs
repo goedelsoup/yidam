@@ -57,7 +57,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::{git, run, stage, Example, Run};
+use super::{git, run, stage, yidam as binary, Example, Run};
 
 /// Which CI job runs a journey: `smoke` in `ci (cli)` on every pull request, `full` in
 /// `cli-full` on main and the schedule.
@@ -140,6 +140,8 @@ impl Scratch {
 pub enum Action {
     /// The built binary, with these arguments.
     Yidam(Vec<String>),
+    /// The built binary, with `NAME=value` pairs added to its environment.
+    YidamEnv(Vec<String>, Vec<String>),
     /// The fixture git, with these arguments.
     Git(Vec<String>),
     /// Something the test did itself — an edit, a rename — described in words.
@@ -162,6 +164,9 @@ impl Step {
     pub fn label(&self) -> String {
         match &self.action {
             Action::Yidam(args) => format!("$ yidam {}", args.join(" ")),
+            Action::YidamEnv(env, args) => {
+                format!("$ {} yidam {}", env.join(" "), args.join(" "))
+            }
             Action::Git(args) => format!("$ git {}", args.join(" ")),
             Action::By(what) => format!("~ {what}"),
         }
@@ -170,7 +175,7 @@ impl Step {
     /// The short name the timing line uses: the subcommand, or the description.
     fn short(&self) -> String {
         match &self.action {
-            Action::Yidam(args) | Action::Git(args) => args
+            Action::Yidam(args) | Action::YidamEnv(_, args) | Action::Git(args) => args
                 .iter()
                 .find(|a| !a.starts_with('-'))
                 .cloned()
@@ -255,6 +260,26 @@ impl Journey {
         let t = Instant::now();
         let r = run(dir, args);
         self.record(Action::Yidam(owned(args)), dir, r, t.elapsed())
+    }
+
+    /// Run the binary in `dir` with `env` added to its environment, and record it.
+    ///
+    /// For the one thing a second repository on the same machine needs of the environment: its
+    /// own `YIDAM_VAULT_CACHE`. Two clones sharing a vault share a machine's cache unless one
+    /// says otherwise, and a pull into a cache the first clone already filled fetches nothing.
+    pub fn yidam_env_in(&mut self, dir: &Path, env: &[(&str, &Path)], args: &[&str]) -> Run {
+        let t = Instant::now();
+        let r = Run::of(
+            binary()
+                .current_dir(dir)
+                .envs(env.iter().map(|(k, v)| (*k, *v)))
+                .args(args),
+        );
+        let env = env
+            .iter()
+            .map(|(k, v)| format!("{k}={}", v.display()))
+            .collect();
+        self.record(Action::YidamEnv(env, owned(args)), dir, r, t.elapsed())
     }
 
     /// Run the binary in the root; fail the journey unless it exits 0.
