@@ -1,0 +1,231 @@
+# RFC-0081 — Outbound TLS prefers a hybrid post-quantum key exchange
+
+- **Status:** Draft
+- **Track:** I64
+- **Relates to:**
+  - #2209 (nothing states yidam's post-quantum posture), which this answers.
+  - RFC-0023 (remote vaults). Its dependency argument turned down `aws-lc-sys` for needing
+    CMake, and its open questions leave encryption at rest to the operator. This RFC re-reads
+    the first (§5) and leaves the second standing (§6).
+  - RFC-0029 (the write tier) and #427, the OAuth resource server. Its JWKS fetch is one of
+    the seven clients in §2; its signature algorithms are out of scope (§7).
+  - RFC-0048 (source packs), for the rule that no configuration can turn TLS verification
+    off. Nothing here adds a switch that weakens a connection.
+- **Versioning layers touched:**
+  - **CLI.** No command, flag, check or config key. One internal constructor replaces seven
+    call sites, and the dependency set of the default build grows (§4).
+  - **Reports, MCP contract, SDKs, parity, class schema, prelude.** None.
+  - **The bump.** Patch for the CLI when Phase 1 lands. A derived repository owes nothing.
+- **Downstream reference case:**
+  - The hosts yidam's own clients reach, probed on 2026-12-04 with OpenSSL 3.6.3 offering
+    only `X25519MLKEM768` (§3). Seven of nine negotiate it; `api.github.com` and `github.com` turn it down.
+
+## Summary
+
+Every TLS session yidam opens uses a classical key exchange, because the one crypto provider
+compiled in has no post-quantum algorithm. A session recorded today can be decrypted by
+whoever later holds a large quantum computer. This RFC states the posture: outbound TLS
+prefers the hybrid group `X25519MLKEM768` and falls back to a classical group where the
+server has none. It names the provider route, records what was measured, and says what stays
+out. It ships no code.
+
+## Problem
+
+### Nothing chooses a key exchange
+
+Seven clients are built with a default `reqwest::Client::builder()`:
+
+| Site | Peer |
+|---|---|
+| `yidam/cli/src/vault/s3.rs` | S3 |
+| `yidam/cli/src/vault/web_identity.rs` | STS |
+| `yidam/cli/src/s3vectors/transport.rs` | S3 Vectors |
+| `yidam/cli/src/cmd/catalog/transport.rs` | catalog hosts |
+| `yidam/cli/src/cmd/tonpa/install.rs` | bundle hosts |
+| `yidam/cli/src/cmd/serve/oauth.rs` | the issuer's JWKS endpoint |
+| `yidam/cli/src/cmd/cluster/github_app.rs` | the GitHub API |
+
+None sets a TLS option. `yidam/cli/Cargo.lock` holds rustls 0.23.46 with `ring` 0.17.14 as
+its only provider, and no call to `CryptoProvider::install_default` exists in the tree. rustls
+picks `ring` because nothing else is compiled in. `ring` implements no ML-KEM, so the groups
+offered are X25519 and the NIST curves.
+
+### What that exposes
+
+The threat is narrow and it is about confidentiality. An observer who records a session now
+can keep it and recover the session keys once Shor's algorithm is practical against X25519.
+What crosses these sessions is the content of a vault: source PDFs, embeddings, the vector
+index. For a corpus whose `audience` is not public, that content has a useful life measured
+in years.
+
+Authentication is a different case. A signature forged in the future cannot reach back into
+a session that has ended, so certificates, JWTs and commit signatures are not exposed to
+recording. They are deferred (§7).
+
+### What is not there to change
+
+A reader arriving with "post-quantum encryption" may expect an algorithm to swap. There is
+none. The vault encrypts nothing: a blob is stored as its plaintext under its SHA-256
+(`yidam/cli/src/vault/cas.rs`), and RFC-0023 says of encryption at rest that it is "the
+operator's". `serve --http` binds a plain TCP listener and RFC-0029 puts TLS in front of it.
+SigV4 is an HMAC and SHA-256 keeps 128 bits against Grover, so neither needs a successor.
+
+## Proposal
+
+### 1. The posture, in one sentence
+
+A connection yidam opens offers `X25519MLKEM768` first, completes with a classical group when
+the server does not have it, and never fails for want of it.
+
+Hybrid, not ML-KEM alone: the session key is derived from both shared secrets, so the session
+is at least as strong as X25519 even if the ML-KEM half is later found wanting. That property
+carries weight in §4.
+
+### 2. One constructor
+
+A single function builds every outbound client. It takes what the seven sites vary today, a
+timeout and a redirect policy, and it owns what they must share: the crypto provider, built
+once and passed with `use_preconfigured_tls`, and the root store. The seven call sites become
+callers. A gate under `tests/gates/` holds the count: `reqwest::Client::builder` appears in
+one file.
+
+The provider is constructed explicitly. Leaving rustls to infer it from the features compiled
+in is what makes today's choice invisible, and it panics the day a second provider enters the
+graph through a dependency.
+
+### 3. What the peers do today
+
+Probed 2026-12-04, client offering `X25519MLKEM768` alone:
+
+| Host | Result |
+|---|---|
+| `s3.us-east-1.amazonaws.com` | negotiated |
+| `sts.amazonaws.com`, `sts.us-east-1.amazonaws.com` | negotiated |
+| `s3vectors.us-east-1.api.aws` | negotiated |
+| `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | negotiated |
+| `huggingface.co` | negotiated |
+| `api.github.com`, `github.com` | handshake failure (alert 40) |
+
+So the vault, STS and S3 Vectors paths gain the property the day the client offers the group.
+The GitHub App path does not, whatever yidam does, and that is why the fallback in §1 is a
+requirement and not a courtesy. One region was probed. An S3-compatible store behind
+`endpoint` is whatever its operator runs.
+
+### 4. The provider: keep `ring`, add one hybrid group
+
+rustls 0.23 lets a caller assemble a `CryptoProvider` from parts. The proposal keeps `ring`
+for every cipher suite, signature and classical group, and prepends one `SupportedKxGroup`
+that implements `X25519MLKEM768` as RFC 10024 defines it: ML-KEM-768 from the RustCrypto
+`ml-kem` crate, X25519 from `ring`, the two secrets concatenated in the order the RFC fixes.
+
+Measured against the alternatives on 2026-12-04:
+
+| Route | State | C in the build |
+|---|---|---|
+| `ring` + a hybrid group over `ml-kem` 0.3.4 | this proposal | `ring` only, as today |
+| `rustls-rustcrypto` 0.1.0-pre.0 | pre-release; no ML-KEM dependency, so no hybrid group | none |
+| `aws-lc-rs` as the provider | first-party in rustls, `prefer-post-quantum` feature | `aws-lc-sys` 0.47.0 beside `ring` |
+
+What the proposal costs, stated plainly:
+
+- **`ml-kem` has never been independently audited.** Its README says so in those words. The
+  hybrid construction bounds the damage: a flaw in the ML-KEM half leaves the session at
+  X25519 strength, which is where it is today. The crate is pure Rust, so the flaw cannot be
+  a memory-safety one.
+- **The glue is ours.** One module, the key-share encoding and the combiner, held to the
+  RFC 10024 test vectors and to an interoperability test against a live AWS endpoint. rustls's
+  own `aws-lc-rs` module is the reference to read it against.
+- **`ml-kem` asks for Rust 1.87.** The workspace is at 1.89.
+
+Whether rustls 0.23.46's key-exchange traits carry everything a third-party hybrid needs,
+including the reuse of the X25519 share when a server picks the classical group, is to be
+confirmed in the implementation's first commit and not assumed from this text.
+
+### 5. The fallback route, and when to take it
+
+If §4 fails its first commit, or `ml-kem` is found broken in a way the hybrid does not bound,
+the default provider becomes `aws-lc-rs`. It is not an opt-in feature: a property that only
+some builds have is one no operator can rely on.
+
+RFC-0023 turned `aws-lc-sys` down because its build needed CMake. The aws-lc-rs documentation
+now lists a C compiler as the only requirement for a non-FIPS build on the Linux and Apple
+targets, with CMake "never" required. That would make it the same kind of dependency as
+`ring`: vendored C that `cc-rs` compiles with the cross-compiler `release.yml` already
+installs. It has not been built on this repository's matrix, and that build is the first step
+of this route. Taking it amends RFC-0023's dependency section, the TLS comment in
+`yidam/cli/Cargo.toml`, `deny.toml` and `tests/gates/feature_split.rs`, and it leaves `ring`
+in the graph for JWT work until that moves too.
+
+### 6. Encryption at rest stays the operator's
+
+This RFC does not propose that the vault encrypt. It records the shape a later RFC would have
+to argue, so that the question is not reopened from nothing:
+
+- an encrypting wrapper over `trait Store` (`yidam/cli/src/vault/store.rs`), so both backends
+  gain it;
+- hybrid recipients, with private keys read from the environment as `creds.rs` reads
+  credentials, and never from committed config;
+- an envelope with a version field, which a plain blob does not have;
+- a decision on what the content address hashes. A hash of the plaintext tells anyone who can
+  list the store which known files it holds; a hash of the ciphertext ends deduplication
+  across recipients.
+
+That is a new capability with key custody attached, and it is a reversal of a position
+RFC-0023 took on purpose. S3's own server-side encryption already uses a symmetric cipher, to
+which the quantum threat does not apply in the same way.
+
+### 7. Reporting
+
+`doctor` says nothing about a connection's key exchange today, and RFC-0023's rule applies:
+unknown is not proof of protected. Phase 1 may report the negotiated group for each vault it
+reaches, as a fact and not a verdict. Whether it does is an open question below.
+
+## What this does not touch
+
+- **JWT verification.** RS256 and ES256 are what issuers publish. An ML-DSA entry in the
+  allowlist is one line when an issuer offers it, and nothing before then.
+- **Commit signing and elector attestation** (RFC-0012). The algorithm is the signer's SSH
+  key type and git's to verify.
+- **Release provenance.** Sigstore's and GitHub's.
+- **The model download.** fastembed reaches Hugging Face through `ureq` with its own rustls
+  configuration, and `ort-sys` downloads at build time. Neither goes through §2's constructor.
+  The content is public model weights.
+- **`serve --http`.** It has no TLS server. The proxy in front of it negotiates what it
+  negotiates.
+- **Content addressing and SigV4.** SHA-256 and HMAC-SHA-256 stand.
+
+## Migration & compatibility
+
+Nothing for a derived repository to do. No config key is added and none is read differently.
+A connection to a server without the hybrid group completes as it does now. The first
+`ClientHello` grows by about 1.2 kB, the size of an ML-KEM-768 encapsulation key; a middlebox
+that mishandles a hello split across packets would surface as a connection failure, and that
+is the one regression to watch for on release.
+
+## Alternatives considered
+
+- **Do nothing until rustls or `ring` ships it.** `ring` 0.17.14 has no ML-KEM, no release that
+  adds it was found, and rustls 0.24 is at `0.24.0-dev.3`. Waiting has no date, and
+  recording has already started.
+- **An opt-in cargo feature.** Keeps the default build untouched and leaves every released
+  binary classical. Declined for the reason in §5.
+- **`rustls-rustcrypto` as the whole provider.** Removes `ring`'s C as well. It is a
+  pre-release, it carries the same unaudited warning across every primitive and not one, and
+  it has no hybrid group to offer.
+- **ML-KEM alone, no X25519.** Smaller hello, and the session then rests entirely on the
+  unaudited half. Declined.
+- **Encrypt the vault instead.** Answers a different threat, a reader of the store, and
+  leaves every recorded session as it is.
+
+## Open questions
+
+- **Does a classical fallback get reported?** Silent fallback is what browsers do. A line in
+  `doctor` per vault is cheap and is the only way an operator learns their store has no
+  hybrid group.
+- **Is one unaudited crate acceptable in the handshake path?** §4 argues the hybrid bounds
+  it. An elector may weigh that differently, and §5 is the answer if so.
+- **Does the `aws-lc-sys` build hold on the release matrix without CMake?** Unmeasured here.
+  Worth one `workflow_dispatch` run of `release.yml` on a branch whichever route is taken,
+  since it retires or confirms a claim RFC-0023 still makes.
+- **Binary size and package count.** Neither route is measured. RFC-0023 set the precedent of
+  counting against the real graph before deciding.
