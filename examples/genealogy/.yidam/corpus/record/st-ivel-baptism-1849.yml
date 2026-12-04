@@ -1,0 +1,19 @@
+class: record
+label: St Ivel's baptism register, entry of 4 March 1849
+description: |
+  The parish register records the baptism of Ellen, daughter of James and Mary Marbury,
+  labourer, of this parish, on 4 March 1849. [verified]
+
+  The entry was written by the officiating clergyman on the day, from the parents present. A
+  baptism register records a baptism, not a birth: the birth is an inference from the custom
+  of baptising within weeks, and the register gives no birth date.
+properties:
+  record_type: parish-register
+  created: 1849-03-04
+  informant: The parents, present at the baptism.
+  claim_tag: verified
+links:
+  - target: ../event/birth-of-ellen-marbury.yml
+    relationship: attests
+  - target: ../../catalog/st-ivel-parish-registers.md
+    relationship: sourced-from

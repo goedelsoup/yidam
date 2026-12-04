@@ -1,0 +1,22 @@
+id: a-person-carries-nothing-a-record-could-contradict
+summary: A person node holds a name and an identification. Dates, places and parents live on events, where records can disagree.
+context: |
+  Genealogy software models a person with fields — birth year, birthplace, father — and when
+  two records disagree it offers one box. The first draft of `person.ont.yml` had a
+  `born` property, because every family tree has one.
+decision: |
+  `person` declares `name` and `claim_tag`, and nothing else. A birth year is the date of a
+  `birth` event; a parent is a person the same event involves; a residence is where an
+  enumeration found them. Each is attested by a record through `record -attests-> event`.
+rationale: |
+  A field holds one value. When the baptism register implies 1849 and the census implies 1851,
+  a `born` field forces whoever is typing to choose, and the disagreement — the actual state of
+  the evidence — becomes a number with no history.
+
+  An event holds every record attesting it. `event/birth-of-ellen-marbury` carries both
+  attestations and an `[open]` tag, `yidam open-questions` lists it, and a reader three years
+  from now can see that the question was never settled rather than assume it was.
+
+  The person node keeps one claim of its own: that the records linked to it are about one
+  person. That is the claim genealogy is mostly the labour of making, and it is tagged
+  `[inference]` on every person here because no record asserts it.

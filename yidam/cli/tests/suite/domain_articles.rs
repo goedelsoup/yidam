@@ -118,3 +118,50 @@ fn a_repository_violating_its_genesis_article_fails_lint() {
         "the held repository must pass, or the failure above is not the article's"
     );
 }
+
+/// **`examples/genealogy` carries this article, and lint runs its tests there** (#2141).
+///
+/// The test above builds a repository from the seed set. This one reads the example as it
+/// ships: the article, its rule and the rule's cases under `.yidam/constitution/`, sealed by
+/// the materialised genesis commit. A clean lint there means the cases ran and passed — a
+/// failing or missing case is a `domain-article-unproven` finding — and a resolution reading
+/// one tip, committed afterwards, is refused by the rule the example carries rather than by a
+/// copy of it.
+#[test]
+fn the_genealogy_example_runs_its_article_and_the_rule_refuses() {
+    let e = common::Example::materialize("genealogy");
+    let root = e.path();
+    for suffix in [".md", ".rego", "_test.rego"] {
+        let rel = format!(".yidam/constitution/identity-needs-two-lines{suffix}");
+        assert!(root.join(&rel).is_file(), "examples/genealogy ships {rel}");
+    }
+
+    let (out, report) = lint(&root);
+    for id in [
+        "domain-article-unproven",
+        "domain-article-violated",
+        "domain-article-edited",
+        "domain-article-unverifiable",
+    ] {
+        let found = violations(&report, id);
+        assert!(found.is_empty(), "{id} on examples/genealogy: {found:?}");
+    }
+    assert!(out.status.success(), "examples/genealogy lints clean");
+
+    write(
+        &root,
+        ".yidam/sangha/resolutions/1881-04-03-ellen.md",
+        "---\nevolution: ellen\ndate: 1881-04-03\nsynthesized-by: ma/a\n\
+         tips:\n  - ma/a@1\n---\n\n## What was resolved\n",
+    );
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "resolve: ellen"]);
+    let (out, report) = lint(&root);
+    let found = violations(&report, "domain-article-violated");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("1881-04-03-ellen.md reads 1 tip(s)"),
+        "{found:?}"
+    );
+    assert!(!out.status.success(), "a violated article must fail lint");
+}
