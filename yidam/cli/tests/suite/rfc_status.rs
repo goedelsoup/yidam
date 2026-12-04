@@ -422,7 +422,8 @@ fn every_declared_command_is_spelled_like_a_command() {
     );
 }
 
-/// An RFC whose every declared command exists reads neither `Draft` nor `Accepted`.
+/// An RFC whose every declared command and Surface entry exists reads neither `Draft` nor
+/// `Accepted`.
 ///
 /// The gate #941 asked for. `Draft` means *under review, not accepted* and `Accepted` means
 /// *implementation may begin*; a command in the built binary is neither of those, and the three
@@ -433,30 +434,43 @@ fn every_declared_command_is_spelled_like_a_command() {
 /// and has built none, so it stays `Draft`. The status has to move
 /// on the day the last one lands, and this is what says so. A group counts the same way when
 /// its line names subcommands: `source check` built and `source add` not is `Accepted` (#1329).
+///
+/// The `- **Surface:**` line counts toward *every* too (#2128). An RFC can build all its
+/// commands before a path or check it also names, and between those two PRs `Accepted` is the
+/// true status; `Draft` still fails it in `a_draft_rfc_declares_nothing_that_exists`. Read over
+/// both lines, the rule is one sentence: an RFC with commands that has built everything it
+/// declares is `Implemented`.
 #[test]
-fn an_rfc_whose_commands_all_ship_is_not_draft_or_accepted() {
+fn an_rfc_whose_commands_and_surface_all_ship_is_not_draft_or_accepted() {
     let declaring = rfcs_declaring_commands();
     let built = built_surface(&declaring);
+    let shipped = Shipped::read();
     let mut lagging = Vec::new();
 
     for (number, (path, commands)) in declaring {
         if !commands.iter().all(|c| built.contains(c)) {
             continue;
         }
-        let status = header_status(&read(&path));
+        let text = read(&path);
+        let surfaces = declared_surfaces(&text).unwrap_or_default();
+        if !surfaces.iter().all(|e| shipped.has(e) == Some(true)) {
+            continue;
+        }
+        let status = header_status(&text);
         if status == "Draft" || status == "Accepted" {
             lagging.push(format!(
-                "RFC-{number}: `{status}`, and all of {commands:?} are in this binary"
+                "RFC-{number}: `{status}`, and all of {commands:?} are in this binary and all of \
+                 {surfaces:?} in the tree"
             ));
         }
     }
 
     assert!(
         lagging.is_empty(),
-        "{} RFC(s) read a status their own command surface has outrun:\n  {}\nThe status is the \
+        "{} RFC(s) read a status everything they declare has outrun:\n  {}\nThe status is the \
          stale copy — move it to `Implemented` in the header and in docs/rfcs/README.md's index \
-         row, or correct the `- **Commands:**` line if it names a command the RFC does not \
-         specify.",
+         row, or correct the `- **Commands:**` or `- **Surface:**` line if it names something \
+         the RFC does not specify.",
         lagging.len(),
         lagging.join("\n  ")
     );
@@ -617,7 +631,7 @@ impl Shipped {
 /// Every Surface entry is `<kind> <name>` with a kind this file can ask, and each reader sees a
 /// population.
 ///
-/// The floor under the two checks that read the line, which pass vacuously on an empty set. A
+/// The floor under the three checks that read the line, which pass vacuously on an empty set. A
 /// reader that stopped matching its record, or a line that grew a trailing clause, would
 /// otherwise take the gate out of service without a failure.
 #[test]

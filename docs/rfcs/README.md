@@ -142,8 +142,9 @@ its header, machine-readably, one line:
 Top-level command names as `yidam --help-all` spells them, or `group sub` pairs, comma-separated,
 and nothing else on the line — `rfc_status.rs` reads it and asks the built binary whether each
 one exists. Once every
-command an RFC names is in the binary, the RFC may not read `Draft` or `Accepted`: a design still
-under review does not have a shipped command. #941 reported that combination three times; writing
+command an RFC names is in the binary, and every entry on its Surface line below is in the tree,
+the RFC may not read `Draft` or `Accepted`: a design still under review does not have a shipped
+command. #941 reported that combination three times; writing
 the lines out found it in RFC-0033 as well, which nobody had noticed.
 
 The line is for commands this RFC **specifies**, not ones it mentions. Every RFC below names
@@ -157,6 +158,10 @@ group's own `--help` for each one. RFC-0048 names `source check`, `source list`,
 and `source add`. Had its line said only `source`, the RFC would have had to read `Implemented`
 on the day `check` shipped alone (#1329). An RFC that lands across several PRs keeps its true
 status this way until the last subcommand is built.
+
+Commands can also land before the other surface an RFC names: every command in one PR, and a
+path or check on its Surface line in a later one. Between the two the RFC reads `Accepted`, and
+the check allows that, because an unbuilt Surface entry counts against *every* too (#2128).
 
 ## The Surface line
 
@@ -172,12 +177,14 @@ Each entry is `<kind> <name>`, comma-separated, and nothing else on the line. `r
 asks each kind of one record: `check` of the lint catalog golden
 (`yidam/sdks/parity/fixtures/reports/checks.json`), `tool` of `yidam/cli/mcp-contract.json`,
 `export` of the formats `yidam export --help` lists, and `path` of the working tree, relative to
-the repository root. Two rules hold over the Commands and Surface lines together:
+the repository root. Three rules hold over the Commands and Surface lines together:
 
 - A `Draft` RFC declares nothing that exists. One entry in the tree means the design was built,
   in part or in whole, and the status moves to `Accepted` or `Implemented`.
 - An `Implemented` RFC declares nothing that does not exist. A renamed check or a moved file
   fails it until the line follows.
+- An RFC with a Commands line that has built everything both lines declare reads `Implemented`.
+  Built commands with a Surface entry still missing may read `Accepted`, not `Draft`.
 
 An `Accepted` RFC may name surface that all exists, because the line names what can be named.
 RFC-0032's check and parser ship and its §4.2 locator does not, and no entry could name a
