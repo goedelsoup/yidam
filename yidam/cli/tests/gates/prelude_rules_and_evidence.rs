@@ -305,20 +305,24 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// **Raised by 28 more on the same four, when a node's other names were embedded after its
 /// label (#1905, RFC-0076 step 6).** The delta is **28 words in `GRAPH.md`**: the paragraph
 /// under *Retrievable without being prose*. All four moved by the same 28.
+///
+/// **Raised by 24 more on the same four, when an edge's target had to be a string (#2102).**
+/// The delta is **24 words in `GRAPH.md`**: the `edge-target-not-a-string` row of the
+/// class-contract table. All four moved by the same 24.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_363),
+    ("AGENTS.md", "Before you write or revise a node", 7_387),
     ("AGENTS.md", "Before you run a phase", 4_710),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_757,
     ),
-    ("AGENTS.md", "Before you change a class", 5_586),
+    ("AGENTS.md", "Before you change a class", 5_610),
     ("AGENTS.md", "Before you retrieve", 3_099),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_340,
+        8_364,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_687),
     (
@@ -326,7 +330,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_734,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_563),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_587),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_076),
 ];
 
@@ -608,7 +612,11 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// step 6).** The delta is **28 words in `GRAPH.md`**: the paragraph under *Retrievable without
 /// being prose* saying so, the same 28 the node and class routes moved by. 21,553 + 28 is this
 /// figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_581;
+///
+/// **Raised to 21,605 when an edge's target had to be a string (#2102).** The delta is **24
+/// words in `GRAPH.md`**: the `edge-target-not-a-string` row of the class-contract table, the
+/// same 24 the node and class routes moved by. 21,581 + 24 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_605;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

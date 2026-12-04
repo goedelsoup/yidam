@@ -415,6 +415,11 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::edge_cardinality_invalid(i.classes()),
     },
     Entry {
+        spec: &checks::EDGE_TARGET_NOT_A_STRING,
+        asked: Asked::Always,
+        run: |i| checks::edge_target_not_a_string(i.classes()),
+    },
+    Entry {
         spec: &checks::UNIMPLEMENTED_CLASS,
         asked: Asked::Always,
         run: |i| checks::unimplemented_class(i.classes(), i.types()),
