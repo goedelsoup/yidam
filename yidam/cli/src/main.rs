@@ -494,7 +494,7 @@ enum Command {
     /// Lands one `? …` node — and one more per key the peers answer differently — as
     /// `open:` commits on `propose/gather/<name>/<head>`. Nothing is imported, no edge
     /// is drawn and no claim is merged. Every peer is reported: answered, empty,
-    /// unaligned, refused (a path dependency, or an unpinned or unlocked bundle),
+    /// unaligned, refused (a live path dependency, or an unpinned or unlocked bundle),
     /// missing, or installed and not named. A repeat over unchanged peers writes nothing.
     ///
     /// See docs/rfcs/0026-orchestrator-layer.md §8.

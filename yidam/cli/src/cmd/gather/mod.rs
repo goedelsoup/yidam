@@ -29,8 +29,11 @@
 //! outcome in the report and in the landed node's description. A gather that silently asked
 //! fewer peers than it names would read as a consensus it does not have.
 //!
-//! **A path dependency is refused.** It is a working tree, not a pinned commit, so a citation
-//! into it could not say what it quoted.
+//! **A live path dependency is refused.** It is a working tree, not a pinned commit, so a
+//! citation into it could not say what it quoted. A pinned path (`path` + `rev`, #1466) is
+//! asked like a fetched bundle, from its copy under `.yidam/tonpa/`, and cited at the commit
+//! that copy was written from (#2153). A cluster refuses it: an asker fetches its peer by the
+//! lock's url, and a pinned path has no bundle there to fetch.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -693,9 +696,15 @@ impl Asked {
     }
 }
 
-const PATH_DEPENDENCY: &str = "a path dependency is a working tree, not a pinned commit — a \
-                               citation into it could not say what it quoted; install it as a \
-                               fetched bundle";
+const PATH_DEPENDENCY: &str = "a path dependency with no rev is a working tree, not a pinned \
+                               commit — a citation into it could not say what it quoted; pin it \
+                               with `yidam tonpa add <path>@<commit>` or install it as a fetched \
+                               bundle";
+const PINNED_PATH_ON_CLUSTER: &str = "a pinned path has no bundle an asker can fetch — its copy \
+                                      is written from a sibling checkout, which a cluster does \
+                                      not have; install it as a fetched bundle";
+const NOT_THE_LOCKED_COPY: &str =
+    "the copy under .yidam/tonpa/ is not the one tonpa.lock pins — run `yidam tonpa install`";
 const NOT_NAMED: &str = "installed, and the gather names no correspondence for it — not asked";
 const NOT_INSTALLED: &str = "named by the gather and not installed — declare it in \
                              .yidam/tonpa.toml and run `yidam tonpa install`";
@@ -709,7 +718,8 @@ const NOT_THE_LOCKED_BUNDLE: &str =
 /// Every peer's name, and for each either an [`Ask`] or the outcome that means it is not asked.
 ///
 /// Names come from the gather, from what is installed (or locked, on a cluster), and from the
-/// path dependencies. Refused, undeclared, missing and unaligned are all decided here, before
+/// live path dependencies. A pinned path is installed and locked, so it is named by both of
+/// those and planned like a fetched bundle (#2153). Refused, undeclared, missing and unaligned are all decided here, before
 /// any peer's bytes are read — so the same pin plans the same roll call wherever it is planned.
 pub(crate) fn plan(
     root: &Path,
@@ -736,7 +746,7 @@ pub(crate) fn plan(
         config
             .dependencies
             .iter()
-            .filter(|(_, d)| d.path.is_some())
+            .filter(|(_, d)| d.is_live_path())
             .map(|(n, _)| n.clone()),
     );
 
@@ -746,7 +756,7 @@ pub(crate) fn plan(
         let is_path = config
             .dependencies
             .get(&peer)
-            .is_some_and(|d| d.path.is_some())
+            .is_some_and(|d| d.is_live_path())
             || deps
                 .get(&peer)
                 .is_some_and(|d| d.kind == DependencyKind::Path);
@@ -779,12 +789,19 @@ pub(crate) fn plan(
             }
             Some(Some(pin)) => pin,
         };
+        let pinned_path = locked(&peer).is_some_and(|l| l.rev.is_some());
+        if pinned_path && matches!(mode, Mode::Cluster) {
+            peers.push(not(Outcome::Refused, PINNED_PATH_ON_CLUSTER));
+            continue;
+        }
         match translate(query, &spec.peers[&peer], spec) {
             Err(why) => peers.push(not(Outcome::Unaligned, &why)),
             Ok((q, class, answer, key)) => asks.push(Ask {
                 gather: name.to_string(),
                 pin,
-                lock: locked(&peer).map(|l| Locked {
+                // A pinned path's entry has a path for a url and a tree digest for a sha256:
+                // not a bundle an asker could fetch, so it is checked where it is asked.
+                lock: locked(&peer).filter(|l| l.rev.is_none()).map(|l| Locked {
                     url: l.url.clone(),
                     sha256: l.sha256.clone(),
                 }),
@@ -837,6 +854,24 @@ fn answer_from(
     if let Some(l) = &ask.lock {
         if bundle_sha256.as_deref() != Some(l.sha256.as_str()) {
             return refuse(NOT_THE_LOCKED_BUNDLE.into());
+        }
+    } else {
+        // A pinned path is planned with no `Locked` (it has no bundle), and is held to its
+        // lock entry here instead, by the digest `tonpa install` wrote it with (#2153).
+        let lock = match crate::deps::load_lock(&crate::paths::tonpa_lock_path(root)) {
+            Ok(lock) => lock,
+            Err(e) => return refuse(format!("{e:#}")),
+        };
+        let pinned = lock
+            .packages
+            .iter()
+            .find(|p| p.name == ask.peer && p.rev.is_some());
+        if let Some(l) = pinned {
+            match crate::deps::verify_installed(&ask.peer, &crate::paths::tonpa_dir(root), l) {
+                Ok(true) => {}
+                Ok(false) => return refuse(NOT_THE_LOCKED_COPY.into()),
+                Err(e) => return refuse(format!("{e:#}")),
+            }
         }
     }
     let Some(foreign) = foreign else {
