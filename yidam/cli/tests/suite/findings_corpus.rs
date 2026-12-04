@@ -249,7 +249,11 @@ fn redact(node: &str, commits: &[(String, String)]) -> String {
             })
             .flatten();
         match named {
-            Some((_, subject)) => out.push_str(&format!("<{subject}>")),
+            Some((_, subject)) => {
+                out.push('<');
+                out.push_str(subject);
+                out.push('>');
+            }
             None => out.push_str(run),
         }
         run.clear();
