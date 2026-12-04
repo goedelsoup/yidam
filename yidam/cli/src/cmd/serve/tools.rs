@@ -1786,7 +1786,7 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
             // Who wrote the declaration, as history reads it (RFC-0077 §5): absent, never null,
             // where history cannot say. Retrieval does not read it (§6).
             if let Some(review) = state
-                .reviews
+                .reviews()
                 .of(name)
                 .and_then(|r| r.edge(&e.relationship, &e.target, Some(&e.direction)))
             {

@@ -990,7 +990,7 @@ export interface YidamReportEnvelope {
     label: string;
     description: string;
     /**
-     * What git history says of a class's own `label` and `description`; it says nothing of the properties and edges below it, which carry their own, emitted only where history can say (RFC-0077 §5): absent, never null, outside a git repository, in a shallow clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0077 §6).
+     * What git history says of a class's own `label` and `description`; it says nothing of the properties and edges below it, which carry their own, emitted only where history can say (RFC-0077 §5): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0077 §6).
      */
     review?: {
       /**
@@ -1018,7 +1018,7 @@ export interface YidamReportEnvelope {
        */
       omission?: "gates" | "reported" | "licensed";
       /**
-       * What git history says of a property's declaration, emitted only where history can say (RFC-0077 §5): absent, never null, outside a git repository, in a shallow clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0077 §6).
+       * What git history says of a property's declaration, emitted only where history can say (RFC-0077 §5): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0077 §6).
        */
       review?: {
         /**
@@ -1047,7 +1047,7 @@ export interface YidamReportEnvelope {
        */
       cardinality?: string;
       /**
-       * What git history says of an edge's declaration, emitted only where history can say (RFC-0077 §5): absent, never null, outside a git repository, in a shallow clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0077 §6).
+       * What git history says of an edge's declaration, emitted only where history can say (RFC-0077 §5): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0077 §6).
        */
       review?: {
         /**

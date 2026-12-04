@@ -153,6 +153,20 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
     if crate::git::is_shallow(root) {
         return out;
     }
+    // A partial clone holds the commits and not every blob. An older revision's file would be
+    // fetched from the remote one blob at a time, and where that fails it reads as a file that
+    // was not there, which names the newest commit as the writer of everything.
+    if crate::git::Git::new(root)
+        .args([
+            "config",
+            "--get-regexp",
+            r"^(extensions\.partialclone|remote\..*\.promisor)$",
+        ])
+        .try_run()
+        .is_some_and(|found| !found.is_empty())
+    {
+        return out;
+    }
 
     // Each class file's simplified history: one `rev-list` per file.
     let mut histories: Vec<(&Class, History)> = Vec::new();
@@ -845,6 +859,33 @@ mod tests {
         );
         assert!(crate::git::is_shallow(&shallow));
         assert!(read(&shallow).of("concept").is_none());
+    }
+
+    /// A blobless clone has every commit and not every blob: an older revision that cannot be
+    /// fetched reads as a file that was not there, and the newest commit as everything's writer.
+    #[test]
+    fn a_partial_clone_reviews_nothing() {
+        let (_tmp, root) = repo();
+        write(&root, FILE, &class_file("First.", ""));
+        person(&root, "v1");
+        write(&root, FILE, &class_file("Second.", ""));
+        person(&root, "v2");
+        git(&root, &["config", "uploadpack.allowFilter", "true"]);
+
+        let clones = tempfile::tempdir().unwrap();
+        git(
+            clones.path(),
+            &[
+                "clone",
+                "-q",
+                "--filter=blob:none",
+                &format!("file://{}", root.display()),
+                "partial",
+            ],
+        );
+        let partial = clones.path().join("partial");
+        assert!(!crate::git::is_shallow(&partial));
+        assert!(read(&partial).of("concept").is_none());
     }
 
     #[test]

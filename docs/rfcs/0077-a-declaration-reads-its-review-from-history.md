@@ -224,6 +224,8 @@ A writer commit that is not `drafted` is `attested` when both hold:
    only when the first says `G` and the registry binds a key. When it cannot run, because the
    generated file cannot be written or git refuses, every commit of the first read counts as
    a seat's, so a failed read leaves the state `unattested` and never `attested`.
+   The registry is `electors.md` as the working tree holds it: a registry that cannot be
+   read, or a row whose key is not a public key, binds nothing and subtracts nothing.
 
 Anything else is `unattested`: no signature, an unknown key, a bad, expired or revoked one,
 a seat's key, or a machine with no `ssh-keygen`.
@@ -272,12 +274,16 @@ The field is absent, and never null, when history cannot say:
 - the corpus is not in a git repository;
 - the clone is shallow (`is_shallow`), where a boundary commit looks like a root and would
   be named as the writer of everything;
+- the clone is partial (a promisor remote is configured), where an older revision's blob
+  that cannot be fetched reads as a file that was not there;
 - the declaration in the working tree differs from the one at `HEAD`, or the file is
   untracked. No commit wrote those bytes.
 - the declaration's key is shared by two entries (§1).
 
-**`licensed_edges`.** The server reads every class's reviews once at load, from the same
-class text its classes are built from, and refreshes them on reload. Each edge the tool returns carries `review` beside `cardinality`:
+**`licensed_edges`.** The server reads every class's reviews on the first `licensed_edges`
+call after a load, from the same class text its classes are built from, and keeps them until
+a reload. A commit made while the server runs is not seen until then. `yidam retrieve` loads
+a server state per call and never reads them. Each edge the tool returns carries `review` beside `cardinality`:
 
 ```json
 {
@@ -334,7 +340,8 @@ declaration, each one `unattested`, and that reaches the new schema path in a go
 commit name is redacted as `first_commit` is, for the reason `report_goldens.rs` gives.
 `drafted`, `attested` and the absent cases are held by the unit tests in §7.
 
-The graph report reads the reviews once per run. Both surfaces call one function. The
+The JSON graph report reads the reviews once per run. The text rendering and `neighbors`
+print no `review` and do not read them. Both surfaces call one function. The
 derivation is not written twice, and its cost is one `rev-list` per class file, one
 `cat-file --batch` for every revision, and one or two `log` calls over the writer commits.
 
@@ -426,5 +433,5 @@ telling its clones which keys to trust. yidam asks for neither.
    an uncommitted edit. No reason is carried. The four cases in §5 are each visible to the
    person at the clone, and a reason code is a second closed set to version.
 3. **Does a `human` seat's key attest?** No (§4).
-4. **Is the derivation cached?** The server computes it once at load and again on reload, and
-   the graph report once per run. Nothing is kept across loads.
+4. **Is the derivation cached?** The server computes it on the first `licensed_edges` call after
+   each load, and the JSON graph report once per run. Nothing is kept across loads.
