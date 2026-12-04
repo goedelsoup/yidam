@@ -1043,6 +1043,40 @@ mod tests {
         );
     }
 
+    /// An edge whose `target` is not a string is reported with the target as written, and
+    /// carries its review: the derivation files it under the class reader's own reading, so
+    /// `0x10` is not looked up as `16` (#2100).
+    #[test]
+    fn an_edge_whose_target_is_not_a_string_carries_its_review() {
+        use crate::git::fixture::{git, git_out, init, write};
+        let (_t, root, _corpus) = corpus();
+        init(&root);
+        write(
+            &root,
+            ".yidam/corpus/concept.ont.yml",
+            "class: concept\nlabel: Concept\ndescription: Idea.\nedges:\n  \
+             - relationship: counts\n    target: 42\n    direction: out\n  \
+             - relationship: counts\n    target: 0x10\n    direction: out\n  \
+             - relationship: affirms\n    target: true\n",
+        );
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "seed", "--no-gpg-sign"]);
+        let seed = git_out(&root, &["rev-parse", "HEAD"]);
+
+        let r = graph_data_reviewed(&Corpus::open(&root));
+        let c = serde_json::to_value(&r.classes[0]).unwrap();
+        let edges = c["edges"].as_array().unwrap();
+        let targets: Vec<&str> = edges.iter().filter_map(|e| e["target"].as_str()).collect();
+        assert_eq!(targets, ["42", "0x10", "true"], "{c}");
+        for e in edges {
+            assert_eq!(
+                e["review"],
+                serde_json::json!({"state": "unattested", "commit": seed}),
+                "{e}"
+            );
+        }
+    }
+
     /// RFC-0078 §5: each class, property and edge carries the review history gives it, and a
     /// declaration history cannot speak for has no `review` key at all — absent, never null.
     #[test]

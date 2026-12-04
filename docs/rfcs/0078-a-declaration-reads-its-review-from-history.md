@@ -116,7 +116,9 @@ A class file `.yidam/corpus/<class>.ont.yml` holds three kinds of declaration:
 Content is compared as parsed YAML values. Comments, whitespace, the order of keys inside an
 entry and the entry's position in its list do not count. An absent `target` or `direction`
 is part of the key as an empty string, and so is a missing `name` on a property or a missing
-`relationship` on an edge. The class declaration is the pair `label` and `description`.
+`relationship` on an edge. A key field that is not a string is part of the key as the file
+writes it: `target: 42` is `42`, and `target: 0x10` is `0x10`, a different key from `16`. The
+class declaration is the pair `label` and `description`.
 
 Two entries of one file that share a key have no single history, so neither carries `review`.
 A revision of the file that does not parse holds no declarations. "Parses" is the verdict of

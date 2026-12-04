@@ -1763,10 +1763,25 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
     // Every declared edge, both directions. An edge is documented from both ends and the
     // licensing check ignores direction, so filtering to `out` would answer a question the
     // gate does not ask.
+    //
+    // A review is filed under the CLI reader's reading of the edge (`review::declarations`),
+    // and yidam-core's differs on a `target` that is not a string: it holds `""` where the
+    // CLI holds `42`. So the review is asked for with the CLI's edge at the same position.
+    // Both read one list in order; were they ever to disagree on its length, no edge is
+    // paired and none carries a review (#2100).
+    let written = state
+        .ontology
+        .iter()
+        .find(|c| c.name == *name)
+        .map(|c| c.edges.as_slice())
+        .filter(|w| w.len() == class.edges.len())
+        .unwrap_or_default();
+    let reviews = state.reviews().of(name);
     let edges: Vec<Value> = class
         .edges
         .iter()
-        .map(|e| {
+        .enumerate()
+        .map(|(i, e)| {
             let mut edge = json!({
                 "relationship": e.relationship,
                 // An empty target licenses ANY target class, rather than none.
@@ -1785,10 +1800,10 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
             }
             // Who wrote the declaration, as history reads it (RFC-0078 §5): absent, never null,
             // where history cannot say. Retrieval does not read it (§6).
-            if let Some(review) = state
-                .reviews()
-                .of(name)
-                .and_then(|r| r.edge(&e.relationship, &e.target, Some(&e.direction)))
+            if let Some(review) = written
+                .get(i)
+                .zip(reviews)
+                .and_then(|(w, r)| r.edge(&w.relationship, &w.target, w.direction.as_deref()))
             {
                 edge["review"] = json!(review);
             }
