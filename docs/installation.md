@@ -225,6 +225,13 @@ builds: the install script, and `mise run yidam-build` in a derived repository. 
 only, so each needs glibc 2.39. On glibc 2.35 to 2.38, use the install script or `yidam-build`.
 Below glibc 2.35, build from source with the first command below.
 
+A derived repository's `[tools]` block has the same limit. Its `github:` entry makes `mise install`
+fetch the default build, even on glibc 2.35 to 2.38. That copy cannot load there, but nothing
+reaches it. `yidam-build` puts the keyword build in `.yidam/bin`, which comes before mise's tools
+on PATH. That holds under `mise run`, `mise exec`, a `mise activate` shell and the editor
+extension. A mise shim is the exception: it runs the `[tools]` copy, as `mise which yidam` reports.
+If your shell or IDE puts mise's shims on PATH, put the repository's `.yidam/bin` ahead of them.
+
 When `yidam-build` compiles on a Linux host below glibc 2.39, it builds that same keyword set. It
 says so. A repository whose `[build] features` asks for `vector-read`, or for `index` or `full`,
 gets a warning instead. It is compiled as asked, and the link may fail.

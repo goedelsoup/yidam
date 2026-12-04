@@ -33,6 +33,10 @@ includes = ["mise.yidam.toml", "mise.overrides.toml"]
 # This guards anything mise runs. It does not guard a script, a CI step, or an
 # agent that assembles PATH itself; those have to put `.yidam/bin` first
 # themselves. `yidam` warns on stderr when a binary other than the pin answers.
+#
+# A mise shim is the one thing mise runs that skips this: it resolves `yidam`
+# from `[tools]` below. On glibc 2.35 to 2.38 that is a build that cannot load,
+# so where mise's shims are on PATH, put `.yidam/bin` ahead of them too.
 [env]
 _.path = [".yidam/bin"]
 
