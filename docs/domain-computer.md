@@ -131,7 +131,10 @@ triple sets. Classes become `owl:Class`, carrying `yidam:foundationalOntology` a
 `skos:exactMatch` when that declaration supplies an `iri:`. Instances are typed individuals at
 `yidam://corpus/<class>/<name>`, links are `yidam:linksTo` triples (named relationships
 become `rdfs:subPropertyOf yidam:linksTo` properties), and the `owl:Ontology` header
-carries provenance (`prov:generatedAtTime`, commit, genesis date). Example SPARQL:
+carries provenance (`prov:generatedAtTime`, commit, genesis date). A node or class that
+declares `aliases:` gets a `skos:altLabel` for each alias. A `former` alias gets a
+`skos:hiddenLabel` instead. A node's labels include its class's `alias_properties:` values. A class's
+own are not inherited. Example SPARQL:
 
 ```sparql
 PREFIX yidam: <https://yidam.dev/ontology#>
