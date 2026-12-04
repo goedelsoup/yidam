@@ -13,6 +13,7 @@ properties:
 prose_keys = ["description"]
 prose_properties = []
 retrievable_properties = ["separator", "mark", "next_line"]
+alias_properties = []
 
 [expected]
 text = "G \u001F\n\uFEFF"

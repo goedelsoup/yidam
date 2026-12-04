@@ -426,8 +426,8 @@ fn every_rendered_reference_parses_back_to_itself() {
 
 // ── compose_embed_text ────────────────────────────────────────────────────────
 //
-// All three field lists are required of every fixture, and that is deliberate.
-// `EmbedFields` exists as a struct rather than three positional slices so a caller cannot ask
+// All four field lists are required of every fixture, and that is deliberate.
+// `EmbedFields` exists as a struct rather than positional slices so a caller cannot ask
 // for one axis and silently miss another — the mistake this repository's own embedder made
 // until #746 and again until #717 — and a fixture format where an absent list meant "empty"
 // would let the same omission back in one layer out.
@@ -459,6 +459,7 @@ fn parity_compose_embed_text() {
             prose_keys: list("prose_keys"),
             prose_properties: list("prose_properties"),
             retrievable_properties: list("retrievable_properties"),
+            alias_properties: list("alias_properties"),
         };
 
         assert_eq!(

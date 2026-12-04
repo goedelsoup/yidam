@@ -79,15 +79,22 @@ The contract lives in `embed.config.json`, written next to `meta.json` by
 
 ```json
 {
-  "format_version": "1",
+  "format_version": "3",
   "model_id": "Xenova/all-MiniLM-L6-v2",
   "embedding_dim": 384,
   "model_file": "onnx/model_quantized.onnx",
   "pooling": "mean",
   "normalize": true,
-  "fastembed_model_enum": "AllMiniLML6V2Q"
+  "fastembed_model_enum": "AllMiniLML6V2Q",
+  "passages": { "splitter": "lines", "max_chars": 1200 },
+  "aliases": "after-label"
 }
 ```
+
+`aliases` says where the embed text carries a node's other names. They follow its label as
+`(also <names>)`, in the first passage only. An index without the key was built before that.
+It still reads, `yidam doctor` warns, and `yidam index-push` refuses to mix the two. Rebuild
+it with `yidam embed && yidam index-build`.
 
 `model_file` matters as much as `model_id`: quantized and fp32 exports of the same model
 drift ~1e-2 per element, far beyond retrieval-safe tolerance. transformers.js consumers map

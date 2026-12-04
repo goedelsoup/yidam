@@ -42,3 +42,15 @@ A node or class alias is a `skos:altLabel` in both Turtle and JSON-LD.
 A `former` alias is a `skos:hiddenLabel` instead.
 A node's labels include its class's `alias_properties:` values; a class's own are not inherited.
 A corpus with no aliases exports exactly what it did.
+
+**The embed text carries a node's other names (#1905).**
+`yidam embed` writes them right after the label, as `(also <names>)`.
+They are the node's `aliases:` and its class's `alias_properties:` values.
+Only a node's first passage carries them, and a class's own aliases are not embedded.
+`embed.config.json` moves to `format_version` "3" and records `"aliases": "after-label"`.
+
+**What changes for you: an existing index must be rebuilt.**
+Run `yidam embed && yidam index-build`, since `index-build` alone reuses the old text.
+Until then the index still reads, and `yidam doctor` warns that it predates aliases.
+`yidam index-push` refuses a remote index built before this, so push to a new one.
+A corpus that declares no aliases embeds exactly the text it did.

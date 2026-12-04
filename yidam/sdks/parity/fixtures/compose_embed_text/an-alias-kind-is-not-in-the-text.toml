@@ -1,0 +1,19 @@
+function = "compose_embed_text"
+description = "An alias written as a name and a kind contributes its name alone: the kind says how the name relates to the label, which is metadata and not something a query is typed in"
+
+[input]
+content = """
+class: union
+label: United Auto Workers
+aliases:
+  - {name: International Union UAW, kind: former}
+  - {name: UAW, kind: abbreviation}
+  - Auto Workers
+"""
+prose_keys = ["description"]
+prose_properties = []
+retrievable_properties = []
+alias_properties = []
+
+[expected]
+text = "United Auto Workers (also International Union UAW; UAW; Auto Workers)"

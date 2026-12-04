@@ -37,8 +37,8 @@ both:
 | Check | Asks |
 |---|---|
 | [`undeclared-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L42) | a property the class never declared |
-| [`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L269) | a declared property the instance omits |
-| [`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L430) | a value contradicting the declared `type` |
+| [`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L270) | a declared property the instance omits |
+| [`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L431) | a value contradicting the declared `type` |
 | [`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L51) | a relationship the class does not declare |
 | [`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L130) | an edge resolving to a node of the wrong class |
 
@@ -56,7 +56,7 @@ declaration anywhere that says there should have been one.**
 ### The only coverage prose in the model is about a search
 
 The word occurs once, in `GRAPH.md`'s description of the `scope` verb
-([`GRAPH.md:716-717`](../../yidam/prelude/GRAPH.md#L716-L717)):
+([`GRAPH.md:719-720`](../../yidam/prelude/GRAPH.md#L719-L720)):
 
 > a negative result about coverage is the only durable record that the coverage was checked
 

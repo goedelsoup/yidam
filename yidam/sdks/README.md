@@ -282,7 +282,7 @@ and that directory disagree. Signatures are in Rust form.
 | `parse_reference` | `(input: &str) -> Option<Reference>`. Parse the reference grammar, its relative forms and its legacy spellings. Total: `None` only for input that names no thing at all. |
 | `render_reference` | `(r: &Reference) -> String`. Render a `Reference` back to a string. The only place an identifier is built. |
 | `reference_conforms` | `(r: &Reference) -> bool`. Whether every segment is a slug, so it needs no escaping in any rendering, and whether its fragment names something for its kind. |
-| `compose_embed_text` | `(inst: &CorpusInstance, fields: &EmbedFields) -> String`. Compose the one string a node is embedded as, from the node and the three field lists its class declared: `prose_keys`, `prose_properties`, `retrievable_properties`. |
+| `compose_embed_text` | `(inst: &CorpusInstance, fields: &EmbedFields) -> String`. Compose the one string a node is embedded as, from the node and the four field lists its class declared: `prose_keys`, `prose_properties`, `retrievable_properties`, `alias_properties`. The node's other names follow the label as `(also <names>)` (RFC-0076). |
 | `split_passages` | `(label: &str, text: &str, max_chars: usize) -> Vec<String>`. Split a composed embed text into passages no longer than a character budget, each led by the node's label (RFC-0060). `PASSAGE_MAX_CHARS` is the shipped budget. |
 | `read_aliases` | `(inst: &CorpusInstance, alias_properties: &[String]) -> Vec<Alias>`. The node's other names: its own `aliases:`, then the values of the properties its class names in `alias_properties:`, each as written (RFC-0076). An entry that cannot be read is dropped. Duplicates and an alias equal to the label are kept for the caller to judge. |
 
@@ -429,7 +429,7 @@ pub fn of<'a>(inst: &'a CorpusInstance, keys: &[String], properties: &[String]) 
 pub fn text(inst: &CorpusInstance, keys: &[String], properties: &[String]) -> String
 
 // yidam_core::embed — what a node is embedded as
-pub struct EmbedFields { pub prose_keys, pub prose_properties, pub retrievable_properties }
+pub struct EmbedFields { pub prose_keys, pub prose_properties, pub retrievable_properties, pub alias_properties }
 pub const PASSAGE_MAX_CHARS: usize = 1200
 pub fn of<'a>(inst: &'a CorpusInstance, fields: &EmbedFields) -> Vec<(String, &'a str)>
 pub fn compose_embed_text(inst: &CorpusInstance, fields: &EmbedFields) -> String
@@ -526,7 +526,7 @@ export function proseOf(inst: CorpusInstance, keys: string[], properties: string
 export function proseText(inst: CorpusInstance, keys: string[], properties: string[]): string
 
 // @yidam/core/embed — what a node is embedded as
-export interface EmbedFields { prose_keys, prose_properties, retrievable_properties }
+export interface EmbedFields { prose_keys, prose_properties, retrievable_properties, alias_properties }
 export const PASSAGE_MAX_CHARS = 1200
 export function embedOf(inst: CorpusInstance, fields: EmbedFields): [string, string][]
 export function composeEmbedText(inst: CorpusInstance, fields: EmbedFields): string
@@ -612,6 +612,7 @@ class EmbedFields:
     prose_keys: list[str]
     prose_properties: list[str]
     retrievable_properties: list[str]
+    alias_properties: list[str]
 
 PASSAGE_MAX_CHARS = 1200
 def of(inst, fields: EmbedFields) -> list[tuple[str, str]]: ...

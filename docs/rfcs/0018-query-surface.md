@@ -70,8 +70,8 @@ at depth 2 and all of it at depth 3.
 `.ont.yml` now declares, and lint now enforces: the class an instance belongs to
 ([`unknown-class`](../../yidam/cli/src/cmd/lint/checks/instances.rs#L22), Error), the properties it may
 and must carry ([`undeclared-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L42),
-[`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L269)), the type of each value
-([`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L463)), which relationships a class
+[`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L270)), the type of each value
+([`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L464)), which relationships a class
 licenses ([`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L84)), and which class
 each relationship may land on
 ([`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L144), Error).

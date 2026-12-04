@@ -1072,10 +1072,10 @@ mod tests {
     fn a_witness_from_a_later_yidam_is_refused() {
         let ours = contract_of("Xenova/all-MiniLM-L6-v2", "onnx/model_quantized.onnx");
         let mut theirs = ours.clone();
-        theirs.format_version = "3".to_string();
+        theirs.format_version = "4".to_string();
         let why = witness_agreement(Ok(Some(witness_row(&theirs))), &ours)
             .expect_err("an unknown contract version");
-        assert!(why.contains("\"3\""), "{why}");
+        assert!(why.contains("\"4\""), "{why}");
     }
 
     /// A remote index split under another budget is another space.
@@ -1087,6 +1087,18 @@ mod tests {
         let why = witness_agreement(Ok(Some(witness_row(&theirs))), &ours)
             .expect_err("two budgets in one index");
         assert!(why.contains("passages"), "{why}");
+    }
+
+    /// A remote index built before aliases were embedded is another space (RFC-0076 §6).
+    #[test]
+    fn a_push_onto_an_index_without_aliases_is_refused() {
+        let ours = contract_of("Xenova/all-MiniLM-L6-v2", "onnx/model_quantized.onnx");
+        let mut theirs = ours.clone();
+        theirs.format_version = crate::embed_config::FORMAT_VERSION_WITHOUT_ALIASES.to_string();
+        theirs.aliases = None;
+        let why = witness_agreement(Ok(Some(witness_row(&theirs))), &ours)
+            .expect_err("one index, with and without the other names");
+        assert!(why.contains("aliases"), "{why}");
     }
 
     /// A witness record carrying no readable contract is the same kind of unknown.

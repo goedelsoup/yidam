@@ -1,0 +1,19 @@
+function = "compose_embed_text"
+description = "A node whose every alias entry is unreadable composes as a node with none: no empty parentheses"
+
+[input]
+content = """
+class: union
+label: United Auto Workers
+aliases:
+  - 1984
+  - ""
+description: A labour union.
+"""
+prose_keys = ["description"]
+prose_properties = []
+retrievable_properties = []
+alias_properties = []
+
+[expected]
+text = "United Auto Workers A labour union."

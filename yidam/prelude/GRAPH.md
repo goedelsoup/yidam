@@ -368,6 +368,9 @@ runs one way only: a retrievable identifier is not thereby prose.
 report — so **re-run `yidam index-build`**. **Absent means false**, so a class that flags
 nothing emits byte-identical embeddings to a corpus written before the field existed.
 
+**A node's other names are embedded after its label**, as `(also <names>)`: its `aliases:` and
+its class's `alias_properties:` values. A node declaring none embeds what it did before.
+
 **`description` is always in the set**, including for a class that declares `prose:` and omits
 it. Silence is not a contract, here as everywhere: naming `findings` says findings is prose, and
 never said *and description is not* — reading it as the second would let one added line silently

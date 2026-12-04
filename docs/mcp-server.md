@@ -636,6 +636,8 @@ will then be attributed to having worked in the corpus. Every response carries `
   alias two classes share is rejected as `unknown-class`, naming both.
 - A result whose node keeps an alias equal to the whole query carries it as `matched_alias`.
   It holds the name as written and its kind. The rank does not change.
+- A vector result can find a node by one of its other names. Its indexed `text` carries them
+  after the label as `(also <names>)`, in the first passage only.
 - An empty answer carries `absence: {code, message, instances}`. `class-unpopulated` means the
   class is declared and nothing has been written into it. `no-term-match` means keyword search
   read every node and none of them uses these words. That is a statement about the words, not

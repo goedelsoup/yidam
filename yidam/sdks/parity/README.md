@@ -19,7 +19,7 @@ is a build error — `mise run parity` enforces it before running any SDK tests.
 | `parse_reference` | Parse RFC-0032's reference grammar — `yidam://<corpus>/<kind>/<path>[@<rev>][#<property>]`, the relative forms, and the legacy spellings — into a `Reference`. Total: `null` only for input naming no thing at all |
 | `render_reference` | Render a `Reference` back to a string. The only place an identifier is built |
 | `reference_conforms` | Whether every segment of a `Reference` is a slug, so it needs no escaping in any rendering — and whether its fragment names something, per kind |
-| `compose_embed_text` | Compose the one string a node is embedded as, out of the node and the three field lists its class declared |
+| `compose_embed_text` | Compose the one string a node is embedded as, out of the node and the four field lists its class declared |
 | `split_passages` | Split a composed embed text into passages no longer than a character budget, each led by the node's label (RFC-0060) |
 | `read_aliases` | Read a node's other names — its `aliases:` and the properties its class names in `alias_properties:` — each kept as written (RFC-0076) |
 
@@ -39,14 +39,20 @@ filed about this repository and a downstream consumer each making that judgement
 reasonably, and incomparably. An embedder is not a parity function; the *text it embeds* is, and
 it is the half that needs no model to check.
 
-The fixture takes a node and three field lists, all three required: `prose_keys`,
-`prose_properties`, and `retrievable_properties`. The third is the axis beside `prose`
+The fixture takes a node and four field lists, all four required: `prose_keys`,
+`prose_properties`, `retrievable_properties` and `alias_properties`. The third is the axis beside `prose`
 (#717) — a gage's `parameter: "00060"` is not prose in any sense `node-too-long` or
 `missing-description` would accept, and it is exactly what a query is typed in. The set is
 *prose, then the flagged properties prose did not already carry*, and the property keys are
 qualified — `properties.units` — so the de-duplication is exact rather than a guess. A class that
 flags nothing composes exactly its prose, so a corpus written before either flag embeds
 byte-identically.
+
+The fourth list is RFC-0076's. The names `read_aliases` returns for the node follow its label
+as `(also <names>)`, joined by `; ` and each kept as written. A node declaring none composes
+exactly what it did before. A class's own aliases are not in the text, for the reason the class
+is not: every member would carry one constant phrase. `split_passages` leads each passage with
+the label alone, so only the first passage carries the phrase.
 
 Resolving those lists is not in the surface. Walking `<class>.ont.yml` and `universal.yml` for
 them is a question about a corpus on disk, and the CLI's `ProseFields` and `Retrievable` answer

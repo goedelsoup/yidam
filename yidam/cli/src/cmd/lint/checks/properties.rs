@@ -227,11 +227,12 @@ pub const NODE_TOO_MANY_PASSAGES: CheckSpec = CheckSpec {
 
 /// A node whose embedding text splits into more than [`MAX_PASSAGES`] passages.
 ///
-/// The text is composed exactly as `yidam embed` composes it, from the same prose and
-/// retrievable declarations, and split by the same SDK function `index-build` uses. So a
+/// The text is composed exactly as `yidam embed` composes it, from the same prose,
+/// retrievable and alias declarations, and split by the same SDK function `index-build` uses. So a
 /// count here is the number of rows the node will be in the index.
 pub fn node_too_many_passages(
     nodes: &[Node],
+    classes: &[Class],
     prose: &crate::prose::ProseFields,
     retrievable: &crate::retrievable::Retrievable,
 ) -> Check {
@@ -243,7 +244,7 @@ pub fn node_too_many_passages(
         let class = class_of(n);
         let text = yidam_core::embed::compose_embed_text(
             &n.inst,
-            &crate::retrievable::fields(prose, retrievable, &class),
+            &crate::retrievable::fields(prose, retrievable, &class, classes),
         );
         let label = n.inst.label.as_deref().unwrap_or("");
         let passages =
@@ -548,6 +549,7 @@ mod tests {
                 &declaring("measure", &[]),
                 &crate::retrievable::Retrievable::default(),
                 "measure",
+                &[],
             ),
         );
         yidam_core::embed::split_passages("Long", &text, yidam_core::embed::PASSAGE_MAX_CHARS).len()
@@ -565,6 +567,7 @@ mod tests {
         let check = |n: Node| {
             node_too_many_passages(
                 std::slice::from_ref(&n),
+                &[],
                 &declaring("measure", &[]),
                 &crate::retrievable::Retrievable::default(),
             )

@@ -293,8 +293,8 @@ describe('parity: a rendered reference parses back to itself', () => {
 
 // ── compose_embed_text ────────────────────────────────────────────────────────
 //
-// All three field lists are required of every fixture, and that is deliberate. `EmbedFields`
-// exists as a named shape rather than three positional arrays so a caller cannot ask for one
+// All four field lists are required of every fixture, and that is deliberate. `EmbedFields`
+// exists as a named shape rather than positional arrays so a caller cannot ask for one
 // axis and silently miss another — the mistake this repository's own embedder made until #746
 // and again until #717 — and a fixture format where an absent list meant "empty" would let the
 // same omission back in one layer out.
@@ -316,6 +316,7 @@ describe('parity: compose_embed_text', () => {
         prose_keys: list('prose_keys'),
         prose_properties: list('prose_properties'),
         retrievable_properties: list('retrievable_properties'),
+        alias_properties: list('alias_properties'),
       }
       expect(composeEmbedText(parseInstance(inp['content'] as string), fields)).toBe(exp['text'])
     })

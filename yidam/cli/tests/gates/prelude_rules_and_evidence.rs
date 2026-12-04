@@ -301,20 +301,24 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// **Raised by 21 more on the same four, when an alias could collide with another node's or
 /// another class's name (#1905, RFC-0076 step 2).** The delta is **21 words in `GRAPH.md`**:
 /// the `alias-collides` row of the class-contract table. All four moved by the same 21.
+///
+/// **Raised by 28 more on the same four, when a node's other names were embedded after its
+/// label (#1905, RFC-0076 step 6).** The delta is **28 words in `GRAPH.md`**: the paragraph
+/// under *Retrievable without being prose*. All four moved by the same 28.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_335),
+    ("AGENTS.md", "Before you write or revise a node", 7_363),
     ("AGENTS.md", "Before you run a phase", 4_710),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_757,
     ),
-    ("AGENTS.md", "Before you change a class", 5_558),
+    ("AGENTS.md", "Before you change a class", 5_586),
     ("AGENTS.md", "Before you retrieve", 3_099),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_312,
+        8_340,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_687),
     (
@@ -322,7 +326,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_734,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_535),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_563),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_076),
 ];
 
@@ -599,7 +603,12 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// (#1905, RFC-0076 step 2).** The delta is **21 words in `GRAPH.md`**: the `alias-collides`
 /// row of the class-contract table, the same 21 the node and class routes moved by. 21,532 + 21
 /// is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_553;
+///
+/// **Raised to 21,581 when a node's other names were embedded after its label (#1905, RFC-0076
+/// step 6).** The delta is **28 words in `GRAPH.md`**: the paragraph under *Retrievable without
+/// being prose* saying so, the same 28 the node and class routes moved by. 21,553 + 28 is this
+/// figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_581;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

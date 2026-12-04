@@ -210,9 +210,9 @@ def test_every_rendered_reference_parses_back_to_itself():
 
 
 def test_parity_compose_embed_text():
-    """All three field lists are required of every fixture, and that is deliberate.
+    """All four field lists are required of every fixture, and that is deliberate.
 
-    ``EmbedFields`` exists as a named shape rather than three positional lists so a caller
+    ``EmbedFields`` exists as a named shape rather than positional lists so a caller
     cannot ask for one axis and silently miss another — the mistake this repository's own
     embedder made until #746 and again until #717 — and a fixture format where an absent list
     meant "empty" would let the same omission back in one layer out.
@@ -221,12 +221,14 @@ def test_parity_compose_embed_text():
     assert fixtures, "no compose_embed_text fixtures"
     for fx in fixtures:
         inp = fx["input"]
-        for key in ("prose_keys", "prose_properties", "retrievable_properties"):
+        keys = ("prose_keys", "prose_properties", "retrievable_properties", "alias_properties")
+        for key in keys:
             assert key in inp, f"{fx['description']}: [input] declares no `{key}`"
         fields = embed.EmbedFields(
             prose_keys=inp["prose_keys"],
             prose_properties=inp["prose_properties"],
             retrievable_properties=inp["retrievable_properties"],
+            alias_properties=inp["alias_properties"],
         )
         got = embed.compose_embed_text(corpus.parse_instance(inp["content"]), fields)
         assert got == fx["expected"]["text"], fx["description"]

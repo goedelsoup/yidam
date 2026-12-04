@@ -173,7 +173,7 @@ impl Retrievable {
     }
 }
 
-/// The three field lists `class` declared, in the shape the SDK's assembler takes.
+/// The four field lists `class` declared, in the shape the SDK's assembler takes.
 ///
 /// **Takes both declarations**, for the reason [`crate::prose::of`] takes the whole
 /// [`ProseFields`] and the class: a caller asking one and forgetting the other is the mistake
@@ -182,18 +182,29 @@ impl Retrievable {
 /// this returns it rather than a tuple.
 ///
 /// This is the whole of what the CLI contributes to composing a node's embedding: resolving
-/// `<class>.ont.yml` and `universal.yml` into three lists. What is done with them is
+/// `<class>.ont.yml` and `universal.yml` into four lists. What is done with them is
 /// [`yidam_core::embed::compose_embed_text`], because a second assembler over one corpus is a
 /// second vector space (RFC-0007).
+///
+/// The fourth list is the class's alias properties (RFC-0076 §6), read from `classes` as
+/// [`crate::corpus::Class::alias_sources`] keeps them: an entry the lint refuses — undeclared,
+/// not text, or flagged `retrievable` — names nothing here, as it names nothing on a read. A
+/// class `classes` does not hold has none.
 pub fn fields(
     prose: &ProseFields,
     retrievable: &Retrievable,
     class: &str,
+    classes: &[crate::corpus::Class],
 ) -> yidam_core::embed::EmbedFields {
     yidam_core::embed::EmbedFields {
         prose_keys: prose.for_class(class).to_vec(),
         prose_properties: prose.properties_for_class(class).to_vec(),
         retrievable_properties: retrievable.for_class(class).to_vec(),
+        alias_properties: classes
+            .iter()
+            .find(|c| c.name == class)
+            .map(crate::corpus::Class::alias_sources)
+            .unwrap_or_default(),
     }
 }
 
@@ -264,6 +275,7 @@ mod tests {
             &prose_fields(&[("gage", &[], &[])]),
             &retrievable(&[("gage", GAGE)]),
             "gage",
+            &[],
         );
         assert_eq!(f.retrievable_properties, ["parameter", "units"]);
         assert_eq!(
@@ -285,11 +297,13 @@ mod tests {
         )]);
         let p = prose_fields(&[("gage", &[], &[])]);
         assert_eq!(
-            fields(&p, &r, "gage").retrievable_properties,
+            fields(&p, &r, "gage", &[]).retrievable_properties,
             ["parameter", "units"]
         );
         assert!(
-            fields(&p, &r, "measure").retrievable_properties.is_empty(),
+            fields(&p, &r, "measure", &[])
+                .retrievable_properties
+                .is_empty(),
             "the declared name must not carry the declaration"
         );
     }
@@ -303,7 +317,7 @@ mod tests {
             Retrievable::default(),
             retrievable(&[("gage", "class: gage\n")]),
         ] {
-            let f = fields(&p, &r, "gage");
+            let f = fields(&p, &r, "gage", &[]);
             assert!(f.retrievable_properties.is_empty());
             assert_eq!(f.prose_keys, p.for_class("gage"));
             assert_eq!(f.prose_properties, p.properties_for_class("gage"));
@@ -329,7 +343,7 @@ mod tests {
             "node-too-long and missing-description must not see the parameter code"
         );
 
-        let f = fields(&p, &retrievable(&[("gage", GAGE)]), "gage");
+        let f = fields(&p, &retrievable(&[("gage", GAGE)]), "gage", &[]);
         assert!(f.prose_properties.is_empty());
         assert_eq!(
             yidam_core::embed::of(&node, &f),
@@ -360,6 +374,7 @@ mod tests {
             &prose_fields(&[("measure", &[], &["method"])]),
             &retrievable(&[("measure", both)]),
             "measure",
+            &[],
         );
         assert_eq!(f.prose_properties, ["method"]);
         assert_eq!(f.retrievable_properties, ["method"]);
@@ -384,9 +399,33 @@ mod tests {
             &prose_fields(&[("measure", &["parameter"], &[])]),
             &retrievable(&[("measure", ont)]),
             "measure",
+            &[],
         );
         assert_eq!(f.prose_keys, ["description", "parameter"]);
         assert_eq!(f.retrievable_properties, ["parameter"]);
+    }
+
+    /// RFC-0076 §6: the alias properties are the class's, as the lint keeps them. One the
+    /// class also flags `retrievable` names nothing, and a class not in `classes` has none.
+    #[test]
+    fn the_alias_properties_are_the_ones_the_class_keeps() {
+        let ont = "class: union\n\
+            alias_properties: [local, founded, undeclared]\n\
+            properties:\n\
+            \x20 - name: local\n\
+            \x20   type: string\n\
+            \x20 - name: founded\n\
+            \x20   type: string\n\
+            \x20   retrievable: true\n";
+        let classes = [crate::corpus::Class::parse("union.ont.yml", ont)];
+        let p = prose_fields(&[("union", &[], &[])]);
+        let r = retrievable(&[("union", ont)]);
+        assert_eq!(
+            fields(&p, &r, "union", &classes).alias_properties,
+            ["local"]
+        );
+        assert!(fields(&p, &r, "union", &[]).alias_properties.is_empty());
+        assert!(fields(&p, &r, "gage", &classes).alias_properties.is_empty());
     }
 
     /// There is no universal property: a class nothing declared flags nothing, and cannot

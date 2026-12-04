@@ -15,6 +15,7 @@ links:
 prose_keys = ["description"]
 prose_properties = []
 retrievable_properties = []
+alias_properties = []
 
 [expected]
 text = "Tailwater gage The station below the impoundment. Related: lower canyon, impoundment."

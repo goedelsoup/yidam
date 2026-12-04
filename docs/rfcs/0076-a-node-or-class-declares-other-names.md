@@ -1,6 +1,7 @@
 # RFC-0076 — A node or a class declares other names
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `check alias-declaration-invalid`, `check alias-collides`
 - **Track:** I59
 - **Relates to:**
   - #1905 (a class or instance cannot declare a synonym, so keyword `retrieve` misses a node

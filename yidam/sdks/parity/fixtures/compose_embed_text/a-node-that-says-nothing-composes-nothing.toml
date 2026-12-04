@@ -8,6 +8,7 @@ class: gage
 prose_keys = ["description"]
 prose_properties = []
 retrievable_properties = ["parameter"]
+alias_properties = []
 
 [expected]
 text = ""
