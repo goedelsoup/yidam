@@ -84,6 +84,12 @@ enum Command {
         #[arg(long)]
         candidate: std::path::PathBuf,
     },
+    /// Load every scenario file and report the ones that do not parse. Calls no model.
+    Scenarios {
+        /// Directory of scenario files. Defaults to `yidam/tests/scenarios` in this repository.
+        #[arg(long)]
+        dir: Option<std::path::PathBuf>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -111,5 +117,6 @@ fn main() -> Result<()> {
             baseline,
             candidate,
         } => yidam_harness::diff(baseline, candidate),
+        Command::Scenarios { dir } => yidam_harness::scenarios(dir),
     }
 }

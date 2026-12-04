@@ -48,6 +48,8 @@ The domain owner is seeded with a [scenario](scenarios/) — sparse structured i
 describing the domain well enough to answer questions believably, but not so fully specified
 that it bypasses the bootstrap's interrogation loop. The [harness-side schema](harness/SCENARIO.md)
 specifies what `scenario::load()` parses and how each field drives agent behavior.
+`harness scenarios` loads every scenario file without calling a model, and the harness tests
+assert the same, so a malformed scenario is found before anyone pays for a run.
 
 ## Execution
 
