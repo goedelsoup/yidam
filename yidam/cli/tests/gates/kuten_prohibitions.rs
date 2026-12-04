@@ -12,7 +12,7 @@
 //! and a text scan looking for the words would then find the explanation and call the file
 //! clean, or find the explanation and call a clean file dirty. Both failures are silent.
 //!
-//! So every check here takes `serde_yaml::Value`, which drops comments before the check ever
+//! So every check here takes `yidam_core::yaml::Value`, which drops comments before the check ever
 //! runs, and [`a_comment_can_neither_trip_nor_satisfy_a_guard`] holds that property by
 //! mutation rather than by this paragraph.
 //!
@@ -27,8 +27,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use serde_yaml::Value;
 use yidam_core::git::is_recognized_verb;
+use yidam_core::yaml::Value;
 
 use crate::common::repo_root;
 
@@ -51,7 +51,7 @@ fn profiles() -> BTreeMap<String, Value> {
         let name = entry.file_name().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{} is unreadable ({e})", path.display()));
-        let doc = serde_yaml::from_str(&text)
+        let doc = yidam_core::yaml::from_str(&text)
             .unwrap_or_else(|e| panic!("{} is not YAML ({e})", path.display()));
         out.insert(name, doc);
     }
@@ -139,7 +139,7 @@ fn scalars(doc: &Value) -> Vec<(String, String)> {
 }
 
 fn parse(yaml: &str) -> Value {
-    serde_yaml::from_str(yaml).expect("the test document parses")
+    yidam_core::yaml::from_str(yaml).expect("the test document parses")
 }
 
 // ── prohibition 1: add a commit verb ──────────────────────────────────────────
@@ -591,7 +591,7 @@ fn the_binding_rule_check_reads_the_document_and_not_its_comments() {
 fn the_proposed_clock_intervals_are_pinned_and_the_set_is_closed() {
     let text = std::fs::read_to_string(kuten_dir().join("inquiry/kuten.yml"))
         .expect("the inquiry profile");
-    let doc: Value = serde_yaml::from_str(&text).expect("the profile is YAML");
+    let doc: Value = yidam_core::yaml::from_str(&text).expect("the profile is YAML");
 
     let proposed = doc
         .get("clocks")
@@ -652,7 +652,7 @@ fn the_inquiry_profile_is_readable_by_the_binary() {
     // a repository's age rather than its practice, and nothing read them at matched maturity.
     // Asserted as an absence, because a slot that quietly came back would restore a window
     // every member of the fit passes through and then exits.
-    let doc: Value = serde_yaml::from_str(&text).expect("the profile is YAML");
+    let doc: Value = yidam_core::yaml::from_str(&text).expect("the profile is YAML");
     assert!(
         doc.get("classes").is_none(),
         "the `classes` slot is retired (#692); a band on a quantity monotone in age reports a \
@@ -964,7 +964,7 @@ fn every_populated_slot_has_a_consumer() {
 
     let readers = declared_readers();
     let text = std::fs::read_to_string(kuten_dir().join("inquiry/kuten.yml")).expect("inquiry");
-    let doc: Value = serde_yaml::from_str(&text).expect("the profile is YAML");
+    let doc: Value = yidam_core::yaml::from_str(&text).expect("the profile is YAML");
     let full = Profile::parse(&text).expect("the binary can read it");
     let declaration = Declaration::parse("kuten: inquiry\nrevision: 1\n").unwrap();
 
@@ -1000,7 +1000,7 @@ fn every_populated_slot_has_a_consumer() {
     );
 
     for slot in slots {
-        let reduced: serde_yaml::Mapping = doc
+        let reduced: yidam_core::yaml::Mapping = doc
             .as_mapping()
             .expect("a mapping")
             .iter()
@@ -1008,8 +1008,9 @@ fn every_populated_slot_has_a_consumer() {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let reduced = Value::Mapping(reduced);
-        let without = Profile::parse(&serde_yaml::to_string(&reduced).expect("re-serialised"))
-            .unwrap_or_else(|e| panic!("the profile without `{slot}` does not parse ({e})"));
+        let without =
+            Profile::parse(&yidam_core::yaml::to_string(&reduced).expect("re-serialised"))
+                .unwrap_or_else(|e| panic!("the profile without `{slot}` does not parse ({e})"));
 
         let mut observed = BTreeSet::new();
         if check_of(&full) != check_of(&without) {

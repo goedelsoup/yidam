@@ -487,8 +487,8 @@ pub fn update_file_regen(path: &Path, command: &str, new_content: &str) -> Resul
     // A node file is YAML before it is prose. A body that would leave a parsed node unparsed is
     // refused at the one write point, so no generator can land one (RFC-0058 §2.3).
     if node
-        && serde_yaml::from_str::<serde_yaml::Value>(&original).is_ok()
-        && serde_yaml::from_str::<serde_yaml::Value>(&updated).is_err()
+        && yidam_core::yaml::from_str::<yidam_core::yaml::Value>(&original).is_ok()
+        && yidam_core::yaml::from_str::<yidam_core::yaml::Value>(&updated).is_err()
     {
         anyhow::bail!(
             "writing `{new_content}` into {} would leave it unreadable as YAML",

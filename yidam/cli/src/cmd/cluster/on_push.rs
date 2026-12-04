@@ -253,8 +253,7 @@ mod tests {
         }
     }
 
-    fn objects(source: Source) -> Vec<serde_yaml::Value> {
-        use serde::Deserialize as _;
+    fn objects(source: Source) -> Vec<yidam_core::yaml::Value> {
         let text = generate(&OnPush {
             source,
             slug: "corpus",
@@ -267,8 +266,8 @@ mod tests {
                        generateName: yidam-corpus-\n",
         })
         .unwrap();
-        serde_yaml::Deserializer::from_str(&text)
-            .map(|d| serde_yaml::Value::deserialize(d).expect("the output parses"))
+        yidam_core::yaml::documents(&text)
+            .map(|d| d.expect("the output parses"))
             .collect()
     }
 
@@ -293,7 +292,7 @@ mod tests {
                 assert_eq!(c["allowPrivilegeEscalation"].as_bool(), Some(false));
                 assert_eq!(
                     c["capabilities"]["drop"],
-                    serde_yaml::from_str::<serde_yaml::Value>("[ALL]").unwrap()
+                    yidam_core::yaml::from_str::<yidam_core::yaml::Value>("[ALL]").unwrap()
                 );
                 // A corpus label on the pod would put it under the corpus's NetworkPolicies,
                 // which allow DNS and the API server and would cut it off from the event bus.

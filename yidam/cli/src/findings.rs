@@ -205,7 +205,7 @@ pub fn parse_reporting(text: &str) -> (Vec<Finding>, Option<String>) {
         return (Vec::new(), None);
     };
     let yaml = &text[r.start..r.end];
-    match serde_yaml::from_str::<Document>(yaml) {
+    match yidam_core::yaml::from_str::<Document>(yaml) {
         Ok(doc) => (doc.yidam.map(|c| c.findings).unwrap_or_default(), None),
         Err(e) => (Vec::new(), declares_container(yaml).then(|| e.to_string())),
     }
@@ -226,7 +226,7 @@ pub fn parse_reporting(text: &str) -> (Vec<Finding>, Option<String>) {
 /// first cut of this function used it and left that document unreported — the same shape of
 /// hole as the one #1081 is about, one level down.
 fn declares_container(yaml: &str) -> bool {
-    serde_yaml::from_str::<serde_yaml::Value>(yaml).is_ok_and(|v| {
+    yidam_core::yaml::from_str::<yidam_core::yaml::Value>(yaml).is_ok_and(|v| {
         v.as_mapping()
             .is_some_and(|m| m.iter().any(|(k, _)| k.as_str() == Some(CONTAINER)))
     })

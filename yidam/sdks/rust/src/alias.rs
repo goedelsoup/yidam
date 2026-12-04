@@ -10,7 +10,7 @@
 //! this contract's: the CLI compares them with the fold its label checks use (#1911).
 
 use crate::corpus::CorpusInstance;
-use serde_yaml::{Mapping, Value};
+use crate::yaml::{Mapping, Value};
 use std::fmt;
 
 /// What kind of other name an entry is, when it says.
@@ -174,7 +174,7 @@ fn entry(v: &Value) -> Result<Alias, AliasFault> {
 
 /// A scalar as its YAML text, for a fault that quotes what was written.
 fn written(v: &Value) -> String {
-    serde_yaml::to_string(v)
+    crate::yaml::to_string(v)
         .map(|s| s.trim_end().to_string())
         .unwrap_or_default()
 }

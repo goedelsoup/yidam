@@ -44,16 +44,18 @@ pub(super) fn loaded_class(name: &str, yaml: &str) -> (tempfile::TempDir, Vec<Cl
 /// [`Class::description`] cannot disagree. A literal with an empty `text` would let a
 /// prose check written against this helper pass while reading nothing.
 pub(super) fn class(rel: &str, description: &str) -> Class {
-    let mut m = serde_yaml::Mapping::new();
+    let mut m = yidam_core::yaml::Mapping::new();
     m.insert("description".into(), description.into());
     // Declares an inbound edge, so instances are expected to be pointed at. The
     // source-class arm is exercised by `orphan_in`'s own tests.
     m.insert(
         "edges".into(),
-        serde_yaml::from_str("- relationship: cited-by\n  target: concept\n  direction: in\n")
-            .unwrap(),
+        yidam_core::yaml::from_str(
+            "- relationship: cited-by\n  target: concept\n  direction: in\n",
+        )
+        .unwrap(),
     );
-    Class::parse(rel, serde_yaml::to_string(&m).unwrap())
+    Class::parse(rel, yidam_core::yaml::to_string(&m).unwrap())
 }
 
 // ── the class contract ────────────────────────────────────────────────────

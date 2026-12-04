@@ -490,10 +490,10 @@ fn check_pred(
     // arm's own "is not a number" is the rejection.
     let as_yaml = match declared {
         "number" => match crate::cmd::lint::checks::numeric_value(&pred.value) {
-            Some(n) => serde_yaml::Value::Number(serde_yaml::Number::from(n)),
-            None => serde_yaml::Value::String(pred.value.clone()),
+            Some(n) => yidam_core::yaml::Value::Number(yidam_core::yaml::Number::from(n)),
+            None => yidam_core::yaml::Value::String(pred.value.clone()),
         },
-        _ => serde_yaml::Value::String(pred.value.clone()),
+        _ => yidam_core::yaml::Value::String(pred.value.clone()),
     };
     let bad = crate::cmd::lint::checks::property_type_violation(declared, &as_yaml);
     match (pred.op, bad) {
@@ -865,7 +865,7 @@ mod tests {
     /// [`Class::parse`] exists to prevent, and one field behind the real one for as long as it
     /// stood.
     fn class(text: &str) -> Class {
-        let name = serde_yaml::from_str::<serde_yaml::Value>(text)
+        let name = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(text)
             .ok()
             .and_then(|v| v.get("class")?.as_str().map(str::to_string))
             .unwrap_or_default();

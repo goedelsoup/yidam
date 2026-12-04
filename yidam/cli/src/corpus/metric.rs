@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use serde_yaml::Value;
+use yidam_core::yaml::Value;
 
 use super::Class;
 
@@ -183,7 +183,7 @@ fn written(v: &Value) -> String {
 }
 
 /// A key's value, with a null read as absent.
-fn key<'a>(entry: &'a serde_yaml::Mapping, k: &str) -> Option<&'a Value> {
+fn key<'a>(entry: &'a yidam_core::yaml::Mapping, k: &str) -> Option<&'a Value> {
     entry.get(k).filter(|v| !v.is_null())
 }
 
@@ -195,7 +195,7 @@ enum Reference {
     Unnamable(String),
 }
 
-fn reference(entry: &serde_yaml::Mapping, k: &str) -> Reference {
+fn reference(entry: &yidam_core::yaml::Mapping, k: &str) -> Reference {
     match key(entry, k) {
         None => Reference::Absent,
         Some(Value::String(s)) if s.trim().is_empty() => Reference::Absent,

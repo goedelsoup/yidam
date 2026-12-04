@@ -86,11 +86,11 @@ pub(crate) fn node_scalars(node: &Node, name: &str) -> Vec<String> {
     property(node, name).map(scalars).unwrap_or_default()
 }
 
-fn property<'a>(node: &'a Node, name: &str) -> Option<&'a serde_yaml::Value> {
+fn property<'a>(node: &'a Node, name: &str) -> Option<&'a yidam_core::yaml::Value> {
     node.inst
         .properties
         .as_ref()?
-        .get(serde_yaml::Value::String(name.to_string()))
+        .get(yidam_core::yaml::Value::String(name.to_string()))
 }
 
 /// A property value as text, for comparison.
@@ -98,13 +98,13 @@ fn property<'a>(node: &'a Node, name: &str) -> Option<&'a serde_yaml::Value> {
 /// A sequence is *not* flattened into one string: `claim_tag: [open]` is legal YAML that the
 /// claim counter reads as one claim per element, and `property_type_violation` accepts it.
 /// A predicate matches if **any** element matches, so the caller gets the elements.
-fn scalars(value: &serde_yaml::Value) -> Vec<String> {
+fn scalars(value: &yidam_core::yaml::Value) -> Vec<String> {
     match value {
-        serde_yaml::Value::Sequence(items) => items.iter().flat_map(scalars).collect(),
-        serde_yaml::Value::String(s) => vec![s.clone()],
-        serde_yaml::Value::Bool(b) => vec![b.to_string()],
-        serde_yaml::Value::Number(n) => vec![n.to_string()],
-        serde_yaml::Value::Null => vec![],
+        yidam_core::yaml::Value::Sequence(items) => items.iter().flat_map(scalars).collect(),
+        yidam_core::yaml::Value::String(s) => vec![s.clone()],
+        yidam_core::yaml::Value::Bool(b) => vec![b.to_string()],
+        yidam_core::yaml::Value::Number(n) => vec![n.to_string()],
+        yidam_core::yaml::Value::Null => vec![],
         _ => vec![],
     }
 }
@@ -456,12 +456,15 @@ mod tests {
     fn node(
         rel: &str,
         class: &str,
-        props: &[(&str, serde_yaml::Value)],
+        props: &[(&str, yidam_core::yaml::Value)],
         links: &[(&str, &str)],
     ) -> Node {
-        let mut mapping = serde_yaml::Mapping::new();
+        let mut mapping = yidam_core::yaml::Mapping::new();
         for (name, value) in props {
-            mapping.insert(serde_yaml::Value::String(name.to_string()), value.clone());
+            mapping.insert(
+                yidam_core::yaml::Value::String(name.to_string()),
+                value.clone(),
+            );
         }
         Node {
             path: PathBuf::from(format!("/r/.yidam/corpus/{rel}")),
@@ -500,8 +503,8 @@ mod tests {
         }
     }
 
-    fn text(s: &str) -> serde_yaml::Value {
-        serde_yaml::Value::String(s.to_string())
+    fn text(s: &str) -> yidam_core::yaml::Value {
+        yidam_core::yaml::Value::String(s.to_string())
     }
 
     /// What `id_of` writes for a node at `rel`, with the corpus directory `corpus_dir`. The
@@ -721,10 +724,10 @@ mod tests {
     #[test]
     fn a_list_valued_property_matches_if_any_element_does() {
         let mut nodes = corpus();
-        let mut mapping = serde_yaml::Mapping::new();
+        let mut mapping = yidam_core::yaml::Mapping::new();
         mapping.insert(
             text("claim_tag"),
-            serde_yaml::Value::Sequence(vec![text("open"), text("verified")]),
+            yidam_core::yaml::Value::Sequence(vec![text("open"), text("verified")]),
         );
         nodes[0].inst.properties = Some(mapping);
         let q = super::super::lang::parse("concept[claim_tag=open]").unwrap();
@@ -925,9 +928,9 @@ mod tests {
             ]
         );
         let mut nodes = tenures();
-        let mut mapping = serde_yaml::Mapping::new();
+        let mut mapping = yidam_core::yaml::Mapping::new();
         mapping.insert(text("began"), text("1885-01-05"));
-        mapping.insert(text("ended"), serde_yaml::Value::Null);
+        mapping.insert(text("ended"), yidam_core::yaml::Value::Null);
         nodes[0].inst.properties = Some(mapping);
         let q = super::super::lang::parse("tenure[ended?]").unwrap();
         let checked = Checked {
@@ -999,8 +1002,8 @@ mod tests {
 
     // ── ordering a number (#1030) ─────────────────────────────────────────────
 
-    fn number(n: f64) -> serde_yaml::Value {
-        serde_yaml::Value::Number(serde_yaml::Number::from(n))
+    fn number(n: f64) -> yidam_core::yaml::Value {
+        yidam_core::yaml::Value::Number(yidam_core::yaml::Number::from(n))
     }
 
     /// Three reaches whose lengths sort one way as numbers and the other as text, plus one

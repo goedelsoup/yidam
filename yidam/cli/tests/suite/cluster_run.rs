@@ -26,7 +26,6 @@ use std::process::Command;
 
 use common::git::{git, out, succeeded};
 use common::Example;
-use serde::Deserialize as _;
 use serde_json::{json, Value};
 
 /// A corpus, the bare remote it pushes to, a vault directory, and a workspace for records.
@@ -377,8 +376,8 @@ fn pinned_image() -> String {
 }
 
 /// The receipt committed on `main` for `step`.
-fn committed_receipt(c: &Cluster, step: &str) -> serde_yaml::Value {
-    serde_yaml::from_str(&out(
+fn committed_receipt(c: &Cluster, step: &str) -> yidam_core::yaml::Value {
+    yidam_core::yaml::from_str(&out(
         &c.remote(),
         &["show", &format!("refs/heads/main:.yidam/runs/{step}.yml")],
     ))
@@ -966,7 +965,7 @@ fn a_minted_token_is_never_written_to_a_record_a_receipt_or_stdout() {
     let receipt = committed_receipt(&c, "travel-tier");
     leaked(
         "the receipt",
-        serde_yaml::to_string(&receipt).unwrap().as_bytes(),
+        yidam_core::yaml::to_string(&receipt).unwrap().as_bytes(),
     );
     let objects = common::git::raw(&c.remote(), &["cat-file", "--batch-all-objects", "--batch"]);
     assert!(objects.status.success());
@@ -1457,7 +1456,7 @@ fn a_run_that_proposes_and_lands_owes_nothing_after() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let workflow: serde_yaml::Value = serde_yaml::from_slice(&o.stdout).unwrap();
+    let workflow: yidam_core::yaml::Value = yidam_core::yaml::from_slice(&o.stdout).unwrap();
     let ours = ["travel-tier", "zone-count", "disclosure-envelope"];
     let order: Vec<String> = workflow["spec"]["templates"]
         .as_sequence()
@@ -1621,7 +1620,7 @@ fn the_workflow_runs_every_builtin_ahead_of_the_manifest() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let doc: Value = serde_yaml::from_slice(&o.stdout).unwrap();
+    let doc: Value = yidam_core::yaml::from_slice(&o.stdout).unwrap();
     let steps: Vec<String> = doc["spec"]["templates"][0]["dag"]["tasks"]
         .as_array()
         .unwrap()
@@ -1705,12 +1704,12 @@ impl Named {
 /// Walked from the parsed document rather than searched for in its text, so a name in a
 /// comment is not a name in the manifest, and `yidam-a-git-write` is not mistaken for a
 /// match of `yidam-a-git`.
-fn named_objects(doc: &serde_yaml::Value) -> Vec<Named> {
+fn named_objects(doc: &yidam_core::yaml::Value) -> Vec<Named> {
     let mut found = Vec::new();
     let mut stack = vec![doc];
     while let Some(v) = stack.pop() {
         match v {
-            serde_yaml::Value::Mapping(m) => {
+            yidam_core::yaml::Value::Mapping(m) => {
                 // Argo's, and named by no field: a spec that keeps the token from its pods
                 // mounts `<executor account>.service-account-token` into the executor, and the
                 // pod waits in `Init` until that secret exists (#1237).
@@ -1728,7 +1727,7 @@ fn named_objects(doc: &serde_yaml::Value) -> Vec<Named> {
                     match (field, v) {
                         (
                             "serviceAccountName" | "secretName" | "claimName",
-                            serde_yaml::Value::String(name),
+                            yidam_core::yaml::Value::String(name),
                         ) => found.push(Named {
                             field: field.to_string(),
                             name: name.clone(),
@@ -1749,7 +1748,7 @@ fn named_objects(doc: &serde_yaml::Value) -> Vec<Named> {
                     stack.push(v);
                 }
             }
-            serde_yaml::Value::Sequence(s) => stack.extend(s),
+            yidam_core::yaml::Value::Sequence(s) => stack.extend(s),
             _ => {}
         }
     }
@@ -1779,7 +1778,7 @@ fn two_corpora_in_one_namespace_share_no_named_object() {
 
     // On push and on a cron, so the Sensor's account, the webhook secret, the objects' own
     // names and the mutex are compared too (#1235).
-    let generate = |dir: &Path| -> serde_yaml::Value {
+    let generate = |dir: &Path| -> yidam_core::yaml::Value {
         let o = crate::common::yidam()
             .current_dir(dir)
             .args([
@@ -1805,15 +1804,15 @@ fn two_corpora_in_one_namespace_share_no_named_object() {
             String::from_utf8_lossy(&o.stderr)
         );
         let text = String::from_utf8(o.stdout).unwrap();
-        serde_yaml::Value::Sequence(
-            serde_yaml::Deserializer::from_str(&text)
-                .map(|d| serde_yaml::Value::deserialize(d).expect("the manifest parses"))
+        yidam_core::yaml::Value::Sequence(
+            yidam_core::yaml::documents(&text)
+                .map(|d| d.expect("the manifest parses"))
                 .collect(),
         )
     };
     // What a manifest names, and what it is itself named and locks: an EventSource or a
     // mutex two corpora shared would be one corpus's push running the other's chain.
-    let own = |docs: &serde_yaml::Value| -> Vec<Named> {
+    let own = |docs: &yidam_core::yaml::Value| -> Vec<Named> {
         let mut found = named_objects(docs);
         for d in docs.as_sequence().unwrap() {
             let name = d["metadata"]["name"].as_str().map(str::to_string);
@@ -1917,7 +1916,7 @@ fn a_declared_name_overrides_the_derived_one() {
 
     let o = generate("git_write = \"streamflow-lander\"");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let doc: serde_yaml::Value = serde_yaml::from_slice(&o.stdout).unwrap();
+    let doc: yidam_core::yaml::Value = yidam_core::yaml::from_slice(&o.stdout).unwrap();
     let found = named_objects(&doc);
     let mounts = |name: &str| {
         found
@@ -1982,7 +1981,7 @@ fn a_capability_bounds_reach_only_its_own_step_pod() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let doc: serde_yaml::Value = serde_yaml::from_slice(&o.stdout).unwrap();
+    let doc: yidam_core::yaml::Value = yidam_core::yaml::from_slice(&o.stdout).unwrap();
     let templates = doc["spec"]["templates"].as_sequence().unwrap();
     let template = |name: &str| {
         templates
@@ -2106,8 +2105,8 @@ fn the_documented_workflow_is_what_the_generator_writes() {
         );
         let actual = String::from_utf8_lossy(&o.stdout).to_string();
         common::golden::assert(&dir.join(file), &actual);
-        for doc in serde_yaml::Deserializer::from_str(&actual) {
-            Value::deserialize(doc).unwrap_or_else(|e| panic!("{file} is not YAML: {e}"));
+        for doc in yidam_core::yaml::documents(&actual) {
+            doc.unwrap_or_else(|e| panic!("{file} is not YAML: {e}"));
         }
     }
 }
@@ -2116,7 +2115,7 @@ fn the_documented_workflow_is_what_the_generator_writes() {
 /// below treats an optional secret as one the overlay need not create.
 #[test]
 fn every_form_a_pod_names_an_object_by_is_read() {
-    let spec: serde_yaml::Value = serde_yaml::from_str(
+    let spec: yidam_core::yaml::Value = yidam_core::yaml::from_str(
         "serviceAccountName: sa\n\
          volumes:\n\
          - {name: a, secret: {secretName: s}}\n\
@@ -2168,7 +2167,7 @@ fn copy_tree(from: &Path, to: &Path) {
 /// `kustomize build` of the overlay `name` under `yidam/cluster/overlays/`, from a copy with a
 /// placeholder at every path its secret generators read. The paths are read off the generators rather than listed here,
 /// so a key added to a secret is written too.
-fn build_overlay(name: &str) -> Vec<serde_yaml::Value> {
+fn build_overlay(name: &str) -> Vec<yidam_core::yaml::Value> {
     let tmp = tempfile::tempdir().unwrap();
     copy_tree(&common::repo_root().join("yidam/cluster"), tmp.path());
     // Every kustomization's generators, since an overlay layered on streamflow's builds
@@ -2182,12 +2181,15 @@ fn build_overlay(name: &str) -> Vec<serde_yaml::Value> {
             continue;
         }
         let dir = entry.path().parent().unwrap();
-        let k: serde_yaml::Value =
-            serde_yaml::from_str(&std::fs::read_to_string(entry.path()).unwrap()).unwrap();
+        let k: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&std::fs::read_to_string(entry.path()).unwrap()).unwrap();
         for g in k["secretGenerator"].as_sequence().into_iter().flatten() {
             let files = g["files"].as_sequence().into_iter().flatten();
             let envs = g["envs"].as_sequence().into_iter().flatten();
-            for f in files.chain(envs).filter_map(serde_yaml::Value::as_str) {
+            for f in files
+                .chain(envs)
+                .filter_map(yidam_core::yaml::Value::as_str)
+            {
                 let path = dir.join(f.rsplit_once('=').map_or(f, |(_, p)| p));
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                 std::fs::write(&path, "placeholder\n").unwrap();
@@ -2217,14 +2219,14 @@ fn build_overlay(name: &str) -> Vec<serde_yaml::Value> {
         String::from_utf8_lossy(&o.stderr)
     );
     let text = String::from_utf8(o.stdout).unwrap();
-    serde_yaml::Deserializer::from_str(&text)
-        .map(|doc| serde_yaml::Value::deserialize(doc).unwrap())
+    yidam_core::yaml::documents(&text)
+        .map(Result::unwrap)
         .collect()
 }
 
 /// A manifest in the streamflow overlay, parsed.
-fn overlay_manifest(file: &str) -> serde_yaml::Value {
-    serde_yaml::from_str(&std::fs::read_to_string(overlay().join(file)).unwrap()).unwrap()
+fn overlay_manifest(file: &str) -> yidam_core::yaml::Value {
+    yidam_core::yaml::from_str(&std::fs::read_to_string(overlay().join(file)).unwrap()).unwrap()
 }
 
 /// #1229. Deploying a corpus was `argo-rbac.yml` under a `sed`, two `kubectl create secret`
@@ -2241,15 +2243,15 @@ fn the_overlay_creates_what_the_workflow_mounts_and_nothing_else() {
     use std::collections::BTreeSet;
 
     let built = build_overlay("streamflow");
-    let kind = |v: &serde_yaml::Value| v["kind"].as_str().unwrap_or_default().to_string();
-    let name = |v: &serde_yaml::Value| {
+    let kind = |v: &yidam_core::yaml::Value| v["kind"].as_str().unwrap_or_default().to_string();
+    let name = |v: &yidam_core::yaml::Value| {
         v["metadata"]["name"]
             .as_str()
             .unwrap_or_default()
             .to_string()
     };
 
-    let crons: Vec<&serde_yaml::Value> =
+    let crons: Vec<&yidam_core::yaml::Value> =
         built.iter().filter(|v| kind(v) == "CronWorkflow").collect();
     assert_eq!(crons.len(), 1, "the overlay should deploy one CronWorkflow");
     let cron = crons[0];
@@ -2263,13 +2265,13 @@ fn the_overlay_creates_what_the_workflow_mounts_and_nothing_else() {
 
     // #1232: the policies arrive as generated. A prefix reaching them would rename them, and
     // a label transformer would widen what they select.
-    let policies: Vec<&serde_yaml::Value> = built
+    let policies: Vec<&yidam_core::yaml::Value> = built
         .iter()
         .filter(|v| kind(v) == "NetworkPolicy")
         .collect();
     let text = std::fs::read_to_string(overlay().join("streamflow.netpol.yml")).unwrap();
-    let generated: Vec<serde_yaml::Value> = serde_yaml::Deserializer::from_str(&text)
-        .map(|d| serde_yaml::Value::deserialize(d).unwrap())
+    let generated: Vec<yidam_core::yaml::Value> = yidam_core::yaml::documents(&text)
+        .map(Result::unwrap)
         .collect();
     assert!(!generated.is_empty());
     for g in &generated {
@@ -2332,7 +2334,7 @@ fn the_overlay_creates_what_the_workflow_mounts_and_nothing_else() {
         .filter(|v| kind(v) == "Role")
         .map(name)
         .collect();
-    let bindings: Vec<&serde_yaml::Value> =
+    let bindings: Vec<&yidam_core::yaml::Value> =
         built.iter().filter(|v| kind(v) == "RoleBinding").collect();
     assert_eq!(bindings.len(), 1, "the overlay should bind one role");
     let b = bindings[0];
@@ -2370,7 +2372,7 @@ fn the_overlay_creates_what_the_workflow_mounts_and_nothing_else() {
 
     // A git secret holds the files its pod reads out of the mount. The file names come from
     // the workflow's own ssh command, not from a list here.
-    let text = serde_yaml::to_string(cron).unwrap();
+    let text = yidam_core::yaml::to_string(cron).unwrap();
     let files: BTreeSet<&str> = text
         .split("/etc/yidam/git/")
         .skip(1)
@@ -2406,7 +2408,7 @@ fn the_overlay_creates_what_the_workflow_mounts_and_nothing_else() {
     }
 
     // #1238: the server is a pod of this corpus like any step, with nothing a step lacks.
-    let deployments: Vec<&serde_yaml::Value> =
+    let deployments: Vec<&yidam_core::yaml::Value> =
         built.iter().filter(|v| kind(v) == "Deployment").collect();
     assert_eq!(deployments.len(), 1, "the overlay should deploy one server");
     let serve = deployments[0];
@@ -2446,7 +2448,7 @@ fn the_overlay_creates_what_the_workflow_mounts_and_nothing_else() {
         .as_sequence()
         .into_iter()
         .flatten()
-        .filter_map(serde_yaml::Value::as_str)
+        .filter_map(yidam_core::yaml::Value::as_str)
         .collect();
     let bound = args
         .windows(2)
@@ -2479,7 +2481,8 @@ fn the_overlay_creates_what_the_workflow_mounts_and_nothing_else() {
             "the egress policy does not select the server"
         );
     }
-    let services: Vec<&serde_yaml::Value> = built.iter().filter(|v| kind(v) == "Service").collect();
+    let services: Vec<&yidam_core::yaml::Value> =
+        built.iter().filter(|v| kind(v) == "Service").collect();
     assert_eq!(services.len(), 1, "the overlay should deploy one Service");
     let svc = &services[0]["spec"];
     for (k, v) in svc["selector"].as_mapping().unwrap() {
@@ -2523,8 +2526,8 @@ fn the_on_push_overlay_adds_what_the_sensor_names_and_nothing_else() {
 
     let base = build_overlay("streamflow");
     let built = build_overlay("streamflow-on-push");
-    let kind = |v: &serde_yaml::Value| v["kind"].as_str().unwrap_or_default().to_string();
-    let name = |v: &serde_yaml::Value| {
+    let kind = |v: &yidam_core::yaml::Value| v["kind"].as_str().unwrap_or_default().to_string();
+    let name = |v: &yidam_core::yaml::Value| {
         v["metadata"]["name"]
             .as_str()
             .unwrap_or_default()
@@ -2538,7 +2541,7 @@ fn the_on_push_overlay_adds_what_the_sensor_names_and_nothing_else() {
             name(b)
         );
     }
-    let added: Vec<&serde_yaml::Value> = built.iter().filter(|v| !base.contains(v)).collect();
+    let added: Vec<&yidam_core::yaml::Value> = built.iter().filter(|v| !base.contains(v)).collect();
     let mut kinds: Vec<String> = added.iter().map(|v| kind(v)).collect();
     kinds.sort();
     assert_eq!(
@@ -2558,8 +2561,8 @@ fn the_on_push_overlay_adds_what_the_sensor_names_and_nothing_else() {
     // The generated objects arrive as generated: a prefix would rename them, and the Sensor's
     // `eventSourceName` would name nothing.
     let text = std::fs::read_to_string(on_push_overlay().join("streamflow.onpush.yml")).unwrap();
-    let generated: Vec<serde_yaml::Value> = serde_yaml::Deserializer::from_str(&text)
-        .map(|d| serde_yaml::Value::deserialize(d).unwrap())
+    let generated: Vec<yidam_core::yaml::Value> = yidam_core::yaml::documents(&text)
+        .map(Result::unwrap)
         .collect();
     assert_eq!(generated.len(), 2);
     for g in &generated {
@@ -2587,7 +2590,7 @@ fn the_on_push_overlay_adds_what_the_sensor_names_and_nothing_else() {
         binding["roleRef"]["name"].as_str(),
         Some(name(role).as_str())
     );
-    let rules: serde_yaml::Value = serde_yaml::from_str(
+    let rules: yidam_core::yaml::Value = yidam_core::yaml::from_str(
         "[{apiGroups: [argoproj.io], resources: [workflows], verbs: [create]}]",
     )
     .unwrap();
@@ -2632,7 +2635,7 @@ fn the_one_shot_workflow_names_what_the_cron_workflow_names() {
     let once = overlay_manifest("streamflow.workflow.yml");
     let cron = overlay_manifest("streamflow.cronworkflow.yml");
     assert!(once["metadata"]["generateName"].is_string());
-    let sorted = |v: &serde_yaml::Value| {
+    let sorted = |v: &yidam_core::yaml::Value| {
         let mut n = named_objects(v);
         n.sort();
         n.dedup();
@@ -2648,9 +2651,9 @@ fn the_one_shot_workflow_names_what_the_cron_workflow_names() {
 /// ended in Error rather than with nothing owed (#1237). Every edge names the phase it waits for.
 #[test]
 fn every_dependency_names_the_phase_it_waits_for() {
-    fn edges<'a>(v: &'a serde_yaml::Value, out: &mut Vec<(&'a str, &'a str)>) {
+    fn edges<'a>(v: &'a yidam_core::yaml::Value, out: &mut Vec<(&'a str, &'a str)>) {
         match v {
-            serde_yaml::Value::Mapping(m) => {
+            yidam_core::yaml::Value::Mapping(m) => {
                 if let (Some(name), Some(on)) = (
                     m.get("name").and_then(|n| n.as_str()),
                     m.get("depends").and_then(|d| d.as_str()),
@@ -2659,7 +2662,7 @@ fn every_dependency_names_the_phase_it_waits_for() {
                 }
                 m.values().for_each(|v| edges(v, out));
             }
-            serde_yaml::Value::Sequence(s) => s.iter().for_each(|v| edges(v, out)),
+            yidam_core::yaml::Value::Sequence(s) => s.iter().for_each(|v| edges(v, out)),
             _ => {}
         }
     }
@@ -2669,8 +2672,8 @@ fn every_dependency_names_the_phase_it_waits_for() {
         "../streamflow-on-push/streamflow.onpush.yml",
     ] {
         let text = std::fs::read_to_string(overlay().join(file)).unwrap();
-        let docs: Vec<serde_yaml::Value> = serde_yaml::Deserializer::from_str(&text)
-            .map(|d| serde::Deserialize::deserialize(d).unwrap())
+        let docs: Vec<yidam_core::yaml::Value> = yidam_core::yaml::documents(&text)
+            .map(Result::unwrap)
             .collect();
         let mut found = Vec::new();
         docs.iter().for_each(|d| edges(d, &mut found));
@@ -2744,7 +2747,7 @@ fn the_cron_workflow_schedules_as_a_list() {
     let schedules = cron["spec"]["schedules"]
         .as_sequence()
         .expect("`spec.schedules` is a list");
-    assert_eq!(schedules, &[serde_yaml::Value::from("0 6 * * *")]);
+    assert_eq!(schedules, &[yidam_core::yaml::Value::from("0 6 * * *")]);
 }
 
 // ── a gather as a cluster step (#1217) ────────────────────────────────────────

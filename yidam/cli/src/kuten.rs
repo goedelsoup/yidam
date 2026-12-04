@@ -434,7 +434,7 @@ pub struct QuestionPressure {
 #[serde(deny_unknown_fields)]
 struct PolicySlot {
     #[serde(default)]
-    proposes_overrides: Vec<serde_yaml::Value>,
+    proposes_overrides: Vec<yidam_core::yaml::Value>,
 }
 
 /// A kuten profile, as the vendored `kuten.yml` declares it.
@@ -486,7 +486,7 @@ impl Profile {
 impl Profile {
     /// Refuses a populated `policy` slot, and an unknown key under it. See [`PolicySlot`].
     pub fn parse(text: &str) -> anyhow::Result<Self> {
-        let profile: Self = serde_yaml::from_str(text)?;
+        let profile: Self = yidam_core::yaml::from_str(text)?;
         let proposed = profile
             .policy
             .as_ref()
@@ -510,7 +510,7 @@ pub struct Declaration {
 
 impl Declaration {
     pub fn parse(text: &str) -> anyhow::Result<Self> {
-        Ok(serde_yaml::from_str(text)?)
+        Ok(yidam_core::yaml::from_str(text)?)
     }
 }
 

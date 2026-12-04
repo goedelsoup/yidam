@@ -174,19 +174,19 @@ pub struct Class {
     /// list would make the whole class malformed and switch off every check that reads it.
     /// [`Class::metric_verdicts`] judges each entry, and `metric-declaration-invalid` reports
     /// the ones that fail.
-    pub metrics: Vec<serde_yaml::Value>,
+    pub metrics: Vec<yidam_core::yaml::Value>,
     /// The class's own `aliases:`, as written (RFC-0076): the other names the class itself
     /// goes by. `None` when the key is absent.
     ///
     /// **A loose value**, for [`Self::metrics`]' reason: a wrongly shaped list is one finding
     /// of `alias-declaration-invalid`, not a malformed class. [`Class::own_alias_verdicts`]
     /// reads it.
-    pub aliases: Option<serde_yaml::Value>,
+    pub aliases: Option<yidam_core::yaml::Value>,
     /// The `alias_properties:` declaration, as written (RFC-0076): the properties whose values
     /// are further names of each instance. `None` when the key is absent. Loose for the same
     /// reason; [`Class::alias_property_verdicts`] judges it and [`Class::alias_sources`] is the
     /// part every reader of an instance's aliases uses.
-    pub alias_properties: Option<serde_yaml::Value>,
+    pub alias_properties: Option<yidam_core::yaml::Value>,
     /// Why the bytes did not parse, when they did not. See [`super::parse_or_default`].
     ///
     /// **The arm this field exists for.** An unreadable instance produces findings that
@@ -300,8 +300,8 @@ pub struct ClassProperty {
 /// switches off every check that reads the declaration.
 fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     use serde::Deserialize;
-    Ok(match serde_yaml::Value::deserialize(d)? {
-        serde_yaml::Value::String(s) => s,
+    Ok(match yidam_core::yaml::Value::deserialize(d)? {
+        yidam_core::yaml::Value::String(s) => s,
         _ => String::new(),
     })
 }
@@ -404,7 +404,7 @@ pub struct ClassEdge {
     /// Kept as the raw value, not a string, so a value of the wrong shape survives the read
     /// for `edge-cardinality-invalid` to report. [`Class::edge_groups`] judges it.
     #[serde(default)]
-    pub cardinality: Option<serde_yaml::Value>,
+    pub cardinality: Option<yidam_core::yaml::Value>,
 }
 /// One class's edge declarations, which is all the source-class derivation reads.
 ///
@@ -608,21 +608,21 @@ struct ClassFields {
     /// `bfo_type:` for its whole life, and `additionalProperties: true` on the class body
     /// meant a corpus that believed it never heard otherwise. See #613.
     #[serde(default)]
-    bfo_type: Option<serde_yaml::Value>,
+    bfo_type: Option<yidam_core::yaml::Value>,
     #[serde(default)]
-    ufo_type: Option<serde_yaml::Value>,
+    ufo_type: Option<yidam_core::yaml::Value>,
     #[serde(default)]
     bfo_anchor: Option<String>,
     /// Any shape at all: a `metrics:` that is not a list reads as none, and is not a reason
     /// to call the class malformed. See [`Class::metrics`].
     #[serde(default)]
-    metrics: Option<serde_yaml::Value>,
+    metrics: Option<yidam_core::yaml::Value>,
     /// Any shape at all, for `metrics`' reason. See [`Class::aliases`].
     #[serde(default)]
-    aliases: Option<serde_yaml::Value>,
+    aliases: Option<yidam_core::yaml::Value>,
     /// Any shape at all. See [`Class::alias_properties`].
     #[serde(default)]
-    alias_properties: Option<serde_yaml::Value>,
+    alias_properties: Option<yidam_core::yaml::Value>,
 }
 /// A class's foundational alignment: which upper ontology, which type in it, and optionally
 /// the IRI that type has there.
@@ -720,7 +720,7 @@ impl Class {
             .flatten()
             .collect(),
             metrics: match fields.metrics {
-                Some(serde_yaml::Value::Sequence(entries)) => entries,
+                Some(yidam_core::yaml::Value::Sequence(entries)) => entries,
                 _ => vec![],
             },
             aliases: fields.aliases,

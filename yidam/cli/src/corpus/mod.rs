@@ -59,7 +59,7 @@ pub(crate) use source::*;
 /// A YAML document read into `T`, and the reason if it could not be.
 ///
 /// **The one place the corpus model turns bytes into a record**, and it is one place because it
-/// was five — each of them `serde_yaml::from_str(&text).unwrap_or_default()`, each of them
+/// was five — each of them `yidam_core::yaml::from_str(&text).unwrap_or_default()`, each of them
 /// turning a file nobody could read into an *empty* record that the checks then read as fact.
 /// One unclosed quote in an instance produced eight findings across six checks, the first of
 /// which said the file declared no `class:` about a file whose first line is a `class:` field.
@@ -80,7 +80,7 @@ pub(crate) use source::*;
 pub(crate) fn parse_or_default<T: Default + serde::de::DeserializeOwned>(
     text: &str,
 ) -> (T, Option<String>) {
-    match serde_yaml::from_str(text) {
+    match yidam_core::yaml::from_str(text) {
         Ok(parsed) => (parsed, None),
         Err(e) => (T::default(), Some(e.to_string())),
     }

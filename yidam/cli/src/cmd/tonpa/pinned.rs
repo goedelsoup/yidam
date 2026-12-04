@@ -311,7 +311,7 @@ pub fn materialize(
     };
     std::fs::write(
         dest.join("manifest.yml"),
-        serde_yaml::to_string(&manifest).context("serialising manifest.yml")?,
+        yidam_core::yaml::to_string(&manifest).context("serialising manifest.yml")?,
     )?;
     if let Some((_, bytes, _, file)) = &export {
         if let Some(parent) = file.parent() {

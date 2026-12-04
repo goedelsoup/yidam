@@ -370,8 +370,9 @@ fn every_editor_type_checks_with_one_typescript_major() {
 /// holds a version finds it and stops there.
 #[test]
 fn every_dependabot_ignore_names_something_that_exists() {
-    let config: serde_yaml::Value =
-        serde_yaml::from_str(&read(".github/dependabot.yml")).expect("dependabot.yml is not YAML");
+    let config: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&read(".github/dependabot.yml"))
+            .expect("dependabot.yml is not YAML");
     let updates = config["updates"]
         .as_sequence()
         .expect("dependabot.yml declares no `updates`");
@@ -449,8 +450,9 @@ fn every_dependabot_ignore_names_something_that_exists() {
 /// such exemption — a `package.json` with no dependencies has no lockfile to track.
 #[test]
 fn every_lockfile_is_one_dependabot_resolves_or_has_no_registry_dependency() {
-    let config: serde_yaml::Value =
-        serde_yaml::from_str(&read(".github/dependabot.yml")).expect("dependabot.yml is not YAML");
+    let config: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&read(".github/dependabot.yml"))
+            .expect("dependabot.yml is not YAML");
     let updates = config["updates"]
         .as_sequence()
         .expect("dependabot.yml declares no `updates`");
