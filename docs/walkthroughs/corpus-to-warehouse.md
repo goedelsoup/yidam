@@ -232,13 +232,6 @@ example declares one calculator that reads them together, in
 [`placement.sh`](../../examples/cloud-inventory/.yidam/capabilities/placement.sh) is handed
 the corpus as `yidam` parsed it and writes one row per instance:
 
-<!-- transcript-setup -->
-```sh
-# The output below names the branch. `git init` calls it `main` or `master`, depending on
-# `init.defaultBranch`; this page records `main`.
-git branch -M main
-```
-
 ```console
 $ yidam run placement
 yidam run — 1 step(s) in dependency order at e237b53
