@@ -85,9 +85,24 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
         &std::fs::read_to_string(basic().join("expected/graph.json")).unwrap(),
     )
     .unwrap();
+    // `review` names a commit the golden redacts, and is `report_goldens`' to pin (RFC-0077 §5).
+    let without_review = |mut c: serde_json::Value| {
+        let mut stack = vec![&mut c];
+        while let Some(v) = stack.pop() {
+            match v {
+                serde_json::Value::Object(m) => {
+                    m.remove("review");
+                    stack.extend(m.values_mut());
+                }
+                serde_json::Value::Array(a) => stack.extend(a.iter_mut()),
+                _ => {}
+            }
+        }
+        c
+    };
     assert_eq!(
-        class(&doc, "concept"),
-        class(&golden, "concept"),
+        without_review(class(&doc, "concept").clone()),
+        without_review(class(&golden, "concept").clone()),
         "a class declaring neither key is what the golden pins"
     );
 

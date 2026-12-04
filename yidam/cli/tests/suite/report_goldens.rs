@@ -193,7 +193,9 @@ fn redact(out: &str, root: &Path) -> String {
             &format!("\"commit\": \"{}\"", env!("YIDAM_BUILD_COMMIT")),
             "\"commit\": \"<COMMIT>\"",
         );
-    redact_features(&redact_first_commit(&redact_conditional_checks(&redacted)))
+    redact_features(&redact_review_commit(&redact_first_commit(
+        &redact_conditional_checks(&redacted),
+    )))
 }
 
 /// Drop the checks whose *presence* in the report depends on the build, so one golden is the
@@ -269,6 +271,31 @@ fn redact_first_commit(out: &str) -> String {
         let end = after + rest[after..].find('"').unwrap_or(0);
         result.push_str(&rest[..after]);
         result.push_str("<FIRST_COMMIT>");
+        rest = &rest[end..];
+    }
+    result.push_str(rest);
+    result
+}
+
+/// Collapse the `commit` inside every `review` object — the commit that wrote a declaration
+/// — to a placeholder, for [`redact_first_commit`]'s reason: the fixture's shas are
+/// reproducible, an opaque forty hex characters moves whenever `stage.toml` gains an earlier
+/// commit, and pinning one would say nothing about whether it is the right one. What the
+/// graph report holds is the `state` beside it; that the commit is the writer's is asserted
+/// against `git rev-parse` by `review.rs`'s own tests (RFC-0077 §5).
+fn redact_review_commit(out: &str) -> String {
+    let (open, key) = ("\"review\": {", "\"commit\": \"");
+    let mut result = String::with_capacity(out.len());
+    let mut rest = out;
+    while let Some(start) = rest.find(open) {
+        let from = start + open.len();
+        let Some(at) = rest[from..].find(key) else {
+            break;
+        };
+        let after = from + at + key.len();
+        let end = after + rest[after..].find('"').unwrap_or(0);
+        result.push_str(&rest[..after]);
+        result.push_str("<REVIEW_COMMIT>");
         rest = &rest[end..];
     }
     result.push_str(rest);

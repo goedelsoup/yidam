@@ -25,7 +25,7 @@ use serde_yaml::Value;
 use crate::corpus::Class;
 
 /// The three words a writer commit reads as. Serialized lowercase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum ReviewState {
     /// A yidam tool authored the writer: its author email's domain is `yidam`, or its message
@@ -39,7 +39,7 @@ pub(crate) enum ReviewState {
 }
 
 /// A declaration's review: the word, and the commit that wrote its present content.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Review {
     pub state: ReviewState,
     /// The writer's full object name. Never abbreviated: an abbreviation's length varies by
@@ -82,19 +82,11 @@ pub(crate) struct ClassReview {
 }
 
 impl ClassReview {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the graph report step of RFC-0077")
-    )]
     /// The class's own review, which speaks for its `label` and `description` only.
     pub(crate) fn class(&self) -> Option<&Review> {
         self.class.as_ref()
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the graph report step of RFC-0077")
-    )]
     /// The review of the property named `name`.
     pub(crate) fn property(&self, name: &str) -> Option<&Review> {
         self.properties.get(name)

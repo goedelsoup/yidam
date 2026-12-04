@@ -989,6 +989,19 @@ export interface YidamReportEnvelope {
     class: string;
     label: string;
     description: string;
+    /**
+     * What git history says of a class's own `label` and `description`; it says nothing of the properties and edges below it, which carry their own, emitted only where history can say (RFC-0077 §5): absent, never null, outside a git repository, in a shallow clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0077 §6).
+     */
+    review?: {
+      /**
+       * `drafted` (a yidam tool authored the writer commit), `attested` (the writer is signed by a key the reading clone trusts and no `electors.md` seat binds) or `unattested`. A plain string and not an `enum`, so a fourth word added later does not make a validating consumer refuse the report.
+       */
+      state: string;
+      /**
+       * The writer's full 40-hex object name, never abbreviated.
+       */
+      commit: string;
+    };
     properties: {
       name: string;
       /**
@@ -1004,6 +1017,19 @@ export interface YidamReportEnvelope {
        * What `missing-property` does when an instance omits this property: `gates` for a property declared `required: true` (an error that fails CI), `reported` for one whose class says nothing about `required` (a warning), and `licensed` for one declared `required: false` (not reported at all). It exists because `required` folds the last two into one `false`, and a client labelling every `false` property as reported was wrong about the licensed ones (#1155). It names the verdict rather than the declaration, so a client never re-derives the check's rule. Always emitted, for `required`'s reason: absent means the binary predates the field, and a client falls back to `required`.
        */
       omission?: "gates" | "reported" | "licensed";
+      /**
+       * What git history says of a property's declaration, emitted only where history can say (RFC-0077 §5): absent, never null, outside a git repository, in a shallow clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0077 §6).
+       */
+      review?: {
+        /**
+         * `drafted` (a yidam tool authored the writer commit), `attested` (the writer is signed by a key the reading clone trusts and no `electors.md` seat binds) or `unattested`. A plain string and not an `enum`, so a fourth word added later does not make a validating consumer refuse the report.
+         */
+        state: string;
+        /**
+         * The writer's full 40-hex object name, never abbreviated.
+         */
+        commit: string;
+      };
     }[];
     edges: {
       relationship: string;
@@ -1020,6 +1046,19 @@ export interface YidamReportEnvelope {
        * The edge's `cardinality:` as written, emitted only when the edge declares one (RFC-0072 §5). What the file says, not what `lint` thinks of it: a value outside `one`, `zero-or-one`, `one-or-more` and `many`, or one that disagrees with another entry of its group, is shown as written, and whether it bounds anything is `edge-cardinality-invalid`'s answer. A value that is not a string is not emitted, as every reader of the key reads it as absent.
        */
       cardinality?: string;
+      /**
+       * What git history says of an edge's declaration, emitted only where history can say (RFC-0077 §5): absent, never null, outside a git repository, in a shallow clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0077 §6).
+       */
+      review?: {
+        /**
+         * `drafted` (a yidam tool authored the writer commit), `attested` (the writer is signed by a key the reading clone trusts and no `electors.md` seat binds) or `unattested`. A plain string and not an `enum`, so a fourth word added later does not make a validating consumer refuse the report.
+         */
+        state: string;
+        /**
+         * The writer's full 40-hex object name, never abbreviated.
+         */
+        commit: string;
+      };
     }[];
     /**
      * The class's `metrics:` entries the reader kept, in declaration order, emitted only when there is at least one (RFC-0071 §5). Kept is not valid: an entry is here when it is a mapping whose `name` is a string not empty after trimming, whether or not `metric-declaration-invalid` reports it, so a consumer sees what the lint sees. Every key but `unit` is the entry's own, as written, and is omitted when the entry does not declare it as a string.
