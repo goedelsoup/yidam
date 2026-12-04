@@ -317,30 +317,35 @@ impl History {
 /// declarations here either. Content is the parsed YAML value: comments, whitespace, key order
 /// within an entry and the entry's place in its list do not count.
 fn declarations(rel: &str, text: &str) -> Option<Decls> {
-    if Class::parse(rel, text).malformed.is_some() {
+    let class = Class::parse(rel, text);
+    if class.malformed.is_some() {
         return None;
     }
     let doc: Value = serde_yaml::from_str(text).ok()?;
     let field = |name: &str| doc.get(name).cloned().unwrap_or(Value::Null);
+    let entries = |name: &str| match doc.get(name) {
+        Some(Value::Sequence(entries)) => entries.as_slice(),
+        _ => &[],
+    };
 
     let mut found: Vec<(DeclKey, Value)> = vec![(
         DeclKey::Class,
         Value::Sequence(vec![field("label"), field("description")]),
     )];
-    if let Some(Value::Sequence(entries)) = doc.get("properties") {
-        for e in entries {
-            found.push((DeclKey::Property(scalar(e.get("name"))), e.clone()));
-        }
+    // The key is the class reader's own reading of the entry, paired with it by position, so
+    // a surface that holds a `Class` asks with the words this was filed under. A second
+    // reading of the raw value would agree on every string and differ on what is not one:
+    // `target: 0x10` is `0x10` to the reader and `16` to a YAML number (#2100).
+    for (p, e) in class.properties.iter().zip(entries("properties")) {
+        found.push((DeclKey::Property(p.name.clone()), e.clone()));
     }
-    if let Some(Value::Sequence(entries)) = doc.get("edges") {
-        for e in entries {
-            let key = EdgeKey {
-                relationship: scalar(e.get("relationship")),
-                target: scalar(e.get("target")),
-                direction: scalar(e.get("direction")),
-            };
-            found.push((DeclKey::Edge(key), e.clone()));
-        }
+    for (c, e) in class.edges.iter().zip(entries("edges")) {
+        let key = EdgeKey {
+            relationship: c.relationship.clone(),
+            target: c.target.clone(),
+            direction: c.direction.clone().unwrap_or_default(),
+        };
+        found.push((DeclKey::Edge(key), e.clone()));
     }
 
     let mut count: HashMap<&DeclKey, usize> = HashMap::new();
@@ -358,17 +363,6 @@ fn declarations(rel: &str, text: &str) -> Option<Decls> {
             .filter(|(k, _)| !shared.contains(k))
             .collect(),
     )
-}
-
-/// A key field as a string. Absent or null is the empty string.
-fn scalar(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(other) => serde_yaml::to_string(other)
-            .map(|s| s.trim_end().to_string())
-            .unwrap_or_default(),
-    }
 }
 
 /// What git says about one writer commit.

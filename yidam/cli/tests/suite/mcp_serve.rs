@@ -2569,3 +2569,48 @@ fn licensed_edges_carries_the_review_history_reads_and_omits_it_where_history_ca
         edge("relates-to")
     );
 }
+
+/// An edge whose `target` is not a string still carries the review history gives it (#2100).
+///
+/// The answer's `target` is yidam-core's reading, which holds every such value as the empty
+/// string and so answers `null`; the review is the CLI reader's, which keeps the value as
+/// written. Two of these edges share a relationship and a direction: read as yidam-core reads
+/// them they are one key, and each would cost the other its review.
+#[test]
+fn licensed_edges_reviews_an_edge_whose_target_is_not_a_string() {
+    let repo = stage_corpus("corpus");
+    let root = repo.path();
+    let file = root.join(".yidam/corpus/concept.ont.yml");
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.push_str(
+        "  - relationship: counts\n    target: 42\n    direction: out\n\
+         \x20 - relationship: counts\n    target: 0x10\n    direction: out\n\
+         \x20 - relationship: affirms\n    target: true\n    direction: out\n",
+    );
+    std::fs::write(&file, &text).unwrap();
+    common::git::git(root, &["add", "-A"]);
+    common::git::git(
+        root,
+        &["commit", "-q", "-m", "implement: three odd targets"],
+    );
+    let wrote = common::git::out(root, &["rev-parse", "HEAD"]);
+
+    let mut client = McpClient::spawn(root);
+    client.initialize();
+    let answer = client.tool_json("licensed_edges", json!({"class": "concept"}));
+    let odd: Vec<&Value> = answer["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relationship"] == "counts" || e["relationship"] == "affirms")
+        .collect();
+    assert_eq!(odd.len(), 3, "{answer}");
+    for edge in odd {
+        assert_eq!(edge["target"], Value::Null, "{edge}");
+        assert_eq!(
+            edge["review"],
+            json!({"state": "unattested", "commit": wrote}),
+            "{edge}"
+        );
+    }
+}
