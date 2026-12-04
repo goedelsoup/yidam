@@ -34,11 +34,12 @@ fn without_comments(css: &str) -> String {
 /// palette into `assets/web/main.css`, where ten of twenty-four values drifted and two
 /// evidence-tag colour families ended up transposed.
 ///
-/// So the concatenation happens here instead, and **the order comes from
-/// `_ds_manifest.json`** rather than from a list in this file. The manifest has declared it
-/// since the system was synced; this is the first thing to read it. Order is load-bearing:
-/// `semantic.css` resolves `var(--ink-…)` from the files above it, so a rearrangement
-/// produces a stylesheet whose variables silently resolve to nothing.
+/// So the concatenation happens here instead, and **the order comes from the `@import` list
+/// in `yidam/design/tokens.css`** rather than from a list in this file. That entry point is
+/// what the docs site and the editor import, so the exporter embeds what they load, in the
+/// order they load it. Order is load-bearing: `semantic.css` resolves `var(--ink-…)` from
+/// the files above it, so a rearrangement produces a stylesheet whose variables silently
+/// resolve to nothing.
 fn emit_design_tokens() {
     // Through the crate-root symlink (`yidam/cli/design -> ../design`), not `../design`
     // directly. `cargo package` copies only what lives under the crate root, so a build
@@ -47,28 +48,33 @@ fn emit_design_tokens() {
     // that when this was written, and its module header records the two releases that
     // shipped one command away from the same thing.
     let design = std::path::Path::new("design");
-    let manifest_path = design.join("_ds_manifest.json");
-    println!("cargo:rerun-if-changed={}", manifest_path.display());
+    let entry_path = design.join("tokens.css");
+    println!("cargo:rerun-if-changed={}", entry_path.display());
 
-    let manifest = std::fs::read_to_string(&manifest_path)
-        .unwrap_or_else(|e| panic!("{} is unreadable ({e})", manifest_path.display()));
-    let value: serde_json::Value = serde_json::from_str(&manifest)
-        .unwrap_or_else(|e| panic!("{} does not parse as JSON ({e})", manifest_path.display()));
-    let paths = value
-        .get("globalCssPaths")
-        .and_then(|p| p.as_array())
-        .unwrap_or_else(|| panic!("{} declares no globalCssPaths", manifest_path.display()));
+    let entry = std::fs::read_to_string(&entry_path)
+        .unwrap_or_else(|e| panic!("{} is unreadable ({e})", entry_path.display()));
+    // `@import "./tokens/colors.css";`: the relative imports, in file order. The same parse
+    // `design_tokens.rs` uses, so the gate and the build cannot read two different lists.
+    let paths: Vec<&str> = entry
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("@import \"./"))
+        .filter_map(|r| r.split('"').next())
+        .collect();
+    assert!(
+        !paths.is_empty(),
+        "{} imports no relative stylesheet",
+        entry_path.display()
+    );
 
     let mut bundle = String::from(
-        "/* Generated at build time from yidam/design/_ds_manifest.json — do not edit. */\n",
+        "/* Generated at build time from the imports in yidam/design/tokens.css — do not edit. */\n",
     );
-    for entry in paths {
-        let rel = entry.as_str().expect("globalCssPaths holds strings");
+    for rel in paths {
         let path = design.join(rel);
         println!("cargo:rerun-if-changed={}", path.display());
         let css = std::fs::read_to_string(&path).unwrap_or_else(|e| {
             panic!(
-                "{} is named by the manifest and unreadable ({e})",
+                "{} is imported by tokens.css and unreadable ({e})",
                 path.display()
             )
         });
@@ -103,8 +109,8 @@ fn emit_design_tokens() {
     // unstyled page nobody would notice until they opened one.
     assert!(
         bundle.contains("--ink-900") && bundle.contains("--verified-bg"),
-        "the design bundle is missing tokens the web agent uses; the manifest's \
-         globalCssPaths no longer name the palette"
+        "the design bundle is missing tokens the web agent uses; the imports in \
+         tokens.css no longer name the palette"
     );
 
     // The filter above reads lines, and CSS is not line-oriented: an `@import` that opens

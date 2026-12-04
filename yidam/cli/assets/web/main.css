@@ -1,7 +1,7 @@
 /* yidam web agent — component styles.
  *
  * **No token definitions.** They arrive ahead of this file, concatenated by `build.rs` from
- * the eight files `yidam/design/_ds_manifest.json` names, so what an exported page renders
+ * the files `yidam/design/tokens.css` imports, so what an exported page renders
  * with is the design system itself rather than a copy of part of it.
  *
  * It was a copy until #465, and the copy had gone wrong in the way copies do: ten of its

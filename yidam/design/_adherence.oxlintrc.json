@@ -4,7 +4,6 @@
     "import"
   ],
   "ignorePatterns": [
-    "_ds_bundle.js",
     "index.js"
   ],
   "rules": {
