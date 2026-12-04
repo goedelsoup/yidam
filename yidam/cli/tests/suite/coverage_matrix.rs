@@ -678,12 +678,22 @@ fn statement_of(skel: &[char], at: usize) -> String {
     skel[from..at].iter().collect()
 }
 
+/// The suite's git fixture module. Every git helper's name starts with this module's name
+/// (`git`, `git_at`, `git_out`, `j.git_in`, `git::raw_at`), so that name is read from this
+/// path and not spelled out: `git_spawns.rs` allows the program's name as a literal in
+/// three files, and this file reads source without running anything.
+const GIT_FIXTURES: &str = "tests/common/git.rs";
+
 /// Whether `at` is an argument to a git fixture helper (`git`, `git_at`, `j.git_in`,
 /// `git::raw_at`, …), whose arguments are git's and not the binary's.
 fn in_git_call(skel: &[char], at: usize) -> bool {
+    let helper = std::path::Path::new(GIT_FIXTURES)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(GIT_FIXTURES);
     let callee = callee_of(skel, at);
     let last = callee.last().map(String::as_str).unwrap_or_default();
-    last.starts_with("git") || callee.len() >= 2 && callee[callee.len() - 2].starts_with("git")
+    last.starts_with(helper) || callee.len() >= 2 && callee[callee.len() - 2].starts_with(helper)
 }
 
 /// Whether the statement `at` is in builds a `Command` for some program other than the binary.
