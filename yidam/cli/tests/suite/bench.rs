@@ -237,6 +237,39 @@ fn bench_keyword_measures_the_keyword_arm_on_a_corpus_with_no_index() {
     );
 }
 
+/// A benchmark is not an agent (#2104): a corpus that declares a call record must not have a
+/// `bench` run appended to it, or the flat arm's `retrieve` calls count as usage and the
+/// anchored arm, which bypasses `tools::call`, is absent from the same record.
+#[test]
+fn bench_writes_nothing_to_the_call_record() {
+    let dir = staged_example();
+    let config = dir.path().join(".yidam/config.toml");
+    let mut text = std::fs::read_to_string(&config).unwrap_or_default();
+    assert!(
+        !text.contains("[serve]"),
+        "the example grew a [serve] table; fold `record = true` into it"
+    );
+    text.push_str("\n[serve]\nrecord = true\n");
+    std::fs::write(&config, text).unwrap();
+    let ignore = dir.path().join(".gitignore");
+    let mut ignored = std::fs::read_to_string(&ignore).unwrap_or_default();
+    ignored.push_str("\n.yidam/record/\n");
+    std::fs::write(&ignore, ignored).unwrap();
+
+    let out = bench(dir.path(), &["--keyword"]);
+    assert!(
+        out.status.success(),
+        "bench --keyword failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let record = dir.path().join(".yidam/record/calls.jsonl");
+    let lines = std::fs::read_to_string(&record).unwrap_or_default();
+    assert!(
+        lines.trim().is_empty(),
+        "bench appended to the call record, so a benchmark run reads as usage:\n{lines}"
+    );
+}
+
 /// `--scaling` holds the only recorded baseline; a keyword run must not be read against it.
 #[test]
 fn bench_keyword_refuses_scaling() {
