@@ -554,7 +554,7 @@ A receipt is on the ref.
 
 ## Checked on a real cluster
 
-`mise run cluster-e2e` runs streamflow on kind, under Calico or Cilium, Argo Workflows 4.1 and Argo Events 1.9.
+`mise run cluster-e2e` runs streamflow and cloud-inventory on kind, under Calico or Cilium, Argo Workflows 4.1 and Argo Events 1.9.
 `CNI=calico` is the default, and `CNI=cilium` runs the same checks under Cilium. CI runs both.
 It needs Docker, and builds the image from the checkout. The script is
 [run.sh](../yidam/cluster/e2e/run.sh).
@@ -569,6 +569,10 @@ each push to the `EventSource`. Then it reads the remote and the runs, never a l
 - With Argo Events and the `webhook` source, a person's push brings one admitted run.
 - Each of the lander's pushes to the branch brings one run, which is not admitted.
 - The lander's push to `propose/*` is posted and brings no run.
+- Two steps stepped from one pin land in turn. The second is refused, since the first moved a
+  file it reads. The next run lands it on the first's landing.
+- cloud-inventory runs in the same namespace, from an overlay with only the name changed. A
+  person's edit changes its calculator's answer, and streamflow's refs do not move.
 
 It runs nightly, on a pull request labelled `cluster`, and on any change to the generator or
 `yidam/cluster/`. `YIDAM_E2E_KEEP=1` keeps the cluster after the run.
