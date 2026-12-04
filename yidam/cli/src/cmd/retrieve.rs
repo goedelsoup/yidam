@@ -119,6 +119,14 @@ fn render(
         );
         return out;
     }
+    // The class the filter reached through one of its aliases (RFC-0076 §5), so a reader who
+    // typed `company` is not left wondering why every row says `organization`.
+    if let (Some(from), Some(class)) = (
+        payload["class_resolved_from"].as_str(),
+        payload["results"][0]["class"].as_str(),
+    ) {
+        let _ = writeln!(out, "  class: {from:?} is an alias of `{class}`");
+    }
 
     for row in payload["results"].as_array().into_iter().flatten() {
         let score = row["score"].as_f64().unwrap_or_default();
@@ -144,7 +152,13 @@ fn render(
             Some(true) => "  (text cut to fit the index's per-row ceiling)",
             _ => "",
         };
-        let _ = writeln!(out, "  {score:.3}  {whose}{name}  —  {label}{cut}");
+        // The other name the whole query is, when it is one (RFC-0076 §5): why a row whose
+        // label does not read like the query was found.
+        let named = match row["matched_alias"]["name"].as_str() {
+            Some(alias) => format!("  (also called {alias:?})"),
+            None => String::new(),
+        };
+        let _ = writeln!(out, "  {score:.3}  {whose}{name}  —  {label}{named}{cut}");
     }
 
     if let Some(absence) = payload["absence"].as_object() {
@@ -171,8 +185,8 @@ pub struct RetrieveArgs {
     /// Number of results
     #[arg(long, default_value_t = 5)]
     k: usize,
-    /// Restrict results to one class. A class this corpus does not declare is rejected
-    /// rather than searched
+    /// Restrict results to one class, by its name or by one of its aliases. A name no
+    /// class declares or aliases is rejected rather than searched
     #[arg(long)]
     class: Option<String>,
     /// Also search these corpora, by a name `[index.remote.corpora]` declares or by a
@@ -340,5 +354,39 @@ mod tests {
         });
         let out = render("x", None, &payload, &aliases(&[]));
         assert!(out.contains("rejected: unknown-corpus"), "{out}");
+    }
+
+    /// A filter that reached its class through an alias says so, and a row the whole query
+    /// names by an alias says which; a row without one, and a filter by name, add nothing.
+    #[test]
+    fn an_alias_is_shown_where_it_decided_something() {
+        let payload = json!({
+            "scope": "local", "degraded_reason": null, "rejected": null, "absence": null,
+            "class_resolved_from": "company",
+            "results": [
+                {"id": "organization/uaw", "path": "p", "corpus": null,
+                 "class": "organization", "label": "United Auto Workers", "text": "",
+                 "score": 0.9, "truncated": false,
+                 "matched_alias": {"name": "UAW"}},
+                {"id": "organization/ila", "path": "p", "corpus": null,
+                 "class": "organization", "label": "ILA", "text": "",
+                 "score": 0.2, "truncated": false, "matched_alias": null},
+            ],
+        });
+        let out = render("uaw", None, &payload, &aliases(&[]));
+        assert!(
+            out.contains("class: \"company\" is an alias of `organization`"),
+            "{out}"
+        );
+        assert!(
+            out.contains("organization/uaw  —  United Auto Workers  (also called \"UAW\")\n"),
+            "{out}"
+        );
+        assert!(out.contains("organization/ila  —  ILA\n"), "{out}");
+
+        let mut by_name = payload.clone();
+        by_name["class_resolved_from"] = serde_json::Value::Null;
+        let out = render("uaw", None, &by_name, &aliases(&[]));
+        assert!(!out.contains("is an alias of"), "{out}");
     }
 }

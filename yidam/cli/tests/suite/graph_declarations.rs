@@ -1,10 +1,11 @@
 //! RFC-0071 §5 and RFC-0072 §5 end to end: `yidam graph --format json` carries a class's
 //! `metrics:` and an edge's `cardinality:`, and a class declaring neither reads as it did.
+//! RFC-0076 the same way: a node's and a class's `aliases`, and a row declaring none unchanged.
 //!
 //! The basic fixture's ontology declares neither, and declaring them there would move every
-//! golden graded against its commit — `log`, `replay` and the runners reading them — for two
+//! golden graded against its commit — `log`, `replay` and the runners reading them — for
 //! fields only `graph` emits. So this file stages the fixture, adds them to one class, and
-//! holds every emitted path to the committed report schema. `report_goldens.rs` lists both
+//! holds every emitted path to the committed report schema. `report_goldens.rs` lists these
 //! fields in `UNREACHED` and names this file.
 
 use std::path::{Path, PathBuf};
@@ -107,6 +108,87 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
         "classes[].metrics[].description",
         "classes[].metrics[].unit",
         "classes[].edges[].cardinality",
+    ] {
+        assert!(emitted.contains(witness), "never emitted `{witness}`");
+    }
+}
+
+/// RFC-0076: a node's row carries the aliases the lint keeps, its own and its class's
+/// `alias_properties:`, and a class carries its own. A node declaring none is the golden's row.
+#[test]
+fn a_node_s_and_a_class_s_aliases_reach_the_report_and_the_schema_declares_them() {
+    let tmp = common::stage(&basic().join("repo"), "genesis: graph aliases fixture");
+    let root = tmp.path();
+    let gauge = root.join(".yidam/corpus/gauge.ont.yml");
+    let mut text = std::fs::read_to_string(&gauge).unwrap();
+    text.push_str(
+        "aliases:\n  - {name: stream gauge, kind: former}\nalias_properties: [station]\n",
+    );
+    std::fs::write(&gauge, text).unwrap();
+    let station = root.join(".yidam/corpus/gauge/riffle-station.yml");
+    let text = std::fs::read_to_string(&station).unwrap().replace(
+        "label: Riffle station\n",
+        "label: Riffle station\naliases:\n  - RS\n  - {name: Riffle gauge, kind: former}\n",
+    );
+    std::fs::write(&station, text).unwrap();
+
+    let doc = graph(root);
+    let row = |node: &str| {
+        doc["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["node"] == node)
+            .unwrap_or_else(|| panic!("no node `{node}`: {doc:#}"))
+            .clone()
+    };
+    assert_eq!(
+        row("gauge/riffle-station.yml")["aliases"],
+        serde_json::json!([
+            {"name": "RS"},
+            {"name": "Riffle gauge", "kind": "former"},
+            {"name": "03274000"},
+        ]),
+    );
+    assert_eq!(
+        class(&doc, "gauge")["aliases"],
+        serde_json::json!([{"name": "stream gauge", "kind": "former"}])
+    );
+
+    let golden: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(basic().join("expected/graph.json")).unwrap(),
+    )
+    .unwrap();
+    let golden_row = golden["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["node"] == "concept/low-flow.yml")
+        .unwrap();
+    assert_eq!(
+        &row("concept/low-flow.yml"),
+        golden_row,
+        "a node declaring no aliases is what the golden pins"
+    );
+    assert_eq!(class(&doc, "concept"), class(&golden, "concept"));
+
+    let schema = schema();
+    let mut emitted = std::collections::BTreeSet::new();
+    common::paths_of(&doc, "", &mut emitted);
+    for path in emitted
+        .iter()
+        .filter(|p| p.starts_with("classes") || p.starts_with("nodes"))
+    {
+        assert!(
+            common::declares(&schema, path),
+            "`graph` emits `{path}`, which report.schema.json does not declare"
+        );
+    }
+    for witness in [
+        "nodes[].aliases[].name",
+        "nodes[].aliases[].kind",
+        "classes[].aliases[].name",
+        "classes[].aliases[].kind",
     ] {
         assert!(emitted.contains(witness), "never emitted `{witness}`");
     }

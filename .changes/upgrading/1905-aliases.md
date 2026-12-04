@@ -21,3 +21,18 @@ The two scopes never cross, and an entry already reported as invalid is not comp
 
 A corpus that writes no `aliases:` and no `alias_properties:` sees no change.
 `yidam-core` 0.18, the Python and TypeScript SDKs 0.15 and parity 0.28 read the new field.
+
+**A `class` argument may name a class by one of its aliases (#1905).**
+`retrieve`, `list_nodes`, `claims` and `licensed_edges` try the class name first, then each kept alias.
+An answer that went through an alias carries `class_resolved_from`, the argument as written.
+An alias two classes share is rejected as `unknown-class`, naming both classes.
+`yidam retrieve --class` resolves the same way.
+
+**Reads carry the other names (#1905).**
+`get_node` serves `aliases`, the node's own entries and its class's `alias_properties:` values.
+Each entry is `{name}`, with `kind` when it declares one.
+`licensed_edges` lists the class's own `aliases`.
+A `retrieve` result carries `matched_alias` when one of its aliases is the whole query.
+It is null otherwise, and it never changes the rank.
+`yidam graph --format json` gives `nodes[].aliases` and `classes[].aliases` when they are not empty.
+The MCP contract moves from 0.43.0 to 0.44.0.

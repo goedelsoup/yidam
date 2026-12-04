@@ -120,6 +120,12 @@ pub(crate) struct ServerState {
     /// `malformed-yaml` is the error it is here too, with its reason, and not a class that
     /// declares nothing (#1636).
     pub classes: Vec<(String, Result<yidam_core::ontology::OntologyClass, String>)>,
+    /// The same class files as [`Self::classes`], kept whole for what the contract drops: the
+    /// other names a class and its instances go by (RFC-0076). A class argument resolves
+    /// through these aliases, and `get_node` reads a node's aliases through its class's
+    /// `alias_properties:`. Parsed once with `classes`, from the same files, so the two can
+    /// never disagree about which classes exist.
+    pub ontology: Vec<crate::corpus::Class>,
     /// The corpus as `yidam query` reads it, loaded once.
     ///
     /// A second parse of the same directory, and deliberately not a projection of `nodes`.
@@ -365,16 +371,19 @@ impl ServerState {
         let index_dir = model.index.as_ref().map(|i| i.dir.clone());
 
         let claim_fields = crate::claims::ClaimFields::load(&crate::paths::yidam_corpus_dir(root));
-        let classes = model
+        let ontology: Vec<crate::corpus::Class> = model
             .classes
             .iter()
             .map(|c| {
-                let class = crate::corpus::Class::parse(
+                crate::corpus::Class::parse(
                     c.filename.clone(),
                     String::from_utf8_lossy(&c.content).into_owned(),
-                );
-                (class.name.clone(), class.contract())
+                )
             })
+            .collect();
+        let classes = ontology
+            .iter()
+            .map(|class| (class.name.clone(), class.contract()))
             .collect();
         let citations = load_citations(root, &nodes);
         // A declared table that does not parse is a startup failure and not a quiet empty
@@ -423,6 +432,7 @@ impl ServerState {
             index_dir,
             claim_fields,
             classes,
+            ontology,
             citations,
             corpus_aliases,
             graph,
@@ -1293,6 +1303,18 @@ mod tests {
 
     pub(crate) fn test_state() -> ServerState {
         let dep_nodes = dep_nodes();
+        // A class that declares edges and one that declares none. The second is what makes
+        // `licensed_edges`' "has said nothing" arm reachable, and that arm is the one a client
+        // is most likely to read backwards. The third is a class file that does not parse: an
+        // error naming its reason, not a class that has said nothing (#1636).
+        let ontology = vec![
+            crate::corpus::Class::parse(
+                "concept.ont.yml",
+                "class: concept\nedges:\n  - relationship: enables\n    target: concept\n    direction: out\n",
+            ),
+            crate::corpus::Class::parse("silent.ont.yml", "class: silent\n"),
+            crate::corpus::Class::parse("broken.ont.yml", "label: \"unclosed\n"),
+        ];
         ServerState {
             // A path that does not exist, like `corpus_dir` below and for the same reason:
             // this state is a snapshot and nothing in it may fall through to a disk read.
@@ -1358,30 +1380,12 @@ mod tests {
             // No class declares a claim field here, so the predicate reads prose only —
             // which is what these fixtures are written in.
             claim_fields: Default::default(),
-            // A class that declares edges and one that declares none. The second is what
-            // makes `licensed_edges`' "has said nothing" arm reachable, and that arm is the
-            // one a client is most likely to read backwards.
-            classes: vec![
-                (
-                    "concept".to_string(),
-                    crate::corpus::Class::parse(
-                        "concept.ont.yml",
-                        "class: concept\nedges:\n  - relationship: enables\n    target: concept\n    direction: out\n",
-                    )
-                    .contract(),
-                ),
-                (
-                    "silent".to_string(),
-                    crate::corpus::Class::parse("silent.ont.yml", "class: silent\n").contract(),
-                ),
-                // A class file that does not parse: an error naming its reason, not a
-                // class that has said nothing (#1636).
-                (
-                    "broken".to_string(),
-                    crate::corpus::Class::parse("broken.ont.yml", "label: \"unclosed\n")
-                        .contract(),
-                ),
-            ],
+            // The three classes above, as the contract reads them.
+            classes: ontology
+                .iter()
+                .map(|c| (c.name.clone(), c.contract()))
+                .collect(),
+            ontology,
             citations: Default::default(),
             // Nothing declared, which is every corpus that has not written an
             // `[index.remote.corpora]` table — and the state `unknown_corpus` reports

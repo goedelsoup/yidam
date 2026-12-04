@@ -52,7 +52,7 @@ Three things in it are not obvious and are the reason the RFC is longer than the
 
 `walk_neighbors` chains outbound and inbound edges unconditionally and filters on neither
 relationship nor direction
-([`graph.rs:285-294`](../../yidam/cli/src/cmd/graph.rs#L285-L294)):
+([`graph.rs:317-326`](../../yidam/cli/src/cmd/graph.rs#L317-L326)):
 
 ```rust
 let outward = edges.iter().filter(|(from, _, _)| *from == current) …
@@ -253,7 +253,7 @@ citation and one an edge. A query naming the wrong one must not silently return 
 is what the next section is for.
 
 Note also that this is **not** the set `graph.rs` reports: `neighbors` keeps in-corpus links
-whose target file does not exist ([`neighbors_data`](../../yidam/cli/src/cmd/graph.rs#L464-L485)
+whose target file does not exist ([`neighbors_data`](../../yidam/cli/src/cmd/graph.rs#L501-L522)
 filters on `resolved`, not on `exists`). A query cannot walk an edge to a file that is not
 there, so it filters on `exists`. The two readers disagree, and this RFC picks the narrower
 one deliberately rather than by accident.
@@ -644,18 +644,18 @@ headline promise is that queries are checked before they run. Requiring the clas
 check static, makes property predicates on the anchor well-defined, and maps onto the
 `class_filter` argument `retrieve` already threads through both its vector and keyword paths:
 "let class_filter = args[…].as_str()"
-([`tools.rs:589`](../../yidam/cli/src/cmd/serve/tools.rs#L589)). `*~"…"` remains available and
+([`tools.rs:577`](../../yidam/cli/src/cmd/serve/tools.rs#L577)). `*~"…"` remains available and
 takes the `*` rules above.
 
 - `--anchor-k` defaults to **1**. An anchor is a starting point, not an answer; a five-wide
   anchor followed by a two-hop walk is a flood wearing a type. `retrieve`'s own default of 5,
   "args[…].as_u64().unwrap_or(5)"
-  ([`tools.rs:588`](../../yidam/cli/src/cmd/serve/tools.rs#L588)) is right for retrieval and
+  ([`tools.rs:682`](../../yidam/cli/src/cmd/serve/tools.rs#L682)) is right for retrieval and
   wrong here. The report lists the resolved entry nodes with their scores, so what it anchored
   on is always visible, and `bench` can vary k as part of the budget.
 - **The anchor is local.** `keyword_ranking` chains `state.dep_nodes` after `state.nodes`,
   ".chain(state.dep_nodes.iter())"
-  ([`tools.rs:991-993`](../../yidam/cli/src/cmd/serve/tools.rs#L991-L993)) — correct for
+  ([`tools.rs:1072`](../../yidam/cli/src/cmd/serve/tools.rs#L1072)) — correct for
   retrieval, where an agent should be told the answer lives in a corpus this repository cites.
   A query labelled `"scope": "local"` must not silently enter through a dependency's node, so
   the query's anchor restricts to local nodes on both paths.
@@ -689,7 +689,7 @@ so `query` and `serve` cannot come to disagree about why retrieval is degraded.
 > [`retrieval/vector.rs`](../../yidam/cli/src/retrieval/vector.rs); `vector::retrieve` became
 > `vector::search` and returns *scores* rather than a response, so both branches of the
 > `degraded` shape are now built in one ungated place, where `body` writes
-> "reason.is_some()" ([`tools.rs:925`](../../yidam/cli/src/cmd/serve/tools.rs#L925))
+> "reason.is_some()" ([`tools.rs:1004`](../../yidam/cli/src/cmd/serve/tools.rs#L1004))
 > — which is the half of the
 > problem this section identified and did not propose fixing.
 

@@ -1,6 +1,9 @@
 class: concept
 label: Concept
 description: A unit of understanding in the MCP conformance corpus.
+# The one class alias. A `class` argument may name it in place of `concept`, and an answer
+# that resolved through it says so in `class_resolved_from` (RFC-0076).
+aliases: [idea]
 properties:
   # A typed evidence tag. Declaring it is what makes the third arm of the
   # open-question predicate reachable at all: without a `type: claim` property the

@@ -95,32 +95,123 @@ fn unschematised(state: &ServerState) -> bool {
     state.classes.is_empty()
 }
 
-/// Validate the `class` filter before searching.
+/// A class argument, resolved (RFC-0076 §5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ClassArg {
+    /// The argument names this class.
+    Class(ResolvedClass),
+    /// The argument is no class's name and no class's alias.
+    Unknown,
+    /// The argument is an alias of every class named here, in declaration order, once folded.
+    /// `alias-collides` reports this as an error, so only a corpus `lint` refuses reaches it.
+    Ambiguous(Vec<String>),
+}
+
+/// The class a class argument names, and how it was reached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResolvedClass {
+    /// The `<class>.ont.yml` stem: what every filter compares an instance's `class:` against.
+    pub name: String,
+    /// The argument as given, when it reached the class through an alias. `None` when it was
+    /// the name. A response carries it as `class_resolved_from`, so a caller that asked for
+    /// `company` and is answered about `organization` is told why.
+    pub from: Option<String>,
+}
+
+/// What `arg` names: a class's own name, else the one class one of whose aliases it is.
 ///
-/// Returns `None` on an unschematised corpus — not because the name is right, but because
-/// nothing here can tell. That case reappears as `class-undeclared` if the search comes back
-/// empty, so it is reported rather than lost.
-pub(crate) fn reject_unknown_class(state: &ServerState, class: Option<&str>) -> Option<Rejection> {
-    let class = class?;
+/// **The one resolver every class argument goes through.** The name wins, compared exactly, as
+/// it always was: a class named `organization` is `organization` whatever another class calls
+/// itself. Only an argument that is no class's name is compared with aliases, and that
+/// comparison is [`crate::corpus::fold_label`]'s, the fold `alias-collides` compares by, so an
+/// alias the lint keeps is one this function can reach. The aliases are each class's kept ones
+/// ([`crate::corpus::Class::kept_aliases`]): an entry the lint reports is never served.
+///
+/// Two classes sharing an alias is not guessed between. It is [`ClassArg::Ambiguous`], and each
+/// caller refuses it in the way it refuses an unknown name.
+///
+/// This repository's classes only. A dependency's ontology is its own, and its aliases name
+/// nothing here (RFC-0076 §8).
+pub(crate) fn resolve_class(state: &ServerState, arg: &str) -> ClassArg {
+    if state.classes.iter().any(|(stem, _)| stem == arg) {
+        return ClassArg::Class(ResolvedClass {
+            name: arg.to_string(),
+            from: None,
+        });
+    }
+    let folded = crate::corpus::fold_label(arg);
+    if folded.is_empty() {
+        return ClassArg::Unknown;
+    }
+    let owners: Vec<String> = state
+        .ontology
+        .iter()
+        .filter(|c| c.kept_aliases().iter().any(|a| a.folded == folded))
+        .map(|c| c.name.clone())
+        .collect();
+    match owners.as_slice() {
+        [] => ClassArg::Unknown,
+        [one] => ClassArg::Class(ResolvedClass {
+            name: one.clone(),
+            from: Some(arg.to_string()),
+        }),
+        _ => ClassArg::Ambiguous(owners),
+    }
+}
+
+/// The message for an argument that is an alias of more than one class.
+pub(crate) fn ambiguous_message(arg: &str, owners: &[String]) -> String {
+    let named: Vec<String> = owners.iter().map(|o| format!("`{o}`")).collect();
+    format!(
+        "`{arg}` is an alias of {} classes, {}, so it names none of them. Name the class; \
+         `yidam lint` reports the shared alias as alias-collides.",
+        owners.len(),
+        named.join(", ")
+    )
+}
+
+/// Resolve the `class` filter before searching, or say why it cannot be searched.
+///
+/// `Ok(None)` when no class was asked for. On an unschematised corpus the argument is passed
+/// through as given — not because the name is right, but because nothing here can tell. That
+/// case reappears as `class-undeclared` if the search comes back empty, so it is reported
+/// rather than lost. An argument that is an alias of two classes is rejected under the code an
+/// unknown one is, `unknown-class`, because to a caller it is the same repair: name a class.
+pub(crate) fn resolve_class_filter(
+    state: &ServerState,
+    class: Option<&str>,
+) -> Result<Option<ResolvedClass>, Rejection> {
+    let Some(class) = class else {
+        return Ok(None);
+    };
     if unschematised(state) {
-        return None;
+        return Ok(Some(ResolvedClass {
+            name: class.to_string(),
+            from: None,
+        }));
     }
-    if state.classes.iter().any(|(stem, _)| stem == class) {
-        return None;
+    match resolve_class(state, class) {
+        ClassArg::Class(resolved) => Ok(Some(resolved)),
+        ClassArg::Ambiguous(owners) => Err(Rejection {
+            code: "unknown-class",
+            message: ambiguous_message(class, &owners),
+        }),
+        ClassArg::Unknown => {
+            let declared: Vec<&str> = state.classes.iter().map(|(s, _)| s.as_str()).collect();
+            Err(Rejection {
+                code: "unknown-class",
+                message: format!(
+                    "`{class}` is not a class this corpus declares{}",
+                    crate::cmd::query::check::nearest(class, &declared)
+                ),
+            })
+        }
     }
-    let declared: Vec<&str> = state.classes.iter().map(|(s, _)| s.as_str()).collect();
-    Some(Rejection {
-        code: "unknown-class",
-        message: format!(
-            "`{class}` is not a class this corpus declares{}",
-            crate::cmd::query::check::nearest(class, &declared)
-        ),
-    })
 }
 
 /// Validate a named corpus before searching.
 ///
-/// The `class` argument's rule (see [`reject_unknown_class`]) applied to the other name a
+/// The `class` argument's rule (see [`resolve_class_filter`]) applied to the other name a
 /// caller can get wrong. A corpus is named either by a nickname this repository declared in
 /// `[index.remote.corpora]` or by its genesis hash, and anything else is a typo: searching
 /// the corpora that *were* recognised and reporting the result would answer a question
@@ -335,14 +426,109 @@ mod tests {
     #[test]
     fn nothing_is_rejected_against_a_corpus_that_declares_no_classes() {
         let mut state = test_state();
-        assert!(reject_unknown_class(&state, Some("concpt")).is_some());
-        assert!(reject_unknown_class(&state, Some("concept")).is_none());
-        assert!(reject_unknown_class(&state, None).is_none());
+        assert!(resolve_class_filter(&state, Some("concpt")).is_err());
+        assert!(resolve_class_filter(&state, Some("concept")).is_ok());
+        assert!(matches!(resolve_class_filter(&state, None), Ok(None)));
 
         state.classes.clear();
         assert!(
-            reject_unknown_class(&state, Some("concpt")).is_none(),
+            resolve_class_filter(&state, Some("concpt")).is_ok(),
             "with nothing declared there is no name to be near, and no ground to refuse on"
         );
+    }
+
+    /// The fixture's classes with aliases: `concept` is also `notion` and `idea`, and `silent`
+    /// also `quiet` and `IDEA`. One alias is shared, so the resolver has a case to refuse.
+    fn aliased() -> ServerState {
+        let mut state = test_state();
+        state.ontology = vec![
+            crate::corpus::Class::parse(
+                "concept.ont.yml",
+                "class: concept\nlabel: Concept\naliases: [Notion, {name: idea, kind: former}, silent]\n",
+            ),
+            crate::corpus::Class::parse("silent.ont.yml", "class: silent\naliases: [quiet, IDEA]\n"),
+            crate::corpus::Class::parse("broken.ont.yml", "label: \"unclosed\n"),
+        ];
+        state
+    }
+
+    fn resolved(name: &str, from: Option<&str>) -> ClassArg {
+        ClassArg::Class(ResolvedClass {
+            name: name.to_string(),
+            from: from.map(str::to_string),
+        })
+    }
+
+    /// RFC-0076 §5: a class name, else an alias. The name is compared exactly and the alias by
+    /// the label fold.
+    #[test]
+    fn an_alias_names_its_class_once_folded() {
+        let state = aliased();
+        assert_eq!(resolve_class(&state, "concept"), resolved("concept", None));
+        assert_eq!(
+            resolve_class(&state, "Notion"),
+            resolved("concept", Some("Notion"))
+        );
+        assert_eq!(
+            resolve_class(&state, "  NOTION. "),
+            resolved("concept", Some("  NOTION. ")),
+            "the fold `alias-collides` compares by"
+        );
+        assert_eq!(
+            resolve_class(&state, "Quiet"),
+            resolved("silent", Some("Quiet"))
+        );
+    }
+
+    /// `concept` lists `silent` as an alias, which is a class's own name: the name wins, and
+    /// the class it names is the one answered about.
+    #[test]
+    fn a_class_name_wins_over_an_alias() {
+        let state = aliased();
+        assert_eq!(resolve_class(&state, "silent"), resolved("silent", None));
+    }
+
+    /// A name is not folded: `Concept` is no class's name and no class's alias.
+    #[test]
+    fn an_unknown_argument_is_rejected_as_it_always_was() {
+        let state = aliased();
+        assert_eq!(resolve_class(&state, "Concept"), ClassArg::Unknown);
+        assert_eq!(resolve_class(&state, "..."), ClassArg::Unknown);
+        let rejected = resolve_class_filter(&state, Some("concpt")).unwrap_err();
+        assert_eq!(rejected.code, "unknown-class");
+        assert_eq!(
+            rejected.message,
+            "`concpt` is not a class this corpus declares — did you mean `concept`?"
+        );
+    }
+
+    /// Two classes' aliases equal the argument: no guess, and the refusal names both.
+    #[test]
+    fn an_alias_two_classes_share_is_refused() {
+        let state = aliased();
+        assert_eq!(
+            resolve_class(&state, "idea"),
+            ClassArg::Ambiguous(vec!["concept".into(), "silent".into()])
+        );
+        let rejected = resolve_class_filter(&state, Some("Idea")).unwrap_err();
+        assert_eq!(rejected.code, "unknown-class");
+        assert!(
+            rejected.message.contains("`concept`, `silent`"),
+            "{}",
+            rejected.message
+        );
+    }
+
+    /// An entry the lint reports is not served: an alias that repeats the class's label names
+    /// nothing a caller could not already name.
+    #[test]
+    fn only_a_kept_alias_resolves() {
+        let mut state = test_state();
+        state.ontology = vec![crate::corpus::Class::parse(
+            "concept.ont.yml",
+            "class: concept\nlabel: Idea\naliases: [idea, {name: thought, kind: nickname}]\n",
+        )];
+        assert_eq!(resolve_class(&state, "idea"), ClassArg::Unknown);
+        assert_eq!(resolve_class(&state, "thought"), ClassArg::Unknown);
     }
 }

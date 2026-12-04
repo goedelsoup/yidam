@@ -32,7 +32,7 @@
  */
 
 import type { YidamReportEnvelope } from './report-schema.generated.d.ts'
-import type { Envelope, Present, Row } from './reports.ts'
+import type { Envelope, Older, Present, Row } from './reports.ts'
 
 // The shapes are `report.schema.json`'s, by way of `reports.ts`'s helpers (#1645): this file
 // names the fields it reads and takes their types from the generated envelope.
@@ -49,16 +49,11 @@ export type GraphLink = Exclude<SchemaNode['links'], undefined>[number]
 /**
  * A `graph` node. The schema's `nodes` row is a flat union of this and `corpus-index`'s, so
  * it marks these optional; `graph` emits every one. `node` is corpus-relative — a node's
- * identity throughout.
+ * identity throughout. `aliases` (RFC-0076) is emitted only when the node has one, and not at
+ * all by a binary older than it.
  */
-export type GraphNode = Present<SchemaNode, 'node' | 'class' | 'label' | 'description' | 'links'> & {
-  /**
-   * Other names the node declares (RFC-0076). Absent from a report whose binary predates the
-   * field, and read defensively through `aliasesOfRow`: an entry the CLI would lint is ignored
-   * here, not an error.
-   */
-  aliases?: unknown
-}
+export type GraphNode = Present<SchemaNode, 'node' | 'class' | 'label' | 'description' | 'links'> &
+  Older<SchemaNode, 'aliases'>
 
 type SchemaProperty = SchemaClass['properties'][number]
 
@@ -245,6 +240,10 @@ export interface Alias {
  * string `name` and an optional string `kind`. Anything else is dropped silently — `lint`
  * reports it, and an editor that threw on a half-typed entry would be worse than one that
  * skipped it.
+ *
+ * The report's `nodes[].aliases` is typed by the schema (RFC-0076), and a CLI only emits
+ * entries `lint` keeps. This still reads `unknown`: a report from an older binary, or a
+ * hand-written fixture, is not held to the type.
  */
 export function aliasesOfRow(raw: unknown): Alias[] {
   if (!Array.isArray(raw)) return []

@@ -540,7 +540,7 @@ the read-only overview.
 |---|---|
 | `graph` | The corpus graph: nodes, resolved edges, and the classes that license them |
 | `neighbors <node>` | One node's neighbourhood — the traversal `serve --mcp` performs. `--depth` |
-| `retrieve <words>` | Search over corpus nodes, fusing vector and keyword rankings — the retrieval `serve --mcp` performs. `--k`, `--class`, `--corpora`, `--where` |
+| `retrieve <words>` | Search over corpus nodes, fusing vector and keyword rankings — the retrieval `serve --mcp` performs. `--k`, `--class` (a class name or one of its aliases), `--corpora`, `--where` |
 | `query <query>` | A typed path over the resolved graph |
 | `pack <query>` | A query's full answer filled to a token budget, with an account of what did not fit |
 | `estimate <query>` | What a query would cost before you run it |

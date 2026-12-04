@@ -165,6 +165,33 @@ pub struct GraphClass {
     /// class with no `metrics:` serialises exactly as it did before the key existed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub metrics: Vec<OntMetric>,
+    /// The class's own other names, as the lint keeps them (RFC-0076), or absent when it
+    /// declares none — so a class with no `aliases:` serialises exactly as it did before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<OntAlias>,
+}
+
+/// One other name a node or a class goes by (RFC-0076): the entry as written.
+///
+/// Only the aliases `lint` keeps — an entry that cannot be read, or that repeats the label or
+/// an earlier alias, is a finding there and no name here. Where an alias was read from
+/// (`aliases:` or an `alias_properties:` property) is not carried: a reader asks what the
+/// thing is called, and the lint names the place of any entry that is wrong.
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct OntAlias {
+    pub name: String,
+    /// `former` or `abbreviation`, or absent when the entry did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+fn ont_aliases(kept: Vec<crate::corpus::KeptAlias>) -> Vec<OntAlias> {
+    kept.into_iter()
+        .map(|a| OntAlias {
+            name: a.name,
+            kind: a.kind.map(|k| k.as_str().to_string()),
+        })
+        .collect()
 }
 
 /// The metrics `class` declares, as [`OntMetric`] describes them.
@@ -231,6 +258,11 @@ pub struct GraphNode {
     pub label: String,
     pub description: String,
     pub links: Vec<GraphLink>,
+    /// The other names the node goes by — its `aliases:`, then the values of the properties
+    /// its class names in `alias_properties:` — as the lint keeps them (RFC-0076). Absent when
+    /// it has none, so a node without aliases serialises exactly as it did before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<OntAlias>,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -354,7 +386,11 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
                     }
                 })
                 .collect();
+            // The class an instance is read against is its directory's, as the lint reads it.
+            let class = crate::paths::class_of_path(path.strip_prefix(corpus).unwrap_or(path));
+            let class = read.classes().iter().find(|c| c.name == class);
             GraphNode {
+                aliases: ont_aliases(n.kept_aliases(class)),
                 node: slash(path.strip_prefix(corpus).unwrap_or(path)),
                 class: n.inst.class.clone().unwrap_or_default(),
                 label: n.inst.label.clone().unwrap_or_default(),
@@ -409,6 +445,7 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
                 })
                 .collect(),
             metrics: kept_metrics(c),
+            aliases: ont_aliases(c.kept_aliases()),
         })
         .collect();
 
@@ -849,6 +886,54 @@ mod tests {
             c["edges"][1].get("cardinality").is_none(),
             "an edge that declares no bound has no key: {}",
             c["edges"][1]
+        );
+    }
+
+    /// RFC-0076: a node's row carries the aliases the lint keeps — its own `aliases:`, then
+    /// its class's `alias_properties:` — and a class carries its own. An entry the lint
+    /// reports (here, one equal to the label, and one that is not a name) is not served.
+    #[test]
+    fn a_node_and_a_class_carry_their_aliases() {
+        let (_t, root, corpus) = corpus();
+        write(
+            &corpus.join("concept.ont.yml"),
+            "class: concept\nlabel: Concept\ndescription: A unit.\n\
+             aliases: [Notion, {name: idea, kind: former}]\n\
+             alias_properties: [ticker]\n\
+             properties:\n  - name: ticker\n    type: string\n    description: d\n",
+        );
+        write(
+            &corpus.join("concept/uaw.yml"),
+            "class: concept\nlabel: United Auto Workers\n\
+             aliases:\n  - UAW\n  - {name: International Union UAW, kind: former}\n\
+             \x20 - United Auto Workers\n  - 3\nproperties:\n  ticker: UAWX\n",
+        );
+        write(
+            &corpus.join("concept/plain.yml"),
+            "class: concept\nlabel: Plain\n",
+        );
+
+        let r = graph_data(&Corpus::open(&root));
+        let row = |name: &str| {
+            let n = r.nodes.iter().find(|n| n.node == name).unwrap();
+            serde_json::to_value(n).unwrap()
+        };
+        assert_eq!(
+            row("concept/uaw.yml")["aliases"],
+            serde_json::json!([
+                {"name": "UAW"},
+                {"name": "International Union UAW", "kind": "former"},
+                {"name": "UAWX"},
+            ])
+        );
+        assert!(
+            row("concept/plain.yml").get("aliases").is_none(),
+            "a node with no aliases has no key"
+        );
+        let c = serde_json::to_value(&r.classes[0]).unwrap();
+        assert_eq!(
+            c["aliases"],
+            serde_json::json!([{"name": "Notion"}, {"name": "idea", "kind": "former"}])
         );
     }
 

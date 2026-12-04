@@ -12,7 +12,7 @@
 use super::{Class, Node};
 use serde_yaml::Value;
 use std::fmt;
-use yidam_core::alias::{alias_verdicts, shape, Alias, AliasFault, AliasVerdict};
+use yidam_core::alias::{alias_verdicts, shape, Alias, AliasFault, AliasKind, AliasVerdict};
 
 // ── fold_label: #1911's function, copied ─────────────────────────────────────────────────────────
 //
@@ -286,6 +286,22 @@ pub struct KeptAlias {
     pub name: String,
     /// The name as [`fold_label`] compares it. Never empty.
     pub folded: String,
+    /// The entry's `kind:`, when it wrote one.
+    pub kind: Option<AliasKind>,
+}
+
+impl KeptAlias {
+    /// This alias as a read serves it (RFC-0076 §5): `{"name": …}`, with `"kind"` when the
+    /// entry wrote one. The name is as written, never folded. Where the entry came from is not
+    /// served: a reader asks what the thing is called, not which key said so.
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut out = serde_json::Map::new();
+        out.insert("name".into(), self.name.clone().into());
+        if let Some(kind) = self.kind {
+            out.insert("kind".into(), kind.as_str().into());
+        }
+        serde_json::Value::Object(out)
+    }
 }
 
 /// Every entry in `entries`, in order, judged.
@@ -344,6 +360,7 @@ pub fn judge_aliases(entries: Vec<AliasVerdict>, names: &[(String, AliasClash)])
             place,
             name: alias.name,
             folded,
+            kind: alias.kind,
         }));
     }
     out

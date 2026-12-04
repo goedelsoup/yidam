@@ -350,8 +350,8 @@ bundle was made at, not an unknown one.
 
 | Tool | Answers | Reach for it when |
 |---|---|---|
-| `retrieve` | Top-k nodes for a natural-language query, with `class`, `k`, `corpora` and a `where` over declared date and number properties; an empty answer says which kind of empty | You do not know which node holds the answer |
-| `get_node` | One node's full YAML content and its outgoing links | You know the id and need what it actually says |
+| `retrieve` | Top-k nodes for a natural-language query, with `class` (a name or an alias), `k`, `corpora` and a `where` over declared date and number properties; an empty answer says which kind of empty | You do not know which node holds the answer |
+| `get_node` | One node's full YAML content, its outgoing links and its other names | You know the id and need what it actually says |
 | `neighbors` | Nodes linked to one node, both directions, to `depth` hops | You want the argument around a node, not the node |
 | `list_nodes` | Every node, optionally in one class | You want the shape of the corpus |
 | `open_questions` | Nodes flagged as unsettled, and beside them the open asks to dependencies | You are looking for what is *not* known |
@@ -631,6 +631,11 @@ will then be attributed to having worked in the corpus. Every response carries `
 
 - A `class` that names no declared class is **rejected** (`unknown-class`, with the near miss)
   rather than searched. A filter that cannot match cannot produce a true negative.
+- A `class` may name a class by one of its aliases. A class name is tried first, then each kept
+  alias, compared as labels are. `class_resolved_from` then carries the argument as written. An
+  alias two classes share is rejected as `unknown-class`, naming both.
+- A result whose node keeps an alias equal to the whole query carries it as `matched_alias`.
+  It holds the name as written and its kind. The rank does not change.
 - An empty answer carries `absence: {code, message, instances}`. `class-unpopulated` means the
   class is declared and nothing has been written into it. `no-term-match` means keyword search
   read every node and none of them uses these words. That is a statement about the words, not
@@ -770,7 +775,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.43.0",
+{"contract": "0.44.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

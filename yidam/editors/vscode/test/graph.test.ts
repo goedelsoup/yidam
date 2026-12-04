@@ -31,6 +31,7 @@ import {
   filterTextOf,
   matchedAlias,
   aliasesOfRow,
+  type GraphNode,
   type GraphReport,
 } from '../src/graph.ts'
 import { capture, contractBinary, SKIP, stageFixture } from './stage.ts'
@@ -322,10 +323,15 @@ test('a relationship nobody has used offers the whole corpus', () => {
 
 // ── aliases (RFC-0076) ────────────────────────────────────────────────────────
 
+// `aliases` is `unknown` here, not the schema's type: the malformed entries below are what a
+// report from an older binary or a hand-written one may carry, and `aliasesOfRow` must drop
+// them rather than trust the type.
 function withAliases(aliases: unknown): GraphReport {
   return {
     ...GRAPH,
-    nodes: GRAPH.nodes.map((n) => (n.node === 'concept/low-flow.yml' ? { ...n, aliases } : n)),
+    nodes: GRAPH.nodes.map((n) =>
+      n.node === 'concept/low-flow.yml' ? ({ ...n, aliases } as GraphNode) : n,
+    ),
   }
 }
 
