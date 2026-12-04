@@ -22,7 +22,7 @@
   - **CLI.** One derivation over git history (§2 to §4), read by two surfaces. No command,
     flag or lint check is added.
   - **MCP contract.** `licensed_edges` returns `review` on each edge history can speak for.
-    That is an added output field, a minor bump from 0.44.0 to 0.45.0 (§5).
+    That is an added output field, a minor bump from 0.45.0 to 0.46.0 (§5).
   - **Reports.** The graph report's class, property and edge each gain `review` (§5), so
     `report.schema.json` and the editor types generated from it change.
   - **SDKs, parity, class schema, prelude.** None. No `.ont.yml` key is added, so no SDK
@@ -306,7 +306,7 @@ The edge's `outputSchema` gains one optional property, an object requiring `stat
 `commit`, both strings. `state` carries no `enum` in the schema: a 2025-06-18 client refuses
 a result outside the schema, so the three words are frozen in the tool's `response.notes`
 and a later fourth does not stop a client working. The graph report's schema reads `state`
-as a plain string for the same reason. The contract moves from 0.44.0 to 0.45.0.
+as a plain string for the same reason. The contract moves from 0.45.0 to 0.46.0.
 The notes state the limit in §6 in words, so a client that reads only prose does not take
 `attested` for approval.
 
@@ -395,7 +395,7 @@ release note describe it.
 
 A derived repository owes nothing on upgrade. No authored file changes, no key is required,
 and no finding appears. The two surfaces gain an optional field that an existing reader
-ignores. A consumer pinned to contract 0.44.0 reads a 0.45.0 answer unchanged, because the
+ignores. A consumer pinned to contract 0.45.0 reads a 0.46.0 answer unchanged, because the
 schema only admits one more optional property.
 
 A repository gets `attested` by doing something git already documents: signing commits and
