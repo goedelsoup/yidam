@@ -1,7 +1,12 @@
 import tomllib
 from pathlib import Path
 
-from yidam_domain_economics import gdp_expenditure, opportunity_cost, price_elasticity
+from yidam_domain_economics import (
+    deflate,
+    gdp_expenditure,
+    opportunity_cost,
+    price_elasticity,
+)
 
 FIXTURES_DIR = Path(__file__).parent.parent.parent.parent.parent / "parity" / "fixtures"
 
@@ -35,3 +40,10 @@ def test_parity_opportunity_cost():
     for fx in fixtures:
         inp = fx["input"]
         assert opportunity_cost(inp["foregone"], inp["chosen"]) == fx["expected"]["cost"]
+
+def test_parity_deflate():
+    fixtures = load_fixtures("economics.deflate")
+    assert fixtures, "no economics.deflate fixtures"
+    for fx in fixtures:
+        inp = fx["input"]
+        assert deflate(inp["nominal"], inp["period_index"], inp["base_index"]) == fx["expected"]["real"]

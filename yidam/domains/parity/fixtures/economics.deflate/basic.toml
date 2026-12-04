@@ -1,0 +1,10 @@
+function = "economics.deflate"
+description = "prices half again higher in the base period: 100 * (300 / 200) = 150"
+
+[input]
+nominal = 100.0
+period_index = 200.0
+base_index = 300.0
+
+[expected]
+real = 150.0

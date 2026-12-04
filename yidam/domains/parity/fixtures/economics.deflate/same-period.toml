@@ -1,0 +1,10 @@
+function = "economics.deflate"
+description = "a value already in base-period prices is returned unchanged"
+
+[input]
+nominal = 1234.5
+period_index = 250.0
+base_index = 250.0
+
+[expected]
+real = 1234.5

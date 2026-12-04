@@ -1,4 +1,4 @@
-use yidam_domain_economics::{gdp_expenditure, opportunity_cost, price_elasticity};
+use yidam_domain_economics::{deflate, gdp_expenditure, opportunity_cost, price_elasticity};
 
 use yidam_domain_testkit::load_fixtures;
 
@@ -42,6 +42,21 @@ fn parity_opportunity_cost() {
             inp["chosen"].as_float().unwrap(),
         );
         let expected = fx["expected"]["cost"].as_float().unwrap();
+        assert_eq!(result, expected);
+    }
+}
+
+#[test]
+fn parity_deflate() {
+    let fixtures = load_fixtures("economics.deflate");
+    for fx in &fixtures {
+        let inp = &fx["input"];
+        let result = deflate(
+            inp["nominal"].as_float().unwrap(),
+            inp["period_index"].as_float().unwrap(),
+            inp["base_index"].as_float().unwrap(),
+        );
+        let expected = fx["expected"]["real"].as_float().unwrap();
         assert_eq!(result, expected);
     }
 }
