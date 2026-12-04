@@ -208,6 +208,14 @@ act = "when-identity"
 # every served session.
 # record = true
 
+# Who each verified caller of `serve --http --oauth` commits as: a token's `sub`, mapped to a
+# committer written `Name <email>`. Configured here, never read from a token's claims, because
+# who may commit to this corpus is the corpus's decision. Absent maps no one. Nothing writes as
+# a mapped author yet: `act` stays refused off loopback until the branch and push per author
+# exist (#429). The identity provider itself is the `--oauth` file, outside the corpus.
+# [serve.oauth.authors]
+# "00u1a2b3c4" = "Ada Lovelace <ada@example.com>"
+
 # ── retrieval ─────────────────────────────────────────────────────────────────
 
 [index]
