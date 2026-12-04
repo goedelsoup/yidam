@@ -1,0 +1,35 @@
+{
+  "tool": "covers",
+  "why": "The pass, and the reason each row says where its word was found. `knowledge` and `graph` are only in a node's label and its id, `enables` only in a declared relationship, and `traversal` only in a label: no one kind of name would cover this question, which is why the vocabulary is every kind of name and not the class list. `Which` is a stopword and makes no row. A pass is still advisory, so the sentence saying so is asserted on the passing answer too.",
+  "call": {
+    "question": "Which knowledge graph enables traversal?"
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "matched",
+      "unmatched",
+      "share",
+      "covered",
+      "advisory",
+      "rejected",
+      "absence"
+    ],
+    "equalsAt": {
+      "matched": 4,
+      "unmatched": 0,
+      "share": 1.0,
+      "covered": true,
+      "rejected": null,
+      "absence": null,
+      "words.0.word": "knowledge",
+      "words.2.word": "enables",
+      "words.2.kinds": ["relationship"],
+      "words.3.as": "traversal",
+      "advisory": "A pass does not mean the question is answerable."
+    },
+    "count": {
+      "words": 4
+    }
+  }
+}

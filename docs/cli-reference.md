@@ -544,6 +544,7 @@ the read-only overview.
 | `query <query>` | A typed path over the resolved graph |
 | `pack <query>` | A query's full answer filled to a token budget, with an account of what did not fit |
 | `estimate <query>` | What a query would cost before you run it |
+| `covers <question>` | Which words of a plain-language question the corpus names, and which it does not. The check `serve --mcp`'s `covers` tool makes. Advisory: exits 0 either way |
 | `count [query]` * | How many nodes a query matches. With no query, refreshes every `<!-- REGEN: yidam count <query> -->` block in the tracked markdown set — the form `regen` runs ([RFC-0043](rfcs/0043-inline-regen-and-count.md)) |
 | `signal [<node-ref> <name>]` * | A computed signal's value. `percent`, `places=N`, `grouped` follow the name. With nothing, refreshes every `<!-- REGEN: yidam signal … -->` block in the tracked markdown and node files — the form `regen` runs ([RFC-0058](rfcs/0058-signal-citations.md)) |
 | `diff <range>` | Node and edge changes between two git refs |
@@ -614,6 +615,26 @@ Only a shared remote index can answer a span. A local `.yidam/index/` is one cor
 construction. So a `--corpora` against one is not an error. It is not silently honoured
 either. The local index answers, and the report reads `scope local`. That is what tells you
 your request did not take effect.
+
+### Asking whether the corpus has words for a question
+
+`covers` takes a question in plain language. It drops the stopwords, then looks each remaining
+word up in the names the corpus has written down. Those are its classes, properties,
+relationships, node labels and slugs. It is the same call `serve --mcp` answers, dispatched by
+tool name. So `--format json` is the tool's own answer. No model and no index are involved.
+
+```sh
+yidam covers 'how many hospitals changed their bed count'
+```
+
+Each word prints on its own line, as `matched` or `unmatched`. A matched line names the corpus
+word it matched as, and the kinds of name that word was found in. A summary line gives the
+share. The unmatched words are the point. They are the terms to rephrase, or the gap to tell a
+curator about.
+
+It is advisory, so it exits 0 whether or not the question is covered. A pass means the words are
+present, not that the question is answerable. The output says so every time. A question of
+only stopwords prints `query-no-terms` in place of a share.
 
 ### The query language
 
@@ -2084,6 +2105,9 @@ question the record answers. Those are the empty answers, degraded retrieval, `a
 and tools never called. It also names the corpus nodes no recorded `retrieve` returned. A missing file is reported as *nothing was recorded*. That is not the same
 as *nothing was asked*, and the command says which one it found. It never gates: the file is
 gitignored, so a fresh clone or CI runner does not have it.
+
+A record line also carries `unmatched`. For a `covers` call it counts the question's words that
+matched no corpus name. It is null for every other tool, and it never holds the words.
 
 ## Measuring the corpus
 

@@ -584,6 +584,15 @@ const NO_REPORT: &[(&str, &str)] = &[
          `cohort.rs`, which asserts the envelope and that the report names no repository",
     ),
     (
+        "covers",
+        "emits the MCP contract's own `covers` response shape — one shape for one answer, \
+         dispatched through the same `tools::call` an agent reaches, and declaring it again in \
+         report.schema.json would be a second freeze of one shape. Where it IS checked: \
+         `yidam/sdks/parity/mcp/` pins the fields for every server, and \
+         `tests/suite/covers_cli.rs` asserts this command's JSON equals the tool's answer and \
+         holds its own rendering",
+    ),
+    (
         "retrieve",
         "emits the MCP contract's own `retrieve` response shape — one shape for one answer, \
          dispatched through the same `tools::call` an agent reaches. Declaring it a second time \

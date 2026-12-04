@@ -1,7 +1,7 @@
 {
   "name": "yidam",
   "version": "0.4.0",
-  "description": "Reach a yidam corpus from Claude Code: up to sixteen MCP tools over the corpus, and eleven skills that say when to reach for them, and for the CLI, at the point each decision is made.",
+  "description": "Reach a yidam corpus from Claude Code: up to seventeen MCP tools over the corpus, and eleven skills that say when to reach for them, and for the CLI, at the point each decision is made.",
   "author": {
     "name": "goedelsoup",
     "url": "https://github.com/goedelsoup"

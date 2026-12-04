@@ -191,6 +191,9 @@ pub const GROUPS: &[Group] = &[
             r("query").short(),
             r("pack"),
             r("estimate"),
+            // Beside `estimate`: both are asked before a query is run. This one asks whether the
+            // corpus has words for a question at all, and names the ones it does not (#1906).
+            r("covers"),
             // Beside `query` and `estimate` rather than under the README generators, though
             // it is `w` and one of them. What the generators write is a block they own at a
             // path they know; what this writes is a number inside somebody's sentence, and

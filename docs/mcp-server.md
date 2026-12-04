@@ -80,7 +80,7 @@ file onto the same pane.
 
 ### Claude Code, as a plugin
 
-This is the one that gives you both halves. Four of the sixteen read tools the contract
+This is the one that gives you both halves. Four of the seventeen read tools the contract
 freezes exist for one reason. The practice is documented in the prelude. But *an agent that has
 to hold that prose in context complies by having remembered*. The plugin puts the prose and the
 tools in the same install.
@@ -356,6 +356,7 @@ bundle was made at, not an unknown one.
 | `list_nodes` | Every node, optionally in one class | You want the shape of the corpus |
 | `open_questions` | Nodes flagged as unsettled, and beside them the open asks to dependencies | You are looking for what is *not* known |
 | `claims` | Assertions with the standing each is made at, filterable by standing | You want what the corpus *holds*, not the documents holding it |
+| `covers` | Which content words of a plain-language question the corpus has a name for, and which it has none for. Advisory: a pass is not an answer | You are about to ask `retrieve` or `query` and want to know first whether the corpus uses your words |
 | `check_subject` | Whether a commit subject is in the closed vocabulary | Before you write the commit |
 | `check_citation` | Whether a `cites:` into a dependency would hold, and which of the four checks would fire | Before you write the citation |
 | `claim_tags` | The three tags, their meanings, and how each may be written | Before you tag a claim |
@@ -519,10 +520,10 @@ act = true
 ```
 
 Until it is written, `tools/list` carries the read tier and nothing else. That is at most
-sixteen tools, and usually fewer. Eight of the sixteen are listed only where the corpus backs
+seventeen tools, and usually fewer. Eight of the seventeen are listed only where the corpus backs
 them. `query`, `paths`, `pack`, `estimate` and `licensed_edges` need declared classes.
 `check_citation` needs an installed dependency. `search_sources` and `resolve_source` need an
-enabled source pack. **Sixteen is the contract's count, not a promise about any one server.** What decides each, and what the example corpus below backs, is
+enabled source pack. **Seventeen is the contract's count, not a promise about any one server.** What decides each, and what the example corpus below backs, is
 in §4. A call to either of these comes back `capability-not-supported`, exactly as an unbacked
 `query` does.
 
@@ -777,7 +778,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.44.0",
+{"contract": "0.45.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
@@ -922,6 +923,7 @@ this, not the case above. `yidam status` in the repository confirms it.
 **`retrieve` finds nothing and `list_nodes` finds plenty.** Almost always `degraded: true`
 plus a query phrased in words the corpus does not use — keyword search matches terms, not
 meanings. Try the corpus's own vocabulary, or read `degraded_reason` and do what it says.
+`covers` names the word of your question that the corpus has no name for.
 
 **`query` or `pack` finds nothing.** Read `absence` rather than guessing. It says whether the
 class is declared and empty. It says whether the class has instances that all fail the predicate,

@@ -532,7 +532,7 @@ the phase shipped as two routes and one page. Three things it settled by being b
   finishes.
 - **It did not need Phase 2.** `propose`'s whole input schema is `{ dry_run }`, described there as
   "Draft everything and write no branch"
-  ([`tools.json:2406`](../../yidam/sdks/parity/mcp/tools.json#L2406));
+  ([`tools.json:2550`](../../yidam/sdks/parity/mcp/tools.json#L2550));
   it drafts from the gate's findings on the committed corpus and refuses a dirty `.yidam/`
   ([`write.rs:110`](../../yidam/cli/src/cmd/propose/write.rs#L110)). Nothing a form produces can
   reach it. The two phases were ordered by an assumption that a write takes content, and this one
@@ -744,7 +744,7 @@ does not propose to move it.
   palette rather than the editor's theme API.
 - ~~**The design system's React components have never been hydrated.**~~ **Answered 2026-09-06:
   they survive.** No `client:*` directive appeared on any quality page —
-  [`astro.config.mjs:298-299`](../../yidam/web/docs/astro.config.mjs#L298-L299): *"this is a
+  [`astro.config.mjs:299-300`](../../yidam/web/docs/astro.config.mjs#L299-L300): *"this is a
   build-time renderer: React produces HTML and none of it is shipped to a reader."* This surface
   is now the first consumer to ship them to a browser, and the spike was run rather than
   reasoned about: `mise run edit-dev` against the reports golden corpus, driven with headless

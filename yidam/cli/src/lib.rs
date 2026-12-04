@@ -192,7 +192,7 @@ pub use cmd::{
     slid_line_citation, unverified_line_citation, AgentsIndexArgs, BackfillArgs, BenchArgs,
     BenchGoal, BenchGoalSet, BundleArgs, BundleStatusArgs, CatalogAuditArgs, CatalogExtractArgs,
     CatalogFetchArgs, CatalogProfileArgs, CatalogReconcileArgs, CheckDiffArgs, CloneArgs,
-    ClusterArgs, CohortArgs, CorpusIndexArgs, CountArgs, CratesIndexArgs, CycleArgs,
+    ClusterArgs, CohortArgs, CorpusIndexArgs, CountArgs, CoversArgs, CratesIndexArgs, CycleArgs,
     DecisionsLogArgs, DeriveArgs, DiffArgs, DispatchArgs, DoctorArgs, DueArgs, EmbedArgs,
     EstimateArgs, ExportArgs, ExportOptions, FormatArg, GatesArgs, GatherArgs, GraphArgs,
     GraphCheckArgs, HookArgs, HookEvent, ImportArgs, IndexBuildArgs, IndexPushArgs,

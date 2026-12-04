@@ -86,7 +86,7 @@ fn shared_root(a: &str, b: &str) -> String {
 /// The prefix floor is also what keeps short words out. `by`, `to`, `on` and `id` appear in
 /// declared names constantly, and a rule that let them match would offer `sponsored-by` for
 /// every type whose name ends in `-by`.
-fn same_word(a: &str, b: &str) -> Option<String> {
+pub(crate) fn same_word(a: &str, b: &str) -> Option<String> {
     let (la, lb) = (a.chars().count(), b.chars().count());
     if la < PREFIX || lb < PREFIX || la.abs_diff(lb) > TRAILING {
         return None;

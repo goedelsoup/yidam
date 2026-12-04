@@ -63,6 +63,7 @@ answers the same before and after.
 | I hold two nodes and do not know how they are related | `paths` |
 | I am about to write from the corpus and have a token budget | `pack` |
 | I want to know what that would cost before paying for it | `estimate` |
+| I want to know whether the corpus has words for my question before I ask it | `covers` |
 
 Three distinctions worth holding:
 
@@ -73,6 +74,10 @@ Three distinctions worth holding:
 - **`claims` returns assertions; every other tool returns documents.** Asking `get_node` what
   the corpus takes as verified means paying node-sized tokens for a claim-sized answer and
   reading the tags out of prose yourself.
+- **`covers` is advisory, and a fail is the useful half.** It is a core tool, so every server
+  answers it. It names each content word of a question the corpus has no name for. A pass says
+  the words are present, not that the question is answerable. Rephrase an unmatched word in the
+  corpus's terms before you search.
 - **`query` walks by the types; `neighbors` floods.** A misspelled relationship comes back
   from a flood as a plausible neighbourhood and from `query` as a rejection naming the near
   miss.

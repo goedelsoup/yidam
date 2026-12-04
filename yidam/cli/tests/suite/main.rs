@@ -46,6 +46,7 @@ mod commit_registers;
 mod computed_signals;
 mod conformance_cases;
 mod count;
+mod covers_cli;
 mod crates_index;
 mod cycle_acts;
 mod cycle_rounds;

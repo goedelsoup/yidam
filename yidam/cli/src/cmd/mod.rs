@@ -13,6 +13,7 @@ pub(crate) mod corpus;
 // that shape — the name `PARAMETERISED` holds and the prefix `unclaimed_in` matches — are
 // spelled there once.
 pub(crate) mod count;
+mod covers;
 pub(crate) mod cycle;
 pub(crate) mod decisions;
 mod derive;
@@ -116,6 +117,7 @@ pub use cohort::{CohortArgs, Norm as PreludeNorm, NORMS as PRELUDE_NORMS};
 pub use corpus::args::GraphCheckArgs;
 pub use corpus::{corpus_index, open_questions, CorpusIndexArgs, OpenQuestionsArgs};
 pub use count::CountArgs;
+pub use covers::CoversArgs;
 pub use cycle::{CycleArgs, CYCLE_SOURCES};
 pub use decisions::{decisions_log, DecisionsLogArgs};
 pub use derive::DeriveArgs;

@@ -404,6 +404,7 @@ fn dispatch(state: &mut ServerState, name: &str, args: &Value) -> Result<Value, 
         "paths" => paths(state, args),
         "pack" => pack(state, args),
         "estimate" => estimate(state, args),
+        "covers" => super::covers::covers(state, args),
         "search_sources" => super::sources::search_sources(state, args),
         "resolve_source" => super::sources::resolve_source(state, args),
         other => Err(format!("unknown tool: {other}")),
@@ -602,7 +603,7 @@ fn retrieve(state: &ServerState, args: &Value) -> Result<Value, String> {
     let vector = answer["degraded"] == Value::Bool(false);
     answer["index_source"] = json!(state.index_source.filter(|_| vector));
     // The argument as given when it reached its class through an alias, and null otherwise
-    // (contract 0.44.0): present on every response, the convention `rejected` and `absence`
+    // (contract 0.45.0): present on every response, the convention `rejected` and `absence`
     // follow here. A caller that asked for `company` and is answered about `organization`
     // learns why from the answer rather than from the rows' `class`.
     answer["class_resolved_from"] = json!(resolved.ok().flatten().and_then(|c| c.from));
@@ -1461,7 +1462,7 @@ fn get_node(state: &ServerState, args: &Value) -> Result<Value, String> {
             "target": target,
             "relationship": rel,
         })).collect::<Vec<_>>(),
-        // The other names the node goes by, as the lint keeps them (contract 0.44.0,
+        // The other names the node goes by, as the lint keeps them (contract 0.45.0,
         // RFC-0076 §5). Always present: an empty list says the node declares none.
         "aliases": aliases_json(&node_aliases(state, node)),
     }))
@@ -1803,7 +1804,7 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
         )
     };
 
-    // The class's own other names, as the lint keeps them (contract 0.44.0): the class
+    // The class's own other names, as the lint keeps them (contract 0.45.0): the class
     // listing an agent reads before writing a link is where it learns them.
     let aliases = state
         .ontology
@@ -3514,7 +3515,7 @@ mod tests {
         );
     }
 
-    // ── other names (contract 0.44.0, RFC-0076 §5) ────────────────────────────
+    // ── other names (contract 0.45.0, RFC-0076 §5) ────────────────────────────
 
     /// The test state with names to resolve: `concept` goes by `Notion` and, formerly, `idea`;
     /// `silent` goes by `quiet` and `IDEA`, so `idea` names two classes. The knowledge graph

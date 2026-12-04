@@ -1,0 +1,26 @@
+{
+  "tool": "covers",
+  "why": "`retrieve`'s `query-no-terms`, for the same reason: once function words are dropped nothing is left to look up, and the honest answer is about the question, not the corpus. `covered` is false and not vacuously true, since a question with no words has not been shown to be in the corpus's terms, and `share` is null rather than 0 or 1, since none of no words is not a proportion.",
+  "call": {
+    "question": "What is it, and how?"
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "share",
+      "covered",
+      "absence"
+    ],
+    "equalsAt": {
+      "matched": 0,
+      "unmatched": 0,
+      "share": null,
+      "covered": false,
+      "rejected": null,
+      "absence.code": "query-no-terms"
+    },
+    "count": {
+      "words": 0
+    }
+  }
+}

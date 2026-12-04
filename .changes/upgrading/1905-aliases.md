@@ -35,7 +35,7 @@ Each entry is `{name}`, with `kind` when it declares one.
 A `retrieve` result carries `matched_alias` when one of its aliases is the whole query.
 It is null otherwise, and it never changes the rank.
 `yidam graph --format json` gives `nodes[].aliases` and `classes[].aliases` when they are not empty.
-The MCP contract moves from 0.43.0 to 0.44.0.
+The MCP contract moves from 0.44.0 to 0.45.0.
 
 **`export-rdf` writes aliases as SKOS labels (#1905).**
 A node or class alias is a `skos:altLabel` in both Turtle and JSON-LD.
