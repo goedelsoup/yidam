@@ -3,7 +3,7 @@
 *A worked yidam corpus: cloud resources across GCP and AWS, offboarded to a warehouse.*
 
 Six instances across three classes, two catalog sources, two decision records, one skill,
-and two **warehouse feeds**. It is the example the
+two **warehouse feeds**, and one **calculator**. It is the example the
 [warehouse walkthrough](../../docs/walkthroughs/corpus-to-warehouse.md) runs against.
 
 ## The domain, in one paragraph
@@ -39,4 +39,18 @@ conventions so the shape of a real inventory row is legible.
   skills/map-an-inventory-source.md
   warehouse/feeds/gcp-cai.yml
   warehouse/feeds/aws-config.yml
+  capabilities.toml               declares the placement calculator
+  capabilities/placement.sh
 ```
+
+## A calculator over the inventory
+
+[`.yidam/capabilities.toml`](.yidam/capabilities.toml) declares one step, `placement`. For
+each compute instance it reads two typed paths the graph already holds: the account that owns
+the instance, and the account that owns the network it is attached to. It writes
+`.yidam/computed/placement.yml`, one row per instance, with `crosses_account` true where the
+two differ. `yidam run placement` lands that table as a `compute:` commit. Both instances
+here sit in a network their own account owns, so the table records no crossing.
+
+The script reads only `$YIDAM_GRAPH`, the resolved corpus `yidam run` hands it, so it needs
+`sh` and `awk` and nothing from either cloud.

@@ -13,6 +13,10 @@
 # Each commit names path *prefixes*; every tracked file under one not yet committed is added,
 # and a final implicit commit sweeps whatever is left.
 #
+# The reading-room notes and the bibliography go in with genesis: they were written before the
+# corpus, and they are inputs to `yidam import`, not part of the graph. Putting them later would
+# move what `HEAD~1` names.
+#
 # The last commit is the load-bearing one. `instrument/1961-indexed-conveyance.yml` is the gap
 # — an instrument the index records and the volume cannot produce — and recording it as a node
 # is what connects the 1948 deed to the rest of the chain. That is the claim
@@ -31,6 +35,8 @@ paths = [
   ".yidam/catalog",
   ".yidam/skills",
   ".yidam/decisions/owner-is-not-a-class.yml",
+  "reading-room",
+  "sources-to-read.bib",
 ]
 
 [[commit]]
