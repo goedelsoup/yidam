@@ -82,11 +82,19 @@ pub(crate) struct ClassReview {
 }
 
 impl ClassReview {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used by the graph report step of RFC-0077")
+    )]
     /// The class's own review, which speaks for its `label` and `description` only.
     pub(crate) fn class(&self) -> Option<&Review> {
         self.class.as_ref()
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used by the graph report step of RFC-0077")
+    )]
     /// The review of the property named `name`.
     pub(crate) fn property(&self, name: &str) -> Option<&Review> {
         self.properties.get(name)
@@ -120,6 +128,10 @@ impl Reviews {
     }
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by the graph report step of RFC-0077")
+)]
 /// Every class file under `root`'s corpus, as it stands on disk, and its reviews.
 pub(crate) fn read(root: &Path) -> Reviews {
     let corpus = crate::paths::yidam_corpus_dir(root);

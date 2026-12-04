@@ -2500,3 +2500,72 @@ fn the_handshake_carries_the_contracts_instructions() {
         );
     }
 }
+
+// ── a declaration's review over MCP (RFC-0077 §5) ────────────────────────────────────────
+
+/// `licensed_edges` carries `review` from the class file's history: an edge a yidam tool
+/// wrote reads `drafted` with that commit's full name, one an ordinary commit wrote reads
+/// `unattested`, and one edited since `HEAD` carries no `review` key at all, never a null.
+#[test]
+fn licensed_edges_carries_the_review_history_reads_and_omits_it_where_history_cannot_say() {
+    let repo = stage_corpus("corpus");
+    let root = repo.path();
+    let file = root.join(".yidam/corpus/concept.ont.yml");
+    let genesis = common::git::out(root, &["rev-parse", "HEAD"]);
+
+    // A tool-authored commit adds one edge.
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.push_str(
+        "  - relationship: drafts\n    target: concept\n    direction: out\n    \
+         description: Added by a tool.\n",
+    );
+    std::fs::write(&file, &text).unwrap();
+    common::git::git(root, &["add", "-A"]);
+    common::git::git(
+        root,
+        &[
+            "commit",
+            "-q",
+            "--author",
+            "propose <propose@yidam>",
+            "-m",
+            "propose: a drafted edge",
+        ],
+    );
+    let drafted = common::git::out(root, &["rev-parse", "HEAD"]);
+
+    // An edit nobody has committed.
+    let edited = text.replace(
+        "A bare association between two concepts.",
+        "A bare association, reworded.",
+    );
+    assert_ne!(edited, text);
+    std::fs::write(&file, edited).unwrap();
+
+    let mut client = McpClient::spawn(root);
+    client.initialize();
+    let answer = client.tool_json("licensed_edges", json!({"class": "concept"}));
+    let edge = |name: &str| {
+        answer["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["relationship"] == name)
+            .unwrap_or_else(|| panic!("no edge `{name}` in {answer}"))
+            .clone()
+    };
+
+    assert_eq!(
+        edge("drafts")["review"],
+        json!({"state": "drafted", "commit": drafted})
+    );
+    assert_eq!(
+        edge("enables")["review"],
+        json!({"state": "unattested", "commit": genesis})
+    );
+    assert!(
+        edge("relates-to").get("review").is_none(),
+        "an uncommitted edit has no writer: {}",
+        edge("relates-to")
+    );
+}

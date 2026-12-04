@@ -79,13 +79,6 @@ pub(crate) mod registry;
 mod rename;
 mod replay;
 mod retrieve;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "wired in by the licensed_edges and graph steps of RFC-0077; its tests call it"
-    )
-)]
 pub(crate) mod review;
 mod routes;
 pub(crate) mod run;

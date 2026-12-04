@@ -1,0 +1,13 @@
+{
+  "tool": "licensed_edges",
+  "capability": "ontology",
+  "why": "An edge carries `review` when the class file's git history can name the commit that wrote it (RFC-0077 §5): `{state, commit}`, where `state` is one of three words frozen in the tool's notes and `commit` is a full object name. The harness commits this corpus once, as an ordinary author with no signature, so `enables` reads `unattested`. The commit name differs per run and is asserted only as present. The case does not assert the other two states, which need a tool-authored or trusted-key commit this corpus does not have.",
+  "call": { "class": "concept" },
+  "expect": {
+    "equalsAt": {
+      "edges.0.relationship": "enables",
+      "edges.0.review.state": "unattested"
+    },
+    "presentAt": ["edges.0.review.commit"]
+  }
+}
