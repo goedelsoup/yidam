@@ -53,7 +53,7 @@ The test that decides all three is not new. `prelude/GRAPH.md` already licenses 
 epistemic commit written outside a resolution event, and licenses it on exactly this ground:
 
 > It is carriage and not synthesis, which is what makes it legal outside a resolution event.
-> — [`GRAPH.md:727`](../../yidam/prelude/GRAPH.md#L727), on `transport`
+> — [`GRAPH.md:728`](../../yidam/prelude/GRAPH.md#L728), on `transport`
 
 The reason sits in the evidence beside it: *"`transport` is legal outside a resolution event
 because Article V confines synthesis to resolutions, and copying a file verbatim introduces no

@@ -1,0 +1,16 @@
+class: report
+label: Report
+description: A dated count in the edge-target-not-a-string conformance case.
+properties:
+  - name: cases
+    type: number
+    description: Cases the report counts.
+edges:
+  - relationship: follows
+    target: 42
+    direction: out
+    description: The report this one supersedes, to a target that is a number.
+  - relationship: relates-to
+    target: report
+    direction: out
+    description: A bare association between two reports.

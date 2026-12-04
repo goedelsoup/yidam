@@ -115,6 +115,7 @@ against it:
 | `alias-collides` | an alias already naming another instance of the class, or another class | only on a class |
 | `metric-sums-a-ratio` | a `sum` metric over a property whose `unit` is a percentage or ratio | no |
 | `edge-cardinality-invalid` | an edge `cardinality:` outside the four, or entries of one relationship and direction disagreeing | yes |
+| `edge-target-not-a-string` | an edge `target:` that is a number, a boolean, a list or a mapping, which names no class | yes |
 | `edge-cardinality-exceeded` | an instance reaching multiple nodes through a `one` or `zero-or-one` edge | yes |
 | `edge-cardinality-unmet` | an instance reaching no node through a `one` or `one-or-more` edge | no |
 

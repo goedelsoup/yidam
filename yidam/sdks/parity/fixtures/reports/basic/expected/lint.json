@@ -213,6 +213,14 @@
       "violations": []
     },
     {
+      "id": "edge-target-not-a-string",
+      "title": "Class declares an edge whose target is not a string",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "unimplemented-class",
       "title": "Class naming an implementation the code does not define",
       "severity": "error",

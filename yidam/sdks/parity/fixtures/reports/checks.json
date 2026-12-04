@@ -76,6 +76,10 @@
     "rationale": "An edge's `cardinality:` is one of `one`, `zero-or-one`, `one-or-more` or `many`, and bounds a group: every entry of one relationship in one direction, whatever its target. A value outside the four, two entries of a group declaring different values, or one declaring a value where another declares none, leaves nothing saying which bound the class meant. Such a group is not checked on instances and not exported with a bound. A declaration with no direction counts as `out` (RFC-0072)."
   },
   {
+    "id": "edge-target-not-a-string",
+    "rationale": "An edge's `target:` names a class, and a class is named by a string. A number, a boolean, a list or a mapping names none, and the readers of the file do not agree on what it means instead: this gate holds links to a class spelled as the value is written, which no class is, while the SDKs and `licensed_edges` hold the target as empty, which licenses a link to any class. Quote the value if a class really has that name. An absent target is not reported."
+  },
+  {
     "id": "unimplemented-class",
     "rationale": "A class declaring `implemented_by:` has stated a fact about `crates/`, and a tree with no type of that name contradicts it — which is what this check's siblings gate on, and an omission is not. A class that declares nothing is not checked, and that silence is measured rather than timid: across twelve derived corpora 129 of 157 declared classes have no type bearing their name, and matching every language in the tree raises it to 88%. Their ontologies model a domain and their code models the pipeline that gathers evidence about it, so a class without a type is the normal case and reporting it would call four fifths of every ontology debt. A rename is invisible: the tree is scanned rather than a diff, so a class implemented under a new name is simply found."
   },

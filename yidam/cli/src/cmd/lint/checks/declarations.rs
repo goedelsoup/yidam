@@ -413,6 +413,63 @@ pub fn edge_cardinality_invalid(classes: &[Class]) -> Check {
     Check::new(&EDGE_CARDINALITY_INVALID, violations)
 }
 
+pub const EDGE_TARGET_NOT_A_STRING: CheckSpec = CheckSpec {
+    id: "edge-target-not-a-string",
+    title: "Class declares an edge whose target is not a string",
+    severity: Severity::Error,
+    rationale: "An edge's `target:` names a class, and a class is named by a string. A \
+         number, a boolean, a list or a mapping names none, and the readers of the file do \
+         not agree on what it means instead: this gate holds links to a class spelled as the \
+         value is written, which no class is, while the SDKs and `licensed_edges` hold the \
+         target as empty, which licenses a link to any class. Quote the value if a class \
+         really has that name. An absent target is not reported.",
+};
+
+/// One finding per `edges:` entry whose `target` is written and is not a YAML string.
+///
+/// Read from the class's text, because [`crate::corpus::ClassEdge::target`] is a `String`
+/// that `42` and `"42"` both reach: the reader keeps the scalar as written and cannot say
+/// afterwards which it was. A file that does not parse is `malformed-yaml`'s finding.
+pub fn edge_target_not_a_string(classes: &[Class]) -> Check {
+    use serde_yaml::Value;
+    let violations = classes
+        .iter()
+        .filter(|c| c.malformed.is_none())
+        .flat_map(|c| {
+            let doc: Value = serde_yaml::from_str(&c.text).unwrap_or_default();
+            let entries = match doc.get("edges") {
+                Some(Value::Sequence(entries)) => entries.clone(),
+                _ => Vec::new(),
+            };
+            entries.into_iter().filter_map(move |e| {
+                let kind = match e.get("target")? {
+                    Value::Null | Value::String(_) => return None,
+                    Value::Bool(_) => "a boolean",
+                    Value::Number(_) => "a number",
+                    Value::Sequence(_) => "a list",
+                    Value::Mapping(_) | Value::Tagged(_) => "a mapping",
+                };
+                let written = serde_yaml::to_string(e.get("target")?)
+                    .map(|s| s.trim_end().replace('\n', " "))
+                    .unwrap_or_default();
+                let relationship = e
+                    .get("relationship")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                Some(Violation::new(
+                    &c.rel,
+                    format!(
+                        "`{relationship}` declares `target: {written}`, which is {kind} and \
+                         names no class — write the class's name, in quotes if it is spelled \
+                         like one"
+                    ),
+                ))
+            })
+        })
+        .collect();
+    Check::new(&EDGE_TARGET_NOT_A_STRING, violations)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1117,5 +1174,42 @@ mod tests {
              more in `union` once case and punctuation fold, so a search by it cannot say \
              which node is meant"
         );
+    }
+
+    fn targets(edges: &str) -> Vec<String> {
+        edge_target_not_a_string(&ont(&format!("edges:\n{edges}")))
+            .violations
+            .iter()
+            .map(|v| v.detail.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_target_that_is_a_number_or_a_boolean_is_reported() {
+        assert_eq!(
+            targets(
+                "  - relationship: counts\n    target: 42\n  \
+                 - relationship: affirms\n    target: true\n  \
+                 - relationship: spans\n    target: 0x10\n"
+            ),
+            vec![
+                "`counts` declares `target: 42`, which is a number and names no class — write \
+                 the class's name, in quotes if it is spelled like one",
+                "`affirms` declares `target: true`, which is a boolean and names no class — \
+                 write the class's name, in quotes if it is spelled like one",
+                "`spans` declares `target: 16`, which is a number and names no class — write \
+                 the class's name, in quotes if it is spelled like one",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_quoted_target_and_an_absent_one_are_not_reported() {
+        assert!(targets(
+            "  - relationship: counts\n    target: \"42\"\n  \
+             - relationship: affirms\n    target: source\n  \
+             - relationship: any\n"
+        )
+        .is_empty());
     }
 }
