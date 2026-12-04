@@ -61,11 +61,12 @@ well-served today. Defects have a form, a template and a track record. A misfit 
 argues that a rule is broken when what you mean is that it does not reach your case, and it will
 be answered as though the rule were broken.
 
-**A third report is about something the prelude lacks: a skill.** When a local skill in
-`.yidam/skills/` turns out to be one another derivation also wrote, it belongs in the prelude,
-and two independent copies are the argument — as a second repository is for a misfit. File it
-with the `from:derived-skill` label and the derived-skill template, and send a skill marked
-`status: built`: a stub names a procedure without being one, and there is nothing to promote.
+**A third report is about something the prelude lacks: a procedure another derivation also
+wrote.** Two independent copies are the argument, as a second repository is for a misfit. They
+are an argument that the procedure is general, not that it is a skill. Most repeated procedures
+are part calculation, part rule and part judgment, and only some of that belongs upstream.
+[Repeated procedures](repeated-procedures.md) says which part goes where. File the part that
+does with the `from:derived-skill` label and the derived-skill template.
 
 ## What a misfit report asks for
 

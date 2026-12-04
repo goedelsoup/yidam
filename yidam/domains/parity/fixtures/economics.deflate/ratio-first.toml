@@ -1,0 +1,12 @@
+function = "economics.deflate"
+description = "non-dyadic indices: the ratio is taken first, and nominal * base / period would differ in the last bit"
+
+[input]
+nominal = 7352.0
+period_index = 255.657
+base_index = 313.049
+
+# Written from the Rust reference at full precision. Multiplying before dividing gives
+# 9002.437828809692 here, which is why the order of operations is part of the contract.
+[expected]
+real = 9002.437828809694

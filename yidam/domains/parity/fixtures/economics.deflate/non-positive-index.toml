@@ -1,0 +1,10 @@
+function = "economics.deflate"
+description = "an index at or below zero is not a price index, and the result is 0.0"
+
+[input]
+nominal = 500.0
+period_index = 0.0
+base_index = 120.0
+
+[expected]
+real = 0.0

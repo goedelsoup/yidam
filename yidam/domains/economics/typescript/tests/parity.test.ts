@@ -3,7 +3,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'smol-toml'
 import { describe, it, expect } from 'vitest'
-import { gdpExpenditure, priceElasticity, opportunityCost } from '../src/index.ts'
+import { gdpExpenditure, priceElasticity, opportunityCost, deflate } from '../src/index.ts'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -50,6 +50,18 @@ describe('parity: economics.opportunity_cost', () => {
     const exp = fx['expected'] as Record<string, number>
     it(fx['description'] as string, () => {
       expect(opportunityCost(inp['foregone'], inp['chosen'])).toBe(exp['cost'])
+    })
+  }
+})
+
+describe('parity: economics.deflate', () => {
+  const fixtures = loadFixtures('economics.deflate')
+  it('has fixtures', () => expect(fixtures.length).toBeGreaterThan(0))
+  for (const fx of fixtures) {
+    const inp = fx['input'] as Record<string, number>
+    const exp = fx['expected'] as Record<string, number>
+    it(fx['description'] as string, () => {
+      expect(deflate(inp['nominal'], inp['period_index'], inp['base_index'])).toBe(exp['real'])
     })
   }
 })

@@ -9,10 +9,11 @@ of each. Mark one `status: stub` until an agent can follow it.
 
 Example:
 - **hypothesis-assessment** — evaluates a named hypothesis against the current corpus
-- **provenance-trace** — follows citation chains from a corpus node back to primary sources
+- **source-appraisal** — weighs a new source against the ones the corpus already cites
 - **phase-summary** — distills a completed phase into a synthesis node
 
-Add skills when a repeatable procedure emerges from inquiry — not preemptively.
+Add skills when a repeatable procedure emerges from inquiry — not preemptively. A procedure
+that computes a value is a calculator, and a rule every commit must obey is a policy rule.
 -->
 
 ## Status
@@ -23,8 +24,11 @@ neither as `unstated`, and counts all three, so the table does not read as more 
 than it holds. `yidam lint` reports a skill that says neither as `skill-status-unstated`,
 at info severity, which never fails the gate.
 
-A built skill another derivation also wrote belongs upstream: see *Two shapes of report* in
-[upstream.md](../.vendor/prelude/guidelines/upstream.md) for the third.
+A skill another derivation also wrote is evidence that the procedure is general, not that it
+is a skill. Its arithmetic may be a domain function, its obligation a rule, and only the judgment
+left over a skill. [Repeated procedures](../.vendor/prelude/guidelines/repeated-procedures.md)
+says which part goes upstream, and *Two shapes of report* in
+[upstream.md](../.vendor/prelude/guidelines/upstream.md) how to send it.
 
 ## Registry
 
