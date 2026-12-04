@@ -79,6 +79,7 @@ pub(crate) mod registry;
 mod rename;
 mod replay;
 mod retrieve;
+pub(crate) mod review;
 mod routes;
 pub(crate) mod run;
 mod samudaya_audit;

@@ -86,8 +86,8 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
     )
     .unwrap();
     assert_eq!(
-        class(&doc, "concept"),
-        class(&golden, "concept"),
+        without_review(class(&doc, "concept").clone()),
+        without_review(class(&golden, "concept").clone()),
         "a class declaring neither key is what the golden pins"
     );
 
@@ -111,6 +111,23 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
     ] {
         assert!(emitted.contains(witness), "never emitted `{witness}`");
     }
+}
+
+/// `v` without any `review`: it names a commit the golden redacts, and is `report_goldens`'
+/// to pin (RFC-0078 §5).
+fn without_review(mut v: serde_json::Value) -> serde_json::Value {
+    let mut stack = vec![&mut v];
+    while let Some(v) = stack.pop() {
+        match v {
+            serde_json::Value::Object(m) => {
+                m.remove("review");
+                stack.extend(m.values_mut());
+            }
+            serde_json::Value::Array(a) => stack.extend(a.iter_mut()),
+            _ => {}
+        }
+    }
+    v
 }
 
 /// RFC-0076: a node's row carries the aliases the lint keeps, its own and its class's
@@ -170,7 +187,10 @@ fn a_node_s_and_a_class_s_aliases_reach_the_report_and_the_schema_declares_them(
         golden_row,
         "a node declaring no aliases is what the golden pins"
     );
-    assert_eq!(class(&doc, "concept"), class(&golden, "concept"));
+    assert_eq!(
+        without_review(class(&doc, "concept").clone()),
+        without_review(class(&golden, "concept").clone())
+    );
 
     let schema = schema();
     let mut emitted = std::collections::BTreeSet::new();

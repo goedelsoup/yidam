@@ -1186,6 +1186,12 @@ carries the `unit` of the property its `over` names, except on a `count`. The MC
 `licensed_edges` gives each edge its `cardinality` too. A class that declares neither reads as
 before: the keys are omitted, not empty.
 
+**Each declaration reads its `review` from git history.** `licensed_edges` edges carry it. So do
+the classes, properties and edges of the `yidam graph` report. It holds a `state` and the `commit` that
+wrote the content. The state is `drafted`, `attested` or `unattested`. `attested` depends on the
+reading clone's signing configuration and gates nothing. The key is omitted where history cannot say.
+See [RFC-0078](rfcs/0078-a-declaration-reads-its-review-from-history.md).
+
 **`outgoing: optional` exempts a class from `orphan-out`.** Some classes end a path: a
 reading, a measurement, a leaf the rest of the graph points at. Their instances link to nothing
 and are complete. Declaring it on the class means `orphan-out` does not fire for any of its

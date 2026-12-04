@@ -127,6 +127,10 @@ pub(crate) struct ServerState {
     /// `alias_properties:`. Parsed once with `classes`, from the same files, so the two can
     /// never disagree about which classes exist.
     pub ontology: Vec<crate::corpus::Class>,
+    /// Each class's declarations' review state (RFC-0078), read on first use from
+    /// [`Self::ontology`]: see [`ServerState::reviews`]. A `reload` builds a new state, and so
+    /// an empty cell.
+    pub(crate) reviews: std::sync::OnceLock<crate::cmd::review::Reviews>,
     /// The corpus as `yidam query` reads it, loaded once.
     ///
     /// A second parse of the same directory, and deliberately not a projection of `nodes`.
@@ -252,6 +256,18 @@ impl ServerState {
             return None;
         }
         Some(matches!(&self.indexed_commit, Some(i) if *i != self.commit))
+    }
+
+    /// Each class's declarations' review state, read from the class files' git history
+    /// (RFC-0078 §5).
+    ///
+    /// Derived on the first call and kept until a reload, from the class text `classes` is
+    /// built from, so a review speaks for the bytes the server answers with. Not at load:
+    /// the derivation walks every class file's history, and `yidam retrieve` loads a state
+    /// per call and never asks. Empty outside a repository or where history is partial.
+    pub(crate) fn reviews(&self) -> &crate::cmd::review::Reviews {
+        self.reviews
+            .get_or_init(|| crate::cmd::review::reviews(&self.root, &self.ontology))
     }
 
     /// Rebuild this snapshot from disk — RFC-0029, and a change to a published promise.
@@ -434,6 +450,7 @@ impl ServerState {
             claim_fields,
             classes,
             ontology,
+            reviews: Default::default(),
             citations,
             corpus_aliases,
             graph,
@@ -1387,6 +1404,7 @@ mod tests {
                 .map(|c| (c.name.clone(), c.contract()))
                 .collect(),
             ontology,
+            reviews: Default::default(),
             citations: Default::default(),
             // Nothing declared, which is every corpus that has not written an
             // `[index.remote.corpora]` table — and the state `unknown_corpus` reports

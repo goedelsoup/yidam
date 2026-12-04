@@ -26,6 +26,7 @@ use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::cmd::review::Review;
 use crate::corpus::{normalize, resolve_target, Corpus, Omission};
 
 /// One declared property, as this report serialises it.
@@ -95,6 +96,10 @@ pub struct OntProperty {
     ///
     /// Always emitted, for `required`'s reason: absent means the binary predates the field.
     pub omission: Omission,
+    /// What history says of this declaration's writer, absent where it cannot say (RFC-0078
+    /// §5). Omitted, never null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
 }
 
 /// One relationship a class may enter into, as this report serialises it.
@@ -125,6 +130,10 @@ pub struct OntEdge {
     /// a class that declares no bound serialises exactly as it did before the key existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cardinality: Option<String>,
+    /// What history says of this declaration's writer, absent where it cannot say (RFC-0078
+    /// §5). Omitted, never null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
 }
 
 /// One `metrics:` entry the reader kept, as this report serialises it (RFC-0071 §5).
@@ -169,6 +178,10 @@ pub struct GraphClass {
     /// declares none — so a class with no `aliases:` serialises exactly as it did before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<OntAlias>,
+    /// What history says of the class's `label` and `description`; it says nothing of the properties and edges below, absent where it cannot say (RFC-0078
+    /// §5). Omitted, never null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
 }
 
 /// One other name a node or a class goes by (RFC-0076): the entry as written.
@@ -351,6 +364,23 @@ fn slash(p: &Path) -> String {
 /// [`crate::corpus::Edges`], which is the gate's reading, and the two are different answers
 /// to different questions — see [`GraphLink::exists`].
 pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
+    graph_data_with(read, &crate::cmd::review::Reviews::default())
+}
+
+/// [`graph_data`] with each declaration's `review` (RFC-0078 §5).
+///
+/// Apart from `graph_data` because the derivation walks every class file's history, and only
+/// the JSON report prints what it finds: the text rendering and `neighbors` do not pay for it.
+/// Reviews are derived from the class text `read` holds, so each speaks for the bytes printed.
+/// Empty outside a repository, which leaves every `review` absent.
+pub(crate) fn graph_data_reviewed(read: &Corpus) -> GraphReport {
+    graph_data_with(
+        read,
+        &crate::cmd::review::reviews(read.root(), read.classes()),
+    )
+}
+
+fn graph_data_with(read: &Corpus, reviews: &crate::cmd::review::Reviews) -> GraphReport {
     let root = read.root();
     let corpus = read.dir();
     // A link lands inside the corpus as the model decides it does, by
@@ -413,39 +443,49 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
     let classes = read
         .classes()
         .iter()
-        .map(|c| GraphClass {
-            class: c.name.clone(),
-            label: c.label.clone(),
-            description: c.description.clone(),
-            properties: c
-                .properties
-                .iter()
-                .map(|p| OntProperty {
-                    name: p.name.clone(),
-                    r#type: p.r#type.clone(),
-                    description: p.description.clone(),
-                    required: p.required(),
-                    omission: p.omission(),
-                })
-                .collect(),
-            edges: c
-                .edges
-                .iter()
-                .map(|e| OntEdge {
-                    relationship: e.relationship.clone(),
-                    target: e.target.clone(),
-                    direction: e.direction.clone().unwrap_or_default(),
-                    description: e.description.clone(),
-                    cardinality: e
-                        .cardinality
-                        .as_ref()
-                        .and_then(serde_yaml::Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string),
-                })
-                .collect(),
-            metrics: kept_metrics(c),
-            aliases: ont_aliases(c.kept_aliases()),
+        .map(|c| {
+            let review = reviews.of(&c.name);
+            GraphClass {
+                class: c.name.clone(),
+                label: c.label.clone(),
+                description: c.description.clone(),
+                properties: c
+                    .properties
+                    .iter()
+                    .map(|p| OntProperty {
+                        name: p.name.clone(),
+                        r#type: p.r#type.clone(),
+                        description: p.description.clone(),
+                        required: p.required(),
+                        omission: p.omission(),
+                        review: review.and_then(|r| r.property(&p.name)).cloned(),
+                    })
+                    .collect(),
+                edges: c
+                    .edges
+                    .iter()
+                    .map(|e| OntEdge {
+                        relationship: e.relationship.clone(),
+                        target: e.target.clone(),
+                        direction: e.direction.clone().unwrap_or_default(),
+                        description: e.description.clone(),
+                        cardinality: e
+                            .cardinality
+                            .as_ref()
+                            .and_then(serde_yaml::Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string),
+                        review: review
+                            .and_then(|r| {
+                                r.edge(&e.relationship, &e.target, e.direction.as_deref())
+                            })
+                            .cloned(),
+                    })
+                    .collect(),
+                metrics: kept_metrics(c),
+                aliases: ont_aliases(c.kept_aliases()),
+                review: review.and_then(|r| r.class()).cloned(),
+            }
         })
         .collect();
 
@@ -652,7 +692,12 @@ pub(crate) fn render_graph(r: &GraphReport) -> String {
 /// Report the corpus graph: nodes, resolved edges, and the classes that license them.
 pub fn graph(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let data = graph_data(&Corpus::open(&root));
+    let read = Corpus::open(&root);
+    // Only the JSON report prints `review`, so only it walks the class files' history.
+    let data = match format {
+        crate::report::Format::Json => graph_data_reviewed(&read),
+        crate::report::Format::Text => graph_data(&read),
+    };
     crate::report::finish(&root, format, data, |r| println!("{}", render_graph(r)))
 }
 
@@ -995,6 +1040,78 @@ mod tests {
         assert!(
             c["edges"][2].get("cardinality").is_none(),
             "an empty bound declares none, as `licensed_edges` reads it"
+        );
+    }
+
+    /// RFC-0078 §5: each class, property and edge carries the review history gives it, and a
+    /// declaration history cannot speak for has no `review` key at all — absent, never null.
+    #[test]
+    fn a_declaration_carries_its_review_and_an_uncommitted_edit_has_none() {
+        use crate::git::fixture::{git, git_out, init, write};
+        const FILE: &str = ".yidam/corpus/concept.ont.yml";
+        let class = |description: &str, a_says: &str, edge_says: &str| {
+            format!(
+                "class: concept\nlabel: Concept\ndescription: {description}\nproperties:\n  \
+                 - name: a\n    type: string\n    description: {a_says}\nedges:\n  \
+                 - relationship: sources-from\n    target: source\n    direction: out\n    \
+                 description: {edge_says}\n"
+            )
+        };
+        let (_t, root, _corpus) = corpus();
+        init(&root);
+        write(&root, FILE, &class("Idea.", "First.", "Drawn from."));
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "seed", "--no-gpg-sign"]);
+        // A yidam tool rewrites the class's description, so the class reads `drafted`.
+        write(
+            &root,
+            FILE,
+            &class("A tool's idea.", "First.", "Drawn from."),
+        );
+        git(&root, &["add", "-A"]);
+        git(
+            &root,
+            &[
+                "commit",
+                "-q",
+                "-m",
+                "tool",
+                "--no-gpg-sign",
+                "--author",
+                "propose <propose@yidam>",
+            ],
+        );
+        let tool = git_out(&root, &["rev-parse", "HEAD"]);
+        // An ordinary commit rewrites the property, which reads `unattested`.
+        write(
+            &root,
+            FILE,
+            &class("A tool's idea.", "Second.", "Drawn from."),
+        );
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "person", "--no-gpg-sign"]);
+        let person = git_out(&root, &["rev-parse", "HEAD"]);
+        // An edit to the edge nobody has committed: no commit wrote those bytes.
+        write(
+            &root,
+            FILE,
+            &class("A tool's idea.", "Second.", "Edited, not saved."),
+        );
+
+        let r = graph_data_reviewed(&Corpus::open(&root));
+        let c = serde_json::to_value(&r.classes[0]).unwrap();
+        assert_eq!(
+            c["review"],
+            serde_json::json!({"state": "drafted", "commit": tool})
+        );
+        assert_eq!(
+            c["properties"][0]["review"],
+            serde_json::json!({"state": "unattested", "commit": person})
+        );
+        assert!(
+            c["edges"][0].get("review").is_none(),
+            "an uncommitted edit has no review key: {}",
+            c["edges"][0]
         );
     }
 

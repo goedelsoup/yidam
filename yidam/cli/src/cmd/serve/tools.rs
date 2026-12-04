@@ -1783,6 +1783,15 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
             if !e.cardinality.is_empty() {
                 edge["cardinality"] = json!(e.cardinality);
             }
+            // Who wrote the declaration, as history reads it (RFC-0078 §5): absent, never null,
+            // where history cannot say. Retrieval does not read it (§6).
+            if let Some(review) = state
+                .reviews()
+                .of(name)
+                .and_then(|r| r.edge(&e.relationship, &e.target, Some(&e.direction)))
+            {
+                edge["review"] = json!(review);
+            }
             edge
         })
         .collect();
