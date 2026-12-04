@@ -1,0 +1,6 @@
+class: concept
+label: Retrieval
+description: Finding a node without walking to it, step by step as [the traversal steps](../../catalog/table-shape.md) and [the step owners](../../catalog/table-ref-unresolved.md) record.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to

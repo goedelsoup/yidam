@@ -1,0 +1,13 @@
+class: measure
+label: Measure
+description: A quantity read off a concept.
+properties:
+  - name: unit
+    type: string
+    required: true
+    description: The unit the measure is stated in.
+edges:
+  - relationship: measures
+    target: concept
+    direction: out
+    description: The concept the measure is read off.

@@ -1,0 +1,9 @@
+class: tenure
+label: interval-gap-earlier
+description: The first auditor.
+links:
+  - target: ../office/interval-gap.yml
+    relationship: of-office
+properties:
+  began: "1889"
+  ended: "1893"

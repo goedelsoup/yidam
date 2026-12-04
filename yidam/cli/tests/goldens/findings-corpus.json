@@ -1,0 +1,842 @@
+{
+  "alias-collides": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/alias-collides.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "alias-declaration-invalid": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/alias-declaration-invalid.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "ask-malformed": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/asks/sibling/ask-malformed.md",
+      "severity": "error"
+    }
+  ],
+  "ask-unresolved": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/asks/stranger/ask-unresolved.md",
+      "severity": "error"
+    }
+  ],
+  "authorship-region-stale": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/authorship.yml",
+      "severity": "warn"
+    }
+  ],
+  "broken-object-link": [
+    {
+      "corpus": "citations",
+      "node": "crates/broken-object-link/README.md:3",
+      "severity": "warn"
+    }
+  ],
+  "broken-prose-link": [
+    {
+      "corpus": "citations",
+      "node": "docs/broken-prose-link.md:3",
+      "severity": "error"
+    }
+  ],
+  "calculator-script": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/capabilities/calculator-script.glu",
+      "severity": "error"
+    }
+  ],
+  "catalog-artifact-malformed": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-artifact-malformed.md",
+      "severity": "error"
+    }
+  ],
+  "catalog-artifact-unroutable": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-artifact-unroutable.md",
+      "severity": "error"
+    }
+  ],
+  "catalog-expired": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-expired.md",
+      "severity": "warn"
+    }
+  ],
+  "catalog-location-malformed": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-location-malformed.md",
+      "severity": "warn"
+    }
+  ],
+  "catalog-pin-abbreviated": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-pin-abbreviated.md",
+      "severity": "info"
+    }
+  ],
+  "catalog-pin-symbol-missing": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-pin-symbol-missing.md",
+      "severity": "warn"
+    }
+  ],
+  "catalog-pin-unchecked": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-pin-unchecked.md",
+      "severity": "info"
+    }
+  ],
+  "catalog-pin-unresolved": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-pin-unresolved.md",
+      "severity": "error"
+    }
+  ],
+  "catalog-type-unknown": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-type-unknown.md",
+      "severity": "warn"
+    }
+  ],
+  "catalog-uncited": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-uncited.md",
+      "severity": "info"
+    }
+  ],
+  "catalog-unobtained-but-cited": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-unobtained-but-cited.md",
+      "severity": "error"
+    }
+  ],
+  "catalog-used-by-declared": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/catalog/catalog-used-by-declared.md",
+      "severity": "warn"
+    }
+  ],
+  "citation-label-not-cited": [
+    {
+      "corpus": "citations",
+      "node": "docs/citation-label-not-cited.md:3",
+      "severity": "error"
+    }
+  ],
+  "citation-range-stated-twice": [
+    {
+      "corpus": "citations",
+      "node": "docs/citation-range-stated-twice.md:3",
+      "severity": "error"
+    }
+  ],
+  "claim-property-undeclared": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/local-citation-tag-drift.yml",
+      "severity": "info"
+    },
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/claim-property-undeclared.yml",
+      "severity": "info"
+    }
+  ],
+  "claim-tag-malformed": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/concept/claim-tag-malformed.yml:3",
+      "severity": "warn"
+    }
+  ],
+  "class-asserts-purpose": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/class-asserts-purpose.ont.yml",
+      "severity": "warn"
+    }
+  ],
+  "class-claim-uncounted": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/class-claim-uncounted.ont.yml",
+      "severity": "info"
+    }
+  ],
+  "class-directory-mismatch": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/class-directory-mismatch.yml",
+      "severity": "error"
+    }
+  ],
+  "class-shape-shared": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/gauge.ont.yml",
+      "severity": "warn"
+    },
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/measure.ont.yml",
+      "severity": "warn"
+    }
+  ],
+  "dangling-edge": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/dangling-edge.yml",
+      "severity": "error"
+    }
+  ],
+  "dead-line-citation": [
+    {
+      "corpus": "citations",
+      "node": "docs/dead-line-citation.md:3",
+      "severity": "error"
+    }
+  ],
+  "decision-uncited": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/decisions/decision-uncited.yml",
+      "severity": "info"
+    }
+  ],
+  "domain-article-edited": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/constitution/added-after-genesis.md",
+      "severity": "error"
+    }
+  ],
+  "domain-article-unproven": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/constitution/unproven.rego",
+      "severity": "warn"
+    }
+  ],
+  "domain-article-violated": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/constitution/violated.rego",
+      "severity": "error"
+    }
+  ],
+  "edge-cardinality-exceeded": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/report/edge-cardinality-exceeded.yml",
+      "severity": "error"
+    }
+  ],
+  "edge-cardinality-invalid": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/edge-cardinality-invalid.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "edge-cardinality-unmet": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/report/edge-cardinality-unmet.yml",
+      "severity": "warn"
+    }
+  ],
+  "edge-source-unresolved": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/corpus/concept/edge-source-unresolved.yml",
+      "severity": "error"
+    }
+  ],
+  "edge-standing-unheld": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/corpus/concept/edge-standing-unheld.yml",
+      "severity": "warn"
+    }
+  ],
+  "edge-target-class": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/concept/edge-target-class.yml",
+      "severity": "error"
+    }
+  ],
+  "edge-target-not-a-string": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/edge-target-not-a-string.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "edge-untagged": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/corpus/concept/edge-untagged.yml",
+      "severity": "warn"
+    }
+  ],
+  "edge-verified-unsourced": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/corpus/concept/edge-verified-unsourced.yml",
+      "severity": "warn"
+    }
+  ],
+  "elector-baseline-undeclared": [
+    {
+      "corpus": "deliberation",
+      "node": "ma/absentee",
+      "severity": "info"
+    },
+    {
+      "corpus": "deliberation",
+      "node": "ma/forgetter",
+      "severity": "info"
+    },
+    {
+      "corpus": "deliberation",
+      "node": "ma/misfiler",
+      "severity": "info"
+    },
+    {
+      "corpus": "deliberation",
+      "node": "ma/vanisher",
+      "severity": "info"
+    }
+  ],
+  "elector-baseline-unmet": [
+    {
+      "corpus": "deliberation",
+      "node": "ma/abstainer",
+      "severity": "error"
+    }
+  ],
+  "elector-commitment-vanished": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/positions/vanisher-breadth.md",
+      "severity": "error"
+    }
+  ],
+  "elector-commitments-absent": [
+    {
+      "corpus": "deliberation",
+      "node": "ma/absentee",
+      "severity": "info"
+    }
+  ],
+  "elector-commitments-malformed": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/commitments/misfiler.md",
+      "severity": "error"
+    }
+  ],
+  "elector-holds-unadopted": [
+    {
+      "corpus": "deliberation",
+      "node": "ma/abstainer",
+      "severity": "info"
+    },
+    {
+      "corpus": "deliberation",
+      "node": "ma/vanisher",
+      "severity": "info"
+    }
+  ],
+  "elector-position-unindexed": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/positions/forgetter-depth.md",
+      "severity": "info"
+    }
+  ],
+  "elector-receipt-disagrees": [
+    {
+      "corpus": "deliberation",
+      "node": "ma/cartographer@<establish: the findings corpus>:.yidam/runs/elector/cartographer.yml",
+      "severity": "warn"
+    }
+  ],
+  "elector-signature-unverified": [
+    {
+      "corpus": "deliberation",
+      "node": "ma/fingerprinted",
+      "severity": "error"
+    }
+  ],
+  "entry-source-unresolved": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/corpus/concept/entry-source-unresolved.yml",
+      "severity": "error"
+    }
+  ],
+  "external-citation-pin-moved": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/external-citation-pin-moved.yml",
+      "severity": "warn"
+    }
+  ],
+  "external-citation-span-drift": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/external-citation-span-drift.yml",
+      "severity": "error"
+    }
+  ],
+  "external-citation-unpinned": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/external-citation-unpinned.yml",
+      "severity": "info"
+    }
+  ],
+  "external-citation-unresolved": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/external-citation-unresolved.yml",
+      "severity": "error"
+    }
+  ],
+  "findings-malformed": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/findings-malformed.yml",
+      "severity": "error"
+    }
+  ],
+  "foundational-field-misspelled": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/foundational-field-misspelled.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "foundational-type-malformed": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/foundational-type-malformed.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "interval-gap": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/office/interval-gap.yml",
+      "severity": "warn"
+    }
+  ],
+  "interval-overlap": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/tenure/interval-overlap.yml",
+      "severity": "error"
+    }
+  ],
+  "label-shared": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/label-shared-a.yml",
+      "severity": "warn"
+    },
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/label-shared-b.yml",
+      "severity": "warn"
+    }
+  ],
+  "list-declaration-invalid": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/list-declaration-invalid.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "local-citation-span-drift": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/local-citation-span-drift.yml",
+      "severity": "error"
+    }
+  ],
+  "local-citation-tag-drift": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/local-citation-tag-drift.yml",
+      "severity": "error"
+    }
+  ],
+  "local-citation-unresolved": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/local-citation-unresolved.yml",
+      "severity": "error"
+    }
+  ],
+  "local-citation-untagged": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/local-citation-untagged.yml",
+      "severity": "info"
+    }
+  ],
+  "malformed-regen-block": [
+    {
+      "corpus": "citations",
+      "node": "docs/malformed-regen-block.md",
+      "severity": "warn"
+    }
+  ],
+  "malformed-table": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/README.md",
+      "severity": "warn"
+    }
+  ],
+  "malformed-yaml": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/malformed-yaml.yml",
+      "severity": "error"
+    }
+  ],
+  "metric-declaration-invalid": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/metric-declaration-invalid.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "metric-sums-a-ratio": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/metric-sums-a-ratio.ont.yml",
+      "severity": "warn"
+    }
+  ],
+  "missing-class": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/missing-class.yml",
+      "severity": "error"
+    }
+  ],
+  "missing-description": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/missing-description.yml",
+      "severity": "warn"
+    }
+  ],
+  "missing-label": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/missing-label.yml",
+      "severity": "warn"
+    }
+  ],
+  "missing-property": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/measure/missing-property.yml",
+      "severity": "error"
+    }
+  ],
+  "name-not-a-slug": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/Name_Not_A_Slug.yml",
+      "severity": "error"
+    }
+  ],
+  "node-too-long": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/node-too-long.yml",
+      "severity": "warn"
+    }
+  ],
+  "node-too-many-passages": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/node-too-many-passages.yml",
+      "severity": "warn"
+    }
+  ],
+  "only-instance-of": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/measure/only-instance-of.yml",
+      "severity": "warn"
+    }
+  ],
+  "orphan-in": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/orphan-in.yml",
+      "severity": "info"
+    }
+  ],
+  "orphan-out": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/orphan-out.yml",
+      "severity": "error"
+    }
+  ],
+  "policy-override": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/policy/record.rego",
+      "severity": "info"
+    }
+  ],
+  "property-type": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/property-type.yml",
+      "severity": "error"
+    }
+  ],
+  "property-type-unknown": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/property-type-unknown.ont.yml",
+      "severity": "warn"
+    }
+  ],
+  "prose-commit-unpinned": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/prose-commit-unpinned.yml",
+      "severity": "warn"
+    }
+  ],
+  "quotation-span-drift": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/quotation-span-drift.yml",
+      "severity": "error"
+    }
+  ],
+  "quotation-unchecked": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/quotation-unchecked.yml",
+      "severity": "info"
+    }
+  ],
+  "quotation-unresolved": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/quotation-unresolved.yml",
+      "severity": "error"
+    }
+  ],
+  "reference-not-in-the-grammar": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/reference-not-in-the-grammar.yml",
+      "severity": "warn"
+    }
+  ],
+  "refusal-span-drift": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/refusal-span-drift.yml",
+      "severity": "error"
+    }
+  ],
+  "refusal-undeclared": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/corpus/concept/refusal-undeclared.yml",
+      "severity": "info"
+    }
+  ],
+  "resolution-annotation-decides": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/resolutions/resolution-annotation-decides.md:21",
+      "severity": "warn"
+    }
+  ],
+  "resolution-annotation-malformed": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/resolutions/resolution-annotation-malformed.md:21",
+      "severity": "error"
+    }
+  ],
+  "resolution-deliberation-unrecorded": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/resolutions/resolution-deliberation-unrecorded.md",
+      "severity": "warn"
+    }
+  ],
+  "resolution-elector-unregistered": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/resolutions/resolution-elector-unregistered.md",
+      "severity": "error"
+    }
+  ],
+  "resolution-executor-unrecorded": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/resolutions/resolution-executor-unrecorded.md",
+      "severity": "warn"
+    }
+  ],
+  "resolution-independence-mismatch": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/resolutions/resolution-independence-mismatch.md",
+      "severity": "info"
+    }
+  ],
+  "resolution-scope-unheld": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/resolutions/resolution-scope-unheld.md",
+      "severity": "error"
+    }
+  ],
+  "resolution-scope-unverifiable": [
+    {
+      "corpus": "deliberation",
+      "node": ".yidam/sangha/resolutions/resolution-scope-unverifiable.md",
+      "severity": "warn"
+    }
+  ],
+  "skill-status-unstated": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/skills/skill-status-unstated.md",
+      "severity": "info"
+    }
+  ],
+  "slid-line-citation": [
+    {
+      "corpus": "citations",
+      "node": "docs/slid-line-citation.md:3",
+      "severity": "error"
+    }
+  ],
+  "source-unregistered": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/corpus/concept/source-unregistered.yml:3",
+      "severity": "info"
+    }
+  ],
+  "table-declaration-invalid": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/catalog/table-declaration-invalid.md",
+      "severity": "error"
+    }
+  ],
+  "table-ref-unresolved": [
+    {
+      "corpus": "declarations",
+      "node": "sources/step-owners.tsv",
+      "severity": "warn"
+    }
+  ],
+  "table-shape": [
+    {
+      "corpus": "declarations",
+      "node": "sources/traversal-steps.tsv",
+      "severity": "error"
+    }
+  ],
+  "unauthored-prose-link": [
+    {
+      "corpus": "citations",
+      "node": "docs/imported/unauthored-prose-link.md:3",
+      "severity": "info"
+    }
+  ],
+  "undeclared-property": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/undeclared-property.yml",
+      "severity": "error"
+    }
+  ],
+  "unimplemented-class": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/device.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "unknown-class": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/unknown-class.yml",
+      "severity": "error"
+    }
+  ],
+  "unlicensed-edge": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/report/unlicensed-edge.yml",
+      "severity": "warn"
+    }
+  ],
+  "unrecognized-verb": [
+    {
+      "corpus": "deliberation",
+      "node": "<tinker: an off-vocabulary subject>",
+      "severity": "warn"
+    }
+  ],
+  "unverified-line-citation": [
+    {
+      "corpus": "citations",
+      "node": "docs/unverified-line-citation.md:3",
+      "severity": "info"
+    }
+  ],
+  "verified-unsourced": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/corpus/concept/verified-unsourced.yml",
+      "severity": "warn"
+    }
+  ]
+}

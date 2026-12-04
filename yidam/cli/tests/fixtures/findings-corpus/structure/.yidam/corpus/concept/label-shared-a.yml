@@ -1,0 +1,6 @@
+class: concept
+label: Shared Label
+description: The first of two unrelated concepts under one label.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

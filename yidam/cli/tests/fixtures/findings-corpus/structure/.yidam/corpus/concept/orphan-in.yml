@@ -1,0 +1,6 @@
+class: concept
+label: Orphan In
+description: A concept no other node links to.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

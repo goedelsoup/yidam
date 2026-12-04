@@ -1,0 +1,6 @@
+class: concept
+label: Edge untagged
+description: Authors one empirical edge that declares no claim_tag.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

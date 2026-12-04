@@ -1,0 +1,7 @@
+class: concept
+label: Edge verified unsourced
+description: Authors one edge asserting verified with no source.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+    claim_tag: verified

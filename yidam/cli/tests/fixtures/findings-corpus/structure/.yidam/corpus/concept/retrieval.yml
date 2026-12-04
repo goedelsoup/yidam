@@ -1,0 +1,42 @@
+class: concept
+label: Retrieval
+description: Finding a node without walking to it.
+links:
+  - target: ../concept/Name_Not_A_Slug.yml
+    relationship: relates-to
+  - target: ../concept/claim-property-undeclared.yml
+    relationship: relates-to
+  - target: ../concept/class-directory-mismatch.yml
+    relationship: relates-to
+  - target: ../concept/dangling-edge.yml
+    relationship: relates-to
+  - target: ../concept/findings-malformed.yml
+    relationship: relates-to
+  - target: ../concept/label-shared-a.yml
+    relationship: relates-to
+  - target: ../concept/label-shared-b.yml
+    relationship: relates-to
+  - target: ../concept/malformed-yaml.yml
+    relationship: relates-to
+  - target: ../concept/missing-class.yml
+    relationship: relates-to
+  - target: ../concept/missing-description.yml
+    relationship: relates-to
+  - target: ../concept/missing-label.yml
+    relationship: relates-to
+  - target: ../concept/node-too-long.yml
+    relationship: relates-to
+  - target: ../concept/node-too-many-passages.yml
+    relationship: relates-to
+  - target: ../concept/orphan-out.yml
+    relationship: relates-to
+  - target: ../concept/property-type.yml
+    relationship: relates-to
+  - target: ../concept/reference-not-in-the-grammar.yml
+    relationship: relates-to
+  - target: ../concept/traversal.yml
+    relationship: relates-to
+  - target: ../concept/undeclared-property.yml
+    relationship: relates-to
+  - target: ../concept/unknown-class.yml
+    relationship: relates-to

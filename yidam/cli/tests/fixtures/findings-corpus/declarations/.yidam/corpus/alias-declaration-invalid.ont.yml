@@ -1,0 +1,6 @@
+class: alias-declaration-invalid
+label: Alias declaration invalid
+description: A class whose alias property it never declares.
+alias_properties:
+  - acronym
+edges: []

@@ -1,0 +1,8 @@
+class: concept
+label: Dangling Edge
+description: A concept linking to a node that does not exist.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+  - target: ../concept/nowhere.yml
+    relationship: relates-to

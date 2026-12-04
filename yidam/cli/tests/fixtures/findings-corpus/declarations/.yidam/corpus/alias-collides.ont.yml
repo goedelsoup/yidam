@@ -1,0 +1,6 @@
+class: alias-collides
+label: Alias collides
+description: A class that claims another class's name as an alias.
+aliases:
+  - Concept
+edges: []

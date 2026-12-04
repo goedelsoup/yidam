@@ -1,0 +1,8 @@
+class: edge-target-not-a-string
+label: Edge target not a string
+description: A class whose edge target is a number.
+edges:
+  - relationship: follows
+    target: 42
+    direction: out
+    description: A target that is a number.

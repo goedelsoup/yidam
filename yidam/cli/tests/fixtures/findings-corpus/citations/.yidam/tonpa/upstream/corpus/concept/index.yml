@@ -1,0 +1,3 @@
+class: concept
+label: Index
+description: A node is found by its key, without walking to it.

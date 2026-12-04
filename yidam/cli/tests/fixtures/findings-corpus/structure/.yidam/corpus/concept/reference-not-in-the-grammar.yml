@@ -1,0 +1,8 @@
+class: concept
+label: Reference Not In The Grammar
+description: A concept whose references entry is free text rather than a reference.
+references:
+  - see the old wiki
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

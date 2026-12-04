@@ -1,0 +1,10 @@
+class: concept
+label: Local citation tag drift
+description: The positive case for local-citation-tag-drift.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to
+cites:
+  - node: concept/cited
+    tag: inference
+    span: Whether the walk is bounded

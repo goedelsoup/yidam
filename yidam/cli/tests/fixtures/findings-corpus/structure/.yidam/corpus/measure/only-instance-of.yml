@@ -1,0 +1,8 @@
+class: measure
+label: Only Instance Of
+description: A measure whose only link is to its own class.
+properties:
+  unit: metre
+links:
+  - target: ../measure.ont.yml
+    relationship: instance-of

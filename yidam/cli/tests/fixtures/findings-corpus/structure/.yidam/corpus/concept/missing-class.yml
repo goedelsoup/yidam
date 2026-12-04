@@ -1,0 +1,5 @@
+label: Missing Class
+description: An instance that names no class.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

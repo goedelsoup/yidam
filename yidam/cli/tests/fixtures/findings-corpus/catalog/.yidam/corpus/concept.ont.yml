@@ -1,0 +1,25 @@
+class: concept
+label: Concept
+description: A unit of understanding in the catalog findings corpus.
+properties:
+  - name: standing
+    type: claim
+    required: false
+    description: How well this corpus knows the concept.
+  - name: observations
+    type: list
+    required: false
+    fields:
+      - name: label
+        type: string
+        required: true
+      - name: standing
+        type: claim
+      - name: source
+        type: string
+    description: What was observed about the concept, each with its own standing and source.
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

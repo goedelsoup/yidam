@@ -1,0 +1,10 @@
+class: concept
+label: Edge standing unheld
+description: Declares itself open and authors a sourced verified edge.
+properties:
+  standing: open
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+    claim_tag: verified
+    source: registered-survey

@@ -1,0 +1,6 @@
+class: concept
+label: Seated
+description: A node the scope-unheld record seats, which no tip holds.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to

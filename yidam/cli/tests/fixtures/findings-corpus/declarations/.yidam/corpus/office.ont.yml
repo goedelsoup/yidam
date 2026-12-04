@@ -1,0 +1,8 @@
+class: office
+label: Office
+description: A seat a tenure holds, one holder at a time.
+outgoing: optional
+properties:
+  - name: line_complete
+    type: string
+    description: Whether every holder of the office is recorded.

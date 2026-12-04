@@ -1,0 +1,5 @@
+class: concept
+description: A concept with no label.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

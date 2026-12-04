@@ -1,0 +1,10 @@
+class: report
+label: No predecessor
+description: A report that supersedes nothing, where its class requires exactly one.
+links:
+  - target: ../concept/claim-tag-malformed.yml
+    relationship: cites
+  - target: ../concept/edge-target-class.yml
+    relationship: cites
+properties:
+  cases: 3

@@ -1,0 +1,17 @@
+class: report
+label: Report
+description: A dated count in the declarations findings corpus.
+properties:
+  - name: cases
+    type: number
+    description: Cases the report counts.
+edges:
+  - relationship: follows
+    target: report
+    direction: out
+    cardinality: one
+    description: The report this one supersedes; every report has exactly one.
+  - relationship: cites
+    target: concept
+    direction: out
+    description: A concept the report draws on.
