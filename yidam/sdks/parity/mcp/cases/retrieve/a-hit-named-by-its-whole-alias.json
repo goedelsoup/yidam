@@ -1,0 +1,23 @@
+{
+  "tool": "retrieve",
+  "why": "A result whose node keeps an alias equal to the whole query, under the label fold, carries that entry as `matched_alias`: its name as written and its kind (contract 0.45.0, RFC-0076). `knowledge-graph` keeps `KG` as an abbreviation, so `kg` names it. The rank is not touched; the field only says which name decided the hit. Every other row carries `matched_alias: null`, which `each` holds by requiring the key on every row.",
+  "call": {
+    "query": "kg"
+  },
+  "expect": {
+    "nonEmpty": [
+      "results"
+    ],
+    "each": {
+      "results": [
+        "matched_alias"
+      ]
+    },
+    "equalsAt": {
+      "results.0.id": "concept/knowledge-graph",
+      "results.0.matched_alias.name": "KG",
+      "results.0.matched_alias.kind": "abbreviation",
+      "class_resolved_from": null
+    }
+  }
+}

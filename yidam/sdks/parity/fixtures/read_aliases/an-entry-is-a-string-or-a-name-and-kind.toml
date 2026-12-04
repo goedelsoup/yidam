@@ -1,0 +1,26 @@
+function = "read_aliases"
+description = "An entry is a string or a {name, kind} mapping; kind is former, abbreviation, or left out, and null reads as left out"
+
+[input]
+alias_properties = []
+content = """
+label: United Auto Workers
+aliases:
+  - UAW
+  - name: International Union, United Automobile Workers
+    kind: former
+  - {name: U.A.W., kind: abbreviation}
+  - {name: Auto Workers, kind: null}
+  - {name: Auto Workers Union}
+"""
+
+[expected]
+aliases = """
+[
+  {"name": "UAW", "kind": null, "property": null},
+  {"name": "International Union, United Automobile Workers", "kind": "former", "property": null},
+  {"name": "U.A.W.", "kind": "abbreviation", "property": null},
+  {"name": "Auto Workers", "kind": null, "property": null},
+  {"name": "Auto Workers Union", "kind": null, "property": null}
+]
+"""

@@ -53,7 +53,8 @@ pub(super) fn check_index(root: &Path) -> Answer {
         );
     }
     // An index of whole nodes (RFC-0060): still read, as passage 0 of each node, and blind
-    // past the embedding window on every node longer than it. A rebuild is all it takes.
+    // past the embedding window on every node longer than it. A rebuild is all it takes, and
+    // the same holds for an index built before aliases were embedded.
     let contract = index_dir.join(crate::embed_config::EMBED_CONFIG_FILENAME);
     if let Some(parsed) = std::fs::read_to_string(&contract)
         .ok()
@@ -79,6 +80,19 @@ pub(super) fn check_index(root: &Path) -> Answer {
                     data.built.clone().unwrap_or_default()
                 ),
                 Some(BUILD),
+            );
+        }
+        // An index whose text carries no alias (RFC-0076 §6): still read, and a query typed
+        // as a node's other name misses it. A remote push refuses it, so it is owed a rebuild.
+        if !config.embeds_aliases() {
+            return Answer::warn(
+                format!(
+                    "built {} with format_version {:?}, before aliases were embedded: a query                      typed as a node's other name will not find it",
+                    data.built.clone().unwrap_or_default(),
+                    config.format_version
+                ),
+                // `embed` first: the text is composed there, and `index-build` only splits it.
+                Some("yidam embed && yidam index-build (needs the `index` feature)"),
             );
         }
     }
@@ -406,6 +420,33 @@ mod tests {
         assert!(answer.remedy.unwrap().contains("index-build"));
     }
 
+    /// An index built before aliases were embedded is read, and reported as owed a rebuild
+    /// (RFC-0076 §6).
+    #[test]
+    fn an_index_without_aliases_is_reported_stale_by_its_format() {
+        let tmp = TempDir::new().unwrap();
+        let index = yidam_index_dir(tmp.path());
+        std::fs::create_dir_all(&index).unwrap();
+        std::fs::write(
+            index.join("meta.json"),
+            r#"{"generated_at": 1, "model_name": "m", "node_count": 1}"#,
+        )
+        .unwrap();
+        let mut config = crate::embed_config::EmbedConfig::for_fastembed_model("m", 4, "f", "E");
+        config.format_version = crate::embed_config::FORMAT_VERSION_WITHOUT_ALIASES.to_string();
+        config.aliases = None;
+        let contract = index.join(crate::embed_config::EMBED_CONFIG_FILENAME);
+        std::fs::write(&contract, serde_json::to_string(&config).unwrap()).unwrap();
+        let answer = check_index(tmp.path());
+        assert_eq!(answer.verdict, Verdict::Warn);
+        assert!(
+            answer.detail.contains("before aliases were embedded"),
+            "{}",
+            answer.detail
+        );
+        assert!(answer.remedy.unwrap().contains("index-build"));
+    }
+
     /// A contract this binary refuses is not reported Ok (RFC-0060 §2.5).
     #[test]
     fn an_index_from_a_later_yidam_is_not_reported_ok() {
@@ -418,7 +459,7 @@ mod tests {
         )
         .unwrap();
         let mut config = crate::embed_config::EmbedConfig::for_fastembed_model("m", 4, "f", "E");
-        config.format_version = "3".to_string();
+        config.format_version = "4".to_string();
         std::fs::write(
             index.join(crate::embed_config::EMBED_CONFIG_FILENAME),
             serde_json::to_string(&config).unwrap(),
@@ -426,6 +467,6 @@ mod tests {
         .unwrap();
         let answer = check_index(tmp.path());
         assert_eq!(answer.verdict, Verdict::Warn);
-        assert!(answer.detail.contains("\"3\""), "{}", answer.detail);
+        assert!(answer.detail.contains("\"4\""), "{}", answer.detail);
     }
 }

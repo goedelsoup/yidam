@@ -2475,6 +2475,16 @@ const UNREACHED: &[(&str, &str)] = &[
          `classes[].edges[].cardinality` (RFC-0071 §5)",
     ),
     (
+        "classes[].aliases",
+        "`graph` emits it only for a class that declares `aliases:` — see \
+         `classes[].edges[].cardinality` (RFC-0076)",
+    ),
+    (
+        "nodes[].aliases",
+        "`graph` emits it only for a node that declares an alias — see \
+         `classes[].edges[].cardinality` (RFC-0076)",
+    ),
+    (
         "checks[].offers[].record",
         "`doctor` names a record only on an offer the repository declined under \
          `[doctor.declined]`, and this fixture declines nothing. `upgrade_offers.rs` stages a \

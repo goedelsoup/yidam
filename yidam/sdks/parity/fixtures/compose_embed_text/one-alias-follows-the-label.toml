@@ -1,0 +1,18 @@
+function = "compose_embed_text"
+description = "One alias follows the label inside a parenthesised phrase, before the prose, so a query typed as the other name lands where the label would"
+
+[input]
+content = """
+class: union
+label: United Auto Workers
+aliases:
+  - UAW
+description: A labour union.
+"""
+prose_keys = ["description"]
+prose_properties = []
+retrievable_properties = []
+alias_properties = []
+
+[expected]
+text = "United Auto Workers (also UAW) A labour union."

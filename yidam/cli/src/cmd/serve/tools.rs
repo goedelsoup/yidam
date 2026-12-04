@@ -573,21 +573,114 @@ fn find_any_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a super::Node
 }
 
 fn retrieve(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let mut answer = retrieve_answer(state, args)?;
+    // The class argument, resolved once: by name, else by alias (RFC-0076 §5). Resolved here
+    // rather than inside the answer so the response can say how, whichever arm answered.
+    let class_filter = args["class"].as_str();
+    let resolved = super::absence::resolve_class_filter(state, class_filter);
+    let mut answer = match &resolved {
+        Ok(class) => retrieve_answer(state, args, class.as_ref().map(|c| c.name.as_str()))?,
+        // Validated BEFORE anything is searched. A filter naming no declared class cannot
+        // produce a true negative, so running the search and reporting the emptiness would be
+        // reporting a typo as a fact about the corpus — the failure `query`'s `unknown-class`
+        // exists to prevent, which this tool committed for as long as it took a `class` and
+        // never read it.
+        Err(rejection) => {
+            args["query"]
+                .as_str()
+                .ok_or("missing required argument: query")?;
+            body(
+                state.retrieval.degraded_reason(),
+                Vec::new(),
+                Some(rejection.to_json()),
+                None,
+                false,
+            )
+        }
+    };
     // Which index the vector answer came from (contract 0.37.0, RFC-0069), on every arm, and
     // null whenever the answer was keyword search. Set here rather than in `body` because it
     // follows from `degraded` alone, and `body` already decided that.
     let vector = answer["degraded"] == Value::Bool(false);
     answer["index_source"] = json!(state.index_source.filter(|_| vector));
+    // The argument as given when it reached its class through an alias, and null otherwise
+    // (contract 0.45.0): present on every response, the convention `rejected` and `absence`
+    // follow here. A caller that asked for `company` and is answered about `organization`
+    // learns why from the answer rather than from the rows' `class`.
+    answer["class_resolved_from"] = json!(resolved.ok().flatten().and_then(|c| c.from));
+    if let Some(query) = args["query"].as_str() {
+        with_matched_aliases(state, query, &mut answer);
+    }
     Ok(answer)
 }
 
-fn retrieve_answer(state: &ServerState, args: &Value) -> Result<Value, String> {
+/// `matched_alias` on every row of `answer`, whichever arm ranked them: set after ranking,
+/// so it moves no row.
+fn with_matched_aliases(state: &ServerState, query: &str, answer: &mut Value) {
+    if let Some(rows) = answer["results"].as_array_mut() {
+        for row in rows {
+            row["matched_alias"] = matched_alias(state, query, row);
+        }
+    }
+}
+
+/// The alias a hit is named by, when the whole query is one of its aliases (RFC-0076 §5).
+///
+/// `{"name", "kind"?}`, the entry as written; null when no alias of the hit equals the query
+/// under [`crate::corpus::fold_label`]. **Whole-query equality, and nothing looser**: a query
+/// that merely contains an alias, or an alias that contains the query, reports nothing. It
+/// says why a hit whose label does not read like the query was found; it moves no row.
+///
+/// A hit whose label is the query reports nothing new, and needs no test of its own: an alias
+/// equal to the label is one the lint reports and [`node_aliases`] does not keep. A row with
+/// no node behind it — a foreign corpus's, a catalog source's — has no aliases here to match.
+fn matched_alias(state: &ServerState, query: &str, row: &Value) -> Value {
+    let folded = crate::corpus::fold_label(query);
+    if folded.is_empty() {
+        return Value::Null;
+    }
+    row["id"]
+        .as_str()
+        .and_then(|id| find_any_node(state, id))
+        .and_then(|n| {
+            node_aliases(state, n)
+                .into_iter()
+                .find(|a| a.folded == folded)
+        })
+        .map_or(Value::Null, |a| a.to_json())
+}
+
+/// The aliases `n` declares that add a name, as the lint keeps them (RFC-0076 §1, §4).
+///
+/// Its own `aliases:`, then the values of the properties its class names in
+/// `alias_properties:`. A dependency's node is read against no class: its class is its own
+/// corpus's, and this server holds only this repository's ontology (RFC-0076 §8), so a
+/// dependency node's own `aliases:` is all it is served with.
+fn node_aliases(state: &ServerState, n: &super::Node) -> Vec<crate::corpus::KeptAlias> {
+    let class = n
+        .is_local()
+        .then(|| state.ontology.iter().find(|c| c.name == n.class))
+        .flatten();
+    crate::corpus::Node::parse(std::path::PathBuf::new(), n.id.clone(), n.content.clone())
+        .kept_aliases(class)
+}
+
+/// Each alias as a read serves it: `{"name", "kind"?}`.
+fn aliases_json(aliases: &[crate::corpus::KeptAlias]) -> Vec<Value> {
+    aliases
+        .iter()
+        .map(crate::corpus::KeptAlias::to_json)
+        .collect()
+}
+
+fn retrieve_answer(
+    state: &ServerState,
+    args: &Value,
+    class_filter: Option<&str>,
+) -> Result<Value, String> {
     let query = args["query"]
         .as_str()
         .ok_or("missing required argument: query")?;
     let k = args["k"].as_u64().unwrap_or(5).max(1) as usize;
-    let class_filter = args["class"].as_str();
     // A predicate over declared date and number properties, in `query`'s grammar (#1029).
     // Read before anything runs and checked after the names are: a `where` naming an
     // undeclared property is the caller being wrong in the same way a `class` naming an
@@ -597,20 +690,6 @@ fn retrieve_answer(state: &ServerState, args: &Value) -> Result<Value, String> {
         Value::String(text) => Some(text.as_str()),
         _ => return Err("where must be a string".to_string()),
     };
-
-    // Validated BEFORE anything is searched. A filter naming no declared class cannot produce
-    // a true negative, so running the search and reporting the emptiness would be reporting a
-    // typo as a fact about the corpus — the failure `query`'s `unknown-class` exists to
-    // prevent, which this tool committed for as long as it took a `class` and never read it.
-    if let Some(rejection) = super::absence::reject_unknown_class(state, class_filter) {
-        return Ok(body(
-            state.retrieval.degraded_reason(),
-            Vec::new(),
-            Some(rejection.to_json()),
-            None,
-            false,
-        ));
-    }
 
     // The same argument one field over. A corpus named by a nickname this repository never
     // declared, or by something that is not a genesis hash, cannot be searched — and the
@@ -1382,7 +1461,10 @@ fn get_node(state: &ServerState, args: &Value) -> Result<Value, String> {
         "links": node.links.iter().map(|(target, rel)| json!({
             "target": target,
             "relationship": rel,
-        })).collect::<Vec<_>>()
+        })).collect::<Vec<_>>(),
+        // The other names the node goes by, as the lint keeps them (contract 0.45.0,
+        // RFC-0076 §5). Always present: an empty list says the node declares none.
+        "aliases": aliases_json(&node_aliases(state, node)),
     }))
 }
 
@@ -1446,7 +1528,8 @@ fn neighbors(state: &ServerState, args: &Value) -> Result<Value, String> {
 /// resource channel at all should still be able to answer "what is in this corpus" without
 /// its callers learning a second access pattern.
 fn list_nodes(state: &ServerState, args: &Value) -> Value {
-    let class = args["class"].as_str();
+    let (class, resolved_from) = class_argument(state, args);
+    let class = class.as_deref();
     let nodes: Vec<Value> = state
         .nodes
         .iter()
@@ -1460,7 +1543,23 @@ fn list_nodes(state: &ServerState, args: &Value) -> Value {
             })
         })
         .collect();
-    json!({"nodes": nodes})
+    json!({"nodes": nodes, "class_resolved_from": resolved_from})
+}
+
+/// A filtering tool's `class` argument, resolved (RFC-0076 §5): the class to filter by, and
+/// the argument as given when it reached that class through an alias.
+///
+/// `list_nodes` and `claims` have no rejection channel, so an argument that names no class —
+/// or an alias two classes share — filters by the argument as written, which matches nothing.
+/// That is what both did before aliases existed.
+fn class_argument(state: &ServerState, args: &Value) -> (Option<String>, Option<String>) {
+    let Some(arg) = args["class"].as_str() else {
+        return (None, None);
+    };
+    match super::absence::resolve_class(state, arg) {
+        super::absence::ClassArg::Class(c) => (Some(c.name), c.from),
+        _ => (Some(arg.to_string()), None),
+    }
 }
 
 /// Every open question the corpus holds — the node ones, and the edges (#857).
@@ -1549,7 +1648,8 @@ fn with_terminal(entry: &mut Value, terminal: &crate::claims::Terminal) {
 /// retrieval-only and `retrieve` is where a foreign node is reachable, marked with `origin`.
 fn claims(state: &ServerState, args: &Value) -> Value {
     let want_standing = args["standing"].as_str();
-    let want_class = args["class"].as_str();
+    let (want_class, resolved_from) = class_argument(state, args);
+    let want_class = want_class.as_deref();
     let want_node = args["node"].as_str();
     let k = args["k"].as_u64().unwrap_or(50) as usize;
 
@@ -1605,7 +1705,12 @@ fn claims(state: &ServerState, args: &Value) -> Value {
     // different next actions, and only the second lets an agent decide to spend more.
     let total = all.len();
     all.truncate(k);
-    json!({ "claims": all, "returned": all.len(), "total": total })
+    json!({
+        "claims": all,
+        "returned": all.len(),
+        "total": total,
+        "class_resolved_from": resolved_from,
+    })
 }
 
 /// What a class declares it may link to.
@@ -1625,6 +1730,15 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
         .trim()
         .trim_end_matches(".ont.yml");
 
+    // By name, else by alias (RFC-0076 §5). An alias two classes share names neither.
+    let (want, resolved_from) = match super::absence::resolve_class(state, want) {
+        super::absence::ClassArg::Class(c) => (c.name, c.from),
+        super::absence::ClassArg::Ambiguous(owners) => {
+            return Err(super::absence::ambiguous_message(want, &owners));
+        }
+        super::absence::ClassArg::Unknown => (want.to_string(), None),
+    };
+    let want = want.as_str();
     let Some((name, class)) = state.classes.iter().find(|(n, _)| n == want) else {
         return Err(format!(
             "no class `{want}` — this corpus declares: {}",
@@ -1690,11 +1804,22 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
         )
     };
 
+    // The class's own other names, as the lint keeps them (contract 0.45.0): the class
+    // listing an agent reads before writing a link is where it learns them.
+    let aliases = state
+        .ontology
+        .iter()
+        .find(|c| &c.name == name)
+        .map(|c| aliases_json(&c.kept_aliases()))
+        .unwrap_or_default();
+
     Ok(json!({
         "class": name,
         "declares_edges": !edges.is_empty(),
         "edges": edges,
         "note": note,
+        "aliases": aliases,
+        "class_resolved_from": resolved_from,
     }))
 }
 
@@ -2246,7 +2371,7 @@ mod tests {
             "retrieve",
             json!({"query": "river flow", "k": 4}),
         );
-        let unavailable = keyword_retrieve(
+        let mut unavailable = keyword_retrieve(
             &state,
             "river flow",
             4,
@@ -2254,6 +2379,7 @@ mod tests {
             None,
             Some(crate::retrieval::MODEL_UNAVAILABLE),
         );
+        with_matched_aliases(&state, "river flow", &mut unavailable);
         assert_eq!(no_index["results"], unavailable["results"]);
         assert_eq!(unavailable["degraded_reason"], "model_unavailable");
 
@@ -3387,5 +3513,176 @@ mod tests {
             "the contract freezes `{}`, which only a `--at` or `--between` run can produce",
             diagnostic_code::ONTOLOGY_MOVED
         );
+    }
+
+    // ── other names (contract 0.45.0, RFC-0076 §5) ────────────────────────────
+
+    /// The test state with names to resolve: `concept` goes by `Notion` and, formerly, `idea`;
+    /// `silent` goes by `quiet` and `IDEA`, so `idea` names two classes. The knowledge graph
+    /// node goes by `KG` and, formerly, `semantic network`.
+    fn aliased_state() -> ServerState {
+        let mut state = test_state();
+        state.ontology = vec![
+            crate::corpus::Class::parse(
+                "concept.ont.yml",
+                "class: concept\naliases: [Notion, {name: idea, kind: former}]\nedges:\n  - relationship: enables\n    target: concept\n    direction: out\n",
+            ),
+            crate::corpus::Class::parse("silent.ont.yml", "class: silent\naliases: [quiet, IDEA]\n"),
+            crate::corpus::Class::parse("broken.ont.yml", "label: \"unclosed\n"),
+        ];
+        state.classes = state
+            .ontology
+            .iter()
+            .map(|c| (c.name.clone(), c.contract()))
+            .collect();
+        state.nodes[0].content = "class: concept\nlabel: Knowledge graph\naliases:\n  - KG\n  - {name: semantic network, kind: former}\n  - Knowledge graph\n".into();
+        state
+    }
+
+    #[test]
+    fn a_class_alias_filters_retrieve_and_says_so() {
+        let mut state = aliased_state();
+        let by_alias = call_ok(
+            &mut state,
+            "retrieve",
+            json!({"query": "graph", "class": "  notion "}),
+        );
+        assert!(by_alias["rejected"].is_null(), "{by_alias}");
+        assert_eq!(by_alias["class_resolved_from"], "  notion ");
+        let rows = by_alias["results"].as_array().unwrap();
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|r| r["class"] == "concept"), "{by_alias}");
+
+        let by_name = call_ok(
+            &mut state,
+            "retrieve",
+            json!({"query": "graph", "class": "concept"}),
+        );
+        assert!(by_name["class_resolved_from"].is_null(), "{by_name}");
+        let unfiltered = call_ok(&mut state, "retrieve", json!({"query": "graph"}));
+        assert!(unfiltered["class_resolved_from"].is_null(), "{unfiltered}");
+    }
+
+    #[test]
+    fn an_alias_two_classes_share_is_rejected_by_retrieve() {
+        let mut state = aliased_state();
+        let result = call_ok(
+            &mut state,
+            "retrieve",
+            json!({"query": "graph", "class": "idea"}),
+        );
+        assert_eq!(result["rejected"]["code"], "unknown-class");
+        let message = result["rejected"]["message"].as_str().unwrap();
+        assert!(
+            message.contains("`concept`") && message.contains("`silent`"),
+            "{message}"
+        );
+        assert!(result["results"].as_array().unwrap().is_empty());
+        assert!(result["class_resolved_from"].is_null());
+    }
+
+    #[test]
+    fn a_hit_named_by_the_whole_query_carries_the_alias() {
+        let mut state = aliased_state();
+        let result = call_ok(&mut state, "retrieve", json!({"query": "kg"}));
+        let rows = result["results"].as_array().unwrap();
+        let hit = rows
+            .iter()
+            .find(|r| r["id"] == "concept/knowledge-graph")
+            .expect("the alias is in the node's text, so keyword search finds it");
+        assert_eq!(hit["matched_alias"], json!({"name": "KG"}));
+
+        let former = call_ok(
+            &mut state,
+            "retrieve",
+            json!({"query": "Semantic  Network"}),
+        );
+        let hit = &former["results"].as_array().unwrap()[0];
+        assert_eq!(
+            hit["matched_alias"],
+            json!({"name": "semantic network", "kind": "former"})
+        );
+    }
+
+    #[test]
+    fn a_hit_matched_by_its_label_or_a_part_carries_no_alias() {
+        let mut state = aliased_state();
+        for query in ["knowledge graph", "graph", "kg graph"] {
+            let result = call_ok(&mut state, "retrieve", json!({ "query": query }));
+            let rows = result["results"].as_array().unwrap();
+            assert!(!rows.is_empty(), "{query}");
+            for r in rows {
+                assert!(
+                    r.as_object().unwrap().contains_key("matched_alias"),
+                    "present and null, not absent: {r}"
+                );
+                assert!(r["matched_alias"].is_null(), "{query}: {r}");
+            }
+        }
+    }
+
+    #[test]
+    fn get_node_serves_the_aliases_the_lint_keeps() {
+        let mut state = aliased_state();
+        let node = call_ok(
+            &mut state,
+            "get_node",
+            json!({"id": "concept/knowledge-graph"}),
+        );
+        // The entry equal to the label is a finding, not a name, and is not served.
+        assert_eq!(
+            node["aliases"],
+            json!([{"name": "KG"}, {"name": "semantic network", "kind": "former"}])
+        );
+        let bare = call_ok(&mut state, "get_node", json!({"id": "concept/traversal"}));
+        assert_eq!(bare["aliases"], json!([]));
+    }
+
+    #[test]
+    fn get_node_serves_a_class_alias_property() {
+        let mut state = aliased_state();
+        state.ontology[0] = crate::corpus::Class::parse(
+            "concept.ont.yml",
+            "class: concept\nalias_properties: [ticker]\nproperties:\n  - {name: ticker, type: string, description: d}\n",
+        );
+        state.nodes[1].content =
+            "class: concept\nlabel: \"? Traversal strategy\"\nproperties:\n  ticker: TRV\n".into();
+        let node = call_ok(&mut state, "get_node", json!({"id": "concept/traversal"}));
+        assert_eq!(node["aliases"], json!([{"name": "TRV"}]));
+    }
+
+    #[test]
+    fn list_nodes_and_claims_resolve_a_class_alias() {
+        let mut state = aliased_state();
+        let listed = call_ok(&mut state, "list_nodes", json!({"class": "NOTION"}));
+        assert_eq!(listed["nodes"].as_array().unwrap().len(), 2, "{listed}");
+        assert_eq!(listed["class_resolved_from"], "NOTION");
+        let by_name = call_ok(&mut state, "list_nodes", json!({"class": "concept"}));
+        assert!(by_name["class_resolved_from"].is_null());
+
+        let claims = call_ok(&mut state, "claims", json!({"class": "notion"}));
+        assert_eq!(claims["class_resolved_from"], "notion");
+        let by_name = call_ok(&mut state, "claims", json!({"class": "concept"}));
+        assert_eq!(claims["claims"], by_name["claims"]);
+        assert!(by_name["class_resolved_from"].is_null());
+    }
+
+    #[test]
+    fn licensed_edges_resolves_an_alias_and_lists_the_class_aliases() {
+        let mut state = aliased_state();
+        let edges = call_ok(&mut state, "licensed_edges", json!({"class": "notion"}));
+        assert_eq!(edges["class"], "concept");
+        assert_eq!(edges["class_resolved_from"], "notion");
+        assert_eq!(
+            edges["aliases"],
+            json!([{"name": "Notion"}, {"name": "idea", "kind": "former"}]),
+            "`idea` collides with `silent`'s, but a collision is a finding about the pair, \
+             and each class still declares it"
+        );
+        let by_name = call_ok(&mut state, "licensed_edges", json!({"class": "concept"}));
+        assert!(by_name["class_resolved_from"].is_null());
+
+        let shared = call(&mut state, "licensed_edges", &json!({"class": "idea"}));
+        assert_eq!(shared["isError"], true, "{shared}");
     }
 }

@@ -1,3 +1,4 @@
+pub mod alias;
 pub mod corpus;
 pub mod embed;
 pub mod git;

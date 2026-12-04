@@ -111,6 +111,8 @@ against it:
 | `claim-property-undeclared` | a value spelling a standing in a property the class did not declare `type: claim` | no |
 | `property-type-unknown` | a declared `type` no check reads, so its values pass unchecked | no |
 | `metric-declaration-invalid` | a `metrics:` entry nobody could compute | yes |
+| `alias-declaration-invalid` | an `aliases:` entry that is unreadable or repeats a name, or an `alias_properties:` entry naming no property of names | only on a class |
+| `alias-collides` | an alias already naming another instance of the class, or another class | only on a class |
 | `metric-sums-a-ratio` | a `sum` metric over a property whose `unit` is a percentage or ratio | no |
 | `edge-cardinality-invalid` | an edge `cardinality:` outside the four, or entries of one relationship and direction disagreeing | yes |
 | `edge-cardinality-exceeded` | an instance reaching multiple nodes through a `one` or `zero-or-one` edge | yes |
@@ -365,6 +367,9 @@ runs one way only: a retrievable identifier is not thereby prose.
 **`embed` is the only reader.** Flagging a property changes what is retrievable and changes no
 report — so **re-run `yidam index-build`**. **Absent means false**, so a class that flags
 nothing emits byte-identical embeddings to a corpus written before the field existed.
+
+**A node's other names are embedded after its label**, as `(also <names>)`: its `aliases:` and
+its class's `alias_properties:` values. A node declaring none embeds what it did before.
 
 **`description` is always in the set**, including for a class that declares `prose:` and omits
 it. Silence is not a contract, here as everywhere: naming `findings` says findings is prose, and

@@ -106,7 +106,7 @@ re-deriving it.
 | [0073](0073-a-profile-drafts-a-table-declaration.md) | I56 | A profile drafts a table's declaration, printed for a person to paste (`yidam catalog-profile`) | Implemented |
 | [0074](0074-duckdb-is-the-second-warehouse-dialect.md) | I57 | DuckDB is the second warehouse dialect (`export --format warehouse --dialect duckdb`) | Implemented |
 | [0075](0075-a-skill-declares-where-it-stops.md) | I58 | A skill declares where it stops | Implemented |
-| [0076](0076-a-node-or-class-declares-other-names.md) | I59 | A node or a class declares other names (`aliases:`) | Draft |
+| [0076](0076-a-node-or-class-declares-other-names.md) | I59 | A node or a class declares other names (`aliases:`) | Implemented |
 | [0077](0077-covers-names-the-words-a-corpus-lacks.md) | I60 | `covers` names the words a corpus lacks (`yidam covers`, MCP `covers`) | Implemented |
 
 ## Reading order

@@ -1,6 +1,7 @@
 # RFC-0076 — A node or a class declares other names
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `check alias-declaration-invalid`, `check alias-collides`
 - **Track:** I59
 - **Relates to:**
   - #1905 (a class or instance cannot declare a synonym, so keyword `retrieve` misses a node
@@ -109,8 +110,8 @@ for an instance, from the properties its class named. It never fails: an entry i
 is dropped from the list and reported by `alias-declaration-invalid` (§4), so one malformed
 entry costs itself and not the node. This is the shape RFC-0071 chose for `metrics:`.
 
-Normalisation is one function, shared with #1911, which shipped it first as `fold_label` in
-`yidam/cli/src/cmd/lint/checks/copies.rs`: lowercase, a full stop or an apostrophe removed, a
+Normalisation is one function, shared with #1911, which shipped it first, and it is now `fold_label` in
+`yidam/cli/src/corpus/fold.rs`: lowercase, a full stop or an apostrophe removed, a
 named set of prose punctuation replaced by a space, whitespace collapsed. So `U.A.W.` and
 `UAW` are one name, and so are `O'Brien` and `OBrien`. Three things are kept, because each is
 all that tells two labels apart: a `.` or `,` between two digits, so `1.5` is not `15`; a

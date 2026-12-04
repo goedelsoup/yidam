@@ -1,0 +1,23 @@
+function = "compose_embed_text"
+description = "A class's alias properties contribute their values after the node's own aliases, a list value entry by entry, in the order the class declared them; a property that is also flagged retrievable appears in both places, since the lint and not the composer refuses that declaration"
+
+[input]
+content = """
+class: union
+label: United Auto Workers
+aliases:
+  - UAW
+properties:
+  local: Local 12
+  trade_names:
+    - Auto Union
+    - The Union
+  founded: "1935"
+"""
+prose_keys = ["description"]
+prose_properties = []
+retrievable_properties = ["founded", "local"]
+alias_properties = ["trade_names", "local"]
+
+[expected]
+text = "United Auto Workers (also UAW; Auto Union; The Union; Local 12) 1935\nLocal 12"

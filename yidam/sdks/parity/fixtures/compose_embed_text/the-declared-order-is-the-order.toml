@@ -15,6 +15,7 @@ properties:
 prose_keys = ["description", "summary", "findings"]
 prose_properties = []
 retrievable_properties = ["station", "basin"]
+alias_properties = []
 
 [expected]
 text = "Panel study First.\nSecond.\nThird.\n09380000\n14"

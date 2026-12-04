@@ -36,6 +36,9 @@ import {
   slugify,
   sorted,
   targetCandidates,
+  filterTextOf,
+  matchedAlias,
+  aliasLabel,
   type GraphReport,
 } from './graph.ts'
 import { describe, readHandshake, type Handshake } from './handshake.ts'
@@ -497,7 +500,10 @@ function corpusCompletion(
       c.label,
       onRelationship ? vscode.CompletionItemKind.EnumMember : vscode.CompletionItemKind.File,
     )
-    item.detail = c.detail
+    // An alias match is named in `detail`; the inserted text is still the path.
+    const hit = onTarget ? matchedAlias(c, written?.value ?? '') : undefined
+    item.detail = hit ? `${aliasLabel(hit)} · ${c.detail}` : c.detail
+    if (onTarget && c.aliases?.length) item.filterText = filterTextOf(c)
     if (c.documentation) item.documentation = new vscode.MarkdownString(c.documentation)
     item.sortText = c.sortText
     item.range = range
@@ -567,6 +573,7 @@ async function newNode(preselected?: string): Promise<void> {
     sorted(targetCandidates(g, id, relationship.label)).map((c) => ({
       label: c.label,
       description: c.detail,
+      detail: c.aliases?.map((a) => a.name).join(' · '),
     })),
     { title: `New node — ${relationship.label} →`, matchOnDetail: true },
   )

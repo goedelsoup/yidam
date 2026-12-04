@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.44.0",
+    "contract": "0.45.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -945,6 +945,10 @@ directly is the obvious way to consume these files, and it is now also the corre
 the only way to reach `relationship-unauthored`: a relationship a class licenses and nothing
 uses returns zero rows exactly as a mistyped name does, and without a declaration nobody has
 used, no case here could tell that arm from `relationship-unknown`.
+
+`concept.ont.yml` declares the alias `idea`, and `knowledge-graph` the abbreviation `KG`.
+They are the only aliases here. A `class` argument of `idea` filters to `concept`, and a
+`retrieve` for exactly `kg` carries the entry that named its hit (RFC-0076).
 
 `concept.ont.yml` declares `claim_tag` as `type: claim`. Without that declaration the third
 arm of the open-question predicate reads nothing — which is exactly why the node is here: it

@@ -13,6 +13,7 @@ links:
 prose_keys = ["description"]
 prose_properties = []
 retrievable_properties = []
+alias_properties = []
 
 [expected]
 text = "Revision two Related: plan.v2, no extension, .hidden."

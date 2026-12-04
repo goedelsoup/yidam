@@ -571,9 +571,13 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
         // else over the same corpus, which is two vector spaces from one set of weights and
         // no way to tell which was right. All this file now decides is which fields go in;
         // `compose_embed_text` is a parity function held to a shared fixture.
+        //
+        // Since RFC-0076 the node's other names follow its label, so a query typed as a
+        // former name or an abbreviation lands where the label would. The class's alias
+        // properties are read from the classes this walk already parsed.
         let text = yidam_core::embed::compose_embed_text(
             inst,
-            &crate::retrievable::fields(&prose_fields, &retrievable, &class),
+            &crate::retrievable::fields(&prose_fields, &retrievable, &class, read.classes()),
         );
 
         let record = EmbedRecord {
@@ -914,7 +918,7 @@ mod tests {
     /// Kept after the assembler moved to the SDK (#1031), and asserted through this file's
     /// own callsite rather than against `compose_embed_text` directly: the parity fixtures
     /// pin what the function composes, and what this file has to keep is that it is still
-    /// the function being called with all three axes.
+    /// the function being called with all four axes.
     #[test]
     fn node_text_composition_is_unchanged() {
         let inst = crate::parse::parse_instance(
@@ -927,6 +931,7 @@ mod tests {
                     &crate::prose::ProseFields::default(),
                     &crate::retrievable::Retrievable::default(),
                     "note",
+                    &[],
                 ),
             ),
             "A label A description. Related: matt huffman."

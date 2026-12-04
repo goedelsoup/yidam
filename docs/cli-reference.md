@@ -540,7 +540,7 @@ the read-only overview.
 |---|---|
 | `graph` | The corpus graph: nodes, resolved edges, and the classes that license them |
 | `neighbors <node>` | One node's neighbourhood — the traversal `serve --mcp` performs. `--depth` |
-| `retrieve <words>` | Search over corpus nodes, fusing vector and keyword rankings — the retrieval `serve --mcp` performs. `--k`, `--class`, `--corpora`, `--where` |
+| `retrieve <words>` | Search over corpus nodes, fusing vector and keyword rankings — the retrieval `serve --mcp` performs. `--k`, `--class` (a class name or one of its aliases), `--corpora`, `--where` |
 | `query <query>` | A typed path over the resolved graph |
 | `pack <query>` | A query's full answer filled to a token budget, with an account of what did not fit |
 | `estimate <query>` | What a query would cost before you run it |
@@ -1341,6 +1341,13 @@ most 1,200 characters, on line breaks where it can. Each passage is embedded on 
 phrase deep in a long node is still findable. A short node is one passage, exactly as before.
 `embed --dry-run` reports the passage count beside the node count. A search returns a node once,
 with the passage that scored best ([RFC-0060](rfcs/0060-embed-passages.md)).
+
+**A node's other names are embedded after its label.** `embed` writes them as `(also <names>)`,
+joined by `; `. They are the node's `aliases:` and its class's `alias_properties:` values. Only
+the first passage carries them. A class's own aliases are not embedded, since no node is the
+class. A node with no aliases composes the same text as before. An index built without them is
+rebuilt with `yidam embed && yidam index-build`
+([RFC-0076](rfcs/0076-a-node-or-class-declares-other-names.md)).
 
 **A git worktree reads the main checkout's index.** Every command that reads the index looks in
 this order. First, the checkout's own `.yidam/index/`, which always wins. Then, in a linked

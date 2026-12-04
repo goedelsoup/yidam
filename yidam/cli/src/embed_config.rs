@@ -66,6 +66,15 @@ pub struct EmbedConfig {
     /// [`space_disagreement`] compares it as it compares the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passages: Option<Passages>,
+    /// Where each node's other names sit in its composed text (RFC-0076 §6).
+    ///
+    /// [`ALIASES_AFTER_LABEL`] is the only value. `None` on every index built before
+    /// [`FORMAT_VERSION`] `"3"`, whose text carries no alias at all. Part of the space: a
+    /// query typed as a node's former name lands on that node only in an index that embedded
+    /// it, so [`space_disagreement`] compares it, and a contract without it disagrees with one
+    /// that has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<String>,
 }
 
 /// The splitter an index was built with.
@@ -80,15 +89,29 @@ pub struct Passages {
 /// The splitter `yidam_core::embed::split_passages` implements: lines, packed greedily.
 pub const PASSAGE_SPLITTER: &str = "lines";
 
-/// The contract this binary writes. `"2"` added [`EmbedConfig::passages`].
-pub const FORMAT_VERSION: &str = "2";
+/// Where `yidam_core::embed::compose_embed_text` writes a node's other names: right after its
+/// label, as `(also <names>)`.
+pub const ALIASES_AFTER_LABEL: &str = "after-label";
+
+/// The contract this binary writes. `"2"` added [`EmbedConfig::passages`], and `"3"` added
+/// [`EmbedConfig::aliases`].
+pub const FORMAT_VERSION: &str = "3";
+
+/// The contract of an index split into passages whose text carries no alias. Still read: a
+/// node that declares no alias composes the same text either way. A remote push refuses it
+/// through [`space_disagreement`], and `yidam doctor` names the rebuild.
+pub const FORMAT_VERSION_WITHOUT_ALIASES: &str = "2";
 
 /// The contract of an index built before passages, one row per node. Still read: its rows are
 /// what passage 0 of each node is.
 pub const FORMAT_VERSION_WHOLE_NODES: &str = "1";
 
 /// Every `format_version` this binary reads.
-pub const KNOWN_FORMAT_VERSIONS: &[&str] = &[FORMAT_VERSION_WHOLE_NODES, FORMAT_VERSION];
+pub const KNOWN_FORMAT_VERSIONS: &[&str] = &[
+    FORMAT_VERSION_WHOLE_NODES,
+    FORMAT_VERSION_WITHOUT_ALIASES,
+    FORMAT_VERSION,
+];
 
 impl EmbedConfig {
     /// Parse a contract, refusing a `format_version` this binary does not know.
@@ -123,6 +146,11 @@ impl EmbedConfig {
     /// Whether this index was built before passages, one row per node.
     pub fn is_whole_nodes(&self) -> bool {
         self.format_version == FORMAT_VERSION_WHOLE_NODES
+    }
+
+    /// Whether this index's text carries each node's other names (RFC-0076 §6).
+    pub fn embeds_aliases(&self) -> bool {
+        self.aliases.as_deref() == Some(ALIASES_AFTER_LABEL)
     }
 }
 
@@ -346,6 +374,7 @@ impl EmbedConfig {
                 splitter: PASSAGE_SPLITTER.to_string(),
                 max_chars: yidam_core::embed::PASSAGE_MAX_CHARS,
             }),
+            aliases: Some(ALIASES_AFTER_LABEL.to_string()),
         }
     }
 
@@ -421,6 +450,8 @@ impl EmbedConfig {
 /// which is the document's own shape. Where both documents carry a witness the probe vectors
 /// are compared too, under the tolerance the *existing* index declared, because that is the
 /// one check that cannot be satisfied by two documents agreeing about the wrong weights.
+/// `aliases` is compared too, and a document without it differs from one with it: an index
+/// whose text never carried a node's other names cannot be found by them (RFC-0076 §6).
 pub fn space_disagreement(existing: &EmbedConfig, ours: &EmbedConfig) -> Option<String> {
     let mut differs = Vec::new();
     let mut field = |name: &str, a: &str, b: &str| {
@@ -456,6 +487,20 @@ pub fn space_disagreement(existing: &EmbedConfig, ours: &EmbedConfig) -> Option<
                 a.splitter, a.max_chars, b.splitter, b.max_chars
             ));
         }
+    }
+
+    // An index whose text carries no alias is another space from one whose text does
+    // (RFC-0076 §6): a query typed as a node's former name finds it in one and misses it in
+    // the other, with nothing to say why. Unlike `passages`, a side with no key is compared
+    // too. Every index built before `"3"` has none, and it is refused with the rebuild
+    // message a model mismatch prints.
+    if existing.aliases != ours.aliases {
+        let say = |a: &Option<String>| a.clone().unwrap_or_else(|| "(none)".to_string());
+        differs.push(format!(
+            "aliases {} vs {}",
+            say(&existing.aliases),
+            say(&ours.aliases)
+        ));
     }
 
     if let (Some(a), Some(b)) = (&existing.verification, &ours.verification) {
@@ -592,11 +637,12 @@ mod tests {
     #[test]
     fn serializes_expected_fields() {
         let v: serde_json::Value = serde_json::to_value(sample()).unwrap();
-        assert_eq!(v["format_version"], "2");
+        assert_eq!(v["format_version"], "3");
         assert_eq!(
             v["passages"],
             serde_json::json!({"splitter": "lines", "max_chars": 1200})
         );
+        assert_eq!(v["aliases"], "after-label");
         assert_eq!(v["model_id"], "Xenova/all-MiniLM-L6-v2");
         assert_eq!(v["embedding_dim"], 384);
         assert_eq!(v["model_file"], "onnx/model_quantized.onnx");
@@ -648,7 +694,9 @@ mod tests {
         assert_eq!(cfg.class_source, None);
         assert!(!cfg.classes_are_path_derived());
         assert_eq!(cfg.passages, None);
+        assert_eq!(cfg.aliases, None);
         assert!(cfg.is_whole_nodes());
+        assert!(!cfg.embeds_aliases());
     }
 
     // ── passages (RFC-0060 §2.5) ──────────────────────────────────────────────
@@ -657,11 +705,11 @@ mod tests {
     #[test]
     fn a_format_version_from_a_later_yidam_is_refused_by_name() {
         let mut later = serde_json::to_value(sample()).unwrap();
-        later["format_version"] = "3".into();
+        later["format_version"] = "4".into();
         let e = EmbedConfig::from_json(&later.to_string())
             .unwrap_err()
             .to_string();
-        assert!(e.contains("\"3\""), "{e}");
+        assert!(e.contains("\"4\""), "{e}");
         assert!(e.contains("later yidam"), "{e}");
     }
 
@@ -675,15 +723,46 @@ mod tests {
         assert!(why.contains("600") && why.contains("1200"), "{why}");
     }
 
-    /// An index pushed before passages does not refuse the first push that writes them.
+    /// An index pushed before passages is not refused for its missing budget.
     ///
     /// Refusing it would refuse every remote push on upgrade, with no repair a pin can make.
+    /// What does refuse it now is its missing `aliases`, which every index before `"3"` lacks.
     #[test]
-    fn an_index_of_whole_nodes_does_not_refuse_the_upgrade() {
+    fn an_index_of_whole_nodes_is_not_refused_for_its_budget() {
         let mut theirs = sample();
         theirs.format_version = FORMAT_VERSION_WHOLE_NODES.to_string();
         theirs.passages = None;
         assert_eq!(space_disagreement(&theirs, &sample()), None);
+    }
+
+    // ── aliases (RFC-0076 §6) ─────────────────────────────────────────────────
+
+    /// A contract written before `"3"` still parses, and reads as embedding no alias.
+    #[test]
+    fn a_contract_without_aliases_still_parses() {
+        let mut older = serde_json::to_value(sample()).unwrap();
+        older["format_version"] = FORMAT_VERSION_WITHOUT_ALIASES.into();
+        older.as_object_mut().unwrap().remove("aliases");
+        let cfg = EmbedConfig::from_json(&older.to_string()).unwrap();
+        assert_eq!(cfg.aliases, None);
+        assert!(!cfg.embeds_aliases());
+        assert!(!cfg.is_whole_nodes());
+        assert!(sample().embeds_aliases());
+    }
+
+    /// An index whose text carries no alias is another space, and the missing key is what
+    /// says so: unlike `passages`, it is compared when only one side has it.
+    #[test]
+    fn an_index_without_aliases_is_another_space() {
+        let mut theirs = sample();
+        theirs.format_version = FORMAT_VERSION_WITHOUT_ALIASES.to_string();
+        theirs.aliases = None;
+        let why = space_disagreement(&theirs, &sample()).expect("one embeds aliases");
+        assert!(why.contains("aliases (none) vs after-label"), "{why}");
+        let why = space_disagreement(&sample(), &theirs).expect("either direction");
+        assert!(why.contains("aliases after-label vs (none)"), "{why}");
+        // Two indexes that both predate it agree with each other.
+        assert_eq!(space_disagreement(&theirs, &theirs.clone()), None);
     }
 
     /// The witness pins the budget the index was split with, which is the SDK's.

@@ -10,6 +10,7 @@ description: "\\x1F"
 prose_keys = ["description"]
 prose_properties = []
 retrievable_properties = []
+alias_properties = []
 
 [expected]
 text = "L \u001F"

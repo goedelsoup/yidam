@@ -32,7 +32,7 @@
  */
 
 import type { YidamReportEnvelope } from './report-schema.generated.d.ts'
-import type { Envelope, Present, Row } from './reports.ts'
+import type { Envelope, Older, Present, Row } from './reports.ts'
 
 // The shapes are `report.schema.json`'s, by way of `reports.ts`'s helpers (#1645): this file
 // names the fields it reads and takes their types from the generated envelope.
@@ -49,9 +49,11 @@ export type GraphLink = Exclude<SchemaNode['links'], undefined>[number]
 /**
  * A `graph` node. The schema's `nodes` row is a flat union of this and `corpus-index`'s, so
  * it marks these optional; `graph` emits every one. `node` is corpus-relative — a node's
- * identity throughout.
+ * identity throughout. `aliases` (RFC-0076) is emitted only when the node has one, and not at
+ * all by a binary older than it.
  */
-export type GraphNode = Present<SchemaNode, 'node' | 'class' | 'label' | 'description' | 'links'>
+export type GraphNode = Present<SchemaNode, 'node' | 'class' | 'label' | 'description' | 'links'> &
+  Older<SchemaNode, 'aliases'>
 
 type SchemaProperty = SchemaClass['properties'][number]
 
@@ -227,10 +229,66 @@ export function hoverFor(graph: GraphReport, id: string): string | null {
 
 // ── completion ───────────────────────────────────────────────────────────────
 
+/** One other name a node declares. `kind` is `former`, `abbreviation`, or absent. */
+export interface Alias {
+  name: string
+  kind?: string
+}
+
+/**
+ * The usable entries of a node's `aliases`: a non-empty string, or a map with a non-empty
+ * string `name` and an optional string `kind`. Anything else is dropped silently — `lint`
+ * reports it, and an editor that threw on a half-typed entry would be worse than one that
+ * skipped it.
+ *
+ * The report's `nodes[].aliases` is typed by the schema (RFC-0076), and a CLI only emits
+ * entries `lint` keeps. This still reads `unknown`: a report from an older binary, or a
+ * hand-written fixture, is not held to the type.
+ */
+export function aliasesOfRow(raw: unknown): Alias[] {
+  if (!Array.isArray(raw)) return []
+  const out: Alias[] = []
+  for (const e of raw) {
+    if (typeof e === 'string') {
+      if (e.trim()) out.push({ name: e })
+    } else if (e && typeof e === 'object' && !Array.isArray(e)) {
+      const { name, kind } = e as { name?: unknown; kind?: unknown }
+      if (typeof name !== 'string' || !name.trim()) continue
+      out.push(typeof kind === 'string' && kind ? { name, kind } : { name })
+    }
+  }
+  return out
+}
+
+/** How an alias reads in a completion's `detail`. */
+export function aliasLabel(a: Alias): string {
+  return a.kind === 'former' ? `former name: ${a.name}` : `alias: ${a.name}`
+}
+
+/**
+ * The alias `typed` matches, if any: a case-insensitive substring match, the first by
+ * declaration order. `undefined` for empty input, so an unfiltered list gains no noise.
+ */
+export function matchedAlias(c: Candidate, typed: string): Alias | undefined {
+  const t = typed.trim().toLowerCase()
+  if (!t) return undefined
+  return c.aliases?.find((a) => a.name.toLowerCase().includes(t))
+}
+
+/**
+ * What VS Code filters on: the label, unchanged, then every alias. A node with no aliases
+ * gets its label back, so matching is as it was.
+ */
+export function filterTextOf(c: Candidate): string {
+  return c.aliases?.length ? [c.label, ...c.aliases.map((a) => a.name)].join(' ') : c.label
+}
+
 export interface Candidate {
   label: string
   detail: string
   documentation: string
+  /** Other names of the node this offers (RFC-0076); absent when it declares none. */
+  aliases?: Alias[]
   /** 0 sorts first. Declared beats observed beats everything. */
   rank: number
 }
@@ -320,7 +378,14 @@ export function targetCandidates(graph: GraphReport, fromId: string, relationshi
     if (id === fromId) return
     const existing = candidates.get(id)
     if (existing && existing.rank <= rank) return
-    candidates.set(id, { label: relativeFrom(fromId, id), detail, documentation, rank })
+    const aliases = aliasesOfRow(nodeById(graph, id)?.aliases)
+    candidates.set(id, {
+      label: relativeFrom(fromId, id),
+      detail,
+      documentation,
+      rank,
+      ...(aliases.length ? { aliases } : {}),
+    })
   }
 
   for (const edge of declared) {

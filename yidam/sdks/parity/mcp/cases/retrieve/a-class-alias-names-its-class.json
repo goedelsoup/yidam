@@ -1,0 +1,30 @@
+{
+  "tool": "retrieve",
+  "capability": "ontology",
+  "why": "A `class` argument may name a class by one of its kept aliases, compared under the label fold (contract 0.45.0, RFC-0076). `concept.ont.yml` declares `idea`, so `Idea` filters to `concept` and is not rejected. The answer says it went through an alias: `class_resolved_from` carries the argument as written, so a caller that typed another name learns which class it searched. A server that resolved the alias silently would answer the same rows and leave the caller unable to tell a name from a synonym.",
+  "call": {
+    "query": "knowledge graph",
+    "class": "Idea"
+  },
+  "expect": {
+    "fields": [
+      "class_resolved_from",
+      "rejected",
+      "absence",
+      "results"
+    ],
+    "equalsAt": {
+      "class_resolved_from": "Idea",
+      "rejected": null,
+      "absence": null
+    },
+    "nonEmpty": [
+      "results"
+    ],
+    "everyItemHas": {
+      "results": {
+        "class": "concept"
+      }
+    }
+  }
+}

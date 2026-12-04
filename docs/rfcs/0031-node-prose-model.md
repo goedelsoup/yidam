@@ -77,7 +77,7 @@ that made it so records why:
 > Measured: with `false`, one derived repository was rejected 117 nodes of 117 (`summary`,
 > `findings`, `revisions`, `unfilled` at the top level), a projecting consumer 199 of 199
 >
-> — [`schema.rs:136-138`](../../yidam/cli/src/cmd/schema.rs#L136-L138)
+> — [`schema.rs:175-177`](../../yidam/cli/src/cmd/schema.rs#L175-L177)
 
 `summary` and `findings` are prose. So is `analytic_note`, which `class-asserts-purpose` tells an
 author to move prose *into*. None of them is on `CorpusInstance`, so all of them are silently
@@ -200,10 +200,10 @@ amendment.)*
 > deliberately not the SDK's `extract_claims`, which is a line-oriented parser for the markdown
 > node model and reads `class: gage` as a claim over a YAML instance.
 >
-> — [`tools.rs:1544-1546`](../../yidam/cli/src/cmd/serve/tools.rs#L1544-L1546)
+> — [`tools.rs:1643-1645`](../../yidam/cli/src/cmd/serve/tools.rs#L1643-L1645)
 
 and the VS Code extension declines to parse corpus YAML rather than become "a second
-implementation of `parse_node`" ([`graph.ts:97-100`](../../yidam/editors/vscode/src/graph.ts#L97-L100)),
+implementation of `parse_node`" ([`graph.ts:100-101`](../../yidam/editors/vscode/src/graph.ts#L100-L101)),
 which describes a function that would not have parsed it either.
 
 This matters to Phase 3 beyond bookkeeping. The record says the format question was settled; the
@@ -314,7 +314,7 @@ node model that products would, for the first time, actually run.
    > The catalog schema describes frontmatter inside markdown, which yaml-language-server cannot
    > apply to a .md file
    >
-   > — [`schema.rs:962-963`](../../yidam/cli/src/cmd/schema.rs#L962-L963)
+   > — [`schema.rs:1012-1013`](../../yidam/cli/src/cmd/schema.rs#L1012-L1013)
 
    Every compiled per-class schema is delivered through `yaml.schemas`. Under Markdown nodes,
    none of them reaches a node in a third-party editor. This is the strongest argument against,

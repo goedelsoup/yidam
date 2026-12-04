@@ -91,6 +91,29 @@ fn alignment_of(content: &str) -> Option<Alignment> {
     })
 }
 
+/// The other names a thing goes by, split by the SKOS property each one is written as
+/// (RFC-0076 §5): `skos:altLabel` for an alias with no kind or kind `abbreviation`,
+/// `skos:hiddenLabel` for a `former` one. Each is the name as written, in the order the lint keeps
+/// them, so both serialisations read the same list.
+#[derive(Default)]
+struct Names {
+    alt: Vec<String>,
+    hidden: Vec<String>,
+}
+
+impl Names {
+    fn of(kept: Vec<crate::corpus::KeptAlias>) -> Self {
+        let mut names = Self::default();
+        for a in kept {
+            match a.kind {
+                Some(yidam_core::alias::AliasKind::Former) => names.hidden.push(a.name),
+                Some(yidam_core::alias::AliasKind::Abbreviation) | None => names.alt.push(a.name),
+            }
+        }
+        names
+    }
+}
+
 struct RdfView {
     dataset_iri: String,
     domain: String,
@@ -102,6 +125,8 @@ struct RdfView {
     generated_at_iso: String,
     /// class name → its declared foundational alignment, when it has one.
     classes: BTreeMap<String, Option<Alignment>>,
+    /// class name → its own aliases. A class's names are not its instances' (RFC-0076 §1).
+    class_names: BTreeMap<String, Names>,
     instances: Vec<RdfInstance>,
     /// Relationship names (beyond the plain "link") in use, for property decls.
     relationships: Vec<String>,
@@ -114,6 +139,8 @@ struct RdfInstance {
     class: String,
     label: String,
     description: String,
+    /// The node's own `aliases:` and its class's `alias_properties:` values.
+    names: Names,
     /// (target IRI, property local name — "linksTo" or a sanitized relationship)
     links: Vec<(String, String)>,
 }
@@ -268,18 +295,23 @@ fn build_view(model: &DomainModel) -> Result<RdfView> {
     let known: std::collections::HashSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
 
     let mut classes: BTreeMap<String, Option<Alignment>> = BTreeMap::new();
+    let mut class_names: BTreeMap<String, Names> = BTreeMap::new();
+    let mut read_classes = Vec::new();
     for cls in &model.classes {
         let name = crate::model::file_stem(&cls.filename)
             .trim_end_matches(".ont")
             .to_string();
         let content = String::from_utf8_lossy(&cls.content);
-        classes.insert(name, alignment_of(&content));
+        classes.insert(name.clone(), alignment_of(&content));
+        let read = crate::corpus::Class::parse(cls.filename.clone(), content.into_owned());
+        class_names.insert(name, Names::of(read.kept_aliases()));
+        read_classes.push(read);
     }
 
     let mut relationships: BTreeMap<String, ()> = BTreeMap::new();
     let mut unresolved: BTreeMap<String, ()> = BTreeMap::new();
     let mut instances = Vec::new();
-    for node in &nodes {
+    for (node, file) in nodes.iter().zip(&model.instances) {
         // Instances may belong to classes with no .ont.yml on disk yet;
         // the class still exists in RDF.
         classes.entry(node.class.clone()).or_insert(None);
@@ -305,6 +337,14 @@ fn build_view(model: &DomainModel) -> Result<RdfView> {
             class: node.class.clone(),
             label: node.label.clone(),
             description: node.description.clone(),
+            names: Names::of(
+                crate::corpus::Node::parse(
+                    std::path::PathBuf::new(),
+                    file.rel.clone(),
+                    String::from_utf8_lossy(&file.content).into_owned(),
+                )
+                .kept_aliases(read_classes.iter().find(|c| c.name == node.class)),
+            ),
             links,
         });
     }
@@ -322,10 +362,45 @@ fn build_view(model: &DomainModel) -> Result<RdfView> {
             .then(|| model.provenance.genesis.clone()),
         generated_at_iso: unix_to_iso(model.provenance.generated_at),
         classes,
+        class_names,
         instances,
         relationships: relationships.into_keys().collect(),
         unresolved: unresolved.into_keys().collect(),
     })
+}
+
+/// `skos:altLabel` and `skos:hiddenLabel` triples for `names`, plain literals as `rdfs:label` is.
+fn insert_names(
+    insert: &mut impl FnMut(&NamedNode, &NamedNode, oxrdf::Term),
+    subject: &NamedNode,
+    names: &Names,
+) -> Result<()> {
+    for (local, list) in [("altLabel", &names.alt), ("hiddenLabel", &names.hidden)] {
+        let predicate = NamedNode::new(format!("{SKOS_NS}{local}"))?;
+        for name in list {
+            insert(
+                subject,
+                &predicate,
+                Literal::new_simple_literal(name).into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Set `skos:altLabel` and `skos:hiddenLabel` on a JSON-LD object: a string for one name, an array
+/// for several, nothing for none.
+fn set_names(obj: &mut serde_json::Value, names: &Names) {
+    for (key, list) in [
+        ("skos:altLabel", &names.alt),
+        ("skos:hiddenLabel", &names.hidden),
+    ] {
+        match list.as_slice() {
+            [] => {}
+            [one] => obj[key] = json!(one),
+            many => obj[key] = json!(many),
+        }
+    }
 }
 
 fn build_graph(view: &RdfView) -> Result<Graph> {
@@ -374,6 +449,9 @@ fn build_graph(view: &RdfView) -> Result<Graph> {
             &rdfs_label,
             Literal::new_simple_literal(class).into(),
         );
+        if let Some(names) = view.class_names.get(class) {
+            insert_names(&mut insert, &class_node, names)?;
+        }
         if let Some(align) = align {
             if !align.ontology.is_empty() {
                 insert(
@@ -446,6 +524,7 @@ fn build_graph(view: &RdfView) -> Result<Graph> {
                 Literal::new_simple_literal(&inst.description).into(),
             );
         }
+        insert_names(&mut insert, &subject, &inst.names)?;
         for (target_iri, prop) in &inst.links {
             insert(&subject, &yidam(prop)?, node(target_iri)?.into());
         }
@@ -511,6 +590,9 @@ pub(crate) fn render_rdf_jsonld(model: &DomainModel) -> Result<String> {
             "@type": "owl:Class",
             "rdfs:label": class,
         });
+        if let Some(names) = view.class_names.get(class) {
+            set_names(&mut obj, names);
+        }
         if let Some(align) = align {
             if !align.ontology.is_empty() {
                 obj["yidam:foundationalOntology"] = json!(align.ontology);
@@ -552,6 +634,7 @@ pub(crate) fn render_rdf_jsonld(model: &DomainModel) -> Result<String> {
         if !inst.description.is_empty() {
             obj["skos:definition"] = json!(inst.description);
         }
+        set_names(&mut obj, &inst.names);
         for (target_iri, prop) in &inst.links {
             let key = format!("yidam:{prop}");
             let entry = json!({"@id": target_iri});
@@ -1099,5 +1182,156 @@ mod tests {
             }),
             "{ttl}"
         );
+    }
+
+    /// RFC-0076 §5: a node's and a class's aliases reach both serialisations — `skos:altLabel`
+    /// for an alias with no kind or kind `abbreviation`, `skos:hiddenLabel` for `former` — as
+    /// plain literals, a class's `alias_properties:` values among the node's, and a class's own
+    /// aliases on the `owl:Class` only.
+    mod aliases {
+        use super::*;
+
+        const NODE: &str = "urn:yidam:abcdef012345/node/concept/alpha";
+
+        fn model() -> DomainModel {
+            let mut m = test_model();
+            m.classes = vec![OntClass {
+                filename: "concept.ont.yml".into(),
+                content: b"class: concept\nlabel: Concept\n\
+                    aliases: [Notion, {name: Idea, kind: former}, {name: Cpt, kind: abbreviation}]\n\
+                    alias_properties: [ticker]\n\
+                    properties:\n  - name: ticker\n    type: string\n    description: d\n"
+                    .to_vec(),
+            }];
+            m.instances = vec![
+                InstanceFile::new(
+                    "concept/alpha.yml",
+                    b"class: concept\nlabel: Alpha\n\
+                      aliases:\n  - \"A \\\"quoted\\\" \\\\ name\"\n  - {name: Old Alpha, kind: former}\n  - {name: Al, kind: abbreviation}\n  - Alpha\n\
+                      properties:\n  ticker: ALP\n"
+                        .to_vec(),
+                ),
+                InstanceFile::new(
+                    "concept/beta.yml",
+                    b"class: concept\nlabel: Beta\n".to_vec(),
+                ),
+            ];
+            m
+        }
+
+        fn literals(ttl: &str, subject: &str, predicate: &str) -> Vec<String> {
+            let mut out: Vec<String> = oxttl::TurtleParser::new()
+                .for_reader(ttl.as_bytes())
+                .map(|t| t.expect("valid Turtle"))
+                .filter(|t| {
+                    t.subject.to_string() == format!("<{subject}>")
+                        && t.predicate.as_str() == format!("{SKOS_NS}{predicate}")
+                })
+                .map(|t| match t.object {
+                    oxrdf::Term::Literal(l) => {
+                        assert!(l.language().is_none(), "no language tag");
+                        assert_eq!(l.datatype().as_str(), format!("{XSD_NS}string"));
+                        l.value().to_string()
+                    }
+                    other => panic!("not a literal: {other}"),
+                })
+                .collect();
+            out.sort();
+            out
+        }
+
+        fn strs(v: &serde_json::Value) -> Vec<String> {
+            match v {
+                serde_json::Value::Null => vec![],
+                serde_json::Value::String(s) => vec![s.clone()],
+                serde_json::Value::Array(a) => {
+                    a.iter().map(|x| x.as_str().unwrap().to_string()).collect()
+                }
+                other => panic!("{other}"),
+            }
+        }
+
+        fn object<'a>(doc: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
+            doc["@graph"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["@id"] == id)
+                .unwrap_or_else(|| panic!("{id} missing"))
+        }
+
+        #[test]
+        fn turtle_writes_alt_and_hidden_labels_on_a_node_and_a_class() {
+            let ttl = render_rdf_turtle(&model()).unwrap();
+            let class = format!("{YIDAM_NS}concept");
+            assert_eq!(
+                literals(&ttl, NODE, "altLabel"),
+                ["A \"quoted\" \\ name", "ALP", "Al"]
+            );
+            assert_eq!(literals(&ttl, NODE, "hiddenLabel"), ["Old Alpha"]);
+            assert_eq!(literals(&ttl, &class, "altLabel"), ["Cpt", "Notion"]);
+            assert_eq!(literals(&ttl, &class, "hiddenLabel"), ["Idea"]);
+            assert!(ttl.contains("skos:altLabel"), "{ttl}");
+            assert!(ttl.contains("skos:hiddenLabel"), "{ttl}");
+        }
+
+        #[test]
+        fn json_ld_writes_alt_and_hidden_labels_on_a_node_and_a_class() {
+            let doc: serde_json::Value =
+                serde_json::from_str(&render_rdf_jsonld(&model()).unwrap()).unwrap();
+            let node = object(&doc, NODE);
+            assert_eq!(
+                strs(&node["skos:altLabel"]),
+                ["A \"quoted\" \\ name", "Al", "ALP"]
+            );
+            assert_eq!(node["skos:hiddenLabel"], "Old Alpha");
+            let class = object(&doc, "yidam:concept");
+            assert_eq!(strs(&class["skos:altLabel"]), ["Notion", "Cpt"]);
+            assert_eq!(class["skos:hiddenLabel"], "Idea");
+        }
+
+        #[test]
+        fn the_two_serialisations_carry_the_same_aliases() {
+            let m = model();
+            let ttl = render_rdf_turtle(&m).unwrap();
+            let doc: serde_json::Value =
+                serde_json::from_str(&render_rdf_jsonld(&m).unwrap()).unwrap();
+            for (subject, id) in [
+                (NODE.to_string(), NODE),
+                (format!("{YIDAM_NS}concept"), "yidam:concept"),
+            ] {
+                for p in ["altLabel", "hiddenLabel"] {
+                    let mut json = strs(&object(&doc, id)[format!("skos:{p}")]);
+                    json.sort();
+                    assert_eq!(literals(&ttl, &subject, p), json, "{id} {p}");
+                }
+            }
+        }
+
+        #[test]
+        fn a_class_alias_is_not_inherited_by_its_instances() {
+            let ttl = render_rdf_turtle(&model()).unwrap();
+            let beta = "urn:yidam:abcdef012345/node/concept/beta";
+            // `ticker` is read from a node's own properties, so beta has none; the class's
+            // `Notion` and `Idea` are the class's alone.
+            assert!(literals(&ttl, beta, "altLabel").is_empty());
+            assert!(literals(&ttl, beta, "hiddenLabel").is_empty());
+            let alpha_names = literals(&ttl, NODE, "altLabel");
+            assert!(!alpha_names.contains(&"Notion".to_string()));
+        }
+
+        #[test]
+        fn a_corpus_with_no_aliases_exports_neither_predicate() {
+            let m = test_model();
+            for out in [
+                render_rdf_turtle(&m).unwrap(),
+                render_rdf_jsonld(&m).unwrap(),
+            ] {
+                assert!(
+                    !out.contains("altLabel") && !out.contains("hiddenLabel"),
+                    "{out}"
+                );
+            }
+        }
     }
 }

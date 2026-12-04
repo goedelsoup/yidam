@@ -16,7 +16,7 @@
 //!
 //! # What goes in, and who decides
 //!
-//! A node, and the three field lists its class declared:
+//! A node, and the four field lists its class declared:
 //!
 //! - **`prose_keys`** — top-level keys that carry prose, resolved by the caller out of
 //!   `<class>.ont.yml` and `universal.yml`. See [`crate::prose`] for why that resolution is
@@ -24,6 +24,8 @@
 //! - **`prose_properties`** — names under `properties:` the class flagged `prose: true`.
 //! - **`retrievable_properties`** — names under `properties:` the class flagged
 //!   `retrievable: true`.
+//! - **`alias_properties`** — names under `properties:` the class listed in
+//!   `alias_properties:`, whose values are further names for the node (RFC-0076 §6).
 //!
 //! The third list is the one that makes this an assembler and not a formatter. A gage's
 //! `parameter: "00060"` and `units: cubic feet per second` are not prose in any sense a length
@@ -66,6 +68,9 @@ pub struct EmbedFields {
     pub prose_properties: Vec<String>,
     /// Property names the class flagged `retrievable: true`, in declaration order.
     pub retrievable_properties: Vec<String>,
+    /// Property names the class listed in `alias_properties:`, in declaration order. Their
+    /// values are read by [`crate::alias::read_aliases`] after the node's own `aliases:`.
+    pub alias_properties: Vec<String>,
 }
 
 /// Everything this node says that belongs in its embedding: its prose, then the properties
@@ -135,11 +140,22 @@ fn related(links: &[CorpusLink]) -> Vec<String> {
 
 /// Compose the text this node is embedded as.
 ///
-/// Three parts, joined by a single space, each omitted when it is empty:
+/// Four parts, joined by a single space, each omitted when it is empty:
 ///
 /// 1. the node's `label`;
-/// 2. everything [`of`] returns, each value trimmed at the end and joined by newlines;
-/// 3. `Related: <names>.` over the link targets.
+/// 2. `(also <names>)`, the names [`crate::alias::read_aliases`] returns, joined by `; `;
+/// 3. everything [`of`] returns, each value trimmed at the end and joined by newlines;
+/// 4. `Related: <names>.` over the link targets.
+///
+/// The other names sit beside the label because they are the label's peers: a query typed as
+/// a former name or an abbreviation should land where the label would (RFC-0076 §6). Each is
+/// written as the node wrote it, with nothing folded or removed, so a node declaring no alias
+/// composes exactly what it did before. [`split_passages`] leads every passage with the label
+/// alone, so the phrase opens the body and is carried by the first passage only.
+///
+/// **A class's own aliases are not in the text, for the reason the class is not.** They name
+/// the class, and every member of it would carry the same phrase: one constant pull toward one
+/// point, distinguishing no member from another. They resolve a `class` argument instead.
 ///
 /// **The class is not in the text, and that is a decision rather than an omission.** It is a
 /// column beside the vector, where a filter can use it exactly; folded into the text it would
@@ -153,6 +169,12 @@ pub fn compose_embed_text(inst: &CorpusInstance, fields: &EmbedFields) -> String
         if !label.is_empty() {
             parts.push(label.to_string());
         }
+    }
+
+    let aliases = crate::alias::read_aliases(inst, &fields.alias_properties);
+    if !aliases.is_empty() {
+        let names: Vec<&str> = aliases.iter().map(|a| a.name.as_str()).collect();
+        parts.push(format!("(also {})", names.join("; ")));
     }
 
     let said = of(inst, fields)
@@ -308,6 +330,7 @@ mod tests {
             prose_keys: list(keys),
             prose_properties: list(prose),
             retrievable_properties: list(retrievable),
+            alias_properties: Vec::new(),
         }
     }
 
@@ -419,6 +442,55 @@ mod tests {
                 &fields(&["description"], &[], &[])
             ),
             ""
+        );
+    }
+
+    /// RFC-0076 §6: the other names follow the label, the node's own first and then its
+    /// class's `alias_properties:` values, each as written.
+    #[test]
+    fn the_other_names_follow_the_label() {
+        let node = parse_instance(
+            "label: United Auto Workers
+\
+             description: A labour union.
+\
+             aliases:
+\
+             \x20 - UAW
+\
+             \x20 - {name: International Union UAW, kind: former}
+\
+             properties:
+\
+             \x20 local: Local 12
+",
+        );
+        let mut with = fields(&["description"], &[], &[]);
+        with.alias_properties = list(&["local"]);
+        assert_eq!(
+            compose_embed_text(&node, &with),
+            "United Auto Workers (also UAW; International Union UAW; Local 12) A labour union."
+        );
+    }
+
+    /// A long node carries the phrase in its first passage alone, because every passage is
+    /// led by the label and the phrase opens the body.
+    #[test]
+    fn only_the_first_passage_carries_the_other_names() {
+        let long = "word ".repeat(40);
+        let node = parse_instance(&format!(
+            "label: Gage\naliases: [G1]\ndescription: |\n  {long}\n  {long}\n  {long}\n"
+        ));
+        let text = compose_embed_text(&node, &fields(&["description"], &[], &[]));
+        let passages = split_passages("Gage", &text, 250);
+        assert!(passages.len() > 1, "{passages:?}");
+        assert!(
+            passages[0].starts_with("Gage (also G1) word"),
+            "{passages:?}"
+        );
+        assert!(
+            passages[1..].iter().all(|p| !p.contains("(also")),
+            "{passages:?}"
         );
     }
 }

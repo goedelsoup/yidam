@@ -3,6 +3,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'smol-toml'
 import { describe, it, expect } from 'vitest'
+import { readAliases } from '../src/alias.ts'
 import { parseInstance, instanceToJson } from '../src/corpus.ts'
 import {
   composeEmbedText,
@@ -292,8 +293,8 @@ describe('parity: a rendered reference parses back to itself', () => {
 
 // ── compose_embed_text ────────────────────────────────────────────────────────
 //
-// All three field lists are required of every fixture, and that is deliberate. `EmbedFields`
-// exists as a named shape rather than three positional arrays so a caller cannot ask for one
+// All four field lists are required of every fixture, and that is deliberate. `EmbedFields`
+// exists as a named shape rather than positional arrays so a caller cannot ask for one
 // axis and silently miss another — the mistake this repository's own embedder made until #746
 // and again until #717 — and a fixture format where an absent list meant "empty" would let the
 // same omission back in one layer out.
@@ -315,6 +316,7 @@ describe('parity: compose_embed_text', () => {
         prose_keys: list('prose_keys'),
         prose_properties: list('prose_properties'),
         retrievable_properties: list('retrievable_properties'),
+        alias_properties: list('alias_properties'),
       }
       expect(composeEmbedText(parseInstance(inp['content'] as string), fields)).toBe(exp['text'])
     })
@@ -334,6 +336,30 @@ describe('parity: split_passages', () => {
       expect(splitPassages(inp.label, inp.text, Number(inp.max_chars))).toEqual(
         exp.passages,
       )
+    })
+  }
+})
+
+// ── read_aliases ──────────────────────────────────────────────────────────────
+//
+// Compared as parsed JSON. Each name is kept as written: how two names compare is the CLI's.
+
+describe('parity: read_aliases', () => {
+  const fixtures = loadFixtures('read_aliases')
+  it('has fixtures', () => expect(fixtures.length).toBeGreaterThan(0))
+
+  for (const fx of fixtures) {
+    const inp = fx['input'] as Record<string, unknown>
+    const exp = fx['expected'] as Record<string, string>
+    it(fx['description'] as string, () => {
+      if (!Array.isArray(inp['alias_properties'])) {
+        throw new Error('[input] declares no `alias_properties`')
+      }
+      const got = readAliases(
+        parseInstance(inp['content'] as string),
+        inp['alias_properties'] as string[],
+      )
+      expect(got).toEqual(JSON.parse(exp['aliases']))
     })
   }
 })

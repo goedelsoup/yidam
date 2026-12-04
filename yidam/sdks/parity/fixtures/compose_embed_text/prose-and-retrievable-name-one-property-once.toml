@@ -10,6 +10,7 @@ properties:
 prose_keys = ["description"]
 prose_properties = ["method"]
 retrievable_properties = ["method"]
+alias_properties = []
 
 [expected]
 text = "How it was computed."

@@ -345,6 +345,19 @@ export interface YidamReportEnvelope {
           exists: boolean;
         }[];
         /**
+         * `graph` only. The other names the node goes by (RFC-0076): its `aliases:`, then the values of the properties its class names in `alias_properties:`, in that order. Only the entries `lint` keeps: one that cannot be read, or that repeats the label or an earlier alias, is a finding there and no name here. Emitted only when there is at least one, so a node without aliases is the row it was before the key existed.
+         */
+        aliases?: {
+          /**
+           * The other name, exactly as the entry wrote it.
+           */
+          name: string;
+          /**
+           * The entry's `kind:`, absent when it wrote none.
+           */
+          kind?: "former" | "abbreviation";
+        }[];
+        /**
          * `corpus-index` only. How many edges the node declares.
          */
         links_out?: number;
@@ -1030,6 +1043,19 @@ export interface YidamReportEnvelope {
        * Inherited from the `unit:` of the property `over` names, not written on the metric (RFC-0071 §1). Absent on a `count`, which counts instances, and when `over` names no property declaring a unit.
        */
       unit?: string;
+    }[];
+    /**
+     * The class's own `aliases:` (RFC-0076), the entries `lint` keeps, emitted only when there is at least one. An alias another class also declares is a finding about the pair, and each class still carries its entry here.
+     */
+    aliases?: {
+      /**
+       * The other name, exactly as the entry wrote it.
+       */
+      name: string;
+      /**
+       * The entry's `kind:`, absent when it wrote none.
+       */
+      kind?: "former" | "abbreviation";
     }[];
   }[];
   /**

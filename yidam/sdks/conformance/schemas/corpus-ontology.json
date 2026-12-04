@@ -4,6 +4,49 @@
   "additionalProperties": true,
   "description": "One class definition, .yidam/corpus/<class>.ont.yml. Declares what a kind of node is, the properties it may carry, and the relationships it may enter into.",
   "properties": {
+    "alias_properties": {
+      "default": [],
+      "description": "Properties whose values are further names of each instance (RFC-0076): a ticker, a former name kept as data. Each names a property this class declares, of type `string` or a `list` of `string`, and not `retrievable:`. An instance's values there are read as its aliases, under the same rules.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "aliases": {
+      "default": [],
+      "description": "Other names this class goes by, beside its label (RFC-0076): a former name, an abbreviation, a variant spelling. Each is a string, or a `name` with a `kind`. Names are compared as labels are, with case and prose punctuation folded; `alias-declaration-invalid` reports an entry equal to the label or to another entry.",
+      "items": {
+        "oneOf": [
+          {
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "description": "`former` for a name it used to have, `abbreviation` for a shortened form. Left out for any other variant.",
+                "enum": [
+                  "former",
+                  "abbreviation"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "type": "array"
+    },
     "class": {
       "minLength": 1,
       "type": "string"

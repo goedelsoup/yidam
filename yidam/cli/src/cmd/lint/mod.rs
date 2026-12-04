@@ -365,7 +365,14 @@ const ROSTER: &[Entry] = &[
     Entry {
         spec: &checks::NODE_TOO_MANY_PASSAGES,
         asked: Asked::Always,
-        run: |i| checks::node_too_many_passages(i.nodes(), i.prose_fields(), i.retrievable()),
+        run: |i| {
+            checks::node_too_many_passages(
+                i.nodes(),
+                i.classes(),
+                i.prose_fields(),
+                i.retrievable(),
+            )
+        },
     },
     Entry {
         spec: &checks::PROPERTY_TYPE,
@@ -386,6 +393,16 @@ const ROSTER: &[Entry] = &[
         spec: &checks::METRIC_DECLARATION_INVALID,
         asked: Asked::Always,
         run: |i| checks::metric_declaration_invalid(i.classes()),
+    },
+    Entry {
+        spec: &checks::ALIAS_DECLARATION_INVALID,
+        asked: Asked::Always,
+        run: |i| checks::alias_declaration_invalid(i.nodes(), i.classes()),
+    },
+    Entry {
+        spec: &checks::ALIAS_COLLIDES,
+        asked: Asked::Always,
+        run: |i| checks::alias_collides(i.nodes(), i.classes()),
     },
     Entry {
         spec: &checks::METRIC_SUMS_A_RATIO,

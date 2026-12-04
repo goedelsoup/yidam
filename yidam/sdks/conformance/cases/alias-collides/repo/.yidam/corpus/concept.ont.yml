@@ -1,0 +1,15 @@
+class: concept
+label: Concept
+description: A unit of understanding in the alias-collides conformance case.
+aliases:
+  - Notion
+properties:
+  - name: aliases
+    type: list
+    items: string
+    description: Other names the concept goes by.
+edges:
+  - relationship: relates-to
+    target: concept
+    direction: out
+    description: A bare association between two concepts.

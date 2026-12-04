@@ -1,0 +1,21 @@
+function = "compose_embed_text"
+description = "An alias entry that cannot be read is dropped and the rest are embedded; when nothing readable is left there is no phrase at all"
+
+[input]
+content = """
+class: union
+label: United Auto Workers
+aliases:
+  - 1984
+  - {name: Auto Workers, kind: nickname}
+  - "  "
+  - UAW
+description: A labour union.
+"""
+prose_keys = ["description"]
+prose_properties = []
+retrievable_properties = []
+alias_properties = []
+
+[expected]
+text = "United Auto Workers (also UAW) A labour union."

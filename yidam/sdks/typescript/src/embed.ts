@@ -17,6 +17,7 @@
  * decides them, why `retrievable` is a third axis and not prose, why the union runs one way, and
  * why absent means false.
  */
+import { readAliases } from './alias.ts'
 import type { CorpusInstance, CorpusLink } from './corpus.ts'
 import { proseOf } from './prose.ts'
 import { trim, trimEnd } from './text.ts'
@@ -36,6 +37,11 @@ export interface EmbedFields {
   prose_properties: string[]
   /** Property names the class flagged `retrievable: true`, in declaration order. */
   retrievable_properties: string[]
+  /**
+   * Property names the class listed in `alias_properties:`, in declaration order. Their values
+   * are read by `readAliases` after the node's own `aliases:`.
+   */
+  alias_properties: string[]
 }
 
 /**
@@ -112,11 +118,21 @@ function related(links: CorpusLink[]): string[] {
 /**
  * Compose the text this node is embedded as.
  *
- * Three parts, joined by a single space, each omitted when it is empty:
+ * Four parts, joined by a single space, each omitted when it is empty:
  *
  * 1. the node's `label`;
- * 2. everything `embedOf` returns, each value trimmed at the end and joined by newlines;
- * 3. `Related: <names>.` over the link targets.
+ * 2. `(also <names>)`, the names `readAliases` returns, joined by `; `;
+ * 3. everything `embedOf` returns, each value trimmed at the end and joined by newlines;
+ * 4. `Related: <names>.` over the link targets.
+ *
+ * The other names sit beside the label because they are its peers (RFC-0076 §6). Each is
+ * written as the node wrote it, so a node declaring no alias composes exactly what it did
+ * before. `splitPassages` leads every passage with the label alone, so the phrase opens the
+ * body and only the first passage carries it.
+ *
+ * **A class's own aliases are not in the text, for the reason the class is not.** Every member
+ * would carry the same phrase, which distinguishes none of them. They resolve a `class`
+ * argument instead.
  *
  * **The class is not in the text, and that is a decision rather than an omission.** It is a
  * column beside the vector, where a filter can use it exactly; folded into the text it would put
@@ -131,6 +147,9 @@ export function composeEmbedText(
   const parts: string[] = []
 
   if (inst.label !== null && inst.label !== '') parts.push(inst.label)
+
+  const aliases = readAliases(inst, fields.alias_properties)
+  if (aliases.length > 0) parts.push(`(also ${aliases.map((a) => a.name).join('; ')})`)
 
   const said = embedOf(inst, fields)
     .map(([, v]) => trimEnd(v))

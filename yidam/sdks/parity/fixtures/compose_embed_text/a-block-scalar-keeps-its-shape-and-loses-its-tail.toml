@@ -15,6 +15,7 @@ properties:
 prose_keys = ["description"]
 prose_properties = ["method"]
 retrievable_properties = []
+alias_properties = []
 
 [expected]
 text = "Discharge First line.\nSecond line.\nComputed from stage."

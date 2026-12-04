@@ -17,6 +17,10 @@ into, and a corpus that genuinely has no view. Every retrieval carries `rejected
 
 - `rejected` — the filter itself was refused. A `class` that names no declared class comes
   back as `unknown-class` **with the near miss**, rather than being searched. Fix the name.
+- `class_resolved_from` — the `class` you gave is another name for a class, not its own name.
+  The rows carry the class it named. Use that name from here on.
+- `matched_alias` — on a result, the other name of that node your whole query matched. It
+  says why the node was found, not that it ranked higher.
 - `absence.code` — `class-unpopulated` (declared, nothing written into it),
   `no-term-match` (keyword search read every node and none uses these words — a statement
   about your words, not about coverage), `class-unindexed` (the nodes exist and the index

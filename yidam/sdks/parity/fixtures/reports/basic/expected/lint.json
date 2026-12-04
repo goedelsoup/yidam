@@ -181,6 +181,22 @@
       "violations": []
     },
     {
+      "id": "alias-declaration-invalid",
+      "title": "Node or class declares an alias that cannot be read or adds no name",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "alias-collides",
+      "title": "Alias that is already another node's or another class's name",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "metric-sums-a-ratio",
       "title": "Class declares a sum over a percentage or a ratio",
       "severity": "warn",

@@ -27,6 +27,11 @@ import {
   slugify,
   sorted,
   targetCandidates,
+  aliasLabel,
+  filterTextOf,
+  matchedAlias,
+  aliasesOfRow,
+  type GraphNode,
   type GraphReport,
 } from '../src/graph.ts'
 import { capture, contractBinary, SKIP, stageFixture } from './stage.ts'
@@ -314,6 +319,59 @@ test('a relationship nobody has used offers the whole corpus', () => {
   const cs = targetCandidates(GRAPH, 'concept/tailwater.yml', 'invented-just-now')
   assert.equal(cs.length, GRAPH.nodes.length - 1, 'everything but itself')
   assert.ok(cs.every((c) => c.rank === 2))
+})
+
+// ── aliases (RFC-0076) ────────────────────────────────────────────────────────
+
+// `aliases` is `unknown` here, not the schema's type: the malformed entries below are what a
+// report from an older binary or a hand-written one may carry, and `aliasesOfRow` must drop
+// them rather than trust the type.
+function withAliases(aliases: unknown): GraphReport {
+  return {
+    ...GRAPH,
+    nodes: GRAPH.nodes.map((n) =>
+      n.node === 'concept/low-flow.yml' ? ({ ...n, aliases } as GraphNode) : n,
+    ),
+  }
+}
+
+test('a node is offered under an alias, and its inserted path is unchanged', () => {
+  const g = withAliases(['UAW', { name: 'International Union UAW', kind: 'former' }])
+  const c = targetCandidates(g, 'concept/tailwater.yml', 'relates-to')[0]
+  assert.equal(c.label, 'low-flow.yml')
+  assert.deepEqual(
+    c.aliases,
+    [{ name: 'UAW' }, { name: 'International Union UAW', kind: 'former' }],
+  )
+  assert.equal(filterTextOf(c), 'low-flow.yml UAW International Union UAW')
+  assert.equal(matchedAlias(c, 'uaw')?.name, 'UAW')
+})
+
+test('the detail names the alias that matched, and a former name says so', () => {
+  const g = withAliases(['UAW', { name: 'International Union UAW', kind: 'former' }])
+  const c = targetCandidates(g, 'concept/tailwater.yml', 'relates-to')[0]
+  assert.equal(aliasLabel(matchedAlias(c, 'UAW')!), 'alias: UAW')
+  assert.equal(aliasLabel(matchedAlias(c, 'International')!), 'former name: International Union UAW')
+  assert.equal(matchedAlias(c, 'nothing'), undefined)
+  assert.equal(matchedAlias(c, ''), undefined)
+})
+
+test('a malformed alias entry is ignored', () => {
+  assert.deepEqual(
+    aliasesOfRow(['', '  ', 3, null, ['x'], { kind: 'former' }, { name: 4 }, { name: 'ok', kind: 7 }, 'good']),
+    [{ name: 'ok' }, { name: 'good' }],
+  )
+  assert.deepEqual(aliasesOfRow('UAW'), [])
+  assert.deepEqual(aliasesOfRow(undefined), [])
+})
+
+test('a node with no aliases is offered exactly as before', () => {
+  const c = targetCandidates(GRAPH, 'concept/tailwater.yml', 'relates-to')[0]
+  assert.equal('aliases' in c, false)
+  assert.equal(filterTextOf(c), c.label)
+  assert.equal(matchedAlias(c, 'low'), undefined)
+  const bad = targetCandidates(withAliases([{ kind: 'former' }]), 'concept/tailwater.yml', 'relates-to')[0]
+  assert.equal('aliases' in bad, false)
 })
 
 // `yidam serve --lsp` answers completion with a Rust transcription of the two functions

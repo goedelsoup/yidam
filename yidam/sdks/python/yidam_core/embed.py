@@ -19,7 +19,7 @@ why the union runs one way, and why absent means false.
 
 from dataclasses import dataclass, field
 
-from . import prose
+from . import alias, prose
 from ._text import WHITE_SPACE
 from .corpus import CorpusInstance, CorpusLink
 
@@ -40,6 +40,9 @@ class EmbedFields:
     prose_properties: list[str] = field(default_factory=list)
     #: Property names the class flagged ``retrievable: true``, in declaration order.
     retrievable_properties: list[str] = field(default_factory=list)
+    #: Property names the class listed in ``alias_properties:``, in declaration order. Their
+    #: values are read by :func:`yidam_core.alias.read_aliases` after the node's own ``aliases:``.
+    alias_properties: list[str] = field(default_factory=list)
 
 
 def of(inst: CorpusInstance, fields: EmbedFields) -> list[tuple[str, str]]:
@@ -114,11 +117,22 @@ def _related(links: list[CorpusLink]) -> list[str]:
 def compose_embed_text(inst: CorpusInstance, fields: EmbedFields) -> str:
     """Compose the text this node is embedded as.
 
-    Three parts, joined by a single space, each omitted when it is empty:
+    Four parts, joined by a single space, each omitted when it is empty:
 
     1. the node's ``label``;
-    2. everything :func:`of` returns, each value trimmed at the end and joined by newlines;
-    3. ``Related: <names>.`` over the link targets.
+    2. ``(also <names>)``, the names :func:`yidam_core.alias.read_aliases` returns, joined by
+       ``; ``;
+    3. everything :func:`of` returns, each value trimmed at the end and joined by newlines;
+    4. ``Related: <names>.`` over the link targets.
+
+    The other names sit beside the label because they are its peers (RFC-0076 §6). Each is
+    written as the node wrote it, so a node declaring no alias composes exactly what it did
+    before. :func:`split_passages` leads every passage with the label alone, so the phrase opens
+    the body and only the first passage carries it.
+
+    **A class's own aliases are not in the text, for the reason the class is not.** Every
+    member would carry the same phrase, which distinguishes none of them. They resolve a
+    ``class`` argument instead.
 
     **The class is not in the text, and that is a decision rather than an omission.** It is a
     column beside the vector, where a filter can use it exactly; folded into the text it would
@@ -130,6 +144,10 @@ def compose_embed_text(inst: CorpusInstance, fields: EmbedFields) -> str:
 
     if inst.label:
         parts.append(inst.label)
+
+    aliases = alias.read_aliases(inst, fields.alias_properties)
+    if aliases:
+        parts.append(f"(also {'; '.join(a.name for a in aliases)})")
 
     said = "\n".join(v.rstrip(WHITE_SPACE) for _, v in of(inst, fields))
     if said:

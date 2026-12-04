@@ -175,6 +175,18 @@ pub struct Class {
     /// [`Class::metric_verdicts`] judges each entry, and `metric-declaration-invalid` reports
     /// the ones that fail.
     pub metrics: Vec<serde_yaml::Value>,
+    /// The class's own `aliases:`, as written (RFC-0076): the other names the class itself
+    /// goes by. `None` when the key is absent.
+    ///
+    /// **A loose value**, for [`Self::metrics`]' reason: a wrongly shaped list is one finding
+    /// of `alias-declaration-invalid`, not a malformed class. [`Class::own_alias_verdicts`]
+    /// reads it.
+    pub aliases: Option<serde_yaml::Value>,
+    /// The `alias_properties:` declaration, as written (RFC-0076): the properties whose values
+    /// are further names of each instance. `None` when the key is absent. Loose for the same
+    /// reason; [`Class::alias_property_verdicts`] judges it and [`Class::alias_sources`] is the
+    /// part every reader of an instance's aliases uses.
+    pub alias_properties: Option<serde_yaml::Value>,
     /// Why the bytes did not parse, when they did not. See [`super::parse_or_default`].
     ///
     /// **The arm this field exists for.** An unreadable instance produces findings that
@@ -605,6 +617,12 @@ struct ClassFields {
     /// to call the class malformed. See [`Class::metrics`].
     #[serde(default)]
     metrics: Option<serde_yaml::Value>,
+    /// Any shape at all, for `metrics`' reason. See [`Class::aliases`].
+    #[serde(default)]
+    aliases: Option<serde_yaml::Value>,
+    /// Any shape at all. See [`Class::alias_properties`].
+    #[serde(default)]
+    alias_properties: Option<serde_yaml::Value>,
 }
 /// A class's foundational alignment: which upper ontology, which type in it, and optionally
 /// the IRI that type has there.
@@ -705,6 +723,8 @@ impl Class {
                 Some(serde_yaml::Value::Sequence(entries)) => entries,
                 _ => vec![],
             },
+            aliases: fields.aliases,
+            alias_properties: fields.alias_properties,
             malformed,
         }
     }

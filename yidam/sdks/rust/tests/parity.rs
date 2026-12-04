@@ -1,4 +1,4 @@
-use yidam_core::{corpus, embed, git, graph, markers, ontology, uri};
+use yidam_core::{alias, corpus, embed, git, graph, markers, ontology, uri};
 
 fn fixture_dir(function: &str) -> std::path::PathBuf {
     // CARGO_MANIFEST_DIR = yidam/sdks/rust/
@@ -426,8 +426,8 @@ fn every_rendered_reference_parses_back_to_itself() {
 
 // ── compose_embed_text ────────────────────────────────────────────────────────
 //
-// All three field lists are required of every fixture, and that is deliberate.
-// `EmbedFields` exists as a struct rather than three positional slices so a caller cannot ask
+// All four field lists are required of every fixture, and that is deliberate.
+// `EmbedFields` exists as a struct rather than positional slices so a caller cannot ask
 // for one axis and silently miss another — the mistake this repository's own embedder made
 // until #746 and again until #717 — and a fixture format where an absent list meant "empty"
 // would let the same omission back in one layer out.
@@ -459,6 +459,7 @@ fn parity_compose_embed_text() {
             prose_keys: list("prose_keys"),
             prose_properties: list("prose_properties"),
             retrievable_properties: list("retrievable_properties"),
+            alias_properties: list("alias_properties"),
         };
 
         assert_eq!(
@@ -503,5 +504,38 @@ fn parity_split_passages() {
             expected,
             "{description}"
         );
+    }
+}
+
+// ── read_aliases ──────────────────────────────────────────────────────────────
+
+/// The aliases are compared as parsed JSON, for `parse_instance`'s reason. Each name is kept as
+/// written: how two names compare is the CLI's. Fixtures write no `yes`, `no`, `on` or `off`
+/// alias: PyYAML reads those as booleans, which is `parse_instance`'s out-of-contract scalar.
+#[test]
+fn parity_read_aliases() {
+    let fixtures = load_fixtures("read_aliases");
+    assert!(!fixtures.is_empty(), "no read_aliases fixtures found");
+
+    for fx in &fixtures {
+        let description = fx["description"].as_str().unwrap_or("");
+        let input = &fx["input"];
+        let names: Vec<String> = input["alias_properties"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{description}: [input] declares no `alias_properties`"))
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        let instance = corpus::parse_instance(input["content"].as_str().unwrap());
+        let got: Vec<serde_json::Value> = alias::read_aliases(&instance, &names)
+            .iter()
+            .map(alias::Alias::to_json)
+            .collect();
+
+        let want: serde_json::Value =
+            serde_json::from_str(fx["expected"]["aliases"].as_str().unwrap())
+                .unwrap_or_else(|e| panic!("{description}: fixture aliases are not JSON: {e}"));
+
+        assert_eq!(serde_json::Value::Array(got), want, "{description}");
     }
 }

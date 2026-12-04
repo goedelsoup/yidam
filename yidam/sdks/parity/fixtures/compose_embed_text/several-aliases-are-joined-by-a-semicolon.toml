@@ -1,0 +1,23 @@
+function = "compose_embed_text"
+description = "Several aliases are joined by a semicolon and a space, in the order written, each kept exactly as written: a duplicate and a name equal to the label are kept, since judging them is the lint's work and not the composer's"
+
+[input]
+content = """
+class: union
+label: United Auto Workers
+aliases:
+  - UAW
+  - U.A.W.
+  - UAW
+  - United Auto Workers
+description: A labour union.
+links:
+  - target: ../local/local-12.yml
+"""
+prose_keys = ["description"]
+prose_properties = []
+retrievable_properties = []
+alias_properties = []
+
+[expected]
+text = "United Auto Workers (also UAW; U.A.W.; UAW; United Auto Workers) A labour union. Related: local 12."

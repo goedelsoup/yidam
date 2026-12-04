@@ -79,15 +79,22 @@ The contract lives in `embed.config.json`, written next to `meta.json` by
 
 ```json
 {
-  "format_version": "1",
+  "format_version": "3",
   "model_id": "Xenova/all-MiniLM-L6-v2",
   "embedding_dim": 384,
   "model_file": "onnx/model_quantized.onnx",
   "pooling": "mean",
   "normalize": true,
-  "fastembed_model_enum": "AllMiniLML6V2Q"
+  "fastembed_model_enum": "AllMiniLML6V2Q",
+  "passages": { "splitter": "lines", "max_chars": 1200 },
+  "aliases": "after-label"
 }
 ```
+
+`aliases` says where the embed text carries a node's other names. They follow its label as
+`(also <names>)`, in the first passage only. An index without the key was built before that.
+It still reads, `yidam doctor` warns, and `yidam index-push` refuses to mix the two. Rebuild
+it with `yidam embed && yidam index-build`.
 
 `model_file` matters as much as `model_id`: quantized and fp32 exports of the same model
 drift ~1e-2 per element, far beyond retrieval-safe tolerance. transformers.js consumers map
@@ -131,7 +138,10 @@ triple sets. Classes become `owl:Class`, carrying `yidam:foundationalOntology` a
 `skos:exactMatch` when that declaration supplies an `iri:`. Instances are typed individuals at
 `yidam://corpus/<class>/<name>`, links are `yidam:linksTo` triples (named relationships
 become `rdfs:subPropertyOf yidam:linksTo` properties), and the `owl:Ontology` header
-carries provenance (`prov:generatedAtTime`, commit, genesis date). Example SPARQL:
+carries provenance (`prov:generatedAtTime`, commit, genesis date). A node or class that
+declares `aliases:` gets a `skos:altLabel` for each alias. A `former` alias gets a
+`skos:hiddenLabel` instead. A node's labels include its class's `alias_properties:` values. A class's
+own are not inherited. Example SPARQL:
 
 ```sparql
 PREFIX yidam: <https://yidam.dev/ontology#>
