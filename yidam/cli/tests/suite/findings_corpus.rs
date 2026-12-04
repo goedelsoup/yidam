@@ -158,8 +158,9 @@ fn commit(root: &Path, message: &str) {
     );
 }
 
-/// The corpus `name`, staged per the module's recipe.
-fn stage(name: &str) -> tempfile::TempDir {
+/// The corpus `name`, staged per the module's recipe: up to three commits, then the empty
+/// commits and branches it names. Not [`common::stage`], which commits a tree once.
+fn build_history(name: &str) -> tempfile::TempDir {
     let src = corpora_root().join(name);
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
@@ -275,7 +276,7 @@ fn observe() -> (BTreeMap<String, Vec<Value>>, BTreeSet<String>) {
     let mut found: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut reported = BTreeSet::new();
     for name in corpora() {
-        let staged = stage(&name);
+        let staged = build_history(&name);
         let root = staged.path();
         let commits: Vec<(String, String)> = out(root, &["log", "--all", "--format=%H %s"])
             .lines()

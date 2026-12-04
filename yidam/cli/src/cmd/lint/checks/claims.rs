@@ -828,6 +828,10 @@ mod tests {
             .unwrap();
         let mut paths = Vec::new();
         collect_ont_files(&root, &mut paths);
+        // The findings corpus (#2142) is broken on purpose: it holds a near miss so that
+        // `suite::findings_corpus` can show `class-claim-uncounted` firing.
+        let broken = root.join("yidam/cli/tests/fixtures/findings-corpus");
+        paths.retain(|p| !p.starts_with(&broken));
         paths.sort();
         assert!(
             !paths.is_empty(),
