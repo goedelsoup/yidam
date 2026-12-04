@@ -2124,6 +2124,14 @@ index or not, with no model. The report says `retrieval: keyword`, and the run n
 its scores. Comparing keyword search with the index stays a manual run on an indexed corpus:
 run `bench` with and without `--keyword`.
 
+A goal may be negative: its correct answer is that the corpus has nothing. It carries no
+`expect`. It carries `expect_absent:` with one of the absence codes `yidam query` reports,
+such as `predicate-unsatisfied`. The anchored arm passes when it returns nothing and gives
+that code. Nothing returned for another reason is a fail. The flat arm passes when
+`retrieve` returns nothing, and fails under `--keyword` when it returns nodes. On the index
+route it has no verdict, because it returns the nearest nodes for any question. A negative
+goal is in none of the means. The summary counts these goals on a line of their own.
+
 ## Deriving and maintaining a repository
 
 | Command | What it does |

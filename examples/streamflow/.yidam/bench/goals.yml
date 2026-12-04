@@ -33,6 +33,14 @@
 #    the two approaches differ in kind rather than in degree. So they are kept, reported,
 #    and reported separately.
 #
+# 5. **A question the corpus cannot answer names why it cannot.** A negative goal has no
+#    `expect`. It carries `expect_absent:` with one of the query engine's absence codes,
+#    and the anchored arm passes only when it returns nothing *and* gives that code — an
+#    empty answer for another reason is a fail. Its entry step uses no anchor text, so
+#    the code is the same on every retrieval route. It is scored pass or fail, kept out
+#    of every mean, and counted on its own line. The flat arm has no verdict on the
+#    index route, where it returns the nearest nodes whatever is asked.
+#
 # ── What this corpus can and cannot show ──────────────────────────────────────────────
 #
 # `examples/streamflow` is 8 nodes over 3 classes with a class-narrowing ceiling of 4x,
@@ -199,3 +207,24 @@ goals:
       vector at all: `properties:` was never composed, so the two nodes that declare the
       units were unreachable by them. This goal is the regression guard on that, and it
       is the only one in the set that a change to `embed` alone can take from 0 to 1.
+
+  # The negative goal (#1907), written after the kind existed and marked so. It is the
+  # previous goal asked for a value the corpus does not hold: both stations declare
+  # `units`, and neither declares this one. The entry step is a class and a predicate, with
+  # no anchor text, so nothing here depends on which retrieval resolves an anchor.
+  - id: no-station-publishes-in-metric
+    added_after: '#1907'
+    question: Which stations publish discharge in cubic metres per second?
+    kind: negative
+    hops: 0
+    anchored: 'gage[units="cubic metres per second"]'
+    flat: cubic metres per second
+    expect_absent: predicate-unsatisfied
+    why: >
+      A correct answer is that there are none, and the corpus can say so with a reason:
+      `gage` holds two stations, both write `units`, and neither writes this value. That
+      is a different fact from a class with nothing in it or a property no one declared,
+      and the goal names the one it expects so the other two cannot pass for it. The flat
+      query shares three of its four words with the value the stations do publish, which
+      is the case where retrieval is most likely to hand back the wrong stations as an
+      answer.

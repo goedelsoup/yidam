@@ -50,6 +50,24 @@
 //! each other. Comparing the arms stays a manual run, with and without the flag, on an
 //! indexed corpus.
 
+//!
+//! # Negative goals
+//!
+//! Some questions are answered correctly by "the corpus has nothing", and an agent that is
+//! handed five nodes for one of them has been misled. A goal set that can only ask answerable
+//! questions never measures that (#1907).
+//!
+//! A negative goal carries `expect_absent` with one of the query engine's absence codes, and
+//! no `expect`. The anchored arm passes when it returns nothing **and** gives that code: an
+//! empty answer has eight causes, and a misspelled relationship must not pass for an
+//! unauthored one. The flat arm passes when `retrieve` returns nothing. On the index route it
+//! returns the nearest nodes for any question, so there it has no verdict rather than a
+//! failing one, and no score threshold is invented here to give it one. Under `--keyword` a
+//! term match is a claim, and nodes returned are a fail.
+//!
+//! These goals have no answer set, so they have no precision or recall. They are in none of
+//! the means and are counted on a line of their own, which is absent when a goal set has none.
+
 pub(crate) mod args;
 pub mod scaling;
 
@@ -107,7 +125,19 @@ pub struct Goal {
     pub flat_omitted_because: Option<String>,
     /// **Exhaustive**: the complete set of nodes a correct answer contains, so recall is
     /// computable and an arm cannot score well by returning everything.
+    ///
+    /// Empty on a negative goal, and only there: [`parse_goals`] refuses a goal that has
+    /// neither this nor `expect_absent`.
+    #[serde(default)]
     pub expect: Vec<String>,
+    /// The absence the corpus is expected to report, on a **negative goal** — a question whose
+    /// correct answer is that the corpus has nothing (#1907).
+    ///
+    /// One of the query engine's codes ([`crate::cmd::query::absence::CODES`]), named rather
+    /// than implied: an empty answer has eight causes, and a goal that accepted any of them
+    /// would pass on a misspelled relationship as readily as on an unauthored one.
+    #[serde(default)]
+    pub expect_absent: Option<String>,
     #[serde(default)]
     pub why: String,
     /// Where this goal came from, when it was not pre-registered — the change that made it
@@ -132,8 +162,11 @@ impl Goal {
     /// A goal one arm cannot express is a category difference, not a cost difference.
     /// Averaging it in would be the strawman comparison #264 forbids; dropping it would
     /// hide a real finding. So it is reported, and excluded from the mean.
+    ///
+    /// A negative goal is the same kind of difference: it has no answer set, so it has no
+    /// precision or recall to average. It is scored pass or fail and counted on its own.
     pub fn counts_toward_ratio(&self) -> bool {
-        self.anchored.is_some() && self.flat.is_some()
+        self.expect_absent.is_none() && self.anchored.is_some() && self.flat.is_some()
     }
 }
 
@@ -152,6 +185,11 @@ pub struct GoalSet {
 /// exist — that is the corpus's business and `lint`'s — but it does refuse a goal with an
 /// empty `expect`, because recall against an empty set is either 0/0 or 1 depending on which
 /// arm you ask, and a benchmark that silently scores it is publishing an artifact.
+///
+/// A negative goal is the one shape allowed an empty `expect`, and it has to say so: it names
+/// the absence it expects in `expect_absent`, and that name is checked against the query
+/// engine's list here, so a misspelled code fails at parse rather than as a goal that can
+/// never pass.
 pub fn parse_goals(text: &str) -> Result<GoalSet> {
     let set: GoalSet = serde_yaml::from_str(text)?;
     if set.version != GOALS_VERSION {
@@ -166,12 +204,39 @@ pub fn parse_goals(text: &str) -> Result<GoalSet> {
     }
     let mut seen = std::collections::BTreeSet::new();
     for goal in &set.goals {
-        if goal.expect.is_empty() {
-            bail!(
+        match (&goal.expect_absent, goal.expect.is_empty()) {
+            (None, false) => {}
+            (None, true) => bail!(
                 "goal `{}` has an empty `expect` — recall against an empty answer set is \
-                 not a number",
+                 not a number. A question whose answer is that the corpus has nothing is a \
+                 negative goal: give it `expect_absent: <code>` instead",
                 goal.id
-            );
+            ),
+            (Some(_), false) => bail!(
+                "goal `{}` declares both `expect` and `expect_absent` — a goal either has an \
+                 answer set or expects none, and scoring it both ways would report two \
+                 results for one question",
+                goal.id
+            ),
+            (Some(code), true) => {
+                let codes = crate::cmd::query::absence::CODES;
+                if !codes.contains(&code.as_str()) {
+                    bail!(
+                        "goal `{}` expects the absence `{code}`, which the query engine never \
+                         reports. Its codes are: {}",
+                        goal.id,
+                        codes.join(", ")
+                    );
+                }
+                if goal.anchored.is_none() {
+                    bail!(
+                        "goal `{}` declares `expect_absent` and no anchored query — the code \
+                         is the query engine's, so without the anchored arm nothing can \
+                         report it",
+                        goal.id
+                    );
+                }
+            }
         }
         if !seen.insert(goal.id.clone()) {
             bail!(
@@ -291,7 +356,43 @@ pub struct ArmReport {
     /// them entirely* would let the arm look free, which is the more flattering error and
     /// therefore the one worth a field.
     pub traversal_nodes_read: Option<usize>,
+    /// The absence code the arm's engine gave for an empty answer, when it gave one.
+    ///
+    /// The two engines keep separate lists: the anchored arm's is the query engine's, the flat
+    /// arm's is `retrieve`'s. Left out of the JSON when there is none, as the two fields below
+    /// are, because `--scaling` serializes this struct into a committed baseline and has no
+    /// absence to report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub absence: Option<String>,
+    /// How the arm did on a negative goal. `None` on every other goal, and on an arm that did
+    /// not run or that has no verdict to give (full-scan reads everything by definition).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub negative: Option<Verdict>,
+    /// Why the verdict is `not-applicable`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub negative_reason: Option<&'static str>,
 }
+
+/// An arm's result on a negative goal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Verdict {
+    /// The arm said the corpus has nothing — and, for the anchored arm, said why in the code
+    /// the goal names.
+    Pass,
+    /// The arm returned nodes, or the anchored arm gave a different reason for returning none.
+    Fail,
+    /// The arm cannot say "nothing" on this route, so returning nodes is not a wrong answer.
+    NotApplicable,
+}
+
+/// Why the flat arm has no verdict on the index route.
+///
+/// No score threshold is applied to turn a weak match into an absence: `retrieve` has none,
+/// for the reason `serve/absence.rs` gives, and a threshold chosen here would be this
+/// command's answer and not the server's.
+const FLAT_ALWAYS_ANSWERS: &str = "nearest-neighbour retrieval returns the k closest nodes \
+     for any question, so it has no way to answer that there are none";
 
 /// How many ranked ids a report shows per arm before it is summarising rather than listing.
 const RETURNED_SHOWN: usize = 20;
@@ -315,6 +416,9 @@ impl ArmReport {
             nodes_read: None,
             tokens: None,
             traversal_nodes_read: None,
+            absence: None,
+            negative: None,
+            negative_reason: None,
         }
     }
 
@@ -331,6 +435,9 @@ impl ArmReport {
             nodes_read: None,
             tokens: None,
             traversal_nodes_read: None,
+            absence: None,
+            negative: None,
+            negative_reason: None,
         }
     }
 
@@ -377,7 +484,62 @@ impl ArmReport {
             precision,
             recall,
             traversal_nodes_read: None,
+            absence: None,
+            negative: None,
+            negative_reason: None,
         }
+    }
+
+    /// Record the absence code the engine gave, if it gave one.
+    fn absent(mut self, code: Option<String>) -> Self {
+        self.absence = code;
+        self
+    }
+
+    /// Drop the scores a negative goal cannot have.
+    ///
+    /// With no answer set, precision would be 0 over whatever was returned and recall 0/0.
+    /// Neither is a measurement; the cost fields are, and they stay.
+    fn unscored(mut self) -> Self {
+        self.precision = None;
+        self.recall = None;
+        self
+    }
+
+    /// The anchored arm's verdict on a negative goal: nothing returned, for the reason named.
+    ///
+    /// An arm that did not run keeps no verdict. A rejected query is a defect in the goal set,
+    /// which is what `unavailable_reason` already says.
+    fn judged_anchored(mut self, expected: &str) -> Self {
+        if !self.ran {
+            return self;
+        }
+        let said_so = self.candidates == Some(0) && self.absence.as_deref() == Some(expected);
+        self.negative = Some(match said_so {
+            true => Verdict::Pass,
+            false => Verdict::Fail,
+        });
+        self.unscored()
+    }
+
+    /// The flat arm's verdict on a negative goal.
+    ///
+    /// Its absence code is `retrieve`'s own and is reported, not compared with the goal's: the
+    /// two engines keep different lists, and the question for this arm is only whether it
+    /// handed the agent nodes for a question that has no answer.
+    fn judged_flat(mut self, retrieval: RetrievalArm) -> Self {
+        if !self.ran {
+            return self;
+        }
+        self.negative = Some(match (self.candidates, retrieval) {
+            (Some(0), _) => Verdict::Pass,
+            (_, RetrievalArm::Keyword) => Verdict::Fail,
+            (_, RetrievalArm::Index) => {
+                self.negative_reason = Some(FLAT_ALWAYS_ANSWERS);
+                Verdict::NotApplicable
+            }
+        });
+        self.unscored()
     }
 
     /// Record what the engine touched inside, for an arm that has an inside.
@@ -401,6 +563,8 @@ pub struct GoalReport {
     /// another file to find out why the goal is in the set.
     pub why: String,
     pub expect: Vec<String>,
+    /// The absence a negative goal expects, `None` on a goal with an answer set.
+    pub expect_absent: Option<String>,
     pub counts_toward_ratio: bool,
     /// The goal set's own admission that this goal was not pre-registered, carried through
     /// for the same reason `why` is: the report must not be able to disagree with the file.
@@ -414,6 +578,8 @@ pub struct GoalReport {
 pub struct Summary {
     /// Goals both arms could express, and which therefore carry the comparison.
     pub compared: usize,
+    /// Goals one arm could not express. Negative goals are not among them: they are counted
+    /// in `negative`.
     pub reported_only: usize,
     /// Goals carrying `added_after`. Counted rather than excluded: a post-hoc goal is
     /// comparable, unlike an unanchorable one, so dropping it from the mean would hide a
@@ -425,6 +591,21 @@ pub struct Summary {
     pub full_scan_mean_recall: Option<f64>,
     pub anchored_mean_precision: Option<f64>,
     pub anchored_mean_recall: Option<f64>,
+    /// The negative goals, counted apart from the means. `None` when the goal set has none.
+    pub negative: Option<NegativeSummary>,
+}
+
+/// How the arms did on the goals whose answer is that the corpus has nothing.
+///
+/// Counts and not a rate. A goal set carries a handful of these, and "50%" of two goals reads
+/// as a measurement where "1 of 2" reads as what it is.
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+pub struct NegativeSummary {
+    pub goals: usize,
+    pub anchored_passed: usize,
+    pub flat_passed: usize,
+    /// Goals where the flat arm had no verdict — every one of them on the index route.
+    pub flat_not_applicable: usize,
 }
 
 /// Which retrieval answered every arm that resolves text.
@@ -496,7 +677,8 @@ fn flat_arm(
                 .collect()
         })
         .unwrap_or_default();
-    ArmReport::scored("flat", returned, expect, chars)
+    let absence = payload["absence"]["code"].as_str().map(str::to_string);
+    ArmReport::scored("flat", returned, expect, chars).absent(absence)
 }
 
 /// The anchored arm: enter by similarity, traverse by typed edge (#263).
@@ -549,7 +731,10 @@ fn anchored_arm(
         .filter_map(|row| row.get("node").and_then(|v| v.as_str()))
         .map(node_id)
         .collect();
-    ArmReport::scored("anchored", returned, expect, chars).walked(report.cost.nodes_read)
+    let absence = report.absence.as_ref().map(|a| a.code.to_string());
+    ArmReport::scored("anchored", returned, expect, chars)
+        .walked(report.cost.nodes_read)
+        .absent(absence)
 }
 
 /// The full-scan arm: read the whole corpus and find the answer inside it.
@@ -655,9 +840,25 @@ fn summarize(goals: &[GoalReport]) -> Summary {
             .filter_map(|g| field(pick(g)))
             .collect::<Vec<f64>>()
     };
+    let negative: Vec<&GoalReport> = goals.iter().filter(|g| g.expect_absent.is_some()).collect();
+    let verdicts = |pick: fn(&GoalReport) -> &ArmReport, verdict: Verdict| {
+        negative
+            .iter()
+            .filter(|g| pick(g).negative == Some(verdict))
+            .count()
+    };
     Summary {
+        negative: match negative.is_empty() {
+            true => None,
+            false => Some(NegativeSummary {
+                goals: negative.len(),
+                anchored_passed: verdicts(|g| &g.anchored, Verdict::Pass),
+                flat_passed: verdicts(|g| &g.flat, Verdict::Pass),
+                flat_not_applicable: verdicts(|g| &g.flat, Verdict::NotApplicable),
+            }),
+        },
         compared: compared.len(),
-        reported_only: goals.len() - compared.len(),
+        reported_only: goals.len() - compared.len() - negative.len(),
         added_after: goals.iter().filter(|g| g.added_after.is_some()).count(),
         flat_mean_precision: mean(&collect(|g| &g.flat, |a| a.precision)),
         flat_mean_recall: mean(&collect(|g| &g.flat, |a| a.recall)),
@@ -751,6 +952,17 @@ pub fn run(root: &std::path::Path, budget: usize, keyword: bool) -> Result<Bench
             // every goal, which is exactly why it is the baseline the claim is measured
             // against rather than a competitor.
             let full_scan = full_scan_arm(&all_ids, &expect, &chars);
+            // A negative goal has no answer set to score against, so each arm is judged on
+            // whether it said the corpus has nothing. Full-scan gets no verdict: it reads
+            // everything whatever the question, and stays in the row for what that costs.
+            let (flat, anchored, full_scan) = match goal.expect_absent.as_deref() {
+                Some(code) => (
+                    flat.judged_flat(retrieval),
+                    anchored.judged_anchored(code),
+                    full_scan.unscored(),
+                ),
+                None => (flat, anchored, full_scan),
+            };
             GoalReport {
                 id: goal.id.clone(),
                 question: goal.question.clone(),
@@ -759,6 +971,7 @@ pub fn run(root: &std::path::Path, budget: usize, keyword: bool) -> Result<Bench
                 why: goal.why.clone(),
                 counts_toward_ratio: goal.counts_toward_ratio(),
                 added_after: goal.added_after.clone(),
+                expect_absent: goal.expect_absent.clone(),
                 expect,
                 flat,
                 full_scan,
@@ -798,7 +1011,9 @@ pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn render_arm(arm: &ArmReport) -> String {
+/// One arm's line. `negative_goal` is the row's kind, which an arm without a verdict cannot
+/// tell from its own fields.
+fn render_arm(arm: &ArmReport, negative_goal: bool) -> String {
     if !arm.ran {
         let reason = arm.unavailable_reason.as_deref().map(one_line);
         return format!(
@@ -808,6 +1023,42 @@ fn render_arm(arm: &ArmReport) -> String {
                 Some("") | None => "no reason given",
                 Some(text) => text,
             }
+        );
+    }
+    let walked = match arm.traversal_nodes_read {
+        Some(walked) => format!("  (walk touched {walked})"),
+        None => String::new(),
+    };
+    if let Some(verdict) = arm.negative {
+        // What the arm said, then what that is worth. A negative goal has no precision to
+        // print, and "precision —" on a row that passed would read as a missing number.
+        let said = match (&arm.absence, arm.candidates.unwrap_or(0)) {
+            (Some(code), 0) => format!("absent {code}"),
+            (_, n) => format!("returned {n} node(s)"),
+        };
+        let verdict = match (verdict, arm.negative_reason) {
+            (Verdict::Pass, _) => "pass".to_string(),
+            (Verdict::Fail, _) => "fail".to_string(),
+            (Verdict::NotApplicable, reason) => {
+                format!("not applicable: {}", reason.unwrap_or("no reason given"))
+            }
+        };
+        return format!(
+            "    {:<10} {said} — {verdict}; read {} node(s) / {} token(s){walked}\n",
+            arm.arm,
+            arm.nodes_read.unwrap_or(0),
+            arm.tokens.unwrap_or(0),
+        );
+    }
+    if negative_goal {
+        // Full-scan. Printing "precision —  recall —  0 correct" here would read as a miss
+        // on a goal where returning nothing is the correct answer.
+        return format!(
+            "    {:<10} no verdict, it reads the corpus whatever is asked; read {} node(s) / \
+             {} token(s)\n",
+            arm.arm,
+            arm.nodes_read.unwrap_or(0),
+            arm.tokens.unwrap_or(0),
         );
     }
     format!(
@@ -821,10 +1072,7 @@ fn render_arm(arm: &ArmReport) -> String {
         // Printed rather than left to the JSON. An arm whose engine touched most of the
         // corpus to hand back two nodes has not converted a scan into a walk, and that is
         // exactly the failure a two-node result set makes invisible.
-        match arm.traversal_nodes_read {
-            Some(walked) => format!("  (walk touched {walked})"),
-            None => String::new(),
-        }
+        walked
     )
 }
 
@@ -852,9 +1100,10 @@ pub fn render(report: &BenchReport) -> String {
             out,
             "  {}{}{}",
             goal.id,
-            match goal.counts_toward_ratio {
-                true => String::new(),
-                false => "  (reported, not compared)".to_string(),
+            match (&goal.expect_absent, goal.counts_toward_ratio) {
+                (Some(code), _) => format!("  (negative: expects {code})"),
+                (None, true) => String::new(),
+                (None, false) => "  (reported, not compared)".to_string(),
             },
             // Marked rather than dropped. A post-hoc goal is not incomparable the way an
             // unanchorable one is — it is comparable and differently sourced — so its
@@ -864,9 +1113,10 @@ pub fn render(report: &BenchReport) -> String {
                 None => String::new(),
             }
         );
-        out.push_str(&render_arm(&goal.flat));
-        out.push_str(&render_arm(&goal.full_scan));
-        out.push_str(&render_arm(&goal.anchored));
+        let negative = goal.expect_absent.is_some();
+        out.push_str(&render_arm(&goal.flat, negative));
+        out.push_str(&render_arm(&goal.full_scan, negative));
+        out.push_str(&render_arm(&goal.anchored, negative));
     }
     let s = &report.summary;
     let _ = write!(out,
@@ -891,6 +1141,21 @@ pub fn render(report: &BenchReport) -> String {
         pct(s.anchored_mean_precision),
         pct(s.anchored_mean_recall),
     );
+    // Its own line, and only when the goal set has one: these goals are in none of the means
+    // above, and a goal set without them reads exactly as it did before the kind existed.
+    if let Some(n) = &s.negative {
+        let _ = writeln!(
+            out,
+            "{} negative goal(s): anchored passed {}, flat passed {}{}",
+            n.goals,
+            n.anchored_passed,
+            n.flat_passed,
+            match n.flat_not_applicable {
+                0 => String::new(),
+                k => format!(" ({k} not applicable)"),
+            },
+        );
+    }
     out.trim_end().to_string()
 }
 
@@ -964,6 +1229,8 @@ goals:
         let text = MINIMAL.replace("      - gage/canyon-outlet.yml\n", "");
         let err = parse_goals(&text).unwrap_err().to_string();
         assert!(err.contains("empty `expect`"), "{err}");
+        // The refusal names the way to ask the question it refused.
+        assert!(err.contains("expect_absent"), "{err}");
     }
 
     #[test]
@@ -1322,6 +1589,7 @@ goals:
             expect: vec!["a/one.yml".to_string()],
             counts_toward_ratio: counts,
             added_after: None,
+            expect_absent: None,
             flat: ArmReport {
                 arm: "flat",
                 ran: flat_precision.is_some(),
@@ -1334,6 +1602,9 @@ goals:
                 nodes_read: Some(0),
                 tokens: Some(0),
                 traversal_nodes_read: None,
+                absence: None,
+                negative: None,
+                negative_reason: None,
             },
             full_scan: ArmReport::scored(
                 "full-scan",
@@ -1480,5 +1751,247 @@ goals:
             text.contains("both  (reported, not compared)  (added after #717)"),
             "{text}"
         );
+    }
+
+    // ── negative goals (#1907) ────────────────────────────────────────────────
+
+    /// `MINIMAL` with its answer set replaced by an expected absence.
+    fn negative_goal_set(code: &str) -> String {
+        MINIMAL.replace(
+            "    expect:\n      - gage/canyon-outlet.yml\n",
+            &format!("    expect_absent: {code}\n"),
+        )
+    }
+
+    #[test]
+    fn a_negative_goal_parses_and_stays_out_of_the_ratio() {
+        let set = parse_goals(&negative_goal_set("relationship-unauthored")).unwrap();
+        let goal = &set.goals[0];
+        assert_eq!(
+            goal.expect_absent.as_deref(),
+            Some("relationship-unauthored")
+        );
+        assert!(goal.expect.is_empty());
+        // Both arms are present, and it still does not count: it has no answer set.
+        assert!(!goal.counts_toward_ratio());
+    }
+
+    /// A goal has an answer set or expects none. One carrying both would be scored twice.
+    #[test]
+    fn a_goal_with_both_an_answer_set_and_an_expected_absence_is_refused() {
+        let text = MINIMAL.replace(
+            "    expect:\n",
+            "    expect_absent: no-match\n    expect:\n",
+        );
+        let err = parse_goals(&text).unwrap_err().to_string();
+        assert!(err.contains("both `expect` and `expect_absent`"), "{err}");
+    }
+
+    /// A misspelled code is a goal that can never pass, and it would fail as the arm's fault.
+    /// `no-term-match` is the sharper case: it is a real code, but `retrieve`'s, not the
+    /// query engine's.
+    #[test]
+    fn an_expected_absence_the_query_engine_never_reports_is_refused() {
+        for code in ["relationship-unauthord", "no-term-match", ""] {
+            let err = parse_goals(&negative_goal_set(&format!("'{code}'")))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("never reports"), "{code}: {err}");
+            assert!(err.contains("relationship-unauthored"), "{code}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_negative_goal_without_an_anchored_query_is_refused() {
+        let text = negative_goal_set("no-match").replace(
+            "    anchored: 'reach -measured-by-> gage'\n",
+            "    anchored: null\n    anchored_omitted_because: no path expresses it\n",
+        );
+        let err = parse_goals(&text).unwrap_err().to_string();
+        assert!(err.contains("no anchored query"), "{err}");
+    }
+
+    fn arm(arm: &'static str, returned: &[&str], absence: Option<&str>) -> ArmReport {
+        let returned = returned.iter().map(|s| s.to_string()).collect();
+        ArmReport::scored(arm, returned, &[], &chars_fixture()).absent(absence.map(str::to_string))
+    }
+
+    #[test]
+    fn the_anchored_arm_passes_only_on_the_absence_the_goal_names() {
+        let pass = arm("anchored", &[], Some("relationship-unauthored"))
+            .judged_anchored("relationship-unauthored");
+        assert_eq!(pass.negative, Some(Verdict::Pass));
+        // No answer set, so no score: a pass must not arrive carrying "precision 0%".
+        assert_eq!((pass.precision, pass.recall), (None, None));
+
+        // Nothing returned, for another reason. This is the case naming the code exists for.
+        let other = arm("anchored", &[], Some("relationship-unknown"))
+            .judged_anchored("relationship-unauthored");
+        assert_eq!(other.negative, Some(Verdict::Fail));
+
+        let rows = arm("anchored", &["a/one.yml"], None).judged_anchored("no-match");
+        assert_eq!(rows.negative, Some(Verdict::Fail));
+        assert_eq!(rows.precision, None);
+        // The cost of the wrong answer is still a measurement.
+        assert_eq!(rows.nodes_read, Some(1));
+    }
+
+    /// A rejected query is a defect in the goal set. It is not a failed negative goal.
+    #[test]
+    fn an_arm_that_did_not_run_has_no_verdict() {
+        let anchored = ArmReport::unavailable("anchored", "rejected").judged_anchored("no-match");
+        assert_eq!(anchored.negative, None);
+        let flat = ArmReport::unavailable("flat", "failed").judged_flat(RetrievalArm::Keyword);
+        assert_eq!(flat.negative, None);
+    }
+
+    #[test]
+    fn the_flat_arm_has_no_verdict_on_the_index_route_and_fails_on_keyword() {
+        let nothing = arm("flat", &[], Some("no-term-match")).judged_flat(RetrievalArm::Keyword);
+        assert_eq!(nothing.negative, Some(Verdict::Pass));
+        // `retrieve`'s code is reported and never compared with the goal's.
+        assert_eq!(nothing.absence.as_deref(), Some("no-term-match"));
+
+        let keyword = arm("flat", &["a/one.yml"], None).judged_flat(RetrievalArm::Keyword);
+        assert_eq!(keyword.negative, Some(Verdict::Fail));
+        assert_eq!(keyword.negative_reason, None);
+
+        let index = arm("flat", &["a/one.yml"], None).judged_flat(RetrievalArm::Index);
+        assert_eq!(index.negative, Some(Verdict::NotApplicable));
+        assert_eq!(index.negative_reason, Some(FLAT_ALWAYS_ANSWERS));
+
+        // The index route can still say nothing, when a filter admits no rows.
+        let empty = arm("flat", &[], Some("class-unpopulated")).judged_flat(RetrievalArm::Index);
+        assert_eq!(empty.negative, Some(Verdict::Pass));
+    }
+
+    fn negative_report(id: &str, flat: ArmReport, anchored: ArmReport) -> GoalReport {
+        GoalReport {
+            expect: Vec::new(),
+            expect_absent: Some("relationship-unauthored".to_string()),
+            flat,
+            anchored,
+            full_scan: arm("full-scan", &["a/one.yml", "a/two.yml"], None).unscored(),
+            ..goal_report(id, false, None)
+        }
+    }
+
+    fn negative_fixture() -> Vec<GoalReport> {
+        vec![
+            goal_report("compared", true, Some(1.0)),
+            goal_report("uncomparable", false, Some(0.0)),
+            negative_report(
+                "held",
+                arm("flat", &["a/one.yml"], None).judged_flat(RetrievalArm::Index),
+                arm("anchored", &[], Some("relationship-unauthored"))
+                    .walked(3)
+                    .judged_anchored("relationship-unauthored"),
+            ),
+            negative_report(
+                "missed",
+                arm("flat", &[], Some("no-term-match")).judged_flat(RetrievalArm::Index),
+                arm("anchored", &["a/two.yml"], None).judged_anchored("relationship-unauthored"),
+            ),
+        ]
+    }
+
+    /// The means are over goals with an answer set. A negative goal moves none of them, and
+    /// is not counted as "reported only" either: that count is the goals an arm could not
+    /// express.
+    #[test]
+    fn negative_goals_are_counted_apart_from_the_means() {
+        let with = summarize(&negative_fixture());
+        let without = summarize(&negative_fixture()[..2]);
+        assert_eq!((with.compared, with.reported_only), (1, 1));
+        assert_eq!(with.flat_mean_precision, without.flat_mean_precision);
+        assert_eq!(
+            with.full_scan_mean_precision,
+            without.full_scan_mean_precision
+        );
+        assert_eq!(
+            with.negative,
+            Some(NegativeSummary {
+                goals: 2,
+                anchored_passed: 1,
+                flat_passed: 1,
+                flat_not_applicable: 1,
+            })
+        );
+        assert_eq!(without.negative, None);
+    }
+
+    #[test]
+    fn a_negative_goal_renders_what_each_arm_said_and_a_line_of_its_own() {
+        let text = render(&bench_report(negative_fixture()));
+        assert!(
+            text.contains("\n  held  (negative: expects relationship-unauthored)\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "    anchored   absent relationship-unauthored — pass; read 0 node(s) / 0 \
+                 token(s)  (walk touched 3)\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("    flat       returned 1 node(s) — not applicable: nearest-neighbour"),
+            "{text}"
+        );
+        assert!(
+            text.contains("    anchored   returned 1 node(s) — fail; read 1 node(s)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("    flat       absent no-term-match — pass;"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "    full-scan  no verdict, it reads the corpus whatever is asked; read 2 node(s)"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("recall —  read 2 node(s)"), "{text}");
+        assert!(
+            text.contains("\n1 goal(s) compared, 1 reported only\n"),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(
+                "\n2 negative goal(s): anchored passed 1, flat passed 1 (1 not applicable)"
+            ),
+            "{text}"
+        );
+    }
+
+    /// The kind costs a goal set without it nothing, in either format: no line, no key on an
+    /// arm, and `--scaling`'s committed baseline serializes the same struct.
+    #[test]
+    fn a_goal_set_with_no_negative_goal_reports_as_it_did_before_the_kind_existed() {
+        let report = bench_report(negative_fixture().into_iter().take(2).collect());
+        let text = render(&report);
+        assert!(!text.contains("negative"), "{text}");
+        assert!(text.ends_with("mean recall —"), "{text}");
+        let json = serde_json::to_value(&report).unwrap();
+        for arm in ["flat", "full_scan", "anchored"] {
+            let keys = json["goals"][0][arm].as_object().unwrap();
+            for key in ["absence", "negative", "negative_reason"] {
+                assert!(!keys.contains_key(key), "{arm} carries {key}");
+            }
+        }
+        assert!(json["summary"]["negative"].is_null());
+    }
+
+    #[test]
+    fn a_verdict_serializes_as_the_word_the_report_prints() {
+        let goals = negative_fixture();
+        let json = serde_json::to_value(&goals[2]).unwrap();
+        assert_eq!(json["expect_absent"], "relationship-unauthored");
+        assert_eq!(json["anchored"]["negative"], "pass");
+        assert_eq!(json["anchored"]["absence"], "relationship-unauthored");
+        assert_eq!(json["flat"]["negative"], "not-applicable");
+        assert!(json["full_scan"].get("negative").is_none());
+        assert!(json["full_scan"]["precision"].is_null());
     }
 }

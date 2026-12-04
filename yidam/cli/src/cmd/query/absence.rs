@@ -64,6 +64,23 @@ pub struct Absence {
     pub elsewhere: Vec<String>,
 }
 
+/// Every code [`Absence::code`] can carry.
+///
+/// Stated once so a reader outside this module can check a code it was handed — `bench`
+/// refuses a negative goal naming a code no query could return (#1907). A list beside the
+/// literals rather than an enum, because the wire shape is the string and eight call sites
+/// already write it; `every_code_an_absence_carries_is_listed` holds the two together.
+pub(crate) const CODES: &[&str] = &[
+    "anchor-empty",
+    "class-unpopulated",
+    "predicate-unsatisfied",
+    "no-match",
+    "relationship-unknown",
+    "relationship-unauthored",
+    "no-edge-from-here",
+    "edge-lands-elsewhere",
+];
+
 /// Diagnose an empty answer.
 ///
 /// Called only when `matched` is zero — the dependency walk below is a directory read per
@@ -400,6 +417,25 @@ fn offer(elsewhere: &[String]) -> String {
 mod tests {
     use super::*;
     use crate::cmd::query::{run, run_across, Options};
+
+    /// [`CODES`] is a second copy of what the literals above say, and a copy drifts. A code
+    /// added to a diagnosis and not to the list would be one `bench` refuses to let a goal
+    /// expect; one left in the list after its diagnosis went would be a goal that can never
+    /// pass.
+    #[test]
+    fn every_code_an_absence_carries_is_listed() {
+        let source = include_str!("absence.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        let marker = format!("code: {}", '"');
+        let written: BTreeSet<&str> = production
+            .split(marker.as_str())
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        let listed: BTreeSet<&str> = CODES.iter().copied().collect();
+        assert_eq!(written, listed);
+        assert_eq!(listed.len(), CODES.len(), "a code is listed twice");
+    }
 
     /// A corpus shaped so each absence code has exactly one way to be reached.
     ///
