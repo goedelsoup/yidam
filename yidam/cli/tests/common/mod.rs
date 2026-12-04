@@ -9,6 +9,7 @@
 
 pub mod git;
 pub mod golden;
+pub mod journey;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ pub fn canonical_repo_root() -> PathBuf {
 /// One definition, so a file that asks for stderr, or for the two streams together, asks the
 /// same way every other file does. `tests/suite/one_definitions.rs` holds every suite and
 /// gates file to it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Run {
     pub stdout: String,
     pub stderr: String,

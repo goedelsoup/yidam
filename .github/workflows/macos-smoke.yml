@@ -1,0 +1,77 @@
+# The smoke journeys, on macOS (#2144, part of #2138).
+#
+# Every job in `ci.yml` runs on Linux, and the keyword build is the only matrix there is. The
+# journeys (`yidam/cli/tests/suite/journeys.rs`) are the tests that run the binary command
+# after command over a repository, which is where a path, a line ending, a file mode or a
+# case-insensitive name behaves differently on a platform that is not the one the suite was
+# written on. This runs the `journey_smoke_` ones there, and nothing else.
+#
+# ── why a file of its own ────────────────────────────────────────────────────
+#
+# `ci.yml` fires on every pull request and push, and the rest of its jobs are shaped around
+# that: `ci (quality report)` collects a fragment from each, and `ci_reporting.rs` holds each
+# one to the summary step, the cache condition and the checkout depth. A job here would carry
+# an `if:` to be kept off pull requests and would be one more fragment the report waits for.
+# A file whose only triggers are the schedule and a dispatch cannot run on a pull request,
+# which is the requirement, and a macOS runner costs ten times a Linux one in minutes, which
+# is why it is weekly and not on every push.
+#
+# ── what a pull request cannot show ──────────────────────────────────────────
+#
+# A workflow with no `pull_request` trigger runs from the default branch, so this file's first
+# run is after it merges, from the Actions tab or the schedule. Until then it is checked by
+# `tests/gates/` (the job cap, the toolchain read, the pins) and its command by running it on
+# a macOS machine by hand.
+#
+# Not here: Windows. No install channel names it.
+
+name: macOS smoke journeys
+
+on:
+  schedule:
+    # Mondays 08:00 UTC, after `ci.yml`'s full-feature run (06:00) and the install channels'
+    # (07:00), so a failure here reads against a main those two have just passed.
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: macos (smoke journeys)
+    runs-on: macos-latest
+    # A cold run builds the default feature set's test binary from nothing on a runner with
+    # fewer cores than `ubuntu-latest` has, and the journeys themselves are seconds. Left room
+    # for the cold build: 60, as the full-feature jobs have. No run of this job exists to
+    # measure; it should come down to about twice the first warm run when one does.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The suite reads this repository's own git in places (`release_script`, the
+          # coverage matrix's example list), as `ci (cli)` does.
+          fetch-depth: 0
+      - uses: jdx/mise-action@v4
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Ensure rustfmt and clippy for the pinned toolchain
+        run: mise exec -- rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component rustfmt --component clippy
+      # A key of its own: no other job builds on this OS, so nothing could restore from it, and
+      # sharing a name with a Linux row would only evict that row's tree. Saved from main only,
+      # as every cache here is (#1017), so the first run on main is cold and a dispatch from a
+      # branch restores main's tree when there is one.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yidam/cli
+          key: macos-smoke
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # `--test suite` is the binary the journeys are in, and the filter is the tag in their
+      # names (`tests/common/journey.rs`). The `ci` profile's default filter skips the full
+      # journeys; this filter is narrower than it, so it is not what selects.
+      - name: Smoke journeys
+        run: mise run test-cli -- --test suite -E 'test(/journey_smoke_/)'
