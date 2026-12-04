@@ -32,15 +32,12 @@ seed_concepts:
   - name: <string>
     hint: <one-sentence anchor for the domain owner agent>
 good_bootstrap_looks_like: <1–2 sentences describing a successful bootstrap result>
-
-# Optional
-min_harness: <semver string — minimum PROTOCOL_VERSION this scenario is valid for>
-tags: [<string>, ...]   # for filtering: "language:python", "domain:science", etc.
 ---
 ```
 
-All fields in the frontmatter are parsed and validated at load time. Unknown keys
-are rejected with a parse error (no silent ignoring of typos).
+Every key is required and there are no optional ones. All fields in the frontmatter are
+parsed and validated at load time. An unknown key is rejected with a parse error (no silent
+ignoring of typos), on a seed concept as well as at the top level.
 
 ---
 
@@ -56,8 +53,6 @@ pub struct Scenario {
     pub central_question: String,
     pub seed_concepts: Vec<SeedConcept>,
     pub good_bootstrap_looks_like: String,
-    pub min_harness: Option<semver::Version>,
-    pub tags: Vec<String>,
 }
 
 pub struct SeedConcept {
@@ -69,9 +64,20 @@ pub struct SeedConcept {
 Validation performed at load time:
 - `id` must match the file stem exactly
 - `seed_concepts` must have ≥1 entry
-- `min_harness`, if present, must parse as valid semver
-- If `min_harness` is present and greater than `PROTOCOL_VERSION`, the harness
-  aborts with a clear message rather than running and producing invalid results
+- every required key must be present, and no other key may be
+
+### Checking scenarios without a run
+
+`harness run` and `harness judge` both load a scenario and both call a model. Two things
+load every file under `tests/scenarios/` and call nothing:
+
+- `harness scenarios` prints a verdict per file and exits non-zero if any file fails to
+  load, or if the directory holds no scenario. `--dir <path>` points it somewhere else.
+- The `scenarios` integration test (`yidam-harness/tests/scenarios.rs`) makes the same
+  assertion on every run of the harness tests, so `mise run ci-harness` gates it.
+
+`README.md` in that directory is skipped by name; every other `.md` file there is held to
+the schema.
 
 ---
 
