@@ -873,3 +873,152 @@ fn the_readme_shares_one_passage_with_the_site_and_repeats_nothing_else() {
         repeats.join("\n")
     );
 }
+
+// ── llms.txt (#2277) ─────────────────────────────────────────────────────────
+
+/// The `const sidebar = [ … ];` literal in the Astro config, brackets included.
+///
+/// It is plain data — object literals and comments — so it evaluates under bare `node` with
+/// nothing installed, which is what lets the gate below run the real renderer against it.
+fn sidebar_literal() -> String {
+    let config = read("yidam/web/docs/astro.config.mjs");
+    let start = config
+        .find("const sidebar = [")
+        .expect("astro.config.mjs declares no `const sidebar = [`")
+        + "const sidebar = ".len();
+    let len = config[start..]
+        .find("\n];\n")
+        .expect("`const sidebar` in astro.config.mjs has no closing `];` at column 0")
+        + 2;
+    config[start..start + len].to_string()
+}
+
+/// Every `slug: '…'` and `link: '…'` value in a sidebar literal, in order.
+fn sidebar_entries(literal: &str) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    for line in literal.lines() {
+        let line = line.trim_start();
+        if line.starts_with("//") {
+            continue;
+        }
+        for key in ["slug", "link"] {
+            let needle = format!("{key}: '");
+            if let Some((_, rest)) = line.split_once(&needle) {
+                let value = rest
+                    .split_once('\'')
+                    .expect("an unterminated sidebar string")
+                    .0;
+                out.push((key, value.to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// The `llms.txt` the build writes, rendered by `src/llms-txt.mjs` from the sidebar.
+fn rendered_llms_txt() -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let module = repo_root().join("yidam/web/docs/src/llms-txt.mjs");
+    let driver = format!(
+        "import {{ render }} from {module:?};\nconst sidebar = {sidebar};\n\
+         process.stdout.write(render({{ title: 't', description: 'd', site: {site:?}, \
+         base: {base:?}, sidebar }}));\n",
+        module = format!("file://{}", module.display()),
+        sidebar = sidebar_literal(),
+        site = astro_const("SITE"),
+        base = astro_const("BASE"),
+    );
+    std::fs::write(dir.path().join("driver.mjs"), driver).unwrap();
+    let out = std::process::Command::new("node")
+        .arg(dir.path().join("driver.mjs"))
+        .output()
+        .unwrap_or_else(|e| {
+            panic!(
+                "could not run `node` ({e}). `mise.toml` provisions it for every task; running \
+                 the gates outside mise needs `node` on PATH"
+            )
+        });
+    assert!(
+        out.status.success(),
+        "src/llms-txt.mjs failed to render the sidebar under node:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// `llms.txt` lists every page the sidebar does, at the URL the site serves it from, with
+/// "Start here" first.
+///
+/// The file exists so that an agent gets the reading order a person gets from the navigation.
+/// A page the sidebar names and the file omits is a page the agent is never told about, and
+/// nothing about the build would show it: the site renders, the file is written, and it is
+/// short by one line.
+#[test]
+fn llms_txt_lists_every_sidebar_page_start_here_first() {
+    let text = rendered_llms_txt();
+    let root = published_url();
+    let entries = sidebar_entries(&sidebar_literal());
+    assert!(
+        entries.len() > 20,
+        "read only {} entries out of the sidebar; the literal was not found whole",
+        entries.len()
+    );
+
+    let missing: Vec<String> = entries
+        .iter()
+        .map(|(kind, value)| {
+            let path = value.trim_matches('/');
+            let url = if *kind == "slug" {
+                format!("{root}{path}/")
+            } else {
+                format!("{root}{}", value.trim_start_matches('/'))
+            };
+            (value, url)
+        })
+        .filter(|(_, url)| !text.contains(&format!("]({url})")))
+        .map(|(value, url)| format!("  {value} (expected {url})"))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "llms.txt omits {} sidebar page(s):\n{}\n\nIt is rendered from the sidebar by \
+         yidam/web/docs/src/llms-txt.mjs; that renderer is skipping an entry shape the sidebar \
+         now uses.",
+        missing.len(),
+        missing.join("\n")
+    );
+
+    let first = text.lines().find(|l| l.starts_with("## "));
+    assert_eq!(
+        first,
+        Some("## Start here"),
+        "llms.txt should open on the sidebar's \"Start here\" group, which is the order a reader \
+         of the site is given"
+    );
+}
+
+/// The build writes `llms.txt`, from the same `sidebar` the navigation is built from.
+///
+/// The gate above proves the renderer covers the sidebar. This one proves the build calls it:
+/// without the integration the file is never written, and the deployed site serves none.
+#[test]
+fn the_build_writes_llms_txt_from_the_sidebar() {
+    let config = read("yidam/web/docs/astro.config.mjs");
+    let call = config
+        .split_once("llmsTxt({")
+        .unwrap_or_else(|| {
+            panic!(
+                "astro.config.mjs does not register the llmsTxt integration, so no build writes \
+                 llms.txt"
+            )
+        })
+        .1
+        .split_once("})")
+        .expect("an unterminated llmsTxt({ … }) call")
+        .0;
+    assert!(
+        call.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|w| w == "sidebar"),
+        "the llmsTxt integration is not given `sidebar`, so llms.txt is not built from the \
+         navigation: `{call}`"
+    );
+}
