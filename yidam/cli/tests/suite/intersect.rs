@@ -858,6 +858,20 @@ fn a_run_without_land_writes_nothing() {
     assert!(crate::common::git::out(&root, &["status", "--porcelain"]).is_empty());
 }
 
+/// `lint` reads the corpus, and the record is not corpus: a tree that holds one is linted
+/// exactly as the tree before it was. `.yidam/runs/` already holds receipts of other shapes,
+/// and a check that walked it would have to learn this one.
+#[test]
+fn a_landed_record_changes_nothing_lint_reports() {
+    let (_tmp, root, _) = landable_world();
+    let lint = |root: &Path| run(root, &["lint", "--format", "json"]).json();
+    let before = lint(&root);
+    assert!(before["checks"].is_array(), "{}", before["gate"]);
+    land(&root).ok();
+    assert!(root.join(RECORD).exists());
+    assert_eq!(lint(&root), before);
+}
+
 /// The landing is one operational commit of one file, and each row names what it rests on:
 /// this repository, with the binding and one digest over its corpus, and the layer at its
 /// pin, with the role and that norm's own node.
