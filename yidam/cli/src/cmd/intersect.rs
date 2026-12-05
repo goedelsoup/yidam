@@ -1,5 +1,5 @@
 //! `yidam intersect`: one corpus's rules, read against another corpus through a role
-//! (RFC-0079, Phase 2, #2118).
+//! (RFC-0079, Phases 2 and 3, #2118 and #2119).
 //!
 //! A **role** is a directory in the rule corpus, `.yidam/roles/<role>/`, whose `role.toml`
 //! declares abstract classes, their typed properties, and the relationships between them. The
@@ -8,15 +8,18 @@
 //! `.yidam/intersections/<name>.toml`, is authored by the host and says how a **subject**
 //! corpus fills the role.
 //!
-//! This phase answers one question: which subject nodes does each norm apply to, and what
+//! Phase 2 answers one question: which subject nodes does each norm apply to, and what
 //! could not be asked. It does it with the query checker and executor `query` already has.
 //! A role becomes a schema the checker reads, so a norm is typechecked with no subject in
 //! sight. A norm's `selects` is translated into the subject's names, one query per
 //! combination of subject classes, and each translation passes the subject's own check before
 //! it runs. No executor is written here, and nothing is written to disk.
 //!
-//! `judges` and `measures` are read and carried in the role, and evaluated by nothing yet:
-//! they are Phases 3 and 4.
+//! Phase 3 evaluates a norm's `judges` module over the reduct of what the norm selected
+//! ([`reduct`]), and holds the module to the equivariance law ([`judge`]): each selected node
+//! is `satisfied`, `violated` or `undetermined`, and a module that breaks the law, or fails
+//! any other way, gives no verdict at all and is listed under `failures`. `measures` is read
+//! and carried in the role, and evaluated by nothing yet: it is Phase 4.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -31,6 +34,9 @@ use crate::cmd::query::{check, exec, lang};
 use crate::corpus::{Class, Edges, Node};
 use crate::report::Format;
 use crate::universal::Universal;
+
+mod judge;
+mod reduct;
 
 #[derive(Debug, Subcommand)]
 pub enum IntersectCommand {
@@ -105,10 +111,10 @@ struct RoleFile {
 struct NormsDecl {
     class: String,
     selects: String,
-    // Read so a role that names them loads. Phases 3 and 4 evaluate them.
+    /// The property naming each norm's `judges` module, a `.rego` file beside `role.toml`.
     #[serde(default)]
-    #[allow(dead_code)]
     judges: Option<String>,
+    // Read so a role that names it loads. Phase 4 evaluates it.
     #[serde(default)]
     #[allow(dead_code)]
     measures: Option<String>,
@@ -359,6 +365,8 @@ struct Norm {
     /// `Err` is a `selects` that does not parse — a failure, reported, rather than a load
     /// error, because it is the same kind of mistake as one the role's check refuses.
     query: std::result::Result<lang::Query, check::Rejection>,
+    /// The module that judges what it selects, where the norm names one.
+    judge: Option<judge::Judge>,
 }
 
 struct Fixture {
@@ -367,6 +375,19 @@ struct Fixture {
     sha256: String,
     nodes: Vec<Node>,
     edges: Edges,
+}
+
+/// The directory a fixture's node ids are read under.
+const FIXTURE_DIR: &str = "corpus";
+
+impl Fixture {
+    fn view(&self) -> reduct::View<'_> {
+        reduct::View {
+            nodes: &self.nodes,
+            edges: &self.edges,
+            corpus_dir: FIXTURE_DIR,
+        }
+    }
 }
 
 struct Role {
@@ -398,6 +419,17 @@ impl Role {
         files.extend(self.norms.iter().map(|n| FileRow {
             path: n.rel.clone(),
             sha256: n.sha256.clone(),
+        }));
+        // Every rule file evaluated, once each though two norms may share a module.
+        let mut judged: BTreeMap<&str, &str> = BTreeMap::new();
+        for j in self.norms.iter().filter_map(|n| n.judge.as_ref()) {
+            for f in std::iter::once(&j.module).chain(j.test.as_ref()) {
+                judged.insert(&f.rel, &f.sha256);
+            }
+        }
+        files.extend(judged.into_iter().map(|(path, sha256)| FileRow {
+            path: path.to_string(),
+            sha256: sha256.to_string(),
         }));
         if with_fixtures {
             files.extend(self.fixtures.iter().map(|f| FileRow {
@@ -463,7 +495,7 @@ fn load_role(corpus: &Opened, dir: &Path, name: &str) -> Result<Role> {
     }
 
     let schema = role_schema(name, &file)?;
-    let norms = load_norms(corpus, name, &file)?;
+    let norms = load_norms(corpus, dir, name, &file)?;
     let fixtures = load_fixtures(dir, name, &file)?;
 
     Ok(Role {
@@ -523,7 +555,7 @@ fn role_schema(role: &str, file: &RoleFile) -> Result<Vec<Class>> {
     Ok(out)
 }
 
-fn load_norms(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Norm>> {
+fn load_norms(corpus: &Opened, dir: &Path, role: &str, file: &RoleFile) -> Result<Vec<Norm>> {
     let mut norms = Vec::new();
     for node in &corpus.nodes {
         if class_of(node) != file.norms.class {
@@ -560,12 +592,20 @@ fn load_norms(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Norm>>
                 }
             }
         }
+        let judge = match &file.norms.judges {
+            Some(prop) => match exec::node_scalars(node, prop).into_iter().next() {
+                Some(name) => Some(judge::load(dir, role, &id, &name)?),
+                None => None,
+            },
+            None => None,
+        };
         norms.push(Norm {
             id,
             rel: format!("{}{}", corpus.rel_prefix, node.rel),
             sha256: crate::deps::sha256_hex(node.text.as_bytes()),
             selects,
             query,
+            judge,
         });
     }
     norms.sort_by(|a, b| a.id.cmp(&b.id));
@@ -753,6 +793,46 @@ impl Layer {
             .get(subject_class)?
             .get(role_prop)
             .map(String::as_str)
+    }
+
+    /// The layer a role's fixtures are read through: every role class bound to itself, every
+    /// property to itself, every relationship to itself the same way round. A fixture is
+    /// written in the role's vocabulary, so this is the binding it already is, and it lets
+    /// one [`reduct::build`] serve `check` on fixtures and `run` on a subject.
+    fn identity(role: &RoleFile) -> Self {
+        Self {
+            corpus: ".".to_string(),
+            classes: role
+                .classes
+                .keys()
+                .map(|c| (c.clone(), vec![c.clone()]))
+                .collect(),
+            properties: role
+                .classes
+                .iter()
+                .map(|(c, decl)| {
+                    let props = decl
+                        .properties
+                        .keys()
+                        .map(|p| (p.clone(), p.clone()))
+                        .collect();
+                    (c.clone(), BTreeMap::from([(c.clone(), props)]))
+                })
+                .collect(),
+            relationships: role
+                .relationships
+                .keys()
+                .map(|r| {
+                    (
+                        r.clone(),
+                        RelBinding {
+                            relationship: r.clone(),
+                            direction: Direction::Same,
+                        },
+                    )
+                })
+                .collect(),
+        }
     }
 
     /// The role class a subject class sits under, if any.
@@ -1060,6 +1140,17 @@ pub struct NormRow {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unasked: Vec<String>,
     pub applies_to: Vec<String>,
+    /// One row per selected node, where the norm has a `judges` module and it obeyed the law.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdicts: Option<Vec<VerdictRow>>,
+}
+
+/// What a `judges` module says of one selected node (RFC-0079 §6).
+#[derive(Debug, Serialize)]
+pub struct VerdictRow {
+    pub node: String,
+    /// `satisfied`, `violated` or `undetermined`.
+    pub verdict: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -1085,15 +1176,58 @@ pub const GAP_KINDS: [&str; 5] = [
 ];
 
 /// A norm that could not be evaluated: refused by the role's check, or, translated, by the
-/// subject's.
-#[derive(Debug, Serialize)]
+/// subject's; or a `judges` module that failed, which gives no verdict on any node.
+#[derive(Debug, Default, Serialize)]
 pub struct Failure {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layer: Option<String>,
     pub norm: String,
+    /// The `selects` refused, or, for a judge's failure, its module's path.
     pub query: String,
     pub code: String,
     pub message: String,
+    /// The fixture a role's check was reading when its judge failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixture: Option<String>,
+    /// The rule that failed: `data.norm.violated`, or a test's path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    /// For `intersection-not-equivariant`: `tokens`, `order` or `unbound-nodes`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variation: Option<String>,
+    /// For `intersection-not-equivariant`: the first row that differs, by node id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row: Option<String>,
+}
+
+impl Failure {
+    /// A judge's refusal, as the report writes it.
+    fn judged(layer: Option<String>, norm: &Norm, refusal: judge::Refusal) -> Self {
+        Self {
+            layer,
+            norm: norm.id.clone(),
+            query: norm
+                .judge
+                .as_ref()
+                .map(|j| j.module.rel.clone())
+                .unwrap_or_default(),
+            code: refusal.code.to_string(),
+            message: refusal.message,
+            fixture: None,
+            rule: refusal.rule,
+            variation: refusal.variation.map(str::to_string),
+            row: refusal.row,
+        }
+    }
+}
+
+fn verdict_rows(rows: BTreeMap<String, judge::Verdict>) -> Vec<VerdictRow> {
+    rows.into_iter()
+        .map(|(node, v)| VerdictRow {
+            node,
+            verdict: v.as_str(),
+        })
+        .collect()
 }
 
 #[derive(Debug, Serialize)]
@@ -1110,6 +1244,9 @@ pub struct RunReport {
 pub struct FixtureRow {
     pub fixture: String,
     pub applies_to: Vec<String>,
+    /// As [`NormRow::verdicts`], for the fixture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdicts: Option<Vec<VerdictRow>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1150,6 +1287,7 @@ fn role_checked(
             query: norm.selects.clone(),
             code,
             message,
+            ..Failure::default()
         })
     };
     let query = match &norm.query {
@@ -1166,35 +1304,77 @@ fn role_checked(
 fn evaluate_role(role: &Role) -> RoleRow {
     let mut norms = Vec::new();
     let mut failures = Vec::new();
+    let identity = Layer::identity(&role.file);
+    // Each fixture with unbound nodes added, built once and read by every judged norm.
+    let unbound: Vec<judge::Unbound> = match role.norms.iter().any(|n| n.judge.is_some()) {
+        true => role
+            .fixtures
+            .iter()
+            .map(|f| judge::with_unbound_nodes(f.view(), &identity))
+            .collect(),
+        false => Vec::new(),
+    };
     for norm in &role.norms {
-        let (query, checked) = match role_checked(role, norm) {
-            Ok(q) => q,
+        let plan: judge::Plan = match role_checked(role, norm) {
+            Ok(q) => vec![q],
             Err(f) => {
                 failures.push(*f);
                 continue;
             }
         };
-        let fixtures = role
+        let mut fixtures: Vec<FixtureRow> = role
             .fixtures
             .iter()
-            .map(|fixture| {
-                let outcome = exec::execute(
-                    &query,
-                    &checked,
-                    &fixture.nodes,
-                    &fixture.edges,
-                    "corpus",
-                    None,
-                );
-                let mut applies_to: Vec<String> =
-                    outcome.matched.into_iter().map(strip_yml).collect();
-                applies_to.sort();
-                FixtureRow {
-                    fixture: fixture.name.clone(),
-                    applies_to,
-                }
+            .map(|fixture| FixtureRow {
+                fixture: fixture.name.clone(),
+                applies_to: judge::select(&plan, fixture.view()).into_iter().collect(),
+                verdicts: None,
             })
             .collect();
+        if let Some(j) = &norm.judge {
+            let judged = judge::compile(j)
+                .and_then(|mut policies| {
+                    judge::tests(&mut policies)?;
+                    Ok(policies)
+                })
+                .map_err(|r| (None, r))
+                .and_then(|mut policies| {
+                    let mut rows = Vec::new();
+                    for (i, fixture) in role.fixtures.iter().enumerate() {
+                        let ids: BTreeSet<String> =
+                            fixtures[i].applies_to.iter().cloned().collect();
+                        let view = unbound[i].view(FIXTURE_DIR);
+                        let unbound_ids = judge::select(&plan, view);
+                        let verdicts = judge::lawful(
+                            &mut policies,
+                            &identity,
+                            &role.file,
+                            judge::Selected {
+                                view: fixture.view(),
+                                ids: &ids,
+                            },
+                            judge::Selected {
+                                view,
+                                ids: &unbound_ids,
+                            },
+                        )
+                        .map_err(|r| (Some(fixture.name.clone()), r))?;
+                        rows.push(verdict_rows(verdicts));
+                    }
+                    Ok(rows)
+                });
+            match judged {
+                Ok(rows) => {
+                    for (row, verdicts) in fixtures.iter_mut().zip(rows) {
+                        row.verdicts = Some(verdicts);
+                    }
+                }
+                Err((fixture, refusal)) => failures.push(Failure {
+                    fixture,
+                    ..Failure::judged(None, norm, refusal)
+                }),
+            }
+        }
         norms.push(RoleNormRow {
             norm: norm.id.clone(),
             fixtures,
@@ -1298,6 +1478,17 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
     let mut missing: BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)> =
         BTreeMap::new();
     let mut parsed: Vec<(&Norm, lang::Query)> = Vec::new();
+    let view = reduct::View {
+        nodes: &subject.nodes,
+        edges: &subject.edges,
+        corpus_dir: &subject.corpus_dir,
+    };
+    // The subject with unbound nodes added, built once and read by every judged norm.
+    let unbound = role
+        .norms
+        .iter()
+        .any(|n| n.judge.is_some())
+        .then(|| judge::with_unbound_nodes(view, &layer));
 
     for norm in &role.norms {
         let query = match role_checked(role, norm) {
@@ -1324,24 +1515,15 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
                     alignment: "unaligned",
                     unasked: Vec::new(),
                     applies_to: Vec::new(),
+                    verdicts: None,
                 });
             }
             Translation::Translated { queries, unasked } => {
-                let mut selected: BTreeSet<String> = BTreeSet::new();
+                let mut plan: judge::Plan = Vec::new();
                 let mut failed = false;
                 for translated in &queries {
                     match check::check(translated, &subject_schema) {
-                        Ok(checked) => {
-                            let outcome = exec::execute(
-                                translated,
-                                &checked,
-                                &subject.nodes,
-                                &subject.edges,
-                                &subject.corpus_dir,
-                                None,
-                            );
-                            selected.extend(outcome.matched.into_iter().map(strip_yml));
-                        }
+                        Ok(checked) => plan.push((translated.clone(), checked)),
                         // A combination whose hop the subject's schema does not license
                         // joins two classes no edge can join: it selects nothing, and is no
                         // more a failure than a predicate no node satisfies. The binding's
@@ -1355,6 +1537,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
                                 query: spell(translated),
                                 code: r.code.to_string(),
                                 message: r.message,
+                                ..Failure::default()
                             });
                         }
                     }
@@ -1363,6 +1546,41 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
                     // The selection would be a part read as the whole.
                     continue;
                 }
+                let selected = judge::select(&plan, view);
+                let verdicts = match (&norm.judge, &unbound) {
+                    (Some(j), Some(unbound)) => {
+                        let unbound_view = unbound.view(&subject.corpus_dir);
+                        let unbound_ids = judge::select(&plan, unbound_view);
+                        let judged = judge::compile(j).and_then(|mut policies| {
+                            judge::lawful(
+                                &mut policies,
+                                &layer,
+                                &role.file,
+                                judge::Selected {
+                                    view,
+                                    ids: &selected,
+                                },
+                                judge::Selected {
+                                    view: unbound_view,
+                                    ids: &unbound_ids,
+                                },
+                            )
+                        });
+                        match judged {
+                            Ok(rows) => Some(verdict_rows(rows)),
+                            Err(refusal) => {
+                                failures.push(Failure::judged(
+                                    Some(layer.corpus.clone()),
+                                    norm,
+                                    refusal,
+                                ));
+                                // A rule that failed answers for no node.
+                                None
+                            }
+                        }
+                    }
+                    _ => None,
+                };
                 for id in &selected {
                     let Some(node) = by_id.get(id) else { continue };
                     let sc = class_of(node);
@@ -1401,6 +1619,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
                     },
                     unasked: unasked.into_iter().collect(),
                     applies_to: selected.into_iter().collect(),
+                    verdicts,
                 });
             }
         }
@@ -1545,10 +1764,32 @@ fn print_failures(failures: &[Failure]) {
     }
     println!("  failures:");
     for f in failures {
+        let mut at = String::new();
+        if let Some(fixture) = &f.fixture {
+            let _ = write!(at, " on fixture `{fixture}`");
+        }
+        if let Some(rule) = &f.rule {
+            let _ = write!(at, " in `{rule}`");
+        }
         println!(
-            "    {}: `{}` refused ({}): {}",
+            "    {}: `{}` refused{at} ({}): {}",
             f.norm, f.query, f.code, f.message
         );
+    }
+}
+
+/// The selected nodes, each with its verdict where the norm was judged.
+fn print_selected(indent: &str, applies_to: &[String], verdicts: Option<&[VerdictRow]>) {
+    let by_node: BTreeMap<&str, &str> = verdicts
+        .unwrap_or_default()
+        .iter()
+        .map(|v| (v.node.as_str(), v.verdict))
+        .collect();
+    for node in applies_to {
+        match by_node.get(node.as_str()) {
+            Some(verdict) => println!("{indent}{node}  {verdict}"),
+            None => println!("{indent}{node}"),
+        }
     }
 }
 
@@ -1578,9 +1819,7 @@ fn print_run(report: &RunReport) {
         if norm.applies_to.is_empty() && norm.alignment != "unaligned" {
             println!("    (applies to nothing)");
         }
-        for node in &norm.applies_to {
-            println!("    {node}");
-        }
+        print_selected("    ", &norm.applies_to, norm.verdicts.as_deref());
     }
     if !report.gaps.is_empty() {
         println!();
@@ -1618,14 +1857,16 @@ fn print_check(report: &CheckReport) {
         for norm in &role.norms {
             println!("  {}", norm.norm);
             for fixture in &norm.fixtures {
-                println!(
-                    "    {}: {}",
-                    fixture.fixture,
-                    match fixture.applies_to.is_empty() {
-                        true => "nothing".to_string(),
-                        false => fixture.applies_to.join(", "),
+                match (fixture.applies_to.is_empty(), &fixture.verdicts) {
+                    (true, _) => println!("    {}: nothing", fixture.fixture),
+                    (false, None) => {
+                        println!("    {}: {}", fixture.fixture, fixture.applies_to.join(", "))
                     }
-                );
+                    (false, Some(v)) => {
+                        println!("    {}:", fixture.fixture);
+                        print_selected("      ", &fixture.applies_to, Some(v));
+                    }
+                }
             }
         }
         print_failures(&role.failures);

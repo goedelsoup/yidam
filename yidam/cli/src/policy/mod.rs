@@ -97,7 +97,7 @@ pub const DECISIONS: &[&str] = &["disclose/at_rest", "disclose/record", "disclos
 /// That is the assumption this list rests on, stated so it can be argued with: if a future Rego
 /// grows an unqualified impure builtin, this check stops being sufficient and the feature
 /// resolution in `Cargo.toml` is still what actually refuses it.
-const DENIED_NAMESPACES: &[&str] = &[
+pub(crate) const DENIED_NAMESPACES: &[&str] = &[
     "crypto", "graphql", "http", "io", "net", "opa", "rand", "time", "urlquery", "uuid",
 ];
 
@@ -112,12 +112,38 @@ const EVAL_TIME_LIMIT: Duration = Duration::from_secs(5);
 /// check is not the cost.
 const EVAL_CHECK_INTERVAL: u32 = 10_000;
 
+/// The clock the execution timer reads.
+///
+/// regorus is built here without its `std` feature, and without it the timer reads no clock
+/// unless one is registered: [`regorus::utils::limits::monotonic_now`] answers `None`, every
+/// check passes, and [`EVAL_TIME_LIMIT`] stops nothing. It stopped nothing until #2119, whose
+/// verdict family writes a rule past the limit as a rule failure and so needed it to fire.
+struct ProcessClock;
+
+impl regorus::utils::limits::TimeSource for ProcessClock {
+    fn now(&self) -> Option<Duration> {
+        static ANCHOR: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        Some(ANCHOR.get_or_init(std::time::Instant::now).elapsed())
+    }
+}
+
+/// Register [`ProcessClock`] once per process. The registration is process-wide and refuses a
+/// second one, so a later call finds it set and that is the state it wanted.
+fn install_clock() {
+    static CLOCK: ProcessClock = ProcessClock;
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _already_set = regorus::utils::limits::set_time_source(&CLOCK);
+    });
+}
+
 /// An engine that stops a runaway rule after [`EVAL_TIME_LIMIT`]. Every engine here is one.
 #[expect(
     clippy::expect_used,
     reason = "`EVAL_CHECK_INTERVAL` is the constant `10_000` declared above, so `NonZeroU32::new` cannot return `None`; a second constant would only move the same assertion"
 )]
 fn timed_engine() -> regorus::Engine {
+    install_clock();
     let mut engine = regorus::Engine::new();
     engine.set_execution_timer_config(regorus::utils::limits::ExecutionTimerConfig {
         limit: EVAL_TIME_LIMIT,
@@ -296,6 +322,53 @@ impl Policies {
             .collect();
         out.sort();
         Ok(out)
+    }
+
+    /// The members of `data.<package>.<rule>`, for a rule that answers with a set of names.
+    ///
+    /// The verdict family of RFC-0079 asks it twice per norm, for `violated` and `satisfied`,
+    /// where [`Self::refusals`] asks once for messages. A partial `contains` rule that matches
+    /// nothing is the empty set, and that is an answer.
+    ///
+    /// Two ways to fail, kept apart because a reader acts on them differently. The outer
+    /// `Err` is an evaluation that did not finish: a runtime error, or a rule that ran past
+    /// [`EVAL_TIME_LIMIT`]. The inner `Err` is a rule that finished and answered with something
+    /// other than a set of strings: an array, an object, a number, a member that is not a
+    /// string, or nothing at all, because an undefined or absent rule has not answered. The
+    /// caller writes either as a rule failure, never as a verdict.
+    pub fn members(
+        &mut self,
+        package: &str,
+        rule: &str,
+        input: &Json,
+    ) -> Result<std::result::Result<std::collections::BTreeSet<String>, String>> {
+        let rule = format!("{package}.{rule}");
+        self.engine.set_input(
+            regorus::Value::from_json_str(&input.to_string())
+                .context("the rule input is not valid JSON")?,
+        );
+        let value = self
+            .engine
+            .eval_rule(rule.clone())
+            .with_context(|| format!("evaluating {rule}"))?;
+        if value == regorus::Value::Undefined {
+            return Ok(Err(format!(
+                "{rule} is undefined, so the rule did not answer"
+            )));
+        }
+        let Ok(set) = value.as_set() else {
+            let json = serde_json::to_value(&value).unwrap_or(Json::Null);
+            return Ok(Err(format!("{rule} is {json}, not a set of strings")));
+        };
+        let mut out = std::collections::BTreeSet::new();
+        for member in set.iter() {
+            let Ok(s) = member.as_string() else {
+                let json = serde_json::to_value(member).unwrap_or(Json::Null);
+                return Ok(Err(format!("{rule} holds {json}, which is not a string")));
+            };
+            out.insert(s.to_string());
+        }
+        Ok(Ok(out))
     }
 
     /// The package a module declares, as `data.<package>`.
@@ -1114,5 +1187,75 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("is not a decision"), "{err}");
+    }
+
+    fn judge(module: &str) -> Policies {
+        Policies::sealed(&[("judge.rego".to_string(), module.to_string())])
+            .expect("the module compiles")
+    }
+
+    /// RFC-0079 §6: a verdict set is a set of strings, and an empty partial set is an answer.
+    #[test]
+    fn members_returns_a_set_of_strings() {
+        let mut p = judge(
+            "package norm\nimport rego.v1\n\
+             violated contains id if { some id in input.selected; id == \"b\" }\n\
+             satisfied contains id if { some id in input.selected; id == \"z\" }\n",
+        );
+        let input = json!({"selected": ["a", "b"]});
+        let v = p.members("data.norm", "violated", &input).unwrap().unwrap();
+        assert_eq!(v.into_iter().collect::<Vec<_>>(), vec!["b".to_string()]);
+        assert!(p
+            .members("data.norm", "satisfied", &input)
+            .unwrap()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn members_refuses_an_array_an_undefined_or_absent_rule_and_a_non_string() {
+        let mut p = judge(
+            "package norm\nimport rego.v1\n\
+             violated := [id | some id in input.selected]\n\
+             satisfied contains 7 if { true }\n\
+             unanswered := 1 if { false }\n",
+        );
+        let input = json!({"selected": ["a"]});
+        let shape = |p: &mut Policies, rule: &str| {
+            p.members("data.norm", rule, &input)
+                .expect("the evaluation finishes")
+                .unwrap_err()
+        };
+        let e = shape(&mut p, "violated");
+        assert!(e.contains("not a set of strings"), "{e}");
+        let e = shape(&mut p, "satisfied");
+        assert!(e.contains("not a string"), "{e}");
+        let e = shape(&mut p, "unanswered");
+        assert!(e.contains("undefined"), "{e}");
+        // A rule the module does not declare is refused by the engine before it evaluates:
+        // the outer error, which the caller writes as a rule failure all the same.
+        assert!(p.members("data.norm", "absent", &input).is_err());
+    }
+
+    /// A rule that runs past [`EVAL_TIME_LIMIT`] is an error, which the verdict family writes
+    /// as a rule failure.
+    #[test]
+    fn members_refuses_an_evaluation_past_the_time_limit() {
+        let mut p = judge(
+            "package norm\nimport rego.v1\n\
+             violated contains id if {\n\
+               some id in input.selected\n\
+               count([x | some x in numbers.range(1, 30000); some y in numbers.range(1, 30000); x == y]) > 0\n\
+             }\n",
+        );
+        let start = std::time::Instant::now();
+        let r = p.members("data.norm", "violated", &json!({"selected": ["a"]}));
+        // The outer error: the evaluation did not finish.
+        assert!(r.is_err(), "{r:?}");
+        assert!(
+            start.elapsed() < EVAL_TIME_LIMIT * 4,
+            "{:?}",
+            start.elapsed()
+        );
     }
 }
