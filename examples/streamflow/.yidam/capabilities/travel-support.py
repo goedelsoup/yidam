@@ -71,9 +71,7 @@ text = yidam_kit.signals(
     },
 )
 
-out = os.path.join(os.environ["YIDAM_OUT"], ".yidam/computed")
-os.makedirs(out, exist_ok=True)
-with open(os.path.join(out, "travel-support.yml"), "w", encoding="utf-8") as f:
+with open(os.path.join(yidam_kit.computed_dir(), "travel-support.yml"), "w", encoding="utf-8") as f:
     f.write("# Computed by the `travel-support` calculator and committed by `yidam run`.\n")
     f.write("# Recomputed from the corpus; edit the corpus, not this file.\n")
     f.write(text)

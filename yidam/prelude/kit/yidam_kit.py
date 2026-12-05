@@ -25,6 +25,11 @@ step with nothing committed if a row breaks one.
 A step that reads a table a catalog entry declares reads it with `table(path)`, which types its
 cells by the declaration `yidam run` names in `$YIDAM_TABLES` (RFC-0059 §2.4).
 
+The rest of the step contract has one accessor per name: `in_dir()`, `out_dir()`, `step()` and
+`input_commit()`, and `computed_dir()`, the `.yidam/computed` directory under `out_dir()`, made if
+it is not there. Each refuses a name that is unset or blank, as `read()` and `table()` do. The
+`sys.path` line above reads `$YIDAM_IN` itself, because the kit is not imported yet.
+
 `yidam_kit.rs` is the same kit in Rust. The two are held to one another's output by the
 template's tests, byte for byte on the writer's side.
 """
@@ -45,6 +50,50 @@ SIGNALS_FORMAT_VERSION = 1
 
 class KitError(ValueError):
     """A graph this kit cannot read, or a value it will not write."""
+
+
+# -- the step contract -----------------------------------------------------------------------
+
+
+def _contract(name, what):
+    """`$name`, or a refusal saying `what` is missing. A blank value is no value."""
+    value = os.environ.get(name, "")
+    if not value.strip():
+        raise KitError(
+            "no %s: $%s is unset. Is this step running under `yidam run`?" % (what, name)
+        )
+    return value
+
+
+def in_dir():
+    """The input tree `yidam run` stands the step in, from `$YIDAM_IN`."""
+    return _contract("YIDAM_IN", "input tree")
+
+
+def out_dir():
+    """The scratch tree the step writes into, from `$YIDAM_OUT`. `yidam run` commits it."""
+    return _contract("YIDAM_OUT", "output tree")
+
+
+def computed_dir():
+    """`.yidam/computed` under `out_dir()`, made if it is not there, where a calculator writes."""
+    path = os.path.join(out_dir(), ".yidam", "computed")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def step():
+    """The name of the step being run, from `$YIDAM_STEP`."""
+    return _contract("YIDAM_STEP", "step name")
+
+
+def input_commit():
+    """The commit the step's inputs were read at, from `$YIDAM_INPUT_COMMIT`.
+
+    Do not write it into an output: the receipt records it, and an output that carries it is new
+    at every run, so a re-run can never show the answer held.
+    """
+    return _contract("YIDAM_INPUT_COMMIT", "input commit")
 
 
 # -- reading ---------------------------------------------------------------------------------
@@ -314,8 +363,8 @@ def read(path=None):
     graph, and this says so rather than returning an empty one.
     """
     if path is None:
-        path = os.environ.get("YIDAM_GRAPH")
-        if not path:
+        path = os.environ.get("YIDAM_GRAPH", "")
+        if not path.strip():
             raise KitError(
                 "no resolved corpus: $YIDAM_GRAPH is unset. Does this step's `reads` cover "
                 ".yidam/corpus?"
@@ -436,18 +485,18 @@ def parse_table(declarations, path, text):
 def table(path, tables=None, root=None):
     """Read the declared table at `path`, repository-relative as its entry's `file` location.
 
-    `tables` defaults to `$YIDAM_TABLES` and `root` to `$YIDAM_IN`, which `yidam run` sets. See
-    `parse_table` for what a row is.
+    `tables` defaults to `$YIDAM_TABLES` and `root` to `in_dir()`, both of which `yidam run`
+    sets, and either missing is refused. See `parse_table` for what a row is.
     """
     if tables is None:
-        tables = os.environ.get("YIDAM_TABLES")
-        if not tables:
+        tables = os.environ.get("YIDAM_TABLES", "")
+        if not tables.strip():
             raise KitError(
                 "no table declarations: $YIDAM_TABLES is unset. Does this step's `reads` cover "
                 "a table a catalog entry declares?"
             )
     if root is None:
-        root = os.environ.get("YIDAM_IN", ".")
+        root = in_dir()
     with open(tables, encoding="utf-8") as f:
         declarations = f.read()
     with open(os.path.join(root, path), encoding="utf-8", newline="") as f:

@@ -27,6 +27,11 @@
 //!
 //! A step that reads a table a catalog entry declares reads it with [`table`], which types its
 //! cells by the declaration `yidam run` names in `$YIDAM_TABLES` (RFC-0059 §2.4).
+//!
+//! The rest of the step contract has one accessor per name: [`in_dir`], [`out_dir`], [`step`]
+//! and [`input_commit`], and [`computed_dir`], the `.yidam/computed` directory under
+//! [`out_dir`], made if it is not there. Each refuses a name that is unset or blank, as [`read`]
+//! and [`table`] do.
 
 use std::fmt;
 use std::fmt::Write as _;
@@ -51,6 +56,60 @@ impl std::error::Error for KitError {}
 
 fn fail<T>(message: String) -> Result<T, KitError> {
     Err(KitError(message))
+}
+
+// ── the step contract ───────────────────────────────────────────────────────────────────
+
+/// `value`, the variable `name` as read, or a refusal saying `what` is missing. A blank value
+/// is no value. Handed the value rather than reading it, so a test need not change this
+/// process's environment, which its other threads read (#1644).
+pub(crate) fn contract_from(
+    name: &str,
+    what: &str,
+    value: Option<String>,
+) -> Result<String, KitError> {
+    match value {
+        Some(v) if !v.trim().is_empty() => Ok(v),
+        _ => fail(format!(
+            "no {what}: ${name} is unset. Is this step running under `yidam run`?"
+        )),
+    }
+}
+
+fn contract(name: &str, what: &str) -> Result<String, KitError> {
+    contract_from(name, what, std::env::var(name).ok())
+}
+
+/// The input tree `yidam run` stands the step in, from `$YIDAM_IN`.
+pub fn in_dir() -> Result<std::path::PathBuf, KitError> {
+    contract("YIDAM_IN", "input tree").map(Into::into)
+}
+
+/// The scratch tree the step writes into, from `$YIDAM_OUT`. `yidam run` commits it.
+pub fn out_dir() -> Result<std::path::PathBuf, KitError> {
+    contract("YIDAM_OUT", "output tree").map(Into::into)
+}
+
+/// `.yidam/computed` under [`out_dir`], made if it is not there, where a calculator writes.
+pub fn computed_dir() -> Result<std::path::PathBuf, KitError> {
+    let path = out_dir()?.join(".yidam").join("computed");
+    match std::fs::create_dir_all(&path) {
+        Ok(()) => Ok(path),
+        Err(e) => fail(format!("{}: {e}", path.display())),
+    }
+}
+
+/// The name of the step being run, from `$YIDAM_STEP`.
+pub fn step() -> Result<String, KitError> {
+    contract("YIDAM_STEP", "step name")
+}
+
+/// The commit the step's inputs were read at, from `$YIDAM_INPUT_COMMIT`.
+///
+/// Do not write it into an output: the receipt records it, and an output that carries it is new
+/// at every run, so a re-run can never show the answer held.
+pub fn input_commit() -> Result<String, KitError> {
+    contract("YIDAM_INPUT_COMMIT", "input commit")
 }
 
 /// A value read from the graph, or one to write.
@@ -436,7 +495,7 @@ pub fn parse(text: &str) -> Result<Graph, KitError> {
 /// returning an empty one.
 pub fn read() -> Result<Graph, KitError> {
     let path = match std::env::var("YIDAM_GRAPH") {
-        Ok(p) if !p.is_empty() => p,
+        Ok(p) if !p.trim().is_empty() => p,
         _ => {
             return fail(
                 "no resolved corpus: $YIDAM_GRAPH is unset. Does this step's `reads` cover \
@@ -821,8 +880,8 @@ pub fn parse_table(declarations: &str, path: &str, text: &str) -> Result<Vec<Val
 
 /// Read the declared table at `path`, repository-relative as its entry's `file` location.
 ///
-/// The declarations are read from `$YIDAM_TABLES` and the file from under `$YIDAM_IN`, both of
-/// which `yidam run` sets. See [`parse_table`] for what a row is.
+/// The declarations are read from `$YIDAM_TABLES` and the file from under [`in_dir`], both of
+/// which `yidam run` sets, and either missing is refused. See [`parse_table`] for what a row is.
 pub fn table(path: &str) -> Result<Vec<Value>, KitError> {
     table_from(
         std::env::var("YIDAM_TABLES").ok(),
@@ -839,14 +898,14 @@ pub(crate) fn table_from(
 ) -> Result<Vec<Value>, KitError> {
     let tables =
         match tables {
-            Some(p) if !p.is_empty() => p,
+            Some(p) if !p.trim().is_empty() => p,
             _ => return fail(
                 "no table declarations: $YIDAM_TABLES is unset. Does this step's `reads` cover \
                  a table a catalog entry declares?"
                     .into(),
             ),
         };
-    let root = root.unwrap_or_else(|| ".".into());
+    let root = contract_from("YIDAM_IN", "input tree", root)?;
     let read = |p: &std::path::Path| {
         std::fs::read_to_string(p).or_else(|e| fail(format!("{}: {e}", p.display())))
     };
