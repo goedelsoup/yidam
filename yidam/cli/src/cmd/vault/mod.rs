@@ -516,10 +516,12 @@ pub fn vault_status(root: Option<&std::path::Path>, direct: bool) -> Result<()> 
 }
 
 fn render_vault_status(root: &Path) -> Result<String> {
-    let config = load_yidam_config(root).unwrap_or_default();
-    // Read leniently. A malformed vault section is reported by `doctor` and by `vault list`;
-    // taking the README block down over it would replace a specific diagnosis with a missing
-    // section.
+    // Read strictly (#2318). This writes the README, and the defaults declare no vault, so a
+    // typo anywhere in the file would write "no vault configured" over one that is.
+    let config = load_yidam_config(root)?;
+    // The vault section's own resolution is read leniently. A malformed vault is reported by
+    // `doctor` and by `vault list`; taking the README block down over it would replace a
+    // specific diagnosis with a missing section.
     let vaults = vault::resolve(&config.vault, root).unwrap_or_default();
     let named = vault::named_artifacts(root);
     let lock = vault::load_lock(root)?;

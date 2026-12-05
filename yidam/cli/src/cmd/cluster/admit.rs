@@ -52,7 +52,7 @@ pub(super) fn admit_in(root: &Path) -> Result<Admission> {
     // admission depends on the corpus's remote, not on the template's.
     let owed: Vec<String> = crate::cmd::due::read_clocks_with(
         root,
-        &cfg.due,
+        &cfg,
         today,
         &crate::env::Env::process(),
         |_, _| None,

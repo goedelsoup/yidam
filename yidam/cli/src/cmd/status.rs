@@ -157,9 +157,9 @@ pub fn status(root: Option<&std::path::Path>, format: crate::report::Format) -> 
     let catalog_expired = crate::cmd::lint::ttl::ages(
         read.sources(),
         &crate::cmd::lint::ttl::committed_dates(&root, &catalog),
-        crate::config::load_yidam_config(&root)
-            .map(|c| c.catalog.ttl_days)
-            .unwrap_or_default(),
+        // Strictly (#2318): the projection mode below reads the same file and stops on it, so
+        // a warning here would only print above the error.
+        crate::config::load_yidam_config(&root)?.catalog.ttl_days,
         crate::cmd::export::unix_to_iso(crate::dates::today_days() as u64 * 86_400)
             .split('T')
             .next()

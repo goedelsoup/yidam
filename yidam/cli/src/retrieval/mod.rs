@@ -602,14 +602,12 @@ fn load_local(
     use crate::embed_config::EmbedConfig;
     use crate::model::index_rows;
 
-    // Only the cache is read from `[index]` here. A `yidam.toml` that does not parse is the
-    // validator's to report, not a reason to stop answering: the default cache is what this
-    // path read before the key existed (#1516).
-    let runtime = crate::config::load_yidam_config(root)
-        .map(|c| crate::embedding::Runtime::for_query(root, &c.index, env))
-        .unwrap_or_else(|_| {
-            crate::embedding::Runtime::for_query(root, &crate::config::IndexConfig::default(), env)
-        });
+    // Only the cache is read from `[index]` here, and strictly (#2318), as `remote_state`
+    // reads the same file in the default build. One typo fails the whole file, and the
+    // default cache is an index the corpus may not have named: the caller rejects the anchor
+    // and names the file, rather than ranking out of the wrong one.
+    let config = crate::config::load_yidam_config(root)?;
+    let runtime = crate::embedding::Runtime::for_query(root, &config.index, env);
 
     match &model.index {
         Some(idx) => {

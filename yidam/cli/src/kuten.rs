@@ -215,8 +215,8 @@ impl Registers {
     ///
     /// A repository with no config file, or one whose `[object]` section is absent or lists
     /// no paths, gets [`Registers::corpus_only`]. So does one whose config fails to parse:
-    /// this is a report, and a malformed config is `lint`'s own finding to make, not a reason
-    /// for the verb check to change what it governs.
+    /// this is read from many places in one run, and `lint`, `propose` and `cycle` refuse that
+    /// file up front (`refuse_unloadable`), so it is not this read's to report.
     pub fn of_repo(root: &Path) -> Self {
         let paths = crate::config::load_yidam_config(root)
             .map(|c| c.object.paths)

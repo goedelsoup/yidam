@@ -52,28 +52,28 @@ fn today() -> i64 {
 
 fn clocks(root: &Path) -> Vec<Clock> {
     let cfg = crate::config::load_yidam_config(root).unwrap();
-    read_clocks_with(
-        root,
-        &cfg.due,
-        today(),
-        &crate::env::Env::process(),
-        |_, _| None,
-    )
+    read_clocks_with(root, &cfg, today(), &crate::env::Env::process(), |_, _| {
+        None
+    })
     .unwrap()
 }
 
 /// The one line the clocks stop on, beside a `tonpa.toml` that does not load.
 fn stopped(root: &Path) -> String {
     let cfg = crate::config::load_yidam_config(root).unwrap();
-    let err = read_clocks_with(
-        root,
-        &cfg.due,
-        today(),
-        &crate::env::Env::process(),
-        |_, _| None,
-    )
+    let err = read_clocks_with(root, &cfg, today(), &crate::env::Env::process(), |_, _| {
+        None
+    })
     .expect_err("no clock is read beside a tonpa.toml that does not load");
     format!("{err:#}")
+}
+
+/// `[catalog] ttl_days`, as the caller of [`read_clocks_with`] hands it over.
+fn ttl(root: &Path) -> Option<u32> {
+    crate::config::load_yidam_config(root)
+        .unwrap()
+        .catalog
+        .ttl_days
 }
 
 /// The fixture's `tonpa.toml`, loaded as [`read_clocks_with`] loads it.
@@ -1014,7 +1014,7 @@ fn a_decline_naming_no_clock_is_reported_rather_than_ignored() {
     config(root, "[due.declined]\nindices = \"due-clocks\"\n");
 
     let cfg = crate::config::load_yidam_config(root).unwrap();
-    let all = read_clocks(root, &cfg.due, today(), &crate::env::Env::process()).unwrap();
+    let all = read_clocks(root, &cfg, today(), &crate::env::Env::process()).unwrap();
     let unknown = unknown_declines(&cfg.due, &all);
     assert_eq!(unknown, vec!["indices".to_string()]);
 
@@ -1334,6 +1334,7 @@ fn coverage_clock(root: &Path, decls: &[crate::config::CoverageConfig], cache: &
         root,
         &declared(root),
         decls,
+        ttl(root),
         today(),
         Some(&crate::vault::Cache::at(cache)),
     )
@@ -2035,7 +2036,14 @@ fn universe_registry() -> crate::config::CoverageConfig {
 }
 
 fn registry_clock(root: &Path) -> Clock {
-    clock_coverage(root, &declared(root), &[universe_registry()], today(), None)
+    clock_coverage(
+        root,
+        &declared(root),
+        &[universe_registry()],
+        ttl(root),
+        today(),
+        None,
+    )
 }
 
 /// A pinned TOML registry needs no fetch and no cache: its keys with no node are named.
@@ -2516,7 +2524,7 @@ c999\trefs/tags/cli/v0.26
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path();
         assert_eq!(read_pin(root), None);
-        let cfg = crate::config::DueConfig::default();
+        let cfg = crate::config::YidamConfig::default();
         let all = read_clocks_with(root, &cfg, today(), &crate::env::Env::process(), |_, _| {
             panic!("no pin, no network")
         })
@@ -2538,7 +2546,7 @@ c999\trefs/tags/cli/v0.26
         let cfg = crate::config::load_yidam_config(root).unwrap();
         let all = read_clocks_with(
             root,
-            &cfg.due,
+            &cfg,
             today(),
             &crate::env::Env::process(),
             |_, origin| {
@@ -2603,13 +2611,9 @@ c999\trefs/tags/cli/v0.26
         decision(root, "offline", "this corpus is air-gapped");
         config(root, "[due.declined]\ntemplate = \"offline\"\n");
         let cfg = crate::config::load_yidam_config(root).unwrap();
-        let all = read_clocks_with(
-            root,
-            &cfg.due,
-            today(),
-            &crate::env::Env::process(),
-            |_, _| panic!("a declined clock read the origin"),
-        )
+        let all = read_clocks_with(root, &cfg, today(), &crate::env::Env::process(), |_, _| {
+            panic!("a declined clock read the origin")
+        })
         .unwrap();
         let c = find(&all, "template");
         assert_eq!(c.state, State::Declined, "{c:?}");

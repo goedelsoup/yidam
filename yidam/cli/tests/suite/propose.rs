@@ -698,3 +698,79 @@ fn propose_and_cycle_refuse_a_dependency_file_that_does_not_load_as_lint_does() 
         }
     }
 }
+
+/// #2318. Every `config.toml` table refuses a key it does not know, so one typo fails the
+/// whole file. `lint`, `propose` and `cycle` ran on the defaults without a word, and this
+/// corpus's misspelled `escalate_after` passed the gate it was written to tighten. They now
+/// stop on the parse error, as they do beside a `tonpa.toml` that does not load, and so does
+/// `status`. An anchored `query` rejects its anchor naming the file, in every build; and
+/// `vault-status`, which writes the README, refuses rather than writing "no vault" over the
+/// defaults.
+#[test]
+fn a_config_toml_that_does_not_load_is_refused_rather_than_read_as_the_defaults() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[lint]\nescalate_afterr = 1\n",
+    )
+    .unwrap();
+    commit(root, "a misspelled key");
+
+    let lint = common::run(root, &["lint"]);
+    assert_ne!(lint.code, 0, "stdout: {}", lint.stdout);
+    // The parse error is several lines: the file, then the parser's snippet naming the key.
+    let line = lint.stderr.trim();
+    assert!(
+        line.contains("parsing")
+            && line.contains("config.toml")
+            && line.contains("escalate_afterr"),
+        "lint's stderr: {}",
+        lint.stderr
+    );
+    for args in [&["propose", "--dry-run"][..], &["cycle"], &["status"]] {
+        let r = common::run(root, args);
+        assert_ne!(r.code, 0, "{args:?}: stdout: {}", r.stdout);
+        assert_eq!(r.stderr.trim(), line, "{args:?}");
+        assert!(!r.stdout.contains("proposal(s)"), "{args:?}: {}", r.stdout);
+    }
+
+    // Anchored, so the query reads the index, and the index reads `[index]`. Answering from
+    // the default cache instead would be a ranking out of an index the corpus did not name,
+    // so the anchor is rejected and the file named, as an index that does not load is.
+    let query = common::run(root, &["query", r#"concept~"a notion""#]);
+    assert!(
+        query.stdout.contains("anchor-unresolvable") && query.stdout.contains("config.toml"),
+        "query: stdout: {}\nstderr: {}",
+        query.stdout,
+        query.stderr
+    );
+
+    let vault = common::run(root, &["vault-status"]);
+    assert_ne!(vault.code, 0, "vault-status: stdout: {}", vault.stdout);
+    assert!(vault.stderr.contains("config.toml"), "{}", vault.stderr);
+    assert!(
+        !root.join("README.md").exists(),
+        "no README block is written"
+    );
+
+    // The control: spelled right, every one of them is quiet about the file.
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[lint]\nescalate_after = 1\n",
+    )
+    .unwrap();
+    commit(root, "the key spelled right");
+    for args in [
+        &["status"][..],
+        &["query", r#"concept~"a notion""#],
+        &["propose", "--dry-run"],
+    ] {
+        let r = common::run(root, args);
+        assert!(
+            !r.said().contains("config.toml") && !r.said().contains("anchor-unresolvable"),
+            "control, {args:?}: stderr: {}",
+            r.stderr
+        );
+    }
+}
