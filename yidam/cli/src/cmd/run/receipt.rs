@@ -413,6 +413,7 @@ mod tests {
             ageing_days: None,
             cluster: None,
             stamps_input_commit: vec![],
+            pass_env: vec![],
         }
     }
 
@@ -623,6 +624,7 @@ mod tests {
             ageing_days: None,
             cluster: None,
             stamps_input_commit: vec![],
+            pass_env: vec![],
         };
         let files = vec![
             File {

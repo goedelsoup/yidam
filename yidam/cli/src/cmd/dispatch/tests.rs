@@ -21,7 +21,12 @@ const DECLARATION: &str = "model = \"claude-opus-4-8\"\nversion = \"1\"\nrun = [
 
 /// The digest [`DECLARATION`] over `script` hashes to, computed the way the dispatcher does.
 fn digest_of(script: &str) -> String {
-    let decl: Declaration = toml::from_str(DECLARATION).unwrap();
+    digest_with(DECLARATION, script)
+}
+
+/// The digest `declaration` over `script` hashes to.
+fn digest_with(declaration: &str, script: &str) -> String {
+    let decl: Declaration = toml::from_str(declaration).unwrap();
     config_digest(
         &decl,
         &[File {
@@ -49,16 +54,25 @@ fn registry(rows: &[(&str, &str, &str, &str)]) -> String {
 /// A repository whose seats are branched from `main` after the registry and the declarations
 /// are committed there, so each seat's tip holds both.
 fn repo(rows: &[(&str, &str, &str, &str)]) -> tempfile::TempDir {
+    repo_with(rows, DECLARATION, ELECTOR)
+}
+
+/// [`repo`], with every agent seat declaring `declaration` and the elector being `script`.
+fn repo_with(
+    rows: &[(&str, &str, &str, &str)],
+    declaration: &str,
+    script: &str,
+) -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     fixture::init(root);
     git(root, &["config", "commit.gpgsign", "false"]);
     fixture::write(root, ".yidam/corpus/topic.ont.yml", "class: topic\n");
-    fixture::write(root, "elector.sh", ELECTOR);
+    fixture::write(root, "elector.sh", script);
     fixture::write(root, REGISTRY, &registry(rows));
     for (name, kind, _, _) in rows {
         if *kind == "agent" {
-            fixture::write(root, &declaration_path(name), DECLARATION);
+            fixture::write(root, &declaration_path(name), declaration);
         }
     }
     commit(root, "genesis: a sangha");
@@ -457,4 +471,63 @@ fn receipts_never_move_the_derived_independence() {
     assert_eq!(derived(root, &seats), with, "disagreeing receipts moved it");
     let check = elector_receipt::elector_receipt_disagrees(&elector_receipt::audit(root, &[]));
     assert_eq!(check.violations.len(), 2, "{:?}", check.violations);
+}
+
+/// RFC-0082: an elector is handed the base and what its declaration names in `pass_env`, and
+/// nothing else of the caller's environment.
+///
+/// `CARGO_MANIFEST_DIR` stands in for a provider's key: cargo sets it on every test process, so
+/// it is in the environment `dispatch` reads without this test touching that environment.
+#[test]
+fn an_elector_is_handed_what_its_declaration_names_and_nothing_else() {
+    const PROBE: &str =
+        "#!/bin/sh\nset -eu\nmkdir -p \"$YIDAM_OUT/$(dirname \"$YIDAM_POSITION\")\"\n\
+                         printf '# probe\\n\\nhanded=%s home=%s\\n' \"${CARGO_MANIFEST_DIR:+yes}\" \
+                         \"${HOME:+yes}\" > \"$YIDAM_OUT/$YIDAM_POSITION\"\n";
+    let declared = format!("{DECLARATION}pass_env = [\"CARGO_MANIFEST_DIR\"]\n");
+    for (declaration, handed) in [(DECLARATION.to_string(), ""), (declared, "yes")] {
+        let d = digest_with(&declaration, PROBE);
+        let tmp = repo_with(&[("auditor", "agent", MODEL, &d)], &declaration, PROBE);
+        let root = tmp.path();
+        let r = run_all(root, &opts(&["auditor"])).unwrap();
+        let s = seat(&r, "auditor");
+        assert_eq!(s.outcome, Outcome::Proposed, "{s:?}");
+        let position = git_out(
+            root,
+            &[
+                "show",
+                &format!(
+                    "{}:.yidam/sangha/positions/auditor-budget.md",
+                    s.proposal.as_deref().unwrap()
+                ),
+            ],
+        );
+        assert!(
+            position.contains(&format!("handed={handed} home=yes")),
+            "{declaration}\n{position}"
+        );
+    }
+}
+
+/// `pass_env` is part of the `Config` hash, and an empty one is not: a seat registered before
+/// the field existed still agrees with its declaration.
+#[test]
+fn pass_env_moves_the_config_hash_and_an_empty_one_does_not() {
+    let empty = format!("{DECLARATION}pass_env = []\n");
+    let named = format!("{DECLARATION}pass_env = [\"ANTHROPIC_API_KEY\"]\n");
+    assert_eq!(digest_with(&empty, ELECTOR), digest_of(ELECTOR));
+    assert_ne!(digest_with(&named, ELECTOR), digest_of(ELECTOR));
+}
+
+/// A declaration naming a contract variable in `pass_env` is refused before anything runs.
+#[test]
+fn an_elector_may_not_pass_a_contract_name() {
+    let declaration = format!("{DECLARATION}pass_env = [\"YIDAM_POSITION\"]\n");
+    let d = digest_with(&declaration, ELECTOR);
+    let tmp = repo_with(&[("auditor", "agent", MODEL, &d)], &declaration, ELECTOR);
+    let r = run_all(tmp.path(), &opts(&["auditor"])).unwrap();
+    let s = seat(&r, "auditor");
+    assert_eq!(s.outcome, Outcome::Refused, "{s:?}");
+    let why = format!("{s:?}");
+    assert!(why.contains("which the contract sets itself"), "{why}");
 }

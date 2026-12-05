@@ -110,20 +110,12 @@ pub struct Inputs {
     /// The declarations of the tables this step reads, as `$YIDAM_TABLES` names them (§2.4).
     ///
     /// Its own scratch directory, for the reason [`Self::resolved`] gives. `None` where `reads`
-    /// cover no declared table, and the variable is then removed rather than left to inherit.
+    /// cover no declared table, and the variable is then not set.
     pub tables_file: Option<DeclaredTables>,
     /// The declarations' digest for the input state, see [`table::input_digest`]. Taken over
     /// the tables the step writes as well as those it reads, so it can be `Some` where
     /// [`Self::tables_file`] is `None`.
     pub tables_sha256: Option<String>,
-    /// The variables the installed packs read their credentials from, as each pack's
-    /// `[transport] auth` names them (#2237).
-    ///
-    /// Removed from the step's environment beside [`SCRUBBED_PREFIXES`]: a pack token is a
-    /// credential for a publisher, and a calculator is not the code that talks to it. Read from
-    /// the working tree's packs, because the token is in the caller's shell and the packs
-    /// installed now are the ones whose tokens it holds.
-    pub auth_vars: Vec<String>,
 }
 
 /// The `$YIDAM_TABLES` document as it was handed over.
@@ -418,45 +410,24 @@ pub fn materialize(root: &Path, commit: &str, cap: &Capability) -> Result<Inputs
         tables,
         tables_file,
         tables_sha256,
-        auth_vars: auth_vars(root),
     })
 }
 
-/// Every credential variable an installed pack declares (#2237).
+/// The names in `names` a step's or an elector's process is handed (RFC-0082, #2245): the base
+/// in [`env::CHILD_BASE`], the locale categories, and what its declaration names in `pass_env`.
 ///
-/// A pack that does not load or parse names nothing, and a repository whose packs cannot be
-/// listed names nothing: the run is not the place a broken pack is reported, `source check` is,
-/// and the prefixes in [`SCRUBBED_PREFIXES`] still apply either way.
-fn auth_vars(root: &Path) -> Vec<String> {
-    let mut names: Vec<String> = crate::sources::load(root)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|p| p.manifest.as_ref().ok())
-        .flat_map(|m| m.transport.auth.iter().map(|a| a.env().to_string()))
-        .collect();
-    names.sort();
-    names.dedup();
-    names
-}
-
-/// The prefixes of the credential variables a step's process is never handed (#2237).
-///
-/// The vault's per-name credentials, the index's, and the AWS SDK's own. A calculator reads
-/// what `reads` puts in its input tree; one that reached a bucket on the caller's credentials
-/// would be reading something no receipt records.
-pub(crate) const SCRUBBED_PREFIXES: &[&str] = env::CREDENTIAL_PREFIXES;
-
-/// The names in `names` a step's process must not inherit: every credential prefix, the serve
-/// token, and the installed packs' `auth` variables.
+/// Everything else is cleared, the caller's credentials among them (#2237). A declared name is
+/// handed on even when it is a credential, because a committed declaration that names it is the
+/// consent the caller's shell alone never gave.
 ///
 /// Pure over the names it is given, so it is tested without touching this process's
 /// environment. [`process`] passes it the parent's.
-fn scrubbed(names: impl Iterator<Item = String>, auth: &[String]) -> Vec<String> {
+fn passed(names: impl Iterator<Item = String>, pass_env: &[String]) -> Vec<String> {
     names
         .filter(|n| {
-            SCRUBBED_PREFIXES.iter().any(|p| n.starts_with(p))
-                || n == env::SERVE_TOKEN.name
-                || auth.iter().any(|a| a == n)
+            env::CHILD_BASE.contains(&n.as_str())
+                || env::CHILD_BASE_PREFIXES.iter().any(|p| n.starts_with(p))
+                || pass_env.iter().any(|d| d == n)
         })
         .collect()
 }
@@ -476,7 +447,7 @@ pub struct Produced {
 /// of it, a typed calculator is handed a value and there is nothing else.
 pub fn invoke(cap: &Capability, inputs: &Inputs, step: &str, commit: &str) -> Result<Produced> {
     match &cap.run {
-        Run::Argv(argv) => process(argv, inputs, step, commit, &[]),
+        Run::Argv(argv) => process(argv, inputs, step, commit, &[], &cap.pass_env),
         // The budget is resolved inside, where the default lives — see [`crate::capabilities::Run`].
         Run::Gluon { calls, .. } => typed::evaluate(cap, inputs, step, *calls),
         // Every plan refuses an unbuilt step before materializing anything, so this is the
@@ -503,8 +474,9 @@ pub(crate) fn invoke_argv(
     step: &str,
     commit: &str,
     extra: &[(&str, &str)],
+    pass_env: &[String],
 ) -> Result<Produced> {
-    process(argv, inputs, step, commit, extra)
+    process(argv, inputs, step, commit, extra, pass_env)
 }
 
 /// The shell arm: a process, standing in the input tree, writing into a scratch output tree.
@@ -522,15 +494,31 @@ pub(crate) fn invoke_argv(
 ///
 /// `YIDAM_TABLES` is the sixth (RFC-0059 §2.4), absent in the same way: it names the
 /// declarations of the tables the step's `reads` cover, and a step that reads none has none.
+///
+/// Beside the contract the process is handed [`env::CHILD_BASE`], the `LC_*` categories and the
+/// names in `pass_env`, and nothing else of the caller's environment (RFC-0082).
 fn process(
     argv: &[String],
     inputs: &Inputs,
     step: &str,
     commit: &str,
     extra: &[(&str, &str)],
+    pass_env: &[String],
 ) -> Result<Produced> {
     let out = Scratch::new("out")?;
     let mut command = Command::new(&argv[0]);
+    // The child is handed a fixed base, what its declaration names, and the contract, and
+    // nothing else of the caller's (RFC-0082, #2245). What a calculator sees no longer depends
+    // on who ran it: the caller's credentials, a stray `YIDAM_GRAPH` and every variable a
+    // vendored calculator might read without saying so are cleared together. The clear comes
+    // first, because it also clears whatever was set on `command` before it.
+    command.env_clear();
+    let parent = env::Env::process();
+    for name in passed(parent.names().map(str::to_string), pass_env) {
+        if let Some(value) = parent.raw_named(&name) {
+            command.env(&name, value);
+        }
+    }
     command
         .args(&argv[1..])
         .current_dir(inputs.dir.path())
@@ -540,26 +528,15 @@ fn process(
         .env(env::STEP_INPUT_COMMIT.name, commit)
         .envs(extra.iter().copied())
         .stdin(Stdio::null());
-    // The child inherits this process's environment, and that environment holds the caller's
-    // credentials: the AWS SDK's, the vault's, the index's, the serve token and every pack's
-    // token. None of them is part of the step contract, and a vendored calculator is code the
-    // caller did not write, so each is removed rather than handed on (#2237).
-    let parent = env::Env::process();
-    for name in scrubbed(parent.names().map(str::to_string), &inputs.auth_vars) {
-        command.env_remove(name);
+    // Set only where there is one. A step whose `reads` admit no corpus node, or no declared
+    // table, is handed no variable at all, and the clear above means none is inherited either.
+    if let Some(r) = &inputs.resolved {
+        command.env(env::STEP_GRAPH.name, &r.path);
     }
-    // Removed and not merely left unset, because the process inherits this environment: a
-    // `YIDAM_GRAPH` the caller happened to export would otherwise point a step at a file this
-    // run did not write, which is the one thing the isolation exists to make impossible.
-    match &inputs.resolved {
-        Some(r) => command.env(env::STEP_GRAPH.name, &r.path),
-        None => command.env_remove(env::STEP_GRAPH.name),
-    };
     // The same argument, for the table declarations (RFC-0059 §2.4).
-    match &inputs.tables_file {
-        Some(t) => command.env(env::STEP_TABLES.name, &t.path),
-        None => command.env_remove(env::STEP_TABLES.name),
-    };
+    if let Some(t) = &inputs.tables_file {
+        command.env(env::STEP_TABLES.name, &t.path);
+    }
     let status = command
         .output()
         .with_context(|| format!("invoking `{}`", argv.join(" ")))?;
@@ -721,8 +698,8 @@ mod typed {
 }
 
 #[cfg(test)]
-mod scrub_tests {
-    use super::scrubbed;
+mod passed_tests {
+    use super::passed;
 
     fn names(v: &[&str]) -> impl Iterator<Item = String> {
         v.iter()
@@ -732,34 +709,49 @@ mod scrub_tests {
     }
 
     #[test]
-    fn every_credential_is_scrubbed_and_nothing_else() {
-        let got = scrubbed(
+    fn the_base_the_locale_and_the_declared_names_are_passed_and_nothing_else() {
+        let got = passed(
             names(&[
                 "PATH",
                 "HOME",
-                "AWS",
+                "TMPDIR",
+                "LANG",
+                "LC_ALL",
+                "LC_CTYPE",
+                "TZ",
+                "TERM",
+                "LC",
+                "PATHS",
                 "AWS_SECRET_ACCESS_KEY",
                 "AWS_PROFILE",
                 "YIDAM_VAULT_SOURCES_ACCESS_KEY_ID",
-                "YIDAM_INDEX_SECRET_ACCESS_KEY",
                 "YIDAM_SERVE_TOKEN",
-                "YIDAM_SERVE_TOKEN_FILE",
-                "YIDAM_STEP",
+                "YIDAM_GRAPH",
                 "COURTLISTENER_TOKEN",
-                "BLS_KEY",
+                "PYTHONPATH",
+                "MISE_SHELL",
             ]),
-            &["COURTLISTENER_TOKEN".to_string()],
+            &["AWS_PROFILE".to_string(), "PYTHONPATH".to_string()],
         );
         assert_eq!(
             got,
             [
-                "AWS_SECRET_ACCESS_KEY",
+                "PATH",
+                "HOME",
+                "TMPDIR",
+                "LANG",
+                "LC_ALL",
+                "LC_CTYPE",
+                "TZ",
+                "TERM",
                 "AWS_PROFILE",
-                "YIDAM_VAULT_SOURCES_ACCESS_KEY_ID",
-                "YIDAM_INDEX_SECRET_ACCESS_KEY",
-                "YIDAM_SERVE_TOKEN",
-                "COURTLISTENER_TOKEN",
+                "PYTHONPATH",
             ]
         );
+    }
+
+    #[test]
+    fn nothing_is_passed_that_a_declaration_does_not_name_beyond_the_base() {
+        assert!(passed(names(&["AWS_PROFILE", "SECRET"]), &[]).is_empty());
     }
 }

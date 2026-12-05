@@ -1781,13 +1781,15 @@ fn a_step_is_handed_the_resolved_corpus_it_would_otherwise_re_derive() {
     );
 }
 
-/// A step's process inherits none of the caller's credentials (#2237).
+/// A step's process is handed the base, its contract and what it declares, and nothing else of
+/// the caller's (#2237, RFC-0082 #2245).
 ///
-/// The AWS SDK's, the vault's, the index's, the serve token and an installed pack's `auth`
-/// variable are all set on the run, and the probe writes the environment it was handed. A
-/// control variable set beside them proves the probe saw the caller's environment at all.
+/// The AWS SDK's, the vault's, the index's, the serve token, an installed pack's `auth` variable
+/// and an ordinary variable are all set on the run, and the probe writes the environment it was
+/// handed. Undeclared, none of them arrives while `PATH` does. Declared in `pass_env`, the
+/// ordinary variable and one credential arrive and the rest still do not.
 #[test]
-fn a_step_is_handed_none_of_the_callers_credentials() {
+fn a_step_is_handed_only_the_base_and_what_it_declares() {
     let (example, step) = every_argv_capability()
         .into_iter()
         .next()
@@ -1811,16 +1813,18 @@ fn a_step_is_handed_none_of_the_callers_credentials() {
     )
     .expect("writing the pack");
     let manifest = e.path().join(".yidam/capabilities.toml");
-    let text = std::fs::read_to_string(&manifest).expect("the manifest");
-    std::fs::write(
-        &manifest,
-        in_table(&text, &step, |t| {
-            with_run(t, &format!("run    = [\"sh\", \"{probe}\"]"))
-        }),
-    )
-    .expect("rewriting the manifest");
-    git(&e.path(), &["add", "-A"]);
-    git(&e.path(), &["commit", "-m", "scaffold: a probe step"]);
+    let original = std::fs::read_to_string(&manifest).expect("the manifest");
+    let declare = |pass_env: &str| {
+        std::fs::write(
+            &manifest,
+            in_table(&original, &step, |t| {
+                with_run(t, &format!("run    = [\"sh\", \"{probe}\"]{pass_env}"))
+            }),
+        )
+        .expect("rewriting the manifest");
+        git(&e.path(), &["add", "-A"]);
+        git(&e.path(), &["commit", "-m", "scaffold: a probe step"]);
+    };
 
     let secrets = [
         "AWS_SECRET_ACCESS_KEY",
@@ -1833,24 +1837,45 @@ fn a_step_is_handed_none_of_the_callers_credentials() {
         .iter()
         .map(|k| ((*k).to_string(), "s3cret-2237".to_string()))
         .collect();
-    env.push(("YIDAM_TEST_CONTROL".to_string(), "kept".to_string()));
-    let (out, err, code) = e.run_with_env(&["run", &step], &env);
-    assert_eq!(code, 0, "{out}{err}");
-    let seen = git(&e.path(), &["show", "HEAD:.yidam/computed/probe.txt"]);
+    env.push(("YIDAM_TEST_CONTROL".to_string(), "declared".to_string()));
+    let seen = |e: &Example| {
+        let (out, err, code) = e.run_with_env(&["run", &step], &env);
+        assert_eq!(code, 0, "{out}{err}");
+        git(&e.path(), &["show", "HEAD:.yidam/computed/probe.txt"])
+    };
+    let has = |seen: &str, k: &str| seen.lines().any(|l| l.starts_with(&format!("{k}=")));
+
+    declare("");
+    let undeclared = seen(&e);
     assert!(
-        seen.lines().any(|l| l == "YIDAM_TEST_CONTROL=kept"),
-        "the probe did not see the caller's environment, so this test asserted nothing:\n{seen}"
+        has(&undeclared, "PATH"),
+        "the probe was not handed `PATH`, so this test asserted nothing:\n{undeclared}"
     );
-    for k in secrets {
+    for k in secrets.iter().chain(&["YIDAM_TEST_CONTROL"]) {
         assert!(
-            !seen.lines().any(|l| l.starts_with(&format!("{k}="))),
-            "`{k}` reached the step's process:\n{seen}"
+            !has(&undeclared, k),
+            "`{k}` reached the step's process undeclared:\n{undeclared}"
         );
     }
+
+    declare("\npass_env = [\"YIDAM_TEST_CONTROL\", \"AWS_SECRET_ACCESS_KEY\"]");
+    let declared = seen(&e);
     assert!(
-        !seen.contains("s3cret-2237"),
-        "a credential reached the step:\n{seen}"
+        declared.lines().any(|l| l == "YIDAM_TEST_CONTROL=declared"),
+        "a variable named in `pass_env` did not reach the step:\n{declared}"
     );
+    assert!(
+        declared
+            .lines()
+            .any(|l| l == "AWS_SECRET_ACCESS_KEY=s3cret-2237"),
+        "a credential named in `pass_env` did not reach the step:\n{declared}"
+    );
+    for k in &secrets[1..] {
+        assert!(
+            !has(&declared, k),
+            "`{k}` reached the step's process undeclared:\n{declared}"
+        );
+    }
 }
 
 /// A step whose `reads` admit no corpus node is handed no resolved corpus.

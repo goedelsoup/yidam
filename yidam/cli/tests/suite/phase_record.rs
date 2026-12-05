@@ -151,6 +151,7 @@ impl Fixture {
 [capability.fetch]
 kind   = "connector"
 run    = ["sh", "-c", "printf 'fetch\n' >> \"$PROBE\""]
+pass_env = ["PROBE"]
 reads  = [".yidam/corpus/**"]
 writes = [".yidam/computed/**"]
 verb   = "compute"
@@ -158,6 +159,7 @@ verb   = "compute"
 [capability.after-fetch]
 kind   = "calculator"
 run    = ["sh", "-c", "printf 'after-fetch\n' >> \"$PROBE\""]
+pass_env = ["PROBE"]
 reads  = [".yidam/corpus/**"]
 writes = [".yidam/computed/**"]
 verb   = "compute"
@@ -197,6 +199,7 @@ fn corpus() -> Fixture {
 [capability.first]
 kind   = "calculator"
 run    = ["sh", ".yidam/capabilities/first.sh"]
+pass_env = ["PROBE"]
 reads  = [".yidam/corpus/**", ".yidam/capabilities/first.sh"]
 writes = [".yidam/computed/**"]
 verb   = "compute"
@@ -204,6 +207,7 @@ verb   = "compute"
 [capability.second]
 kind   = "calculator"
 run    = ["sh", ".yidam/capabilities/second.sh"]
+pass_env = ["PROBE"]
 reads  = [".yidam/computed/first.yml", ".yidam/capabilities/second.sh"]
 writes = [".yidam/computed/**"]
 verb   = "compute"
