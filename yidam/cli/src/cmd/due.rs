@@ -1201,8 +1201,11 @@ pub(crate) fn read_clocks(
     root: &Path,
     cfg: &crate::config::DueConfig,
     today: i64,
+    env: &crate::env::Env,
 ) -> Result<Vec<Clock>> {
-    read_clocks_with(root, cfg, today, template::list_releases)
+    read_clocks_with(root, cfg, today, env, |root, origin| {
+        template::list_releases(root, origin, env)
+    })
 }
 
 /// [`read_clocks`], with the template clock's one network read passed in, so a test reads a
@@ -1211,6 +1214,7 @@ pub(crate) fn read_clocks_with(
     root: &Path,
     cfg: &crate::config::DueConfig,
     today: i64,
+    env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
 ) -> Result<Vec<Clock>> {
     let deps = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
@@ -1224,7 +1228,7 @@ pub(crate) fn read_clocks_with(
         clock_phases(root, cfg.phases_after, today),
         clock_superseded(root, &deps, cfg.superseded_after, today),
         clock_asks(root, &deps, cfg.asks_after, today),
-        // The cache is the machine's, resolved from the environment here and passed in, so a
+        // The cache is the machine's, resolved from the environment passed in, so a
         // test reads a scratch directory and never a developer's real one. A cache that cannot
         // be located reads every universe as unfetched, which is what it is.
         clock_coverage(
@@ -1232,9 +1236,7 @@ pub(crate) fn read_clocks_with(
             &deps,
             &cfg.coverage,
             today,
-            crate::vault::Cache::resolve(&crate::env::Env::process())
-                .ok()
-                .as_ref(),
+            crate::vault::Cache::resolve(env).ok().as_ref(),
         ),
     ];
     // Absent, not undeclared, where there is no `.yidam.toml`: no pin, so no subject.
@@ -1277,7 +1279,12 @@ pub fn due(
     let root = crate::paths::resolve_root(root)?;
     require_yidam_repo(&root)?;
     let cfg = crate::config::load_yidam_config(&root)?;
-    let clocks = read_clocks(&root, &cfg.due, crate::dates::today_days())?;
+    let clocks = read_clocks(
+        &root,
+        &cfg.due,
+        crate::dates::today_days(),
+        &crate::env::Env::process(),
+    )?;
     let unknown = unknown_declines(&cfg.due, &clocks);
     let report = DueReport::new(clocks, strict).noting(unknown);
     let passed = report.passed;

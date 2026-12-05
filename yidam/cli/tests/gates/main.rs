@@ -39,6 +39,7 @@ mod docs_site;
 mod domain_parity_testkit;
 mod edit_publish;
 mod embed_parity;
+mod env_reads;
 mod feature_split;
 mod feature_tests;
 mod formal_specs;

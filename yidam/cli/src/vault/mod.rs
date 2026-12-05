@@ -80,14 +80,14 @@ pub use s3::{S3Store, SignedRequest, MAX_SINGLE_PUT};
 /// On success, says where the credentials come from — `YIDAM_VAULT_SOURCES_ACCESS_KEY_ID`,
 /// `web identity via AWS_ROLE_ARN` — naming variables and never a value. A web identity is
 /// resolved and its token file checked, and not exchanged: that would be a network call.
-pub fn credentials_available(vault: &str) -> anyhow::Result<String> {
+pub fn credentials_available(vault: &str, env: &crate::env::Env) -> anyhow::Result<String> {
     #[cfg(feature = "vault-s3")]
     {
-        creds::resolve(vault, &crate::env::Env::process()).map(|p| p.origin())
+        creds::resolve(vault, env).map(|p| p.origin())
     }
     #[cfg(not(feature = "vault-s3"))]
     {
-        let _ = vault;
+        let _ = (vault, env);
         Ok(String::new())
     }
 }
@@ -100,16 +100,14 @@ pub fn credentials_available(vault: &str) -> anyhow::Result<String> {
 /// the secret stays inside [`sigv4::Credentials`], which does not implement `Debug` for
 /// exactly this reason. For a web identity it is the role, since a lease's key id changes
 /// every hour and two vaults assuming one role are the same principal.
-pub fn credential_principal(vault: &str) -> Option<String> {
+pub fn credential_principal(vault: &str, env: &crate::env::Env) -> Option<String> {
     #[cfg(feature = "vault-s3")]
     {
-        creds::resolve(vault, &crate::env::Env::process())
-            .ok()
-            .map(|p| p.principal())
+        creds::resolve(vault, env).ok().map(|p| p.principal())
     }
     #[cfg(not(feature = "vault-s3"))]
     {
-        let _ = vault;
+        let _ = (vault, env);
         None
     }
 }

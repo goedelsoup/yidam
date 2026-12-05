@@ -385,7 +385,7 @@ fn message(entry: &str, read: &[Read]) -> (String, String) {
 
 pub fn extract(opts: &ExtractOptions) -> Result<()> {
     let root = crate::paths::working_root()?;
-    let out = extract_in(&root, opts, &mut Writer::WorkingTree)?;
+    let out = extract_in(&root, opts, &mut Writer::WorkingTree, &Env::process())?;
     crate::report::finish(&root, opts.format, ExtractReport { extracted: out }, |r| {
         print!("{}", render(&r.extracted, opts.dry_run))
     })
@@ -396,6 +396,7 @@ pub(crate) fn extract_in(
     root: &Path,
     opts: &ExtractOptions,
     writer: &mut Writer,
+    env: &Env,
 ) -> Result<Vec<EntryOutcome>> {
     let root = root.to_path_buf();
     let catalog = yidam_catalog_dir(&root);
@@ -403,7 +404,7 @@ pub(crate) fn extract_in(
     let cache = if opts.dry_run {
         None
     } else {
-        Some(Cache::resolve(&Env::process())?)
+        Some(Cache::resolve(env)?)
     };
 
     let packs = sources::load(&root)?;

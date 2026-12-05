@@ -385,7 +385,8 @@ impl ServerState {
             })
             .collect();
 
-        let (retrieval, indexed_commit) = crate::retrieval::load(root, &model)?;
+        let (retrieval, indexed_commit) =
+            crate::retrieval::load(root, &model, &crate::env::Env::process())?;
         let index_source = retrieval.index_source(&model);
         let index_dir = model.index.as_ref().map(|i| i.dir.clone());
 

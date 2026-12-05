@@ -70,7 +70,7 @@ pub trait Store {
 /// Takes the vault's *name* as well as its config, because credentials are resolved per
 /// vault — `YIDAM_VAULT_<NAME>_ACCESS_KEY_ID`, with the ambient `AWS_*` honoured only for
 /// `default`. See [`super::creds`] for why that asymmetry is deliberate.
-pub fn open(vault: &str, cfg: &VaultConfig) -> Result<Box<dyn Store>> {
+pub fn open(vault: &str, cfg: &VaultConfig, env: &crate::env::Env) -> Result<Box<dyn Store>> {
     let url = cfg.url.trim();
     if let Some(root) = file_store_root(url) {
         return Ok(Box::new(FileStore::new(root?)));
@@ -86,9 +86,9 @@ pub fn open(vault: &str, cfg: &VaultConfig) -> Result<Box<dyn Store>> {
     }
     if url.starts_with("s3://") {
         #[cfg(feature = "vault-s3")]
-        return Ok(Box::new(super::s3::S3Store::new(vault, cfg)?));
+        return Ok(Box::new(super::s3::S3Store::new(vault, cfg, env)?));
         #[cfg(not(feature = "vault-s3"))]
-        let _ = vault;
+        let _ = (vault, env);
         #[cfg(not(feature = "vault-s3"))]
         bail!(
             "vault url {url:?} names an S3 store, and this build has no S3 transport.\n  \
@@ -347,7 +347,7 @@ mod tests {
     }
 
     fn open_err(url: &str) -> String {
-        open("default", &cfg(url))
+        open("default", &cfg(url), &crate::env::Env::default())
             .map(|_| ())
             .expect_err("expected this url to be refused")
             .to_string()
@@ -366,7 +366,7 @@ mod tests {
             ("file://localhost/mnt/archive", "/mnt/archive"),
             ("file:///mnt/My%20Archive", "/mnt/My Archive"),
         ] {
-            let store = open("default", &cfg(url)).unwrap();
+            let store = open("default", &cfg(url), &crate::env::Env::default()).unwrap();
             assert_eq!(store.describe(), format!("file://{want}"), "for {url}");
         }
     }
@@ -555,7 +555,12 @@ mod tests {
         ] {
             assert_eq!(anchor(url, root).unwrap(), want, "for {url}");
         }
-        let store = open("default", &cfg(&anchor("file:vault", root).unwrap())).unwrap();
+        let store = open(
+            "default",
+            &cfg(&anchor("file:vault", root).unwrap()),
+            &crate::env::Env::default(),
+        )
+        .unwrap();
         assert_eq!(store.describe(), "file:///srv/corpus/vault");
     }
 

@@ -91,6 +91,8 @@ pub(crate) struct Input<'a> {
     local_citation_checks: OnceLock<local_citations::Checks>,
     ask_checks: OnceLock<asks::Checks>,
     quotation_checks: OnceLock<quotations::Checks>,
+    /// The environment the vault cache is found from, read once where the input is built.
+    env: crate::env::Env,
     edge_claim_checks: OnceLock<edge_claims::Checks>,
     article_checks: OnceLock<articles::Checks>,
     scope_checks: OnceLock<scope::Checks>,
@@ -153,6 +155,7 @@ impl<'a> Input<'a> {
             local_citation_checks: OnceLock::new(),
             ask_checks: OnceLock::new(),
             quotation_checks: OnceLock::new(),
+            env: crate::env::Env::process(),
             edge_claim_checks: OnceLock::new(),
             article_checks: OnceLock::new(),
             scope_checks: OnceLock::new(),
@@ -789,7 +792,7 @@ impl<'a> Input<'a> {
 
     pub(crate) fn quotation_checks(&self) -> &quotations::Checks {
         self.quotation_checks.get_or_init(|| {
-            let cache = crate::vault::Cache::resolve(&crate::env::Env::process()).ok();
+            let cache = crate::vault::Cache::resolve(&self.env).ok();
             quotations::checks(
                 self.nodes(),
                 &self.quotations(),

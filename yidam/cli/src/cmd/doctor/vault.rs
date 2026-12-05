@@ -83,11 +83,12 @@ pub(super) fn check_vault(root: &Path) -> Answer {
     // Where each vault's credentials came from (#1234). With static keys, a role and an ambient
     // fallback all possible, "has credentials" no longer says which ones a vault will sign with.
     let mut origins: Vec<String> = Vec::new();
+    let env = crate::env::Env::process();
     for (name, cfg) in vaults.iter() {
         if !cfg.url.trim().starts_with("s3://") {
             continue;
         }
-        match crate::vault::credentials_available(name) {
+        match crate::vault::credentials_available(name, &env) {
             Err(e) => {
                 return Answer::warn(
                     first_line(&e.to_string()),
@@ -100,7 +101,7 @@ pub(super) fn check_vault(root: &Path) -> Answer {
             Ok(origin) if !origin.is_empty() => origins.push(format!("`{name}` {origin}")),
             Ok(_) => {}
         }
-        if let Some(id) = crate::vault::credential_principal(name) {
+        if let Some(id) = crate::vault::credential_principal(name, &env) {
             principals.entry(id).or_default().push(name);
         }
     }
@@ -124,7 +125,7 @@ pub(super) fn check_vault(root: &Path) -> Answer {
         );
     }
 
-    let cache = match crate::vault::Cache::resolve(&crate::env::Env::process()) {
+    let cache = match crate::vault::Cache::resolve(&env) {
         Ok(c) => c,
         Err(e) => {
             return Answer::warn(

@@ -391,7 +391,7 @@ struct Stores;
 
 impl Transport for Stores {
     fn open(&self, name: &str, cfg: &vault::VaultConfig) -> Result<Box<dyn vault::Store>> {
-        vault::open(name, cfg)
+        vault::open(name, cfg, &crate::env::Env::process())
     }
 }
 

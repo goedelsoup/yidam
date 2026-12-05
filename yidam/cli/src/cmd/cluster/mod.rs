@@ -402,7 +402,7 @@ impl VaultArgs {
             endpoint: self.vault_endpoint.clone(),
             path_style: self.vault_path_style.then_some(true),
         };
-        crate::vault::open(&self.vault, &cfg)
+        crate::vault::open(&self.vault, &cfg, &crate::env::Env::process())
     }
 }
 

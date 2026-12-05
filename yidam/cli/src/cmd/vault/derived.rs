@@ -8,7 +8,7 @@ use super::{
     cache, configured, describe_declared, fetch_into, human_size, require_declared, Log, Stores,
     Transport,
 };
-use crate::paths::{require_yidam_repo, resolve_root};
+use crate::paths::{require_yidam_repo, resolve_root, resolve_root_in};
 use crate::vault::{self, Cache, ContentHash, Route, Vaults, Verdict};
 use anyhow::{bail, Result};
 
@@ -112,9 +112,9 @@ pub(super) fn push_derived(
         // Passed over, but not without a word: the same push without `--commit` reads
         // `YIDAM_ROOT`, so a loop that sets it per site would otherwise pack this checkout's
         // artifacts on every iteration and exit 0 each time.
-        let named = crate::env::Env::process().path(&crate::env::ROOT);
-        if named.is_some() {
-            let there = resolve_root(None)?;
+        let env = crate::env::Env::process();
+        if env.path(&crate::env::ROOT).is_some() {
+            let there = resolve_root_in(None, &env)?;
             let same = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
             if same(&there) != same(&here) {
                 bail!(

@@ -52,14 +52,27 @@ fn today() -> i64 {
 
 fn clocks(root: &Path) -> Vec<Clock> {
     let cfg = crate::config::load_yidam_config(root).unwrap();
-    read_clocks_with(root, &cfg.due, today(), |_, _| None).unwrap()
+    read_clocks_with(
+        root,
+        &cfg.due,
+        today(),
+        &crate::env::Env::process(),
+        |_, _| None,
+    )
+    .unwrap()
 }
 
 /// The one line the clocks stop on, beside a `tonpa.toml` that does not load.
 fn stopped(root: &Path) -> String {
     let cfg = crate::config::load_yidam_config(root).unwrap();
-    let err = read_clocks_with(root, &cfg.due, today(), |_, _| None)
-        .expect_err("no clock is read beside a tonpa.toml that does not load");
+    let err = read_clocks_with(
+        root,
+        &cfg.due,
+        today(),
+        &crate::env::Env::process(),
+        |_, _| None,
+    )
+    .expect_err("no clock is read beside a tonpa.toml that does not load");
     format!("{err:#}")
 }
 
@@ -1001,7 +1014,7 @@ fn a_decline_naming_no_clock_is_reported_rather_than_ignored() {
     config(root, "[due.declined]\nindices = \"due-clocks\"\n");
 
     let cfg = crate::config::load_yidam_config(root).unwrap();
-    let all = read_clocks(root, &cfg.due, today()).unwrap();
+    let all = read_clocks(root, &cfg.due, today(), &crate::env::Env::process()).unwrap();
     let unknown = unknown_declines(&cfg.due, &all);
     assert_eq!(unknown, vec!["indices".to_string()]);
 
@@ -2504,8 +2517,10 @@ c999\trefs/tags/cli/v0.26
         let root = tmp.path();
         assert_eq!(read_pin(root), None);
         let cfg = crate::config::DueConfig::default();
-        let all =
-            read_clocks_with(root, &cfg, today(), |_, _| panic!("no pin, no network")).unwrap();
+        let all = read_clocks_with(root, &cfg, today(), &crate::env::Env::process(), |_, _| {
+            panic!("no pin, no network")
+        })
+        .unwrap();
         assert!(all.iter().all(|c| c.id != "template"), "{all:?}");
         assert_eq!(all.len(), 7);
     }
@@ -2521,10 +2536,16 @@ c999\trefs/tags/cli/v0.26
         .unwrap();
         config(root, "[due]\ntemplate_after = 2\n");
         let cfg = crate::config::load_yidam_config(root).unwrap();
-        let all = read_clocks_with(root, &cfg.due, today(), |_, origin| {
-            assert_eq!(origin, "/srv/yidam.git");
-            listed()
-        })
+        let all = read_clocks_with(
+            root,
+            &cfg.due,
+            today(),
+            &crate::env::Env::process(),
+            |_, origin| {
+                assert_eq!(origin, "/srv/yidam.git");
+                listed()
+            },
+        )
         .unwrap();
         let c = find(&all, "template");
         assert_eq!(c.state, State::Due, "{c:?}");
@@ -2535,11 +2556,19 @@ c999\trefs/tags/cli/v0.26
     fn an_origin_that_reads_as_an_option_never_reaches_git() {
         let tmp = tempfile::TempDir::new().unwrap();
         assert_eq!(
-            super::super::template::list_releases(tmp.path(), "--upload-pack=touch x"),
+            super::super::template::list_releases(
+                tmp.path(),
+                "--upload-pack=touch x",
+                &crate::env::Env::process()
+            ),
             None
         );
         assert_eq!(
-            super::super::template::list_releases(tmp.path(), "unknown"),
+            super::super::template::list_releases(
+                tmp.path(),
+                "unknown",
+                &crate::env::Env::process()
+            ),
             None
         );
     }
@@ -2553,8 +2582,12 @@ c999\trefs/tags/cli/v0.26
         git(up.path(), &["tag", "-a", "-m", "r", "cli/v0.2.0"]);
         git(up.path(), &["tag", "v0.1.0"]);
         let here = tempfile::TempDir::new().unwrap();
-        let out = super::super::template::list_releases(here.path(), up.path().to_str().unwrap())
-            .expect("a local origin is readable");
+        let out = super::super::template::list_releases(
+            here.path(),
+            up.path().to_str().unwrap(),
+            &crate::env::Env::process(),
+        )
+        .expect("a local origin is readable");
         let tags: Vec<String> = parse_releases(&out).into_iter().map(|r| r.tag).collect();
         assert_eq!(
             tags,
@@ -2570,9 +2603,13 @@ c999\trefs/tags/cli/v0.26
         decision(root, "offline", "this corpus is air-gapped");
         config(root, "[due.declined]\ntemplate = \"offline\"\n");
         let cfg = crate::config::load_yidam_config(root).unwrap();
-        let all = read_clocks_with(root, &cfg.due, today(), |_, _| {
-            panic!("a declined clock read the origin")
-        })
+        let all = read_clocks_with(
+            root,
+            &cfg.due,
+            today(),
+            &crate::env::Env::process(),
+            |_, _| panic!("a declined clock read the origin"),
+        )
         .unwrap();
         let c = find(&all, "template");
         assert_eq!(c.state, State::Declined, "{c:?}");
@@ -2602,5 +2639,43 @@ c999\trefs/tags/cli/v0.26
             super::super::template::wait_bounded(child, std::time::Duration::from_millis(200));
         assert_eq!(out, None);
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    /// What the environment says about ssh is decided from an environment handed in (#2241).
+    /// `GIT_SSH_COMMAND` names the command, read trimmed; a `GIT_SSH` wrapper is kept, since
+    /// a command set here would bypass it; and with neither, git's configuration decides.
+    #[test]
+    fn the_ssh_override_is_read_from_the_environment_handed_in() {
+        use super::super::template::{ssh_override, SshOverride};
+        use crate::env::{Env, GIT_SSH, GIT_SSH_COMMAND};
+
+        let command = Env::of(&[(GIT_SSH_COMMAND.name, " ssh -i key ")]);
+        assert_eq!(
+            ssh_override(&command),
+            SshOverride::Command("ssh -i key".to_string())
+        );
+        let wrapper = Env::of(&[(GIT_SSH.name, "/usr/local/bin/wrap")]);
+        assert_eq!(ssh_override(&wrapper), SshOverride::Kept);
+        let both = Env::of(&[(GIT_SSH_COMMAND.name, "plink"), (GIT_SSH.name, "/wrap")]);
+        assert_eq!(
+            ssh_override(&both),
+            SshOverride::Command("plink".to_string())
+        );
+        assert_eq!(ssh_override(&Env::default()), SshOverride::Unset);
+        let blank = Env::of(&[(GIT_SSH_COMMAND.name, "  "), (GIT_SSH.name, "")]);
+        assert_eq!(ssh_override(&blank), SshOverride::Unset);
+    }
+
+    /// A command that is not UTF-8 cannot have flags added to it, so it is left as it is
+    /// rather than replaced by `core.sshCommand` or plain `ssh`.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_ssh_command_is_kept() {
+        use super::super::template::{ssh_override, SshOverride};
+        use std::os::unix::ffi::OsStrExt;
+
+        let bytes = std::ffi::OsStr::from_bytes(b"ssh -i \xff");
+        let env = crate::env::Env::of(&[(crate::env::GIT_SSH_COMMAND.name, bytes)]);
+        assert_eq!(ssh_override(&env), SshOverride::Kept);
     }
 }

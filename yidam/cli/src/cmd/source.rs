@@ -753,7 +753,12 @@ fn add(
                 archive_urls: false,
                 format,
             };
-            fetched.extend(catalog::fetch_in(root, &opts, &mut writer)?);
+            fetched.extend(catalog::fetch_in(
+                root,
+                &opts,
+                &mut writer,
+                &Env::process(),
+            )?);
         }
     }
 

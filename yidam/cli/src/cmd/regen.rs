@@ -762,9 +762,11 @@ impl RegenArgs {
     /// Run `yidam regen` as these arguments ask.
     pub fn run(self) -> Result<()> {
         match self.plan() {
-            Plan::Staged => {
-                crate::staged::rerun(self.root.as_deref(), std::env::args_os().skip(1).collect())
-            }
+            Plan::Staged => crate::staged::rerun(
+                self.root.as_deref(),
+                std::env::args_os().skip(1).collect(),
+                &crate::env::Env::process(),
+            ),
             Plan::Here(mode) => regen(self.root.as_deref(), mode, self.format.value),
         }
     }

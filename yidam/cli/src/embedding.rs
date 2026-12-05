@@ -232,7 +232,7 @@ pub fn supported_list(all: &[Variant]) -> String {
 /// when that library is missing; checking first turns the panic into an error, which `retrieve`
 /// already degrades on and `index-build` already reports.
 pub fn load(model: EmbeddingModel, runtime: &Runtime) -> Result<TextEmbedding> {
-    self::runtime()?;
+    self::runtime(runtime)?;
     Ok(TextEmbedding::try_new(runtime.options(model))?)
 }
 
@@ -254,8 +254,8 @@ pub const DEFAULT_CACHE_DIR: &str = ".fastembed_cache";
 ///
 /// `HF_HOME` is not read here, and still wins: fastembed prefers it to any directory it is
 /// handed. That is fastembed's precedence, documented beside the key rather than overridden.
-pub fn cache_dir(root: &Path, index: &crate::config::IndexConfig) -> PathBuf {
-    cache_dir_from(root, index.cache_dir.as_deref(), &Env::process())
+pub fn cache_dir(root: &Path, index: &crate::config::IndexConfig, env: &Env) -> PathBuf {
+    cache_dir_from(root, index.cache_dir.as_deref(), env)
 }
 
 fn cache_dir_from(root: &Path, configured: Option<&Path>, env: &Env) -> PathBuf {
@@ -279,22 +279,33 @@ pub struct Runtime {
     pub session_options: BTreeMap<String, String>,
     /// `None` is fastembed's own choice, which is relative to the working directory.
     pub cache_dir: Option<PathBuf>,
+    /// `ORT_DYLIB_PATH`, read where the runtime is described so [`load`] reads no environment.
+    /// Only the one target that loads ONNX Runtime at run time uses it; `None` there is the
+    /// loader's own search for `libonnxruntime.dylib`.
+    pub ort_dylib: Option<PathBuf>,
+}
+
+/// The ONNX Runtime library `ORT_DYLIB_PATH` names, blank being unset.
+fn ort_dylib(env: &Env) -> Option<PathBuf> {
+    env.path(&env::ORT_DYLIB_PATH)
 }
 
 impl Runtime {
     /// What `index-build` embeds with: every key `[index]` declares.
-    pub(crate) fn from_config(root: &Path, index: &crate::config::IndexConfig) -> Self {
+    pub(crate) fn from_config(root: &Path, index: &crate::config::IndexConfig, env: &Env) -> Self {
         Self {
             threads: index.threads,
             session_options: index.session_options.clone(),
-            cache_dir: Some(cache_dir(root, index)),
+            cache_dir: Some(cache_dir(root, index, env)),
+            ort_dylib: ort_dylib(env),
         }
     }
 
     /// What a search embeds a query with: fastembed's defaults, reading the corpus's cache.
-    pub(crate) fn for_query(root: &Path, index: &crate::config::IndexConfig) -> Self {
+    pub(crate) fn for_query(root: &Path, index: &crate::config::IndexConfig, env: &Env) -> Self {
         Self {
-            cache_dir: Some(cache_dir(root, index)),
+            cache_dir: Some(cache_dir(root, index, env)),
+            ort_dylib: ort_dylib(env),
             ..Self::default()
         }
     }
@@ -376,7 +387,7 @@ where
 
 /// Every target but one links ONNX Runtime statically, so there is nothing to find.
 #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-fn runtime() -> Result<()> {
+fn runtime(_runtime: &Runtime) -> Result<()> {
     Ok(())
 }
 
@@ -387,9 +398,10 @@ fn runtime() -> Result<()> {
 /// rather than becoming `ort`'s `expect`. Its version check is the one that matters: fastembed
 /// asks for ONNX Runtime API 24, so an older library is refused here by name.
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-fn runtime() -> Result<()> {
-    let path = Env::process()
-        .path(&env::ORT_DYLIB_PATH)
+fn runtime(runtime: &Runtime) -> Result<()> {
+    let path = runtime
+        .ort_dylib
+        .clone()
         .unwrap_or_else(|| PathBuf::from("libonnxruntime.dylib"));
     match ort::init_from(&path) {
         Ok(_environment) => Ok(()),
@@ -707,7 +719,7 @@ mod tests {
         let index: crate::config::IndexConfig =
             toml::from_str("threads = 0\nsession_options = { \"mlas.disable_kleidiai\" = \"1\" }")
                 .unwrap();
-        let runtime = Runtime::from_config(Path::new("/corpus"), &index);
+        let runtime = Runtime::from_config(Path::new("/corpus"), &index, &Env::default());
         let options = runtime.options(EmbeddingModel::AllMiniLML6V2);
         assert_eq!(options.intra_threads, Some(0));
         assert_eq!(
@@ -718,6 +730,43 @@ mod tests {
             runtime.describe(),
             "threads: ONNX Runtime's choice, mlas.disable_kleidiai=1"
         );
+    }
+
+    /// `ORT_DYLIB_PATH` is read where the runtime is described (#2241), on every target, so
+    /// the one that loads the library at run time is handed a path and reads no environment.
+    #[test]
+    fn the_runtime_library_is_read_from_the_environment_handed_in() {
+        let set = Env::of(&[(env::ORT_DYLIB_PATH.name, " /opt/ort/libonnxruntime.dylib ")]);
+        assert_eq!(
+            ort_dylib(&set),
+            Some(PathBuf::from("/opt/ort/libonnxruntime.dylib"))
+        );
+        assert_eq!(ort_dylib(&Env::default()), None);
+        for blank in ["", "  "] {
+            let env = Env::of(&[(env::ORT_DYLIB_PATH.name, blank)]);
+            assert_eq!(ort_dylib(&env), None, "{blank:?}");
+        }
+    }
+
+    /// Both constructors carry it, and the cache with it, from one environment.
+    #[test]
+    fn both_runtimes_carry_the_library_and_the_cache() {
+        let root = Path::new("/corpus");
+        let index = crate::config::IndexConfig::default();
+        let env = Env::of(&[
+            (env::ORT_DYLIB_PATH.name, "/opt/ort/lib.dylib"),
+            (env::FASTEMBED_CACHE_DIR.name, "/models"),
+        ]);
+        for runtime in [
+            Runtime::from_config(root, &index, &env),
+            Runtime::for_query(root, &index, &env),
+        ] {
+            assert_eq!(runtime.ort_dylib, Some(PathBuf::from("/opt/ort/lib.dylib")));
+            assert_eq!(runtime.cache_dir, Some(PathBuf::from("/models")));
+        }
+        let bare = Runtime::for_query(root, &index, &Env::default());
+        assert_eq!(bare.ort_dylib, None);
+        assert_eq!(bare.cache_dir, Some(root.join(DEFAULT_CACHE_DIR)));
     }
 
     /// The cache resolves from the corpus root, never the working directory (#1516): a

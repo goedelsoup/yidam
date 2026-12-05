@@ -81,11 +81,9 @@ fn fetch(root: Option<&Path>, from: Option<&Path>, model: Option<String>) -> Res
         .or_else(|| cfg.index.model.clone())
         .unwrap_or_else(|| DEFAULT_MODEL.to_string());
     let (embedding_model, _, _) = embedding::resolve_model(&name)?;
-    let runtime = Runtime::for_query(&root, &cfg.index);
-    let cache = effective_cache(
-        &runtime,
-        crate::env::Env::process().path(&crate::env::HF_HOME),
-    );
+    let env = crate::env::Env::process();
+    let runtime = Runtime::for_query(&root, &cfg.index, &env);
+    let cache = effective_cache(&runtime, env.path(&crate::env::HF_HOME));
 
     match from {
         Some(source) => {

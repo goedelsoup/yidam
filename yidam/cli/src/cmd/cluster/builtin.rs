@@ -130,6 +130,7 @@ impl Builtin {
                     format,
                 },
                 writer,
+                &crate::env::Env::process(),
             )
             .and_then(|out| {
                 // A publisher's refusal is what `catalog-fetch` exits nonzero on, and a step
@@ -156,6 +157,7 @@ impl Builtin {
                     format,
                 },
                 writer,
+                &crate::env::Env::process(),
             )
             .map(drop),
         }

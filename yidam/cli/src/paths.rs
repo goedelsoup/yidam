@@ -88,7 +88,16 @@ pub fn repo_root() -> Result<PathBuf> {
 /// included `<abs>/repo`, and a directory holding no corpus read that repository and exited 0.
 /// A root that is printed is printed normalized under either spelling.
 pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
-    let from_env = Env::process().path(&env::ROOT);
+    resolve_root_in(explicit, &Env::process())
+}
+
+/// [`resolve_root`] against an environment passed in (#2241).
+///
+/// The decision is this function's. [`resolve_root`] only supplies the process's own
+/// environment, so a test names a `YIDAM_ROOT` without setting one on the process, and a
+/// caller that already holds an [`Env`] decides from the same snapshot it reads elsewhere.
+pub fn resolve_root_in(explicit: Option<&Path>, env: &Env) -> Result<PathBuf> {
+    let from_env = env.path(&env::ROOT);
     let Some(dir) = explicit.map(Path::to_path_buf).or(from_env) else {
         return repo_root();
     };
@@ -1384,5 +1393,80 @@ mod class_tests {
             "vendor/.yidam/corpus/person/ada.yml",
             "Person"
         ));
+    }
+}
+
+/// [`resolve_root_in`] decides from the flag and an environment it is handed (#2241), so each
+/// case below names its own `YIDAM_ROOT` and none touches the process's.
+#[cfg(test)]
+mod root_resolution_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn corpus() -> TempDir {
+        let tmp = TempDir::new().unwrap();
+        std::fs::create_dir(tmp.path().join(".yidam")).unwrap();
+        tmp
+    }
+
+    fn named(dir: &Path) -> Env {
+        Env::of(&[(env::ROOT.name, dir.as_os_str())])
+    }
+
+    #[test]
+    fn the_variable_names_the_root_when_no_flag_does() {
+        let there = corpus();
+        let got = resolve_root_in(None, &named(there.path())).unwrap();
+        assert_eq!(got, named_root(there.path()));
+    }
+
+    /// A directory below the corpus resolves up to it, as it does under the flag.
+    #[test]
+    fn the_variable_resolves_up_to_the_corpus_above_it() {
+        let there = corpus();
+        let below = there.path().join("a/b");
+        std::fs::create_dir_all(&below).unwrap();
+        let got = resolve_root_in(None, &named(&below)).unwrap();
+        assert_eq!(got, named_root(there.path()));
+    }
+
+    #[test]
+    fn the_flag_beats_the_variable() {
+        let flagged = corpus();
+        let exported = corpus();
+        let got = resolve_root_in(Some(flagged.path()), &named(exported.path())).unwrap();
+        assert_eq!(got, named_root(flagged.path()));
+    }
+
+    /// The flag wins even where the variable names nothing readable: it is never consulted.
+    #[test]
+    fn the_flag_is_not_refused_for_what_the_variable_names() {
+        let flagged = corpus();
+        let empty = TempDir::new().unwrap();
+        let got = resolve_root_in(Some(flagged.path()), &named(empty.path())).unwrap();
+        assert_eq!(got, named_root(flagged.path()));
+    }
+
+    #[test]
+    fn a_variable_naming_no_corpus_is_refused_by_name() {
+        let empty = TempDir::new().unwrap();
+        let err = resolve_root_in(None, &named(empty.path()))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(&named_root(empty.path()).display().to_string()),
+            "{err}"
+        );
+    }
+
+    /// Blank is unset: the answer is the one an environment without the variable gets,
+    /// whatever checkout the test runs in.
+    #[test]
+    fn a_blank_variable_is_the_unnamed_root() {
+        let unnamed = resolve_root_in(None, &Env::default()).ok();
+        for blank in ["", " ", "\t \n"] {
+            let got = resolve_root_in(None, &Env::of(&[(env::ROOT.name, blank)])).ok();
+            assert_eq!(got, unnamed, "{blank:?}");
+        }
     }
 }
