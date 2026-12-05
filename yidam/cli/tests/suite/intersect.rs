@@ -2871,17 +2871,28 @@ fn the_reference_measure_counts_what_each_owner_holds() {
     );
 }
 
-/// The names a `.ont.yml` declares: its class, its properties and its edges.
-fn declared_names(text: &str) -> Vec<String> {
-    text.lines()
-        .filter_map(|l| {
-            let l = l.trim_start();
-            l.strip_prefix("class: ")
-                .or_else(|| l.strip_prefix("- name: "))
-                .or_else(|| l.strip_prefix("- relationship: "))
-        })
-        .map(|n| n.trim().to_string())
-        .collect()
+/// The names a `.ont.yml` declares: its class, its properties and its edges. Parsed rather than
+/// scanned by line, so a name written in flow style or quoted is still a name.
+fn declared_names(file: &str, text: &str) -> Vec<String> {
+    let schema: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(text).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let name = |v: &yidam_core::yaml::Value, what: &str| {
+        v.as_str()
+            .unwrap_or_else(|| panic!("{file}: {what} is not a string: {v:?}"))
+            .to_string()
+    };
+    let listed = |key: &str, field: &str| -> Vec<String> {
+        schema[key]
+            .as_sequence()
+            .into_iter()
+            .flatten()
+            .map(|item| name(&item[field], &format!("{key}[].{field}")))
+            .collect()
+    };
+    let mut names = vec![name(&schema["class"], "class")];
+    names.extend(listed("properties", "name"));
+    names.extend(listed("edges", "relationship"));
+    names
 }
 
 /// Whether `word` occurs in `text` delimited by characters a name cannot contain.
@@ -2898,6 +2909,12 @@ fn names_word(text: &str, word: &str) -> bool {
 /// property or a relationship of the inventory it is read against, and the inventory's schema
 /// declares none of the role's terms. Each side is written in its own vocabulary, and the
 /// binding is the only file that holds both.
+///
+/// The scan covers what a rule is evaluated from: everything under the role, and the `control`
+/// schema and nodes. It leaves out the objective, the catalog entry, the decisions and the
+/// skill on purpose. They are prose about the rules, and they name inventory terms to explain
+/// why the rules do not — `norms-name-the-role-not-the-inventory` quotes `compute-instance`,
+/// and the catalog weighs whether a network is an asset.
 #[test]
 fn the_reference_controls_name_no_inventory_term() {
     let root = crate::common::repo_root();
@@ -2907,7 +2924,7 @@ fn the_reference_controls_name_no_inventory_term() {
         crate::common::tracked_under(&root, "examples/cloud-inventory/.yidam/corpus/")
             .into_iter()
             .filter(|f| f.ends_with(".ont.yml"))
-            .flat_map(|f| declared_names(&read(&f)))
+            .flat_map(|f| declared_names(&f, &read(&f)))
             // Universal: every class in every example declares it, and so does the norm class.
             .filter(|n| n != "claim_tag")
             .collect();
@@ -3022,15 +3039,36 @@ fn renaming_an_inventory_class_and_its_binding_changes_no_row() {
 }
 
 /// The rule corpus checks itself with no inventory installed: every control over both
-/// fixtures, and `single-owner` fails the asset nobody holds.
+/// fixtures, and `single-owner` fails the asset nobody holds in `orphan` and the asset two
+/// owners hold in `shared`, and passes the other asset in each.
 #[test]
 fn the_reference_rule_corpus_checks_its_fixtures() {
     let example = crate::common::Example::materialize("fleet-controls");
     let said = intersect(&example.path(), &["check"]).ok().said();
     assert!(said.contains("passed"), "{said}");
-    let orphan = said
-        .split("control/single-owner")
+    let single_owner = said
+        .split("  control/single-owner\n")
         .nth(1)
         .unwrap_or_else(|| panic!("{said}"));
-    assert!(orphan.contains("asset/a2  violated"), "{said}");
+    // Each fixture's verdicts, from its heading to the next fixture's or to the blank line.
+    let fixture = |name: &str| -> Vec<String> {
+        single_owner
+            .split(&format!("    {name}:\n"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("no {name} under single-owner: {said}"))
+            .lines()
+            .take_while(|l| l.starts_with("      "))
+            .map(|l| l.trim().to_string())
+            .collect()
+    };
+    assert_eq!(
+        fixture("orphan"),
+        ["asset/a1  satisfied", "asset/a2  violated"],
+        "{said}"
+    );
+    assert_eq!(
+        fixture("shared"),
+        ["asset/a1  violated", "asset/a2  satisfied"],
+        "{said}"
+    );
 }
