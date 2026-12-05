@@ -9,7 +9,7 @@
   },
   "root": "<ROOT>",
   "range": "HEAD~1..HEAD",
-  "vocabulary": 8,
+  "vocabulary": 9,
   "introduced": 4,
   "aligned": 2,
   "findings": [

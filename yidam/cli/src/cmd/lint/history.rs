@@ -72,19 +72,33 @@ pub(crate) fn is_instance(path: &str) -> bool {
 /// `../class/x.yml` and `class/x.yml` the same edge. Resolved here exactly as
 /// [`super::checks::orphan_in`] resolves them, so the replay and the check cannot come to
 /// disagree about what points at what.
-fn targets_of(path: &str, content: &str) -> HashSet<String> {
+fn targets_of(links: &[(String, String)]) -> HashSet<String> {
+    links.iter().map(|(_, target)| target.clone()).collect()
+}
+
+/// The links a node declares, as `(relationship, target)` in the order the file wrote them.
+///
+/// The target is resolved as [`targets_of`] describes. A link that names no relationship
+/// carries an empty one, which is how the live corpus reads it. A link with no `target:` is
+/// dropped, as [`crate::corpus::Edges::build`] drops it.
+fn links_of(path: &str, content: &str) -> Vec<(String, String)> {
     let inst: crate::parse::CorpusInstance = match yidam_core::yaml::from_str(content) {
         Ok(i) => i,
         // A revision that does not parse contributes no edges. It was committed and the
         // corpus survived it; refusing to replay the history because one blob is malformed
         // would lose every date after it.
-        Err(_) => return HashSet::new(),
+        Err(_) => return Vec::new(),
     };
     inst.links
         .unwrap_or_default()
         .iter()
-        .filter_map(|l| l.target.as_ref())
-        .map(|t| crate::paths::slash(&resolve_target(Path::new(path), t)))
+        .filter_map(|l| {
+            let target = l.target.as_ref()?;
+            Some((
+                l.relationship.clone().unwrap_or_default(),
+                crate::paths::slash(&resolve_target(Path::new(path), target)),
+            ))
+        })
         .collect()
 }
 
@@ -311,6 +325,13 @@ pub(crate) struct Frame<'a> {
     pub ts: i64,
     /// Every instance node present, and the targets it points at.
     pub out: &'a HashMap<String, HashSet<String>>,
+    /// Every instance node present, and its links as `(relationship, target)`.
+    ///
+    /// [`Self::out`] with the relationship kept. `yidam fit` dates an undeclared relationship
+    /// by it (RFC-0080 §3), which a set of targets cannot answer.
+    pub links: &'a HashMap<String, Vec<(String, String)>>,
+    /// Every class file present, parsed as it stood at this commit, by class name.
+    pub classes: &'a BTreeMap<String, crate::corpus::Class>,
     /// Every instance node present, and its content at this commit.
     ///
     /// Borrowed from the one `cat-file --batch` the walk already ran, so carrying it costs a
@@ -381,6 +402,8 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
     // `out` — every insert and every removal touches both — so a frame cannot show a node
     // whose text is a previous revision's.
     let mut text: HashMap<String, &str> = HashMap::new();
+    // And their links with the relationship kept; `out` is this with it dropped.
+    let mut links: HashMap<String, Vec<(String, String)>> = HashMap::new();
     // The ontology as it stands, class by class, keyed by the `.ont.yml` stem — which is
     // what an instance's class resolves to, live and here.
     //
@@ -411,8 +434,11 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
                 if ch.status == b'D' {
                     out.remove(&ch.path);
                     text.remove(&ch.path);
+                    links.remove(&ch.path);
                 } else {
-                    out.insert(ch.path.clone(), targets_of(&ch.path, content()));
+                    let written = links_of(&ch.path, content());
+                    out.insert(ch.path.clone(), targets_of(&written));
+                    links.insert(ch.path.clone(), written);
                     text.insert(ch.path.clone(), content());
                     changed.insert(&ch.path);
                 }
@@ -454,6 +480,8 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
             sha: &c.sha,
             ts: c.ts,
             out: &out,
+            links: &links,
+            classes: &classes,
             text: &text,
             changed: &changed,
             claim_fields: &claim_fields,
@@ -737,17 +765,17 @@ mod tests {
     /// disagree with the check it explains.
     #[test]
     fn targets_resolve_relative_to_the_declaring_node() {
-        let t = targets_of(
+        let t = targets_of(&links_of(
             ".yidam/corpus/person/mick.yml",
             "class: person\nlinks:\n  - target: ../band/napalm.yml\n  - target: ../person.ont.yml\n",
-        );
+        ));
         assert!(t.contains(".yidam/corpus/band/napalm.yml"), "{t:?}");
         assert!(t.contains(".yidam/corpus/person.ont.yml"), "{t:?}");
     }
 
     #[test]
     fn an_unparseable_revision_contributes_no_edges() {
-        assert!(targets_of(".yidam/corpus/a/b.yml", "\tnot: [valid").is_empty());
+        assert!(links_of(".yidam/corpus/a/b.yml", "\tnot: [valid").is_empty());
     }
 
     // ── the replay ────────────────────────────────────────────────────────────

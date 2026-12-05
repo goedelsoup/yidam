@@ -2133,6 +2133,7 @@ matched no corpus name. It is null for every other tool, and it never holds the 
 | Command | What it does |
 |---|---|
 | `bench` | The committed goal set: anchored traversal against flat retrieval. `--budget`, `--scaling`, `--keyword` |
+| `fit` | Where each class and its instances have parted: what is authored and not declared, and declared and not used. `--class` |
 
 `--scaling` measures the arms that are functions of N, over generated corpora rather than this
 repository's own. It needs no index. The flat arm is constant in N, and is excluded by argument
@@ -2150,6 +2151,22 @@ that code. Nothing returned for another reason is a fail. The flat arm passes wh
 `retrieve` returns nothing, and fails under `--keyword` when it returns nodes. On the index
 route it has no verdict, because it returns the nearest nodes for any question. A negative
 goal is in none of the means. The summary counts these goals on a line of their own.
+
+`fit` reads the working tree and writes nothing. It exits zero whatever it finds. Each class
+gets four readings. `undeclared` lists the relationships its instances author that its
+`edges:` does not name. `unauthored` lists the `edges:` entries no link exercises.
+`uncarried` lists the `properties:` entries no instance carries. `edge_policy` is the fourth,
+and reads `unstated` where the class wrote none.
+
+Nothing in the report is a finding. A relationship under `undeclared` is one `lint` licenses
+wherever the class is `characteristic`. The report counts those and dates them. `since` is
+the commit the relationship has stood undeclared from, with the corpus-touching commits
+after it. It is left out where history cannot say: outside git, and in a shallow or partial
+clone.
+
+An unused declaration carries the `review` state `graph` reports for it. An `unattested`
+edge nothing authors is one somebody wrote and the corpus never took up. `--class` narrows
+the report to one class, and the totals with it.
 
 ## Deriving and maintaining a repository
 

@@ -519,6 +519,9 @@ edge is licensed depends on where its target resolves and no schema can see that
 
 ### Changing a class
 
+Read `yidam fit` first: it lists, per class, what the instances author and the class does not
+declare, and what the class declares and no instance uses.
+
 `yidam migrate` does both halves of a class change as one event:
 
 | Command | What it touches |

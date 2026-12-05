@@ -15,8 +15,8 @@
   "operational": 1,
   "entries": [
     {
-      "hash": "fcaed19fc42d0bee27a7ac815e1ff700800696d3",
-      "short": "fcaed19f",
+      "hash": "bb2c5521adc243ffe17301d18bb03f586826710e",
+      "short": "bb2c5521",
       "kind": "epistemic",
       "verb": "revise",
       "subject": "revise: the corpus carries a claim tag of each kind",
@@ -24,8 +24,8 @@
       "date": "2026-01-01T00:00:00Z"
     },
     {
-      "hash": "0878d39e203395c73b6b1ba593340dbc753da27c",
-      "short": "0878d39e",
+      "hash": "3e6b6a70d7d1f7d9917f105fb9d4162686df29a7",
+      "short": "3e6b6a70",
       "kind": "epistemic",
       "verb": "genesis",
       "subject": "genesis: reports fixture",

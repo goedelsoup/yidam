@@ -286,6 +286,14 @@ enum Command {
     Migrate(yidam::MigrateArgs),
     /// Measure the committed goal set: anchored traversal against flat retrieval
     Bench(yidam::BenchArgs),
+    /// Report where each class and its instances have parted: what is authored and not declared, and declared and not used
+    ///
+    /// Read-only, and it exits zero whatever it finds. For each class it lists the
+    /// relationships its instances author that the class does not declare, with how many
+    /// commits each has stood undeclared; the edges it declares that no link exercises; and
+    /// the properties it declares that no instance carries. `lint` is silent about the first
+    /// under `edge_policy: characteristic`, by design. This counts what `lint` may not refuse.
+    Fit(yidam::FitArgs),
     /// Search corpus nodes, fusing vector and keyword rankings — as `serve --mcp` does, in a shell
     ///
     /// Degrades to keyword search, saying why, when there is no index or this build cannot
@@ -753,6 +761,7 @@ fn run() -> Result<()> {
         Command::Propose(args) => args.run(),
         Command::Rename(args) => args.run(),
         Command::Bench(args) => args.run(),
+        Command::Fit(args) => args.run(),
         Command::Query(args) => args.run(),
         Command::Retrieve(args) => args.run(),
         Command::Pack(args) => args.run(),

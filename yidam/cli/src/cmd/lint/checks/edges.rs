@@ -66,6 +66,59 @@ pub const UNLICENSED_EDGE: CheckSpec = CheckSpec {
          checked.",
 };
 
+/// One link between instances whose relationship the authoring class does not declare.
+pub(crate) struct UndeclaredLink<'a> {
+    /// Index of the authoring node.
+    pub node: usize,
+    /// The authoring node's class.
+    pub class: &'a Class,
+    /// The relationship as written; empty when the link names none.
+    pub relationship: &'a str,
+    /// Index of the node the link lands on.
+    pub target: usize,
+}
+
+/// Every link between instances whose relationship the authoring class does not declare.
+///
+/// The predicate, and nothing about whether it is a finding. [`unlicensed_edge`] exempts a
+/// class that declares `characteristic` or no `edges:` at all, because a gate must not
+/// enforce a contract nobody wrote. `yidam fit` (RFC-0080) reports the same links with both
+/// exemptions lifted, because a report is not a gate. They read one predicate, so the two
+/// cannot disagree about which links are outside a declaration.
+///
+/// In node order, then the order the file wrote the links. A node whose class has no
+/// `.ont.yml` is skipped: there is no declaration to be outside of.
+pub(crate) fn undeclared_links<'a>(
+    nodes: &'a [Node],
+    edges: &'a Edges,
+    classes: &'a [Class],
+) -> Vec<UndeclaredLink<'a>> {
+    let by_name = classes_by_name(classes);
+    let mut found = Vec::new();
+    for (i, n) in nodes.iter().enumerate() {
+        let Some(class) = by_name.get(class_of(n).as_str()).copied() else {
+            continue;
+        };
+        for (edge, target) in edges.instance_links(i) {
+            let relationship = edge
+                .written_as(n)
+                .relationship
+                .as_deref()
+                .unwrap_or_default();
+            if class.edges.iter().any(|e| e.relationship == relationship) {
+                continue;
+            }
+            found.push(UndeclaredLink {
+                node: i,
+                class,
+                relationship,
+                target,
+            });
+        }
+    }
+    found
+}
+
 /// Edges between instances that the authoring class does not license.
 ///
 /// A relationship appearing in no declaration is either a typo or a verb the corpus coined
@@ -82,46 +135,33 @@ pub const UNLICENSED_EDGE: CheckSpec = CheckSpec {
 /// check zero times whichever way the default falls, so the permissive reading costs
 /// nothing that the strict one was buying.
 pub fn unlicensed_edge(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Check {
-    let by_name = classes_by_name(classes);
     let mut violations = Vec::new();
-    for (i, n) in nodes.iter().enumerate() {
-        let Some(class) = by_name.get(class_of(n).as_str()) else {
-            continue;
-        };
+    for link in undeclared_links(nodes, edges, classes) {
+        let (n, class, rel) = (&nodes[link.node], link.class, link.relationship);
         // Silence about the *edges* is still silence, exactly as before: a class with no
         // `edges:` has named no relationships, and a policy on an empty list bounds nothing.
         if class.edges.is_empty() || class.edge_policy == EdgePolicy::Characteristic {
             continue;
         }
-        for (edge, _) in edges.instance_links(i) {
-            let rel = edge
-                .written_as(n)
-                .relationship
-                .as_deref()
-                .unwrap_or_default();
-            if class.edges.iter().any(|e| e.relationship == rel) {
-                continue;
-            }
-            let v = Violation::new(
-                &n.rel,
-                format!(
-                    "`{}` is not a relationship `{}` declares{}",
-                    if rel.is_empty() { "(none)" } else { rel },
-                    class.rel,
-                    match class.edge_policy {
-                        EdgePolicy::Exhaustive => ", whose vocabulary is `exhaustive`",
-                        // Names the way out, because the commonest reason to see this is a
-                        // corpus that coins verbs on purpose and has never been asked to
-                        // say so.
-                        _ => " — declare it, or set `edge_policy:` on the class",
-                    }
-                ),
-            );
-            violations.push(match class.edge_policy {
-                EdgePolicy::Exhaustive => v.at(Severity::Error),
-                _ => v,
-            });
-        }
+        let v = Violation::new(
+            &n.rel,
+            format!(
+                "`{}` is not a relationship `{}` declares{}",
+                if rel.is_empty() { "(none)" } else { rel },
+                class.rel,
+                match class.edge_policy {
+                    EdgePolicy::Exhaustive => ", whose vocabulary is `exhaustive`",
+                    // Names the way out, because the commonest reason to see this is a
+                    // corpus that coins verbs on purpose and has never been asked to
+                    // say so.
+                    _ => " — declare it, or set `edge_policy:` on the class",
+                }
+            ),
+        );
+        violations.push(match class.edge_policy {
+            EdgePolicy::Exhaustive => v.at(Severity::Error),
+            _ => v,
+        });
     }
     Check::new(&UNLICENSED_EDGE, violations).spanning_links()
 }

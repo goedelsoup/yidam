@@ -1,6 +1,6 @@
 # RFC-0080 — A class reads its fit from what its instances carry
 
-- **Status:** Draft
+- **Status:** Implemented
 - **Commands:** `fit`
 - **Track:** I63
 - **Relates to:**
@@ -8,17 +8,18 @@
     answers, and #2130, the epic whose measurement it has to reproduce.
   - RFC-0078 (a declaration reads its review state from history). Its `review` is derived for
     every declaration and read by no report about fit. This RFC is a reader of it (§4).
-  - RFC-0001 (the report contract). `fit --json` is a report under that contract: a schema
-    entry and a golden (§7).
+  - RFC-0001 (the report contract). `fit --format json` is a report under that contract: a
+    schema entry and a golden (§7).
   - [`docs/post-genesis-measurement.md`](../post-genesis-measurement.md), for two rules this
     RFC keeps: a state is reported with how long it has held, and a norm is measured before
     anything gates on it.
 - **Versioning layers touched:**
   - **CLI.** One command, `yidam fit`, and two rows in `cohort` (§6). No lint check, no
     severity and no flag on an existing command.
-  - **Reports.** `report.schema.json` gains the `fit` report, with a golden pair.
-  - **MCP contract, SDKs, parity, class schema, prelude.** None. No `.ont.yml` key is added
-    and no prelude sentence changes.
+  - **Reports.** `report.schema.json` gains the `fit` report, with a golden pair. The
+    `classes` key it shares with `graph` becomes a `oneOf` (§5).
+  - **Prelude.** `GRAPH.md` gains one sentence (§7). No rule changes.
+  - **MCP contract, SDKs, parity, class schema.** None. No `.ont.yml` key is added.
   - **The bump.** Minor for the CLI. A derived repository owes nothing on upgrade.
 - **Downstream reference case:**
   - The nineteen local derivations measured for #2130 on 2026-12-03: about 26,900 commits,
@@ -112,8 +113,11 @@ Each half is in the tree. Nothing joins them into an answer about one class.
 ```sh
 yidam fit                # every class the corpus owns
 yidam fit --class gage   # one class
-yidam fit --json
+yidam fit --format json
 ```
+
+`--format` is the flag every report takes. A class the corpus does not declare is refused,
+and the refusal lists the classes there are. That is the command's only failure.
 
 It reads the working tree, as `lint` and `graph` do, and git history for §3 and §4 only. It
 writes nothing. It exits zero whatever it finds: there is no `--strict`, because a verdict
@@ -127,8 +131,9 @@ It reads the classes the corpus owns. A class installed from a dependency under
 Every reading is stated against a predicate the tree already runs, so `fit` and `lint`
 cannot come to disagree about what a declaration covers.
 
-**`edge_policy`.** One of `exhaustive`, `characteristic` or `unstated`, with
-`declares_edges` beside it, as `licensed_edges` already spells it. A class with an empty
+**`edge_policy`.** One of `exhaustive`, `characteristic` or `unstated`: the words `yidam
+schema` publishes for the key. `declares_edges` is beside it, as `licensed_edges` spells that
+one. A class with an empty
 `edges:` has named no relationships. Its instances' links are listed under `undeclared`
 like any other, and `declares_edges: false` is what tells a reader the list is the class's
 whole vocabulary rather than its overflow.
@@ -275,6 +280,16 @@ JSON carries the same facts, with full object names:
 `edge_policy` and `review.state` are plain strings in the schema, for the reason RFC-0078 §5
 gives: a later word must not stop a reader working.
 
+An absent fact is an absent key, never a null. An `unauthored` row leaves out `target` when
+the entry names none, and `direction` when the entry states none. The text prints the
+writer commit cut to eight characters, and the JSON carries it whole.
+
+`graph` already publishes a top-level `classes`, holding class definitions. The schema keeps
+one key and makes its items a `oneOf`: a definition has a `label`, and a fit row has an
+`edge_policy`. A typed reader narrows on the field it needs.
+
+With `--class`, `totals` cover the class listed and nothing else.
+
 The `totals` are the #2130 table for one corpus. A relationship declared at both ends is two
 `edges:` entries on two classes, and `unauthored_edges` counts entries: the report is about
 declarations, and a declaration is what a person would delete.
@@ -288,9 +303,14 @@ the sentence it reads, both from `GRAPH.md` §"Changing a class":
 | `id` | Statement | Reads |
 |---|---|---|
 | `class-change-argued` | "The **argument** — why the class was wrong — belongs in `.yidam/decisions/`" | of the commits after the root that change a class file, how many add or change a file under `.yidam/decisions/` in the same commit |
-| `migration-recorded` | "Each applied migration writes a record to `.yidam/migrations/` naming the operation" | of the commits that lead with `migrate:` and change a class file, how many add a file under `.yidam/migrations/` |
+| `migration-recorded` | "Each applied migration writes a record to `.yidam/migrations/` naming the operation" | of the commits that lead with `migrate:` and change a class file, how many touch a file under `.yidam/migrations/` |
 
 As measured for #2130, the first reads 56 of 182 and the second 0 of 12.
+
+As built, and run over the same nineteen on 2026-12-04, the rows read 57 of 183 and 0 of 12.
+A plain `git log --name-only` reading of the nineteen agrees with the rows. No class file
+changed in any of them after the first measurement, so the one commit is a difference in
+the scripts, and it is not explained here.
 
 The second row needs its reading stated, because the sentence is about the command. A
 hand-written `migrate:` commit broke no rule: no `yidam migrate` operation was applied. The
@@ -298,6 +318,13 @@ row measures **reach**: how much of the restructuring practice went through the 
 that writes the record. Zero of twelve is a finding about the command set, which is #2133,
 and not about twelve commits. `cohort` already reads a rule that lost everywhere as one
 finding about the rule.
+
+The second row counts a commit that touches the directory, where the first draft said
+"adds". A record is written once and not edited, so the two readings agree, and the commit
+reader `cohort` shares gives paths without a status.
+
+Both rows leave out merge commits, which list no paths. Each row is held only when every
+counted commit qualifies, and the evidence carries the ratio.
 
 Both rows are `unmeasurable` for a member with no such commit, and `vintage` for a member
 whose vendored `GRAPH.md` does not hold the sentence. No rate is normalised by age.
@@ -312,7 +339,8 @@ whose vendored `GRAPH.md` does not hold the sentence. No rate is normalised by a
   as `undeclared` are exactly the links `unlicensed-edge` reports. That is what keeps the
   shared predicate shared.
 - **Goldens.** `fit.json` and `fit.txt` in `reports/basic/expected`. The staged fixture has
-  to reach every new schema path: at least one row of each reading, and `since`.
+  to reach every new schema path: at least one row of each reading, and `since`. Its
+  uncarried property is declared `required: false`, so no gate finding joins the fixture.
 - **`cohort`.** The quote test in `tests/suite/cohort.rs` holds the two statements to
   `GRAPH.md`.
 - **Prose.** The CLI reference gains the command under "Measuring the corpus", and
@@ -342,7 +370,7 @@ whose vendored `GRAPH.md` does not hold the sentence. No rate is normalised by a
 A derived repository owes nothing. No authored file changes and no finding appears in any
 gate. The command is new, so no existing output moves.
 
-`cohort --json` gains two entries in its norm list. A reader that iterates the list reads
+`cohort --format json` gains two entries in its norm list. A reader that iterates the list reads
 them, and one that looks a norm up by `id` is unaffected.
 
 The release note says what the command is for and that it gates nothing. No upgrade note is
@@ -374,8 +402,10 @@ owed.
 - **Crediting a declaration at either end.** `GRAPH.md` has `migrate edge` rewrite "the
   declaration at both ends", and the #2130 scripts credited either. `unlicensed-edge` reads
   the authoring class alone. Two predicates for one word is how a report and a gate drift,
-  so `fit` takes the gate's. Its counts will differ a little from #2130's: read the gate's
-  way, the same nineteen hold 208 undeclared pairs over 2,219 links, against 214 over 2,250.
+  so `fit` takes the gate's. The draft of this RFC expected the counts to differ from
+  #2130's. As built they do not: the nineteen hold 214 undeclared pairs over 2,250 links.
+  `unauthored_edges` does differ, 114 against 65. #2130 counted an entry as used when any
+  link bore its relationship, and §2 also asks that the link join the two classes named.
 - **Keep the scripts.** They are three files outside the repository, they need Ruby and
   Python, and they cannot be run by the agent whose session-start hook reads `due`.
 

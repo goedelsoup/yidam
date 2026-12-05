@@ -193,9 +193,59 @@ fn redact(out: &str, root: &Path) -> String {
             &format!("\"commit\": \"{}\"", env!("YIDAM_BUILD_COMMIT")),
             "\"commit\": \"<COMMIT>\"",
         );
-    redact_features(&redact_review_commit(&redact_first_commit(
-        &redact_conditional_checks(&redacted),
+    redact_features(&redact_fit_text_commit(&redact_since_commit(
+        &redact_review_commit(&redact_first_commit(&redact_conditional_checks(&redacted))),
     )))
+}
+
+/// Collapse the `commit` inside every `since` object — the commit `fit` dates an undeclared
+/// relationship from — for [`redact_first_commit`]'s reason. The `date` and the `commits`
+/// count beside it stay: the runners fix the fixture's dates, and the count is the reading.
+/// That the commit is the right one is asserted against `git rev-parse` by `fit.rs`'s own
+/// tests (RFC-0080 §3).
+fn redact_since_commit(out: &str) -> String {
+    let (open, key) = ("\"since\": {", "\"commit\": \"");
+    let mut result = String::with_capacity(out.len());
+    let mut rest = out;
+    while let Some(start) = rest.find(open) {
+        let from = start + open.len();
+        let Some(at) = rest[from..].find(key) else {
+            break;
+        };
+        let after = from + at + key.len();
+        let end = after + rest[after..].find('"').unwrap_or(0);
+        result.push_str(&rest[..after]);
+        result.push_str("<SINCE_COMMIT>");
+        rest = &rest[end..];
+    }
+    result.push_str(rest);
+    result
+}
+
+/// The same commit as [`redact_review_commit`]'s, where `fit`'s text prints it: eight hex
+/// characters closing an indented row, after the review state. `log.txt` prints shas too and
+/// is left alone, because a log's rows *are* its commits; a `fit` row is about a declaration,
+/// and the sha beside it would move the golden whenever `stage.toml` changed.
+fn redact_fit_text_commit(out: &str) -> String {
+    let mut result = String::with_capacity(out.len());
+    for line in out.split_inclusive('\n') {
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let sha = body.len().checked_sub(8).filter(|&at| {
+            body.starts_with("    ")
+                && body.is_char_boundary(at)
+                && body[..at].ends_with(' ')
+                && body[at..].bytes().all(|b| b.is_ascii_hexdigit())
+        });
+        match sha {
+            Some(at) => {
+                result.push_str(&body[..at]);
+                result.push_str("<REVIEW_COMMIT>");
+                result.push_str(&line[body.len()..]);
+            }
+            None => result.push_str(line),
+        }
+    }
+    result
 }
 
 /// Drop the checks whose *presence* in the report depends on the build, so one golden is the
@@ -369,6 +419,9 @@ const COMMANDS: &[(&str, &[&str])] = &[
     // server to write the file, which is `mcp_serve.rs`'s to run.
     ("record", &["record"]),
     ("graph", &["graph"]),
+    // Read-only and whole-corpus, as `graph` is. The fixture reaches the `unauthored` arm on
+    // its own: `concept` declares `depends-on`, and the one link authoring it dangles.
+    ("fit", &["fit"]),
     // A plan, not a rename: the golden must not mutate the fixture the other goldens read.
     (
         "rename",

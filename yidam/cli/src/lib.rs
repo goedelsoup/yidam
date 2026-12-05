@@ -194,7 +194,7 @@ pub use cmd::{
     CatalogFetchArgs, CatalogProfileArgs, CatalogReconcileArgs, CheckDiffArgs, CloneArgs,
     ClusterArgs, CohortArgs, CorpusIndexArgs, CountArgs, CoversArgs, CratesIndexArgs, CycleArgs,
     DecisionsLogArgs, DeriveArgs, DiffArgs, DispatchArgs, DoctorArgs, DueArgs, EmbedArgs,
-    EstimateArgs, ExportArgs, ExportOptions, FormatArg, GatesArgs, GatherArgs, GraphArgs,
+    EstimateArgs, ExportArgs, ExportOptions, FitArgs, FormatArg, GatesArgs, GatherArgs, GraphArgs,
     GraphCheckArgs, HookArgs, HookEvent, ImportArgs, IndexBuildArgs, IndexPushArgs,
     IndexStatusArgs, IndexVerifyArgs, InitArgs, IntersectArgs, KutenArgs, LineCitation,
     LineFragment, LintArgs, LintCheck, LintViolation, LogArgs, MigrateArgs, ModelArgs,

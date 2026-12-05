@@ -69,6 +69,12 @@
           "relationship": "measured-by",
           "resolved": "concept/low-flow.yml",
           "exists": true
+        },
+        {
+          "target": "../concept/low-flow.yml",
+          "relationship": "calibrated-against",
+          "resolved": "concept/low-flow.yml",
+          "exists": true
         }
       ]
     }
@@ -150,6 +156,17 @@
           "description": "The operator's identifier for this station.",
           "required": false,
           "omission": "reported",
+          "review": {
+            "state": "unattested",
+            "commit": "<REVIEW_COMMIT>"
+          }
+        },
+        {
+          "name": "operator",
+          "type": "string",
+          "description": "Who maintains the station.",
+          "required": false,
+          "omission": "licensed",
           "review": {
             "state": "unattested",
             "commit": "<REVIEW_COMMIT>"

@@ -38,7 +38,9 @@ import type { Envelope, Older, Present, Row } from './reports.ts'
 // names the fields it reads and takes their types from the generated envelope.
 
 type SchemaNode = Row<'nodes'>
-type SchemaClass = Row<'classes'>
+// `classes` is shared with `fit`, whose class row is a fit and not a definition: the
+// definition is the branch that has a `label`.
+type SchemaClass = Extract<Row<'classes'>, { label: string }>
 
 /**
  * `resolved` is corpus-relative, resolved by the CLI, and **empty** when it lands outside the

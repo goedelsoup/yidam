@@ -328,10 +328,10 @@ pub const GROUPS: &[Group] = &[
         commands: &[r("serve").short(), r("record")],
     },
     Group {
-        // Its own group rather than beside the gates: `bench` measures and does not gate,
+        // Its own group rather than beside the gates: `bench` and `fit` measure and do not gate,
         // and a measurement filed under "exit nonzero on a problem" would be read as one.
         title: "Measuring the corpus",
-        commands: &[r("bench")],
+        commands: &[r("bench"), r("fit")],
     },
     Group {
         title: "Deriving and maintaining a repository",

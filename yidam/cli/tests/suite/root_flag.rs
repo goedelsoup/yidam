@@ -113,6 +113,7 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     // envelope to carry a root. It is the command #428 measured in place, and
     // `example_corpus.rs` still measures that; what is checked here is only the refusal.
     ("export", &["--format", "graphml"], Tell::Names),
+    ("fit", &["--format", "json"], Tell::Envelope),
     ("gates", &[], Tell::Writes("README.md")),
     ("routes", &[], Tell::Writes("AGENTS.md")),
     ("graph", &["--format", "json"], Tell::Envelope),

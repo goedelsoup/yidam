@@ -203,7 +203,7 @@ amendment.)*
 > — [`tools.rs:1665-1667`](../../yidam/cli/src/cmd/serve/tools.rs#L1665-L1667)
 
 and the VS Code extension declines to parse corpus YAML rather than become "a second
-implementation of `parse_node`" ([`graph.ts:100-101`](../../yidam/editors/vscode/src/graph.ts#L100-L101)),
+implementation of `parse_node`" ([`graph.ts:102-103`](../../yidam/editors/vscode/src/graph.ts#L102-L103)),
 which describes a function that would not have parsed it either.
 
 This matters to Phase 3 beyond bookkeeping. The record says the format question was settled; the

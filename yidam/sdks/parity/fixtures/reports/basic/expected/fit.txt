@@ -1,0 +1,14 @@
+fit: 2 classes, 4 instances, 5 links between instances
+     1 undeclared relationship over 1 link · 1 edge nothing authors
+     1 property nothing carries · 1 class with edge_policy unstated
+
+concept  (unstated, declares edges · 3 instances, 3 links)
+  edge_policy is unstated
+  declared edges nothing authors
+    out depends-on -> concept   unattested <REVIEW_COMMIT>
+
+gauge  (characteristic, declares edges · 1 instance, 2 links)
+  undeclared relationships
+    calibrated-against  1 link from 1 node, onto concept   since 2026-01-01, 2 commit(s)
+  declared properties nothing carries
+    operator   unattested <REVIEW_COMMIT>

@@ -1,5 +1,5 @@
-83d2e7ea  [O]  regen: REGEN blocks refreshed
-fcaed19f  [E]  revise: the corpus carries a claim tag of each kind
-0878d39e  [E]  genesis: reports fixture
+ddeb411e  [O]  regen: REGEN blocks refreshed
+bb2c5521  [E]  revise: the corpus carries a claim tag of each kind
+3e6b6a70  [E]  genesis: reports fixture
 
 3 commit(s): 2 epistemic, 1 operational

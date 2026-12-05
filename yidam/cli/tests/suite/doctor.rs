@@ -695,7 +695,15 @@ fn a_re_vendor_asks_whether_the_ontology_stated_its_contract() {
     let tmp = fixture();
     let bin = bin_dir();
 
-    // The fixture answers `required:` on one class and states no `edge_policy:` anywhere.
+    // The warning is for an ontology in which no class states `edge_policy:`. The fixture
+    // answers `required:` on one class, and since `fit` reads it too (#2131) `gauge` states a
+    // policy, so that one line is taken out first to make the ontology that never answered.
+    const POLICY: &str = "edge_policy: characteristic\n";
+    let gauge = tmp.path().join(".yidam/corpus/gauge.ont.yml");
+    let text = std::fs::read_to_string(&gauge).unwrap();
+    assert_eq!(text.matches("edge_policy:").count(), 1, "{text}");
+    std::fs::write(&gauge, text.replace(POLICY, "")).unwrap();
+
     let out = run_vendor_line(tmp.path(), bin.path());
     assert!(out.contains("warn  contract"), "{out}");
     assert!(out.contains("`edge_policy:`"), "{out}");
@@ -703,7 +711,7 @@ fn a_re_vendor_asks_whether_the_ontology_stated_its_contract() {
     for class in ["concept", "gauge"] {
         let path = tmp.path().join(format!(".yidam/corpus/{class}.ont.yml"));
         let mut text = std::fs::read_to_string(&path).unwrap();
-        text.push_str("edge_policy: characteristic\n");
+        text.push_str(POLICY);
         std::fs::write(&path, text).unwrap();
     }
     let out = run_vendor_line(tmp.path(), bin.path());
