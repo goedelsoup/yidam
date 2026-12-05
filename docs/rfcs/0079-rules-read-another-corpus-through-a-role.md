@@ -547,13 +547,18 @@ keyed by a token outside the selection is a rule failure, as it is for a verdict
 value that is exactly a token is read back as the node it names, so a measure may answer with
 a node. `Computed::summary` is carried into the report as the norm's summary.
 
+A row the report cannot hold is the rule failure `malformed-row`: a second row for one token,
+a signal with no name or a name said twice, or a value that is empty, unrepresentable or not
+finite. The same holds for a summary entry.
+
 Signal names are scoped to the norm in the report. Nothing is committed in the first version,
 so the corpus-wide uniqueness `Signals::load` enforces on `.yidam/computed/` does not apply.
 
 **A build without the engine.** `calculators-gluon` is outside the default feature set. A
 binary built without it reports the measure as `declined`, with the reason naming the
 feature, in the way `yidam run` already declines a gluon step. A declined measure is not a
-failure and yields no rows. `intersect check` prints it on its own line, so a rule corpus
+failure and yields no rows. The norm's row carries the reason in a `declined` field, in place
+of `quantities`. `intersect check` prints it on its own line, so a rule corpus
 that checks its measures in a light build can see that it did not.
 
 ### 8. The law

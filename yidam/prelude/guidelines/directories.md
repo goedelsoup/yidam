@@ -467,8 +467,8 @@ A rule corpus's norms, written in a vocabulary of the role's own, one directory 
 
 **What belongs here:** `<role>/role.toml` naming the norm class, the property holding each
 norm's query, and the role's classes, properties and relationships; `<role>/fixtures/*.toml`,
-small subjects in the role's terms; and each norm's `.rego` judge and `_test.rego`. `yidam
-intersect check` runs every norm against every fixture.
+small subjects in the role's terms; and each norm's `.rego` judge, `_test.rego` and `.glu`
+measure. `yidam intersect check` runs every norm against every fixture.
 
 ---
 

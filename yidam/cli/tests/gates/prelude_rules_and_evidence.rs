@@ -634,7 +634,11 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **Raised to 21,793 when a norm could name a Rego module to judge what it selects (#2119,
 /// RFC-0079 Phase 3).** The delta is **6 words in `directories.md`**: the `.rego` judge and its
 /// `_test.rego` in the roles section. 21,787 + 6 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_793;
+///
+/// **Raised to 21,795 when a norm's `measures` script was evaluated (#2120, RFC-0079 Phase 4).**
+/// The delta is **2 words in `directories.md`**: the `.glu` measure in the same sentence.
+/// 21,793 + 2 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_795;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

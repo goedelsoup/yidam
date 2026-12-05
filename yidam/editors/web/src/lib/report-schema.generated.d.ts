@@ -3326,6 +3326,18 @@ export interface IntersectNorm {
    * One row per node in `applies_to`, sorted, where the norm names a `judges` module and it obeyed the law. Absent on a norm with no `judges` module, and on one whose module failed: that norm is under `failures`.
    */
   verdicts?: IntersectVerdict[];
+  /**
+   * Sorted by node and then name, where the norm names a `measures` script and it obeyed the law. A selected node the script said nothing of has no row. Absent on a norm with no `measures` script, on one whose script failed (that norm is under `failures`), and on one this binary declined.
+   */
+  quantities?: IntersectQuantity[];
+  /**
+   * The script's own summary, sorted by name. Absent when it is empty.
+   */
+  summary?: IntersectSummary[];
+  /**
+   * Why this binary did not evaluate the norm's `measures` script: it was built without the `calculators-gluon` feature, and the sentence names it. Not a failure, and it changes no exit code. Absent where the script was evaluated. A consumer MUST NOT read a declined norm as one with no quantities.
+   */
+  declined?: string;
 }
 /**
  * What a norm's `judges` module said of one node the norm selected (RFC-0079 §6).
@@ -3342,6 +3354,39 @@ export interface IntersectVerdict {
    * `violated` never changes the exit code: it is a finding about the subject, not a failure of the command.
    */
   verdict: "satisfied" | "violated" | "undetermined";
+}
+/**
+ * One named quantity a norm's `measures` script gave a node the norm selected (RFC-0079 §7).
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_quantity".
+ */
+export interface IntersectQuantity {
+  /**
+   * The node id, in the subject's own names.
+   */
+  node: string;
+  /**
+   * The quantity's name. It is the norm's own: it is written under the norm and is not a corpus-wide signal name.
+   */
+  name: string;
+  /**
+   * Text, an integer, a number or a flag. A text that named a node is written as that node's id, in the subject's own names.
+   */
+  value: string | number | boolean;
+}
+/**
+ * One entry of a `measures` script's summary: about the norm's whole selection and no one node.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_summary".
+ */
+export interface IntersectSummary {
+  name: string;
+  /**
+   * Text, an integer, a number or a flag. A text that named a node is written as that node's id, in the subject's own names.
+   */
+  value: string | number | boolean;
 }
 /**
  * Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.
@@ -3374,7 +3419,7 @@ export interface IntersectGap {
   nodes?: string[];
 }
 /**
- * A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node (RFC-0079 §6, §8). A failure fails both commands.
+ * A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node; or its `measures` script that failed, which gives no quantity (RFC-0079 §6 to §8). A failure fails both commands.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_failure".
@@ -3389,16 +3434,16 @@ export interface IntersectFailure {
    */
   norm: string;
   /**
-   * The query that was refused: the norm's `selects` as written, or its translation into the subject's terms. For a `judges` module that failed, the module's path in the rule corpus.
+   * The query that was refused: the norm's `selects` as written, or its translation into the subject's terms. For a `judges` module or a `measures` script that failed, the file's path in the rule corpus.
    */
   query: string;
   /**
-   * The query checker's refusal code, or a judge's: `does-not-compile`, `wrong-package`, `denied-builtin`, `evaluation-failed`, `not-a-set`, `token-outside-selection`, `verdict-in-both`, `token-collision`, `test-failed` or `intersection-not-equivariant`.
+   * The query checker's refusal code, or a judge's or a measure's: `does-not-compile`, `wrong-package`, `denied-builtin`, `evaluation-failed`, `not-a-set`, `token-outside-selection`, `verdict-in-both`, `malformed-row`, `token-collision`, `test-failed` or `intersection-not-equivariant`.
    */
   code: string;
   message: string;
   /**
-   * Under `roles[]`: the fixture the role's check was reading when the norm's judge failed. Absent otherwise.
+   * Under `roles[]`: the fixture the role's check was reading when the norm's judge or measure failed. Absent otherwise.
    */
   fixture?: string;
   /**
@@ -3406,11 +3451,11 @@ export interface IntersectFailure {
    */
   rule?: string;
   /**
-   * `intersection-not-equivariant` only: the variation whose verdicts differed from the baseline's. `tokens`: a second seed. `order`: the second order. `unbound-nodes`: nodes of a class the binding does not bind, added beside every bound node.
+   * `intersection-not-equivariant` only: the variation whose verdicts or quantities differed from the baseline's. `tokens`: a second seed. `order`: the second order. `unbound-nodes`: nodes of a class the binding does not bind, added beside every bound node.
    */
   variation?: "tokens" | "order" | "unbound-nodes";
   /**
-   * `intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict differed.
+   * `intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict or quantity differed, or `summary` where a measure's summary did.
    */
   row?: string;
 }
@@ -3446,6 +3491,18 @@ export interface IntersectRole {
        * As `norms[].verdicts`, for the fixture.
        */
       verdicts?: IntersectVerdict[];
+      /**
+       * As `norms[].quantities`, for the fixture.
+       */
+      quantities?: IntersectQuantity[];
+      /**
+       * As `norms[].summary`, for the fixture.
+       */
+      summary?: IntersectSummary[];
+      /**
+       * As `norms[].declined`, for the fixture.
+       */
+      declined?: string;
     }[];
   }[];
   failures: IntersectFailure[];

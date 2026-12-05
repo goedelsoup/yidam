@@ -18,7 +18,8 @@
 //! properties is fixed by the serialisation and is not one of the things [`Order`] varies.
 //! What it varies is every list: the nodes, each node's links, and `selected`.
 //!
-//! RFC-0079 Phase 4 reads the same reduct for `measures`.
+//! A `measures` script reads the same reduct, as the value its entry point is applied to:
+//! [`Reduct::to_corpus`] writes these nodes and nothing more.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -90,6 +91,79 @@ impl Reduct {
                 })).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         })
+    }
+
+    /// The document as the `Corpus` a `measures` script is applied to (RFC-0079 §7).
+    ///
+    /// The same nodes [`Self::to_json`] writes, in the same order, in the record RFC-0042's
+    /// arm already reads: a node's `id` is its token, its `class` the role class, and a link's
+    /// `resolved` the token it lands on. A label, a description, a link's written target and a
+    /// reference are empty, because the reduct holds none. The selection arrives as
+    /// `signals`: one row per selected token, carrying `selected = true`.
+    #[cfg(feature = "calculators-gluon")]
+    pub fn to_corpus(&self, role: &RoleFile) -> crate::gluon_arm::marshal::Corpus {
+        use crate::gluon_arm::marshal;
+        marshal::Corpus {
+            nodes: self
+                .nodes
+                .iter()
+                .map(|n| marshal::NodeView {
+                    id: n.token.clone(),
+                    class: n.class.clone(),
+                    label: String::new(),
+                    description: String::new(),
+                    properties: n
+                        .properties
+                        .iter()
+                        .map(|(key, value)| marshal::Property {
+                            key: key.clone(),
+                            value: marshal::signal_read(value),
+                        })
+                        .collect(),
+                    links: n
+                        .links
+                        .iter()
+                        .map(|(relationship, to)| marshal::Link {
+                            target: String::new(),
+                            relationship: relationship.clone(),
+                            resolved: Some(to.clone()),
+                        })
+                        .collect(),
+                    references: Vec::new(),
+                    malformed: false,
+                })
+                .collect(),
+            // The role's classes, which are the rule corpus's own words and not the subject's.
+            classes: role
+                .classes
+                .iter()
+                .map(|(name, decl)| marshal::ClassView {
+                    name: name.clone(),
+                    description: decl.description.clone(),
+                    properties: decl
+                        .properties
+                        .iter()
+                        .map(|(name, p)| marshal::ClassProperty {
+                            name: name.clone(),
+                            kind: p.r#type.clone(),
+                            required: false,
+                            prose: false,
+                        })
+                        .collect(),
+                })
+                .collect(),
+            signals: self
+                .selected
+                .iter()
+                .map(|t| marshal::Row {
+                    node: t.clone(),
+                    values: vec![marshal::Signal {
+                        name: "selected".to_string(),
+                        value: marshal::Value::Flag(true),
+                    }],
+                })
+                .collect(),
+        }
     }
 }
 
@@ -427,5 +501,73 @@ mod tests {
             .clone();
         assert_eq!(holder["properties"], json!({"kind": "owner"}));
         assert_eq!(holder["links"], json!([{"relationship": "owns", "to": t}]));
+    }
+
+    /// The `Corpus` a measure reads is the document a judge reads: the same nodes in the
+    /// same order, and nothing the JSON form leaves out.
+    #[cfg(feature = "calculators-gluon")]
+    #[test]
+    fn the_corpus_a_measure_reads_is_the_document_a_judge_reads() {
+        use crate::gluon_arm::marshal::Value;
+
+        for order in [Order::First, Order::Second] {
+            let (r, j) = reduct(SEEDS[0], order);
+            let c = r.to_corpus(&role());
+            let nodes = j["nodes"].as_array().expect("nodes");
+            assert_eq!(c.nodes.len(), nodes.len());
+            for (view, json) in c.nodes.iter().zip(nodes) {
+                assert_eq!(json["id"], json!(view.id));
+                assert_eq!(json["class"], json!(view.class));
+                let properties: Vec<(&str, &Value)> = view
+                    .properties
+                    .iter()
+                    .map(|p| (p.key.as_str(), &p.value))
+                    .collect();
+                let written: Vec<(&str, Value)> = json["properties"]
+                    .as_object()
+                    .expect("properties")
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), Value::Text(v.as_str().expect("text").into())))
+                    .collect();
+                assert_eq!(
+                    properties,
+                    written.iter().map(|(k, v)| (*k, v)).collect::<Vec<_>>()
+                );
+                let links: Vec<Json> = view
+                    .links
+                    .iter()
+                    .map(|l| {
+                        // The reduct holds no written target, so a link is its resolved end.
+                        assert_eq!(l.target, "");
+                        json!({"relationship": l.relationship, "to": l.resolved})
+                    })
+                    .collect();
+                assert_eq!(json["links"], json!(links));
+                assert_eq!(view.label, "");
+                assert_eq!(view.description, "");
+                assert!(view.references.is_empty());
+                assert!(!view.malformed);
+            }
+            let classes: Vec<&str> = c.classes.iter().map(|k| k.name.as_str()).collect();
+            assert_eq!(classes, ["holder", "thing"]);
+        }
+    }
+
+    /// The selection reaches a measure as `signals`, and as nothing else.
+    #[cfg(feature = "calculators-gluon")]
+    #[test]
+    fn the_signals_a_measure_reads_are_exactly_the_selection() {
+        use crate::gluon_arm::marshal::Value;
+
+        let (r, _) = reduct(SEEDS[0], Order::First);
+        let c = r.to_corpus(&role());
+        let rows: Vec<&str> = c.signals.iter().map(|row| row.node.as_str()).collect();
+        assert_eq!(rows, r.selected());
+        assert_eq!(rows, [token(SEEDS[0], "asset/mill")]);
+        for row in &c.signals {
+            assert_eq!(row.values.len(), 1);
+            assert_eq!(row.values[0].name, "selected");
+            assert_eq!(row.values[0].value, Value::Flag(true));
+        }
     }
 }

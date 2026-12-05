@@ -123,7 +123,7 @@
         "code",
         "message"
       ],
-      "description": "A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node (RFC-0079 \u00a76, \u00a78). A failure fails both commands.",
+      "description": "A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node; or its `measures` script that failed, which gives no quantity (RFC-0079 \u00a76 to \u00a78). A failure fails both commands.",
       "properties": {
         "layer": {
           "type": "string",
@@ -135,18 +135,18 @@
         },
         "query": {
           "type": "string",
-          "description": "The query that was refused: the norm's `selects` as written, or its translation into the subject's terms. For a `judges` module that failed, the module's path in the rule corpus."
+          "description": "The query that was refused: the norm's `selects` as written, or its translation into the subject's terms. For a `judges` module or a `measures` script that failed, the file's path in the rule corpus."
         },
         "code": {
           "type": "string",
-          "description": "The query checker's refusal code, or a judge's: `does-not-compile`, `wrong-package`, `denied-builtin`, `evaluation-failed`, `not-a-set`, `token-outside-selection`, `verdict-in-both`, `token-collision`, `test-failed` or `intersection-not-equivariant`."
+          "description": "The query checker's refusal code, or a judge's or a measure's: `does-not-compile`, `wrong-package`, `denied-builtin`, `evaluation-failed`, `not-a-set`, `token-outside-selection`, `verdict-in-both`, `malformed-row`, `token-collision`, `test-failed` or `intersection-not-equivariant`."
         },
         "message": {
           "type": "string"
         },
         "fixture": {
           "type": "string",
-          "description": "Under `roles[]`: the fixture the role's check was reading when the norm's judge failed. Absent otherwise."
+          "description": "Under `roles[]`: the fixture the role's check was reading when the norm's judge or measure failed. Absent otherwise."
         },
         "rule": {
           "type": "string",
@@ -158,11 +158,11 @@
             "order",
             "unbound-nodes"
           ],
-          "description": "`intersection-not-equivariant` only: the variation whose verdicts differed from the baseline's. `tokens`: a second seed. `order`: the second order. `unbound-nodes`: nodes of a class the binding does not bind, added beside every bound node."
+          "description": "`intersection-not-equivariant` only: the variation whose verdicts or quantities differed from the baseline's. `tokens`: a second seed. `order`: the second order. `unbound-nodes`: nodes of a class the binding does not bind, added beside every bound node."
         },
         "row": {
           "type": "string",
-          "description": "`intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict differed."
+          "description": "`intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict or quantity differed, or `summary` where a measure's summary did."
         }
       }
     },
@@ -185,6 +185,56 @@
             "undetermined"
           ],
           "description": "`violated` never changes the exit code: it is a finding about the subject, not a failure of the command."
+        }
+      }
+    },
+    "intersect_quantity": {
+      "type": "object",
+      "required": [
+        "node",
+        "name",
+        "value"
+      ],
+      "description": "One named quantity a norm's `measures` script gave a node the norm selected (RFC-0079 \u00a77).",
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "The node id, in the subject's own names."
+        },
+        "name": {
+          "type": "string",
+          "description": "The quantity's name. It is the norm's own: it is written under the norm and is not a corpus-wide signal name."
+        },
+        "value": {
+          "type": [
+            "string",
+            "integer",
+            "number",
+            "boolean"
+          ],
+          "description": "Text, an integer, a number or a flag. A text that named a node is written as that node's id, in the subject's own names."
+        }
+      }
+    },
+    "intersect_summary": {
+      "type": "object",
+      "required": [
+        "name",
+        "value"
+      ],
+      "description": "One entry of a `measures` script's summary: about the norm's whole selection and no one node.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "string",
+            "integer",
+            "number",
+            "boolean"
+          ],
+          "description": "Text, an integer, a number or a flag. A text that named a node is written as that node's id, in the subject's own names."
         }
       }
     },
@@ -325,6 +375,24 @@
             "$ref": "#/$defs/intersect_verdict"
           },
           "description": "One row per node in `applies_to`, sorted, where the norm names a `judges` module and it obeyed the law. Absent on a norm with no `judges` module, and on one whose module failed: that norm is under `failures`."
+        },
+        "quantities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_quantity"
+          },
+          "description": "Sorted by node and then name, where the norm names a `measures` script and it obeyed the law. A selected node the script said nothing of has no row. Absent on a norm with no `measures` script, on one whose script failed (that norm is under `failures`), and on one this binary declined."
+        },
+        "summary": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_summary"
+          },
+          "description": "The script's own summary, sorted by name. Absent when it is empty."
+        },
+        "declined": {
+          "type": "string",
+          "description": "Why this binary did not evaluate the norm's `measures` script: it was built without the `calculators-gluon` feature, and the sentence names it. Not a failure, and it changes no exit code. Absent where the script was evaluated. A consumer MUST NOT read a declined norm as one with no quantities."
         }
       }
     },
@@ -449,6 +517,24 @@
                         "$ref": "#/$defs/intersect_verdict"
                       },
                       "description": "As `norms[].verdicts`, for the fixture."
+                    },
+                    "quantities": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/intersect_quantity"
+                      },
+                      "description": "As `norms[].quantities`, for the fixture."
+                    },
+                    "summary": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/intersect_summary"
+                      },
+                      "description": "As `norms[].summary`, for the fixture."
+                    },
+                    "declined": {
+                      "type": "string",
+                      "description": "As `norms[].declined`, for the fixture."
                     }
                   }
                 }
