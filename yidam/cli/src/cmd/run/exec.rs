@@ -454,7 +454,7 @@ fn scrubbed(names: impl Iterator<Item = String>, auth: &[String]) -> Vec<String>
     names
         .filter(|n| {
             SCRUBBED_PREFIXES.iter().any(|p| n.starts_with(p))
-                || n == crate::cmd::serve::http::TOKEN_VAR
+                || n == crate::cmd::serve::TOKEN_VAR
                 || auth.iter().any(|a| a == n)
         })
         .collect()

@@ -217,8 +217,8 @@ pub(crate) fn protocol_version_well_formed(v: &str) -> bool {
             .all(|p| p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// The environment variable a bearer token is read from (#939).
-pub(crate) const TOKEN_VAR: &str = "YIDAM_SERVE_TOKEN";
+/// The environment variable a bearer token is read from (#939), declared ungated in `serve`.
+pub(crate) use super::TOKEN_VAR;
 
 /// A token's SHA-256. What the server keeps instead of the token itself.
 pub(crate) type TokenDigest = [u8; 32];
