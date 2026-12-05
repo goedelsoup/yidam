@@ -566,9 +566,10 @@ fn remote_state(
         .unwrap_or_else(|| crate::embedding::DEFAULT_MODEL.to_string());
     let model_file = local.map(|c| c.model_file.clone());
 
-    let creds = crate::vault::creds::resolve_scope(&crate::vault::creds::index_scope(), |k| {
-        std::env::var(k).ok()
-    })
+    let creds = crate::vault::creds::resolve_scope(
+        &crate::vault::creds::index_scope(),
+        &crate::env::Env::process(),
+    )
     .context("the remote index declared in `[index.remote]` needs credentials")?;
 
     Ok(Some(remote::RemoteState {

@@ -24,6 +24,7 @@
 use std::path::Path;
 
 use super::{Actor, Clock, State};
+use crate::env::{self, Env};
 use crate::provenance::{base_release, release_version, MANIFEST};
 
 const Q: &str = "How many releases has the origin cut past this pin?";
@@ -155,15 +156,20 @@ const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The `GIT_SSH_COMMAND` to run with, or `None` to leave the user's ssh as configured.
 fn batch_ssh_command(root: &Path) -> Option<String> {
     let set = |s: Option<String>| s.filter(|s| !s.trim().is_empty());
-    let configured = set(std::env::var("GIT_SSH_COMMAND").ok()).or_else(|| {
-        if set(std::env::var("GIT_SSH").ok()).is_some() {
-            // `GIT_SSH` loses to `GIT_SSH_COMMAND`, so setting one here would bypass it.
-            return Some(String::new());
-        }
-        set(crate::git::Git::new(root)
-            .args(["config", "core.sshCommand"])
-            .try_run())
-    });
+    let env = Env::process();
+    let configured = env
+        .string(&env::GIT_SSH_COMMAND)
+        .ok()
+        .flatten()
+        .or_else(|| {
+            if env.path(&env::GIT_SSH).is_some() {
+                // `GIT_SSH` loses to `GIT_SSH_COMMAND`, so setting one here would bypass it.
+                return Some(String::new());
+            }
+            set(crate::git::Git::new(root)
+                .args(["config", "core.sshCommand"])
+                .try_run())
+        });
     let ssh = match configured {
         None => "ssh".to_string(),
         Some(s) if s.is_empty() => return None,

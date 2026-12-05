@@ -42,6 +42,7 @@ use super::fetch::{select, staging};
 use super::member;
 use super::record;
 use crate::cmd::operational::{Commit, Writer};
+use crate::env::Env;
 use crate::parse::{
     parse_frontmatter, ArtifactOrigin, ArtifactReading, CatalogArtifact, CatalogLocation,
     TEXT_READING,
@@ -402,7 +403,7 @@ pub(crate) fn extract_in(
     let cache = if opts.dry_run {
         None
     } else {
-        Some(Cache::resolve(|k| std::env::var(k).ok())?)
+        Some(Cache::resolve(&Env::process())?)
     };
 
     let packs = sources::load(&root)?;

@@ -90,7 +90,7 @@ pub fn index_push(root: Option<&std::path::Path>, dry_run: bool, create: bool) -
     let (vectors, truncated) = to_vectors(&rows, &corpus, &commit)?;
     let witness = request::witness(contract)?;
 
-    let creds = creds::resolve_scope(&creds::index_scope(), |k| std::env::var(k).ok())?;
+    let creds = creds::resolve_scope(&creds::index_scope(), &crate::env::Env::process())?;
     let client = Client::new(remote.clone(), creds)?;
     let session = Session::new(&client);
 

@@ -112,7 +112,7 @@ pub(super) fn push_derived(
         // Passed over, but not without a word: the same push without `--commit` reads
         // `YIDAM_ROOT`, so a loop that sets it per site would otherwise pack this checkout's
         // artifacts on every iteration and exit 0 each time.
-        let named = std::env::var_os(crate::paths::ROOT_VAR).filter(|v| !v.is_empty());
+        let named = crate::env::Env::process().path(&crate::env::ROOT);
         if named.is_some() {
             let there = resolve_root(None)?;
             let same = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
@@ -122,9 +122,9 @@ pub(super) fn push_derived(
                      `{}` names another ({}).\n  Run `yidam vault push --commit` from that \
                      repository, or unset `{}`.",
                     here.display(),
-                    crate::paths::ROOT_VAR,
+                    crate::env::ROOT.name,
                     there.display(),
-                    crate::paths::ROOT_VAR,
+                    crate::env::ROOT.name,
                 );
             }
         }

@@ -83,7 +83,7 @@ pub use s3::{S3Store, SignedRequest, MAX_SINGLE_PUT};
 pub fn credentials_available(vault: &str) -> anyhow::Result<String> {
     #[cfg(feature = "vault-s3")]
     {
-        creds::resolve(vault, |k| std::env::var(k).ok()).map(|p| p.origin())
+        creds::resolve(vault, &crate::env::Env::process()).map(|p| p.origin())
     }
     #[cfg(not(feature = "vault-s3"))]
     {
@@ -103,7 +103,7 @@ pub fn credentials_available(vault: &str) -> anyhow::Result<String> {
 pub fn credential_principal(vault: &str) -> Option<String> {
     #[cfg(feature = "vault-s3")]
     {
-        creds::resolve(vault, |k| std::env::var(k).ok())
+        creds::resolve(vault, &crate::env::Env::process())
             .ok()
             .map(|p| p.principal())
     }

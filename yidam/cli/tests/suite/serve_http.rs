@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 
 use crate::common;
 
-const TOKEN_VAR: &str = "YIDAM_SERVE_TOKEN";
+const TOKEN_VAR: &str = yidam::env::SERVE_TOKEN.name;
 
 fn contract_dir() -> PathBuf {
     repo_root().join("yidam/sdks/parity/mcp")

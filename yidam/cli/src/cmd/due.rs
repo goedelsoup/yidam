@@ -1232,7 +1232,7 @@ pub(crate) fn read_clocks_with(
             &deps,
             &cfg.coverage,
             today,
-            crate::vault::Cache::resolve(|k| std::env::var(k).ok())
+            crate::vault::Cache::resolve(&crate::env::Env::process())
                 .ok()
                 .as_ref(),
         ),

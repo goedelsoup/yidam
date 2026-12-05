@@ -2,9 +2,7 @@ use anyhow::{Context, Result};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// The environment variable that names a corpus root when `--root` does not. See
-/// [`resolve_root`].
-pub const ROOT_VAR: &str = "YIDAM_ROOT";
+use crate::env::{self, Env};
 
 /// The repository this process stands in, for a command that **commits** — and for the few
 /// readers whose question is that one: which repository a path a person reads is relative
@@ -90,9 +88,7 @@ pub fn repo_root() -> Result<PathBuf> {
 /// included `<abs>/repo`, and a directory holding no corpus read that repository and exited 0.
 /// A root that is printed is printed normalized under either spelling.
 pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
-    let from_env = std::env::var_os(ROOT_VAR)
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
+    let from_env = Env::process().path(&env::ROOT);
     let Some(dir) = explicit.map(Path::to_path_buf).or(from_env) else {
         return repo_root();
     };

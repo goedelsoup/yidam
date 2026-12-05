@@ -789,7 +789,7 @@ impl<'a> Input<'a> {
 
     pub(crate) fn quotation_checks(&self) -> &quotations::Checks {
         self.quotation_checks.get_or_init(|| {
-            let cache = crate::vault::Cache::resolve(|k| std::env::var(k).ok()).ok();
+            let cache = crate::vault::Cache::resolve(&crate::env::Env::process()).ok();
             quotations::checks(
                 self.nodes(),
                 &self.quotations(),

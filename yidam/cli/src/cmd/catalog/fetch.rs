@@ -36,6 +36,7 @@ use super::record;
 use super::superseded;
 use super::transport::{self, Policy, Session};
 use crate::cmd::operational::{Commit, Writer};
+use crate::env::Env;
 use crate::parse::{parse_frontmatter, ArtifactOrigin, CatalogArtifact, CatalogLocation};
 use crate::paths::yidam_catalog_dir;
 use crate::sources::manifest::Paginate;
@@ -861,8 +862,8 @@ pub(crate) fn fetch_in(
     let catalog = yidam_catalog_dir(&root);
     let entries = select(&catalog, opts.entry.as_deref())?;
     let vaults = crate::vault::resolve(&crate::config::load_yidam_config(&root)?.vault, &root)?;
-    let cache = Cache::resolve(|k| std::env::var(k).ok())?;
-    let env = |k: &str| std::env::var(k).ok();
+    let env = Env::process();
+    let cache = Cache::resolve(&env)?;
     let contact = transport::contact(&env).map_err(anyhow::Error::msg)?;
     let packs = Enabled::load(&root)?;
     // The archive's own spacing and contact come from the pack that declares `wayback:`, so a
@@ -1327,7 +1328,7 @@ mod tests {
             bindings: &o.bind,
             packs: &Enabled::default(),
             contact: None,
-            env: &|_| None,
+            env: &Env::default(),
         };
         plan_locations(locs, &ctx, o)
     }

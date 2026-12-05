@@ -124,7 +124,7 @@ pub(super) fn check_vault(root: &Path) -> Answer {
         );
     }
 
-    let cache = match crate::vault::Cache::resolve(|k| std::env::var(k).ok()) {
+    let cache = match crate::vault::Cache::resolve(&crate::env::Env::process()) {
         Ok(c) => c,
         Err(e) => {
             return Answer::warn(

@@ -455,7 +455,7 @@ fn fetch_into(
 
 /// The cache this machine uses.
 fn cache() -> Result<Cache> {
-    Cache::resolve(|k| std::env::var(k).ok())
+    Cache::resolve(&crate::env::Env::process())
 }
 
 /// The vaults this repository declares, checked for coherence.

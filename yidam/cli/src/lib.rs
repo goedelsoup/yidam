@@ -64,6 +64,7 @@ mod derive;
 pub mod embed_config;
 #[cfg(feature = "vector-read")]
 pub mod embedding;
+pub mod env;
 mod findings;
 pub mod git;
 /// The typed calculator arm (RFC-0042) — its vocabulary always, its engine behind a feature.

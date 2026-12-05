@@ -41,10 +41,6 @@ pub(crate) fn backed(state: &ServerState) -> bool {
     !transform::enabled(&state.packs).is_empty()
 }
 
-fn env(k: &str) -> Option<String> {
-    std::env::var(k).ok()
-}
-
 fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args[key]
         .as_str()
@@ -188,5 +184,5 @@ fn needs(state: &ServerState, r: &Resolved) -> Option<Needs> {
     transform::enabled(&state.packs)
         .into_iter()
         .find(|(p, _)| p.name == r.pack)
-        .map(|(_, m)| Needs::of(m, &env))
+        .map(|(_, m)| Needs::of(m, &crate::env::Env::process()))
 }

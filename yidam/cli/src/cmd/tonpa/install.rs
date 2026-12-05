@@ -3,7 +3,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::config::LockedPackage;
-use super::fetch_limits::{FetchLimits, IDLE_VAR, TOTAL_VAR};
+use super::fetch_limits::FetchLimits;
+use crate::env::{Env, FETCH_IDLE_SECS, FETCH_TOTAL_SECS};
 
 // ── fetch ─────────────────────────────────────────────────────────────────────
 
@@ -16,13 +17,14 @@ use super::fetch_limits::{FetchLimits, IDLE_VAR, TOTAL_VAR};
 /// than reqwest's own `timeout`, so the two failures are told apart by which one fired and not
 /// by the clock.
 pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
-    let limits = FetchLimits::from_env(&|k| std::env::var(k).ok()).map_err(anyhow::Error::msg)?;
+    let limits = FetchLimits::from_env(&Env::process())?;
     match tokio::time::timeout(limits.total, fetch_idle_bounded(url, limits.idle)).await {
         Ok(fetched) => fetched,
         Err(_) => bail!(
             "GET {url} timed out: the fetch took more than {} s in all (the whole-fetch limit); \
-             set {TOTAL_VAR} to allow longer",
-            limits.total.as_secs()
+             set {} to allow longer",
+            limits.total.as_secs(),
+            FETCH_TOTAL_SECS.name
         ),
     }
 }
@@ -30,9 +32,9 @@ pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
 async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
     let idle_error = || {
         anyhow::anyhow!(
-            "GET {url} timed out: no bytes for {} s (the idle limit); set {IDLE_VAR} to wait \
-             longer",
-            idle.as_secs()
+            "GET {url} timed out: no bytes for {} s (the idle limit); set {} to wait longer",
+            idle.as_secs(),
+            FETCH_IDLE_SECS.name
         )
     };
     let client = reqwest::Client::builder()

@@ -24,6 +24,7 @@ use anyhow::{bail, Context, Result};
 use super::receipt::{sha256, File};
 use crate::capabilities::{Capability, Run};
 use crate::cmd::propose::write::{git, TempIndex};
+use crate::env;
 use crate::kuten::glob_covers;
 use crate::table::{self, Declaration};
 
@@ -443,7 +444,7 @@ fn auth_vars(root: &Path) -> Vec<String> {
 /// The vault's per-name credentials, the index's, and the AWS SDK's own. A calculator reads
 /// what `reads` puts in its input tree; one that reached a bucket on the caller's credentials
 /// would be reading something no receipt records.
-pub(crate) const SCRUBBED_PREFIXES: &[&str] = &["AWS_", "YIDAM_VAULT_", "YIDAM_INDEX_"];
+pub(crate) const SCRUBBED_PREFIXES: &[&str] = env::CREDENTIAL_PREFIXES;
 
 /// The names in `names` a step's process must not inherit: every credential prefix, the serve
 /// token, and the installed packs' `auth` variables.
@@ -454,7 +455,7 @@ fn scrubbed(names: impl Iterator<Item = String>, auth: &[String]) -> Vec<String>
     names
         .filter(|n| {
             SCRUBBED_PREFIXES.iter().any(|p| n.starts_with(p))
-                || n == crate::cmd::serve::TOKEN_VAR
+                || n == env::SERVE_TOKEN.name
                 || auth.iter().any(|a| a == n)
         })
         .collect()
@@ -533,31 +534,31 @@ fn process(
     command
         .args(&argv[1..])
         .current_dir(inputs.dir.path())
-        .env("YIDAM_IN", inputs.dir.path())
-        .env("YIDAM_OUT", out.path())
-        .env("YIDAM_STEP", step)
-        .env("YIDAM_INPUT_COMMIT", commit)
+        .env(env::STEP_IN.name, inputs.dir.path())
+        .env(env::STEP_OUT.name, out.path())
+        .env(env::STEP.name, step)
+        .env(env::STEP_INPUT_COMMIT.name, commit)
         .envs(extra.iter().copied())
         .stdin(Stdio::null());
     // The child inherits this process's environment, and that environment holds the caller's
     // credentials: the AWS SDK's, the vault's, the index's, the serve token and every pack's
     // token. None of them is part of the step contract, and a vendored calculator is code the
     // caller did not write, so each is removed rather than handed on (#2237).
-    let parent = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned());
-    for name in scrubbed(parent, &inputs.auth_vars) {
+    let parent = env::Env::process();
+    for name in scrubbed(parent.names().map(str::to_string), &inputs.auth_vars) {
         command.env_remove(name);
     }
     // Removed and not merely left unset, because the process inherits this environment: a
     // `YIDAM_GRAPH` the caller happened to export would otherwise point a step at a file this
     // run did not write, which is the one thing the isolation exists to make impossible.
     match &inputs.resolved {
-        Some(r) => command.env("YIDAM_GRAPH", &r.path),
-        None => command.env_remove("YIDAM_GRAPH"),
+        Some(r) => command.env(env::STEP_GRAPH.name, &r.path),
+        None => command.env_remove(env::STEP_GRAPH.name),
     };
     // The same argument, for the table declarations (RFC-0059 §2.4).
     match &inputs.tables_file {
-        Some(t) => command.env("YIDAM_TABLES", &t.path),
-        None => command.env_remove("YIDAM_TABLES"),
+        Some(t) => command.env(env::STEP_TABLES.name, &t.path),
+        None => command.env_remove(env::STEP_TABLES.name),
     };
     let status = command
         .output()

@@ -29,11 +29,13 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::endpoint::CONTACT_VAR as CONTACT;
 use super::manifest::{Contact, Manifest, Scheme};
 use super::resolve::{Enabled, Refusal};
 use super::transform::{self, Draft};
 use super::Pack;
+use crate::env::Env;
+
+const CONTACT: &str = crate::env::CONTACT.name;
 
 /// The body a draft starts from when its pack's `entry.md` is blank.
 ///
@@ -98,9 +100,9 @@ pub struct AuthVar {
 }
 
 impl Needs {
-    /// Read the environment through `env`, so a test can hand it one.
-    pub fn of(m: &Manifest, env: &dyn Fn(&str) -> Option<String>) -> Self {
-        let set = |k: &str| env(k).is_some_and(|v| !v.trim().is_empty());
+    /// Read `env`, so a test can hand it one.
+    pub fn of(m: &Manifest, env: &Env) -> Self {
+        let set = |k: &str| env.named(k).is_some();
         Self {
             contact: match m.transport.contact {
                 Contact::Required => "required",
@@ -518,12 +520,8 @@ mod tests {
         .unwrap()
     }
 
-    fn env(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
-        move |k| {
-            vars.iter()
-                .find(|(n, _)| *n == k)
-                .map(|(_, v)| v.to_string())
-        }
+    fn env(vars: &[(&str, &str)]) -> Env {
+        Env::of(vars)
     }
 
     #[test]

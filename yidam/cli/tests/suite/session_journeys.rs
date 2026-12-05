@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 /// journey is a corpus walk; a second or two on a loaded machine.
 const WAIT: Duration = Duration::from_secs(30);
 
-const TOKEN_VAR: &str = "YIDAM_SERVE_TOKEN";
+const TOKEN_VAR: &str = yidam::env::SERVE_TOKEN.name;
 
 /// Lines from a child's pipe, delivered as they arrive, by a thread that ends at end of file.
 ///

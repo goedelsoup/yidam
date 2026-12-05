@@ -101,7 +101,7 @@ impl S3Store {
             endpoint,
             path_style,
         } = cfg.s3_place();
-        let creds = super::creds::resolve(vault, |k| std::env::var(k).ok())?;
+        let creds = super::creds::resolve(vault, &crate::env::Env::process())?;
         Ok(Self {
             location,
             region,

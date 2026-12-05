@@ -951,11 +951,12 @@ pub fn doctor(
     let only = selected(only)?;
     let root = crate::paths::resolve_root(root)?;
     let running = std::env::current_exe().ok();
-    let path_var = std::env::var_os("PATH");
+    let env = crate::env::Env::process();
+    let path_var = env.raw(&crate::env::PATH);
     let checks = diagnose(
         &root,
         running.as_deref(),
-        path_var.as_deref(),
+        path_var,
         crate::dates::today_days(),
         &only,
     );

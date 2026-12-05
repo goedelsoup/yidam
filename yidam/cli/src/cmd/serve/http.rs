@@ -56,6 +56,7 @@ use sha2::{Digest, Sha256};
 
 use super::oauth::{self, Verifier};
 use super::{Caller, ServerState};
+use crate::env::{Env, SERVE_TOKEN};
 
 /// The one endpoint path. The spec asks for a single one, so there is a single one; a request
 /// to any other path is told which it wanted rather than 404'd blankly.
@@ -246,10 +247,18 @@ fn digest(token: &str) -> TokenDigest {
 /// token that cannot travel in a header — a space or a control byte inside it — is refused,
 /// because no client could ever send it and every request would be a 401.
 pub(crate) fn token_source(
-    env: impl Fn(&str) -> Option<String>,
+    env: &Env,
     token_file: Option<&std::path::Path>,
 ) -> Result<Option<TokenDigest>> {
-    let from_env = env(TOKEN_VAR);
+    // Read raw: this is the one variable whose empty value is refused rather than unset.
+    let from_env = match env.raw(&SERVE_TOKEN) {
+        None => None,
+        Some(v) => Some(
+            v.to_str()
+                .with_context(|| format!("{TOKEN_VAR} is not valid UTF-8"))?
+                .to_string(),
+        ),
+    };
     let (raw, origin) = match (from_env, token_file) {
         (None, None) => return Ok(None),
         (Some(_), Some(path)) => anyhow::bail!(
@@ -1423,23 +1432,22 @@ mod tests {
 
     // ── where the token comes from ────────────────────────────────────────────
 
-    fn env_with(value: Option<&str>) -> impl Fn(&str) -> Option<String> + '_ {
-        move |k| {
-            (k == TOKEN_VAR)
-                .then(|| value.map(str::to_string))
-                .flatten()
+    fn env_with(value: Option<&str>) -> Env {
+        match value {
+            Some(v) => Env::of(&[(TOKEN_VAR, v)]),
+            None => Env::default(),
         }
     }
 
     #[test]
     fn no_source_means_no_token() {
-        assert_eq!(token_source(env_with(None), None).unwrap(), None);
+        assert_eq!(token_source(&env_with(None), None).unwrap(), None);
     }
 
     #[test]
     fn the_variable_is_read_and_trimmed() {
         assert_eq!(
-            token_source(env_with(Some("s3cret\n")), None).unwrap(),
+            token_source(&env_with(Some("s3cret\n")), None).unwrap(),
             Some(digest("s3cret"))
         );
     }
@@ -1451,7 +1459,7 @@ mod tests {
         let path = dir.path().join("token");
         std::fs::write(&path, "s3cret\n").unwrap();
         assert_eq!(
-            token_source(env_with(None), Some(&path)).unwrap(),
+            token_source(&env_with(None), Some(&path)).unwrap(),
             Some(digest("s3cret"))
         );
     }
@@ -1460,13 +1468,13 @@ mod tests {
     #[test]
     fn an_empty_token_is_refused_rather_than_read_as_off() {
         for value in ["", "   ", "\n"] {
-            let err = token_source(env_with(Some(value)), None).unwrap_err();
+            let err = token_source(&env_with(Some(value)), None).unwrap_err();
             assert!(err.to_string().contains("is empty"), "{value:?}: {err}");
         }
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("token");
         std::fs::write(&path, "\n").unwrap();
-        let err = token_source(env_with(None), Some(&path)).unwrap_err();
+        let err = token_source(&env_with(None), Some(&path)).unwrap_err();
         assert!(err.to_string().contains("is empty"), "{err}");
     }
 
@@ -1476,7 +1484,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("token");
         std::fs::write(&path, "other").unwrap();
-        let err = token_source(env_with(Some("s3cret")), Some(&path)).unwrap_err();
+        let err = token_source(&env_with(Some("s3cret")), Some(&path)).unwrap_err();
         assert!(err.to_string().contains("Use one"), "{err}");
     }
 
@@ -1485,7 +1493,7 @@ mod tests {
     fn a_token_no_header_can_carry_is_refused() {
         for value in ["two words", "tab\there", "caf\u{e9}"] {
             assert!(
-                token_source(env_with(Some(value)), None).is_err(),
+                token_source(&env_with(Some(value)), None).is_err(),
                 "{value:?} accepted"
             );
         }
@@ -1493,8 +1501,11 @@ mod tests {
 
     #[test]
     fn a_missing_token_file_is_an_error_not_no_token() {
-        let err =
-            token_source(env_with(None), Some(std::path::Path::new("/nonexistent/t"))).unwrap_err();
+        let err = token_source(
+            &env_with(None),
+            Some(std::path::Path::new("/nonexistent/t")),
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("cannot read"), "{err}");
     }
 

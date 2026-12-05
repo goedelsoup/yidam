@@ -21,6 +21,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 
+use crate::env::{self, Env};
 use crate::git::Git;
 
 /// Git LFS's switch for leaving each LFS file as its pointer. `core.hooksPath` stops hooks, not
@@ -74,7 +75,7 @@ pub fn rerun(root: Option<&Path>, args: Vec<OsString>) -> Result<()> {
         .arg("--root")
         .arg(&child_root)
         .current_dir(&scratch.path)
-        .env_remove(crate::paths::ROOT_VAR)
+        .env_remove(env::ROOT.name)
         .stdin(Stdio::null());
     for k in HOOK_LOCATION {
         cmd.env_remove(k);
@@ -225,7 +226,7 @@ fn toplevel(root: &Path) -> Result<PathBuf> {
 /// nothing of the person's (RFC-0070 §2). So it reads a copy, made beside the scratch
 /// worktrees under the git directory and removed before this returns.
 fn staged_tree(top: &Path) -> Result<String> {
-    let index = match std::env::var_os("GIT_INDEX_FILE").filter(|v| !v.is_empty()) {
+    let index = match Env::process().path(&env::GIT_INDEX_FILE) {
         // Git may hand a hook a path relative to the top level. Made absolute against it, so
         // a `--root` below the top level, or a hook that changed directory, does not move it.
         Some(index) => top.join(index),
