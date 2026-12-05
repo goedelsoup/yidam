@@ -73,6 +73,7 @@
 | (binary_id(yidam::suite) & test(=capability_run::lint_tells_a_scope_failure_from_a_shape_failure))
 | (binary_id(yidam::suite) & test(=cluster_run::a_typed_step_runs_in_a_pod_and_lands_with_its_receipt))
 | (binary_id(yidam::suite) & test(=intersect::a_measured_row_lands_resting_on_its_script))
+| (binary_id(yidam::suite) & test(=intersect::the_reference_measure_counts_what_each_owner_holds))
 | (binary_id(yidam::suite) & test(=intersect::typed::a_norm_may_be_judged_and_measured))
 | (binary_id(yidam::suite) & test(=intersect::typed::a_quantity_that_names_a_node_is_written_as_its_id))
 | (binary_id(yidam::suite) & test(=intersect::typed::a_row_keyed_by_a_token_outside_the_selection_is_a_rule_failure))

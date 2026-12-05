@@ -1,0 +1,33 @@
+# How this inventory fills the `fleet` role that fleet-controls' rules are written against.
+#
+# The rules say `asset`, `owner` and `holds`. This file says which of this corpus's classes
+# are which, and changes none of them. It is authored here, by the inventory, because only the
+# inventory knows that a network counts as an asset and that an instance writes its owner
+# from the instance's end.
+
+[subject]
+corpus = "."
+
+[[layers]]
+corpus = "fleet-controls"
+role = "fleet"
+
+# A role class is filled by a set of subject classes: a query over `asset` is a query over
+# both.
+[layers.classes]
+asset = ["compute-instance", "network"]
+owner = ["account"]
+
+# Properties are mapped per pair. `network` has no zone and no creation date, so `placement`
+# and `commissioned` are bound for instances only, and the report names that as a gap.
+[layers.properties.asset.compute-instance]
+placement = "zone"
+commissioned = "created"
+
+[layers.properties.owner.account]
+reference = "account_id"
+
+# The role writes `holds` from the owner. This corpus writes `owned-by` from the asset.
+[layers.relationships.holds]
+relationship = "owned-by"
+direction = "reversed"

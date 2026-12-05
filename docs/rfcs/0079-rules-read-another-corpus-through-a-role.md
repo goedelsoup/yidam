@@ -1,6 +1,6 @@
 # RFC-0079 — A corpus's rules read another corpus through a role (`intersect`)
 
-- **Status:** Accepted
+- **Status:** Implemented
 - **Commands:** `intersect check`, `intersect run`
 - **Surface:** `path examples/fleet-controls`
 - **Track:** I62
@@ -301,8 +301,8 @@ properties:
 
 ```text
 \corpus ->
-    // holdings: how many assets each owner holds. A sketch. The file Phase 5 lands is the
-    // one that has to typecheck.
+    // holdings: how many assets each owner holds. A sketch. The file Phase 5 landed,
+    // examples/fleet-controls/.yidam/roles/fleet/holdings.glu, is the one that typechecks.
     let held node =
         foldable.foldl
             (\k link ->
@@ -978,6 +978,10 @@ non-zero on a `violated` verdict, and an MCP tool.
    design. The law covers names and ids and says nothing about values (§5, §8). A binding
    could map a role's enumerated values to a subject's. Whether it should is unclear before
    the reference norms are written.
+   Phase 5 wrote them, and none of the three compares an enumerated value. They select by
+   class and by a date, and count and judge links. That is weak evidence for the follow-up
+   reading of the Falsifier's third paragraph and not a settlement of it: three norms from one
+   policy is a small sample.
 4. **Where does a landed record live, and what does a landed row assert?** Phase 8 decided,
    in the amendment: `.yidam/runs/intersect/<name>/record.json`, and a row is a receipt.
 5. **How is overlap between layers with no declared precedence shown?** §10 lists the nodes.
@@ -986,6 +990,9 @@ non-zero on a `violated` verdict, and an MCP tool.
    is what is tested on them. Expected rows would make a fixture a test of the norm as well.
    The `_test.rego` beside a module already does that for a verdict, and nothing does for a
    measure.
+   Phase 5 left the fixtures as inputs. The reference case's expected rows are asserted in
+   the CLI suite instead, which is the gap this question names: a rule corpus with no suite has
+   no test of its measure's number.
 7. **Should a rule be able to tell an unbound property from a missing value?** In §5 it
    cannot. Both are a node with no value, and the gap report tells them apart for the reader.
    A marker in the reduct would let a rule answer `undetermined` on purpose, at the cost of

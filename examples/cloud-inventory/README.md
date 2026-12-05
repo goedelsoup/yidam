@@ -41,6 +41,8 @@ conventions so the shape of a real inventory row is legible.
   warehouse/feeds/aws-config.yml
   capabilities.toml               declares the placement calculator
   capabilities/placement.sh
+  tonpa.toml                      fleet-controls, as a path dependency
+  intersections/controls.toml     how this inventory fills its fleet role
 ```
 
 ## A calculator over the inventory
@@ -54,3 +56,14 @@ here sit in a network their own account owns, so the table records no crossing.
 
 The script reads only `$YIDAM_GRAPH`, the resolved corpus `yidam run` hands it, so it needs
 `sh` and `awk` and nothing from either cloud.
+
+## Read against a rule corpus
+
+[`.yidam/intersections/controls.toml`](.yidam/intersections/controls.toml) binds this
+inventory to the `fleet` role of `examples/fleet-controls`, which
+[`.yidam/tonpa.toml`](.yidam/tonpa.toml) declares as a path dependency. `compute-instance` and
+`network` fill `asset`, `account` fills `owner`, and `owned-by` read backwards is `holds`.
+`yidam intersect run controls` then evaluates that corpus's three controls over these nodes.
+No class and no node here changed to make that work; the
+[controls walkthrough](../../docs/walkthroughs/controls-over-an-inventory.md) shows the run
+and the gaps it reports.

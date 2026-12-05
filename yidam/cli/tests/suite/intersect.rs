@@ -2710,3 +2710,365 @@ mod typed {
         assert!(norm_row(&report, "norm/settled").get("measure").is_none());
     }
 }
+
+// ── The reference case: `examples/fleet-controls` read against `examples/cloud-inventory` ──
+//
+// RFC-0079's Falsifier names this pair. The three controls are written in the `fleet` role's
+// vocabulary alone, and the inventory meets them through `.yidam/intersections/controls.toml`
+// and nothing else. These tests hold the example to that, against the tracked files.
+
+/// `examples/cloud-inventory` materialised, with `fleet-controls` beside it as its path
+/// dependency.
+fn inventory() -> crate::common::Example {
+    crate::common::Example::materialize("cloud-inventory")
+}
+
+fn controls_json(root: &Path) -> Value {
+    intersect(root, &["run", "controls", "--format", "json"])
+        .ok()
+        .json()
+}
+
+fn norm_of<'a>(report: &'a Value, name: &str) -> &'a Value {
+    report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["norm"] == name)
+        .unwrap_or_else(|| panic!("no {name} in {report:#}"))
+}
+
+/// Every control yields rows, through a binding that is unpinned because the layer is a live
+/// path dependency. `commissioning-review` is partial: `network` declares no creation date, so
+/// it is left unasked and the report says what that cost.
+#[test]
+fn the_reference_case_yields_rows_for_every_control() {
+    let example = inventory();
+    let report = controls_json(&example.path());
+
+    assert_eq!(report["subject"]["pin"], "local", "{report:#}");
+    assert_eq!(report["layers"][0]["corpus"], "fleet-controls");
+    assert_eq!(report["layers"][0]["pin"], "unpinned");
+    assert!(
+        report["failures"].as_array().unwrap().is_empty(),
+        "{report:#}"
+    );
+
+    assert_eq!(
+        applies(&report),
+        vec![
+            (
+                "control/commissioning-review".to_string(),
+                "partial".to_string(),
+                s(&["compute-instance/api-host", "compute-instance/build-runner"]),
+            ),
+            (
+                "control/holdings".to_string(),
+                "aligned".to_string(),
+                s(&["account/platform-prod", "account/workloads-prod"]),
+            ),
+            (
+                "control/single-owner".to_string(),
+                "aligned".to_string(),
+                s(&[
+                    "compute-instance/api-host",
+                    "compute-instance/build-runner",
+                    "network/platform-default",
+                    "network/workloads-main",
+                ]),
+            ),
+        ],
+        "{report:#}"
+    );
+    assert_eq!(
+        norm_of(&report, "control/commissioning-review")["unasked"],
+        serde_json::json!(["network"])
+    );
+
+    let verdicts: Vec<_> = norm_of(&report, "control/single-owner")["verdicts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["verdict"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(verdicts, vec!["satisfied"; 4], "{report:#}");
+
+    let gaps: Vec<_> = report["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| {
+            (
+                g["kind"].as_str().unwrap().to_string(),
+                g["term"].as_str().unwrap().to_string(),
+                g["subject_class"].as_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        gaps,
+        vec![
+            (
+                "unbound-term".to_string(),
+                "asset.commissioned".to_string(),
+                "network".to_string()
+            ),
+            (
+                "unbound-term".to_string(),
+                "asset.placement".to_string(),
+                "network".to_string()
+            ),
+        ],
+        "{report:#}"
+    );
+}
+
+/// In a build without the typed arm, `holdings` names its owners and declines the count.
+#[cfg(not(feature = "calculators-gluon"))]
+#[test]
+fn the_reference_measure_is_declined_without_the_typed_arm() {
+    let example = inventory();
+    let report = controls_json(&example.path());
+    let holdings = norm_of(&report, "control/holdings");
+    assert!(holdings["declined"].is_string(), "{holdings:#}");
+    assert!(holdings.get("quantities").is_none(), "{holdings:#}");
+}
+
+/// With it, each account answers for one instance and one network.
+#[cfg(feature = "calculators-gluon")]
+#[test]
+fn the_reference_measure_counts_what_each_owner_holds() {
+    let example = inventory();
+    let report = controls_json(&example.path());
+    let holdings = norm_of(&report, "control/holdings");
+    let quantities: Vec<_> = holdings["quantities"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{holdings:#}"))
+        .iter()
+        .map(|q| {
+            (
+                q["node"].as_str().unwrap().to_string(),
+                q["name"].as_str().unwrap().to_string(),
+                q["value"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        quantities,
+        vec![
+            (
+                "account/platform-prod".to_string(),
+                "assets_held".to_string(),
+                2
+            ),
+            (
+                "account/workloads-prod".to_string(),
+                "assets_held".to_string(),
+                2
+            ),
+        ],
+        "{holdings:#}"
+    );
+}
+
+/// The names a `.ont.yml` declares: its class, its properties and its edges. Parsed rather than
+/// scanned by line, so a name written in flow style or quoted is still a name.
+fn declared_names(file: &str, text: &str) -> Vec<String> {
+    let schema: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(text).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let name = |v: &yidam_core::yaml::Value, what: &str| {
+        v.as_str()
+            .unwrap_or_else(|| panic!("{file}: {what} is not a string: {v:?}"))
+            .to_string()
+    };
+    let listed = |key: &str, field: &str| -> Vec<String> {
+        schema[key]
+            .as_sequence()
+            .into_iter()
+            .flatten()
+            .map(|item| name(&item[field], &format!("{key}[].{field}")))
+            .collect()
+    };
+    let mut names = vec![name(&schema["class"], "class")];
+    names.extend(listed("properties", "name"));
+    names.extend(listed("edges", "relationship"));
+    names
+}
+
+/// Whether `word` occurs in `text` delimited by characters a name cannot contain.
+fn names_word(text: &str, word: &str) -> bool {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    text.match_indices(word).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].chars().next();
+        !before.is_some_and(is_name) && !after.is_some_and(is_name)
+    })
+}
+
+/// RFC-0079's Falsifier, first check: no control, and nothing in the role, names a class, a
+/// property or a relationship of the inventory it is read against, and the inventory's schema
+/// declares none of the role's terms. Each side is written in its own vocabulary, and the
+/// binding is the only file that holds both.
+///
+/// The scan covers what a rule is evaluated from: everything under the role, and the `control`
+/// schema and nodes. It leaves out the objective, the catalog entry, the decisions and the
+/// skill on purpose. They are prose about the rules, and they name inventory terms to explain
+/// why the rules do not — `norms-name-the-role-not-the-inventory` quotes `compute-instance`,
+/// and the catalog weighs whether a network is an asset.
+#[test]
+fn the_reference_controls_name_no_inventory_term() {
+    let root = crate::common::repo_root();
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+
+    let inventory_terms: Vec<String> =
+        crate::common::tracked_under(&root, "examples/cloud-inventory/.yidam/corpus/")
+            .into_iter()
+            .filter(|f| f.ends_with(".ont.yml"))
+            .flat_map(|f| declared_names(&f, &read(&f)))
+            // Universal: every class in every example declares it, and so does the norm class.
+            .filter(|n| n != "claim_tag")
+            .collect();
+    assert!(inventory_terms.contains(&"compute-instance".to_string()));
+    assert!(inventory_terms.contains(&"owned-by".to_string()));
+
+    let rule_files: Vec<String> =
+        crate::common::tracked_under(&root, "examples/fleet-controls/.yidam/")
+            .into_iter()
+            .filter(|f| f.contains("/.yidam/roles/") || f.contains("/.yidam/corpus/control"))
+            .collect();
+    assert!(rule_files.len() >= 8, "{rule_files:?}");
+    for file in &rule_files {
+        let text = read(file);
+        for term in &inventory_terms {
+            assert!(
+                !names_word(&text, term),
+                "{file} names `{term}`, a term of the inventory it is read against: a control \
+                 written in a subject's vocabulary is the failure RFC-0079's Falsifier names"
+            );
+        }
+    }
+
+    let role: toml::Table = toml::from_str(&read(
+        "examples/fleet-controls/.yidam/roles/fleet/role.toml",
+    ))
+    .unwrap();
+    let mut role_terms: Vec<String> = Vec::new();
+    for (class, decl) in role["classes"].as_table().unwrap() {
+        role_terms.push(class.clone());
+        if let Some(props) = decl.get("properties").and_then(|p| p.as_table()) {
+            role_terms.extend(props.keys().cloned());
+        }
+    }
+    role_terms.extend(role["relationships"].as_table().unwrap().keys().cloned());
+    for term in &role_terms {
+        assert!(
+            !inventory_terms.contains(term),
+            "the inventory's schema declares `{term}`, a term of the role: the binding was \
+             meant to be the only place the two vocabularies meet"
+        );
+    }
+}
+
+/// Every row of a report as one line: a norm's alignment and what it left unasked, each node
+/// it applies to with its verdict and quantities, and each gap. A set, because node ids sort by
+/// class name and a renamed class sorts somewhere else.
+fn rows(report: &Value) -> std::collections::BTreeSet<String> {
+    let mut rows = std::collections::BTreeSet::new();
+    for n in report["norms"].as_array().unwrap() {
+        let norm = n["norm"].as_str().unwrap();
+        rows.insert(format!(
+            "{norm} {} unasked={}",
+            n["alignment"], n["unasked"]
+        ));
+        for node in n["applies_to"].as_array().unwrap() {
+            rows.insert(format!("{norm} applies {node}"));
+        }
+        for v in n["verdicts"].as_array().into_iter().flatten() {
+            rows.insert(format!("{norm} verdict {} {}", v["node"], v["verdict"]));
+        }
+        for q in n["quantities"].as_array().into_iter().flatten() {
+            rows.insert(format!(
+                "{norm} quantity {} {}={}",
+                q["node"], q["name"], q["value"]
+            ));
+        }
+        for q in n["summary"].as_array().into_iter().flatten() {
+            rows.insert(format!("{norm} summary {}={}", q["name"], q["value"]));
+        }
+        if !n["declined"].is_null() {
+            rows.insert(format!("{norm} declined"));
+        }
+    }
+    for g in report["gaps"].as_array().unwrap() {
+        rows.insert(format!("gap {g}"));
+    }
+    rows
+}
+
+/// Renaming an inventory class, and the binding to match, changes no row but the renamed ids.
+#[test]
+fn renaming_an_inventory_class_and_its_binding_changes_no_row() {
+    let example = inventory();
+    let root = example.path();
+    let renamed = |text: &str| text.replace("compute-instance", "vm");
+    let before: std::collections::BTreeSet<String> = rows(&controls_json(&root))
+        .iter()
+        .map(|r| renamed(r))
+        .collect();
+
+    let corpus = root.join(".yidam/corpus");
+    let schema = std::fs::read_to_string(corpus.join("compute-instance.ont.yml")).unwrap();
+    std::fs::remove_file(corpus.join("compute-instance.ont.yml")).unwrap();
+    write(&root, ".yidam/corpus/vm.ont.yml", &renamed(&schema));
+    std::fs::rename(corpus.join("compute-instance"), corpus.join("vm")).unwrap();
+    for node in ["api-host", "build-runner"] {
+        let path = corpus.join(format!("vm/{node}.yml"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, renamed(&text)).unwrap();
+    }
+    let binding = root.join(".yidam/intersections/controls.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    std::fs::write(&binding, renamed(&text)).unwrap();
+
+    let after = rows(&controls_json(&root));
+    assert!(
+        after.iter().any(|r| r.contains("vm/api-host")),
+        "{after:#?}"
+    );
+    assert_eq!(after, before);
+}
+
+/// The rule corpus checks itself with no inventory installed: every control over both
+/// fixtures, and `single-owner` fails the asset nobody holds in `orphan` and the asset two
+/// owners hold in `shared`, and passes the other asset in each.
+#[test]
+fn the_reference_rule_corpus_checks_its_fixtures() {
+    let example = crate::common::Example::materialize("fleet-controls");
+    let said = intersect(&example.path(), &["check"]).ok().said();
+    assert!(said.contains("passed"), "{said}");
+    let single_owner = said
+        .split("  control/single-owner\n")
+        .nth(1)
+        .unwrap_or_else(|| panic!("{said}"));
+    // Each fixture's verdicts, from its heading to the next fixture's or to the blank line.
+    let fixture = |name: &str| -> Vec<String> {
+        single_owner
+            .split(&format!("    {name}:\n"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("no {name} under single-owner: {said}"))
+            .lines()
+            .take_while(|l| l.starts_with("      "))
+            .map(|l| l.trim().to_string())
+            .collect()
+    };
+    assert_eq!(
+        fixture("orphan"),
+        ["asset/a1  satisfied", "asset/a2  violated"],
+        "{said}"
+    );
+    assert_eq!(
+        fixture("shared"),
+        ["asset/a1  violated", "asset/a2  satisfied"],
+        "{said}"
+    );
+}

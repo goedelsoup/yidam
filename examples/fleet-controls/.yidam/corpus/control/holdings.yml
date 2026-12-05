@@ -1,0 +1,16 @@
+class: control
+label: holdings
+description: |
+  How many assets each owner answers for. A quantity, not a verdict: the policy sets no
+  ceiling, and the number is for the reviewer to read. [verified]
+properties:
+  selects: owner
+  measures: holdings.glu
+  claim_tag: verified
+links:
+  - target: ../control.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/fleet-ownership-policy.md
+    relationship: sourced-from
+  - target: ../objective/accountability.yml
+    relationship: serves
