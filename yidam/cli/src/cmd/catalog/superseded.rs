@@ -46,10 +46,12 @@
 //!
 //! # Computed from history, on each run
 //!
-//! Nothing is stored. The digests an entry held at each of its commits are read with
-//! `git show`, and only for entries whose working tree already holds two digests from one
-//! origin — every other entry is answered by one parse and no subprocess. Then one `git log`
-//! per such entry says which of its citing nodes have been touched since.
+//! Nothing is stored. History is read only for entries whose working tree already holds two
+//! digests from one origin, or a pinned read. Every other entry is answered by one parse. For
+//! the rest, the process count does not grow with the catalog (#2218): one `git log` over the
+//! catalog gives every entry's commits, one `cat-file` reads what each held, and one `git log`
+//! from HEAD says which citing nodes have been touched since. It used to be two `git log` per
+//! entry, which cost about three seconds of every `cycle` on a corpus with ninety such entries.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -341,90 +343,242 @@ pub(crate) fn latest_supersession(history: &[Revision]) -> Option<(&Revision, St
     latest
 }
 
-/// Every commit that touched the entry at `rel`, oldest first, with what it held then.
+/// One file changing in one commit of the catalog's history.
+struct CatalogChange {
+    /// The index of the commit in [`CatalogLog::commits`], newest first.
+    commit: usize,
+    /// The path a rename came from, when this change is one.
+    renamed_from: Option<String>,
+    /// The blob the commit left at the path; `None` for a deletion.
+    blob: Option<String>,
+}
+
+/// The catalog's history, read once for every entry (#2218).
 ///
-/// `--follow`, so a `rename` of the entry does not start its history over, and the path each
-/// commit printed is the one read back from it. A commit whose tree does not hold the file —
-/// the one that deleted it — contributes nothing rather than an empty set, which would read
-/// a later restore as every digest arriving at once.
+/// One `git log --raw -M` over the catalog directory, where this used to be one
+/// `git log --follow` per entry. That cost was two seconds of every `due` and `cycle` read on a
+/// corpus with ninety versioned entries, and it ran in `yidam hook stop` at the end of every turn.
+struct CatalogLog {
+    /// `(sha, day)` of each commit that touched the catalog, newest first.
+    commits: Vec<(String, i64)>,
+    /// Each path's changes, newest first, keyed by the path the commit left the file at.
+    by_path: HashMap<String, Vec<CatalogChange>>,
+}
+
+impl CatalogLog {
+    /// `None` when git cannot answer at all.
+    fn read(root: &Path, catalog: &str) -> Option<Self> {
+        // `core.quotepath=false` comes from the runner, so a non-ASCII path arrives as written.
+        let text = crate::git::Git::new(root)
+            .args(["log", "--raw", "--no-abbrev", "-M", "--format=C %H %ct"])
+            .paths([catalog])
+            .try_run()?;
+        let mut log = Self {
+            commits: Vec::new(),
+            by_path: HashMap::new(),
+        };
+        for line in text.lines() {
+            if let Some(head) = line.strip_prefix("C ") {
+                let mut f = head.split_whitespace();
+                let sha = f.next().unwrap_or_default().to_string();
+                let ct: i64 = f.next().and_then(|t| t.parse().ok()).unwrap_or_default();
+                log.commits.push((sha, ct.div_euclid(86_400)));
+            } else if let Some(rest) = line.strip_prefix(':') {
+                // :<srcmode> <dstmode> <srcsha> <dstsha> <status>\t<path>[\t<newpath>]
+                let mut cols = rest.split('\t');
+                let meta: Vec<&str> = cols.next().unwrap_or_default().split_whitespace().collect();
+                let (Some(dst_blob), Some(status), Some(first)) =
+                    (meta.get(3), meta.get(4), cols.next())
+                else {
+                    continue;
+                };
+                let Some(commit) = log.commits.len().checked_sub(1) else {
+                    continue;
+                };
+                let (path, renamed_from) = match (status.as_bytes().first(), cols.next()) {
+                    (Some(b'R'), Some(to)) => (to, Some(first.to_string())),
+                    // A copy leaves its source in place: the new path's history starts here.
+                    (Some(b'C'), Some(to)) => (to, None),
+                    _ => (first, None),
+                };
+                let blob = (*status != "D").then(|| (*dst_blob).to_string());
+                log.by_path
+                    .entry(path.to_string())
+                    .or_default()
+                    .push(CatalogChange {
+                        commit,
+                        renamed_from,
+                        blob,
+                    });
+            }
+        }
+        Some(log)
+    }
+
+    /// The commits that touched the entry now at `rel`, oldest first, with the blob each left.
+    ///
+    /// Walks back from `rel` and, at a rename, carries on from the path it came from, which is
+    /// what `--follow` did. A rename into the catalog from outside it reads as the entry's first
+    /// commit, because the log reads only the catalog; an entry is never kept anywhere else.
+    fn touches(&self, rel: &str) -> Vec<(usize, String)> {
+        let mut out = Vec::new();
+        let mut path = rel.to_string();
+        // Only commits older than the rename that led here, so a path reused after a move
+        // does not lend its later history to the entry that left it.
+        let mut older_than = None;
+        'follow: loop {
+            let Some(changes) = self.by_path.get(&path) else {
+                break;
+            };
+            for c in changes {
+                if older_than.is_some_and(|o| c.commit <= o) {
+                    continue;
+                }
+                if let Some(blob) = &c.blob {
+                    out.push((c.commit, blob.clone()));
+                }
+                if let Some(from) = &c.renamed_from {
+                    path.clone_from(from);
+                    older_than = Some(c.commit);
+                    continue 'follow;
+                }
+            }
+            break;
+        }
+        out.reverse();
+        out
+    }
+}
+
+/// Every commit that touched each entry in `rels`, oldest first, with what it held then.
 ///
-/// Each revision's text is read in one `cat-file` process for the whole history, not one
-/// `git show` per commit.
+/// A rename of the entry does not start its history over ([`CatalogLog::touches`]). A commit
+/// that deleted the file contributes nothing rather than an empty set, which would read a
+/// later restore as every digest arriving at once. A merge contributes nothing either, as it
+/// did under `--follow`: `log` prints no diff for one.
+///
+/// Every revision of every entry is read in one `cat-file` process.
 ///
 /// `None` when git cannot answer at all.
-fn history(root: &Path, rel: &str) -> Option<Vec<Revision>> {
-    let text = crate::git::Git::new(root)
-        .args(["log", "--follow", "--format=%x00%H %ct", "--name-only"])
-        .paths([rel])
-        .try_run()?;
-    let mut touched: Vec<(String, i64, String)> = Vec::new();
-    let mut current: Option<(String, i64)> = None;
-    for line in text.lines() {
-        if let Some(head) = line.strip_prefix('\0') {
-            let mut parts = head.split(' ');
-            let sha = parts.next().unwrap_or_default().to_string();
-            let ct: i64 = parts
-                .next()
-                .and_then(|t| t.parse().ok())
-                .unwrap_or_default();
-            current = Some((sha, ct.div_euclid(86_400)));
-            continue;
-        }
-        if line.trim().is_empty() {
-            continue;
-        }
-        if let Some((sha, day)) = current.take() {
-            touched.push((sha, day, line.to_string()));
-        }
-    }
-    touched.reverse();
-    let queries: Vec<crate::cmd::lint::pins::Query> = touched
+fn histories(root: &Path, catalog: &str, rels: &[String]) -> Option<Vec<Vec<Revision>>> {
+    let log = CatalogLog::read(root, catalog)?;
+    let touches: Vec<Vec<(usize, String)>> = rels.iter().map(|r| log.touches(r)).collect();
+    let mut shas: Vec<String> = touches
         .iter()
-        .map(|(commit, _, path)| crate::cmd::lint::pins::Query {
-            commit: commit.clone(),
-            path: path.clone(),
-            contents: true,
-        })
+        .flatten()
+        .map(|(_, blob)| blob.clone())
         .collect();
-    let answers = crate::cmd::lint::pins::resolve(root, &queries)?;
+    shas.sort();
+    shas.dedup();
+    let blobs = crate::cmd::lint::history::read_blobs(root, &shas);
+    let mut parsed: HashMap<&str, (Vec<CatalogArtifact>, Vec<CatalogLocation>)> = HashMap::new();
     Some(
-        touched
-            .into_iter()
-            .zip(answers)
-            .filter_map(|((commit, day, _), a)| {
-                let fm = parse_frontmatter(&a.text?);
-                Some(Revision {
-                    commit,
-                    day,
-                    artifacts: fm.artifacts.unwrap_or_default(),
-                    locations: fm.location.unwrap_or_default(),
-                })
+        touches
+            .iter()
+            .map(|t| {
+                t.iter()
+                    .filter_map(|(at, blob)| {
+                        let (commit, day) = log.commits.get(*at)?;
+                        let (artifacts, locations) = match parsed.get(blob.as_str()) {
+                            Some(p) => p.clone(),
+                            None => {
+                                let fm = parse_frontmatter(blobs.get(blob)?);
+                                let p = (
+                                    fm.artifacts.unwrap_or_default(),
+                                    fm.location.unwrap_or_default(),
+                                );
+                                parsed.insert(blob, p.clone());
+                                p
+                            }
+                        };
+                        Some(Revision {
+                            commit: commit.clone(),
+                            day: *day,
+                            artifacts,
+                            locations,
+                        })
+                    })
+                    .collect()
             })
             .collect(),
     )
 }
 
-/// Of `nodes`, the ones some commit after `since` touched.
-///
-/// `None` when git refuses, which the caller reads as *everything owed is unknown* rather
-/// than as *nothing was touched* — the second would report every citing node as owed on a
-/// clone that simply cannot see the range.
-pub(crate) fn touched_since(root: &Path, since: &str, nodes: &[String]) -> Option<HashSet<String>> {
-    if nodes.is_empty() {
-        return Some(HashSet::new());
+/// What every commit reachable from HEAD touched, read once to answer [`Touched::since`] for
+/// every entry (#2218).
+struct Touched {
+    /// Each commit's parents.
+    parents: HashMap<String, Vec<String>>,
+    /// The commits that changed each path. A merge changes none, as `log` without `-m` prints
+    /// no diff for one, and `<since>..HEAD -- <nodes>` never counted it.
+    by_path: HashMap<String, Vec<String>>,
+}
+
+impl Touched {
+    /// `None` when git refuses.
+    fn read(root: &Path) -> Option<Self> {
+        let text = crate::git::Git::new(root)
+            .args(["log", "--format=C %H %P", "--name-only"])
+            .rev("HEAD")
+            .try_run()?;
+        let mut t = Self {
+            parents: HashMap::new(),
+            by_path: HashMap::new(),
+        };
+        let mut current = String::new();
+        for line in text.lines() {
+            if let Some(head) = line.strip_prefix("C ") {
+                let mut f = head.split_whitespace();
+                current = f.next().unwrap_or_default().to_string();
+                t.parents
+                    .insert(current.clone(), f.map(str::to_string).collect());
+            } else if !line.trim().is_empty() {
+                t.by_path
+                    .entry(line.trim().to_string())
+                    .or_default()
+                    .push(current.clone());
+            }
+        }
+        Some(t)
     }
-    let text = crate::git::Git::new(root)
-        .args(["log", "--format=", "--name-only"])
-        .rev(format!("{since}..HEAD"))
-        .paths(nodes)
-        .try_run()?;
-    Some(
-        text.lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(str::to_string)
-            .collect(),
-    )
+
+    /// Of `nodes`, the ones some commit in `<since>..HEAD` touched.
+    ///
+    /// The range by reachability, as git reads it: a commit merged in after `since` counts
+    /// whatever its date. Unlike `log -- <nodes>`, this does not simplify history, so a node
+    /// changed on a side branch whose change a merge then discarded counts as touched.
+    ///
+    /// `None` when `since` is not in HEAD's history, which the caller reads as *everything owed
+    /// is unknown* rather than as *nothing was touched*. The second would report every citing
+    /// node as owed on a clone that simply cannot see the range.
+    fn since(&self, since: &str, nodes: &[String]) -> Option<HashSet<String>> {
+        if nodes.is_empty() {
+            return Some(HashSet::new());
+        }
+        if !self.parents.contains_key(since) {
+            return None;
+        }
+        let mut before: HashSet<&str> = HashSet::new();
+        let mut stack = vec![since];
+        while let Some(c) = stack.pop() {
+            if before.insert(c) {
+                if let Some(ps) = self.parents.get(c) {
+                    stack.extend(ps.iter().map(String::as_str));
+                }
+            }
+        }
+        Some(
+            nodes
+                .iter()
+                .filter(|n| {
+                    self.by_path
+                        .get(n.as_str())
+                        .is_some_and(|cs| cs.iter().any(|c| !before.contains(c.as_str())))
+                })
+                .cloned()
+                .collect(),
+        )
+    }
 }
 
 /// The nodes citing each catalog entry, keyed by the entry's normalized path.
@@ -470,16 +624,16 @@ pub(crate) fn read(root: &Path, config: &crate::deps::TonpaConfig) -> Reading {
     }
     let citing = citing_nodes(root);
 
-    for (path, _) in entries {
-        let rel = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .to_string();
-        let Some(history) = history(root, &rel) else {
-            out.unread += 1;
-            continue;
-        };
+    let rel = |p: &Path| crate::paths::slash(p.strip_prefix(root).unwrap_or(p));
+    let rels: Vec<String> = entries.iter().map(|(p, _)| rel(p)).collect();
+    let Some(histories) = histories(root, &rel(&dir), &rels) else {
+        out.unread = entries.len();
+        return out;
+    };
+    // Read on the first entry that needs it, and at most once.
+    let mut touched: Option<Option<Touched>> = None;
+
+    for ((path, _), history) in entries.into_iter().zip(histories) {
         // Held in the working tree and in no commit: not yet a version anything was read
         // against, and a `refresh:` commit is what makes it one.
         let digested = latest_supersession(&history).map(|(rev, digest)| {
@@ -516,7 +670,15 @@ pub(crate) fn read(root: &Path, config: &crate::deps::TonpaConfig) -> Reading {
             continue;
         };
         let nodes = citing.get(&normalize(&path)).cloned().unwrap_or_default();
-        let Some(touched) = touched_since(root, &rev.commit, &nodes) else {
+        let since = if nodes.is_empty() {
+            Some(HashSet::new())
+        } else {
+            touched
+                .get_or_insert_with(|| Touched::read(root))
+                .as_ref()
+                .and_then(|t| t.since(&rev.commit, &nodes))
+        };
+        let Some(touched) = since else {
             out.unread += 1;
             continue;
         };
