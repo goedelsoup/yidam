@@ -110,7 +110,7 @@ is correct. The export and bundle commands read the domain name off it later, so
 domain rather than the act.
 
 The MCP server was refused when this session started, and it does not retry. Say so: the
-person restarts Claude Code, the launcher finds `.yidam/`, and the rest of these skills
+person restarts their agent session, the launcher finds `.yidam/`, and the rest of these skills
 become answerable against a real corpus rather than against your memory of one.
 
 ## Growing it from here
