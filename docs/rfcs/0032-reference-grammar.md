@@ -272,7 +272,7 @@ wrapped around it is. Address the figure.
 ### 4.5 — The corpus name, and a collision nobody can currently see
 
 The authority is the declared package name from
-[`PackageMeta`](../../yidam/cli/src/deps.rs#L39) — the value every surface already prints. It is
+[`PackageMeta`](../../yidam/cli/src/deps.rs#L41) — the value every surface already prints. It is
 a nickname chosen by whichever repository declared the dependency, so it is unique within one
 `.yidam/tonpa/` and not globally. Rather than invent a global identifier and make every printed
 id unreadable, this RFC makes a collision **detectable**: a consumer holding two corpora that

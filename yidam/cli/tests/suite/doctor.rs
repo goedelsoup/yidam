@@ -742,10 +742,10 @@ fn a_re_vendor_without_a_binary_that_knows_the_question_is_quiet() {
     assert_eq!(run_vendor_line(tmp.path(), old.path()), "");
 }
 
-/// A misspelled key in a table that still accepts unknown keys is named, with its line and
-/// the key it was probably meant to be (#2243). A warning, so it gates only under `--strict`.
+/// A misspelled key is refused (#2246), and `config` names its line and the keys the table
+/// expected, the real one among them. A failure, so it gates without `--strict`.
 #[test]
-fn a_misspelled_config_key_is_named_and_gates_only_under_strict() {
+fn a_misspelled_config_key_fails_naming_the_line_and_the_real_key() {
     let tmp = fixture();
     std::fs::write(
         tmp.path().join(".yidam/config.toml"),
@@ -757,18 +757,16 @@ fn a_misspelled_config_key_is_named_and_gates_only_under_strict() {
         tmp.path(),
         &["doctor", "--only", "config", "--format", "json"],
     );
-    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.code, 1, "{}", r.stdout);
     let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("valid JSON");
     let check = &v["checks"][0];
     assert_eq!(check["id"], "config", "{check:#?}");
-    assert_eq!(check["verdict"], "warn", "{check:#?}");
+    assert_eq!(check["verdict"], "fail", "{check:#?}");
     let detail = check["detail"].as_str().unwrap();
     assert!(
-        detail.contains("`[due] questons_after` (.yidam/config.toml line 2)")
-            && detail.contains("did you mean `questions_after`?"),
+        detail.starts_with(".yidam/config.toml line 2,")
+            && detail.contains("questons_after")
+            && detail.contains("questions_after"),
         "{detail}"
     );
-
-    let strict = run(tmp.path(), &["doctor", "--only", "config", "--strict"]);
-    assert_eq!(strict.code, 1, "{}", strict.stdout);
 }

@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 // ── tonpa.toml ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct TonpaConfig {
     pub package: Option<PackageMeta>,
     #[serde(default)]
@@ -36,11 +37,13 @@ pub struct TonpaConfig {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PackageMeta {
     pub name: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub struct Dependency {
     pub url: Option<String>,
     pub github: Option<String>,
@@ -219,6 +222,7 @@ fn refuse_names<'a>(file: &Path, names: impl IntoIterator<Item = &'a str>) -> an
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct IndexConfig {
     #[serde(default = "default_true")]
     pub merge_imported_index: bool,
@@ -2012,5 +2016,22 @@ mod tests {
         );
         let found: Vec<String> = names(&root).into_iter().map(|(n, _, _)| n).collect();
         assert_eq!(found, ["org/up", "up"]);
+    }
+
+    /// Every `tonpa.toml` table refuses a key it does not know (#2246): `tagg = "v1"` used to
+    /// leave a dependency unpinned without a word.
+    #[test]
+    fn every_tonpa_table_refuses_an_unknown_key() {
+        for text in [
+            "zz_probe = 1\n",
+            "[package]\nname = \"p\"\nzz_probe = 1\n",
+            "[dependencies.up]\ngithub = \"o/r\"\nzz_probe = 1\n",
+            "[index]\nzz_probe = 1\n",
+        ] {
+            let err = toml::from_str::<TonpaConfig>(text)
+                .expect_err(text)
+                .to_string();
+            assert!(err.contains("zz_probe"), "{text}: {err}");
+        }
     }
 }
