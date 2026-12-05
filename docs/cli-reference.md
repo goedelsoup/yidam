@@ -960,6 +960,9 @@ so a script can test for it. A step whose `reads` cover a table a `dataset` entr
 of the tables the step writes, is part of the input state. Each table the step reads is checked as
 `lint` checks it, before the step starts. Each one it writes is checked after, and a failure
 commits nothing.
+The step inherits the rest of the caller's environment, except its credentials. Every `AWS_*`,
+`YIDAM_VAULT_*` and `YIDAM_INDEX_*` variable is removed. So are `YIDAM_SERVE_TOKEN` and each
+installed pack's `auth` variable.
 What the step wrote lands on the current branch, with a receipt at `.yidam/runs/<step>.yml`.
 The receipt names the input commit and every digest.
 
