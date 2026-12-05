@@ -491,13 +491,13 @@ the reason a family's rule of composition is
 edited out. This family's rule is that norms do not compose at all.
 
 **One engine per norm.** Each norm's module is loaded alone, with its `_test.rego` and nothing
-else, through [`Policies::sealed`](../../yidam/cli/src/policy/mod.rs#L255). No module from
+else, through [`Policies::sealed`](../../yidam/cli/src/policy/mod.rs#L281). No module from
 `.yidam/policy/`, no default, and no other norm is in scope. That is why every module can
 declare the same package, `norm`, and why one norm cannot read or override another.
 
 **The builtin scan is called explicitly.** `sealed` does not run it.
-[`Policies::disallowed_builtins`](../../yidam/cli/src/policy/mod.rs#L372) is reached today only
-through `Policies::load`. The verdict family calls it on each engine before evaluating, and a
+[`Policies::disallowed_builtins`](../../yidam/cli/src/policy/mod.rs#L445) is reached through
+`Policies::load`, and the verdict family calls it on each engine before evaluating. A
 module that names a denied namespace is a rule failure. This matters more here than for any
 existing family, because the module was written by another repository.
 

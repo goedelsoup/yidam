@@ -3322,6 +3322,26 @@ export interface IntersectNorm {
    * Subject node ids, sorted. A consumer MUST NOT read an empty list on an `unaligned` norm as the norm selecting nothing.
    */
   applies_to: string[];
+  /**
+   * One row per node in `applies_to`, sorted, where the norm names a `judges` module and it obeyed the law. Absent on a norm with no `judges` module, and on one whose module failed: that norm is under `failures`.
+   */
+  verdicts?: IntersectVerdict[];
+}
+/**
+ * What a norm's `judges` module said of one node the norm selected (RFC-0079 §6).
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_verdict".
+ */
+export interface IntersectVerdict {
+  /**
+   * The node id, in the subject's own names.
+   */
+  node: string;
+  /**
+   * `violated` never changes the exit code: it is a finding about the subject, not a failure of the command.
+   */
+  verdict: "satisfied" | "violated" | "undetermined";
 }
 /**
  * Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.
@@ -3354,7 +3374,7 @@ export interface IntersectGap {
   nodes?: string[];
 }
 /**
- * A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's. A failure fails both commands.
+ * A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node (RFC-0079 §6, §8). A failure fails both commands.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_failure".
@@ -3369,14 +3389,30 @@ export interface IntersectFailure {
    */
   norm: string;
   /**
-   * The query that was refused: the norm's `selects` as written, or its translation into the subject's terms.
+   * The query that was refused: the norm's `selects` as written, or its translation into the subject's terms. For a `judges` module that failed, the module's path in the rule corpus.
    */
   query: string;
   /**
-   * The query checker's refusal code.
+   * The query checker's refusal code, or a judge's: `does-not-compile`, `wrong-package`, `denied-builtin`, `evaluation-failed`, `not-a-set`, `token-outside-selection`, `verdict-in-both`, `token-collision`, `test-failed` or `intersection-not-equivariant`.
    */
   code: string;
   message: string;
+  /**
+   * Under `roles[]`: the fixture the role's check was reading when the norm's judge failed. Absent otherwise.
+   */
+  fixture?: string;
+  /**
+   * The rule that failed: `data.norm.violated` or `data.norm.satisfied`, or the path of the test that failed. Absent where no one rule did.
+   */
+  rule?: string;
+  /**
+   * `intersection-not-equivariant` only: the variation whose verdicts differed from the baseline's. `tokens`: a second seed. `order`: the second order. `unbound-nodes`: nodes of a class the binding does not bind, added beside every bound node.
+   */
+  variation?: "tokens" | "order" | "unbound-nodes";
+  /**
+   * `intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict differed.
+   */
+  row?: string;
 }
 /**
  * One role in the repository's rule corpus, its norms checked against the role's own fixtures.
@@ -3406,6 +3442,10 @@ export interface IntersectRole {
        * Fixture node ids the norm selected, sorted.
        */
       applies_to: string[];
+      /**
+       * As `norms[].verdicts`, for the fixture.
+       */
+      verdicts?: IntersectVerdict[];
     }[];
   }[];
   failures: IntersectFailure[];

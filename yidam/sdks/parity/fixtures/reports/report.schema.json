@@ -123,7 +123,7 @@
         "code",
         "message"
       ],
-      "description": "A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's. A failure fails both commands.",
+      "description": "A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node (RFC-0079 \u00a76, \u00a78). A failure fails both commands.",
       "properties": {
         "layer": {
           "type": "string",
@@ -135,14 +135,56 @@
         },
         "query": {
           "type": "string",
-          "description": "The query that was refused: the norm's `selects` as written, or its translation into the subject's terms."
+          "description": "The query that was refused: the norm's `selects` as written, or its translation into the subject's terms. For a `judges` module that failed, the module's path in the rule corpus."
         },
         "code": {
           "type": "string",
-          "description": "The query checker's refusal code."
+          "description": "The query checker's refusal code, or a judge's: `does-not-compile`, `wrong-package`, `denied-builtin`, `evaluation-failed`, `not-a-set`, `token-outside-selection`, `verdict-in-both`, `token-collision`, `test-failed` or `intersection-not-equivariant`."
         },
         "message": {
           "type": "string"
+        },
+        "fixture": {
+          "type": "string",
+          "description": "Under `roles[]`: the fixture the role's check was reading when the norm's judge failed. Absent otherwise."
+        },
+        "rule": {
+          "type": "string",
+          "description": "The rule that failed: `data.norm.violated` or `data.norm.satisfied`, or the path of the test that failed. Absent where no one rule did."
+        },
+        "variation": {
+          "enum": [
+            "tokens",
+            "order",
+            "unbound-nodes"
+          ],
+          "description": "`intersection-not-equivariant` only: the variation whose verdicts differed from the baseline's. `tokens`: a second seed. `order`: the second order. `unbound-nodes`: nodes of a class the binding does not bind, added beside every bound node."
+        },
+        "row": {
+          "type": "string",
+          "description": "`intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict differed."
+        }
+      }
+    },
+    "intersect_verdict": {
+      "type": "object",
+      "required": [
+        "node",
+        "verdict"
+      ],
+      "description": "What a norm's `judges` module said of one node the norm selected (RFC-0079 \u00a76).",
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "The node id, in the subject's own names."
+        },
+        "verdict": {
+          "enum": [
+            "satisfied",
+            "violated",
+            "undetermined"
+          ],
+          "description": "`violated` never changes the exit code: it is a finding about the subject, not a failure of the command."
         }
       }
     },
@@ -276,6 +318,13 @@
             "type": "string"
           },
           "description": "Subject node ids, sorted. A consumer MUST NOT read an empty list on an `unaligned` norm as the norm selecting nothing."
+        },
+        "verdicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_verdict"
+          },
+          "description": "One row per node in `applies_to`, sorted, where the norm names a `judges` module and it obeyed the law. Absent on a norm with no `judges` module, and on one whose module failed: that norm is under `failures`."
         }
       }
     },
@@ -393,6 +442,13 @@
                         "type": "string"
                       },
                       "description": "Fixture node ids the norm selected, sorted."
+                    },
+                    "verdicts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/intersect_verdict"
+                      },
+                      "description": "As `norms[].verdicts`, for the fixture."
                     }
                   }
                 }

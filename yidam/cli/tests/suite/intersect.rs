@@ -739,6 +739,46 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "{partial:#}"
     );
 
+    // A judged norm reaches `verdicts`, under a binding and under a fixture.
+    let judged_tmp = judged_world();
+    let judged_root = judged_tmp.path().join("host");
+    let judged_rules = judged_tmp.path().join("rules");
+    let judged_run = run_json(&judged_root);
+    let judged_check = intersect(&judged_rules, &["check", "--format", "json"])
+        .ok()
+        .json();
+    let judged_checked = intersect(&judged_root, &["check", "--format", "json"])
+        .failed()
+        .json();
+    // A judge that fails the law reaches `variation` and `row`, and `fixture` under a role; a
+    // test that fails, or a rule that answers with no set, reaches `rule`.
+    let module = ".yidam/roles/evidence/certainty.rego";
+    write(&judged_rules, module, READS_FIRST);
+    let untested_roles = intersect(&judged_rules, &["check", "--format", "json"])
+        .failed()
+        .json();
+    std::fs::remove_file(judged_rules.join(".yidam/roles/evidence/certainty_test.rego")).unwrap();
+    let lawless_run = intersect(&judged_root, &["run", "evidence", "--format", "json"])
+        .failed()
+        .json();
+    let lawless_roles = intersect(&judged_rules, &["check", "--format", "json"])
+        .failed()
+        .json();
+    let lawless_checked = intersect(&judged_root, &["check", "--format", "json"])
+        .failed()
+        .json();
+    write(
+        &judged_rules,
+        module,
+        "package norm\nviolated := [1]\nsatisfied := set()\n",
+    );
+    let setless_run = intersect(&judged_root, &["run", "evidence", "--format", "json"])
+        .failed()
+        .json();
+    let setless_checked = intersect(&judged_root, &["check", "--format", "json"])
+        .failed()
+        .json();
+
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in [
         ("intersect check", &roles),
@@ -746,6 +786,15 @@ fn every_emitted_field_is_declared_in_the_schema() {
         ("intersect check", &checked),
         ("intersect run", &partial),
         ("intersect check", &partial_checked),
+        ("intersect run", &judged_run),
+        ("intersect check", &judged_check),
+        ("intersect check", &judged_checked),
+        ("intersect check", &untested_roles),
+        ("intersect run", &lawless_run),
+        ("intersect check", &lawless_roles),
+        ("intersect check", &lawless_checked),
+        ("intersect run", &setless_run),
+        ("intersect check", &setless_checked),
     ] {
         let mut mine = std::collections::BTreeSet::new();
         crate::common::paths_of(report, "", &mut mine);
@@ -758,12 +807,11 @@ fn every_emitted_field_is_declared_in_the_schema() {
         emitted.extend(mine);
     }
 
-    // `failures` under a binding: a translated query the subject's check refuses. Every
-    // refusal this command can hit before evaluating is a load error instead, so no world
-    // here reaches it; `roles[].failures[]` holds the same `$defs` shape.
+    // A failure under a binding carries no fixture, and one under a role no layer. A judge's
+    // failure under a binding is reached above; the fields only a role's check writes are not.
     let unreached = [
-        "failures[]",
-        "intersections[].failures[]",
+        "failures[].fixture",
+        "intersections[].failures[].fixture",
         "roles[].failures[].layer",
     ];
     let mut paths = Vec::new();
@@ -789,4 +837,420 @@ fn every_emitted_field_is_declared_in_the_schema() {
         missing.is_empty(),
         "the schema declares these and nothing here emits them: {missing:?}"
     );
+}
+
+// ── judges (RFC-0079 Phase 3) ────────────────────────────────────────────────
+
+/// Says `violated` of a disputed claim and `satisfied` of a settled one.
+const CERTAINTY: &str = r#"package norm
+
+import rego.v1
+
+certainty(t) := c if {
+	some n in input.nodes
+	n.id == t
+	c := n.properties.certainty
+}
+
+violated contains t if {
+	some t in input.selected
+	certainty(t) == "disputed"
+}
+
+satisfied contains t if {
+	some t in input.selected
+	certainty(t) == "settled"
+}
+"#;
+
+const CERTAINTY_TEST: &str = r#"package norm_test
+
+import rego.v1
+
+claim(c) := {"selected": ["t"], "nodes": [{"id": "t", "class": "claim", "properties": {"certainty": c}, "links": []}]}
+
+test_a_disputed_claim_is_violated if {
+	"t" in data.norm.violated with input as claim("disputed")
+}
+
+test_a_settled_claim_is_satisfied if {
+	"t" in data.norm.satisfied with input as claim("settled")
+}
+"#;
+
+/// The role reads a `judges` property, and the norm `name` names `file` beside `role.toml`.
+fn judged(rules: &Path, name: &str, selects: &str, file: &str, module: &str) {
+    write(
+        rules,
+        ".yidam/corpus/norm.ont.yml",
+        "class: norm\nlabel: Norm\ndescription: A rule.\nproperties:\n  - name: selects\n    type: string\n    required: true\n  - name: judges\n    type: string\nedge_policy: exhaustive\n",
+    );
+    write(
+        rules,
+        ".yidam/roles/evidence/role.toml",
+        &ROLE.replace(
+            "selects = \"selects\"\n",
+            "selects = \"selects\"\njudges = \"judges\"\n",
+        ),
+    );
+    write(
+        rules,
+        &format!(".yidam/corpus/norm/{name}.yml"),
+        &format!(
+            "class: norm\nlabel: {name}\ndescription: {name}\nproperties:\n  selects: '{selects}'\n  judges: {file}\n"
+        ),
+    );
+    write(rules, &format!(".yidam/roles/evidence/{file}"), module);
+}
+
+/// The world, with `claims` judged by [`CERTAINTY`] and its test, and a disputed filing.
+fn judged_world() -> tempfile::TempDir {
+    let tmp = world();
+    let rules = tmp.path().join("rules");
+    judged(&rules, "claims", "claim", "certainty.rego", CERTAINTY);
+    write(
+        &rules,
+        ".yidam/roles/evidence/certainty_test.rego",
+        CERTAINTY_TEST,
+    );
+    write(
+        &tmp.path().join("host"),
+        ".yidam/corpus/filing/appeal.yml",
+        "class: filing\nlabel: Appeal\ndescription: An appeal.\nproperties:\n  status: disputed\n",
+    );
+    tmp
+}
+
+/// `node → verdict` for one norm of a run.
+fn verdicts(report: &Value, norm: &str) -> Option<Vec<(String, String)>> {
+    let row = report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["norm"] == norm)
+        .unwrap_or_else(|| panic!("no row for {norm}: {report:#}"));
+    row.get("verdicts").map(|v| {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["node"].as_str().unwrap().to_string(),
+                    r["verdict"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    })
+}
+
+fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
+    v.iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect()
+}
+
+#[test]
+fn run_writes_a_verdict_for_every_selected_node() {
+    let tmp = judged_world();
+    let report = run_json(&tmp.path().join("host"));
+    assert_eq!(
+        verdicts(&report, "norm/claims"),
+        Some(pairs(&[
+            ("filing/appeal", "violated"),
+            ("filing/brief", "undetermined"),
+            ("filing/motion", "satisfied"),
+        ])),
+        "{report:#}"
+    );
+    // A norm with no `judges` module gives no verdicts at all, not an empty list.
+    assert_eq!(verdicts(&report, "norm/settled"), None, "{report:#}");
+    assert!(
+        report["failures"].as_array().unwrap().is_empty(),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_violated_verdict_does_not_fail_run() {
+    let tmp = judged_world();
+    let said = intersect(&tmp.path().join("host"), &["run", "evidence"])
+        .ok()
+        .said();
+    assert!(said.contains("filing/appeal  violated"), "{said}");
+}
+
+#[test]
+fn check_runs_a_norms_test_and_writes_the_fixtures_verdicts() {
+    let tmp = judged_world();
+    let out = intersect(&tmp.path().join("rules"), &["check", "--format", "json"])
+        .ok()
+        .json();
+    let role = &out["roles"][0];
+    let claims = role["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["norm"] == "norm/claims")
+        .unwrap();
+    assert_eq!(
+        claims["fixtures"][0]["verdicts"],
+        serde_json::json!([{"node": "claim/a", "verdict": "satisfied"}]),
+        "{out:#}"
+    );
+}
+
+#[test]
+fn check_fails_a_test_that_does_not_answer() {
+    let tmp = judged_world();
+    let rules = tmp.path().join("rules");
+    write(
+        &rules,
+        ".yidam/roles/evidence/certainty_test.rego",
+        &format!(
+            "{CERTAINTY_TEST}\ntest_nothing_is_asked if {{\n\tdata.norm.violated[\"nobody\"]\n}}\n"
+        ),
+    );
+    let out = intersect(&rules, &["check", "--format", "json"])
+        .failed()
+        .json();
+    let failures = out["roles"][0]["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{out:#}");
+    assert_eq!(failures[0]["code"], "test-failed", "{out:#}");
+    assert!(
+        failures[0]["rule"]
+            .as_str()
+            .unwrap()
+            .contains("test_nothing_is_asked"),
+        "{out:#}"
+    );
+}
+
+/// `run` on a world whose `claims` is judged by `module`: the one failure, and the report.
+#[track_caller]
+fn rule_failure(module: &str) -> (Value, Value) {
+    let tmp = judged_world();
+    let rules = tmp.path().join("rules");
+    write(&rules, ".yidam/roles/evidence/certainty.rego", module);
+    std::fs::remove_file(rules.join(".yidam/roles/evidence/certainty_test.rego")).unwrap();
+    let report = intersect(
+        &tmp.path().join("host"),
+        &["run", "evidence", "--format", "json"],
+    )
+    .failed()
+    .json();
+    assert_eq!(verdicts(&report, "norm/claims"), None, "{report:#}");
+    let failures = report["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{report:#}");
+    assert_eq!(failures[0]["norm"], "norm/claims");
+    assert_eq!(
+        failures[0]["query"], ".yidam/roles/evidence/certainty.rego",
+        "{report:#}"
+    );
+    (failures[0].clone(), report)
+}
+
+#[test]
+fn a_token_in_both_sets_is_a_rule_failure() {
+    let (f, _) = rule_failure(
+        "package norm\nimport rego.v1\nviolated contains t if { some t in input.selected }\nsatisfied contains t if { some t in input.selected }\n",
+    );
+    assert_eq!(f["code"], "verdict-in-both", "{f:#}");
+}
+
+#[test]
+fn a_token_outside_the_selection_is_a_rule_failure() {
+    let (f, _) = rule_failure(
+        "package norm\nimport rego.v1\nviolated contains \"0000000000000000\"\nsatisfied contains t if { false; t := 1 }\n",
+    );
+    assert_eq!(f["code"], "token-outside-selection", "{f:#}");
+    assert_eq!(f["rule"], "data.norm.violated", "{f:#}");
+}
+
+#[test]
+fn a_result_that_is_not_a_set_is_a_rule_failure() {
+    let (f, _) = rule_failure("package norm\nviolated := [1]\nsatisfied := set()\n");
+    assert_eq!(f["code"], "not-a-set", "{f:#}");
+}
+
+#[test]
+fn a_module_calling_into_a_denied_namespace_is_a_rule_failure() {
+    let (f, _) = rule_failure(
+        "package norm\nimport rego.v1\nviolated contains t if {\n\tsome t in input.selected\n\thttp.send({\"method\": \"get\", \"url\": \"https://example.com\"})\n}\nsatisfied := set()\n",
+    );
+    assert_eq!(f["code"], "denied-builtin", "{f:#}");
+    assert!(
+        f["message"].as_str().unwrap().contains("http.send"),
+        "{f:#}"
+    );
+}
+
+#[test]
+fn a_module_of_another_package_is_a_rule_failure() {
+    let (f, _) = rule_failure("package verdicts\nviolated := set()\nsatisfied := set()\n");
+    assert_eq!(f["code"], "wrong-package", "{f:#}");
+}
+
+/// Ranks tokens: the node whose token sorts first is violated.
+const SORTS_FIRST: &str = r#"package norm
+
+import rego.v1
+
+violated contains t if {
+	some t in input.selected
+	every o in input.selected { t <= o }
+}
+
+satisfied := set()
+"#;
+
+/// Reads position: the first node handed to it is violated, if it was selected.
+const READS_FIRST: &str = r#"package norm
+
+import rego.v1
+
+violated contains t if {
+	t := input.nodes[0].id
+	t in input.selected
+}
+
+satisfied contains t if {
+	some t in input.selected
+	not t in violated
+}
+"#;
+
+/// Eight claims, so that a rule reading the encoding reads a different answer from it.
+fn many_claims() -> String {
+    (1..=8)
+        .map(|i| format!("[[nodes]]\nid = \"c{i}\"\nclass = \"claim\"\n\n"))
+        .collect()
+}
+
+/// The planted pair: each rule reads how the subject was encoded, and `check` must catch both.
+/// The test fails if either passes.
+#[test]
+fn check_fails_both_planted_rules_that_read_the_encoding() {
+    for (module, name) in [(SORTS_FIRST, "sorts-first"), (READS_FIRST, "reads-first")] {
+        let tmp = world();
+        let rules = tmp.path().join("rules");
+        judged(&rules, "claims", "claim", "planted.rego", module);
+        write(
+            &rules,
+            ".yidam/roles/evidence/fixtures/many.toml",
+            &many_claims(),
+        );
+        let out = intersect(&rules, &["check", "--format", "json"]).json();
+        let failures = out["roles"][0]["failures"].as_array().unwrap();
+        assert_eq!(failures.len(), 1, "{name} passed check:\n{out:#}");
+        let f = &failures[0];
+        assert_eq!(f["code"], "intersection-not-equivariant", "{name}: {f:#}");
+        assert!(
+            ["tokens", "order"].contains(&f["variation"].as_str().unwrap()),
+            "{name}: {f:#}"
+        );
+        assert!(
+            f["row"].as_str().unwrap().starts_with("claim/"),
+            "{name}: {f:#}"
+        );
+        assert!(f["fixture"].is_string(), "{name}: {f:#}");
+        let claims = out["roles"][0]["norms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["norm"] == "norm/claims")
+            .unwrap();
+        for fixture in claims["fixtures"].as_array().unwrap() {
+            assert!(fixture.get("verdicts").is_none(), "{name}: {out:#}");
+        }
+    }
+}
+
+/// A rule that reads position, on a fixture whose two tokens sort alike under both seeds: a new
+/// seed hands it the same first node, so only `order` can catch it.
+#[test]
+fn check_catches_a_rule_only_a_reversed_order_exposes() {
+    let tmp = world();
+    let rules = tmp.path().join("rules");
+    judged(&rules, "claims", "claim", "planted.rego", READS_FIRST);
+    write(
+        &rules,
+        ".yidam/roles/evidence/fixtures/small.toml",
+        "[[nodes]]\nid = \"c1\"\nclass = \"claim\"\n\n[[nodes]]\nid = \"c2\"\nclass = \"claim\"\n",
+    );
+    let out = intersect(&rules, &["check", "--format", "json"]).json();
+    let failures = out["roles"][0]["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{out:#}");
+    assert_eq!(
+        failures[0]["code"], "intersection-not-equivariant",
+        "{out:#}"
+    );
+    assert_eq!(failures[0]["variation"], "order", "{out:#}");
+}
+
+#[test]
+fn run_withholds_the_rows_of_a_norm_that_fails_the_law() {
+    let tmp = world();
+    judged(
+        &tmp.path().join("rules"),
+        "claims",
+        "claim",
+        "planted.rego",
+        READS_FIRST,
+    );
+    let report = intersect(
+        &tmp.path().join("host"),
+        &["run", "evidence", "--format", "json"],
+    )
+    .failed()
+    .json();
+    assert_eq!(verdicts(&report, "norm/claims"), None, "{report:#}");
+    let f = &report["failures"][0];
+    assert_eq!(f["code"], "intersection-not-equivariant", "{report:#}");
+    assert_eq!(f["layer"], "rules", "{report:#}");
+    assert!(f["variation"].is_string(), "{report:#}");
+    assert!(
+        f["row"].as_str().unwrap().starts_with("filing/"),
+        "{report:#}"
+    );
+}
+
+/// Renaming a subject class, and the binding to match, changes no verdict but the node ids.
+#[test]
+fn renaming_a_subject_class_and_its_binding_changes_no_verdict() {
+    let tmp = judged_world();
+    let root = tmp.path().join("host");
+    let before: Vec<_> = verdicts(&run_json(&root), "norm/claims")
+        .unwrap()
+        .into_iter()
+        .map(|(node, v)| (node.replace("filing/", "pleading/"), v))
+        .collect();
+    let corpus = root.join(".yidam/corpus");
+    std::fs::remove_file(corpus.join("filing.ont.yml")).unwrap();
+    std::fs::rename(corpus.join("filing"), corpus.join("pleading")).unwrap();
+    host_class_renamed(&root);
+    let path = corpus.join("pleading/appeal.yml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("class: filing", "class: pleading")).unwrap();
+    assert_eq!(verdicts(&run_json(&root), "norm/claims").unwrap(), before);
+}
+
+#[test]
+fn the_report_records_the_hash_of_every_rule_file() {
+    let tmp = judged_world();
+    let rules = tmp.path().join("rules");
+    let report = run_json(&tmp.path().join("host"));
+    let files = report["layers"][0]["files"].as_array().unwrap();
+    for file in ["certainty.rego", "certainty_test.rego"] {
+        let rel = format!(".yidam/roles/evidence/{file}");
+        let text = std::fs::read(rules.join(&rel)).unwrap();
+        let want = {
+            use sha2::Digest as _;
+            hex::encode(sha2::Sha256::digest(&text))
+        };
+        let row = files
+            .iter()
+            .find(|f| f["path"] == rel.as_str())
+            .unwrap_or_else(|| panic!("no row for {rel}: {files:#?}"));
+        assert_eq!(row["sha256"], want.as_str(), "{rel}");
+    }
 }

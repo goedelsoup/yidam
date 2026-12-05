@@ -630,7 +630,11 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// The delta is **27 words in `GRAPH.md`**: the sentence opening *Changing a class* that names
 /// `yidam fit`, the same 27 the node and class routes moved by. 21,760 + 27 is this figure
 /// exactly.
-const BOOTSTRAP_CEILING: usize = 21_787;
+///
+/// **Raised to 21,793 when a norm could name a Rego module to judge what it selects (#2119,
+/// RFC-0079 Phase 3).** The delta is **6 words in `directories.md`**: the `.rego` judge and its
+/// `_test.rego` in the roles section. 21,787 + 6 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_793;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
