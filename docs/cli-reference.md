@@ -121,7 +121,7 @@ survives it. Quoting the refusal itself owes nothing.
 | `derive-unresolved`, `derive-span-drift`, `derive-span-crosses-paragraph`, `derive-tag-drift` | error |
 | `derive-beyond-reach`, `derive-no-reach` | error |
 | `derive-unanswered-refusal`, `derive-stale-answer` | error |
-| `derive-record-unmatched` | error |
+| `derive-record-unmatched`, `derive-record-stale` | error |
 | `derive-refusal-candidate` | info |
 
 The candidate is a cited paragraph that reads like a refusal and declares none. It is a
@@ -135,6 +135,13 @@ Its governing quote must sit in one blank-line paragraph of that file, which car
 tag. That standing is the record's tier. A pointer or mapping matching nothing, or a record whose node or span is
 not a string, is `derive-record-unmatched`. A record has no reach and owes no answers. The JSON
 report counts the records matched in `records`.
+
+**A record can be held to what it rests on** instead
+([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--the-landed-record-2026-12-05)).
+A mapping that gives `package` points at a package, or a list of them, beside each record. A
+package names a corpus, its pin, and files with their hashes. A pin, a file or this
+repository's corpus that has moved since is `derive-record-stale`. A dependency that is not
+installed at its pin is `derive-record-unmatched`, and so is a record naming no package.
 
 No `[derive] paths` and no `[[derive.records]]` means nothing is read, and the check passes.
 

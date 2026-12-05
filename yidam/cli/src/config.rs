@@ -900,6 +900,17 @@ pub struct DeriveRecords {
     pub span: Option<String>,
     pub governing: Option<String>,
     pub tier: Option<String>,
+    /// A relative pointer from a record to the package it rests on, or to a list of them
+    /// (RFC-0079, the landed record). A mapping that gives it holds each record to the files
+    /// and pins the package names, takes `paths`, and takes none of the four pointers above.
+    ///
+    /// ```toml
+    /// [[derive.records]]
+    /// paths = [".yidam/runs/intersect/**"]
+    /// records = ["/rows/*"]
+    /// package = "0/rests_on"
+    /// ```
+    pub package: Option<String>,
 }
 
 /// What this repository permits a server it starts to do — RFC-0029.
@@ -1318,6 +1329,24 @@ mod tests {
         };
         assert!(pod.check("[cluster.pod]").is_err());
         assert!(ClusterPodConfig::default().check("[cluster.pod]").is_ok());
+    }
+
+    #[test]
+    fn a_records_mapping_reads_a_package_pointer_and_refuses_an_unknown_key() {
+        let parse = |t: &str| toml::from_str::<YidamConfig>(t).map(|c| c.derive.records);
+        let records = parse(
+            "[[derive.records]]\npaths = [\".yidam/runs/intersect/**\"]\n\
+             records = [\"/rows/*\"]\npackage = \"0/rests_on\"\n",
+        )
+        .unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].package.as_deref(), Some("0/rests_on"));
+        assert_eq!(records[0].export, None);
+
+        let err = parse("[[derive.records]]\nrecords = [\"/rows/*\"]\npackages = \"0\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("packages"), "{err}");
     }
 
     #[test]

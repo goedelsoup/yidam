@@ -16,15 +16,26 @@
 //!
 //! A record has no `claim` and no `reach`, so no reach, refusal or answer check applies, and
 //! `derive-no-reach` is never reported for one.
+//!
+//! # A record held to its packages
+//!
+//! A mapping that gives `package` reads no span at all (RFC-0079, the amendment on the landed
+//! record). Each record names the [`Package`]s it rests on: a corpus, its pin, and the files
+//! read from it, each with its SHA-256. The check asks whether those are still the files and
+//! the pins, and reports `derive-record-stale` for each one that moved. It evaluates nothing,
+//! so it says the inputs are the ones the record names and not that the record is what they
+//! yield.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    finding, CitedSpan, Derivation, CROSSES_PARAGRAPH, RECORD_UNMATCHED, SPAN_DRIFT, TAG_DRIFT,
-    UNRESOLVED,
+    finding, CitedSpan, Derivation, Finding, CROSSES_PARAGRAPH, RECORD_STALE, RECORD_UNMATCHED,
+    SPAN_DRIFT, TAG_DRIFT, UNRESOLVED,
 };
 use crate::citation::local::key_of;
 use crate::citation::truncate;
@@ -37,15 +48,16 @@ use crate::severity::Severity;
 ///
 /// A mapping is refused, as a `derive-record-unmatched` finding against `.yidam/config.toml`,
 /// when it declares both `export` and `paths` or neither, no `records`, a pointer it cannot
-/// read, globs that match no JSON file, or an export whose dependency is not installed at its
-/// declared `rev`. Emitted rather than propagated, so a `--format json` consumer still reads a
-/// report that names why.
+/// read, globs that match no JSON file, an export whose dependency is not installed at its
+/// declared `rev`, or `package` beside a key that reads a span. Emitted rather than propagated,
+/// so a `--format json` consumer still reads a report that names why.
 pub(crate) fn check_records(root: &Path, mappings: &[DeriveRecords]) -> (usize, Vec<Derivation>) {
     let mut out = Vec::new();
     let mut matched = 0;
+    let mut ground = Ground::new(root);
     for (i, mapping) in mappings.iter().enumerate() {
         let n = i + 1;
-        if let Err(e) = check_mapping(root, mapping, &mut matched, &mut out) {
+        if let Err(e) = check_mapping(&mut ground, mapping, &mut matched, &mut out) {
             out.push(unmatched(
                 CONFIG,
                 None,
@@ -59,14 +71,29 @@ pub(crate) fn check_records(root: &Path, mappings: &[DeriveRecords]) -> (usize, 
 /// Where a mapping that cannot be read is reported: the file that declares it.
 const CONFIG: &str = ".yidam/config.toml";
 
+/// What a mapping holds each record to.
+enum Held {
+    /// A node and a span in the corpus at `corpus` (RFC-0063 §3).
+    Span { corpus: PathBuf, parts: Parts },
+    /// The packages the record names, found by this pointer (RFC-0079, the amendment).
+    Packages(Relative),
+}
+
 /// One mapping's records, pushed onto `out`. An `Err` is the mapping's own refusal; anything a
 /// file or record does wrong is a finding in `out` instead.
 fn check_mapping(
-    root: &Path,
+    ground: &mut Ground,
     mapping: &DeriveRecords,
     matched: &mut usize,
     out: &mut Vec<Derivation>,
 ) -> Result<()> {
+    let root = ground.root.clone();
+    let root = root.as_path();
+    let package = mapping
+        .package
+        .as_deref()
+        .map(Relative::parse)
+        .transpose()?;
     let parts = Parts::of(mapping)?;
     if mapping.records.is_empty() {
         bail!("declares no `records` pointers, so it reads nothing");
@@ -76,20 +103,50 @@ fn check_mapping(
             bail!("`{pointer}` is not a JSON pointer: it does not open with `/`");
         }
     }
-    let (files, corpus) = match (&mapping.export, &mapping.paths) {
-        (Some(name), None) => {
-            let (file, corpus) = installed_export(root, name)?;
-            (vec![file], corpus)
+    let own = |globs: &[String]| {
+        let files = super::files_under(root, globs, &[".json"]);
+        if files.is_empty() {
+            bail!(
+                "`paths` {} match no .json file, so no record is read",
+                globs.join(", ")
+            );
         }
-        (None, Some(globs)) => {
-            let files = super::files_under(root, globs, &[".json"]);
-            if files.is_empty() {
+        Ok(files)
+    };
+    let (files, held) = match (package, &mapping.export, &mapping.paths) {
+        (Some(package), _, _) => {
+            let spans: Vec<&str> = [
+                ("export", mapping.export.is_some()),
+                ("node", mapping.node.is_some()),
+                ("span", mapping.span.is_some()),
+                ("governing", mapping.governing.is_some()),
+                ("tier", mapping.tier.is_some()),
+            ]
+            .into_iter()
+            .filter_map(|(key, given)| given.then_some(key))
+            .collect();
+            if !spans.is_empty() {
                 bail!(
-                    "`paths` {} match no .json file, so no record is read",
-                    globs.join(", ")
+                    "gives `package` beside `{}` — a record held to its packages quotes no \
+                     span; give `paths`, `records` and `package` and nothing else",
+                    spans.join("`, `")
                 );
             }
-            (files, root.join(".yidam/corpus"))
+            let Some(globs) = &mapping.paths else {
+                bail!(
+                    "gives `package` and no `paths` — a record held to its packages is one of \
+                     this repository's own JSON files"
+                );
+            };
+            (own(globs)?, Held::Packages(package))
+        }
+        (None, Some(name), None) => {
+            let (file, corpus) = installed_export(root, name)?;
+            (vec![file], Held::Span { corpus, parts })
+        }
+        (None, None, Some(globs)) => {
+            let corpus = root.join(".yidam/corpus");
+            (own(globs)?, Held::Span { corpus, parts })
         }
         _ => bail!(
             "declares {} — give `export` for a dependency's export, or `paths` for this \
@@ -124,22 +181,39 @@ fn check_mapping(
                 continue;
             }
         };
-        for pointer in &mapping.records {
-            let matches = matching(&json, pointer)?;
-            if matches.is_empty() {
-                out.push(unmatched(
-                    &rel,
-                    Some(pointer),
-                    format!(
-                        "pointer {pointer} matches nothing in this file — a key the \
-                         producer renamed or dropped; re-pin and update the pointer together"
-                    ),
-                ));
-            }
-            *matched += matches.len();
-            for m in matches {
-                out.push(check_record(&rel, &corpus, &m, &parts));
-            }
+        check_document(ground, &rel, &json, &mapping.records, &held, matched, out)?;
+    }
+    Ok(())
+}
+
+/// Every record `records` names in one parsed file, pushed onto `out`.
+fn check_document(
+    ground: &mut Ground,
+    rel: &str,
+    doc: &Value,
+    records: &[String],
+    held: &Held,
+    matched: &mut usize,
+    out: &mut Vec<Derivation>,
+) -> Result<()> {
+    for pointer in records {
+        let matches = matching(doc, pointer)?;
+        if matches.is_empty() {
+            out.push(unmatched(
+                rel,
+                Some(pointer),
+                format!(
+                    "pointer {pointer} matches nothing in this file — a key the \
+                     producer renamed or dropped; re-pin and update the pointer together"
+                ),
+            ));
+        }
+        *matched += matches.len();
+        for m in matches {
+            out.push(match held {
+                Held::Span { corpus, parts } => check_record(rel, corpus, &m, parts),
+                Held::Packages(pointer) => check_packages(ground, rel, &m, pointer),
+            });
         }
     }
     Ok(())
@@ -546,6 +620,327 @@ fn check_record(rel: &str, corpus: &Path, m: &Match, parts: &Parts) -> Derivatio
     out
 }
 
+// ── a record held to its packages ─────────────────────────────────────────────
+
+/// What a landed record rests on in one corpus: its pin, and the files read from it (RFC-0079,
+/// the amendment, decision 3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Package {
+    /// `.` for this repository, or a dependency's name.
+    pub corpus: String,
+    /// `local` for this repository. For a dependency, [`LockedPackage::pin`].
+    ///
+    /// [`LockedPackage::pin`]: crate::deps::LockedPackage::pin
+    pub pin: String,
+    /// [`subject_digest`], given when this repository's own corpus was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+    /// Each file read, from the corpus's own root.
+    #[serde(default)]
+    pub files: Vec<PackageFile>,
+}
+
+/// One file a [`Package`] names, and the SHA-256 of the bytes that were read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PackageFile {
+    pub path: String,
+    pub sha256: String,
+}
+
+/// The content digest of this repository's own corpus: [`crate::deps::tree_digest`], which a
+/// pinned path dependency is locked by, over every file under `.yidam/corpus`.
+///
+/// A file or directory whose name opens with a dot is left out. Git ignores a `.DS_Store` on
+/// the machine that wrote it and never shows it to another, so counting one would make a
+/// record stale on every machine but the one that landed it.
+pub(crate) fn subject_digest(root: &Path) -> Result<String> {
+    let mut entries = crate::deps::tree_entries(&crate::paths::yidam_corpus_dir(root))?;
+    entries.retain(|(path, _)| !path.split('/').any(|part| part.starts_with('.')));
+    Ok(crate::deps::tree_digest(&entries))
+}
+
+/// The files and pins a package is held to, read once for a whole `derive check`.
+///
+/// A record has one row per norm and every row names the same corpora, so the corpus digest,
+/// the dependency set and each dependency's verification are each asked for many times and
+/// computed once. A read that fails is kept as its message, and every package that needed it
+/// reports it.
+struct Ground {
+    root: PathBuf,
+    digest: Option<Result<String, String>>,
+    tonpa: Option<Result<(crate::deps::TonpaConfig, crate::deps::LockFile), String>>,
+    installed: BTreeMap<String, Result<bool, String>>,
+}
+
+/// How a dependency a package names stands in this repository.
+enum Seat {
+    /// Declared with a path and no `rev`: read in place, so it has no pin.
+    Live,
+    /// Neither declared in `tonpa.toml` nor named in `tonpa.lock`.
+    Gone,
+    /// Declared, and `tonpa.lock` has no entry for it.
+    Unlocked,
+    Locked(Box<crate::deps::LockedPackage>),
+}
+
+impl Ground {
+    fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            digest: None,
+            tonpa: None,
+            installed: BTreeMap::new(),
+        }
+    }
+
+    fn digest(&mut self) -> Result<String, String> {
+        let root = &self.root;
+        self.digest
+            .get_or_insert_with(|| subject_digest(root).map_err(|e| format!("{e:#}")))
+            .clone()
+    }
+
+    fn seat(&mut self, name: &str) -> Result<Seat, String> {
+        let root = &self.root;
+        let (config, lock) = self
+            .tonpa
+            .get_or_insert_with(|| {
+                let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root));
+                let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root));
+                match (config, lock) {
+                    (Ok(config), Ok(lock)) => Ok((config, lock)),
+                    (Err(e), _) | (_, Err(e)) => Err(format!("{e:#}")),
+                }
+            })
+            .as_ref()
+            .map_err(Clone::clone)?;
+        let declared = config.dependencies.get(name);
+        if declared.is_some_and(crate::deps::Dependency::is_live_path) {
+            return Ok(Seat::Live);
+        }
+        Ok(match lock.packages.iter().find(|p| p.name == name) {
+            Some(locked) => Seat::Locked(Box::new(locked.clone())),
+            None if declared.is_some() => Seat::Unlocked,
+            None => Seat::Gone,
+        })
+    }
+
+    fn installed(
+        &mut self,
+        name: &str,
+        locked: &crate::deps::LockedPackage,
+    ) -> Result<bool, String> {
+        let tonpa = crate::paths::tonpa_dir(&self.root);
+        self.installed
+            .entry(name.to_string())
+            .or_insert_with(|| {
+                crate::deps::verify_installed(name, &tonpa, locked).map_err(|e| format!("{e:#}"))
+            })
+            .clone()
+    }
+
+    /// One package's findings: `derive-record-stale` for each thing that moved, and
+    /// `derive-record-unmatched` for a package that cannot be held to anything.
+    fn hold(&mut self, package: &Package, out: &mut Vec<Finding>) {
+        if package.corpus == "." {
+            self.hold_host(package, out);
+        } else {
+            self.hold_dependency(package, out);
+        }
+    }
+
+    fn hold_host(&mut self, package: &Package, out: &mut Vec<Finding>) {
+        if package.pin != "local" {
+            out.push(not_held(format!(
+                "names this repository at pin `{}`, and this repository is read at `local`",
+                package.pin
+            )));
+            return;
+        }
+        if let Some(then) = &package.digest {
+            match self.digest() {
+                Ok(now) if now == *then => {}
+                Ok(now) => out.push(stale(format!(
+                    "rests on this repository's corpus at digest {}, and .yidam/corpus is now \
+                     at {} — a node or a schema changed after the record was landed; land it \
+                     again",
+                    short(then),
+                    short(&now)
+                ))),
+                Err(e) => out.push(not_held(format!(
+                    "rests on this repository's corpus, which cannot be read: {e}"
+                ))),
+            }
+        }
+        for file in &package.files {
+            if !inside(&file.path) {
+                out.push(not_held(format!(
+                    "names `{}`, which is not a path inside this repository",
+                    file.path
+                )));
+                continue;
+            }
+            hold_file(&self.root.join(&file.path), file, "this repository", out);
+        }
+    }
+
+    fn hold_dependency(&mut self, package: &Package, out: &mut Vec<Finding>) {
+        let name = package.corpus.as_str();
+        if !inside(name) || name.contains('/') {
+            out.push(not_held(format!(
+                "names a package for `{name}`, which is not `.` and not a dependency name"
+            )));
+            return;
+        }
+        let locked = match self.seat(name) {
+            Ok(Seat::Locked(locked)) => locked,
+            Ok(Seat::Live) => {
+                out.push(stale(format!(
+                    "rests on `{name}` at pin {}, and `{name}` is now a live path dependency, \
+                     which has no pin; pin it and land the record again",
+                    short(&package.pin)
+                )));
+                return;
+            }
+            Ok(Seat::Gone) => {
+                out.push(stale(format!(
+                    "rests on `{name}`, which is no longer a dependency of this repository; \
+                     land the record again"
+                )));
+                return;
+            }
+            Ok(Seat::Unlocked) => {
+                out.push(not_held(format!(
+                    "rests on `{name}`, which is not installed: tonpa.lock has no entry for \
+                     it; run `yidam tonpa install`"
+                )));
+                return;
+            }
+            Err(e) => {
+                out.push(not_held(format!(
+                    "rests on `{name}`, and the dependency set cannot be read: {e}"
+                )));
+                return;
+            }
+        };
+        match self.installed(name, &locked) {
+            Ok(true) => {}
+            Ok(false) => {
+                out.push(not_held(format!(
+                    "rests on `{name}`, and the copy under .yidam/tonpa/ is not the one \
+                     tonpa.lock pins; run `yidam tonpa install`"
+                )));
+                return;
+            }
+            Err(e) => {
+                out.push(not_held(format!(
+                    "rests on `{name}`, whose installed copy cannot be read: {e}"
+                )));
+                return;
+            }
+        }
+        if locked.pin() != package.pin {
+            out.push(stale(format!(
+                "rests on `{name}` at pin {}, and tonpa.lock now pins it at {} — the pin moved \
+                 after the record was landed; land it again",
+                short(&package.pin),
+                short(locked.pin())
+            )));
+        }
+        let copy = crate::paths::tonpa_dir(&self.root).join(name);
+        for file in &package.files {
+            // A dependency's path is written from its own root, where `corpus/` and `roles/`
+            // sit under `.yidam/`. The installed copy holds them directly.
+            let Some(rest) = file.path.strip_prefix(".yidam/").filter(|r| inside(r)) else {
+                out.push(not_held(format!(
+                    "names `{}` in `{name}`, which is not a path under that corpus's .yidam/",
+                    file.path
+                )));
+                continue;
+            };
+            hold_file(&copy.join(rest), file, &format!("`{name}`"), out);
+        }
+    }
+}
+
+/// A relative path that stays where it is joined: no root, no `..`, and not empty.
+fn inside(path: &str) -> bool {
+    !path.is_empty()
+        && Path::new(path)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// The first twelve characters of a pin or a digest, which is enough to tell two apart.
+fn short(hash: &str) -> &str {
+    hash.get(..12).unwrap_or(hash)
+}
+
+fn stale(message: String) -> Finding {
+    finding(RECORD_STALE, Severity::Error, None, message)
+}
+
+fn not_held(message: String) -> Finding {
+    finding(RECORD_UNMATCHED, Severity::Error, None, message)
+}
+
+/// `file` as it is at `at` now: a finding when it is gone, or when its bytes are not the ones
+/// the record hashed.
+fn hold_file(at: &Path, file: &PackageFile, of: &str, out: &mut Vec<Finding>) {
+    match std::fs::read(at) {
+        Ok(bytes) if crate::deps::sha256_hex(&bytes) == file.sha256 => {}
+        Ok(_) => out.push(stale(format!(
+            "rests on `{}` of {of}, which changed after the record was landed; land it again",
+            file.path
+        ))),
+        Err(_) => out.push(stale(format!(
+            "rests on `{}` of {of}, which is no longer there; land the record again",
+            file.path
+        ))),
+    }
+}
+
+/// One record held to the packages `pointer` finds from it.
+fn check_packages(ground: &mut Ground, rel: &str, m: &Match, pointer: &Relative) -> Derivation {
+    let at = &m.pointer;
+    let listed: Vec<&Value> = match pointer.resolve(&m.chain) {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(members)) => members.iter().collect(),
+        Some(one) => vec![one],
+    };
+    if listed.is_empty() {
+        return unmatched(
+            rel,
+            Some(at),
+            format!(
+                "names no package at {} — a record that rests on nothing is held to nothing",
+                pointer.written
+            ),
+        );
+    }
+    let mut findings = Vec::new();
+    for value in listed {
+        match Package::deserialize(value) {
+            Ok(package) => ground.hold(&package, &mut findings),
+            Err(e) => findings.push(not_held(format!(
+                "holds a value at {} that is not a package ({e})",
+                pointer.written
+            ))),
+        }
+    }
+    Derivation {
+        path: rel.to_string(),
+        record: Some(at.clone()),
+        claim: None,
+        reach: None,
+        tier: None,
+        spans: Vec::new(),
+        findings,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -658,6 +1053,261 @@ mod tests {
         );
         assert_eq!(out[3].tier, Some("open"));
         assert_eq!(out[0].tier, None);
+    }
+
+    // ── packages ──────────────────────────────────────────────────────────────
+
+    const BINDING: &str = ".yidam/intersections/evidence.toml";
+    const ROLE: &str = ".yidam/roles/fleet/role.toml";
+    const RULE: &str = ".yidam/corpus/control/encrypt.yml";
+
+    fn write(root: &Path, rel: &str, text: &str) {
+        let file = root.join(rel);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+
+    /// Lock `controls` at `commit`, over whatever its installed copy holds now.
+    fn lock(root: &Path, commit: &str) {
+        let copy = root.join(".yidam/tonpa/controls");
+        let entry = crate::deps::LockedPackage {
+            name: "controls".into(),
+            url: "../controls".into(),
+            sha256: crate::deps::corpus_digest(&copy.join("corpus")).unwrap(),
+            commit: Some(commit.into()),
+            genesis: None,
+            model: None,
+            dims: None,
+            nodes: None,
+            rev: Some(commit.into()),
+            export: None,
+            export_sha256: None,
+            roles: crate::deps::roles_digests(&copy.join("roles")).unwrap(),
+        };
+        let lock = crate::deps::LockFile {
+            packages: vec![entry],
+        };
+        write(
+            root,
+            ".yidam/tonpa/tonpa.lock",
+            &toml::to_string(&lock).unwrap(),
+        );
+    }
+
+    /// A host with a binding and one node, and `controls` pinned and installed beside it.
+    fn host() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        write(root, ".yidam/corpus/volume/db-1.yml", "class: volume\n");
+        write(root, BINDING, "subject = \".\"\n");
+        write(
+            root,
+            ".yidam/tonpa.toml",
+            "[dependencies.controls]\npath = \"../controls\"\nrev = \"aaaa1111\"\n",
+        );
+        write(
+            root,
+            ".yidam/tonpa/controls/roles/fleet/role.toml",
+            "role\n",
+        );
+        write(
+            root,
+            ".yidam/tonpa/controls/corpus/control/encrypt.yml",
+            "rule\n",
+        );
+        lock(root, "aaaa1111");
+        d
+    }
+
+    fn file(at: &Path, path: &str) -> Value {
+        let bytes = std::fs::read(at).unwrap();
+        serde_json::json!({"path": path, "sha256": crate::deps::sha256_hex(&bytes)})
+    }
+
+    /// The record `host()` would land: one row resting on the host and on `controls`.
+    fn landed(root: &Path) -> Value {
+        let copy = root.join(".yidam/tonpa/controls");
+        serde_json::json!({"rows": [{"norm": "control/encrypt", "rests_on": [
+            {"corpus": ".", "pin": "local", "digest": subject_digest(root).unwrap(),
+             "files": [file(&root.join(BINDING), BINDING)]},
+            {"corpus": "controls", "pin": "aaaa1111", "files": [
+                file(&copy.join("roles/fleet/role.toml"), ROLE),
+                file(&copy.join("corpus/control/encrypt.yml"), RULE),
+            ]},
+        ]}]})
+    }
+
+    /// What the check reports of `doc`, as `(finding id, message)` pairs.
+    fn held(root: &Path, doc: &Value) -> Vec<(&'static str, String)> {
+        let held = Held::Packages(Relative::parse("0/rests_on").unwrap());
+        let (mut matched, mut out) = (0, Vec::new());
+        let records = ["/rows/*".to_string()];
+        check_document(
+            &mut Ground::new(root),
+            "record.json",
+            doc,
+            &records,
+            &held,
+            &mut matched,
+            &mut out,
+        )
+        .unwrap();
+        out.into_iter()
+            .flat_map(|d| d.findings)
+            .map(|f| (f.check, f.message))
+            .collect()
+    }
+
+    #[test]
+    fn a_record_whose_packages_have_not_moved_has_no_finding() {
+        let d = host();
+        assert_eq!(held(d.path(), &landed(d.path())), []);
+    }
+
+    #[test]
+    fn each_thing_that_moves_is_stale_and_the_message_names_it() {
+        let d = host();
+        let root = d.path();
+        let doc = landed(root);
+        let one = |want: &str| {
+            let got = held(root, &doc);
+            assert_eq!(got.len(), 1, "{got:?}");
+            assert_eq!(got[0].0, RECORD_STALE);
+            assert!(got[0].1.contains(want), "{want:?} is not in {:?}", got[0].1);
+        };
+
+        write(root, BINDING, "subject = \".\"\n# edited\n");
+        one(BINDING);
+        write(root, BINDING, "subject = \".\"\n");
+
+        write(root, ".yidam/corpus/volume/db-2.yml", "class: volume\n");
+        one("this repository's corpus");
+        std::fs::remove_file(root.join(".yidam/corpus/volume/db-2.yml")).unwrap();
+
+        // A dot-file is no part of the corpus, so it moves nothing.
+        write(root, ".yidam/corpus/volume/.DS_Store", "finder\n");
+        assert_eq!(held(root, &doc), []);
+
+        // The pin alone: the same files, locked at another commit.
+        lock(root, "bbbb2222");
+        one("now pins it at bbbb2222");
+
+        // A re-pin that brought a changed rule file: the pin and the file each say so.
+        write(
+            root,
+            ".yidam/tonpa/controls/corpus/control/encrypt.yml",
+            "rule, revised\n",
+        );
+        lock(root, "bbbb2222");
+        let got = held(root, &doc);
+        let ids: Vec<_> = got.iter().map(|g| g.0).collect();
+        assert_eq!(ids, [RECORD_STALE, RECORD_STALE], "{got:?}");
+        assert!(got[1].1.contains(RULE) && got[1].1.contains("`controls`"));
+    }
+
+    #[test]
+    fn a_dependency_that_is_not_the_locked_copy_is_unmatched_and_says_to_install() {
+        let d = host();
+        let root = d.path();
+        let doc = landed(root);
+        // Edited in place under .yidam/tonpa/, with the lock left alone.
+        write(
+            root,
+            ".yidam/tonpa/controls/roles/fleet/role.toml",
+            "moved\n",
+        );
+        let got = held(root, &doc);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].0, RECORD_UNMATCHED);
+        assert!(got[0].1.contains("yidam tonpa install"));
+
+        std::fs::remove_file(root.join(".yidam/tonpa/tonpa.lock")).unwrap();
+        let got = held(root, &doc);
+        assert_eq!(got[0].0, RECORD_UNMATCHED);
+        assert!(got[0].1.contains("tonpa.lock has no entry"));
+    }
+
+    #[test]
+    fn a_dependency_that_lost_its_pin_or_its_declaration_is_stale() {
+        let d = host();
+        let root = d.path();
+        let doc = landed(root);
+        write(
+            root,
+            ".yidam/tonpa.toml",
+            "[dependencies.controls]\npath = \"../controls\"\n",
+        );
+        let got = held(root, &doc);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].0, RECORD_STALE);
+        assert!(got[0].1.contains("live path dependency"));
+
+        write(root, ".yidam/tonpa.toml", "");
+        std::fs::remove_file(root.join(".yidam/tonpa/tonpa.lock")).unwrap();
+        let got = held(root, &doc);
+        assert_eq!(got[0].0, RECORD_STALE);
+        assert!(got[0].1.contains("no longer a dependency"));
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_package_is_unmatched() {
+        let d = host();
+        let doc = serde_json::json!({"rows": [
+            {"norm": "a"},
+            {"norm": "b", "rests_on": []},
+            {"norm": "c", "rests_on": [{"corpus": ".", "pin": "local", "extra": 1}]},
+            {"norm": "d", "rests_on": {"corpus": ".", "pin": "abc"}},
+            {"norm": "e", "rests_on": {"corpus": ".", "pin": "local",
+                "files": [{"path": "../outside", "sha256": "00"}]}},
+            {"norm": "f", "rests_on": {"corpus": "../controls", "pin": "aaaa1111"}},
+            {"norm": "g", "rests_on": {"corpus": "controls", "pin": "aaaa1111",
+                "files": [{"path": "roles/fleet/role.toml", "sha256": "00"}]}},
+        ]});
+        let got = held(d.path(), &doc);
+        let ids: Vec<_> = got.iter().map(|g| g.0).collect();
+        assert_eq!(ids, [RECORD_UNMATCHED; 7], "{got:?}");
+    }
+
+    #[test]
+    fn a_package_mapping_takes_paths_and_no_span_pointer() {
+        let d = host();
+        let root = d.path();
+        write(
+            root,
+            ".yidam/runs/intersect/evidence/record.json",
+            &landed(root).to_string(),
+        );
+        let package = |edit: fn(&mut DeriveRecords)| {
+            let mut m = mapping(&["/rows/*"]);
+            m.paths = Some(vec![".yidam/runs/intersect/**".into()]);
+            m.package = Some("0/rests_on".into());
+            edit(&mut m);
+            check_records(root, &[m])
+        };
+
+        let (matched, out) = package(|_| {});
+        assert_eq!(matched, 1);
+        assert_eq!(out.iter().map(Derivation::errors).sum::<usize>(), 0);
+        assert_eq!(out[0].record.as_deref(), Some("/rows/0"));
+        assert_eq!(out[0].tier, None);
+
+        let refused = |out: &[Derivation], want: &str| {
+            assert_eq!(out.len(), 1, "{out:?}");
+            assert_eq!(out[0].path, CONFIG);
+            assert_eq!(ids(&out[0]), [RECORD_UNMATCHED]);
+            let message = &out[0].findings[0].message;
+            assert!(message.contains(want), "{want:?} is not in {message:?}");
+        };
+        refused(&package(|m| m.tier = Some("0/tier".into())).1, "`tier`");
+        refused(
+            &package(|m| m.export = Some("controls".into())).1,
+            "`export`",
+        );
+        refused(&package(|m| m.paths = None).1, "no `paths`");
+        refused(
+            &package(|m| m.package = Some("rests_on".into())).1,
+            "relative JSON pointer",
+        );
     }
 
     #[test]

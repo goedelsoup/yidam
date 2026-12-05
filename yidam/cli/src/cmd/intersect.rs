@@ -278,7 +278,7 @@ impl Opened {
                 lock.packages
                     .into_iter()
                     .find(|p| p.name == name)
-                    .map(|p| p.commit.unwrap_or(p.sha256))
+                    .map(|p| p.pin().to_string())
                     .unwrap_or_else(|| "unpinned".to_string())
             }
         };
