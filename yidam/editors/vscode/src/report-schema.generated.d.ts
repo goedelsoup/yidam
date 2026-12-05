@@ -3283,7 +3283,7 @@ export interface IntersectLayer {
    */
   role: string;
   /**
-   * Always `unpinned`: a layer must be a live path dependency, which has no lock entry to pin it by.
+   * `unpinned` for a live path dependency, otherwise the locked commit of a pinned path dependency or the locked sha256 of a fetched bundle (RFC-0079 §11).
    */
   pin: string;
   files: IntersectFile[];

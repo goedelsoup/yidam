@@ -23,6 +23,9 @@ use crate::git::Git;
 /// The corpus directory, as git names it inside a commit.
 const CORPUS: &str = ".yidam/corpus";
 
+/// The roles directory, as git names it inside a commit (RFC-0079 §11).
+const ROLES: &str = ".yidam/roles";
+
 /// Resolve `rev` in `sibling` to the full SHA of a commit.
 ///
 /// Stored resolved, never as given. An abbreviation is a pin only until the sibling grows
@@ -40,18 +43,81 @@ pub fn resolve(sibling: &Path, rev: &str) -> Result<String> {
 }
 
 /// Every file under `.yidam/corpus/` at `sha`, relative to the corpus directory, with its
-/// bytes.
+/// bytes, read as [`read_tree_at`] reads. An empty corpus is an error: the sibling is not a
+/// yidam repository at `sha`.
+pub fn read_corpus_at(sibling: &Path, sha: &str) -> Result<Vec<(String, Vec<u8>)>> {
+    let files = read_tree_at(sibling, sha, CORPUS)?;
+    if files.is_empty() {
+        bail!(
+            "{} has no {CORPUS}/ at {sha} — a path dependency points at a yidam repository",
+            sibling.display()
+        );
+    }
+    Ok(files)
+}
+
+/// Every role's files under `.yidam/roles/<role>/` at `sha`, keyed by role name, each
+/// relative to its role's directory (RFC-0079 §11). Empty when the sibling has no role at
+/// `sha`, which is not an error: most dependencies are subjects only. A file directly under
+/// `.yidam/roles/` belongs to no role and is not carried.
+pub fn read_roles_at(sibling: &Path, sha: &str) -> Result<RoleTrees> {
+    let mut roles = RoleTrees::new();
+    for (rel, bytes) in read_tree_at(sibling, sha, ROLES)? {
+        if let Some((role, path)) = rel.split_once('/') {
+            roles
+                .entry(role.to_string())
+                .or_default()
+                .push((path.to_string(), bytes));
+        }
+    }
+    Ok(roles)
+}
+
+/// Is `locked` a pin whose sibling has roles at its commit that the lock does not hash?
+///
+/// What a CLI from before the field leaves behind when it rewrites the lock (RFC-0079 §11).
+/// The installed copy may still verify, so `install` and `update` ask this before reusing
+/// one. `false` when the sibling cannot be read: nothing here can tell, and the corpus check
+/// reports a missing sibling on its own.
+pub fn roles_unlocked(sibling: &Path, locked: &LockedPackage) -> bool {
+    let Some(rev) = locked.rev.as_deref() else {
+        return false;
+    };
+    locked.roles.is_empty() && read_roles_at(sibling, rev).is_ok_and(|r| !r.is_empty())
+}
+
+/// The roles whose installed files under `<tonpa_dir>/<name>/roles/` are not the ones
+/// `locked` hashes: edited, missing, or present and unlocked. Sorted.
+pub fn moved_roles(tonpa_dir: &Path, locked: &LockedPackage) -> Result<Vec<String>> {
+    let on_disk = crate::deps::roles_digests(&tonpa_dir.join(&locked.name).join("roles"))?;
+    let mut moved: Vec<String> = locked
+        .roles
+        .keys()
+        .chain(on_disk.keys())
+        .filter(|r| locked.roles.get(*r) != on_disk.get(*r))
+        .cloned()
+        .collect();
+    moved.sort();
+    moved.dedup();
+    Ok(moved)
+}
+
+/// Role name to its files, as [`read_roles_at`] returns them.
+pub type RoleTrees = std::collections::BTreeMap<String, Vec<(String, Vec<u8>)>>;
+
+/// Every blob under `prefix` at `sha`, relative to `prefix`, with its bytes; empty when there
+/// is none.
 ///
 /// `ls-tree` then one `cat-file --batch`, rather than `git archive`: an archive honours the
 /// sibling's `export-ignore` and `export-subst` attributes, so it can omit a file or rewrite
 /// one, and a pin that silently differs from the commit it names is the defect this exists
-/// to remove. Blobs only — a symlink (mode `120000`) is a path, not corpus content, and a
-/// submodule has no blob here to read.
-pub fn read_corpus_at(sibling: &Path, sha: &str) -> Result<Vec<(String, Vec<u8>)>> {
+/// to remove. Blobs only — a symlink (mode `120000`) is a path, not content, and a submodule
+/// has no blob here to read.
+fn read_tree_at(sibling: &Path, sha: &str, prefix: &str) -> Result<Vec<(String, Vec<u8>)>> {
     let listing = Git::new(sibling)
         .args(["ls-tree", "-r", "-z", "--full-tree"])
         .rev(sha)
-        .paths([CORPUS])
+        .paths([prefix])
         .output()?;
     if !listing.status.success() {
         bail!(
@@ -75,16 +141,13 @@ pub fn read_corpus_at(sibling: &Path, sha: &str) -> Result<Vec<(String, Vec<u8>)
         if kind != "blob" || mode == "120000" {
             continue;
         }
-        let Some(rel) = path.strip_prefix(CORPUS).and_then(|r| r.strip_prefix('/')) else {
+        let Some(rel) = path.strip_prefix(prefix).and_then(|r| r.strip_prefix('/')) else {
             continue;
         };
         files.push((rel.to_string(), oid.to_string()));
     }
     if files.is_empty() {
-        bail!(
-            "{} has no {CORPUS}/ at {sha} — a path dependency points at a yidam repository",
-            sibling.display()
-        );
+        return Ok(Vec::new());
     }
 
     let request: String = files.iter().map(|(_, oid)| format!("{oid}\n")).collect();
@@ -253,6 +316,28 @@ pub fn materialize(
         }
     }
 
+    // The roles travel with the pin (RFC-0079 §11), each hashed on its own so a drift names
+    // the role that moved. An entry locked by a CLI from before the field has none to hold
+    // these to; that one is filled rather than refused, as `tonpa install` is how it heals.
+    let roles = read_roles_at(sibling, sha)?;
+    let role_digests: std::collections::BTreeMap<String, String> = roles
+        .iter()
+        .map(|(role, files)| (role.clone(), crate::deps::tree_digest(files)))
+        .collect();
+    if let Some(expected) = expected.filter(|e| !e.roles.is_empty()) {
+        for role in expected.roles.keys().chain(role_digests.keys()) {
+            let (want, got) = (expected.roles.get(role), role_digests.get(role));
+            if want != got {
+                bail!(
+                    "{name}'s role {role} at {sha} does not match tonpa.lock\n  expected: {}\n  \
+                     got:      {}",
+                    want.map_or("no such role", String::as_str),
+                    got.map_or("no such role", String::as_str)
+                );
+            }
+        }
+    }
+
     let export = match export {
         Some(path) => {
             let bytes = read_export_at(sibling, sha, path)?;
@@ -280,20 +365,9 @@ pub fn materialize(
     if dest.exists() {
         std::fs::remove_dir_all(&dest).with_context(|| format!("clearing {}", dest.display()))?;
     }
-    let corpus = dest.join("corpus");
-    for (file, bytes) in &entries {
-        let rel_path = Path::new(file);
-        if !rel_path
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)))
-        {
-            bail!("{name} at {sha} has a corpus path outside itself: {file}");
-        }
-        let target = corpus.join(rel_path);
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&target, bytes).with_context(|| format!("writing {}", target.display()))?;
+    write_tree(&dest.join("corpus"), &entries, name, sha, "corpus")?;
+    for (role, files) in &roles {
+        write_tree(&dest.join("roles").join(role), files, name, sha, "role")?;
     }
 
     let instances = entries.iter().filter(|(f, _)| f.contains('/')).count();
@@ -332,7 +406,33 @@ pub fn materialize(
         rev: Some(sha.to_string()),
         export: export.as_ref().map(|(path, ..)| path.to_string()),
         export_sha256: export.map(|(_, _, hash, _)| hash),
+        roles: role_digests,
     })
+}
+
+/// Write `files` under `dir`, refusing a path that would land outside it.
+fn write_tree(
+    dir: &Path,
+    files: &[(String, Vec<u8>)],
+    name: &str,
+    sha: &str,
+    what: &str,
+) -> Result<()> {
+    for (file, bytes) in files {
+        let rel_path = Path::new(file);
+        if !rel_path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+        {
+            bail!("{name} at {sha} has a {what} path outside itself: {file}");
+        }
+        let target = dir.join(rel_path);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&target, bytes).with_context(|| format!("writing {}", target.display()))?;
+    }
+    Ok(())
 }
 
 /// The genesis hash, the genesis date and the corpus id the pinned commit carries.
@@ -509,6 +609,65 @@ mod tests {
         // …and moving it back takes beta out again, rather than leaving it behind.
         materialize("sib", "../sibling", &s, &first, None, &tonpa, None).unwrap();
         assert!(!tonpa.join("sib/corpus/concept/beta.yml").exists());
+    }
+
+    /// RFC-0079 §11: a role travels with the pin, hashed on its own. A sibling with no role
+    /// locks none, a hand edit to a role is caught, and a lock that hashes it otherwise is
+    /// refused before the copy is touched.
+    #[test]
+    fn a_role_is_materialised_and_locked_per_role() {
+        let (tmp, s, first, _) = sibling();
+        let tonpa = tmp.path().join("consumer/.yidam/tonpa");
+        let plain = materialize("sib", "../sibling", &s, &first, None, &tonpa, None).unwrap();
+        assert!(plain.roles.is_empty());
+        assert!(!tonpa.join("sib/roles").exists());
+
+        let roles = s.join(".yidam/roles");
+        for (rel, body) in [
+            ("court/role.toml", "description = \"c\"\n"),
+            ("court/fixtures/one.toml", "# one\n"),
+            ("zoning/role.toml", "description = \"z\"\n"),
+        ] {
+            let path = roles.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        git(&s, &["add", "-A"]);
+        git(&s, &["commit", "-q", "--no-gpg-sign", "-m", "add roles"]);
+        let third = git_out(&s, &["rev-parse", "HEAD"]).trim().to_string();
+        assert!(roles_unlocked(
+            &s,
+            &LockedPackage {
+                rev: Some(third.clone()),
+                ..plain.clone()
+            }
+        ));
+
+        let locked = materialize("sib", "../sibling", &s, &third, None, &tonpa, None).unwrap();
+        assert_eq!(locked.roles.keys().collect::<Vec<_>>(), ["court", "zoning"]);
+        assert!(!roles_unlocked(&s, &locked));
+        assert!(tonpa.join("sib/roles/court/fixtures/one.toml").is_file());
+        assert!(crate::deps::verify_installed("sib", &tonpa, &locked).unwrap());
+        assert!(moved_roles(&tonpa, &locked).unwrap().is_empty());
+
+        std::fs::write(tonpa.join("sib/roles/zoning/role.toml"), "edited\n").unwrap();
+        assert!(!crate::deps::verify_installed("sib", &tonpa, &locked).unwrap());
+        assert_eq!(moved_roles(&tonpa, &locked).unwrap(), ["zoning"]);
+
+        let mut wrong = locked.clone();
+        wrong.roles.insert("court".into(), "deadbeef".into());
+        let err = materialize("sib", "../sibling", &s, &third, None, &tonpa, Some(&wrong))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("role court") && err.contains("does not match tonpa.lock"),
+            "{err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(tonpa.join("sib/roles/zoning/role.toml")).unwrap(),
+            "edited\n",
+            "the refusal comes before the copy is touched"
+        );
     }
 
     #[test]

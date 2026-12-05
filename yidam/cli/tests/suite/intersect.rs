@@ -614,22 +614,138 @@ fn the_host_as_a_layer_is_refused() {
     );
 }
 
+// ── pinned and bundled layers (RFC-0079 §11, Phase 7) ─────────────────────────
+
+/// `rules` committed as a git repository. Returns its commit.
+fn commit_rules(rules: &Path) -> String {
+    crate::common::git::git(rules, &["init", "-q"]);
+    crate::common::git::git(rules, &["config", "user.name", "t"]);
+    crate::common::git::git(rules, &["config", "user.email", "t@example.invalid"]);
+    crate::common::git::git(rules, &["add", "-A"]);
+    crate::common::git::git_at(
+        rules,
+        &["commit", "-q", "--no-gpg-sign", "-m", "genesis: rules"],
+        crate::common::git::FIXTURE_DATE,
+    );
+    crate::common::git::out(rules, &["rev-parse", "HEAD"])
+}
+
+/// The world with `rules` committed and the host depending on it pinned at that commit,
+/// installed. Returns the world, the host and the commit.
+fn pinned_world() -> (tempfile::TempDir, std::path::PathBuf, String) {
+    let tmp = world();
+    let sha = commit_rules(&tmp.path().join("rules"));
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        &format!("[dependencies.rules]\npath = \"../rules\"\nrev = \"{sha}\"\n"),
+    );
+    let r = run(&root, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    (tmp, root, sha)
+}
+
+/// A pinned rule layer is read from its materialised copy and reported by its commit, and a
+/// fetched subject beside it by its own: the report names both pins.
 #[test]
-fn a_pinned_path_layer_is_refused() {
-    refused(
-        |root, _| {
-            write(
-                root,
-                ".yidam/tonpa.toml",
-                "[dependencies.rules]\npath = \"../rules\"\nrev = \"8d354410\"\n",
-            )
-        },
-        "pinned path dependency",
+fn a_pinned_layer_and_a_fetched_subject_report_both_pins() {
+    let (_tmp, root, sha) = pinned_world();
+    assert!(root
+        .join(".yidam/tonpa/rules/roles/evidence/role.toml")
+        .is_file());
+
+    let copy = root.join(".yidam/tonpa/court");
+    std::fs::create_dir_all(copy.join("corpus")).unwrap();
+    crate::common::copy_tree(&root.join(".yidam/corpus"), &copy.join("corpus"));
+    write(
+        &copy,
+        "manifest.yml",
+        "bundle_version: \"1\"\ncommit: \"abc1234\"\ngenesis: \"2026-01-01\"\n",
+    );
+    crate::common::lock_bundle(&root, "court", "abc1234");
+    bind(
+        &root,
+        &BINDING.replace("corpus = \".\"", "corpus = \"court\""),
+    );
+
+    let report = run_json(&root);
+    assert_eq!(report["subject"]["pin"], "abc1234", "{report:#}");
+    assert_eq!(report["layers"][0]["pin"], sha.as_str(), "{report:#}");
+    assert_eq!(applies(&report)[3].2, s(&["exhibit/deed"]), "{report:#}");
+}
+
+/// An installed role file that is not the one the lock hashes is refused, not read.
+#[test]
+fn a_pinned_layer_with_an_edited_role_file_is_refused() {
+    let (_tmp, root, _) = pinned_world();
+    write(
+        &root,
+        ".yidam/tonpa/rules/roles/evidence/fixtures/small.toml",
+        "# edited\n",
+    );
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr.contains("not the copy tonpa.lock pins"),
+        "{}",
+        out.stderr
     );
 }
 
+/// A lock rewritten by a CLI from before the field hashes no role, and the layer is refused
+/// until `tonpa install` locks it again.
 #[test]
-fn a_fetched_layer_is_refused() {
+fn a_pinned_layer_whose_lock_hashes_no_role_is_refused_until_install() {
+    let (_tmp, root, sha) = pinned_world();
+    let lock_path = root.join(".yidam/tonpa/tonpa.lock");
+    let mut lock = yidam::deps::load_lock(&lock_path).unwrap();
+    lock.packages[0].roles.clear();
+    std::fs::write(&lock_path, toml::to_string(&lock).unwrap()).unwrap();
+
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr.contains("hashes no role `evidence`"),
+        "{}",
+        out.stderr
+    );
+
+    let r = run(&root, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_eq!(run_json(&root)["layers"][0]["pin"], sha.as_str());
+}
+
+/// A bundle built from the rule corpus carries its roles, and unpacked as a fetched copy it
+/// is a rule layer, pinned by its lock.
+#[test]
+fn a_fetched_bundle_layer_loads_and_is_pinned() {
+    let tmp = world();
+    let rules = tmp.path().join("rules");
+    commit_rules(&rules);
+    let r = run(&rules, &["bundle"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let bytes = std::fs::read(rules.join(".yidam/bundle.yiz")).unwrap();
+
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        "[dependencies.rules]\nurl = \"http://127.0.0.1:1/rules.yiz\"\n",
+    );
+    yidam::deps::extract_bundle(&bytes, &root.join(".yidam/tonpa/rules")).unwrap();
+    assert!(root
+        .join(".yidam/tonpa/rules/roles/evidence/role.toml")
+        .is_file());
+    crate::common::lock_bundle(&root, "rules", "def5678");
+
+    let report = run_json(&root);
+    assert_eq!(report["layers"][0]["pin"], "def5678", "{report:#}");
+    assert_eq!(applies(&report)[3].2, s(&["exhibit/deed"]), "{report:#}");
+}
+
+#[test]
+fn a_fetched_layer_not_installed_is_refused() {
     refused(
         |root, _| {
             write(
@@ -638,18 +754,19 @@ fn a_fetched_layer_is_refused() {
                 "[dependencies.rules]\nurl = \"http://127.0.0.1:1/rules.yiz\"\n",
             )
         },
-        "fetched bundle",
+        "is not installed",
     );
 }
 
+/// A bundle built before rule files travelled has no `roles/`, and is refused by name.
 #[test]
-fn a_bundled_copy_layer_is_refused() {
+fn a_bundled_copy_with_no_roles_is_refused() {
     refused(
         |root, _| {
             write(root, ".yidam/tonpa.toml", "");
             crate::common::lock_names(root, &["rules"]);
         },
-        "bundled copy",
+        "bundle with no roles/",
     );
 }
 

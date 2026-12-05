@@ -78,6 +78,14 @@ pub struct DecisionFile {
     pub content: Vec<u8>,
 }
 
+/// A file under `.yidam/roles/` (RFC-0079 §11): a role's `role.toml`, fixtures, judges and
+/// measures, which travel in a bundle so its corpus can be a rule layer.
+pub struct RoleFile {
+    /// `<role>/<path>`, `/`-separated, relative to `.yidam/roles/`.
+    pub rel: String,
+    pub content: Vec<u8>,
+}
+
 /// Vector index artefacts, present only when `yidam index-build` has run.
 pub struct IndexData {
     /// Raw Arrow IPC bytes — written verbatim to `index/corpus.arrow` in the bundle.
@@ -226,6 +234,7 @@ pub(crate) mod nested_fixture {
                 .collect(),
             skills: vec![],
             decisions: vec![],
+            roles: Vec::new(),
             index: None,
             provenance: super::test_provenance(),
             rendered: RenderedViews {
@@ -312,6 +321,7 @@ pub(crate) mod link_fixture {
                 .collect(),
             skills: vec![],
             decisions: vec![],
+            roles: Vec::new(),
             index: None,
             provenance: super::test_provenance(),
             rendered: RenderedViews {
@@ -354,6 +364,8 @@ pub struct DomainModel {
     pub instances: Vec<InstanceFile>,
     pub skills: Vec<SkillFile>,
     pub decisions: Vec<DecisionFile>,
+    /// Every file of every role, sorted by `rel`; empty when the repository has no role.
+    pub roles: Vec<RoleFile>,
     pub index: Option<IndexData>,
     pub provenance: Provenance,
     pub rendered: RenderedViews,
@@ -486,6 +498,20 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
         });
     }
 
+    // Every file, as the lock hashes a pinned role, so a bundle carries what a pin carries. A
+    // file directly under `roles/` belongs to no role and is left behind there too.
+    let roles_dir = root.join(".yidam").join("roles");
+    let mut roles: Vec<RoleFile> = if roles_dir.is_dir() {
+        crate::deps::tree_entries(&roles_dir)?
+            .into_iter()
+            .filter(|(rel, _)| rel.contains('/'))
+            .map(|(rel, content)| RoleFile { rel, content })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    roles.sort_by(|a, b| a.rel.as_bytes().cmp(b.rel.as_bytes()));
+
     let arrow_path = index_dir.join("corpus.arrow");
     let meta_path = index_dir.join("meta.json");
     let index = if arrow_path.exists() && meta_path.exists() {
@@ -610,6 +636,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
         instances,
         skills,
         decisions,
+        roles,
         index,
         provenance: Provenance {
             commit,

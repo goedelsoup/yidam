@@ -464,6 +464,7 @@ edges:
                 .collect(),
             skills: vec![],
             decisions: vec![],
+            roles: Vec::new(),
             index: None,
             provenance,
             rendered: RenderedViews {

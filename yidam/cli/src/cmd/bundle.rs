@@ -31,6 +31,7 @@ fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<
 /// corpus/<class>/<name>.yml instance files, each at its path under the corpus directory
 /// skills/<name>.md      skill markdown files
 /// decisions/<name>.yml  decision record files
+/// roles/<role>/<path>   every file of every role: role.toml, fixtures, judges, measures
 /// index/corpus.md       rendered instance table
 /// index/graph.md        graph integrity check report
 /// index/decisions.md    rendered decisions table
@@ -71,6 +72,10 @@ fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<
 /// predates the field, which is the conflation the value exists to prevent (RFC-0032 §2).
 /// So the version stays `"1"` — nothing that could read a bundle before can fail to read
 /// one now — and the burden is on the reader to have an answer for `None`.
+///
+/// `roles/` is the first entry added under it (RFC-0079 §11). A reader from before it skips
+/// the entry and still unpacks the corpus; a reader after it meets older bundles with no
+/// `roles/`, and their corpus is a subject only, never a rule layer.
 pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
     let p = &model.provenance;
     let index_line = match &model.index {
@@ -156,6 +161,9 @@ pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
             &format!("decisions/{}", decision.filename),
             &decision.content,
         )?;
+    }
+    for role in &model.roles {
+        add_bytes(&mut tar, &format!("roles/{}", role.rel), &role.content)?;
     }
 
     add_bytes(
@@ -304,6 +312,7 @@ mod tests {
             instances: vec![],
             skills: vec![],
             decisions: vec![],
+            roles: Vec::new(),
             index,
             provenance: crate::model::test_provenance(),
             rendered: RenderedViews {
@@ -547,5 +556,48 @@ mod tests {
         let classes: Vec<&str> = nodes.iter().map(|n| n.class.as_str()).collect();
         assert_eq!(classes, ["a", "a", "a", "c"]);
         assert_eq!(nodes[0].links, [("a/b/y".to_string(), "cites".to_string())]);
+    }
+    /// RFC-0079 §11: a role travels in the bundle under `roles/`, lands beside the corpus
+    /// where a rule layer reads it, and a reader that knows nothing of roles still reads the
+    /// corpus out of the same archive.
+    #[test]
+    fn a_role_travels_in_the_bundle_and_the_corpus_still_reads() {
+        use crate::model::{nested_fixture, RoleFile};
+
+        let mut model = nested_fixture::model();
+        model.roles = vec![
+            RoleFile {
+                rel: "court/role.toml".into(),
+                content: b"subject = \"x\"\n".to_vec(),
+            },
+            RoleFile {
+                rel: "court/fixtures/one.toml".into(),
+                content: b"# fixture\n".to_vec(),
+            },
+        ];
+        let bytes = render_bundle(&model).unwrap();
+        let mut roles: Vec<String> = archive_entries(&bytes)
+            .into_iter()
+            .map(|(p, _)| p)
+            .filter(|p| p.starts_with("roles/"))
+            .collect();
+        roles.sort();
+        assert_eq!(
+            roles,
+            ["roles/court/fixtures/one.toml", "roles/court/role.toml"]
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let dest = crate::paths::tonpa_dir(root).join("dep");
+        crate::deps::extract_bundle(&bytes, &dest).unwrap();
+        assert_eq!(
+            std::fs::read(dest.join("roles/court/role.toml")).unwrap(),
+            b"subject = \"x\"\n"
+        );
+        crate::deps::test_lock::lock(root, &["dep"]);
+        let nodes = crate::model::dependency_nodes(root, "dep").unwrap();
+        let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, nested_fixture::IDS);
     }
 }

@@ -102,9 +102,9 @@ the local `capabilities.toml` declares.
 
 **Rule files do not travel.** The bundle layout documented at the top of `cmd/bundle.rs` lists
 a manifest, the corpus, skills, decisions and the index.
-[`read_corpus_at`](../../yidam/cli/src/cmd/tonpa/pinned.rs#L50) materialises a pinned path
+[`read_corpus_at`](../../yidam/cli/src/cmd/tonpa/pinned.rs#L48) materialises a pinned path
 dependency from `.yidam/corpus` alone, and
-[`tree_digest`](../../yidam/cli/src/deps.rs#L526) hashes the same tree. A dependency's Rego or
+[`tree_digest`](../../yidam/cli/src/deps.rs#L533) hashes the same tree. A dependency's Rego or
 gluon file is in no archive and under no hash.
 
 ### Why the names are the whole problem
@@ -790,14 +790,14 @@ files, and every form already carries both.
 
 **The bundle.** A new archive entry is an addition, by the format's own rule:
 *"Consumers MUST ignore unknown fields and unknown archive paths."*
-([`bundle.rs:65`](../../yidam/cli/src/cmd/bundle.rs#L65)). An older CLI unpacks the corpus and
+([`bundle.rs:66`](../../yidam/cli/src/cmd/bundle.rs#L66)). An older CLI unpacks the corpus and
 skips the role. The conduct norms' evidence page lists what a bundle carries, and Phase 7
 edits that sentence.
 
 **The lock.** `tree_digest` is defined over the corpus tree, and nothing else goes into it. A
 role's files need a hash of their own. RFC-0063's `export_sha256` is the model: an optional
-field on `LockedPackage`, absent when the dependency has no role. Its name, and whether one
-hash covers every role, are open (question 9). RFC-0063 also records the hazard that comes
+field on `LockedPackage`, absent when the dependency has no role. Phase 7 names it `roles`,
+a table of one hash per role, so a drift names the role that moved (question 9). RFC-0063 also records the hazard that comes
 with an optional lock field. A CLI from before the change rewrites the lock without it.
 
 **The reference case is unpinned.** `examples/cloud-inventory` would depend on
@@ -986,6 +986,7 @@ non-zero on a `violated` verdict, and an MCP tool.
 8. **Does the order of layers ever matter?** §10 says no. If it never does, `[[layers]]`
    need not be described as ordered at all.
 9. **What is the lock field called, and what does it cover?** One hash over `roles/**`, or
-   one per role. One per role lets a host see which role moved. Phase 7 decides.
+   one per role. One per role lets a host see which role moved. Phase 7 decided: `roles`, one
+   hash per role.
 10. **Is a declined measure a pass?** §7 says `check` exits zero and prints it. A rule
     corpus that runs `check` only in a light build has then never tested its measures.

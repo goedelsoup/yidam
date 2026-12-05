@@ -713,6 +713,7 @@ mod tests {
             ],
             skills: vec![],
             decisions: vec![],
+            roles: Vec::new(),
             index: None,
             provenance: Provenance {
                 genesis_hash: Some("abcdef012345deadbeef".into()),
