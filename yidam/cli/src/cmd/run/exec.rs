@@ -115,6 +115,14 @@ pub struct Inputs {
     /// the tables the step writes as well as those it reads, so it can be `Some` where
     /// [`Self::tables_file`] is `None`.
     pub tables_sha256: Option<String>,
+    /// The variables the installed packs read their credentials from, as each pack's
+    /// `[transport] auth` names them (#2237).
+    ///
+    /// Removed from the step's environment beside [`SCRUBBED_PREFIXES`]: a pack token is a
+    /// credential for a publisher, and a calculator is not the code that talks to it. Read from
+    /// the working tree's packs, because the token is in the caller's shell and the packs
+    /// installed now are the ones whose tokens it holds.
+    pub auth_vars: Vec<String>,
 }
 
 /// The `$YIDAM_TABLES` document as it was handed over.
@@ -409,7 +417,47 @@ pub fn materialize(root: &Path, commit: &str, cap: &Capability) -> Result<Inputs
         tables,
         tables_file,
         tables_sha256,
+        auth_vars: auth_vars(root),
     })
+}
+
+/// Every credential variable an installed pack declares (#2237).
+///
+/// A pack that does not load or parse names nothing, and a repository whose packs cannot be
+/// listed names nothing: the run is not the place a broken pack is reported, `source check` is,
+/// and the prefixes in [`SCRUBBED_PREFIXES`] still apply either way.
+fn auth_vars(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = crate::sources::load(root)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|p| p.manifest.as_ref().ok())
+        .flat_map(|m| m.transport.auth.iter().map(|a| a.env().to_string()))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The prefixes of the credential variables a step's process is never handed (#2237).
+///
+/// The vault's per-name credentials, the index's, and the AWS SDK's own. A calculator reads
+/// what `reads` puts in its input tree; one that reached a bucket on the caller's credentials
+/// would be reading something no receipt records.
+pub(crate) const SCRUBBED_PREFIXES: &[&str] = &["AWS_", "YIDAM_VAULT_", "YIDAM_INDEX_"];
+
+/// The names in `names` a step's process must not inherit: every credential prefix, the serve
+/// token, and the installed packs' `auth` variables.
+///
+/// Pure over the names it is given, so it is tested without touching this process's
+/// environment. [`process`] passes it the parent's.
+fn scrubbed(names: impl Iterator<Item = String>, auth: &[String]) -> Vec<String> {
+    names
+        .filter(|n| {
+            SCRUBBED_PREFIXES.iter().any(|p| n.starts_with(p))
+                || n == crate::cmd::serve::http::TOKEN_VAR
+                || auth.iter().any(|a| a == n)
+        })
+        .collect()
 }
 
 /// What a step wrote, and what it said while doing it.
@@ -491,6 +539,14 @@ fn process(
         .env("YIDAM_INPUT_COMMIT", commit)
         .envs(extra.iter().copied())
         .stdin(Stdio::null());
+    // The child inherits this process's environment, and that environment holds the caller's
+    // credentials: the AWS SDK's, the vault's, the index's, the serve token and every pack's
+    // token. None of them is part of the step contract, and a vendored calculator is code the
+    // caller did not write, so each is removed rather than handed on (#2237).
+    let parent = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned());
+    for name in scrubbed(parent, &inputs.auth_vars) {
+        command.env_remove(name);
+    }
     // Removed and not merely left unset, because the process inherits this environment: a
     // `YIDAM_GRAPH` the caller happened to export would otherwise point a step at a file this
     // run did not write, which is the one thing the isolation exists to make impossible.
@@ -659,6 +715,50 @@ mod typed {
             cap.unrunnable_because()
                 .map(|u| u.because)
                 .unwrap_or("the typed calculator arm is compiled out of this binary")
+        );
+    }
+}
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::scrubbed;
+
+    fn names(v: &[&str]) -> impl Iterator<Item = String> {
+        v.iter()
+            .map(|s| (*s).to_string())
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    #[test]
+    fn every_credential_is_scrubbed_and_nothing_else() {
+        let got = scrubbed(
+            names(&[
+                "PATH",
+                "HOME",
+                "AWS",
+                "AWS_SECRET_ACCESS_KEY",
+                "AWS_PROFILE",
+                "YIDAM_VAULT_SOURCES_ACCESS_KEY_ID",
+                "YIDAM_INDEX_SECRET_ACCESS_KEY",
+                "YIDAM_SERVE_TOKEN",
+                "YIDAM_SERVE_TOKEN_FILE",
+                "YIDAM_STEP",
+                "COURTLISTENER_TOKEN",
+                "BLS_KEY",
+            ]),
+            &["COURTLISTENER_TOKEN".to_string()],
+        );
+        assert_eq!(
+            got,
+            [
+                "AWS_SECRET_ACCESS_KEY",
+                "AWS_PROFILE",
+                "YIDAM_VAULT_SOURCES_ACCESS_KEY_ID",
+                "YIDAM_INDEX_SECRET_ACCESS_KEY",
+                "YIDAM_SERVE_TOKEN",
+                "COURTLISTENER_TOKEN",
+            ]
         );
     }
 }

@@ -84,7 +84,7 @@ be a field a person can write.
 
 ### 1.4 An output that stamps its own input commit
 
-The step's environment carries [`YIDAM_INPUT_COMMIT`](../../yidam/cli/src/cmd/run/exec.rs#L491), the commit the step read. city-engine's
+The step's environment carries [`YIDAM_INPUT_COMMIT`](../../yidam/cli/src/cmd/run/exec.rs#L539), the commit the step read. city-engine's
 `engine-state` calculator writes it into the output it produces, as `input_commit:`. Measured
 over the whole of city-engine's history on 2026-11-20:
 
