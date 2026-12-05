@@ -6,7 +6,7 @@
 # therefore the one capability a fixture corpus can decide by being a directory of files —
 # which is what makes it expressible here at all, and what `corpora.json` freezes.
 #
-# Two of the other three clauses are not in this file and cannot be: a git author identity
+# Two of the other three clauses are not in this file and cannot be: a git committer identity
 # must resolve in the checkout (the harness's staging sets one, as `git init` alone does
 # not), and every listening socket must be loopback, which is vacuous over stdio and is the
 # HTTP transport's to check. The fourth — that the peer is the person those clauses describe

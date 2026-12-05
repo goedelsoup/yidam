@@ -779,7 +779,7 @@ checked at startup:
 
 | Condition | Why |
 |---|---|
-| A git author identity resolves — `user.name` and `user.email`, the values a commit here would take | The history these tools write into *is* the knowledge graph. A commit recording what a process did rather than who decided it is what this clause prevents. It applies on every transport, stdio included |
+| A git committer identity resolves — `user.name` and `user.email`, or `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` | The history these tools write into *is* the knowledge graph. A commit recording what a process did rather than who decided it is what this clause prevents. It applies on every transport, stdio included |
 | Every listening socket is loopback — `serve --mcp --http --bind 0.0.0.0` is refused, with a bearer token, with `--oauth`, or with neither | A server reachable from another machine has no author for a remote caller. A shared token says a caller holds it, not who they are. `--oauth` verifies who they are, and [`[serve.oauth.authors]`](#serveoauthauthors) maps them to committers. The remote write path, where the server drafts and the lander pushes, is still missing ([#429](https://github.com/goedelsoup/yidam/issues/429)), and the refusal says so. Vacuous over stdio, where the transport has one peer and it is the process that started the server |
 
 What a failed condition does depends on the value:

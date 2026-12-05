@@ -527,7 +527,7 @@ the phase shipped as two routes and one page. Three things it settled by being b
   person's command and carries none of the tier. The `[serve] act = true` declaration, the
   startup refusal on a checkout with no author, and the frozen `capability-not-supported` shape
   all live behind `handle`, so the editor speaks the protocol to a child for exactly one call and
-  reads the answer off stdout. [`a_one_shot_connection_answers_both_ids_and_exits_at_eof`](../../yidam/cli/tests/suite/mcp_act_tier.rs#L789)
+  reads the answer off stdout. [`a_one_shot_connection_answers_both_ids_and_exits_at_eof`](../../yidam/cli/tests/suite/mcp_act_tier.rs#L880)
   pins, on the CLI side, that a three-line frame followed by EOF is a conversation the server
   finishes.
 - **It did not need Phase 2.** `propose`'s whole input schema is `{ dry_run }`, described there as
@@ -587,7 +587,7 @@ thing is to check the settlement against the shape that actually ships rather th
 was argued about. RFC-0029 gives four clauses an implementer checks. Three are decidable and this
 surface meets them; the fourth was already honest about what no server can see.
 
-1. **A git author identity resolves for the serving process, in the corpus it serves.** Met, and
+1. **A git committer identity resolves for the serving process, in the corpus it serves.** Met, and
    the Node process does not weaken it. `yidam-edit` writes nothing itself: a write is the
    spawned binary's, and that binary is a child of the Node process, which is a child of the
    person's shell, running in their checkout. The identity the commit takes is the one `git`

@@ -604,10 +604,10 @@ discover about itself is not one.
 Three more things must hold. Where one does not, `act = true` makes **the server refuse to
 start** rather than quietly serve the read tools:
 
-- **A git author identity must resolve** in the corpus being served — the `user.name` and
-  `user.email` a commit here would carry. The history these tools write into *is* the knowledge
-  graph. A commit recording what a process did rather than who decided it is what this clause
-  prevents. A checkout with no identity cannot declare `act` on any transport, stdio included.
+- **A git committer identity must resolve** in the corpus being served. Each tool names itself
+  as the author, so the committer is the person. The history these tools write into *is* the
+  knowledge graph. A commit recording what a process did rather than who decided it is what
+  this clause prevents. A checkout with no committer cannot declare `act` on any transport.
 - **The declaration is that key and nothing else.** A flag would put it in the launcher's argv —
   a client config, a desktop manifest, a shell alias. *May a tool write into this corpus* is a
   fact about the corpus, not about its launcher.

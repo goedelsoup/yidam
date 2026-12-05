@@ -112,7 +112,7 @@ export function describeUndeclared(act: 'declared' | 'undeclared' | 'predates-ac
         'This corpus has not declared the act tier, so nothing here may write to it. ' +
         'That is configuration and never inference (RFC-0029 §2.1): to let this surface draft ' +
         'proposal branches, add `[serve]\\nact = true` to `.yidam/config.toml` in the checkout ' +
-        'and reload. A checkout with no git author identity is refused at startup rather ' +
+        'and reload. A checkout with no git committer identity is refused at startup rather ' +
         'than downgraded.'
       )
     case 'predates-act':

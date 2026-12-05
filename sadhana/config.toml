@@ -177,7 +177,7 @@
 # Whether a server started against this corpus may declare the `act` capability — that is,
 # may draft `propose/*` branches and answer `cycle`. The one key this file sets live.
 #
-# "when-identity" declares the tier where a git author identity resolves in this checkout
+# "when-identity" declares the tier where a git committer identity resolves in this checkout
 # and every listening socket is loopback. Where either fails, the server still starts, serves
 # the read tools, and says which clause withheld the tier, at connect time and in each act
 # tool's refusal. Setting it true refuses to start instead, for a deployment where a server

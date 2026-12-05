@@ -418,7 +418,7 @@ wrote the declaration reading a running server as the answer to the question the
 
 | Clause | What it checks | Where |
 |---|---|---|
-| a git author identity resolves | `user.name` and `user.email`, the values the commit would take, in the corpus being served | every transport, stdio included |
+| a git committer identity resolves | the committer the commit would take, in the corpus being served: the tool is the author | every transport, stdio included |
 | the declaration is configuration | a corpus's own committed file, not an argv | — |
 | every listening socket is loopback | `127.0.0.1` or `::1` | wherever the server binds one; vacuous over stdio |
 | the peer is the person those describe | **nothing detects this** | the operator's declaration |

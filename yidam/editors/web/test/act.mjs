@@ -130,13 +130,13 @@ test('a handshake with no act key is a binary that predates the tier, not one th
 test('a server that refused to start is no server, and stderr is the account', async () => {
   // `act = true` with no git identity: `serve` prints why and exits before reading stdin.
   const { exec } = server('', {
-    stderr: 'refusing to serve: `[serve] act = true` but no git author identity',
+    stderr: 'refusing to serve: `[serve] act = true` but no git committer identity',
     code: 2,
   })
   const result = await spawnAct({ command: 'y', root: '/c', exec }, 'propose')
   assert.equal(result.ok, false)
   assert.equal(result.kind, 'no-server')
-  assert.match(result.error, /no git author identity/)
+  assert.match(result.error, /no git committer identity/)
 })
 
 test('a binary that could not be started is no server', async () => {

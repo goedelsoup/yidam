@@ -593,8 +593,8 @@ fn a_corpus_that_did_not_ask_refuses_the_act_tools() {
     );
 }
 
-/// Clause 1 — a checkout with no git author identity cannot declare `act`, and the server says
-/// so instead of starting.
+/// Clause 1 — a checkout with no git committer identity cannot declare `act`, and the server
+/// says so instead of starting.
 ///
 /// **A refusal and not a downgrade**, which is the part worth a test of its own. Serving the
 /// read tools and declaring `act: false` would leave an operator who wrote the key reading a
@@ -606,7 +606,7 @@ fn a_corpus_that_did_not_ask_refuses_the_act_tools() {
 /// config, and a developer machine has one — so the first version of this test started a
 /// server happily and would have gone green on every laptop while asserting nothing.
 /// `user.useConfigOnly` does not close it either: it disables *auto-detection* from the
-/// system, not the global file, so `git var GIT_AUTHOR_IDENT` still answered with the
+/// system, not the global file, so `git var GIT_COMMITTER_IDENT` still answered with the
 /// developer's own address.
 ///
 /// What is actually needed is all three at once — the local keys unset, the global and system
@@ -614,7 +614,7 @@ fn a_corpus_that_did_not_ask_refuses_the_act_tools() {
 /// This is the check-under-the-varying-condition shape: run under the default and it proves
 /// nothing about the configuration that differs, and the failure is silent either way.
 #[test]
-fn a_checkout_with_no_author_refuses_to_declare_act() {
+fn a_checkout_with_no_identity_refuses_to_declare_act() {
     let repo = stage_streamflow();
     let root = repo.path();
     git(root, &["config", "--local", "--unset-all", "user.email"]);
@@ -636,17 +636,18 @@ fn a_checkout_with_no_author_refuses_to_declare_act() {
         .unwrap();
     assert!(
         !out.status.success(),
-        "a server told to write with no author to write as must not start"
+        "a server told to write with no committer to write as must not start"
     );
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        err.contains("no git author identity"),
+        err.contains("no git committer identity"),
         "the refusal must say which clause failed: {err}"
     );
 }
 
-/// Strip every source git takes an author from — see the test above for why it is all three.
-fn without_an_author(root: &Path, command: &mut Command) {
+/// Strip every source git takes an identity from, author and committer both — see the test
+/// above for why it is all three.
+fn without_an_identity(root: &Path, command: &mut Command) {
     git(root, &["config", "--local", "--unset-all", "user.email"]);
     git(root, &["config", "--local", "--unset-all", "user.name"]);
     git(root, &["config", "--local", "user.useConfigOnly", "true"]);
@@ -665,7 +666,7 @@ fn without_an_author(root: &Path, command: &mut Command) {
 }
 
 /// `act = "when-identity"` — what a new scaffold writes (#1444) — declares the tier where the
-/// checkout has an author, and where it has none **serves the read tools and says why** rather
+/// checkout has a committer, and where it has none **serves the read tools and says why** rather
 /// than refusing as `true` does. The reason reaches the caller, in each act tool's refusal,
 /// because over MCP the caller is the one who cannot read the banner.
 #[test]
@@ -684,7 +685,7 @@ fn a_conditional_act_follows_the_identity_and_says_why_it_is_withheld() {
     drop(with);
 
     let mut command = crate::common::yidam();
-    without_an_author(root, &mut command);
+    without_an_identity(root, &mut command);
     let mut without = McpClient::spawn_from(command, root);
     assert_eq!(without.capabilities()["act"], false);
     let listed = without.listed();
@@ -695,12 +696,102 @@ fn a_conditional_act_follows_the_identity_and_says_why_it_is_withheld() {
         assert!(
             text.starts_with("capability-not-supported")
                 && text.contains("withheld")
-                && text.contains("no git author identity"),
+                && text.contains("no git committer identity"),
             "the refusal does not say which clause withheld the tier: {text}"
         );
     }
     // And a read still answers: withholding is not refusing.
     assert!(without.listed().contains(&"retrieve".to_string()));
+}
+
+/// Clause 1 reads the **committer**, shown from the side the author probe refused (#2202).
+///
+/// Every commit an act tool writes names the tool as its author and takes the committer from
+/// git, so a checkout whose only identity is `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`
+/// can write — a pod, a CI job, and whatever #427 maps a remote subject to. A probe of
+/// `GIT_AUTHOR_IDENT` refused this server at startup and named a repair that was not the one
+/// missing.
+///
+/// **The write is the assertion.** A handshake that says `act: true` is the claim, and the
+/// branch with the environment's committer on it is the evidence the claim was true. The two
+/// missing-identity tests above clear all four variables, so they pass under either probe,
+/// and only a test with one pair set tells the probes apart.
+#[test]
+fn a_committer_in_the_environment_alone_declares_act_and_writes() {
+    let repo = stage_streamflow();
+    let root = repo.path();
+    let mut command = crate::common::yidam();
+    without_an_identity(root, &mut command);
+    command
+        .env("GIT_COMMITTER_NAME", "Env Committer")
+        .env("GIT_COMMITTER_EMAIL", "committer@env.invalid");
+
+    let mut client = McpClient::spawn_from(command, root);
+    let capabilities = client.capabilities();
+    assert_eq!(capabilities["act"], true, "{capabilities}");
+    assert!(client.listed().contains(&"propose".to_string()));
+
+    let proposed = client.tool_json("propose", json!({}));
+    let branch = proposed["branch"].as_str().unwrap().to_string();
+    assert!(!proposed["written"].is_null(), "{proposed}");
+    assert_eq!(
+        git_out(root, &["log", "-1", "--format=%ae %ce", &branch]).trim(),
+        "propose@yidam committer@env.invalid",
+        "the tool authored it and the environment's committer committed it"
+    );
+}
+
+/// And from the other side: an author with no committer is not an identity an act tool can
+/// use, so the tier is not declared (#2202).
+///
+/// Under the author probe this server started, reported `act: true`, listed `propose`, and
+/// the call failed inside `git commit-tree` with *Committer identity unknown* — a capability
+/// block saying a tool would answer that could not. `true` refuses the server and
+/// `"when-identity"` withholds the tier, and both say it is the committer that is missing.
+#[test]
+fn an_author_in_the_environment_alone_does_not_declare_act() {
+    let repo = stage_streamflow();
+    let root = repo.path();
+    let author_only = |root: &Path| {
+        let mut command = crate::common::yidam();
+        without_an_identity(root, &mut command);
+        command
+            .env("GIT_AUTHOR_NAME", "Env Author")
+            .env("GIT_AUTHOR_EMAIL", "author@env.invalid");
+        command
+    };
+
+    let out = author_only(root)
+        .args(["serve", "--mcp"])
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && err.contains("no git committer identity"),
+        "`act = true` with an author and no committer must refuse, naming the committer: {err}"
+    );
+
+    // A second checkout, because stripping the identity unsets keys that are then gone.
+    let repo = stage_streamflow();
+    let root = repo.path();
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[serve]\nact = \"when-identity\"\n",
+    )
+    .unwrap();
+    let mut client = McpClient::spawn_from(author_only(root), root);
+    assert_eq!(client.capabilities()["act"], false);
+    assert!(!client.listed().contains(&"propose".to_string()));
+    let result = client.call("propose", json!({}));
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("capability-not-supported") && text.contains("no git committer identity"),
+        "the refusal does not say the committer is what is missing: {text}"
+    );
+    let refs = git_out(root, &["for-each-ref", "--format=%(refname:short)"]);
+    assert!(!refs.contains("propose/"), "nothing was written: {refs}");
 }
 
 /// Clause 3 — an `act`-declaring server may not bind an address another machine can reach.

@@ -928,8 +928,8 @@ pub struct ServeConfig {
     /// policy that a server can discover about itself is not a policy.
     ///
     /// Declaring it true is not sufficient either. RFC-0029 §2.2's clause 1 requires that a
-    /// git author identity resolve in the corpus being served — `user.name` and `user.email`,
-    /// the values the commit would actually take — and clause 3 requires every listening
+    /// git committer identity resolve in the corpus being served — the one value an act
+    /// tool's commit takes from the checkout — and clause 3 requires every listening
     /// socket to be loopback. Both are checked at startup, and both fail the server rather
     /// than quietly downgrading it: a server that was told to write and serves reads instead
     /// is a deployment that believes something false about itself.
