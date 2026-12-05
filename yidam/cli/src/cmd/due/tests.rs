@@ -695,6 +695,80 @@ fn a_source_with_one_version_owes_nothing() {
     );
 }
 
+/// A renamed entry keeps its history (#2218). The new digest arrives in the commit that
+/// renames the file, so read from the rename on, the entry's first revision holds both
+/// digests, and two digests arriving together are one event. Only the revision from before
+/// the rename shows the second one as new.
+#[test]
+fn a_new_version_recorded_in_a_rename_is_still_a_new_version() {
+    let tmp = repo();
+    let root = tmp.path();
+    let dir = root.join(".yidam/catalog");
+    std::fs::create_dir_all(&dir).unwrap();
+    let entry = |digests: &[&str]| {
+        let records: String = digests
+            .iter()
+            .map(|d| format!("  - sha256: {d}\n    retrieved: 2026-01-01\n    from: 0\n"))
+            .collect();
+        let body = "A gauge record, with enough prose beside its records that a rename which adds \
+                    one record stays well inside git's similarity threshold.\n"
+            .repeat(6);
+        format!("---\nid: gauge\nlocation:\n  - kind: file\n    value: sources/gauge.csv\nartifacts:\n{records}---\n\n{body}")
+    };
+    std::fs::write(dir.join("gauge-old.md"), entry(&["aaaaaaaaaaaaaaaa"])).unwrap();
+    citing(root, "concept/before.yml", "Before");
+    commit(root, "2026-01-10", "cite: the gauge");
+    git(
+        root,
+        &[
+            "mv",
+            ".yidam/catalog/gauge-old.md",
+            ".yidam/catalog/gauge.md",
+        ],
+    );
+    std::fs::write(
+        dir.join("gauge.md"),
+        entry(&["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]),
+    )
+    .unwrap();
+    commit(
+        root,
+        "2026-02-01",
+        "fetch: gauge changed, under its new name",
+    );
+    config(root, "[due]\nsuperseded_after = 14\n");
+
+    let c = find(&clocks(root), "superseded").clone();
+    assert_eq!(c.state, State::Due, "{c:?}");
+    assert_eq!(c.subjects.len(), 1, "{c:?}");
+    assert!(c.subjects[0].contains("before.yml"), "{c:?}");
+    assert!(c.subjects[0].contains("sha256:bbbbbbbbbbbb"), "{c:?}");
+}
+
+/// A touch counts when it is in `<version>..HEAD` by reachability, not by date (#2218). The
+/// node is re-read on a branch cut before the new version and merged after it. Its commit is
+/// dated before the version, and it is still not an ancestor of the version commit.
+#[test]
+fn a_touch_merged_in_after_the_version_discharges_it_whatever_its_date() {
+    let tmp = repo();
+    let root = tmp.path();
+    gauge(root, &["aaaaaaaaaaaaaaaa"]);
+    citing(root, "concept/before.yml", "Before");
+    commit(root, "2026-01-10", "cite: the gauge");
+    git(root, &["checkout", "-q", "-b", "reread"]);
+    citing(root, "concept/before.yml", "Before, re-read");
+    commit(root, "2026-01-15", "revise: before");
+    git(root, &["checkout", "-q", "main"]);
+    gauge(root, &["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]);
+    commit(root, "2026-02-01", "fetch: gauge changed");
+    git(root, &["merge", "-q", "--no-edit", "reread"]);
+    config(root, "[due]\nsuperseded_after = 14\n");
+
+    let c = find(&clocks(root), "superseded").clone();
+    assert_eq!(c.state, State::Ok, "{c:?}");
+    assert!(c.subjects.is_empty(), "{c:?}");
+}
+
 // ── the verdict, and the sentence about it ────────────────────────────────────
 
 /// Being owed is not a failure. `--strict` is the only thing that makes it one.
