@@ -253,9 +253,9 @@ fn declared_props(component: &str) -> BTreeSet<String> {
 /// `.tsx` arrived with #611, which found the same hole in three gates at once: this scan, the
 /// token scan in `design_tokens.rs`, and the adherence lint's path. A TypeScript island could
 /// pass `<Input list=…>` — a prop the component does not declare, dropped in silence by React
-/// — and no gate here opened the file. Nothing in this repository is `.tsx` today, so the
-/// coverage was proved by planting one and watching this go red rather than by observing it
-/// catch something.
+/// — and no gate here opened the file. Nothing in this repository was `.tsx` that day, so the
+/// coverage was proved by planting one and watching this go red. The plugin's hooks module,
+/// `yidam/plugin/hooks/`, has since become the first `.tsx` this reads.
 fn jsx_surfaces() -> Vec<(String, String)> {
     let mut out = Vec::new();
     for entry in common::repo_walk(&repo_root()) {

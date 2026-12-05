@@ -42,6 +42,40 @@ for, the tools it calls and where a run of it stops. A test holds the column, th
 and the MCP contract to that declaration (RFC-0075), so a cell may name fewer tools than the
 skill calls but never one it does not.
 
+## What it adds to Claude Code
+
+The plugin also carries a hooks module, in [`hooks/`](hooks/), which changes Claude Code's own
+interface where the skills and the server cannot.
+
+**A branch review.** `/yidam-review [range] [--root DIR]` opens a pane that reads a corpus
+branch from yidam's own reports, side by side: the commits in the range, the nodes and edges
+the range changes, the gates a derived repository's CI runs (`graph-check`,
+`lint --commits --range`, `regen --check`) and the advisory reports CI never runs
+(`check-diff`, `score`). With no range it reads the work since the branch left the mainline.
+The pane's buttons hand the review to Claude or ask for a pull request description from it;
+both fill the prompt and submit nothing.
+
+**A review tool.** Where the session's folder holds `.yidam/`, Claude can call `review_range`
+and get the same review in one call. It only reads, and the pane then shows what Claude read.
+The server has no tool over a range, which is the gap this fills.
+
+**A loop row.** One row above the prompt, read from `yidam cycle`: what is blocking, what is
+due, what is in flight, and the next act. Its button hides it for the session, and it is
+absent where there is no corpus.
+
+The module keeps the rule the editors keep (RFC-0016): TypeScript arranges what a report says,
+and the CLI computes every verdict. A section the CLI declines carries the CLI's own sentence
+for why. [`hooks/yidam.ts`](hooks/yidam.ts) is the one file that starts a process, and every
+`yidam` invocation it can make is a row of one table there. None of them writes: `regen` is
+only ever run as `regen --check`.
+[`plugin_mod.rs`](../cli/tests/gates/plugin_mod.rs) holds each field that table reads to the
+report schema and the goldens, and `claude_plugin.rs` holds each command to the binary's own
+`--help`: it exists, it answers `--format json`, and a command that writes is run with the
+flag that stops it.
+
+Outside a corpus the command still answers, with less. `log` and `diff` read plain git
+history; the gates that need `.yidam/` say so in the CLI's words.
+
 ## What the skills are not
 
 They do not restate the rules. A skill carries *when to ask* and the traps in reading the
@@ -95,11 +129,16 @@ at the repository root, so `/plugin marketplace add goedelsoup/yidam` reads the 
 and no tag is involved. That is deliberate: four layers already publish onto one release list
 (see [VERSIONING.md](../../VERSIONING.md)), and a fifth tag prefix on it buys nothing here.
 `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) is what a person sees
-in `/plugin list`; bump it when the skills or the launcher change.
+in `/plugin list`; bump it when the skills, the launcher or the hooks module change.
 
 Validate before pushing:
 
 ```sh
 claude plugin validate --strict .              # the marketplace manifest
-claude plugin validate --strict yidam/plugin   # the plugin manifest
+claude plugin validate --strict yidam/plugin   # the plugin manifest and the hooks module
+claude plugin test yidam/plugin                # the hooks module's own tests
 ```
+
+No CI job runs the last one. The hooks module is written against types Claude Code generates
+when it loads the plugin, into `.claude-plugin/types/`, which is ignored; nothing in this
+repository can install them. What CI does hold is the table of commands, as above.
