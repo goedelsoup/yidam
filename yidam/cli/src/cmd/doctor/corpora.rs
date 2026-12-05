@@ -196,6 +196,20 @@ mod tests {
         tmp
     }
 
+    /// A bundle with nothing in it: an archive, so `verify_installed` can hold the unpacked
+    /// copy to its entries (#2294), and with no `corpus/` or `roles/` for the copy to differ in.
+    fn bundle() -> Vec<u8> {
+        let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut tar = tar::Builder::new(gz);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(0);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "manifest.yml", &[][..])
+            .unwrap();
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+
     fn locked(name: &str, bytes: &[u8]) -> String {
         format!(
             "[[package]]\nname = \"{name}\"\nurl = \"https://example.com/{name}.yiz\"\nsha256 = \"{}\"\n",
@@ -245,7 +259,7 @@ mod tests {
     fn a_declared_corpus_that_never_arrived_fails() {
         let tmp = repo_with_corpora(
             "[dependencies.hydrology]\nurl = \"https://example.com/h.yiz\"\n",
-            &locked("hydrology", b"bundle bytes"),
+            &locked("hydrology", &bundle()),
             &[],
         );
         let c = check_corpora(tmp.path());
@@ -279,8 +293,8 @@ mod tests {
     fn a_corpus_matching_its_lock_entry_passes() {
         let tmp = repo_with_corpora(
             "[dependencies.hydrology]\nurl = \"https://example.com/h.yiz\"\n",
-            &locked("hydrology", b"bundle bytes"),
-            &[("hydrology", b"bundle bytes")],
+            &locked("hydrology", &bundle()),
+            &[("hydrology", &bundle())],
         );
         let c = check_corpora(tmp.path());
         assert_eq!(c.verdict, Verdict::Ok, "detail was: {}", c.detail);
@@ -291,11 +305,11 @@ mod tests {
     /// was never written (#1657). The control is the same lock before the typo.
     #[test]
     fn a_tonpa_lock_that_does_not_parse_fails_rather_than_reading_as_unpinned() {
-        let lock = locked("hydrology", b"bundle bytes");
+        let lock = locked("hydrology", &bundle());
         let tmp = repo_with_corpora(
             "[dependencies.hydrology]\nurl = \"https://example.com/h.yiz\"\n",
             &lock,
-            &[("hydrology", b"bundle bytes")],
+            &[("hydrology", &bundle())],
         );
         let c = check_corpora(tmp.path());
         assert_eq!(c.verdict, Verdict::Ok, "detail was: {}", c.detail);
@@ -432,8 +446,8 @@ mod tests {
     fn an_unreadable_bundle_is_not_reported_as_present() {
         let tmp = repo_with_corpora(
             "[dependencies.hydrology]\nurl = \"https://example.com/h.yiz\"\n",
-            &locked("hydrology", b"bundle bytes"),
-            &[("hydrology", b"bundle bytes")],
+            &locked("hydrology", &bundle()),
+            &[("hydrology", &bundle())],
         );
         // A directory where the bundle should be: exists, and cannot be read as a file.
         let bundle = crate::paths::tonpa_dir(tmp.path())
@@ -454,8 +468,8 @@ mod tests {
     fn an_unpacked_manifest_that_does_not_parse_is_reported() {
         let tmp = repo_with_corpora(
             "[dependencies.hydrology]\nurl = \"https://example.com/h.yiz\"\n",
-            &locked("hydrology", b"bundle bytes"),
-            &[("hydrology", b"bundle bytes")],
+            &locked("hydrology", &bundle()),
+            &[("hydrology", &bundle())],
         );
         let unpacked = crate::paths::tonpa_dir(tmp.path()).join("hydrology");
 
@@ -487,7 +501,7 @@ mod tests {
     fn a_corpus_that_is_not_installed_is_not_also_reported_as_unreadable() {
         let tmp = repo_with_corpora(
             "[dependencies.hydrology]\nurl = \"https://example.com/h.yiz\"\n",
-            &locked("hydrology", b"bundle bytes"),
+            &locked("hydrology", &bundle()),
             &[],
         );
         let c = check_corpora(tmp.path());

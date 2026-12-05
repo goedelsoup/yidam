@@ -40,7 +40,6 @@ fn write(root: &Path, rel: &str, text: &str) {
 /// journey that asserted on the refusal would hold a defect in place and one that skipped the
 /// stage would not go over it.
 fn install_peer(root: &Path) {
-    common::lock_bundle(root, "up", "aaa1111");
     write(
         root,
         ".yidam/tonpa/up/manifest.yml",
@@ -57,6 +56,7 @@ fn install_peer(root: &Path) {
         ".yidam/tonpa/up/corpus/station/lf.yml",
         "class: station\nlabel: lf\nproperties:\n  usgs_id: \"01646500\"\n  flood_peak: 12000\n",
     );
+    common::lock_bundle(root, "up", "aaa1111");
 }
 
 /// `init` writes a corpus, a draft source lands in the catalog, a gather asks a peer and
