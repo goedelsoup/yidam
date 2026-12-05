@@ -185,6 +185,10 @@ tier = "1/tier"             # optional
   `derive-record-unmatched` too, at Error, because it is a citation that names nothing.
 - A producer that drops a section for one release is a re-pin the consumer makes. The consumer
   removes the pointer in the same commit that moves `rev`.
+- **`package`** is a later key, from RFC-0079's amendment on the landed record. It holds a
+  record to the files and pins it names instead of to a span. A mapping that gives it takes
+  `paths` and none of the four pointers above, and what moved is reported as
+  `derive-record-stale`.
 
 #### 3.2 What a record is held to
 

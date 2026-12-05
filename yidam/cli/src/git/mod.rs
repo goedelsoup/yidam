@@ -323,24 +323,50 @@ pub(crate) fn base_branch(root: &Path) -> Option<String> {
     })
 }
 
-/// Whether `git_ref` is already an ancestor of the baseline — its work landed.
+/// The baseline, and every ref already an ancestor of it, read in one `for-each-ref`.
 ///
-/// A repository with no baseline branch has nothing to have settled onto, so everything
-/// reads as unsettled. That is the honest answer during bootstrap, before `main` exists.
-///
-/// **Ancestry is the whole test, and it is only true of the merge PHASES.md prescribes.** Two of
-/// GitHub's three merge buttons write a single-parent commit onto the baseline and leave the
-/// branch tip where it was, so this is false for them permanently. [`is_rewritten`] is the
-/// second question, asked only when this one says no.
-fn is_settled(root: &Path, git_ref: &str, base: Option<&str>) -> bool {
-    let Some(base) = base else { return false };
-    if base == git_ref {
-        return false;
+/// This was a `merge-base --is-ancestor` per ref, which on a corpus of two hundred refs was
+/// two hundred processes on every `cycle` (#2261). `--merged=<base>` asks the same question of
+/// every ref at once, and it prints `%(refname:short)`, the spelling [`phase_refs`] gives
+/// `git_ref`, so the answer is a lookup.
+#[derive(Debug, Default)]
+pub(crate) struct Baseline {
+    /// The branch bounded work settles onto, from [`base_branch`].
+    pub name: Option<String>,
+    merged: std::collections::HashSet<String>,
+}
+
+impl Baseline {
+    /// Read the baseline and its ancestry, or an empty one where there is no baseline.
+    pub fn read(root: &Path) -> Self {
+        let name = base_branch(root);
+        let merged = name
+            .as_deref()
+            .and_then(|b| {
+                Git::new(root)
+                    .arg("for-each-ref")
+                    .arg(format!("--merged={b}"))
+                    .args(["--format=%(refname:short)", "refs/heads", "refs/remotes"])
+                    .lines()
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        Self { name, merged }
     }
-    Git::new(root)
-        .args(["merge-base", "--is-ancestor"])
-        .revs([git_ref, base])
-        .succeeded()
+
+    /// Whether `git_ref` is already an ancestor of the baseline — its work landed.
+    ///
+    /// A repository with no baseline branch has nothing to have settled onto, so everything
+    /// reads as unsettled. That is the honest answer during bootstrap, before `main` exists.
+    ///
+    /// **Ancestry is the whole test, and it is only true of the merge PHASES.md prescribes.**
+    /// Two of GitHub's three merge buttons write a single-parent commit onto the baseline and
+    /// leave the branch tip where it was, so this is false for them permanently.
+    /// [`is_rewritten`] is the second question, asked only when this one says no.
+    fn is_settled(&self, git_ref: &str) -> bool {
+        self.name.as_deref().is_some_and(|b| b != git_ref) && self.merged.contains(git_ref)
+    }
 }
 
 fn git_lines(root: &Path, args: &[&str]) -> Option<Vec<String>> {
@@ -349,8 +375,9 @@ fn git_lines(root: &Path, args: &[&str]) -> Option<Vec<String>> {
 
 /// Has `git_ref`'s work reached the baseline by a merge that rewrote its commits?
 ///
-/// Asked only of a ref that failed [`is_settled`], because **ancestry is only true of the merge
-/// `PHASES.md` prescribes** — `--no-ff`, keeping the synthesis event. GitHub's *Rebase and merge*
+/// Asked only of a ref that failed [`Baseline::is_settled`], because **ancestry is only true of
+/// the merge `PHASES.md` prescribes** — `--no-ff`, keeping the synthesis event. GitHub's *Rebase
+/// and merge*
 /// and *Squash and merge* both write a single-parent commit onto the baseline and leave the branch
 /// tip untouched, so the ancestry test is false and stays false. The phase then reads `active`
 /// forever, and nothing done inside the repository can change it: one derived repository reached
@@ -484,12 +511,12 @@ pub const REF_DERIVED_STATES: [&str; 4] = ["active", "settled", "rewritten", "po
 ///
 /// `rewritten` is asked only after `settled` says no, so the prescribed merge costs no extra git
 /// invocation and a genuinely in-flight phase pays two.
-pub(crate) fn ref_state(root: &Path, r: &PhaseRef, base: Option<&str>) -> &'static str {
+pub(crate) fn ref_state(root: &Path, r: &PhaseRef, base: &Baseline) -> &'static str {
     if !r.kind.settles() {
         "position"
-    } else if is_settled(root, &r.git_ref, base) {
+    } else if base.is_settled(&r.git_ref) {
         "settled"
-    } else if is_rewritten(root, &r.git_ref, base) {
+    } else if is_rewritten(root, &r.git_ref, base.name.as_deref()) {
         "rewritten"
     } else {
         "active"
@@ -501,10 +528,10 @@ pub(crate) fn ref_state(root: &Path, r: &PhaseRef, base: Option<&str>) -> &'stat
 /// This replaced a plain `phase_refs(root).len()`, which counted all three namespaces as
 /// active phases while reading none of `phase/*`. See [`RefKind`] for what that cost.
 pub fn phase_tally(root: &Path) -> PhaseTally {
-    let base = base_branch(root);
+    let base = Baseline::read(root);
     let mut tally = PhaseTally::default();
     for r in phase_refs(root) {
-        match ref_state(root, &r, base.as_deref()) {
+        match ref_state(root, &r, &base) {
             "position" => tally.positions += 1,
             "settled" => tally.settled += 1,
             "rewritten" => tally.rewritten += 1,
@@ -590,7 +617,7 @@ mod tests {
             git_ref: branch.to_string(),
             kind: RefKind::Phase,
         };
-        ref_state(root, &r, Some("main"))
+        ref_state(root, &r, &Baseline::read(root))
     }
 
     /// The whole of #773 in one table, over the three merges git can perform.
@@ -745,7 +772,7 @@ mod tests {
             git_ref: "ma/auditor".to_string(),
             kind: RefKind::Position,
         };
-        assert_eq!(ref_state(root, &r, Some("main")), "position");
+        assert_eq!(ref_state(root, &r, &Baseline::read(root)), "position");
     }
 
     /// Every state `ref_state` actually returns is on the roster the schema is checked against.
@@ -771,7 +798,7 @@ mod tests {
         git(root, &["branch", "ma/auditor", "main"]);
         let mut seen: Vec<&str> = Vec::new();
         for r in phase_refs(root) {
-            let st = ref_state(root, &r, Some("main"));
+            let st = ref_state(root, &r, &Baseline::read(root));
             assert!(
                 REF_STATES.contains(&st),
                 "`{st}` is not on REF_STATES, so the schema comparison cannot see it"

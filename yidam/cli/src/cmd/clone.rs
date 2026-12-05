@@ -167,7 +167,28 @@ pub fn clone(target: &Path) -> Result<()> {
         "yidam template copied to {} ({copied} tracked file(s))",
         target.display()
     );
+    println!();
+    print!("{}", next_steps(target));
     Ok(())
+}
+
+/// The by-hand route's page. A URL rather than a path: `docs/` is in [`NOT_INHERITED`], so
+/// the clone does not carry the page it would name. The same URL the `starting-a-corpus`
+/// skill links to.
+const FIRST_CORPUS_BY_HAND_URL: &str = "https://goedelsoup.github.io/yidam/first-corpus-by-hand/";
+
+/// What `clone` ends with (#2269): the two ways out of the state it leaves, a pin and no
+/// `.yidam/`. The agent route is [`crate::paths::BOOTSTRAP_REMEDY`], the sentence a gate run
+/// in the clone refuses with, so the two cannot name different next steps.
+fn next_steps(target: &Path) -> String {
+    let target = target.display();
+    format!(
+        "Next steps — either:\n  \
+         1. With an agent: cd {target}. {remedy}\n  \
+         2. By hand, no agent: cd {target} and follow\n     \
+         {FIRST_CORPUS_BY_HAND_URL}\n",
+        remedy = crate::paths::BOOTSTRAP_REMEDY,
+    )
 }
 
 #[cfg(test)]
@@ -325,6 +346,63 @@ mod tests {
     fn an_empty_directory_is_not_a_template() {
         let tmp = tempfile::TempDir::new().unwrap();
         assert!(require_template_root(tmp.path(), "clone", CLONE_REMEDY).is_err());
+    }
+
+    // ── #2269: clone ends with what to do next ───────────────────────────────────────────
+
+    #[test]
+    fn the_next_steps_name_both_routes_and_the_target() {
+        let target = Path::new("/somewhere/derived");
+        let text = next_steps(target);
+        assert_eq!(
+            text.matches("cd /somewhere/derived").count(),
+            2,
+            "each route starts in the clone, and names it: {text}"
+        );
+        assert!(text.contains("BOOTSTRAP.md"), "{text}");
+        assert!(text.contains(FIRST_CORPUS_BY_HAND_URL), "{text}");
+    }
+
+    /// The drift this guards: a gate run in the fresh clone and `clone`'s own last lines
+    /// naming different next steps. Both are checked against the constant, through the real
+    /// refusal on a directory in the state `clone` leaves (a pin, the markers, no `.yidam/`).
+    #[test]
+    fn the_agent_route_is_the_sentence_the_refusal_prints() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::git(tmp.path(), &["init", "-q"]);
+        for marker in crate::paths::TEMPLATE_MARKERS {
+            std::fs::create_dir_all(tmp.path().join(marker)).unwrap();
+        }
+        std::fs::write(tmp.path().join(crate::provenance::MANIFEST), "").unwrap();
+
+        let refusal = crate::paths::require_yidam_repo(tmp.path())
+            .unwrap_err()
+            .to_string();
+        assert!(refusal.contains("not bootstrapped yet"), "{refusal}");
+        assert!(
+            refusal.contains(crate::paths::BOOTSTRAP_REMEDY),
+            "the refusal no longer prints the shared sentence: {refusal}"
+        );
+        assert!(next_steps(tmp.path()).contains(crate::paths::BOOTSTRAP_REMEDY));
+    }
+
+    /// The URL is the docs site's slug for a page in this repository's `docs/`. Renaming the
+    /// page would leave `clone` pointing at a 404, and nothing else here reads the URL.
+    #[test]
+    fn the_by_hand_url_names_a_page_that_exists() {
+        let slug = FIRST_CORPUS_BY_HAND_URL
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap();
+        let page = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs")
+            .join(format!("{slug}.md"));
+        assert!(
+            page.is_file(),
+            "`clone` sends readers to {FIRST_CORPUS_BY_HAND_URL}, and {} is not there",
+            page.display()
+        );
     }
 }
 

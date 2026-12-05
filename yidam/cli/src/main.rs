@@ -531,7 +531,9 @@ enum Command {
     /// names, runs it with `query`'s executor, and reports which nodes it applies to and what
     /// could not be asked. `check` gates the same, and every role against its fixtures.
     ///
-    /// Writes nothing. See docs/rfcs/0079-rules-read-another-corpus-through-a-role.md.
+    /// Writes nothing, except that `run <name> --land` commits the rows as a record under
+    /// `.yidam/runs/intersect/<name>/`, each row with the files and pins it rests on.
+    /// See docs/rfcs/0079-rules-read-another-corpus-through-a-role.md.
     Intersect(yidam::IntersectArgs),
     /// Run agent electors on a question and propose each position onto its seat
     ///

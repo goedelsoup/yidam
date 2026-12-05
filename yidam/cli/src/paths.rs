@@ -237,6 +237,11 @@ pub fn is_template_root(root: &Path) -> bool {
 /// the same next step for the same directory.
 pub const TEMPLATE_REMEDY: &str = "yidam clone <target>";
 
+/// What a fresh clone is told to do next, before `.yidam/` exists (#2269). The gates' refusal
+/// for an un-bootstrapped clone and `yidam clone`'s own last lines share it, so the reader who
+/// runs a gate first and the reader who only ran `clone` are pointed at the same file.
+pub const BOOTSTRAP_REMEDY: &str = "Open this repository with an agent and start at BOOTSTRAP.md.";
+
 /// Fail unless this directory really is a yidam-derived repository.
 ///
 /// Two callers, and they are the two ways a root is arrived at. [`resolve_root`] calls this
@@ -265,8 +270,7 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
             "not bootstrapped yet: {} was derived from yidam and has no .yidam/ directory\n  \
              `yidam clone` copied the template and pinned the commit it came from in \
              .yidam.toml. The ontology dialogue that writes .yidam/ has not run, so there is \
-             no corpus for this command to read yet. Open this repository with an agent and \
-             start at BOOTSTRAP.md.",
+             no corpus for this command to read yet. {BOOTSTRAP_REMEDY}",
             root.display()
         )
     }

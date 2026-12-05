@@ -474,10 +474,11 @@ measure. `yidam intersect check` runs every norm against every fixture.
 
 ## `.yidam/intersections/` (optional)
 
-One binding per file, `<name>.toml`: a subject corpus, one layer naming a role in a live path
-dependency, and which of the subject's classes, properties and relationships each role term
-means. `yidam intersect run <name>` reports which subject nodes each norm applies to, and every
-term the binding leaves unbound as a gap. `yidam intersect check` fails on a gap.
+One binding per file, `<name>.toml`: a subject corpus, one layer naming a role in a dependency,
+and which of the subject's classes, properties and relationships each role term means.
+`yidam intersect run <name>` reports which subject nodes each norm applies to, and every term
+the binding leaves unbound as a gap. `yidam intersect check` fails on a gap. With `--land`, and
+every seat pinned or local at `HEAD`, the run commits its rows under `.yidam/runs/intersect/`.
 
 ---
 
@@ -866,6 +867,12 @@ real one — and it is what an `ageing_days` interval is measured against.
 A step re-run under an ageing rule whose answer had not moved is the one case that commits
 without changing an output: the receipt names a new input commit, and that commit is the record
 that somebody looked. [why](directories.evidence.md#receipt-records-a-look)
+
+`yidam intersect run <name> --land` keeps a receipt of another shape,
+`.yidam/runs/intersect/<name>/record.json`: each row of the report with the binding, the rule
+files and the pins it rests on. It says what those files returned, not what you assert, and
+nothing in the corpus reads it. A `[[derive.records]]` mapping with `package` makes
+`yidam derive check` fail with `derive-record-stale` once any of them has moved.
 
 **Where the output goes is your decision and it is a real one.** Writing a derived figure onto a
 node asserts, silently and for every instance, that the figure is a measurement. Prefer a

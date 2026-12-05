@@ -250,8 +250,10 @@ pub const GROUPS: &[Group] = &[
             r("cohort"),
             // Beside `cohort`, the other reading of one corpus against others, and not with the
             // gates though `check` gates: `run` is the form a reader asks, and it exits zero
-            // however many nodes a norm applies to. It writes nothing (RFC-0079 §12).
-            r("intersect"),
+            // however many nodes a norm applies to. It is `w` since #2124: `run --land`
+            // commits a record under `.yidam/runs/intersect/`, and every other form writes
+            // nothing (RFC-0079, the landed record).
+            w("intersect"),
             // Beside the history commands rather than under the README generators, for the
             // reason `kuten` gives one group up: what it lists is a practice's record, not an
             // index of files. But it is `w`, and was `r` until #831 — it rewrites the REGEN

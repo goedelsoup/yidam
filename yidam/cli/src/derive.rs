@@ -53,7 +53,7 @@ use crate::parse::ExternalCitation;
 use crate::severity::Severity;
 
 mod records;
-pub(crate) use records::check_records;
+pub(crate) use records::{check_packaged, check_records, subject_digest, Package, PackageFile};
 
 /// The finding ids, named once. RFC-0045 §3.5's table, in its order.
 pub const UNRESOLVED: &str = "derive-unresolved";
@@ -66,6 +66,7 @@ pub const STALE_ANSWER: &str = "derive-stale-answer";
 pub const NO_REACH: &str = "derive-no-reach";
 pub const REFUSAL_CANDIDATE: &str = "derive-refusal-candidate";
 pub const RECORD_UNMATCHED: &str = "derive-record-unmatched";
+pub const RECORD_STALE: &str = "derive-record-stale";
 
 /// The three reaches and the weakest standing each admits, from `agent-conduct.md`'s own
 /// sentences: `[verified]` may reach public material, `[inference]` reaches attributed memos and
@@ -350,7 +351,8 @@ pub struct Derivation {
     pub claim: Option<String>,
     pub reach: Option<String>,
     /// The weakest standing over every located span. `open` for an artifact that cites nothing,
-    /// because nothing beneath it licenses more. `None` when no span could be located.
+    /// because nothing beneath it licenses more. `None` when no span could be located, and
+    /// for a record held to its packages, which quotes none.
     pub tier: Option<&'static str>,
     pub spans: Vec<CitedSpan>,
     pub findings: Vec<Finding>,
@@ -693,7 +695,7 @@ mod tests {
     use crate::claims::ClaimFields;
 
     /// Every finding id, in table order — the roster a test holds the documentation to.
-    const FINDINGS: [&str; 10] = [
+    const FINDINGS: [&str; 11] = [
         UNRESOLVED,
         SPAN_DRIFT,
         CROSSES_PARAGRAPH,
@@ -704,6 +706,7 @@ mod tests {
         NO_REACH,
         REFUSAL_CANDIDATE,
         RECORD_UNMATCHED,
+        RECORD_STALE,
     ];
 
     /// The reference documents every finding this command can report, by its id.

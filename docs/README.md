@@ -18,6 +18,11 @@ contents table, and the [published site](https://goedelsoup.github.io/yidam/) is
 It is gated in both directions: a page missing from the sidebar fails the build, and a sidebar
 entry naming no page fails too.
 
+The build also writes that sidebar as an `llms.txt` for agents: one section per group, "Start
+here" first. Each version carries its own beside its pages, so `main`'s is at
+[`/yidam/main/llms.txt`](https://goedelsoup.github.io/yidam/main/llms.txt). The site root serves
+the latest release's build, so `/yidam/llms.txt` arrives with the first release cut after #2277.
+
 This file used to carry a second copy of that list. Nothing gated it, so it drifted — by the
 time it was removed it had lost `artifact-vaults`, `upgrading`, five of six walkthroughs and
 every research page. One contents table, and it is the gated one. The

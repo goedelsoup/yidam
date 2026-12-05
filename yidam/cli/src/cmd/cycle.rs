@@ -398,16 +398,16 @@ fn stale_steps(root: &Path) -> (Vec<StaleStep>, Option<String>) {
 ///
 /// `phases`' own rows, filtered on the state it publishes. Reading the refs directly would be
 /// the third implementation of one predicate this repository has had to consolidate.
-fn in_flight(root: &Path) -> Vec<InFlight> {
-    crate::cmd::phases::collect_phases(root)
-        .unwrap_or_default()
-        .into_iter()
+///
+/// The rows are the ones `due`'s phases clock read, passed rather than read again (#2261).
+fn in_flight(rows: &[crate::cmd::phases::PhaseRow]) -> Vec<InFlight> {
+    rows.iter()
         .filter(|r| r.is_in_flight())
         .map(|r| InFlight {
-            name: r.name,
-            ref_name: r.ref_name,
-            owner: r.owner,
-            started: r.started,
+            name: r.name.clone(),
+            ref_name: r.ref_name.clone(),
+            owner: r.owner.clone(),
+            started: r.started.clone(),
             commits: r.commits,
         })
         .collect()
@@ -668,10 +668,17 @@ pub(crate) fn read_cycle(root: &Path, strict: bool, today: i64) -> Result<CycleR
     // `tonpa.toml` or `tonpa.lock` that does not load they report every citation into a
     // dependency as introduced, and a round would record findings the corpus does not have.
     crate::cmd::lint::refuse_unloadable(root)?;
-    let owed = crate::cmd::due::read_clocks(root, &cfg.due, today, &crate::env::Env::process())?;
+    let phases = crate::cmd::phases::collect_phases(root).unwrap_or_default();
+    let owed = crate::cmd::due::read_clocks_with_phases(
+        root,
+        &cfg.due,
+        today,
+        &crate::env::Env::process(),
+        &phases,
+    )?;
     let due = owed.iter().filter(|c| c.state == State::Due).count();
     let (stale_steps, stale_steps_unread) = stale_steps(root);
-    let in_flight = in_flight(root);
+    let in_flight = in_flight(&phases);
     let (blocked, findings) = blocked(root);
     let practice = Practice::read(root);
     let next = next_acts(&blocked, &owed, &stale_steps, &in_flight, &practice);

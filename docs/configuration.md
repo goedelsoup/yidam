@@ -747,6 +747,22 @@ path dependency's export, and its records cite that dependency's corpus as insta
 `derive check` refuses the mapping until `tonpa install` has written it. `paths` takes the
 `[derive] paths` grammar over `.json` files, and its records cite this corpus.
 
+A mapping can hold each record to what it rests on, and quote no span
+([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--the-landed-record-2026-12-05)).
+This one reads the records `yidam intersect run <name> --land` commits:
+
+```toml
+[[derive.records]]
+paths = [".yidam/runs/intersect/**"]
+records = ["/rows/*"]
+package = "0/rests_on"
+```
+
+`package` is a relative pointer from each record to one package, or to a list of them. A
+package is `{corpus, pin, digest, files}`, and each file is `{path, sha256}`. `corpus` is `.`
+for this repository at pin `local`, or a dependency's name at its `tonpa.lock` pin. A mapping
+that gives `package` takes `paths` and `records`, and none of the other five keys.
+
 `[derive]` refuses unknown keys, so a key a later release adds fails an older CLI's parse.
 
 ### `[serve] act`

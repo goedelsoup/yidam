@@ -15,7 +15,7 @@
   - RFC-0042 (the typed calculator arm: the `Corpus -> Computed` entry point, the closed
     prelude, and the feature that keeps the engine out of the default build)
   - RFC-0056 (an output is read back before it is committed). Nothing in v1 uses it. Phase 8
-    inherits it (§12).
+    inherits it (§12, and the amendment).
   - RFC-0063 (a pinned path dependency and its `export_sha256`, the model for the lock field
     in §11)
   - RFC-0032 (the `class/name` reference the report writes a node as, and `because` is
@@ -35,6 +35,9 @@
     what a bundle carries.
   - **MCP contract, SDKs, parity functions, class schema.** None. No `.ont.yml` key is added.
     The three rule-form properties are ordinary properties a norm class declares (§2).
+  - **Phase 8 (the amendment).** `intersect run` gains `--land`. The report gains `landed`.
+    `.yidam/runs/` gains `intersect/<name>/record.json`. `[[derive.records]]` gains `package`,
+    and `derive check` gains one finding, `derive-record-stale`.
   - **The bump.** Minor for the CLI in each phase. A derived repository owes nothing on
     upgrade (Migration).
 - **Parent epic:** #2116 — this RFC is #2117, and specifies #2118 through #2124, one per phase
@@ -61,7 +64,8 @@ the subject, and the results are renamed and reordered the same way and are othe
 Three rule forms are in the first version, because one of them alone would not show the
 design holds. A typed query says which nodes a norm applies to. A Rego module gives a verdict
 on each. A gluon script computes a quantity. A fourth output, the gap report, says what the
-binding left unbound. The first version prints the report and commits nothing.
+binding left unbound. The first version prints the report and commits nothing. Phase 8 adds
+`intersect run --land`, which commits the rows as a receipt (the amendment at the end).
 
 ## Problem
 
@@ -104,7 +108,7 @@ the local `capabilities.toml` declares.
 a manifest, the corpus, skills, decisions and the index.
 [`read_corpus_at`](../../yidam/cli/src/cmd/tonpa/pinned.rs#L48) materialises a pinned path
 dependency from `.yidam/corpus` alone, and
-[`tree_digest`](../../yidam/cli/src/deps.rs#L533) hashes the same tree. A dependency's Rego or
+[`tree_digest`](../../yidam/cli/src/deps.rs#L543) hashes the same tree. A dependency's Rego or
 gluon file is in no archive and under no hash.
 
 ### Why the names are the whole problem
@@ -813,7 +817,7 @@ before it wrote one, and none of them is decided here.
 
 **Whose assertion a row is.** `.yidam/computed/` is committed because
 *"a computed quantity is an assertion this repository is making"*
-([`directories.md:878`](../../yidam/prelude/guidelines/directories.md#L878)). A quantity from
+([`directories.md:885`](../../yidam/prelude/guidelines/directories.md#L885)). A quantity from
 `holdings.glu` was computed by a rule the host did not write. When the subject is a
 dependency, the row is also about a node the host does not own, and `computed.rs` already
 turns away a signal that names another corpus. When the subject is the host, the row is about
@@ -833,9 +837,9 @@ Phase 8 is where those are answered, and it is the riskiest phase. Its outline i
 under `.yidam/runs/intersect/<name>/`, as `gather` keeps its runs, written only when every
 seat is pinned or is the local corpus at `HEAD`, and read back before it is committed, as
 RFC-0056 requires of a calculator's output. A row would carry the rule file's hash and each
-seat's pin, so `derive check` could hold it to them. This RFC does not specify that record.
-Phase 8 needs its own decision, recorded as an amendment here or as its own RFC, before any
-of it is built.
+seat's pin, so `derive check` could hold it to them. The sections above do not specify that
+record. The amendment at the end of this RFC does, and it answers the three questions in the
+order they are asked here. A plain `intersect run` still writes nothing.
 
 ## What this does not touch
 
@@ -850,7 +854,8 @@ of it is built.
   verdict family, and the verdict family is not consulted by `policy` or by the domain
   articles.
 - **`yidam run` and `.yidam/computed/` are unchanged.** A measure is not a capability, has no
-  entry in `capabilities.toml`, and commits nothing.
+  entry in `capabilities.toml`, and commits nothing. A landed record (the amendment) is a
+  file under `.yidam/runs/`, and no signal reader opens it.
 - **`lint` is unchanged.** No check is added, and none evaluates a norm.
 - **No class-schema key, no MCP tool, no SDK function, no parity function.**
 - **A dependency's standing does not transfer.** A norm tagged `[verified]` in the rule
@@ -897,7 +902,8 @@ note.
 - **Resolve precedence in the binary.** A rule that later layers win, or that `violated`
   beats `satisfied`, would make the report shorter. It would also make the binary the forum
   between two corpora that the conduct norms say should not be built.
-- **Commit the rows from the start.** Rejected in §12.
+- **Commit the rows from the start.** Rejected in §12. The amendment commits them in Phase 8,
+  behind a flag, once the three questions have answers.
 
 ## Falsifier
 
@@ -931,7 +937,7 @@ Each phase is one change with its own tests. Phases 1 to 5 are the first version
 | 5 | #2121 | The reference case: `examples/fleet-controls`, the two files in `examples/cloud-inventory`, and a walkthrough. The RFC moves to Implemented. |
 | 6 | #2122 | Layers, the host as a layer, `[[precedence]]` and the overlap listing. |
 | 7 | #2123 | Rule files travel pinned: the bundle entry, the pinned materialisation and the lock field. |
-| 8 | #2124 | The landed record. Needs its own decision first (§12). |
+| 8 | #2124 | The landed record: `intersect run --land`, and `package` in `[[derive.records]]`. The decision is the amendment at the end. |
 
 The status follows the two header lines. This RFC is a Draft while nothing its header
 declares exists. Phase 2 builds both commands, and a Draft may declare nothing that exists, so the status moves to Accepted there. It stays Accepted through
@@ -971,8 +977,8 @@ non-zero on a `violated` verdict, and an MCP tool.
    design. The law covers names and ids and says nothing about values (§5, §8). A binding
    could map a role's enumerated values to a subject's. Whether it should is unclear before
    the reference norms are written.
-4. **Where does a landed record live, and what does a landed row assert?** Phase 8. §12
-   gives the outline and not the answer.
+4. **Where does a landed record live, and what does a landed row assert?** Phase 8 decided,
+   in the amendment: `.yidam/runs/intersect/<name>/record.json`, and a row is a receipt.
 5. **How is overlap between layers with no declared precedence shown?** §10 lists the nodes.
    Whether the list is useful, or only long, needs two real layers.
 6. **Should a fixture carry its expected rows?** §1's fixtures are inputs only, and the law
@@ -990,3 +996,163 @@ non-zero on a `violated` verdict, and an MCP tool.
    hash per role.
 10. **Is a declined measure a pass?** §7 says `check` exits zero and prints it. A rule
     corpus that runs `check` only in a light build has then never tested its measures.
+
+## Amendment — the landed record (2026-12-05)
+
+§12 left three questions open and said Phase 8 owed a decision before any code. This is the
+decision. It was taken on #2124, with #2118, #2119, #2120 and #2123 merged and #2121 and #2122
+open. So a binding has one layer here, and the reference case is still a scratch repository.
+
+**1. A landed row is a receipt, and it is nobody's claim.** It says one thing: the named rule
+files at the named pins, read through the named binding, returned this. It is not the host's
+assertion about its subject, and it is not the rule corpus's. So it does not go under
+`.yidam/computed/`, it is not a node, and it carries no standing tag. Nothing in the corpus
+reads it: no query, no signal reader, no lint check. A host that wants to assert what a row
+says writes a node of its own that says so, at its own standard, as the conduct norms ask of
+anything taken from a dependency.
+
+**2. The record is one file per binding.** It is
+`.yidam/runs/intersect/<name>/record.json`, beside the receipts `gather` and `yidam run`
+keep. Each landing overwrites it, and its history is the file's git log. It is JSON because
+`[[derive.records]]` reads JSON. It holds no clock and no absolute path, so two landings of
+the same inputs write the same bytes.
+
+```json
+{
+  "format_version": 1,
+  "intersection": "evidence",
+  "version": "0.29.0",
+  "rows": [
+    {
+      "layer": "controls",
+      "norm": "control/encrypt-at-rest",
+      "alignment": "aligned",
+      "applies_to": ["volume/db-1"],
+      "verdicts": [{ "node": "volume/db-1", "verdict": "satisfied" }],
+      "rests_on": [
+        {
+          "corpus": ".",
+          "pin": "local",
+          "digest": "9c1e…",
+          "files": [{ "path": ".yidam/intersections/evidence.toml", "sha256": "41aa…" }]
+        },
+        {
+          "corpus": "controls",
+          "pin": "5b0c…",
+          "files": [
+            { "path": ".yidam/roles/fleet/role.toml", "sha256": "77d0…" },
+            { "path": ".yidam/corpus/control/encrypt-at-rest.yml", "sha256": "e2f9…" },
+            { "path": ".yidam/roles/fleet/encrypt.rego", "sha256": "0b61…" }
+          ]
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}
+```
+
+A row is one norm row of the report (§9) with `rests_on` added. `gaps` is the report's.
+`version` is the CLI that evaluated the rows.
+
+**3. A row rests on packages.** `rests_on` is a list, and each member is a **package**: a
+corpus, its pin, and the files read from it, each with its SHA-256.
+
+- The host's package is always there. Its `corpus` is `.` and its `pin` is `local`. It lists
+  the binding file. When the subject is the host it also carries `digest`, one content digest
+  over `.yidam/corpus`. A file or directory whose name opens with a dot is left out of it, so
+  a `.DS_Store` one machine wrote does not make the record stale on another.
+- A dependency that is the subject is a package with its lock pin and no files. Its pin
+  covers its corpus.
+- The layer's package lists `role.toml` and the files this one norm used: its node, its
+  `judges` module and the test beside it, and its `measures` script. A file another norm
+  uses is not in it, so a stale row names the rule that moved.
+
+A path in a dependency's package is written from that corpus's own root, as the report writes
+it. A pin is the lock's `commit`, or its `sha256` where it has no commit.
+
+**4. `--land` is opt-in and refuses unless every seat is pinned.** `intersect run <name>`
+prints and writes nothing, as before. `intersect run <name> --land` evaluates the same way
+and then commits the record. It stops, and writes nothing, in each of these cases. The
+message names the seat.
+
+| what is found | why it stops |
+|---|---|
+| the repository is a projection | its files are another command's output |
+| the subject or the layer is a live path dependency | a working tree is not a pin, so the row could not say what it read |
+| a dependency seat is not the copy `tonpa.lock` pins | the pin would name files that were not the ones read |
+| the binding, `tonpa.toml` or `tonpa.lock` differs from `HEAD` | the record would name a file no commit holds |
+| the subject is the host and `.yidam/corpus` differs from `HEAD` | the same, for the subject |
+| a norm failed, or a measure was declined | a record with a row missing reads as a record of all of them |
+| no norm yielded a row | there is nothing to record |
+
+A light build declines every measure (§7), so it cannot land a binding whose role has one.
+
+**5. The record is read back before it is committed.** RFC-0056 asks that of a calculator's
+output, and the reason holds here. The bytes are parsed as JSON, and then every row is put
+through the check in decision 7, against the files on disk. If a file changed between the
+evaluation and the landing, the hash in the row no longer matches and the landing stops. A
+record that would fail `derive check` the moment it lands is not written.
+
+**6. The commit is operational and goes to the current branch.** Its subject opens with
+`compute:`, and its author is `yidam intersect`, not the person at the keyboard. RFC-0026
+lets a run author such a commit directly, and the row is a receipt of a computation, which
+is what the verb is for. The commit holds the record and no other path. When the committed
+record already holds the same bytes, nothing is committed, and the command says so and exits
+zero. The report gains `landed`, with the record's `path` and the `commit`, which is `null`
+when nothing changed.
+
+**7. `derive check` holds a row to its packages.** `[[derive.records]]` (RFC-0063 §3) gains
+one key, `package`: a relative pointer from each record to one package, or to a list of
+them.
+
+```toml
+[[derive.records]]
+paths = [".yidam/runs/intersect/**"]
+records = ["/rows/*"]
+package = "0/rests_on"
+```
+
+A mapping with `package` reads this repository's own files, so it takes `paths` and not
+`export`. It takes none of `node`, `span`, `governing` and `tier`, because a row held to its
+packages quotes no span. Each package is checked this way.
+
+| the package names | what must hold |
+|---|---|
+| `.` | each file hashes to its `sha256`, and `digest`, when given, is the digest of `.yidam/corpus` now |
+| a dependency | it is locked and installed as locked, its lock pin is the row's `pin`, and each file hashes to its `sha256` in the installed copy |
+
+A difference is one finding, **`derive-record-stale`**, at Error. Its message says what
+moved: the pin, a named file, or this repository's corpus. A changed rule file, a changed
+binding, a changed subject and a moved pin each produce it. A pointer that finds no package,
+or finds a value that is not one, is `derive-record-unmatched`, as a record that names no
+node is. So is a package whose dependency is not installed, with the instruction to run
+`yidam tonpa install`.
+
+The mapping is not written for the repository. `derive check` reads what `config.toml`
+declares and nothing else, so a landed record is held only once the mapping is there.
+`--land` prints the mapping when no declared one covers the record.
+
+**8. Landing again is the repair.** A stale row is not wrong; it is a receipt for inputs that
+have since moved. `intersect run <name> --land` evaluates against the inputs as they are and
+commits the new record. `derive check` then passes.
+
+**What this does not decide.**
+
+- **`derive check` does not evaluate a norm.** It shows the inputs are the ones the row
+  names. It does not show the row is what those inputs yield. A CLI with a different engine
+  could answer differently from the same files, which is why `version` is recorded. Nothing
+  compares it.
+- **Any committed change to a local subject makes every row stale.** One digest covers
+  `.yidam/corpus`, so a node no norm selected moves it too. A digest per selected node would
+  be narrower, and it would miss a node that newly matches a `selects`.
+- **Landing from a cluster pod is not specified.** `--land` writes through the working tree.
+  The detached writer that `cluster run` uses, and its path allow-list, are a follow-up.
+- **Two layers.** Phase 6 gives a binding more than one. Each row then names its own layer's
+  package, and nothing here changes.
+- **Nothing reads a landed row as evidence.** That would need the host's own node, and
+  decision 1 leaves that to a person.
+
+**Falsifier.** This amendment is wrong if a host has to hand-edit a record to keep `derive
+check` green, or if a row goes stale with nothing in its message a person can act on. The
+suite tests land a record, move each of the four things in turn, and read the message.

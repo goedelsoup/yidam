@@ -173,6 +173,16 @@
 # governing = "0/tier_span"
 # tier = "1/tier"
 
+# The records `yidam intersect run <name> --land` commits, for `derive check` to hold each row
+# to the packages it rests on: a moved pin, a changed rule file or binding, or a changed
+# corpus makes the row stale. A mapping that gives `package` takes `paths` and `records` and
+# none of the span pointers above. Uncomment it once a record has been landed, since a mapping
+# whose `paths` match no file fails.
+# [[derive.records]]
+# paths = [".yidam/runs/intersect/**"]
+# records = ["/rows/*"]
+# package = "0/rests_on"
+
 [serve]
 # Whether a server started against this corpus may declare the `act` capability — that is,
 # may draft `propose/*` branches and answer `cycle`. The one key this file sets live.
