@@ -1415,3 +1415,80 @@ fn settle_merge_refuses_a_baseline_checked_out_in_another_worktree() {
     assert!(stderr.contains("another worktree"), "{stderr}");
     assert_eq!(refs(&f), before);
 }
+
+// ── the cost of reading the table (#2261) ─────────────────────────────────────
+
+/// How many git processes `yidam phases` starts in a repository holding `settled` refs at the
+/// baseline and `positions` elector refs one commit ahead of it.
+fn git_processes_for(settled: usize, positions: usize) -> usize {
+    let dir = tempfile::TempDir::new().unwrap();
+    let root = dir.path().join("repo");
+    std::fs::create_dir(&root).unwrap();
+    common::git::init(&root, "phases@example.invalid", "Phases");
+    std::fs::write(root.join("a.txt"), "a").unwrap();
+    common::git::git(&root, &["add", "."]);
+    common::git::git(
+        &root,
+        &["commit", "-q", "--no-gpg-sign", "-m", "genesis: base"],
+    );
+    for i in 0..settled {
+        common::git::git(&root, &["branch", &format!("phase/settled-{i}")]);
+    }
+    for i in 0..positions {
+        let name = format!("ma/elector-{i}");
+        common::git::git(&root, &["checkout", "-q", "-b", &name, "main"]);
+        std::fs::write(root.join(format!("{i}.txt")), "e").unwrap();
+        common::git::git(&root, &["add", "."]);
+        common::git::git(
+            &root,
+            &[
+                "commit",
+                "-q",
+                "--no-gpg-sign",
+                "-m",
+                "establish: a position",
+            ],
+        );
+        common::git::git(&root, &["checkout", "-q", "main"]);
+    }
+
+    let trace = dir.path().join("trace");
+    let out = yidam()
+        .current_dir(&root)
+        .args(["phases", "--format", "json"])
+        .env("GIT_TRACE", &trace)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        report["phases"].as_array().map(Vec::len),
+        Some(settled + positions),
+        "{report}"
+    );
+    std::fs::read_to_string(&trace)
+        .unwrap()
+        .lines()
+        .filter(|l| l.contains("trace: built-in: git"))
+        .count()
+}
+
+/// Reading the table costs the same number of git processes for one ref as for many.
+///
+/// It was four to six per ref, and on a corpus of two hundred refs that was most of every
+/// `cycle`, which `hook stop` runs on every turn that changed something (#2261). Settled refs
+/// and positions only: a bounded ref ahead of the baseline still pays the rewritten-merge
+/// check, which is a question about that one ref's patches.
+#[test]
+fn the_phases_table_reads_many_refs_in_as_many_git_processes_as_one() {
+    let one = git_processes_for(1, 0);
+    let many = git_processes_for(3, 3);
+    assert_eq!(
+        one, many,
+        "one ref took {one} git processes and six took {many}"
+    );
+}

@@ -196,8 +196,9 @@ impl Record {
 /// **Absence and malformation are different answers**, and the two callers want different
 /// things from them. A command acting on *this* phase must not read a corrupted record as an
 /// unrecorded one and tell somebody to open the phase they are standing in; a table of
-/// twenty-six refs must not be wedged by one bad file. So the distinction is made here once
-/// and [`read_at`] is the arm that discards it.
+/// twenty-six refs must not be wedged by one bad file. So the distinction is made here, and the
+/// table — `crate::cmd::phases::collect_phases`, which reads every record in one `cat-file` —
+/// discards it.
 pub fn read(root: &Path, git_ref: &str, slug: &str) -> Result<Option<Record>> {
     let out = crate::git::Git::new(root)
         .arg("show")
@@ -211,14 +212,6 @@ pub fn read(root: &Path, git_ref: &str, slug: &str) -> Result<Option<Record>> {
     Record::parse(&text)
         .map(Some)
         .with_context(|| format!("{git_ref}:{} is not a phase record", path(slug)))
-}
-
-/// The record committed at `git_ref`, or `None` where there is none to be had.
-///
-/// The lossy arm of [`read`], for `cmd/run/receipt.rs`'s reason applied to a different file:
-/// one malformed committed record should cost a row its record, not the table its run.
-pub fn read_at(root: &Path, git_ref: &str, slug: &str) -> Option<Record> {
-    read(root, git_ref, slug).ok().flatten()
 }
 
 #[cfg(test)]

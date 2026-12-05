@@ -1,4 +1,5 @@
 use anyhow::Result;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::cmd::phase::record::{self, Record};
@@ -69,7 +70,7 @@ impl PhaseRow {
 fn state_of(
     root: &Path,
     phase: &crate::git::PhaseRef,
-    base: Option<&str>,
+    base: &crate::git::Baseline,
     record: Option<&Record>,
 ) -> (String, &'static str) {
     let inferred = crate::git::ref_state(root, phase, base);
@@ -79,8 +80,122 @@ fn state_of(
     }
 }
 
-fn git_stdout(root: &Path, args: &[&str]) -> Option<String> {
-    crate::git::Git::new(root).args(args).try_run()
+/// What a ref's tip commit says: its hash, its author, and its author date.
+struct Tip {
+    sha: String,
+    owner: String,
+    date: String,
+}
+
+/// Every local and remote-tracking ref's tip, in one `for-each-ref`, keyed by the short name
+/// [`crate::git::phase_refs`] gives `git_ref`.
+///
+/// `%(authorname)` and `%(authordate:short)` are what `log -1 --format=%an` and `%as` printed
+/// per ref before #2261: the author, not the committer, and no mailmap in either.
+fn tips(root: &Path) -> HashMap<String, Tip> {
+    crate::git::Git::new(root)
+        .args([
+            "for-each-ref",
+            "--format=%(refname:short)%00%(objectname)%00%(authorname)%00%(authordate:short)",
+            "refs/heads",
+            "refs/remotes",
+        ])
+        .lines()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|line| {
+            let mut f = line.split('\0');
+            let name = f.next()?.to_string();
+            let tip = Tip {
+                sha: f.next()?.to_string(),
+                owner: f.next()?.to_string(),
+                date: f.next()?.to_string(),
+            };
+            Some((name, tip))
+        })
+        .collect()
+}
+
+/// The commits on any phase ref that the baseline lacks, read in one `git log`.
+///
+/// Per ref this was a `rev-list --count <ref> ^<base>` and a `log --reverse --format=%as` of the
+/// same range — two processes a ref, on every `cycle` (#2261). One walk over every tip at once
+/// holds the union, and each ref's share of it is what its tip reaches inside it: a commit the
+/// ref reaches and the baseline does not is reached only through commits the baseline also does
+/// not reach, so the walk never has to leave the set.
+struct Unique {
+    /// Hash → (position in the walk's output, parents, author date).
+    commits: HashMap<String, (usize, Vec<String>, String)>,
+}
+
+impl Unique {
+    fn read(root: &Path, tips: &[&str], base: Option<&str>) -> Self {
+        let mut commits = HashMap::new();
+        if tips.is_empty() {
+            return Self { commits };
+        }
+        let not_base = base.map(|b| format!("^{b}"));
+        let lines = crate::git::Git::new(root)
+            .args(["log", "--format=%H%x00%P%x00%as"])
+            .revs(tips.iter().copied().chain(not_base.as_deref()))
+            .lines()
+            .unwrap_or_default();
+        for (i, line) in lines.iter().enumerate() {
+            let mut f = line.split('\0');
+            let (Some(sha), Some(parents), Some(date)) = (f.next(), f.next(), f.next()) else {
+                continue;
+            };
+            let parents = parents.split_whitespace().map(str::to_string).collect();
+            commits.insert(sha.to_string(), (i, parents, date.to_string()));
+        }
+        Self { commits }
+    }
+
+    /// How many commits `tip` holds that the baseline does not, and the date of the first.
+    ///
+    /// "First" is the one `git log --reverse <ref> ^<base>` printed first: the last in the
+    /// walk's own order. **One edge differs from that per-ref read.** git orders a walk by
+    /// committer date, so where commit dates are skewed, the union of every ref can interleave
+    /// one ref's commits differently from a walk of that ref alone, and `started` can name
+    /// another of that ref's own commits. Without skew the two orders agree.
+    fn of(&self, tip: &str) -> (usize, Option<&str>) {
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut stack = vec![tip];
+        let mut first: Option<(usize, &str)> = None;
+        while let Some(sha) = stack.pop() {
+            let Some((pos, parents, date)) = self.commits.get(sha) else {
+                continue;
+            };
+            if !seen.insert(sha) {
+                continue;
+            }
+            if first.is_none_or(|(p, _)| *pos > p) {
+                first = Some((*pos, date.as_str()));
+            }
+            stack.extend(parents.iter().map(String::as_str));
+        }
+        (seen.len(), first.map(|(_, d)| d))
+    }
+}
+
+/// Every ref's phase record, read in one `cat-file --batch` rather than a `git show` each.
+///
+/// A record that does not parse costs its row the record, not the table its run: the lossy
+/// arm of [`record::read`], for `cmd/run/receipt.rs`'s reason applied to a different file.
+fn records(root: &Path, phases: &[crate::git::PhaseRef]) -> HashMap<String, Record> {
+    let specs: Vec<String> = phases
+        .iter()
+        .map(|p| format!("{}:{}", p.git_ref, record::path(record::slug_of(&p.name))))
+        .collect();
+    let mut blobs = crate::cmd::lint::history::read_blobs(root, &specs);
+    phases
+        .iter()
+        .zip(&specs)
+        .filter_map(|(p, spec)| {
+            let rec = Record::parse(&blobs.remove(spec)?).ok()?;
+            Some((p.git_ref.clone(), rec))
+        })
+        .collect()
 }
 
 /// "substrate-survey" → "Substrate survey"
@@ -93,60 +208,54 @@ fn humanize(slug: &str) -> String {
     }
 }
 
+/// Every inquiry ref, read in a fixed number of git processes however many refs there are.
+///
+/// It was four to six a ref (#2261): author, start date, unique-commit count, ancestry and
+/// the phase record were each asked of each ref, and a corpus of two hundred refs spent most of
+/// a `cycle` here. Now one `for-each-ref` gives every tip, one `log` every unique commit, one
+/// `for-each-ref --merged` the ancestry, and one `cat-file` every record. A bounded ref that
+/// has not settled by ancestry still pays [`crate::git::ref_state`]'s rewritten check.
 pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
     // Local *and* remote-tracking, via `crate::git::phase_refs`. This listed
     // `refs/heads/{ma,rigpa}` only, which is invisible in a fresh clone — see that
     // function for what it cost.
     let phases = crate::git::phase_refs(root);
+    if phases.is_empty() {
+        return Ok(Vec::new());
+    }
 
-    let base = crate::git::base_branch(root);
+    let baseline = crate::git::Baseline::read(root);
+    let tips = tips(root);
+    // Commits and start date are relative to the base branch: only work unique to the phase
+    // counts. With no baseline every commit a ref reaches is its own, as `rev-list --count
+    // <ref>` counted it.
+    let shas: Vec<&str> = phases
+        .iter()
+        .filter_map(|p| tips.get(&p.git_ref).map(|t| t.sha.as_str()))
+        .collect();
+    let unique = Unique::read(root, &shas, baseline.name.as_deref());
+    let mut records = records(root, &phases);
+
     let mut rows = Vec::new();
-
     for phase in &phases {
         // The ref to read is not the phase's name when the phase lives only on a remote.
         let ref_name = phase.git_ref.as_str();
         let slug = record::slug_of(&phase.name);
+        let tip = tips.get(ref_name);
 
-        let owner = git_stdout(root, &["log", "-1", "--format=%an", ref_name])
-            .unwrap_or_else(|| "unknown".to_string());
+        let owner = tip.map_or_else(|| "unknown".to_string(), |t| t.owner.clone());
+        let (commits, first) = tip.map_or((0, None), |t| unique.of(&t.sha));
+        // A phase with no unique commits yet falls back to the tip commit's date, and so does
+        // every phase where there is no baseline to be unique against.
+        let first = first.filter(|_| baseline.name.is_some());
+        let started = first
+            .filter(|d| !d.is_empty())
+            .or(tip.map(|t| t.date.as_str()))
+            .unwrap_or("—")
+            .to_string();
 
-        // Commits and start date are relative to the base branch: only work
-        // unique to the phase counts. A phase with no unique commits yet
-        // falls back to the tip commit's date.
-        let (commits, started) = match &base {
-            Some(b) if *b != ref_name => {
-                let not_base = format!("^{b}");
-                let count = git_stdout(root, &["rev-list", "--count", ref_name, &not_base])
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .unwrap_or(0);
-                let first_unique = git_stdout(
-                    root,
-                    &["log", "--reverse", "--format=%as", ref_name, &not_base],
-                )
-                .and_then(|s| s.lines().next().map(str::to_string))
-                .filter(|s| !s.is_empty());
-                let started = match first_unique {
-                    Some(d) => d,
-                    None => git_stdout(root, &["log", "-1", "--format=%as", ref_name])
-                        .unwrap_or_else(|| "—".to_string()),
-                };
-                (count, started)
-            }
-            _ => {
-                let count = git_stdout(root, &["rev-list", "--count", ref_name])
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .unwrap_or(0);
-                let started = git_stdout(root, &["log", "-1", "--format=%as", ref_name])
-                    .unwrap_or_else(|| "—".to_string());
-                (count, started)
-            }
-        };
-
-        // Read once and used twice: the record decides `state` and carries `type`, and two
-        // `git show` invocations for one file is the kind of thing a table of twenty-six refs
-        // notices.
-        let record = record::read_at(root, ref_name, slug);
-        let (state, source) = state_of(root, phase, base.as_deref(), record.as_ref());
+        let record = records.remove(ref_name);
+        let (state, source) = state_of(root, phase, &baseline, record.as_ref());
         rows.push(PhaseRow {
             name: humanize(slug),
             state,
@@ -364,6 +473,32 @@ mod tests {
         assert_eq!(rows[0].owner, crate::git::fixture::FIXTURE_AUTHOR);
         assert_eq!(rows[0].commits, 1);
         assert!(!rows[0].started.is_empty());
+    }
+
+    /// Two refs that share unique history each count what *their* tip reaches.
+    ///
+    /// The commits are read in one walk over every tip (#2261), so a ref's share is computed
+    /// from the union rather than read off its own walk. `phase/b` branches off `phase/a`: it
+    /// holds all three commits and starts where `phase/a` starts, and `phase/a` holds two.
+    #[test]
+    fn refs_sharing_unique_history_count_their_own_share() {
+        let (_tmp, root) = init_repo();
+        git(&root, &["checkout", "-q", "-b", "phase/a"]);
+        crate::git::fixture::write(&root, "a1", "1");
+        crate::git::fixture::commit_at(&root, "establish: a first", "2026-03-01T12:00:00Z");
+        crate::git::fixture::write(&root, "a2", "2");
+        crate::git::fixture::commit_at(&root, "establish: a second", "2026-03-05T12:00:00Z");
+        git(&root, &["checkout", "-q", "-b", "phase/b"]);
+        crate::git::fixture::write(&root, "b1", "3");
+        crate::git::fixture::commit_at(&root, "establish: b first", "2026-03-09T12:00:00Z");
+        git(&root, &["checkout", "-q", "main"]);
+
+        let rows = collect_phases(&root).unwrap();
+        let row = |r: &str| rows.iter().find(|x| x.ref_name == r).unwrap();
+        assert_eq!(row("phase/a").commits, 2);
+        assert_eq!(row("phase/b").commits, 3);
+        assert_eq!(row("phase/a").started, "2026-03-01");
+        assert_eq!(row("phase/b").started, "2026-03-01");
     }
 
     #[test]
