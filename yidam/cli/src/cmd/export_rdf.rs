@@ -158,10 +158,10 @@ struct RdfInstance {
 /// than a second assembly from parts, which is the distinction RFC-0032 §4.6 is about: one
 /// renderer, and a scheme swap on its output.
 ///
-/// **A URN and not a locator, because no corpus can declare a base yet.** RFC-0032 §4.2 says a
-/// subject uses the locator where one is declared and a `urn:` form where none is. `public_base`
-/// is RFC-0027's and unshipped, so the locator branch would be a branch nothing can reach — the
-/// surface-with-no-consumer shape this repository keeps finding. It lands with `public_base`.
+/// **A URN and not a locator, yet.** RFC-0032 §4.2 says a subject uses the locator where a base is
+/// declared and a `urn:` form where none is. A corpus can now declare one, as a top-level
+/// `public_base` (RFC-0027 §5), and [`yidam_core::uri::render_locator`] renders the locator.
+/// Reading it here is RFC-0032's change rather than RFC-0027's, and is #2290.
 fn instance_iri(corpus: &str, id: &str) -> String {
     urn_of(&reference_for(corpus, id))
 }

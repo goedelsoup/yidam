@@ -12,7 +12,7 @@
   - RFC-0032 (whose §4.2 locator is what `url` renders, and which generalises `public_base` off this profile)
 - **Versioning layers touched:** SDK+parity (`mcp/tools.json` gains a `profiles` section
   and one frozen refusal token; new conformance cases) / tooling (the Rust CLI implements
-  `serve --mcp --profile openai`; `.yidam.toml` gains `public_base`) — **no template change,
+  `serve --mcp --profile openai`; `.yidam/config.toml` gains `public_base`) — **no template change,
   no node-model change**
 - **Parent epic:** #420 — this RFC specifies **#426**. ~~Blocked on **#423** for a transport~~
   (#423 shipped 2026-09-03). Leaves Draft on one live observation (Open questions). It does
@@ -50,12 +50,29 @@
 >   for each tool so clients can validate the result shape."* No yidam tool declares one today.
 >   That makes the open question about the `yidam` key mostly ours to answer — §4(a) and Open
 >   questions.
-> - **No dependency can declare a base.** `LockedPackage` (`deps.rs:88-103`) records `url`,
+> - **No dependency can declare a base.** `LockedPackage` (`deps.rs:293-329`) records `url`,
 >   `commit` and `sha256`, and no base. §5's per-package branch is unreachable today, so every
 >   dependency node is omitted from `search` and counted.
 >
 > The design is unchanged: a projection, one new token, a configured base. The conformance list
 > grows from seven cases to nine, plus one CLI test (§7).
+
+> **Built, 2026-12-05 (#426), at contract 0.47.0.** The RFC stays Draft on its one open
+> observation. Building it corrected four things in place, so a reader of the October draft
+> knows what to re-read:
+>
+> - **Nineteen tools at 0.46.0, so seventeen go unlisted.** `covers`, `search_sources` and
+>   `resolve_source` joined after October. The counts below say so.
+> - **The key lives in `.yidam/config.toml`.** The draft said `.yidam.toml`, which is the
+>   template provenance pin `clone` writes and not the file `YidamConfig` reads. §5 is amended.
+> - **`yidam` is `{retrieve, omitted}`, not the bare `retrieve` response.** §4(a) wanted the
+>   canonical response verbatim and §5 wanted the omission counted in the same key; both cannot
+>   hold of one object. The canonical response is verbatim under `yidam.retrieve`, and §7 case 4
+>   compares that.
+> - **`act = "when-identity"` is withheld, not refused.** Every scaffold writes it, so refusing
+>   it would refuse the profile on every new corpus. It asked conditionally, so the profile
+>   withholds the tier and says why, as an unmet identity clause does. `act = true` still
+>   refuses (§2).
 
 ## Summary
 
@@ -140,7 +157,8 @@ The state of the surface. The transport is no longer a question: #423 shipped
 `serve --mcp --http` (`main.rs`, the `Serve` arm's `http` flag, behind the `serve-http` feature),
 so a platform can reach a server today and nothing here waits on a transport.
 
-`yidam/sdks/parity/mcp/tools.json` freezes sixteen tools at contract `0.27.0`: `retrieve`,
+`yidam/sdks/parity/mcp/tools.json` froze sixteen tools at contract `0.27.0`, and nineteen at
+`0.46.0` with `covers`, `search_sources` and `resolve_source` beside them: `retrieve`,
 `get_node`, `list_nodes`, `open_questions`, `claims`, `check_subject`, `claim_tags` (`core`);
 `check_citation` (`dependencies`); `neighbors` (`graph`); `query`, `paths`, `pack`, `estimate`,
 `licensed_edges` (`ontology`); and `propose`, `cycle` (`act`, RFC-0029). None is named `search`
@@ -162,7 +180,7 @@ Three things follow, and each is a decision this RFC has to take rather than dis
 - **`url` is mandatory and this corpus has no address.** It is the field a research citation is
   rendered from. A node's identifier, `yidam://<corpus>/node/<class>/<name>` (RFC-0032 §4.1), is
   well-defined and resolves nowhere a reader can follow.
-- **Fourteen canonical tools would go unlisted,** and `tools.json` says in terms that this is not
+- **Seventeen canonical tools would go unlisted,** and `tools.json` says in terms that this is not
   allowed on its own: *"A TOOL A SERVER DOES NOT BACK MUST REFUSE, NOT MERELY GO UNLISTED"*
   (contract 0.11.1). The clause was written about capability holes. A profile is a different
   reason for the same silence, and the clause does not currently cover it.
@@ -202,7 +220,7 @@ two apart without failing a case that compares them (§7).
 
 **The handshake says which vocabulary is live.** The `yidam` capability block
 (the `initialize` handler in `cmd/serve/mod.rs`) gains `"profile": "openai"`, null under the
-canonical vocabulary. Without it, a client seeing two tools where the contract froze sixteen
+canonical vocabulary. Without it, a client seeing two tools where the contract froze nineteen
 cannot tell a conforming yidam server from a broken one.
 
 **The profile projects tools, and only tools.** `resources/list` and `resources/read` are
@@ -210,9 +228,9 @@ unchanged under it: the platform reads neither, nothing in the `search`/`fetch` 
 resource, and a profile that also rewrote the resource namespace would be a second vocabulary
 for something no platform asked to have renamed.
 
-### 2 — Fourteen tools go unlisted, and 0.11.1 says that is not enough
+### 2 — Seventeen tools go unlisted, and 0.11.1 says that is not enough
 
-Under `--profile openai`, `tools/list` is exactly `search` and `fetch`. The other fourteen are not
+Under `--profile openai`, `tools/list` is exactly `search` and `fetch`. The other seventeen are not
 served. Contract 0.11.1 requires that an unserved tool **refuse** rather than merely go missing,
 because a server that answers a tool it did not list has told a client two things at once.
 
@@ -248,7 +266,9 @@ the `act` tier is unreachable whatever the corpus says. Two readings were possib
 reads instead is a deployment that believes something false about itself* (`ServeConfig::act`'s
 doc comment) — and a silently-downgraded `act` is that sentence's exact case. The repair is one
 line, and the operator who wrote `act = true` learns about it at startup rather than from a
-connector that never writes.
+connector that never writes. A corpus declaring `act = "when-identity"` asked only
+conditionally, and every scaffold writes it, so the profile withholds the tier there and says
+why, as an unmet identity clause does.
 
 ### 3 — The mapping
 
@@ -300,7 +320,7 @@ The envelope fields are carried three ways, deliberately overlapping, because th
 that most needs them is the one least able to read structured extras.
 
 **(a) The canonical response rides along.** The profile's returned object is
-`{results: [...], yidam: <the canonical `retrieve` response, verbatim>}`, in `structuredContent`
+`{results: [...], yidam: {retrieve: <the canonical `retrieve` response, verbatim>, omitted: {dependency_without_base: n}}}`, in `structuredContent`
 and in the JSON-encoded `content` string alike — the platform asks that the two carry *the same
 value*, and they do. Any client that reads the extra key gets `degraded`, `degraded_reason`,
 `rejected`, `absence` and `scope` unabridged. This is also what makes the projection
@@ -339,7 +359,8 @@ notice whose condition no longer holds returns the notice with `text` saying so 
 found`, which would tell a research agent the citation it just made was fabricated.
 
 **(c) An empty answer is one notice result, not zero results.** When `results` is empty, the
-profile returns exactly one result carrying the `absence` — code, message, and the `instances`
+profile returns one absence notice, `yidam:notice/absence/<code>`, carrying the `absence` — code,
+message, and the `instances`
 denominator the message is about. *None of four* and *none of nine hundred* are different facts
 about a corpus, and the slot cost nothing: it was empty.
 
@@ -358,7 +379,7 @@ footnote.
 an unattractive one.
 
 > `serve --mcp --profile openai` **requires** a public base, from `--public-base <url>` or a
-> top-level `public_base` in `.yidam.toml`. Without one it exits, naming both.
+> top-level `public_base` in `.yidam/config.toml`. Without one it exits, naming both.
 
 **A node renders RFC-0032's locator, `<base>/node/<class>/<name>`,** built by the one renderer in
 `yidam_core::uri` rather than formatted here. This draft first said `<base>/<class>/<name>`;
@@ -383,15 +404,16 @@ the build does not wait on #428: #428 supplies a base worth citing, not the code
 hands back qualified ids; rendering `<local-base>/upstream::concept/foo` would assert that this
 corpus publishes a node it does not own. RFC-0019's rule is about edge targets and a rendered
 citation is not an edge, so this is not a constitutional violation — it is simply false. The lock
-file records where each dependency came from and at what commit (`deps.rs:88-103`:
+file records where each dependency came from and at what commit (`deps.rs:293-329`:
 `LockedPackage { name, url, sha256, commit, genesis, model, dims, nodes }`), so the honest render
 is that package's own declared base. Where a dependency declares none:
 
-> Its nodes are **omitted from `search` under this profile, and the omission is counted** — in the
-> `yidam` key and, when the omission empties the answer, in the absence notice. Never silently.
+> Its nodes are **omitted from `search` under this profile, and the omission is counted** — in
+> `yidam.omitted` and, when the omission empties the answer, in a notice of its own,
+> `yidam:notice/omitted`. Never silently. `fetch` renders such a node's `url` as null.
 
 **Today that is every dependency.** `LockedPackage` has no base field and nothing copies a
-dependency's `.yidam.toml` into the lock, so the per-package branch has no input and the omission
+dependency's `public_base` into the lock, so the per-package branch has no input and the omission
 branch is the only reachable one. That is acceptable for this RFC — the omission is counted, and
 `fetch` still reads a dependency node by its qualified id (§6) — but carrying a base through
 `deps install` is its own change to the lock format and is **not** specified here. Writing the
@@ -432,14 +454,15 @@ running against the same fixture corpora (`corpora.json`). The properties worth 
 2. **The handshake declares the profile,** and `capabilities.profile` agrees with the list served.
 3. **A canonical name refuses with `not-in-profile`** — `retrieve` and `get_node` are the cases
    that matter, since they are the two that *are* backed and merely unspoken.
-4. **The projection is invertible.** `search(q).yidam` equals `retrieve({query: q, k: 5})`
+4. **The projection is invertible.** `search(q).yidam.retrieve` equals `retrieve({query: q, k: 5})`
    field-for-field. This is the case that makes "a projection, not a second contract" a checked
    property rather than a claim in a document.
 5. **Degraded appends a notice, and the notice is fetchable.** The default fixture corpus has no
    index, so every `search` over it is degraded — the arm every server hits first, exactly as
    `cases/retrieve/keyword-degraded.json` notes for the canonical tool.
 6. **An empty answer is one notice, never zero results,** over `corpus-unschematised/` where the
-   absence codes are reachable.
+   absence codes are reachable. That corpus has no index either, so the degraded notice follows
+   the absence notice: one notice per fact, and never zero results.
 7. **A dependency node without a declared base is omitted and counted.** `corpus/` installs
    `upstream`, so this is answerable there and nowhere else.
 8. **`not-in-profile` outranks `capability-not-supported`** (§2). `query` over
@@ -457,7 +480,7 @@ It belongs beside `tests/suite/mcp_act_tier.rs`, which already runs servers over
 
 - **It does not add a transport.** #423 did, and the profile rides on it.
 - **It does not deploy anything.** #428 owns the base `url` points at.
-- **It does not touch the canonical sixteen.** No rename, no alias, no new tier. A server started
+- **It does not touch the canonical nineteen.** No rename, no alias, no new tier. A server started
   without `--profile` is byte-identical to today's.
 - **It does not open a write path.** D2 holds writes closed off-platform, both platform tools are
   read-only by requirement, and §2 refuses to start rather than serve a corpus that asked for
@@ -472,7 +495,7 @@ It belongs beside `tests/suite/mcp_act_tier.rs`, which already runs servers over
 
 - **Parity layer.** `mcp/tools.json` gains `profiles` and the `not-in-profile` token — one
   additive minor, its number claimed at landing under RFC-0029 §2.5 (from 0.27.0 as of
-  2026-10-01, so 0.28.0 if nothing lands first). The bump moves every place the version lives:
+  2026-10-01; it landed as 0.47.0). The bump moves every place the version lives:
   `tools.json`, `mcp/VERSION`, the README and `docs/mcp-server.md` handshake examples, and a new
   record appended to `mcp/CONTRACT_SHA`. New cases under `profiles/openai/`.
   `yidam/sdks/parity/VERSION` takes a minor.
@@ -484,7 +507,7 @@ It belongs beside `tests/suite/mcp_act_tier.rs`, which already runs servers over
 - **RDF export.** Unchanged by this RFC. Once `public_base` exists, `instance_iri`'s locator
   branch has its input, and turning it on is RFC-0032's change to make, not this one's.
 - **TS and Python servers.** Unaffected until they choose to implement the profile. A server that
-  does not declares no profile and serves the canonical sixteen, which is what it does today —
+  does not declares no profile and serves the canonical nineteen, which is what it does today —
   so this is additive for every existing consumer, BOSC included.
 - **Derived repositories.** Nothing changes for a repository that does not pass `--profile`. One
   that does needs a base — committed as `public_base` if the corpus has a public home, or passed
@@ -492,7 +515,7 @@ It belongs beside `tests/suite/mcp_act_tier.rs`, which already runs servers over
 
 ## Alternatives considered
 
-- **Add `search` and `fetch` to the canonical sixteen.** The one-line version, and legal now that
+- **Add `search` and `fetch` to the canonical nineteen.** The one-line version, and legal now that
   the exclusivity premise is gone. Rejected: it puts two names on one operation, which is the
   failure RFC-0005 exists to close, and it does it twice. It also leaves the shape problem
   untouched — the two new tools would still need `url`, still have nowhere for `absence`, and

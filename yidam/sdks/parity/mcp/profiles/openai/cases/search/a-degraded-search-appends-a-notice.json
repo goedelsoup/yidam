@@ -1,0 +1,19 @@
+{
+  "tool": "search",
+  "why": "The fixture has no vector index, so every `search` over it is degraded, and the platform shape has no field to say so. The profile appends one result, after the hits so it never displaces one, whose `id` is the reserved `yidam:notice/degraded` and whose `title` is the frozen sentence for `no_index`. Its `url` is the base itself. The reason is also in `yidam.retrieve`, unabridged, for a client that reads it (RFC-0027 §4).",
+  "call": {
+    "query": "traversal"
+  },
+  "expect": {
+    "count": {
+      "results": 3
+    },
+    "equalsAt": {
+      "results.2.id": "yidam:notice/degraded",
+      "results.2.title": "Results are keyword matches, not semantic: this corpus has no vector index.",
+      "results.2.url": "http://localhost:8787",
+      "yidam.retrieve.degraded": true,
+      "yidam.retrieve.degraded_reason": "no_index"
+    }
+  }
+}

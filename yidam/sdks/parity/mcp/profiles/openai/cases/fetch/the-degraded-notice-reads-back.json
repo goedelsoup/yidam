@@ -1,0 +1,18 @@
+{
+  "tool": "fetch",
+  "why": "A notice a `search` returned has an id, and `fetch` on it answers rather than saying `node not found`, which would tell a research agent the citation it just made was fabricated. The prefix is tested before the id reaches `get_node`. The degraded notice re-reads the reason the server holds now, with its repair, and `metadata.kind` says it is a notice (RFC-0027 §4b).",
+  "call": {
+    "id": "yidam:notice/degraded"
+  },
+  "expect": {
+    "equals": {
+      "id": "yidam:notice/degraded",
+      "url": "http://localhost:8787",
+      "title": "Results are keyword matches, not semantic: this corpus has no vector index."
+    },
+    "equalsAt": {
+      "metadata.kind": "notice",
+      "metadata.notice": "degraded"
+    }
+  }
+}

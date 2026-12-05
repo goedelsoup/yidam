@@ -1,0 +1,28 @@
+{
+  "tool": "search",
+  "why": "`search` is `retrieve` rendered, so a hit is a `retrieve` row with three fields: its qualified `id`, its `label` as `title`, and a `url` rendered from the public base through RFC-0032 §4.2's locator, `<base>/node/<class>/<name>`. `traversal` matches two local nodes and no dependency, so both are listed in `retrieve`'s order. `projects` asserts that `yidam.retrieve` is the answer a canonical server gives `retrieve({query, k: 5})` field for field: the property that makes the profile a projection rather than a second contract (RFC-0027 §7, case 4).",
+  "call": {
+    "query": "traversal"
+  },
+  "expect": {
+    "projects": true,
+    "fields": [
+      "results",
+      "yidam"
+    ],
+    "equalsAt": {
+      "results.0.id": "concept/traversal",
+      "results.0.title": "? Traversal strategy",
+      "results.0.url": "http://localhost:8787/node/concept/traversal",
+      "results.1.id": "concept/knowledge-graph",
+      "yidam.omitted.dependency_without_base": 0
+    },
+    "each": {
+      "results": [
+        "id",
+        "title",
+        "url"
+      ]
+    }
+  }
+}

@@ -762,6 +762,27 @@ that gives `package` takes `paths` and `records`, and none of the other five key
 
 `[derive]` refuses unknown keys, so a key a later release adds fails an older CLI's parse.
 
+### `public_base`
+
+The absolute URL this corpus is published under, if it has one. It is a top-level key, so it goes
+above the first section header.
+
+```toml
+public_base = "https://corpus.example.org"
+```
+
+A node's locator is `<public_base>/node/<class>/<name>`, after
+[RFC-0032](rfcs/0032-reference-grammar.md) §4.2. It is the link a stranger can follow. A
+`yidam://` identifier cannot be followed, so it is never put where a link is expected.
+
+One reader uses it today. `serve --mcp --profile openai` renders every `url` from it, and refuses
+to start without one. `--public-base <url>` names a base for one run instead, and overrides this
+key. A tunnel or `http://localhost:8787` is accepted. The refusal is about a missing base, not a
+private one. See [the profile](mcp-server.md#as-two-tools-for-chatgpt-deep-research).
+
+It belongs to the corpus and not to `[serve]`, because a server is not its only reader. The RDF
+export will render its subjects under it too (#2290).
+
 ### `[serve] act`
 
 Whether a server started against this corpus may write to it.
