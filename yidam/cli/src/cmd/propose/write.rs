@@ -126,7 +126,8 @@ pub fn branch_for(short_head: &str) -> String {
 /// The local `propose/*` heads, counted the way `cluster admit` counts the remote's.
 ///
 /// Every writer of a proposal branch writes under `propose/` — `propose` itself, `run`'s
-/// proposal route, `gather` and `dispatch` — so one prefix is one population.
+/// proposal route, `import`, `gather` and `dispatch` — so one prefix is one population, and
+/// every one of them is held to [`require_room`] and [`settle_room`] (#2225).
 pub(crate) fn open_proposals(root: &Path) -> usize {
     crate::git::Git::new(root)
         .args(["for-each-ref", "--format=%(refname)", "refs/heads/propose/"])

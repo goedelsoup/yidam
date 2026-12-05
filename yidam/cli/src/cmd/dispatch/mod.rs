@@ -301,8 +301,8 @@ pub enum Outcome {
     Unchanged,
     /// Ran under `--dry-run`; nothing written.
     DryRun,
-    /// Not run: no branch, no row, a human seat, no declaration, or a row that does not
-    /// describe what would run.
+    /// Not run: no branch, no row, a human seat, no declaration, a row that does not
+    /// describe what would run, or no room under `[cluster] max_open_proposals`.
     Refused,
     /// Ran, and exited non-zero, wrote outside its declaration, or wrote no position.
     Failed,
@@ -481,9 +481,26 @@ pub(crate) fn dispatch_seat(root: &Path, question: &str, name: &str, opts: &Opti
         return report.refused(format!("`{git_ref}` does not name a commit"));
     };
     match prepare(root, question, name, &tip, report) {
-        Ok(p) => run(root, question, name, &tip, p, opts),
+        Ok(p) => match room_for(root, question, name, &tip, opts) {
+            Ok(()) => run(root, question, name, &tip, p, opts),
+            Err(e) => p.report.refused(format!("{e:#}")),
+        },
         Err(r) => *r,
     }
+}
+
+/// Refuse before the elector runs when the head it would open finds no room under `[cluster]
+/// max_open_proposals` (#2225).
+///
+/// The elector is a model call, and a position it writes at the cap is one [`land`] refuses
+/// anyway: this makes that refusal cheap. It does not hold the cap — `land` counts again, before
+/// and after the write. A dry run writes no branch, so it is not capped.
+fn room_for(root: &Path, question: &str, name: &str, tip: &str, opts: &Options) -> Result<()> {
+    if opts.dry_run {
+        return Ok(());
+    }
+    let branch = branch_for(name, question, &write::short_of(root, tip));
+    write::require_room(root, &branch)
 }
 
 /// Everything checked before the elector is invoked.
@@ -835,6 +852,7 @@ fn land(
     if existing.is_some() && !force {
         bail!("{}", holds_another_position(name, &branch));
     }
+    write::require_room(root, &branch)?;
 
     let message = format!(
         "{verb}: {name} on {question}\n\nDispatched by `yidam dispatch {question} --seat {name}`: \
@@ -860,6 +878,9 @@ fn land(
             }
             bail!("{}", holds_another_position(name, &branch));
         }
+    }
+    if standing.is_none() {
+        write::settle_room(root, &branch, &sha)?;
     }
     Ok(Landed {
         branch,
