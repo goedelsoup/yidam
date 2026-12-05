@@ -1781,6 +1781,78 @@ fn a_step_is_handed_the_resolved_corpus_it_would_otherwise_re_derive() {
     );
 }
 
+/// A step's process inherits none of the caller's credentials (#2237).
+///
+/// The AWS SDK's, the vault's, the index's, the serve token and an installed pack's `auth`
+/// variable are all set on the run, and the probe writes the environment it was handed. A
+/// control variable set beside them proves the probe saw the caller's environment at all.
+#[test]
+fn a_step_is_handed_none_of_the_callers_credentials() {
+    let (example, step) = every_argv_capability()
+        .into_iter()
+        .next()
+        .expect("no argv capability runs here, so this test asserted nothing");
+    let e = Example::materialize(&example);
+    let probe = ".yidam/capabilities/probe.sh";
+    std::fs::write(
+        e.path().join(probe),
+        "set -eu\nmkdir -p \"$YIDAM_OUT/.yidam/computed\"\n\
+         env | sort > \"$YIDAM_OUT/.yidam/computed/probe.txt\"\n",
+    )
+    .expect("writing the probe");
+    let pack = e.path().join(".yidam/sources/probe-pack");
+    std::fs::create_dir_all(&pack).expect("the pack directory");
+    std::fs::write(
+        pack.join("pack.toml"),
+        "[pack]\nname = \"probe-pack\"\nversion = \"0.1.0\"\n\n\
+         [scheme.probe]\npattern = '^rec-\\d+$'\ntype = \"dataset\"\n\
+         resolve = { template = \"https://example.org/records/{id}.csv\" }\n\n\
+         [transport]\nauth = [{ env = \"PROBE_PACK_TOKEN\", header = \"X-Api-Key\" }]\n",
+    )
+    .expect("writing the pack");
+    let manifest = e.path().join(".yidam/capabilities.toml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest");
+    std::fs::write(
+        &manifest,
+        in_table(&text, &step, |t| {
+            with_run(t, &format!("run    = [\"sh\", \"{probe}\"]"))
+        }),
+    )
+    .expect("rewriting the manifest");
+    git(&e.path(), &["add", "-A"]);
+    git(&e.path(), &["commit", "-m", "scaffold: a probe step"]);
+
+    let secrets = [
+        "AWS_SECRET_ACCESS_KEY",
+        "YIDAM_VAULT_SOURCES_SECRET_ACCESS_KEY",
+        "YIDAM_INDEX_ACCESS_KEY_ID",
+        "YIDAM_SERVE_TOKEN",
+        "PROBE_PACK_TOKEN",
+    ];
+    let mut env: Vec<(String, String)> = secrets
+        .iter()
+        .map(|k| ((*k).to_string(), "s3cret-2237".to_string()))
+        .collect();
+    env.push(("YIDAM_TEST_CONTROL".to_string(), "kept".to_string()));
+    let (out, err, code) = e.run_with_env(&["run", &step], &env);
+    assert_eq!(code, 0, "{out}{err}");
+    let seen = git(&e.path(), &["show", "HEAD:.yidam/computed/probe.txt"]);
+    assert!(
+        seen.lines().any(|l| l == "YIDAM_TEST_CONTROL=kept"),
+        "the probe did not see the caller's environment, so this test asserted nothing:\n{seen}"
+    );
+    for k in secrets {
+        assert!(
+            !seen.lines().any(|l| l.starts_with(&format!("{k}="))),
+            "`{k}` reached the step's process:\n{seen}"
+        );
+    }
+    assert!(
+        !seen.contains("s3cret-2237"),
+        "a credential reached the step:\n{seen}"
+    );
+}
+
 /// A step whose `reads` admit no corpus node is handed no resolved corpus.
 ///
 /// An empty document and *a corpus with nothing in it* are different answers, and a step

@@ -576,6 +576,11 @@ pub(crate) struct ActDecision {
     pub withheld: Option<String>,
 }
 
+/// The environment variable a bearer token is read from (#939).
+///
+/// Outside the `serve-http` gate: a step's process is denied it in every build (#2237).
+pub(crate) const TOKEN_VAR: &str = "YIDAM_SERVE_TOKEN";
+
 /// The committer a commit written here would carry, or `None` where git names none.
 ///
 /// The committer and not the author (#2202). Every commit an act tool writes sets its own

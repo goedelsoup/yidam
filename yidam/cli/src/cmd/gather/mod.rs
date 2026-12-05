@@ -1288,6 +1288,9 @@ fn receipts_of(drafts: &[Draft]) -> Vec<String> {
 /// a sha, and the ref moves only if it still stands there — under `force`, the branch a person
 /// could see and not one written since. A writer that arrived in between and wrote this same
 /// tree is the unchanged result; one that wrote another tree is the refusal the check gives.
+///
+/// **A new head is held to `[cluster] max_open_proposals`** (#2225), as every other writer of a
+/// `propose/*` head is: it counts against the cap, so it is refused at the cap.
 fn land(root: &Path, name: &str, drafts: &[Draft], force: bool) -> Result<Landed> {
     let (full, short) = write::head(root)?;
     let branch = branch_for(name, &short);
@@ -1311,6 +1314,7 @@ fn land(root: &Path, name: &str, drafts: &[Draft], force: bool) -> Result<Landed
     if existing.is_some() && !force {
         bail!("{}", holds_another_answer(&branch));
     }
+    write::require_room(root, &branch)?;
 
     let commits = chain(root, name, &full, &short, drafts, &trees)?;
     let tip = commits.last().cloned().unwrap_or(full);
@@ -1322,6 +1326,9 @@ fn land(root: &Path, name: &str, drafts: &[Draft], force: bool) -> Result<Landed
             }
             bail!("{}", holds_another_answer(&branch));
         }
+    }
+    if standing.is_none() {
+        write::settle_room(root, &branch, &tip)?;
     }
     Ok(Landed {
         branch,

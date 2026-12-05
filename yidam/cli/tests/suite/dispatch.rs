@@ -167,6 +167,84 @@ fn a_blank_row_is_refused_then_recorded_then_proposed() {
     );
 }
 
+/// **#2225.** An elector's head counts against `[cluster] max_open_proposals`, so a dispatch is
+/// held to the cap like every other writer. At the cap the seat is refused — not failed — which
+/// is the outcome of a seat whose elector never ran: the model call is not spent on a position
+/// that could not land.
+#[test]
+fn a_dispatch_at_the_proposal_cap_refuses_the_seat_before_its_elector_runs() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        ".yidam/config.toml",
+        "[cluster]\nmax_open_proposals = 1\n",
+    );
+    git(root, &["add", "-A"]);
+    git_at(
+        root,
+        &["commit", "-q", "-m", "scaffold: cap the open proposals"],
+        FIXTURE_DATE,
+    );
+
+    // Record the occupant, so the only reason left to refuse is the cap.
+    let (stdout, _, _) = yidam(
+        root,
+        &[
+            "dispatch", "budget", "--seat", "auditor", "--format", "json",
+        ],
+    );
+    let v: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}\n{stdout}"));
+    let digest = v["seats"][0]["config"].as_str().unwrap().to_string();
+    git(root, &["switch", "-q", "ma/auditor"]);
+    write(root, ".yidam/sangha/electors.md", &registry(&digest[..12]));
+    git(root, &["add", "-A"]);
+    git_at(
+        root,
+        &["commit", "-q", "-m", "update: record the occupant"],
+        FIXTURE_DATE,
+    );
+    git(root, &["switch", "-q", "main"]);
+    git(root, &["branch", "propose/elsewhere"]);
+
+    let auditor = [
+        "dispatch", "budget", "--seat", "auditor", "--format", "json",
+    ];
+    let (stdout, stderr, code) = yidam(root, &auditor);
+    assert_ne!(
+        code, 0,
+        "a seat at the cap fails the command:\n{stdout}{stderr}"
+    );
+    let v: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}\n{stdout}"));
+    let seat = &v["seats"][0];
+    assert_eq!(seat["outcome"], "refused", "{seat}");
+    assert!(
+        seat["reason"]
+            .as_str()
+            .unwrap()
+            .contains("max_open_proposals is 1"),
+        "{seat}"
+    );
+    assert!(
+        out(root, &["branch", "--list", "propose/elector/*"]).is_empty(),
+        "the refusal wrote a branch"
+    );
+
+    let mut dry = auditor.to_vec();
+    dry.push("--dry-run");
+    let (stdout, stderr, code) = yidam(root, &dry);
+    assert_eq!(
+        code, 0,
+        "a dry run writes nothing, so is not capped:\n{stdout}{stderr}"
+    );
+
+    git(root, &["branch", "-D", "propose/elsewhere"]);
+    let (stdout, stderr, code) = yidam(root, &auditor);
+    assert_eq!(code, 0, "under the cap:\n{stdout}{stderr}");
+    let v: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(v["seats"][0]["outcome"], "proposed", "{v}");
+}
+
 #[test]
 fn a_question_that_is_not_a_slug_is_an_error_before_any_seat_is_read() {
     let dir = repo();
