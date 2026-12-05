@@ -1,0 +1,18 @@
+{
+  "tool": "fetch",
+  "why": "`search` omits a dependency's nodes, and `fetch` still reads one by its qualified id: refusing it would break `get_node`, which accepts the form since #425. Its `url` is null rather than a locator under this corpus's base, which would assert that this corpus publishes it (RFC-0027 §5, §6).",
+  "call": {
+    "id": "upstream::concept/telemetry"
+  },
+  "expect": {
+    "equals": {
+      "id": "upstream::concept/telemetry",
+      "title": "Telemetry",
+      "url": null
+    },
+    "equalsAt": {
+      "metadata.kind": "node",
+      "metadata.origin": "upstream"
+    }
+  }
+}

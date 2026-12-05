@@ -26,6 +26,7 @@ mod covers;
 pub(crate) mod http;
 #[cfg(feature = "serve-http")]
 pub(crate) mod oauth;
+pub(crate) mod profile;
 mod prompts;
 pub(crate) mod record;
 mod resources;
@@ -71,6 +72,11 @@ pub(crate) struct ServerState {
     /// [`ActDecision::withheld`]. Said in the banner and in every act tool's refusal, so the
     /// tier's absence is never mistaken for a corpus that did not ask.
     pub act_withheld: Option<String>,
+    /// The profile this server speaks instead of the canonical tools (RFC-0027), or `None`.
+    ///
+    /// Decided once, at startup, from `--profile` and the public base, like `act`; a reload
+    /// re-reads the corpus and keeps it.
+    pub profile: Option<profile::Profile>,
     /// The operational record of what this server was asked, or `None` where the corpus
     /// declared none — [`record`].
     ///
@@ -310,10 +316,11 @@ impl ServerState {
         // The tier is decided once, at startup, by the transport that knows its bind: a reload
         // re-reads the corpus, not the permission. `serve_mcp_http` withholds `act` off
         // loopback after `load`, and a reload that re-derived it would grant it back.
-        let (act, withheld) = (self.act, self.act_withheld.take());
+        let (act, withheld, profile) = (self.act, self.act_withheld.take(), self.profile.take());
         *self = Self::load(&self.root.clone())?;
         self.act = act;
         self.act_withheld = withheld;
+        self.profile = profile;
         Ok(())
     }
 
@@ -438,6 +445,7 @@ impl ServerState {
             root: root.to_path_buf(),
             act,
             act_withheld,
+            profile: None,
             record,
             domain: model.provenance.domain,
             commit: model.provenance.commit,
@@ -813,6 +821,14 @@ fn banner(state: &ServerState) {
     // What this server may do to the repository, said at connect time to the person who can
     // still stop it. A reader who sees nothing here is reading a server that only answers,
     // which is every server this repository shipped before RFC-0029.
+    if let Some(profile) = &state.profile {
+        eprintln!(
+            "profile: {} — `tools/list` serves only the profile's tools, each `url` under {}; \
+             every canonical tool refuses with `not-in-profile`",
+            profile.name.as_str(),
+            profile.base
+        );
+    }
     if let Some(why) = &state.act_withheld {
         eprintln!("act: WITHHELD — {why} Only the read tools are served.");
     }
@@ -869,9 +885,12 @@ fn banner(state: &ServerState) {
 ///
 /// `root` is the corpus directory, or `None` to resolve it from wherever the client started
 /// this process — see [`crate::paths::resolve_root`].
-pub fn serve_mcp(root: Option<&Path>) -> Result<()> {
+pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()> {
     let root = resolve_root(root)?;
+    // Before the corpus, for `act_declared`'s reason: a refusal belongs at the command.
+    let profile = profile::declared(&root, profile.name, profile.public_base)?;
     let mut state = ServerState::load(&root)?;
+    adopt_profile(&mut state, profile);
     banner(&state);
     eprintln!("serving MCP over stdio");
 
@@ -901,6 +920,7 @@ pub fn serve_mcp_http(
     oauth: Option<&Path>,
     bundle: Option<&str>,
     vault: Option<&crate::cmd::cluster::VaultArgs>,
+    profile: ProfileRequest<'_>,
 ) -> Result<()> {
     // Before the corpus loads: a bind that is not an address and a token that cannot be read
     // are mistakes in the command, and the operator should hear about them before a walk.
@@ -932,6 +952,9 @@ pub fn serve_mcp_http(
     //
     // A token does not lift it (#939). One shared secret says that a caller holds it, not who
     // the caller is, so it cannot supply the author §2.2 requires for a write.
+    // The profile before `act`: a corpus declaring `act = true` under a read-only profile is
+    // refused for the profile's reason, which is the one that names both settings.
+    let profile = profile::declared(&root, profile.name, profile.public_base)?;
     let act = act_declared(&root, Some(bind), auth.oauth().is_some())?;
     let identity = unpacked
         .as_ref()
@@ -941,6 +964,7 @@ pub fn serve_mcp_http(
         // `load` asks clause 3 of nobody, as stdio does; this transport has the answer.
         state.act = act.act;
         state.act_withheld = act.withheld.clone();
+        adopt_profile(&mut state, profile.clone());
         // What the bundle says it is, over what scratch says — see [`bundle`].
         if let Some((commit, domain)) = identity {
             state.commit = commit.unwrap_or(state.commit);
@@ -987,6 +1011,28 @@ pub fn serve_mcp_http(
     let served = http::serve(ip, port, policy, load, announce);
     drop(unpacked);
     served
+}
+
+/// What `--profile` and `--public-base` asked for, before [`profile::declared`] has read the
+/// configuration and decided.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ProfileRequest<'a> {
+    pub name: Option<profile::ProfileName>,
+    pub public_base: Option<&'a str>,
+}
+
+/// Put a decided profile on a loaded state. A corpus that asked for `act` conditionally has it
+/// withheld here, with the profile as the reason: both profile tools are read-only, and a tier
+/// granted under a profile that serves none of its tools would be a capability block that
+/// says something false (RFC-0027 §2).
+fn adopt_profile(state: &mut ServerState, profile: Option<profile::Profile>) {
+    if let Some(profile) = &profile {
+        if state.act || state.act_withheld.is_some() {
+            state.act = false;
+            state.act_withheld = Some(profile::withheld_act(profile));
+        }
+    }
+    state.profile = profile;
 }
 
 /// How `--http` authenticates: nothing, the static token, or `--oauth` — and never two.
@@ -1133,7 +1179,10 @@ fn handle_as(
                 // How the tools sequence (contract 0.42.0, #1904). Read from the frozen
                 // contract rather than written here, so the one test that holds the contract's
                 // tool names holds the names this string uses.
-                "instructions": tools::instructions(),
+                "instructions": match &state.profile {
+                    Some(profile) => profile::instructions(profile),
+                    None => tools::instructions(),
+                },
             }))
         }
         "ping" => Ok(json!({})),
@@ -1180,6 +1229,20 @@ pub struct ServeArgs {
     /// Serve LSP over stdio — the editor surface. In the light default.
     #[arg(long)]
     lsp: bool,
+    /// Serve a profile's tools instead of the canonical ones (RFC-0027). `openai` serves
+    /// `search` and `fetch`, for ChatGPT deep research and company knowledge.
+    ///
+    /// A rendering of `retrieve` and `get_node`, not a second implementation; every canonical
+    /// tool refuses with `not-in-profile`. Read-only, so a corpus declaring `[serve] act = true`
+    /// is refused. Needs a public base.
+    #[arg(long, value_enum, value_name = "NAME", requires = "mcp")]
+    profile: Option<profile::ProfileName>,
+    /// The absolute URL every `url` a profile renders sits under, for this run.
+    ///
+    /// Overrides a top-level `public_base` in `.yidam/config.toml`. A loopback base such as
+    /// `http://localhost:8787` is accepted, so a tunnel or a local test needs no deployment.
+    #[arg(long, value_name = "URL", requires = "profile")]
+    public_base: Option<String>,
     /// Serve MCP over HTTP instead of stdio — the remote agent surface (#423).
     ///
     /// Every platform that reaches a corpus by URL needs this; none of them can spawn a
@@ -1300,9 +1363,13 @@ impl ServeArgs {
     pub fn run(self) -> Result<()> {
         let transport = self.transport()?;
         let root = self.root.as_deref();
+        let profile = ProfileRequest {
+            name: self.profile,
+            public_base: self.public_base.as_deref(),
+        };
         match transport {
             Transport::Lsp => crate::cmd::serve_lsp(root),
-            Transport::Mcp => serve_mcp(root),
+            Transport::Mcp => serve_mcp(root, profile),
             #[cfg(feature = "serve-http")]
             Transport::McpHttp => {
                 let vault = self
@@ -1323,6 +1390,7 @@ impl ServeArgs {
                     self.oauth.as_deref(),
                     self.bundle.as_deref(),
                     vault.as_ref(),
+                    profile,
                 )
             }
         }
@@ -1466,6 +1534,7 @@ mod tests {
             // commits they write can be read back.
             act: false,
             act_withheld: None,
+            profile: None,
             // Recording nothing, which is every server that has not written the key. What a
             // record holds is exercised against a real repository in `tests/suite/mcp_serve.rs`, where
             // the lines it appends can be read back — a hand-built snapshot has no root to

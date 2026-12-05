@@ -1,0 +1,18 @@
+{
+  "tool": "fetch",
+  "corpus": "corpus-unschematised",
+  "why": "The absence notice an empty `search` returned reads back too. It describes one search and not the corpus, and its text says so, naming the frozen code its id carries (RFC-0027 §4c).",
+  "call": {
+    "id": "yidam:notice/absence/no-term-match"
+  },
+  "expect": {
+    "equals": {
+      "id": "yidam:notice/absence/no-term-match",
+      "url": "http://localhost:8787"
+    },
+    "equalsAt": {
+      "metadata.kind": "notice",
+      "metadata.notice": "absence/no-term-match"
+    }
+  }
+}

@@ -315,12 +315,39 @@ fn normalise_node_path(rest: &str) -> String {
     rest.strip_suffix(".yml").unwrap_or(rest).to_string()
 }
 
+/// Render a reference's locator under a declared base — RFC-0032 §4.2's
+/// `<base>/<kind>/<path>`, so a node renders `<base>/node/<class>/<name>`.
+///
+/// The one place a locator is built, beside [`render_reference`] for the same reason that
+/// function is the one place an identifier is: a spelling assembled at each call site is a
+/// spelling two surfaces can disagree about. The kind is always written, because a locator is
+/// read by a stranger's browser and not by [`parse_reference`]. The reference's own corpus is
+/// not rendered: the base already names where the corpus lives, and a locator under one corpus's
+/// base for another corpus's node would assert that the first publishes it. A trailing `/` on
+/// the base is not doubled. A pin and a fragment render as they do in the identifier.
+pub fn render_locator(base: &str, r: &Reference) -> String {
+    let mut out = String::from(base.trim_end_matches('/'));
+    out.push('/');
+    out.push_str(r.kind.as_str());
+    out.push('/');
+    out.push_str(&r.path);
+    if let Some(rev) = &r.rev {
+        out.push('@');
+        out.push_str(rev);
+    }
+    if let Some(fragment) = &r.fragment {
+        out.push('#');
+        out.push_str(fragment);
+    }
+    out
+}
+
 /// Render a reference. The only place an identifier is built.
 ///
 /// A corpus renders the canonical `yidam://` identifier; its absence renders the relative form,
 /// which is what a corpus's own files and its own tool arguments use. The locator — RFC-0032
 /// §4.2's `https://` rendering, for anything a stranger has to follow — is derived per corpus
-/// from a declared base and is not this function's job: an identifier must survive a `.yiz`
+/// from a declared base and is [`render_locator`]'s job: an identifier must survive a `.yiz`
 /// tarball, a private corpus and an offline clone, none of which have a host.
 ///
 /// **A relative node reference names its kind when its class would otherwise be read as one.**
@@ -403,6 +430,31 @@ mod tests {
         let r = parse_reference("concept/foo#properties.enacted").unwrap();
         assert_eq!(r.fragment.as_deref(), Some("properties.enacted"));
         assert_eq!(r.path, "concept/foo");
+    }
+
+    /// RFC-0032 §4.2: a node's locator always names its kind, and a base's trailing slash is
+    /// not doubled.
+    #[test]
+    fn a_locator_renders_the_kind_under_the_base() {
+        assert_eq!(
+            render_locator("https://corpus.example.org", &node("concept/weir")),
+            "https://corpus.example.org/node/concept/weir"
+        );
+        assert_eq!(
+            render_locator("http://localhost:8787/", &node("concept/weir")),
+            "http://localhost:8787/node/concept/weir"
+        );
+    }
+
+    /// The base names where the corpus lives, so the reference's own corpus is not rendered a
+    /// second time.
+    #[test]
+    fn a_locator_does_not_repeat_the_corpus() {
+        let r = parse_reference("yidam://producer/node/concept/weir").unwrap();
+        assert_eq!(
+            render_locator("https://p.example", &r),
+            "https://p.example/node/concept/weir"
+        );
     }
 
     // ── the arity rule, which is what makes the relative form unambiguous ──────

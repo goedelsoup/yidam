@@ -1,0 +1,21 @@
+{
+  "tool": "search",
+  "corpus": "corpus-unschematised",
+  "why": "An empty answer is one absence notice, never zero results: *none of two* and *none of nine hundred* are different facts about a corpus, and the slot was empty anyway. The notice's id names the frozen absence code, and its title carries the message with its denominator. The degraded notice still follows it, because the search was still keyword. `projects` holds the absence itself to the canonical answer (RFC-0027 §4c, §7 case 6).",
+  "call": {
+    "query": "zzzz"
+  },
+  "expect": {
+    "projects": true,
+    "count": {
+      "results": 2
+    },
+    "equalsAt": {
+      "results.0.id": "yidam:notice/absence/no-term-match",
+      "results.0.url": "http://localhost:8787",
+      "results.1.id": "yidam:notice/degraded",
+      "yidam.retrieve.absence.code": "no-term-match",
+      "yidam.retrieve.absence.instances": 2
+    }
+  }
+}

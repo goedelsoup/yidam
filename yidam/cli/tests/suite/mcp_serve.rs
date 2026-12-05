@@ -47,7 +47,7 @@ fn make_fixture_repo() -> tempfile::TempDir {
 /// `concept` and `note`, so its class set is never empty and the branch is unreachable from
 /// every case in the directory. `corpus-unschematised/` is the corpus on which it is the only
 /// honest answer, and `corpora.json` says what each one decides about the handshake.
-fn stage_corpus(name: &str) -> tempfile::TempDir {
+pub(super) fn stage_corpus(name: &str) -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     let from = contract_dir().join(name);
@@ -85,7 +85,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-struct McpClient {
+pub(super) struct McpClient {
     child: std::process::Child,
     stdin: std::process::ChildStdin,
     stdout: BufReader<std::process::ChildStdout>,
@@ -93,7 +93,7 @@ struct McpClient {
 }
 
 impl McpClient {
-    fn spawn(cwd: &Path) -> Self {
+    pub(super) fn spawn(cwd: &Path) -> Self {
         Self::spawn_with(cwd, &[])
     }
 
@@ -110,7 +110,7 @@ impl McpClient {
         )
     }
 
-    fn spawn_with(cwd: &Path, extra: &[&str]) -> Self {
+    pub(super) fn spawn_with(cwd: &Path, extra: &[&str]) -> Self {
         let mut child = crate::common::yidam()
             .args(["serve", "--mcp"])
             .args(extra)
@@ -130,7 +130,7 @@ impl McpClient {
         }
     }
 
-    fn request(&mut self, method: &str, params: Value) -> Value {
+    pub(super) fn request(&mut self, method: &str, params: Value) -> Value {
         let id = self.next_id;
         self.next_id += 1;
         let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
@@ -155,14 +155,14 @@ impl McpClient {
     }
 
     /// Handshake, returning the `yidam` capability block.
-    fn initialize(&mut self) -> Value {
+    pub(super) fn initialize(&mut self) -> Value {
         let init = self.request("initialize", json!({"protocolVersion": "2024-11-05"}));
         assert_eq!(init["serverInfo"]["name"], "yidam");
         self.notify("notifications/initialized");
         init["capabilities"]["yidam"].clone()
     }
 
-    fn tool_json(&mut self, name: &str, arguments: Value) -> Value {
+    pub(super) fn tool_json(&mut self, name: &str, arguments: Value) -> Value {
         let result = self.request("tools/call", json!({"name": name, "arguments": arguments}));
         assert!(
             result["isError"].as_bool() != Some(true),
@@ -827,11 +827,11 @@ fn the_mcp_tool_and_the_cli_answer_the_same_query() {
     }
 }
 
-fn contract_dir() -> std::path::PathBuf {
+pub(super) fn contract_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sdks/parity/mcp")
 }
 
-fn contract() -> Value {
+pub(super) fn contract() -> Value {
     serde_json::from_str(&std::fs::read_to_string(contract_dir().join("tools.json")).unwrap())
         .unwrap()
 }
@@ -869,7 +869,7 @@ fn corpora() -> serde_json::Map<String, Value> {
 }
 
 /// The capability values a server pointed at this corpus must declare.
-fn declared_capabilities(corpus: &str) -> Vec<(String, Value)> {
+pub(super) fn declared_capabilities(corpus: &str) -> Vec<(String, Value)> {
     corpora()[corpus]["capabilities"]
         .as_object()
         .unwrap_or_else(|| panic!("corpora.json entry for `{corpus}` has no `capabilities`"))
@@ -972,7 +972,7 @@ fn every_path_the_tool_returns_returns_the_target_through_query() {
 /// A key outside this list is a failure and not a no-op. Before #2025 a case could carry an
 /// assertion this harness did not read, and it passed here while saying something nothing
 /// checked — which is how a case's `why` comes to claim more than its `expect`.
-const ASSERTIONS: &[&str] = &[
+pub(super) const ASSERTIONS: &[&str] = &[
     "fields",
     "equals",
     "equalsAt",
@@ -1067,7 +1067,7 @@ fn present(response: &Value, path: &str) -> Result<bool, String> {
 /// null allowed. It is what a case says when the contract has a key *null rather than absent*
 /// below the top level, where `equalsAt`'s null passes on a missing key and the `outputSchema`
 /// does not always require it. Over every item of an array, `each` already says the same.
-fn check_case(case: &Value, response: &Value) {
+pub(super) fn check_case(case: &Value, response: &Value) {
     let tool = case["tool"].as_str().unwrap();
     let expect = &case["expect"];
     let why = case["why"].as_str().unwrap_or("");
@@ -2206,7 +2206,7 @@ fn a_committable_record_refuses_the_server() {
 
 impl McpClient {
     /// A call the server must refuse, returning the refusal's text.
-    fn tool_refusal(&mut self, name: &str, arguments: Value) -> String {
+    pub(super) fn tool_refusal(&mut self, name: &str, arguments: Value) -> String {
         let result = self.request("tools/call", json!({"name": name, "arguments": arguments}));
         assert_eq!(
             result["isError"], true,

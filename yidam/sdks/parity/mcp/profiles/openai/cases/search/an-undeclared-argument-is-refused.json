@@ -1,0 +1,11 @@
+{
+  "tool": "search",
+  "why": "The platform's `search` takes one string, so `k` is not an argument of it: the profile fixes `k` at the canonical default of 5, and a caller passing one is refused by name, as every canonical tool refuses an argument it does not declare (contract 0.41.0). A profile that read `k` would be a second retrieval policy hiding inside a rendering (RFC-0027 §3).",
+  "call": {
+    "query": "traversal",
+    "k": 10
+  },
+  "expect": {
+    "refused": "invalid argument: k is not an argument of search"
+  }
+}

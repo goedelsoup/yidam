@@ -527,12 +527,12 @@ the phase shipped as two routes and one page. Three things it settled by being b
   person's command and carries none of the tier. The `[serve] act = true` declaration, the
   startup refusal on a checkout with no author, and the frozen `capability-not-supported` shape
   all live behind `handle`, so the editor speaks the protocol to a child for exactly one call and
-  reads the answer off stdout. [`a_one_shot_connection_answers_both_ids_and_exits_at_eof`](../../yidam/cli/tests/suite/mcp_act_tier.rs#L880)
+  reads the answer off stdout. [`a_one_shot_connection_answers_both_ids_and_exits_at_eof`](../../yidam/cli/tests/suite/mcp_act_tier.rs#L948)
   pins, on the CLI side, that a three-line frame followed by EOF is a conversation the server
   finishes.
 - **It did not need Phase 2.** `propose`'s whole input schema is `{ dry_run }`, described there as
   "Draft everything and write no branch"
-  ([`tools.json:2565`](../../yidam/sdks/parity/mcp/tools.json#L2565));
+  ([`tools.json:2566`](../../yidam/sdks/parity/mcp/tools.json#L2566));
   it drafts from the gate's findings on the committed corpus and refuses a dirty `.yidam/`
   ([`write.rs:110`](../../yidam/cli/src/cmd/propose/write.rs#L110)). Nothing a form produces can
   reach it. The two phases were ordered by an assumption that a write takes content, and this one
