@@ -30,6 +30,218 @@ is to run the filing task and commit.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
 
+## cli/v0.30.0
+
+### `intersect run` checks a dependency subject against its lock
+
+**`yidam intersect run` now holds a dependency subject to `tonpa.lock`, as it holds a layer (#2285).**
+Before this release, it read the installed subject copy as it stood.
+The report still named the locked pin.
+
+**What changes for you: a run over an edited or uninstalled subject now refuses.**
+The message names the subject.
+Run `yidam tonpa install` to restore the copy the lock pins.
+A live path subject is still read in place and reported `unpinned`.
+
+### The SDKs read the step contract
+
+**`yidam-core` 0.20.0 and the Python and TypeScript SDKs 0.16.0 add a `step` module (#2266).**
+`read_step_contract` reads the names `yidam run` hands a step, through a lookup you pass.
+It refuses a missing name in the calculator kit's words.
+
+**What changes for you: nothing, unless you launch or inspect steps from your own code.**
+A calculator still reads the contract through the prelude kit, which it lists in `reads`.
+The Python kit now treats only Unicode `White_Space` as blank, as the Rust kit does.
+
+### The calculator kit reads the whole step contract
+
+**`yidam_kit` gains `in_dir`, `out_dir`, `computed_dir`, `step` and `input_commit`, in Python and Rust (#2250).**
+A calculator no longer builds `$YIDAM_OUT/.yidam/computed` by hand.
+`computed_dir()` returns that directory, made if it is not there.
+
+**What changes for you: `table()` now refuses a missing `$YIDAM_IN`.**
+Before this release it read the table from the working directory instead.
+Under `yidam run` the variable is always set, so a step sees no change.
+Outside a run, set `$YIDAM_IN`, or pass `root` to the Python `table()`.
+
+### A calculator is handed only the environment it declares
+
+**A step or elector now starts from a cleared environment plus a short base list (#2245).**
+Before this release, a calculator saw every variable in the caller's shell except credentials.
+What it computed could depend on who ran `yidam run`.
+
+**What changes for you: nothing, unless a calculator or elector read a variable of its own.**
+`yidam run`, `cluster` and `dispatch` now hand on only `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_*`, `TZ` and `TERM`.
+The step contract variables are set as before.
+A tool found through mise shims may need `MISE_*` variables, which are no longer passed.
+The repair is to name each variable the step needs in its declaration.
+Add `pass_env = ["AWS_PROFILE"]` to the capability in `.yidam/capabilities.toml`.
+An elector declares `pass_env` in `.yidam/sangha/dispatch/<name>.toml`, and it changes the seat's `Config` hash.
+A credential named in `pass_env` is handed on, because the committed declaration is your consent.
+An older `yidam` refuses a manifest that declares `pass_env`, so upgrade every runner first.
+
+### `doctor` names a config key nothing reads, and where each setting came from
+
+**Two new `doctor` checks, `config` and `env` (#2243).**
+Several `.yidam/config.toml` and `.yidam/tonpa.toml` tables still accept keys they do not know.
+A misspelled key there was read as absent, without a word.
+
+`config` now lists each such key with its file and line, and the nearest real key.
+A file that does not parse fails, naming the line.
+`env` lists the root, the caches, the fetch limits and each vault's credentials, with where each came from.
+
+**What changes for you: `doctor --strict` fails on an unknown key.**
+Run `yidam doctor --only config` and fix or remove each key it names.
+A later release refuses unknown keys outright, so a key left in place will then stop every command.
+See [Troubleshooting](troubleshooting.md#config-names-a-key-nothing-reads).
+
+### A blank environment variable is unset, for every variable yidam reads
+
+**Every variable is now read through one registry, by one rule (#2240).**
+A value that is empty, or only whitespace, reads as unset.
+A value is used with its surrounding whitespace removed.
+`YIDAM_SERVE_TOKEN` is the one exception: an empty token still refuses to start.
+
+**What changes for you: three variables that were read differently.**
+`YIDAM_ROOT` and `FASTEMBED_CACHE_DIR` set to whitespace alone were taken as a path; both now read as unset.
+`HF_HOME` set to the empty string was reported by `model` as the cache; the configured cache is reported instead.
+A `YIDAM_CONTACT`, region or STS endpoint that is not UTF-8 is an error naming the variable.
+It was silently ignored before.
+
+### A calculator no longer inherits your credentials
+
+**A step's process no longer sees the caller's credential variables (#2237).**
+Before this release, every calculator and elector inherited the whole shell environment.
+That handed vendored code your cloud keys and every pack token.
+
+**What changes for you: nothing, unless a calculator read one of these variables.**
+`yidam run`, `cluster` and `dispatch` now remove every `AWS_*`, `YIDAM_VAULT_*` and `YIDAM_INDEX_*` variable.
+They also remove `YIDAM_SERVE_TOKEN` and each installed pack's `auth` variable.
+A calculator that fetched data with them now fails or sees nothing.
+The repair is to commit that data and list it in the step's `reads`.
+
+### `AGENTS.md` states the session loop for every agent
+
+**A new corpus's `AGENTS.md` states the loop as every agent's contract (#2228).**
+Before this release it opened a session with the brief only when Claude Code's hooks ran.
+An agent in another harness read the loop as a feature it lacked.
+
+**What changes for you: one paragraph, by hand, if you want it.**
+`AGENTS.md` is written once, at genesis, and no command rewrites it.
+In *Reading the corpus*, replace the paragraph that begins "A session opens with" with this one:
+
+```markdown
+**Every session runs the loop, whatever agent runs the session.** Open with
+`yidam cycle --brief --record`: what moved since the last round, and the next act. Take the
+first `next` act of kind `tool`, verify with `yidam lint`, and close with
+`yidam cycle --since-last --record`. Where `.claude/settings.json` runs the loop's hooks,
+Claude Code does the opening and closing steps for you.
+```
+
+The hooks and the commands are unchanged.
+
+### `gather` and `dispatch` are held to `max_open_proposals`
+
+**`yidam gather` and `yidam dispatch` now read `[cluster] max_open_proposals` (#2225).**
+Their `propose/*` branches always counted against the cap, but neither command checked it.
+A gather could push the count over the cap, and the next `propose` was refused.
+
+**What changes for you: nothing, unless your corpus sets the cap.**
+At the cap, neither command opens a new branch. Re-landing onto a branch that stands is allowed.
+`dispatch` refuses the seat before its elector runs. See [configuration.md](configuration.md).
+
+### The `act` tier asks for a git committer, not an author
+
+**`serve --mcp` now reads the committer when it decides whether to declare `act` (#2202).**
+Before this release it read the author, which no `act` tool uses.
+Each tool names itself as the author, and git supplies the committer.
+
+**What changes for you: nothing, where `user.name` and `user.email` are set.**
+Both identities resolve from those two keys.
+
+It changes where the identity comes from the environment alone, as in CI or a container.
+A server given only `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` no longer declares `act`.
+It declared the tier before, and every `propose` call then failed inside git.
+Set `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` as well.
+
+A server given only the committer pair now declares `act`, and was refused before.
+
+### `intersect run` can land its rows as a record
+
+**`yidam intersect run <name> --land` commits the report's rows to `.yidam/runs/intersect/<name>/record.json` (#2124, RFC-0079).**
+A plain run still writes nothing.
+
+Each landed row names the binding, the rule files and the pins it rests on.
+Landing is refused while a seat is a live path dependency, or while it differs from `HEAD`.
+
+`[[derive.records]]` gains a `package` key, a relative pointer from a record to those packages.
+`yidam derive check` then reports `derive-record-stale` once a pin, a named file or the subject has moved.
+
+**What changes for you: nothing, until you land a record.**
+An older CLI does not know `package`, and refuses a config that sets it.
+Pin your CLI at this release before you commit that mapping.
+
+### A rule corpus can be a pinned or bundled layer
+
+**`yidam intersect` now reads a rule layer from a pinned path dependency or a fetched bundle (#2123, RFC-0079).**
+Before this release, only a live path dependency could be a layer.
+
+A pinned path now carries the sibling's `.yidam/roles/` into `.yidam/tonpa/<name>/roles/`.
+`tonpa.lock` hashes each role in a `[package.roles]` table.
+`tonpa verify` names a role whose installed files moved.
+A bundle now carries `roles/`, and an older CLI skips that entry.
+
+**What changes for you: pin your CLI at this release if you pin a rule corpus.**
+An older CLI rewrites `tonpa.lock` without the role hashes.
+`intersect run` then refuses the layer until `yidam tonpa install` locks them again.
+A bundle built before this release has no `roles/`, so rebuild it to use it as a layer.
+
+### A role that names `measures` now needs its script
+
+**`yidam intersect` now evaluates a norm's `measures` script (#2120).**
+Before this release, the property was read and ignored, so a missing script went unnoticed.
+
+**What changes for you: nothing, unless a norm in one of your roles names `measures`.**
+The value must be a bare file name ending `.glu`, and the file must sit beside `role.toml`.
+`intersect run` and `intersect check` refuse the role otherwise, and name the norm.
+
+A binary built without `calculators-gluon` reports the measure as `declined` and does not fail.
+A binary built with it writes the norm's `quantities`, and fails a script that breaks the law.
+
+### A Rego rule that runs past five seconds now fails
+
+**The policy engine's five-second evaluation limit is now enforced (#2119).**
+Before this release, the build read no clock, so the limit stopped nothing.
+A rule that looped or ran long was waited on until it finished.
+
+**What changes for you: nothing, unless one of your rules takes longer than five seconds.**
+That rule now fails with a time-limit error in `lint`, `policy test` and every other reader.
+The repair is to make the rule cheaper, usually by narrowing a comprehension over `input`.
+
+### `serve --http` accepts an identity provider's access tokens
+
+**`serve --mcp --http --oauth <file>` verifies OAuth access tokens and names each caller (#427).**
+yidam is the resource server only. It never issues a token.
+The file names the issuer, its key set, and this server's URL as the token's audience.
+The server publishes `/.well-known/oauth-protected-resource`, and a `401` points at it.
+`[serve.oauth.authors]` in `.yidam/config.toml` maps a token's `sub` to a committer.
+
+**What changes for you: nothing, unless you pass `--oauth`.**
+A static token still works as before, but not beside `--oauth`; the pair refuses to start.
+`[serve] act` stays refused off loopback; its refusal now says what is still missing.
+
+### `serve --mcp --profile openai` serves `search` and `fetch`
+
+**`--profile openai` serves two tools for ChatGPT deep research (#426).**
+`search` renders `retrieve`, and `fetch` renders `get_node`.
+Every canonical tool refuses under it, with `not-in-profile`.
+It needs a base for each `url`: `--public-base <url>`, or a top-level `public_base` in `.yidam/config.toml`.
+See [the profile](mcp-server.md#as-two-tools-for-chatgpt-deep-research).
+
+**What changes for you: nothing, unless you pass `--profile`.**
+The MCP contract is 0.47.0. The handshake gains `profile`, null on a canonical server.
+A corpus with `[serve] act = true` refuses the profile at startup.
+
 ## cli/v0.29.0
 
 ### `vault gc --damaged` deletes the cached copies whose bytes are wrong
