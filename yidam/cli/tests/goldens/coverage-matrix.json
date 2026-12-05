@@ -1,6 +1,7 @@
 {
   "examples": [
     "cloud-inventory",
+    "fleet-controls",
     "genealogy",
     "incidents",
     "journalism",
@@ -9,370 +10,378 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 159,
-    "of": 539,
+    "covered": 173,
+    "of": 616,
     "rows": [
       {
         "name": "agents-index",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "backfill",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "bench",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "bundle",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "bundle-status",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "catalog-audit",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "catalog-extract",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "catalog-fetch",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "catalog-profile",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "catalog-reconcile",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "check-diff",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "clone",
-        "cells": "-------"
+        "cells": "--------"
       },
       {
         "name": "cluster",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "cohort",
-        "cells": "--xx-xx"
+        "cells": "---xx-xx"
       },
       {
         "name": "corpus-index",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "count",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "covers",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "crates-index",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "cycle",
-        "cells": "--x---x"
+        "cells": "---x---x"
       },
       {
         "name": "decisions-log",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "derive",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "diff",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "dispatch",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "doctor",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "due",
-        "cells": "x-x---x"
+        "cells": "x--x---x"
       },
       {
         "name": "embed",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "estimate",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "export",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "fit",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "gates",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "gather",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "graph",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "graph-check",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "hook",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "import",
-        "cells": "-----xx"
+        "cells": "------xx"
       },
       {
         "name": "index-build",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "index-push",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "index-status",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "index-verify",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "init",
-        "cells": "-----xx"
+        "cells": "------xx"
       },
       {
         "name": "intersect",
-        "cells": "------x"
+        "cells": "xx-----x"
       },
       {
         "name": "kuten",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "lint",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "log",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "migrate",
-        "cells": "-----xx"
+        "cells": "------xx"
       },
       {
         "name": "model",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "neighbors",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "open-questions",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "overlay",
-        "cells": "-------"
+        "cells": "--------"
       },
       {
         "name": "pack",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "packages-index",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "phase",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "phases",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "policy",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "practice",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "propose",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "query",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "record",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "regen",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "rename",
-        "cells": "---x--x"
+        "cells": "----x--x"
       },
       {
         "name": "replay",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "retrieve",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "routes",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "run",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "samudaya-audit",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "sangha",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "schema",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "score",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "serve",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "signal",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "skills-index",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "source",
-        "cells": "-----xx"
+        "cells": "------xx"
       },
       {
         "name": "status",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "tonpa",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "vault",
-        "cells": "---x--x"
+        "cells": "----x--x"
       },
       {
         "name": "vault-status",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "vocabulary",
-        "cells": "------x"
+        "cells": "-------x"
       }
     ]
   },
   "features": {
-    "covered": 40,
-    "of": 41,
+    "covered": 46,
+    "of": 48,
     "rows": [
       {
         "name": "asks",
-        "cells": "--x----"
+        "cells": "---x----"
       },
       {
         "name": "bench",
-        "cells": "------x"
+        "cells": "-------x"
       },
       {
         "name": "capabilities",
-        "cells": "x-----x"
+        "cells": "x------x"
       },
       {
         "name": "capabilities.toml",
-        "cells": "x-----x"
+        "cells": "x------x"
       },
       {
         "name": "catalog",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "config.toml",
-        "cells": "--xx---"
+        "cells": "---xx---"
       },
       {
         "name": "constitution",
-        "cells": "-x--x--"
+        "cells": "--x--x--"
       },
       {
         "name": "corpus",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "decisions",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
+      },
+      {
+        "name": "intersections",
+        "cells": "x-------"
+      },
+      {
+        "name": "roles",
+        "cells": "-x------"
       },
       {
         "name": "skills",
-        "cells": "xxxxxxx"
+        "cells": "xxxxxxxx"
       },
       {
         "name": "tonpa.toml",
-        "cells": "--ox---"
+        "cells": "o--ox---"
       },
       {
         "name": "warehouse",
-        "cells": "x------"
+        "cells": "x-------"
       }
     ]
   }

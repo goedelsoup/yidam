@@ -1,0 +1,16 @@
+id: fixtures-are-inputs-not-expectations
+summary: A fixture is a small fleet written in the role's vocabulary, with no expected rows beside it.
+context: |
+  `intersect check` evaluates every control against every fixture with no inventory in sight.
+  The obvious next step was to write, beside each fixture, the rows each control should
+  produce on it — `a2` violated in `orphan`, `a1` violated in `shared` — so a fixture would
+  test the controls as well as the law.
+decision: |
+  Not yet. A fixture is an input. What `check` tests on it is the law — renaming every id and
+  every term changes no answer — and the verdict tests live in `single-owner_test.rego`, where
+  Rego already has a convention for them.
+rationale: |
+  Expected rows would test a verdict twice and a quantity once, and the only thing a measure
+  has no other test for is its number. That is worth having, but it is a format, and a
+  format decided on three controls would be decided on too little. RFC-0079 records it as an
+  open question.

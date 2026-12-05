@@ -1,0 +1,18 @@
+class: objective
+label: accountability
+description: |
+  Every asset the fleet runs is answered for by somebody who can be named outside the fleet,
+  and the review knows which assets predate it. [verified]
+
+  Whether an asset nobody holds is a violation of this objective, or evidence that the thing
+  is not part of the fleet at all, is unsettled. `single-owner` treats it as a violation,
+  which is the stricter reading and the one the policy's wording supports, but an inventory
+  that records a decommissioned asset without its account would be failed for keeping
+  history. [open]
+properties:
+  claim_tag: open
+links:
+  - target: ../objective.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/fleet-ownership-policy.md
+    relationship: sourced-from

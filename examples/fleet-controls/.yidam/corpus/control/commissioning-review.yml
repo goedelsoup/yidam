@@ -1,0 +1,16 @@
+class: control
+label: commissioning-review
+description: |
+  An asset that entered service before the review date is in scope of the commissioning
+  review. This is an applicability rule: it says what is in scope and passes no verdict.
+  [inference]
+properties:
+  selects: asset[commissioned<2025-06-01]
+  claim_tag: inference
+links:
+  - target: ../control.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/fleet-ownership-policy.md
+    relationship: sourced-from
+  - target: ../objective/accountability.yml
+    relationship: serves

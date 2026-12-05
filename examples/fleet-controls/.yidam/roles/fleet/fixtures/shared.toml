@@ -1,0 +1,23 @@
+# One asset two owners both claim, and one with no commissioning date. `single-owner` should
+# fail the first; `commissioning-review` cannot ask the second and leaves it out.
+[[nodes]]
+id = "a1"
+class = "asset"
+properties = { placement = "rack-1", commissioned = "2023-02-10" }
+
+[[nodes]]
+id = "a2"
+class = "asset"
+properties = { placement = "rack-1" }
+
+[[nodes]]
+id = "o1"
+class = "owner"
+properties = { reference = "ops" }
+links = [{ relationship = "holds", to = "a1" }, { relationship = "holds", to = "a2" }]
+
+[[nodes]]
+id = "o2"
+class = "owner"
+properties = { reference = "data" }
+links = [{ relationship = "holds", to = "a1" }]

@@ -1,0 +1,25 @@
+description = "A fleet of assets, each answered for by an owner."
+
+[norms]
+class = "control"
+selects = "selects"
+judges = "judges"
+measures = "measures"
+
+[classes.asset]
+description = "Something the fleet runs, or routes through."
+
+[classes.asset.properties]
+placement = { type = "string", description = "Where it runs." }
+commissioned = { type = "date", description = "When it entered service." }
+
+[classes.owner]
+description = "Whoever answers for an asset."
+
+[classes.owner.properties]
+reference = { type = "string", description = "How the owner is known outside the fleet." }
+
+[relationships.holds]
+from = "owner"
+to = "asset"
+description = "The owner answers for the asset."

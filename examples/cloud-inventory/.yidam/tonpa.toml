@@ -1,0 +1,10 @@
+# The fleet-controls rule corpus, read where it sits.
+#
+# A path dependency rather than a fetched bundle, as `examples/journalism` depends on
+# `../property`: nothing is fetched, hashed or locked, so `tonpa status` reports it `[linked]`
+# and `intersect run` reports its layer `unpinned`. A reader who has this repository has both
+# corpora already, which is what makes the walkthrough re-runnable.
+#
+# The path is relative to the repository root.
+[dependencies.fleet-controls]
+path = "../fleet-controls"

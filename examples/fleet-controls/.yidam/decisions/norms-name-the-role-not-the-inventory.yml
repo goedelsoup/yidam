@@ -1,0 +1,20 @@
+id: norms-name-the-role-not-the-inventory
+summary: A control is written in the `fleet` role's vocabulary only, and names no class of any inventory it is read against.
+context: |
+  The first draft of `single-owner` selected `compute-instance` and walked `owned-by` to an
+  `account`, because that was the inventory in front of the person writing it. It worked, and
+  it would have had to be rewritten for the next inventory, which calls the same things
+  `vm` and `project`, and again for one that also counts networks as assets.
+decision: |
+  Every control selects over `asset` and `owner` and walks `holds`, the role's terms. Which
+  inventory classes are assets, and which edge is `holds` and in which direction, is said once,
+  by the inventory, in `.yidam/intersections/<name>.toml`.
+rationale: |
+  The policy the controls restate is written that way: it says asset and owner. A control in
+  inventory terms would encode one reader's binding as if it were the rule, and two
+  inventories that bind differently would get two copies of a rule that only ever had one
+  wording.
+
+  The cost is that a control cannot use something the role does not declare. `placement`
+  exists on the role because a review might ask about it; nothing here does yet, and an
+  inventory with no zone binds nothing to it and gets a gap instead of a wrong answer.

@@ -1,0 +1,27 @@
+class: control
+label: Control
+description: |
+  A rule the fleet is held to. Each control is written in the `fleet` role's vocabulary —
+  `asset`, `owner`, `holds` — and never in the vocabulary of any inventory it is read against.
+  An inventory meets a control only through a binding the inventory authors.
+properties:
+  - name: selects
+    type: string
+    required: true
+    description: A query over the role saying which assets or owners the control applies to.
+  - name: judges
+    type: string
+    required: false
+    description: The Rego module beside the role that gives each selected node a verdict.
+  - name: measures
+    type: string
+    required: false
+    description: The gluon calculator beside the role that gives each selected node a quantity.
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges:
+  - relationship: serves
+    target: objective
+    direction: out
+    description: The objective this control is one way of meeting.

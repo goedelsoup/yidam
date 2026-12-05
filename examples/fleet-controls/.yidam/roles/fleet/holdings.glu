@@ -1,0 +1,25 @@
+\corpus ->
+    let same : String -> String -> Bool = \a b -> a == b
+
+    let selected : String -> Bool = \id ->
+        foldable.foldl (\acc row -> if same row.node id then True else acc) False corpus.signals
+
+    let held node =
+        foldable.foldl
+            (\n link -> if same link.relationship "holds" then n + 1 else n)
+            0
+            node.links
+
+    let rows =
+        foldable.foldl
+            (\acc node ->
+                if selected node.id then
+                    array.append
+                        acc
+                        [{ node = node.id,
+                           values = [{ name = "assets_held", value = Int (held node) }] }]
+                else acc)
+            []
+            corpus.nodes
+
+    { signals = rows, summary = [{ name = "owners", value = Int (array.len rows) }] }

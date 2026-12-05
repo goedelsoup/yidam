@@ -1,0 +1,17 @@
+# Two assets and one owner, who holds the first. The second is held by nobody, so
+# `single-owner` has one of each verdict to give, and `holdings` counts one.
+[[nodes]]
+id = "a1"
+class = "asset"
+properties = { placement = "rack-1", commissioned = "2024-11-02" }
+
+[[nodes]]
+id = "a2"
+class = "asset"
+properties = { placement = "rack-2", commissioned = "2025-08-19" }
+
+[[nodes]]
+id = "o1"
+class = "owner"
+properties = { reference = "ops" }
+links = [{ relationship = "holds", to = "a1" }]

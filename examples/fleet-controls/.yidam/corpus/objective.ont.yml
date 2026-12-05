@@ -1,0 +1,10 @@
+class: objective
+label: Objective
+description: |
+  What a set of controls is for, stated without saying how it is checked. A control serves an
+  objective; an objective is met, or not, by whatever its controls together establish.
+properties:
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges: []
