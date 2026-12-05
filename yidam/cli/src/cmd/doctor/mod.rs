@@ -41,6 +41,7 @@ use crate::provenance::MANIFEST;
 mod corpora;
 mod corpus;
 mod governance;
+mod hook;
 mod index;
 mod kuten;
 mod offers;
@@ -51,6 +52,7 @@ mod vault;
 use corpora::*;
 use corpus::*;
 use governance::*;
+use hook::*;
 use index::*;
 use kuten::*;
 use offers::*;
@@ -307,6 +309,7 @@ impl Check {
     const GOVERNANCE: &'static str = "governance";
     const KUTEN: &'static str = "kuten";
     const KUTEN_READ: &'static str = "kuten-read";
+    const HOOK_STOP: &'static str = "hook-stop";
     const CORPUS: &'static str = "corpus";
     const CONTRACT: &'static str = "contract";
 
@@ -741,6 +744,12 @@ const ROSTER: &[Question] = &[
         text: "Can anything in the loop read the kuten this repository holds?",
         asked: Asked::OfARepository,
         answer: |s| check_kuten_read(&s.root),
+    },
+    Question {
+        id: Check::HOOK_STOP,
+        text: "Did the last stop hook that started also finish?",
+        asked: Asked::OfARepository,
+        answer: |s| check_hook_stop(&s.root),
     },
     Question {
         id: Check::BUILD,

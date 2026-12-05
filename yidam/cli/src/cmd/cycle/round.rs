@@ -260,6 +260,68 @@ pub fn store(root: &Path, round: &Round) -> Result<PathBuf> {
     Ok(p)
 }
 
+/// The marker a stop hook leaves while it reads (#2217): `<branch>.started`, beside the record.
+pub fn started_path(root: &Path, branch: Option<&str>) -> PathBuf {
+    root.join(LOOP_DIR)
+        .join(format!("{}.started", branch.unwrap_or("HEAD")))
+}
+
+/// Record that a stop hook began reading on `branch`, as `<pid> <unix seconds>`.
+///
+/// Claude Code kills a hook past its timeout and the hook cannot report its own death; a marker
+/// still here after the timeout is the only trace. Best effort, like the rest of the hook.
+pub fn mark_started(root: &Path, branch: Option<&str>) {
+    let p = started_path(root, branch);
+    let Some(dir) = p.parent() else { return };
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let ignore = root.join(LOOP_DIR).join(".gitignore");
+    if !ignore.exists() {
+        let _ = std::fs::write(
+            &ignore,
+            "# Round records from `yidam cycle --record`: local loop state, never committed.\n*\n",
+        );
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let tmp = p.with_extension(format!("started.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp, format!("{} {secs}\n", std::process::id())).is_ok() {
+        let _ = std::fs::rename(&tmp, &p);
+    }
+}
+
+/// Remove the marker: the read finished, whether or not it produced a round.
+pub fn clear_started(root: &Path, branch: Option<&str>) {
+    let _ = std::fs::remove_file(started_path(root, branch));
+}
+
+/// Whole seconds since an unfinished stop hook began on `branch`; `None` when none is recorded.
+/// Reads the start from the marker's body, and falls back to its mtime when the body is unreadable.
+pub fn started_age_secs(root: &Path, branch: Option<&str>) -> Option<u64> {
+    let p = started_path(root, branch);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let text = std::fs::read_to_string(&p).ok()?;
+    let began = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u64>().ok())
+        .or_else(|| {
+            std::fs::metadata(&p)
+                .ok()?
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_secs())
+        })?;
+    Some(now.saturating_sub(began))
+}
+
 fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root).unwrap_or(p).display().to_string()
 }

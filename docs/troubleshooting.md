@@ -40,6 +40,7 @@ yidam doctor — /home/you/my-domain
   ok    governance                     single-elector — no .yidam/sangha/electors.md
   ok    kuten                          none — the loop runs on the template's defaults
   skip  kuten-read                     no kuten is declared, so nothing carries one
+  ok    hook-stop                      no unfinished stop hook recorded
   ok    build                          <version> (<commit>) with features: reports, export-graph, tonpa, serve-http, vault-s3, s3-vectors, catalog-fetch, pdf-text
 
 2 failing check(s), 4 warning(s).
@@ -82,6 +83,7 @@ decision record under `[doctor.declined]` in `.yidam/config.toml`. The check the
 | `governance` | Is this repository's governance mode carrying its own weight? |
 | `kuten` | Which kuten does this repository hold, and at what revision? |
 | `kuten-read` | Can anything in the loop read the kuten this repository holds? |
+| `hook-stop` | Did the last stop hook that started also finish? |
 | `build` | Which yidam is this, and what can it do? |
 
 A `skip` is not a pass. Every check after `repository` skips when there is no repository to
