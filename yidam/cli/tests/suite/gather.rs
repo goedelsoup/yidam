@@ -136,6 +136,50 @@ fn the_report_names_every_peer_and_the_branch_it_landed() {
     assert!(text.contains("unchanged"), "{text}");
 }
 
+/// **#2225.** A gather's head counts against `[cluster] max_open_proposals`, so a gather is held
+/// to the cap like every other writer: at the cap it opens no new branch, and a repeat onto the
+/// head it opened is not refused.
+#[test]
+fn a_gather_at_the_proposal_cap_opens_no_new_branch() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        ".yidam/config.toml",
+        "[cluster]\nmax_open_proposals = 1\n",
+    );
+    git(root, &["add", "-A"]);
+    git_at(
+        root,
+        &["commit", "-q", "-m", "scaffold: cap the open proposals"],
+        FIXTURE_DATE,
+    );
+    git(root, &["branch", "propose/elsewhere"]);
+
+    let (stdout, stderr, code) = yidam(root, &["gather", "peaks"]);
+    assert_ne!(code, 0, "a gather opened a head at the cap:\n{stdout}");
+    assert!(stderr.contains("max_open_proposals is 1"), "{stderr}");
+    assert!(
+        out(root, &["branch", "--list", "propose/gather/*"]).is_empty(),
+        "the refusal wrote a branch"
+    );
+    assert_eq!(
+        json(root, &["gather", "peaks", "--dry-run", "--format", "json"])["dry_run"],
+        true,
+        "a dry run writes nothing, so is not capped"
+    );
+
+    git(root, &["branch", "-D", "propose/elsewhere"]);
+    let landed = json(root, &["gather", "peaks", "--format", "json"]);
+    assert_eq!(landed["landed"]["unchanged"], false, "{landed}");
+    git(root, &["branch", "propose/elsewhere"]);
+    let again = json(root, &["gather", "peaks", "--format", "json"]);
+    assert_eq!(
+        again["landed"]["unchanged"], true,
+        "a repeat onto the standing head is not a new one: {again}"
+    );
+}
+
 #[test]
 fn a_gather_that_does_not_exist_fails_and_says_where_it_looked() {
     let dir = repo();
