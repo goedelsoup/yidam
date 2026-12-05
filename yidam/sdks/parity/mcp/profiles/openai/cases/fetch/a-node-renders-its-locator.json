@@ -1,0 +1,30 @@
+{
+  "tool": "fetch",
+  "why": "`fetch` is `get_node` rendered, and lossless: `label` is `title`, the description and content are `text` as one document, `url` is the locator, and the three fields with no named slot (`class`, `origin`, `links`) ride in `metadata`, with `aliases` beside them. `metadata.kind` says this is a node and not a notice (RFC-0027 §3).",
+  "call": {
+    "id": "concept/knowledge-graph"
+  },
+  "expect": {
+    "fields": [
+      "id",
+      "title",
+      "text",
+      "url",
+      "metadata"
+    ],
+    "equals": {
+      "id": "concept/knowledge-graph",
+      "title": "Knowledge graph",
+      "url": "http://localhost:8787/node/concept/knowledge-graph"
+    },
+    "equalsAt": {
+      "metadata.kind": "node",
+      "metadata.class": "concept",
+      "metadata.origin": null,
+      "metadata.aliases.0.name": "KG"
+    },
+    "presentAt": [
+      "metadata.links"
+    ]
+  }
+}

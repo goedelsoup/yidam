@@ -124,9 +124,15 @@ impl McpClient {
     }
 
     /// [`Self::spawn`], from a command whose environment the caller has already set.
-    fn spawn_from(mut command: Command, cwd: &Path) -> Self {
+    fn spawn_from(command: Command, cwd: &Path) -> Self {
+        Self::spawn_from_with(command, cwd, &[])
+    }
+
+    /// [`Self::spawn_from`], with arguments after `serve --mcp`.
+    fn spawn_from_with(mut command: Command, cwd: &Path, extra: &[&str]) -> Self {
         let mut child = command
             .args(["serve", "--mcp"])
+            .args(extra)
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -643,6 +649,68 @@ fn a_checkout_with_no_identity_refuses_to_declare_act() {
         err.contains("no git committer identity"),
         "the refusal must say which clause failed: {err}"
     );
+}
+
+/// RFC-0027 §2: the `openai` profile serves only read-only tools, so a corpus that declares
+/// `[serve] act = true` refuses it at startup, naming both settings. Declaring `act: false` and
+/// serving would be a deployment that believes something false about itself, which is the shape
+/// RFC-0029 §2.2 already refuses for its own clauses.
+#[test]
+fn the_openai_profile_refuses_a_corpus_that_asked_to_write() {
+    let repo = stage_streamflow();
+    let out = crate::common::yidam()
+        .args([
+            "serve",
+            "--mcp",
+            "--profile",
+            "openai",
+            "--public-base",
+            "http://localhost:8787",
+        ])
+        .current_dir(repo.path())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "a read-only profile started over a corpus that declares `act = true`"
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("--profile openai") && err.contains("[serve] act = true"),
+        "the refusal must name both settings: {err}"
+    );
+}
+
+/// `act = "when-identity"` asked conditionally, and every new scaffold writes it, so the profile
+/// withholds the tier and says why rather than refusing a corpus that never insisted on writing.
+#[test]
+fn the_openai_profile_withholds_a_conditional_act() {
+    let repo = stage_streamflow();
+    let root = repo.path();
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[serve]\nact = \"when-identity\"\n",
+    )
+    .unwrap();
+    let mut client = McpClient::spawn_from_with(
+        crate::common::yidam(),
+        root,
+        &[
+            "--profile",
+            "openai",
+            "--public-base",
+            "http://localhost:8787",
+        ],
+    );
+    let capabilities = client.capabilities();
+    assert_eq!(capabilities["act"], false, "{capabilities}");
+    assert_eq!(capabilities["profile"], "openai", "{capabilities}");
+    let text = client.call("propose", json!({}))["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(text.starts_with("not-in-profile"), "{text}");
 }
 
 /// Strip every source git takes an identity from, author and committer both — see the test

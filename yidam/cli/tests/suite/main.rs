@@ -90,6 +90,7 @@ mod library_surface;
 mod lint_install_retry;
 mod lint_warn_baseline;
 mod mcp_act_tier;
+mod mcp_profile;
 mod mcp_serve;
 mod mcpb_bundle;
 mod migrate;

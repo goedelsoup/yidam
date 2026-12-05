@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.46.0",
+    "contract": "0.47.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -50,7 +50,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
     "retrieve": { "vector": false, "reason": "no_index" },
     "graph": true, "ontology": true, "dependencies": true,
     "phases": false, "sangha": false, "act": false, "sources": false,
-    "resources": true
+    "resources": true, "profile": null
   }
 }
 ```
