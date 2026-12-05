@@ -823,9 +823,11 @@ fn open_at_head(root: &Path) -> Questions {
 /// **Positions are excluded by construction.** A standing `ma/*` ref is meant to sit ahead
 /// of the baseline forever, so asking how long it has been in flight is a category error
 /// rather than a stale clock. `phases` already answers that with `state`, and this reads it.
-fn clock_phases(root: &Path, after: Option<u32>, today: i64) -> Clock {
+///
+/// The rows are passed in so that `cycle`, which reports the same rows as its in-flight half,
+/// reads them once (#2261).
+fn clock_phases(rows: &[crate::cmd::phases::PhaseRow], after: Option<u32>, today: i64) -> Clock {
     const Q: &str = "How long has a bounded inquiry been in flight?";
-    let rows = crate::cmd::phases::collect_phases(root).unwrap_or_default();
     let active: Vec<&crate::cmd::phases::PhaseRow> =
         rows.iter().filter(|r| r.is_in_flight()).collect();
 
@@ -1217,6 +1219,39 @@ pub(crate) fn read_clocks_with(
     env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
 ) -> Result<Vec<Clock>> {
+    let phases = crate::cmd::phases::collect_phases(root).unwrap_or_default();
+    read_clocks_given(root, cfg, today, env, list, &phases)
+}
+
+/// [`read_clocks`], over phase rows the caller already read.
+///
+/// For `cycle`, whose in-flight half is the same rows: reading them once there and once here
+/// was half of what the phases read cost a `cycle` (#2261).
+pub(crate) fn read_clocks_with_phases(
+    root: &Path,
+    cfg: &crate::config::DueConfig,
+    today: i64,
+    env: &crate::env::Env,
+    phases: &[crate::cmd::phases::PhaseRow],
+) -> Result<Vec<Clock>> {
+    read_clocks_given(
+        root,
+        cfg,
+        today,
+        env,
+        |root, origin| template::list_releases(root, origin, env),
+        phases,
+    )
+}
+
+fn read_clocks_given(
+    root: &Path,
+    cfg: &crate::config::DueConfig,
+    today: i64,
+    env: &crate::env::Env,
+    list: impl FnOnce(&Path, &str) -> Option<String>,
+    phases: &[crate::cmd::phases::PhaseRow],
+) -> Result<Vec<Clock>> {
     let deps = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
     let decisions = crate::paths::yidam_decisions_dir(root);
     let mut clocks = vec![
@@ -1225,7 +1260,7 @@ pub(crate) fn read_clocks_with(
         clock_index(root, cfg.index_after, cfg!(feature = "vector-read")),
         clock_catalog(root, &deps, today),
         clock_questions(root, cfg.questions_after),
-        clock_phases(root, cfg.phases_after, today),
+        clock_phases(phases, cfg.phases_after, today),
         clock_superseded(root, &deps, cfg.superseded_after, today),
         clock_asks(root, &deps, cfg.asks_after, today),
         // The cache is the machine's, resolved from the environment passed in, so a
