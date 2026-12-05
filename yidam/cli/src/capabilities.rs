@@ -36,6 +36,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 
+use crate::env;
 use crate::kuten::{glob_covers, Register, Registers};
 
 /// Where the manifest lives, relative to the corpus root.
@@ -502,6 +503,15 @@ pub struct Capability {
     /// held is a note, and the consumer's pin moves only when an answer does.
     #[serde(default)]
     pub stamps_input_commit: Vec<String>,
+    /// Variables of the caller's environment this step's process is handed beyond the base
+    /// (RFC-0082, #2245).
+    ///
+    /// A process is handed `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_*`, `TZ`, `TERM` and its
+    /// contract, and nothing else, so what a calculator sees does not depend on who ran it. A
+    /// step that needs more says so here, by name. A credential named here is handed on: the
+    /// committed declaration is the consent that the caller's shell alone never gave (#2237).
+    #[serde(default)]
+    pub pass_env: Vec<String>,
 }
 
 impl Capability {
@@ -772,6 +782,13 @@ fn validate(name: &str, cap: &Capability, registers: &Registers) -> Result<()> {
             );
         }
     }
+    check_pass_env(&format!("capability `{name}`"), &cap.pass_env)?;
+    if cap.run.gluon().is_some() && !cap.pass_env.is_empty() {
+        bail!(
+            "capability `{name}` declares `pass_env`, but its `run` is a typed calculator, which \
+             is evaluated in this process and handed no environment at all — remove `pass_env`"
+        );
+    }
     if let Some((script, calls)) = cap.run.gluon() {
         validate_gluon(name, cap, script, calls)?;
     }
@@ -788,6 +805,54 @@ fn validate(name: &str, cap: &Capability, registers: &Registers) -> Result<()> {
                  A directory inside the artifact that a run commits into is given back to the \
                  corpus with a `!` glob: `paths = [\"web\", \"!web/feeds\"]`."
             );
+        }
+    }
+    Ok(())
+}
+
+/// The names a step's or an elector's contract sets itself, which `pass_env` may not name: the
+/// child is handed this run's value, and a declared one would be a second answer to it.
+const CONTRACT_NAMES: &[&str] = &[
+    env::STEP_IN.name,
+    env::STEP_OUT.name,
+    env::STEP.name,
+    env::STEP_INPUT_COMMIT.name,
+    env::STEP_GRAPH.name,
+    env::STEP_TABLES.name,
+    env::ELECTOR_SEAT.name,
+    env::ELECTOR_QUESTION.name,
+    env::ELECTOR_POSITION.name,
+    env::ELECTOR_MODEL.name,
+    env::ELECTOR_MODEL_VERSION.name,
+    env::ELECTOR_CONFIG.name,
+];
+
+/// The rules a `pass_env` list satisfies, for a capability and for an elector alike (RFC-0082).
+///
+/// Each entry is a variable's name, spelled as a shell would export it, named once, and not one
+/// the contract sets. `owner` is how the refusal names the declaration.
+pub(crate) fn check_pass_env(owner: &str, names: &[String]) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    for n in names {
+        let mut chars = n.chars();
+        let shaped = chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !shaped {
+            bail!(
+                "{owner} declares `pass_env = [\"{n}\"]`, which is not a variable name — write \
+                 the name alone, letters, digits and `_`, not starting with a digit"
+            );
+        }
+        if CONTRACT_NAMES.contains(&n.as_str()) {
+            bail!(
+                "{owner} declares `pass_env = [\"{n}\"]`, which the contract sets itself — the \
+                 process is handed this run's value, so remove it from `pass_env`"
+            );
+        }
+        if !seen.insert(n.as_str()) {
+            bail!("{owner} declares `pass_env` with `{n}` twice — name it once");
         }
     }
     Ok(())
@@ -1273,6 +1338,7 @@ verb   = "compute"
             ageing_days: None,
             cluster: None,
             stamps_input_commit: vec![],
+            pass_env: vec![],
         };
         for verb in yidam_core::git::OPERATIONAL_VERBS {
             assert_eq!(cap(verb).route(), Route::Branch, "{verb}");
@@ -1400,6 +1466,33 @@ verb   = "compute"
                 "{bad}: {err}"
             );
         }
+    }
+
+    /// RFC-0082: `pass_env` names variables, once each, and never one the contract sets.
+    #[test]
+    fn a_pass_env_entry_is_a_name_once_and_not_the_contract() {
+        let ok = format!("{CALC}pass_env = [\"AWS_PROFILE\", \"_PRIVATE_1\"]\n");
+        assert_eq!(
+            Manifest::parse(&ok, &corpus_only())
+                .unwrap()
+                .get("low-flow")
+                .unwrap()
+                .pass_env,
+            vec!["AWS_PROFILE".to_string(), "_PRIVATE_1".to_string()]
+        );
+        for (entry, refusal) in [
+            ("\"1ABC\"", "is not a variable name"),
+            ("\"AWS_PROFILE=dev\"", "is not a variable name"),
+            ("\"\"", "is not a variable name"),
+            ("\"YIDAM_GRAPH\"", "which the contract sets itself"),
+            ("\"YIDAM_SEAT\"", "which the contract sets itself"),
+            ("\"TOKEN\", \"TOKEN\"", "`TOKEN` twice"),
+        ] {
+            let err = parse_err(&format!("{CALC}pass_env = [{entry}]\n"));
+            assert!(err.contains(refusal), "{entry}: {err}");
+        }
+        let typed = parse_err(&format!("{TYPED}pass_env = [\"AWS_PROFILE\"]\n"));
+        assert!(typed.contains("handed no environment"), "{typed}");
     }
 
     #[test]

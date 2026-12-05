@@ -111,6 +111,7 @@ impl Builtin {
             ageing_days: None,
             cluster: None,
             stamps_input_commit: vec![],
+            pass_env: vec![],
         }
     }
 

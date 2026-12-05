@@ -297,6 +297,9 @@ A capability may set any of these keys under `[capability.<name>.cluster]` in
 `.yidam/capabilities.toml`. Only that step's pod changes, and each key it leaves unset comes
 from here.
 
+A step on a cluster is handed the same environment as a local run. That is `PATH`, `HOME`,
+`TMPDIR`, `LANG`, `LC_*`, `TZ`, `TERM`, its contract, and the names its `pass_env` lists.
+
 `[cluster.cleanup]` sets when Argo deletes a finished run:
 
 ```toml

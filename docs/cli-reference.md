@@ -879,6 +879,7 @@ version = "1"                        # must equal the row's Version
 run     = ["sh", "elector.sh"]       # the argv
 reads   = ["elector.sh", ".yidam/corpus/**"]
 config  = ["elector.sh"]             # the files hashed into Config
+pass_env = ["ANTHROPIC_API_KEY"]     # optional: variables it is handed, hashed into Config
 ```
 
 `yidam dispatch <question> --seat <name>…` reads the declaration, the registry row and the corpus at each seat's tip.
@@ -886,6 +887,7 @@ A row must already record the model, version and config hash. A seat whose row d
 A human seat is refused.
 
 The elector runs in a scratch tree with `$YIDAM_SEAT`, `$YIDAM_QUESTION`, `$YIDAM_POSITION`, `$YIDAM_MODEL`, `$YIDAM_MODEL_VERSION` and `$YIDAM_CONFIG` set.
+It gets the same base environment as a step, plus the names in its `pass_env`, and nothing else.
 It may write `.yidam/sangha/positions/<name>-<question>.md` and its commitments file, and nothing else.
 
 The position and a receipt land as one `open:` or `revise:` commit on `propose/elector/<name>/<question>/<tip>`.
@@ -967,9 +969,11 @@ so a script can test for it. A step whose `reads` cover a table a `dataset` entr
 of the tables the step writes, is part of the input state. Each table the step reads is checked as
 `lint` checks it, before the step starts. Each one it writes is checked after, and a failure
 commits nothing.
-The step inherits the rest of the caller's environment, except its credentials. Every `AWS_*`,
-`YIDAM_VAULT_*` and `YIDAM_INDEX_*` variable is removed. So are `YIDAM_SERVE_TOKEN` and each
-installed pack's `auth` variable.
+Beside those, the step gets only `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_*`, `TZ` and `TERM` from
+the caller's environment. Everything else is cleared, credentials included. A step that needs
+another variable names it in `pass_env`, for example `pass_env = ["AWS_PROFILE"]`. A name listed
+there is handed on even when it is a credential. A typed calculator is handed no environment, so
+it may not declare `pass_env`.
 What the step wrote lands on the current branch, with a receipt at `.yidam/runs/<step>.yml`.
 The receipt names the input commit and every digest.
 

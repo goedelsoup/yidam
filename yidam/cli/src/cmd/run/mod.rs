@@ -2617,6 +2617,7 @@ mod tests {
             ageing_days: None,
             cluster: None,
             stamps_input_commit: vec![],
+            pass_env: vec![],
         };
         let landing = vec![(".yidam/computed/x.yml".to_string(), b"x".to_vec())];
         for route in [Route::Branch, Route::Proposal] {

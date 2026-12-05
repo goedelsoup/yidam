@@ -179,6 +179,12 @@ pub struct Declaration {
     /// system prompt, a harness config. Their digests and the argv are the `Config` hash.
     #[serde(default)]
     pub config: Vec<String>,
+    /// Variables of the caller's environment the elector is handed beyond the base, by name
+    /// (RFC-0082, #2245) — a model provider's key, say. The same rule as a capability's
+    /// `pass_env`, and part of the `Config` hash, because an elector handed a different key or
+    /// endpoint is a different occupant.
+    #[serde(default)]
+    pub pass_env: Vec<String>,
 }
 
 pub fn declaration_path(name: &str) -> String {
@@ -213,6 +219,10 @@ fn valid_slug(s: &str) -> bool {
 struct Operative<'a> {
     run: &'a [String],
     files: Vec<&'a File>,
+    /// Left out when empty, so a declaration that names none hashes as it did before `pass_env`
+    /// existed and a seat's registered `Config` still agrees with it.
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pass_env: &'a [String],
 }
 
 /// The configuration digest, over the materialized files the `config` globs select.
@@ -243,6 +253,7 @@ pub(crate) fn config_digest(decl: &Declaration, files: &[File]) -> Result<String
     let text = yidam_core::yaml::to_string(&Operative {
         run: &decl.run,
         files: selected,
+        pass_env: &decl.pass_env,
     })
     .context("serializing the operative configuration")?;
     Ok(receipt::sha256(text.as_bytes()))
@@ -556,6 +567,9 @@ fn prepare(
             "`{path}` must name a `run` argv and at least one `reads` glob"
         ))));
     }
+    if let Err(e) = crate::capabilities::check_pass_env(&format!("`{path}`"), &decl.pass_env) {
+        return Err(Box::new(report.refused(format!("{e:#}"))));
+    }
     report.model = Some(decl.model.clone());
     report.version = Some(decl.version.clone());
 
@@ -577,6 +591,7 @@ fn prepare(
         ageing_days: None,
         cluster: None,
         stamps_input_commit: vec![],
+        pass_env: decl.pass_env.clone(),
     };
     let inputs = match exec::materialize(root, tip, &cap) {
         Ok(i) => i,
@@ -635,6 +650,7 @@ fn run(
             (crate::env::ELECTOR_MODEL_VERSION.name, &decl.version),
             (crate::env::ELECTOR_CONFIG.name, &digest),
         ],
+        &decl.pass_env,
     ) {
         Ok(p) => p,
         Err(e) => return report.failed(format!("{e:#}")),
