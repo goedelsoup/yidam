@@ -117,7 +117,7 @@ authoritative for terms this project minted.
 
 ### 3 — Only a struct can say *which corpus, at which revision*
 
-[`qualified_id`](../../yidam/cli/src/model.rs#L741) renders `pkg::class/name` and is the only
+[`qualified_id`](../../yidam/cli/src/model.rs#L768) renders `pkg::class/name` and is the only
 string form carrying a corpus. [`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#L83)
 carries `package`, `node`, `commit` and `tag` — the only identifier in the system that can name a
 foreign node at a known revision, and it is four fields rather than a string, so it cannot appear
@@ -129,8 +129,8 @@ relative path, which is a *fifth* convention, and unrelated to any of the above.
 
 | Form | Built by | Corpus? | Revision? |
 |---|---|---|---|
-| `class/name` | [`corpus_nodes`](../../yidam/cli/src/model.rs#L777-L813) | — | — |
-| `pkg::class/name` | [`qualified_id`](../../yidam/cli/src/model.rs#L741) | yes | — |
+| `class/name` | [`corpus_nodes`](../../yidam/cli/src/model.rs#L804-L840) | — | — |
+| `pkg::class/name` | [`qualified_id`](../../yidam/cli/src/model.rs#L768) | yes | — |
 | `.yidam/corpus/class/name.yml` | tolerated by [`find_node`](../../yidam/cli/src/cmd/serve/tools.rs#L563) | — | — |
 | `../other-class/thing.yml` | [`link_target`](../../yidam/cli/src/corpus/id.rs#L80) | — | — |
 | `yidam://corpus/class/name` | [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56) | — | — |
@@ -299,7 +299,7 @@ Guessing would either invent a conflict on every bundle built before the field o
 
 `yidam_core::uri` parses and renders the grammar and becomes the only place an identifier is
 built or split. It retires [`find_node`](../../yidam/cli/src/cmd/serve/tools.rs#L563)'s three
-tolerated spellings, [`qualified_id`](../../yidam/cli/src/model.rs#L741),
+tolerated spellings, [`qualified_id`](../../yidam/cli/src/model.rs#L768),
 [`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L165),
 [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56)'s prefix chain and
 [`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#L202-L203)'s route builder. It lands on the

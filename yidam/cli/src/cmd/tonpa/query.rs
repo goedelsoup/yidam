@@ -189,12 +189,42 @@ pub fn cmd_verify(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
         failed = true;
     }
     for p in &lock.packages {
+        // The roles a CLI from before the field dropped from the lock (RFC-0079 §11). The
+        // installed copy verifies against an empty set, so only the sibling can say.
+        if let Some((rel, _)) = config
+            .dependencies
+            .get(&p.name)
+            .and_then(|d| d.pinned_path())
+        {
+            if super::pinned::roles_unlocked(&root_of(tonpa_dir).join(rel), p) {
+                println!(
+                    "  FAIL  {} — has roles at {} and tonpa.lock has no hash for them",
+                    p.name,
+                    short(p.rev.as_deref().unwrap_or_default())
+                );
+                failed = true;
+                continue;
+            }
+        }
         if verify_installed(&p.name, tonpa_dir, p)? {
             println!("  ok    {}", p.name);
-        } else {
-            println!("  FAIL  {} — hash mismatch or bundle.yiz missing", p.name);
-            failed = true;
+            continue;
         }
+        let moved = if p.rev.is_some() {
+            super::pinned::moved_roles(tonpa_dir, p)?
+        } else {
+            Vec::new()
+        };
+        if moved.is_empty() {
+            println!("  FAIL  {} — hash mismatch or bundle.yiz missing", p.name);
+        } else {
+            println!(
+                "  FAIL  {} — role {} does not match tonpa.lock",
+                p.name,
+                moved.join(", ")
+            );
+        }
+        failed = true;
     }
 
     if failed {
@@ -243,7 +273,10 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
             if let Some(lk) = &existing {
                 // An export added or changed since the lock was written is not installed,
                 // whatever the corpus digest says.
-                if lk.export == dep.export && verify_installed(name, tonpa_dir, lk).unwrap_or(false)
+                // So are roles the lock does not hash (RFC-0079 §11).
+                if lk.export == dep.export
+                    && verify_installed(name, tonpa_dir, lk).unwrap_or(false)
+                    && !super::pinned::roles_unlocked(&root_of(tonpa_dir).join(rel), lk)
                 {
                     println!(
                         "  ok  {name} (pinned path → {rel} @ {}, already installed)",
@@ -592,11 +625,11 @@ fn update_pinned(
     }
     println!("Updating {n} …");
     if head == rev
-        && lock
-            .packages
-            .iter()
-            .find(|p| p.name == n)
-            .is_some_and(|p| p.rev.as_deref() == Some(rev) && p.export == dep.export)
+        && lock.packages.iter().find(|p| p.name == n).is_some_and(|p| {
+            p.rev.as_deref() == Some(rev)
+                && p.export == dep.export
+                && !super::pinned::roles_unlocked(&sibling, p)
+        })
     {
         return Ok(None);
     }

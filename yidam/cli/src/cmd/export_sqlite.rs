@@ -251,6 +251,7 @@ mod tests {
             instances: vec![],
             skills: vec![],
             decisions: vec![],
+            roles: Vec::new(),
             index: Some(IndexData {
                 arrow_ipc: ipc,
                 meta_raw: b"{}".to_vec(),

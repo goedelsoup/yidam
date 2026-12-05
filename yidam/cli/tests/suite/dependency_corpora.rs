@@ -1131,6 +1131,66 @@ fn verify_fails_an_export_the_lock_does_not_hash() {
     );
 }
 
+/// RFC-0079 §11: a pinned path carries the sibling's roles, the lock hashes each one,
+/// `verify` names the role that moved, and a lock an older CLI rewrote without the hashes
+/// fails `verify` until `install` writes them again.
+#[test]
+fn a_pinned_path_carries_and_locks_each_role() {
+    let (_tmp, consumer, producer, _) = pinned_fixture();
+    let role = producer.join(".yidam/roles/court/role.toml");
+    std::fs::create_dir_all(role.parent().unwrap()).unwrap();
+    std::fs::write(&role, "description = \"c\"\n").unwrap();
+    common::git::git(&producer, &["add", "-A"]);
+    common::git::git_at(
+        &producer,
+        &["commit", "-q", "--no-gpg-sign", "-m", "add court"],
+        common::git::FIXTURE_DATE,
+    );
+    let sha = common::git::out(&producer, &["rev-parse", "HEAD"]);
+
+    let r = run(&consumer, &["tonpa", "add", &format!("../producer@{sha}")]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let lock_path = consumer.join(".yidam/tonpa/tonpa.lock");
+    let lock = std::fs::read_to_string(&lock_path).unwrap();
+    assert!(
+        lock.contains(".roles]") && lock.contains("court = "),
+        "{lock}"
+    );
+    let installed = consumer.join(".yidam/tonpa/producer/roles/court/role.toml");
+    assert!(installed.is_file());
+    assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 0);
+
+    std::fs::write(&installed, "edited\n").unwrap();
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stdout.contains("role court does not match"),
+        "{}",
+        r.stdout
+    );
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 0);
+
+    // What a CLI from before the field leaves when it rewrites the lock.
+    let stripped: String = std::fs::read_to_string(&lock_path)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.contains(".roles]") && !l.starts_with("court = "))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(&lock_path, stripped).unwrap();
+    let r = run(&consumer, &["tonpa", "verify"]);
+    assert_ne!(r.code, 0);
+    assert!(r.stdout.contains("has roles at"), "{}", r.stdout);
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(std::fs::read_to_string(&lock_path)
+        .unwrap()
+        .contains("court = "));
+    assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 0);
+}
+
 #[test]
 fn an_export_older_than_the_corpus_at_the_pin_is_refused() {
     let (_tmp, consumer, producer, _) = pinned_fixture();

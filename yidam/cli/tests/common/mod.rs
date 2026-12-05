@@ -723,6 +723,7 @@ pub fn lock_names(root: &Path, names: &[&str]) {
                 rev: None,
                 export: None,
                 export_sha256: None,
+                roles: Default::default(),
             });
         }
     }
@@ -754,6 +755,7 @@ pub fn lock_bundle(root: &Path, name: &str, commit: &str) {
         rev: None,
         export: None,
         export_sha256: None,
+        roles: Default::default(),
     });
     std::fs::write(&path, toml::to_string(&lock).unwrap()).unwrap();
 }

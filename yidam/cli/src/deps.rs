@@ -320,6 +320,12 @@ pub struct LockedPackage {
     /// SHA-256 of the export's bytes at `rev`, which [`verify_installed`] re-hashes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export_sha256: Option<String>,
+    /// [`tree_digest`] of each role's files at `rev`, keyed by role name (RFC-0079 §11, Phase
+    /// 7). One hash per role, so a drift names the role that moved. Empty, and absent from
+    /// the lock, when the dependency has no role or is a fetched bundle, whose archive hash
+    /// already covers its `roles/`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub roles: std::collections::BTreeMap<String, String>,
 }
 
 /// Where a pinned path's export is unpacked: `<tonpa_dir>/<name>/export/<file name>`.
@@ -375,6 +381,7 @@ pub(crate) mod test_lock {
                     rev: None,
                     export: None,
                     export_sha256: None,
+                    roles: Default::default(),
                 });
             }
         }
@@ -540,6 +547,30 @@ pub fn tree_digest(entries: &[(String, Vec<u8>)]) -> String {
 
 /// [`tree_digest`] of the files under `dir`, as they are on disk.
 pub fn corpus_digest(dir: &Path) -> anyhow::Result<String> {
+    Ok(tree_digest(&tree_entries(dir)?))
+}
+
+/// [`tree_digest`] of each role under `<dir>/<role>/`, keyed by role name: what
+/// [`LockedPackage::roles`] records. Empty when `dir` is absent. A file directly under `dir`
+/// belongs to no role and is not counted.
+pub fn roles_digests(dir: &Path) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+    use anyhow::Context;
+    let mut out = std::collections::BTreeMap::new();
+    if !dir.is_dir() {
+        return Ok(out);
+    }
+    for e in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let e = e.with_context(|| format!("reading {}", dir.display()))?;
+        if e.file_type()?.is_dir() {
+            let role = e.file_name().to_string_lossy().into_owned();
+            out.insert(role, tree_digest(&tree_entries(&e.path())?));
+        }
+    }
+    Ok(out)
+}
+
+/// Every file under `dir` as `(path relative to dir, bytes)`, `/`-separated.
+pub fn tree_entries(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
     use anyhow::Context;
     let mut entries = Vec::new();
     for e in walkdir::WalkDir::new(dir) {
@@ -559,7 +590,7 @@ pub fn corpus_digest(dir: &Path) -> anyhow::Result<String> {
             std::fs::read(e.path()).with_context(|| format!("reading {}", e.path().display()))?;
         entries.push((rel, bytes));
     }
-    Ok(tree_digest(&entries))
+    Ok(entries)
 }
 
 /// The file whose existence says an entry was installed at all: the cached `bundle.yiz` for
@@ -592,6 +623,10 @@ pub fn verify_installed(
     }
     if locked.rev.is_some() {
         if corpus_digest(&marker)? != locked.sha256 {
+            return Ok(false);
+        }
+        // So are its roles (RFC-0079 §11): a missing, extra or edited role is not the pin.
+        if roles_digests(&tonpa_dir.join(name).join("roles"))? != locked.roles {
             return Ok(false);
         }
         // The export is part of the pin: an entry that locked one is installed only when the

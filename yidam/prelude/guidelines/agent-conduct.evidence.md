@@ -207,7 +207,7 @@ spends its words on what you do instead.
 
 ## foreign-tags
 
-A bundle carries `corpus/`, `skills/` and `decisions/` — no sangha, no elector register, no
+A bundle carries `corpus/`, `skills/`, `decisions/` and `roles/` — no sangha, no elector register, no
 resolution history. You receive conclusions without the apparatus that made them accountable,
 which is why a foreign tag is recorded and never transferred: there is nothing on your side of the
 boundary that could check it.

@@ -39,6 +39,7 @@ fn peer(
         rev: None,
         export: None,
         export_sha256: None,
+        roles: Default::default(),
     });
     std::fs::write(&lock_path, toml::to_string(&lock).unwrap()).unwrap();
     fixture::write(

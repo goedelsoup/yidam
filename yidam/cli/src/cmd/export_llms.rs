@@ -412,6 +412,7 @@ mod tests {
             instances,
             skills: vec![],
             decisions: vec![],
+            roles: Vec::new(),
             index: None,
             provenance: crate::model::test_provenance(),
             rendered: RenderedViews {

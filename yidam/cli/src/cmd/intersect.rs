@@ -322,38 +322,57 @@ impl Opened {
     }
 }
 
-/// A rule layer must be a live path dependency (RFC-0079 §11). Anything else is refused by
-/// name, with no fallback, because Phase 7 is where rule files travel pinned.
-fn require_live_path_layer(root: &Path, name: &str) -> Result<()> {
+/// A rule layer's role files must be what the report's pin says they are (RFC-0079 §11).
+///
+/// A live path dependency is read in place and reported `unpinned`. A pinned path dependency
+/// is read from its materialised copy, which the lock must hash the role of and which must
+/// still verify. A fetched bundle, or a bundled copy named only in the lock, is read from its
+/// unpacked archive, which must still be the one locked and must carry `roles/`. Anything
+/// else is refused by name, with no fallback: a layer read from files the pin does not cover
+/// would report a pin it does not have.
+fn require_pinned_layer(root: &Path, name: &str, role: &str) -> Result<()> {
     if name == "." {
         bail!(
             "a layer names `.`, the host itself; the host as a layer is RFC-0079 Phase 6 and \
-             this version reads one rule corpus, a live path dependency"
+             this version reads one rule corpus, a dependency"
         );
     }
     let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
-    match config.dependencies.get(name) {
-        Some(dep) if dep.is_live_path() => Ok(()),
-        Some(dep) if dep.pinned_path().is_some() => bail!(
-            "layer `{name}` is a pinned path dependency (`rev = …`); a rule layer is read from \
-             a live path dependency only until rule files travel pinned (RFC-0079 Phase 7)"
-        ),
-        Some(_) => bail!(
-            "layer `{name}` is a fetched bundle; a rule layer is read from a live path \
-             dependency only until rule files travel pinned (RFC-0079 Phase 7)"
-        ),
-        None => {
-            let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
-            if lock.packages.iter().any(|p| p.name == name) {
-                bail!(
-                    "layer `{name}` is a bundled copy under .yidam/tonpa/; a rule layer is \
-                     read from a live path dependency only until rule files travel pinned \
-                     (RFC-0079 Phase 7)"
-                )
-            }
-            bail!("layer `{name}` is not a dependency declared in .yidam/tonpa.toml")
-        }
+    let dep = config.dependencies.get(name);
+    if dep.is_some_and(|d| d.is_live_path()) {
+        return Ok(());
     }
+    let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
+    let Some(locked) = lock.packages.iter().find(|p| p.name == name) else {
+        match dep {
+            Some(_) => bail!(
+                "layer `{name}` is not installed: tonpa.lock has no entry for it; run `yidam \
+                 tonpa install`"
+            ),
+            None => bail!("layer `{name}` is not a dependency declared in .yidam/tonpa.toml"),
+        }
+    };
+    let tonpa = crate::paths::tonpa_dir(root);
+    if locked.rev.is_some() {
+        if !locked.roles.contains_key(role) {
+            bail!(
+                "layer `{name}` is a pinned path dependency and tonpa.lock hashes no role \
+                 `{role}` for it; run `yidam tonpa install` to lock the roles at its commit"
+            );
+        }
+    } else if !tonpa.join(name).join("roles").is_dir() {
+        bail!(
+            "layer `{name}` is a bundle with no roles/; it was built before rule files \
+             travelled in a bundle (RFC-0079 §11), so rebuild it with this CLI"
+        );
+    }
+    if !crate::deps::verify_installed(name, &tonpa, locked)? {
+        bail!(
+            "layer `{name}` is not the copy tonpa.lock pins; run `yidam tonpa install` to \
+             restore it"
+        );
+    }
+    Ok(())
 }
 
 // ── roles ─────────────────────────────────────────────────────────────────────
@@ -1570,7 +1589,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
         "." => Opened::host(root),
         dep => Opened::dependency(root, dep)?,
     };
-    require_live_path_layer(root, &decl.corpus)?;
+    require_pinned_layer(root, &decl.corpus, &decl.role)?;
     let rules = Opened::dependency(root, &decl.corpus)?;
     let roles = load_roles(&rules)?;
     let Some(role) = roles.iter().find(|r| r.name == decl.role) else {
