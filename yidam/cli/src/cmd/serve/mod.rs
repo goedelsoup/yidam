@@ -467,11 +467,11 @@ impl ServerState {
 ///
 /// Two of the four clauses live here; the third and fourth live where they can be answered.
 ///
-/// 1. **A git author identity resolves** for the serving process, in the corpus it serves —
-///    `user.name` and `user.email`, the same values the commit would take. This is the
-///    criterion stated literally rather than by the transport proxy §2.2's 2026-09-05
-///    amendment retired. A checkout with no configured identity cannot declare `act` on
-///    *any* transport, stdio included.
+/// 1. **A git committer identity resolves** for the serving process, in the corpus it serves
+///    — the one value an act tool's commit takes from the checkout, since each sets its own
+///    author (#2202). This is the criterion stated literally rather than by the transport
+///    proxy §2.2's 2026-09-05 amendment retired. A checkout with no committer cannot declare
+///    `act` on *any* transport, stdio included.
 /// 2. **The declaration is configuration, never inference** — [`crate::config::ServeConfig`].
 ///    A server that satisfies clause 1 and was not told to write declares false, and that is
 ///    the arm taken by every repository that has not written the key.
@@ -514,11 +514,12 @@ pub(crate) fn act_declared(root: &Path, bind: Option<&str>, oauth: bool) -> Resu
     }
     let mapped = config.serve.oauth.authors.len();
     let config = root.join(".yidam/config.toml");
-    let failed = if git_author(root).is_none() {
+    let failed = if git_committer(root).is_none() {
         Some(format!(
-            "this checkout has no git author identity to commit as, and an `act` tool writes a \
-             proposal branch into the history that is the knowledge graph. Set `user.name` and \
-             `user.email` in {}",
+            "this checkout has no git committer identity to commit as, and an `act` tool writes \
+             a proposal branch into the history that is the knowledge graph. Set `user.name` and \
+             `user.email` in {}, or `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in the \
+             server's environment",
             root.display()
         ))
     } else {
@@ -575,18 +576,24 @@ pub(crate) struct ActDecision {
     pub withheld: Option<String>,
 }
 
-/// The author a commit written here would carry, or `None` where git names none.
+/// The committer a commit written here would carry, or `None` where git names none.
 ///
-/// Read with `git var GIT_AUTHOR_IDENT` rather than two `config --get` calls, because that is
-/// the value git itself would stamp: it applies the same precedence — repository config, then
-/// global, then `GIT_AUTHOR_NAME`/`EMAIL` from the environment — and it fails where git would
-/// fail rather than where a hand-rolled precedence happens to. A server that checked
-/// `user.email` alone would pass a checkout that git refuses to commit in.
-pub(crate) fn git_author(root: &Path) -> Option<String> {
+/// The committer and not the author (#2202). Every commit an act tool writes sets its own
+/// author — `propose::write::commit_tree` and its siblings name the tool — and leaves the
+/// committer to git, so the committer is the one identity a write needs from the checkout. A
+/// probe of the author passed a checkout whose `commit-tree` then failed, and refused one
+/// that wrote.
+///
+/// Read with `git var GIT_COMMITTER_IDENT` rather than two `config --get` calls, because that
+/// is the value git itself would stamp: it applies the same precedence —
+/// `GIT_COMMITTER_NAME`/`EMAIL` from the environment, then repository config, then global —
+/// and it fails where git would fail rather than where a hand-rolled precedence happens to. A
+/// server that checked `user.email` alone would pass a checkout that git refuses to commit in.
+pub(crate) fn git_committer(root: &Path) -> Option<String> {
     // No `.rev()`: `git var` takes no revision and is the one subcommand measured to
     // *reject* `--end-of-options`.
     crate::git::Git::new(root)
-        .args(["var", "GIT_AUTHOR_IDENT"])
+        .args(["var", "GIT_COMMITTER_IDENT"])
         .try_run()
         .filter(|ident| !ident.is_empty())
 }
@@ -1089,7 +1096,7 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
     allow(dead_code, reason = "only the HTTP transport authenticates a caller")
 )]
 pub(crate) enum Caller {
-    /// stdio: whoever ran the binary, which is the git author [`git_author`] resolves.
+    /// stdio: whoever ran the binary, the git committer [`git_committer`] resolves.
     Local,
     /// HTTP with no authentication configured.
     Anonymous,

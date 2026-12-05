@@ -56,6 +56,12 @@
 > The two decisions meet at one rule: the ref is created only where it is absent. Nothing here
 > is built. §2.2 carries both under **Off loopback: one branch, and the lander pushes**.
 
+> **Amended 2026-12-05, clause 1 reads the committer (#2202).** §2.2 says the person is the
+> committer, and clause 1 asked whether git could name an *author*. Every commit a tool writes
+> names the tool as its author and takes the committer from git. So the check passed a
+> checkout that could not write, and refused one that could. **Clause 1 is whether a git
+> committer identity resolves.** The earlier notes above say "author" as they were written.
+
 ## Summary
 
 RFC-0005 froze thirteen MCP tool names and every one of them reads. #474 states the consequence:
@@ -187,11 +193,11 @@ parks it there anyway, one transport later.
 
 **What an implementer checks.** Four clauses, of which the fourth is the honest one:
 
-1. **A git author identity resolves** for the serving process, in the corpus it serves —
-   `user.name` and `user.email`, the same values the commit would take. Detectable, and it is
-   the criterion stated literally rather than by proxy. A checkout with no configured identity
-   cannot declare `act` on *any* transport, stdio included: the clause §2.2 always meant and
-   never wrote as a check.
+1. **A git committer identity resolves** for the serving process, in the corpus it serves —
+   the one value a tool's commit takes from the checkout (amended 2026-12-05, #2202).
+   Detectable, and it is the criterion stated literally rather than by proxy. A checkout with
+   no committer cannot declare `act` on *any* transport, stdio included: the clause §2.2
+   always meant and never wrote as a check.
 2. **The declaration is configuration, never inference** — §2.1's rule, unchanged and
    load-bearing here. A server that satisfies clause 1 and was not told to write declares
    `false`.
