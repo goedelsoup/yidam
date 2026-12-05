@@ -135,6 +135,20 @@ fn a_first_stop_records_quietly() {
     assert!(record(root).fingerprint.is_some());
 }
 
+/// A stop that finishes leaves no marker, and clears one a killed stop left behind (#2217).
+#[test]
+fn a_finished_stop_clears_the_started_marker() {
+    let tmp = repo();
+    let root = tmp.path();
+    round::mark_started(root, Some("main"));
+    assert!(round::started_path(root, Some("main")).exists());
+    stop(root, &Value::Null, today());
+    assert!(!round::started_path(root, Some("main")).exists());
+    // The cheap path reads nothing and so marks nothing.
+    stop(root, &Value::Null, today());
+    assert!(!round::started_path(root, Some("main")).exists());
+}
+
 /// A long delta is cut, and says where the rest is.
 #[test]
 fn a_long_delta_is_cut() {

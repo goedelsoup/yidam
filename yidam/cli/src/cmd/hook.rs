@@ -122,8 +122,15 @@ pub(crate) fn stop(root: &Path, input: &serde_json::Value, today: i64) -> Option
             return None;
         }
     }
-    let (report, now) = read_round(root, today)?;
-    let _ = round::store(root, &now);
+    // A kill at the scaffolded timeout leaves this marker and nothing else (#2217); `yidam doctor`
+    // reads it. Cleared on every path that returns from the read.
+    round::mark_started(root, branch.as_deref());
+    let read = read_round(root, today);
+    if let Some((_, now)) = &read {
+        let _ = round::store(root, now);
+    }
+    round::clear_started(root, branch.as_deref());
+    let (report, now) = read?;
     let delta = SinceLast::between(last.as_ref()?, &now);
     let lines = delta.lines();
     if lines.is_empty() {

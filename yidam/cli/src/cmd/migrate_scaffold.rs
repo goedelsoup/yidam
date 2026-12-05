@@ -56,6 +56,10 @@ pub(crate) const CLAUDE: &str = ".claude/CLAUDE.md";
 /// The Claude Code settings, relative to the repository root.
 pub(crate) const SETTINGS: &str = ".claude/settings.json";
 
+/// The `timeout` the scaffold gives each hook, in seconds. The literals in [`HOOKS`] and in
+/// `sadhana/root/claude-settings.json` repeat it, and a test holds all three equal.
+pub(crate) const HOOK_TIMEOUT_SECS: u64 = 30;
+
 /// The two hooks, as the value of `hooks` one level into the settings object. The scaffold's
 /// `sadhana/root/claude-settings.json` holds exactly this, and a test holds the two equal.
 ///
@@ -620,6 +624,10 @@ jobs:
         let text = scaffold("sadhana/root/claude-settings.json");
         assert_eq!(text, settings_scaffold());
         assert!(settings_has_hooks(&text));
+        // The constant `doctor`'s `hook-stop` reads is the timeout both copies write (#2217).
+        let want = format!("\"timeout\": {HOOK_TIMEOUT_SECS}");
+        assert_eq!(HOOKS.matches(&want).count(), HOOK_EVENTS.len());
+        assert_eq!(text.matches(&want).count(), HOOK_EVENTS.len());
         for (_, arg) in HOOK_EVENTS {
             use clap::ValueEnum as _;
             assert!(
