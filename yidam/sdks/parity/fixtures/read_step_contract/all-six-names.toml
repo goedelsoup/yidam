@@ -1,0 +1,14 @@
+function = "read_step_contract"
+description = "A step whose reads cover the corpus and a declared table is handed all six"
+
+[input.env]
+YIDAM_IN = "/tmp/in"
+YIDAM_OUT = "/tmp/out"
+YIDAM_STEP = "travel-support"
+YIDAM_INPUT_COMMIT = "c0ffee"
+YIDAM_GRAPH = "/tmp/graph.tsv"
+YIDAM_TABLES = "/tmp/tables.json"
+YIDAM_OTHER = "not part of the contract"
+
+[expected]
+contract = '{"input_dir": "/tmp/in", "output_dir": "/tmp/out", "step": "travel-support", "input_commit": "c0ffee", "graph": "/tmp/graph.tsv", "tables": "/tmp/tables.json", "computed_dir": "/tmp/out/.yidam/computed"}'

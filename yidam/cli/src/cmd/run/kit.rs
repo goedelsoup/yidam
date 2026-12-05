@@ -858,6 +858,39 @@ fn both_kits_refuse_a_missing_contract_name_alike() {
     }
 }
 
+/// The SDKs' `read_step_contract` refuses a missing name in the kits' words, and agrees with them
+/// on what is blank. A calculator imports the kit and a runner the SDK (RFC-0056 §2.4), and the
+/// two must not disagree about the step between them.
+#[test]
+fn the_sdk_refuses_a_contract_name_as_the_kits_do() {
+    for (name, accessor, what) in CONTRACT {
+        for value in [None, Some(" \u{3000}"), Some("\u{1f}")] {
+            let sdk = yidam_core::step::read_step_contract(|n| {
+                if n == *name {
+                    value.map(String::from)
+                } else {
+                    Some("set".into())
+                }
+            });
+            let kit = yidam_kit::contract_from(name, what, value.map(String::from));
+            assert_eq!(
+                sdk.as_ref().map(|_| ()).map_err(ToString::to_string),
+                kit.as_ref().map(|_| ()).map_err(ToString::to_string),
+                "{name} = {value:?}"
+            );
+            let mut args = vec![Path::new(name), Path::new(accessor)];
+            if let Some(v) = value {
+                args.push(Path::new(v));
+            }
+            let python = python(PY_CONTRACT, &args);
+            match sdk {
+                Err(refused) => assert_eq!(python, format!("refused: {refused}"), "{name}"),
+                Ok(_) => assert_eq!(Some(python.as_str()), value, "{name}"),
+            }
+        }
+    }
+}
+
 /// Both kits hand a set name back as it was set.
 #[test]
 fn both_kits_read_a_contract_name_as_set() {

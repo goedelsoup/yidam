@@ -17,6 +17,10 @@ The SDKs are peers. Each implements the same parity surface and passes the same 
 None of them reads a git repository, queries an index, assembles an agent context or serves
 MCP. Those live in the `yidam` CLI (`yidam/cli`), which depends on the Rust crate.
 
+The SDKs model the yidam layer, and the step contract `yidam run` hands a step is part of it. They
+are not a toolkit for building calculators, connectors or source packs. A calculator reads the
+contract through the prelude kit, which it lists in `reads`, and not through an SDK (RFC-0056 §2.4).
+
 **Rust** is the reference. The `yidam` CLI imports `yidam-core` for its parsers. When another
 SDK disagrees with it on a fixture, the other SDK is wrong.
 
@@ -57,7 +61,7 @@ yidam/sdks/
 
 ## Modules
 
-Each SDK exports the same nine modules.
+Each SDK exports the same ten modules.
 
 | Module | What it holds |
 |---|---|
@@ -69,9 +73,10 @@ Each SDK exports the same nine modules.
 | `markers` | `Marker`, `MalformedBlock`, `Fault`, `RegenSpan`, `Scan`; marker parsing and `update_regen` |
 | `ontology` | `OntologyClass`, `OntologyProperty`, `OntologyEdge`, `OntologyMetric`, `ClassParseError`; `parse_class`, `source_classes`, `compile_class_schema` |
 | `prose` | `ALWAYS`; what a node says, given the keys its class declared |
+| `step` | `StepContract`, `MissingName`, the six contract names; `read_step_contract` over a caller's lookup |
 | `uri` | `Kind`, `Reference`; the reference grammar of RFC-0032 |
 
-The TypeScript `exports` map lists these nine as `@yidam/core/<module>`, and `.` re-exports
+The TypeScript `exports` map lists these ten as `@yidam/core/<module>`, and `.` re-exports
 all of them. The Rust crate declares them as `pub mod` in `src/lib.rs`, and the Python
 package imports them in `yidam_core/__init__.py`.
 
@@ -285,6 +290,7 @@ and that directory disagree. Signatures are in Rust form.
 | `compose_embed_text` | `(inst: &CorpusInstance, fields: &EmbedFields) -> String`. Compose the one string a node is embedded as, from the node and the four field lists its class declared: `prose_keys`, `prose_properties`, `retrievable_properties`, `alias_properties`. The node's other names follow the label as `(also <names>)` (RFC-0076). |
 | `split_passages` | `(label: &str, text: &str, max_chars: usize) -> Vec<String>`. Split a composed embed text into passages no longer than a character budget, each led by the node's label (RFC-0060). `PASSAGE_MAX_CHARS` is the shipped budget. |
 | `read_aliases` | `(inst: &CorpusInstance, alias_properties: &[String]) -> Vec<Alias>`. The node's other names: its own `aliases:`, then the values of the properties its class names in `alias_properties:`, each as written (RFC-0076). An entry that cannot be read is dropped. Duplicates and an alias equal to the label are kept for the caller to judge. |
+| `read_step_contract` | `(lookup: impl Fn(&str) -> Option<String>) -> Result<StepContract, MissingName>`. The step contract `yidam run` hands a step, read through the caller's lookup rather than the process environment. The first of `YIDAM_IN`, `YIDAM_OUT`, `YIDAM_STEP` and `YIDAM_INPUT_COMMIT` that is unset or blank is refused, in the prelude kit's words. A blank `YIDAM_GRAPH` or `YIDAM_TABLES` is absent. Values are kept as set. |
 
 Each fixture is a TOML file pairing one of these functions with an input and its canonical
 output. Each SDK's test suite loads every fixture directory and compares its own answer.
@@ -428,6 +434,15 @@ pub const ALWAYS: &str = "description"
 pub fn of<'a>(inst: &'a CorpusInstance, keys: &[String], properties: &[String]) -> Vec<(String, &'a str)>
 pub fn text(inst: &CorpusInstance, keys: &[String], properties: &[String]) -> String
 
+// yidam_core::step — the step contract `yidam run` hands a step
+pub const IN, OUT, STEP, INPUT_COMMIT, GRAPH, TABLES: &str
+pub const NAMES: [&str; 6]
+pub const COMPUTED: &str = ".yidam/computed"
+pub struct StepContract { pub input_dir, pub output_dir, pub step, pub input_commit, pub graph, pub tables }
+pub struct MissingName { pub name }
+pub fn read_step_contract(lookup: impl Fn(&str) -> Option<String>) -> Result<StepContract, MissingName>
+impl StepContract { pub fn computed_dir(&self) -> String; pub fn to_json(&self) -> Value }
+
 // yidam_core::embed — what a node is embedded as
 pub struct EmbedFields { pub prose_keys, pub prose_properties, pub retrievable_properties, pub alias_properties }
 pub const PASSAGE_MAX_CHARS: usize = 1200
@@ -526,6 +541,14 @@ export const ALWAYS = 'description'
 export function proseOf(inst: CorpusInstance, keys: string[], properties: string[]): [string, string][]
 export function proseText(inst: CorpusInstance, keys: string[], properties: string[]): string
 
+// @yidam/core/step — the step contract `yidam run` hands a step
+export const IN, OUT, STEP, INPUT_COMMIT, GRAPH, TABLES, NAMES, COMPUTED
+export interface StepContract { inputDir, outputDir, step, inputCommit, graph, tables }
+export class MissingName extends Error { contractName }
+export function readStepContract(lookup: (name: string) => string | undefined | null): StepContract  // throws MissingName
+export function computedDir(contract: StepContract): string
+export function stepContractToJson(contract: StepContract): Record<string, string | null>
+
 // @yidam/core/embed — what a node is embedded as
 export interface EmbedFields { prose_keys, prose_properties, retrievable_properties, alias_properties }
 export const PASSAGE_MAX_CHARS = 1200
@@ -606,6 +629,23 @@ def read_aliases(inst, alias_properties: list[str]) -> list[Alias]: ...
 ALWAYS = "description"
 def of(inst, keys: list[str], properties: list[str]) -> list[tuple[str, str]]: ...
 def text(inst, keys: list[str], properties: list[str]) -> str: ...
+
+# yidam_core.step — the step contract `yidam run` hands a step
+IN, OUT, STEP, INPUT_COMMIT, GRAPH, TABLES = "YIDAM_IN", ...
+NAMES = (IN, OUT, STEP, INPUT_COMMIT, GRAPH, TABLES)
+COMPUTED = ".yidam/computed"
+class MissingName(ValueError): ...
+@dataclass
+class StepContract:
+    input_dir: str
+    output_dir: str
+    step: str
+    input_commit: str
+    graph: str | None
+    tables: str | None
+    def computed_dir(self) -> str: ...
+
+def read_step_contract(lookup: Callable[[str], str | None]) -> StepContract: ...
 
 # yidam_core.embed — what a node is embedded as
 @dataclass

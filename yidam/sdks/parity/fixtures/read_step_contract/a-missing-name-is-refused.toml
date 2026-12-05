@@ -1,0 +1,8 @@
+function = "read_step_contract"
+description = "With no YIDAM_IN, the input tree is refused before anything else"
+
+[input.env]
+YIDAM_STEP = "s"
+
+[expected]
+error = "no input tree: $YIDAM_IN is unset. Is this step running under `yidam run`?"

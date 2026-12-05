@@ -1,4 +1,4 @@
-use yidam_core::{alias, corpus, embed, git, graph, markers, ontology, uri};
+use yidam_core::{alias, corpus, embed, git, graph, markers, ontology, step, uri};
 
 fn fixture_dir(function: &str) -> std::path::PathBuf {
     // CARGO_MANIFEST_DIR = yidam/sdks/rust/
@@ -537,5 +537,38 @@ fn parity_read_aliases() {
                 .unwrap_or_else(|e| panic!("{description}: fixture aliases are not JSON: {e}"));
 
         assert_eq!(serde_json::Value::Array(got), want, "{description}");
+    }
+}
+
+// ── read_step_contract ────────────────────────────────────────────────────────
+
+/// The environment is a table in the fixture, and the lookup reads it, so no test touches the
+/// process environment. A fixture expects either the contract as JSON or the refusal's words.
+#[test]
+fn parity_read_step_contract() {
+    let fixtures = load_fixtures("read_step_contract");
+    assert!(!fixtures.is_empty(), "no read_step_contract fixtures found");
+
+    for fx in &fixtures {
+        let description = fx["description"].as_str().unwrap_or("");
+        let env = fx["input"]["env"]
+            .as_table()
+            .unwrap_or_else(|| panic!("{description}: [input.env] is not a table"));
+        let got = step::read_step_contract(|name| {
+            env.get(name).and_then(|v| v.as_str()).map(String::from)
+        });
+        let expected = &fx["expected"];
+        let field = |key: &str| expected.get(key).and_then(|v| v.as_str());
+        match (got, field("contract"), field("error")) {
+            (Ok(contract), Some(want), None) => {
+                let want: serde_json::Value = serde_json::from_str(want)
+                    .unwrap_or_else(|e| panic!("{description}: fixture contract is not JSON: {e}"));
+                assert_eq!(contract.to_json(), want, "{description}");
+            }
+            (Err(refused), None, Some(want)) => {
+                assert_eq!(refused.to_string(), want, "{description}")
+            }
+            (got, _, _) => panic!("{description}: got {got:?}, and the fixture expects {expected}"),
+        }
     }
 }

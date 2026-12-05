@@ -24,8 +24,8 @@ refuses to commit one that does not read. The prelude ships `kit/`: one file per
 reads `$YIDAM_GRAPH` and writes YAML that parses by construction. A calculator that uses the
 kit lists it in `reads`, so a kit update makes the step stale, which a package dependency could
 not do. That is also the answer to the issue's third question. The SDKs stay what they are:
-libraries for a consumer reading the corpus. A calculator depends on nothing outside its
-`reads`.
+libraries for the yidam layer, not a toolkit for building calculators. A calculator depends on
+nothing outside its `reads`.
 
 ## Problem
 
@@ -199,12 +199,18 @@ change what `doctor` says about the prelude pin. A test holds the copy byte-equa
 
 ### 2.4 What the SDKs are for
 
-The SDKs are corpus-type and parity libraries for a consumer that reads the corpus: a site
-build, an agent, a migration. They stay that. A calculator does not depend on one, for a reason
+The SDKs model the yidam layer for a consumer outside the CLI: a site build, an agent, a
+migration, a runner that launches or inspects a step. The step contract is part of that layer,
+so each SDK reads it as `read_step_contract` (#2266). They are not a toolkit for building
+calculators, connectors or source packs. A calculator does not depend on one, for a reason
 the run itself states. A step's input state is the digest of what its `reads` admit. A
 dependency installed from a registry is outside it. A new version would change what the step
 computes, and the receipt would still say its outputs stand. A vendored file in `reads` is
 inside it. A kit update makes every step that uses it stale, and `doctor` says so.
+
+So a calculator reads the step contract through the kit, and a runner through an SDK. Both
+refuse a missing name in the same words, and a CLI test holds them to it. Control over how a
+step is run, if yidam offers it, is built on the SDK side.
 
 That is also why the kit is not a module of `yidam-core` on crates.io, and why there is no
 TypeScript kit. No measured calculator is TypeScript. The TypeScript readers in matt-huffman and

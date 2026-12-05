@@ -1,0 +1,13 @@
+function = "read_step_contract"
+description = "A blank YIDAM_GRAPH or YIDAM_TABLES is no value, as an empty one is"
+
+[input.env]
+YIDAM_IN = "/tmp/in"
+YIDAM_OUT = "/tmp/out"
+YIDAM_STEP = "s"
+YIDAM_INPUT_COMMIT = "c"
+YIDAM_GRAPH = "  "
+YIDAM_TABLES = ""
+
+[expected]
+contract = '{"input_dir": "/tmp/in", "output_dir": "/tmp/out", "step": "s", "input_commit": "c", "graph": null, "tables": null, "computed_dir": "/tmp/out/.yidam/computed"}'
