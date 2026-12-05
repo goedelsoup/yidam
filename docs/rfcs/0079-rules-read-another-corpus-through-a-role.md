@@ -790,7 +790,8 @@ The load error names the form and says why. It does not fall back to reading the
 somewhere unpinned, because the report would then claim a pin it does not have.
 
 Any form may fill the **subject** seat from Phase 2. A subject needs its corpus and its class
-files, and every form already carries both.
+files, and every form already carries both. A subject is held to its pin as a layer is (#2285):
+an installed copy that is not the one `tonpa.lock` pins is refused, and so is one with no entry.
 
 **The bundle.** A new archive entry is an addition, by the format's own rule:
 *"Consumers MUST ignore unknown fields and unknown archive paths."*
