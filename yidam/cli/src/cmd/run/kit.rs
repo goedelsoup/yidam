@@ -807,3 +807,111 @@ except k.KitError as e:
 "#;
     assert!(python(probe, &[]).contains("$YIDAM_TABLES is unset"));
 }
+
+// ── the step contract ───────────────────────────────────────────────────────────────────
+
+/// Each contract name, the Python accessor that reads it, and what the refusal calls it.
+const CONTRACT: &[(&str, &str, &str)] = &[
+    ("YIDAM_IN", "in_dir", "input tree"),
+    ("YIDAM_OUT", "out_dir", "output tree"),
+    ("YIDAM_STEP", "step", "step name"),
+    ("YIDAM_INPUT_COMMIT", "input_commit", "input commit"),
+];
+
+/// Calls one Python accessor with one variable set to `argv[3]`, or removed when it is absent,
+/// and prints what it returned or the refusal.
+const PY_CONTRACT: &str = r#"
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import yidam_kit as k
+os.environ.pop(sys.argv[2], None)
+if len(sys.argv) > 4:
+    os.environ[sys.argv[2]] = sys.argv[4]
+try:
+    print(getattr(k, sys.argv[3])(), end="")
+except k.KitError as e:
+    print("refused: %s" % e, end="")
+"#;
+
+/// A missing or blank contract name is refused, by the same words in both kits, rather than read
+/// as an empty path or a default.
+#[test]
+fn both_kits_refuse_a_missing_contract_name_alike() {
+    for (name, accessor, what) in CONTRACT {
+        for value in [None, Some("  ")] {
+            let rust =
+                yidam_kit::contract_from(name, what, value.map(String::from)).expect_err("refused");
+            assert!(
+                rust.to_string().contains(&format!("${name} is unset")),
+                "{rust}"
+            );
+            let mut args = vec![Path::new(name), Path::new(accessor)];
+            if let Some(v) = value {
+                args.push(Path::new(v));
+            }
+            assert_eq!(
+                python(PY_CONTRACT, &args),
+                format!("refused: {rust}"),
+                "{name}"
+            );
+        }
+    }
+}
+
+/// Both kits hand a set name back as it was set.
+#[test]
+fn both_kits_read_a_contract_name_as_set() {
+    for (name, accessor, what) in CONTRACT {
+        let value = "/tmp/a dir/7f3c";
+        let rust = yidam_kit::contract_from(name, what, Some(value.into())).expect("read");
+        assert_eq!(rust, value);
+        let args = [Path::new(name), Path::new(accessor), Path::new(value)];
+        assert_eq!(python(PY_CONTRACT, &args), value, "{name}");
+    }
+}
+
+/// `computed_dir()` is `.yidam/computed` under the output tree, there to be written into, and
+/// refused with the output tree's words when there is none.
+#[test]
+fn the_python_kit_makes_the_computed_dir() {
+    let out = tempfile::tempdir().expect("tempdir");
+    let args = [
+        Path::new("YIDAM_OUT"),
+        Path::new("computed_dir"),
+        out.path(),
+    ];
+    let made = python(PY_CONTRACT, &args);
+    assert_eq!(Path::new(&made), out.path().join(".yidam").join("computed"));
+    assert!(Path::new(&made).is_dir(), "{made} was not made");
+    let refused = python(
+        PY_CONTRACT,
+        &[Path::new("YIDAM_OUT"), Path::new("computed_dir")],
+    );
+    assert!(refused.contains("$YIDAM_OUT is unset"), "{refused}");
+}
+
+/// A table read with no input tree is refused, not read from wherever the process stands.
+#[test]
+fn both_kits_refuse_a_table_read_with_no_input_tree() {
+    let decls = tempfile::NamedTempFile::new().expect("tempfile");
+    std::fs::write(decls.path(), "[]").expect("write");
+    let rust = yidam_kit::table_from(
+        Some(decls.path().display().to_string()),
+        None,
+        "data/receipts.tsv",
+    )
+    .expect_err("no input tree");
+    assert!(rust.to_string().contains("$YIDAM_IN is unset"), "{rust}");
+    let probe = r#"
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import yidam_kit as k
+os.environ["YIDAM_TABLES"] = sys.argv[2]
+os.environ.pop("YIDAM_IN", None)
+try:
+    k.table("data/receipts.tsv")
+except k.KitError as e:
+    print(e, end="")
+"#;
+    assert_eq!(python(probe, &[decls.path()]), rust.to_string());
+}
