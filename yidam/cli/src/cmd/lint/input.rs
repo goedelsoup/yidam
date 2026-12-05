@@ -227,9 +227,10 @@ impl<'a> Input<'a> {
 
     /// What this corpus has declared about itself.
     ///
-    /// Read leniently: a malformed config must not take the checks down. The gate reports the
-    /// file as its own finding elsewhere; here, degrading to the defaults fails in the
-    /// direction of reporting rather than of failing a build on a number nobody set.
+    /// Read leniently: a malformed config must not take the checks down mid-edit. `lint`,
+    /// `propose` and `cycle` refuse the file before the checks run
+    /// ([`super::refuse_unloadable`]), so the defaults are read here only by the language
+    /// server, which is the caller the degrade is for.
     pub(crate) fn config(&self) -> &crate::config::YidamConfig {
         self.config
             .get_or_init(|| crate::config::load_yidam_config(self.root).unwrap_or_default())

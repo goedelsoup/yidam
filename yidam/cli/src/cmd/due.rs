@@ -558,14 +558,16 @@ fn clock_index(root: &Path, after: Option<usize>, can_build: bool) -> Clock {
 /// recorded only at the origin. Every age here is computed from what is
 /// recorded — the entry's `retrieved:`, or the commit that last touched its file. An expiry
 /// does not claim the upstream changed. It claims nobody has looked.
-fn clock_catalog(root: &Path, deps: &crate::deps::TonpaConfig, today: i64) -> Clock {
+fn clock_catalog(
+    root: &Path,
+    deps: &crate::deps::TonpaConfig,
+    default_ttl: Option<u32>,
+    today: i64,
+) -> Clock {
     const Q: &str = "Have any source records aged past their TTL?";
     let dir = yidam_catalog_dir(root);
     let sources =
         crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
-    let default_ttl = crate::config::load_yidam_config(root)
-        .map(|c| c.catalog.ttl_days)
-        .unwrap_or_default();
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
     let ages = crate::cmd::lint::ttl::ages(
         &sources,
@@ -1138,6 +1140,7 @@ fn clock_coverage(
     root: &Path,
     deps: &crate::deps::TonpaConfig,
     decls: &[crate::config::CoverageConfig],
+    default_ttl: Option<u32>,
     today: i64,
     cache: Option<&crate::vault::Cache>,
 ) -> Clock {
@@ -1147,9 +1150,6 @@ fn clock_coverage(
     let dir = yidam_catalog_dir(root);
     let sources =
         crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
-    let default_ttl = crate::config::load_yidam_config(root)
-        .map(|c| c.catalog.ttl_days)
-        .unwrap_or_default();
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
     let ages = crate::cmd::lint::ttl::ages(
         &sources,
@@ -1201,7 +1201,7 @@ fn clock_coverage(
 /// file this did not read. A missing file is not an error: it declares nothing.
 pub(crate) fn read_clocks(
     root: &Path,
-    cfg: &crate::config::DueConfig,
+    cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
 ) -> Result<Vec<Clock>> {
@@ -1214,7 +1214,7 @@ pub(crate) fn read_clocks(
 /// listing it wrote and never an origin.
 pub(crate) fn read_clocks_with(
     root: &Path,
-    cfg: &crate::config::DueConfig,
+    cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
@@ -1229,7 +1229,7 @@ pub(crate) fn read_clocks_with(
 /// was half of what the phases read cost a `cycle` (#2261).
 pub(crate) fn read_clocks_with_phases(
     root: &Path,
-    cfg: &crate::config::DueConfig,
+    cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
     phases: &[crate::cmd::phases::PhaseRow],
@@ -1246,7 +1246,7 @@ pub(crate) fn read_clocks_with_phases(
 
 fn read_clocks_given(
     root: &Path,
-    cfg: &crate::config::DueConfig,
+    cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
@@ -1254,11 +1254,15 @@ fn read_clocks_given(
 ) -> Result<Vec<Clock>> {
     let deps = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
     let decisions = crate::paths::yidam_decisions_dir(root);
+    // The config is the caller's, loaded strictly: the TTL the catalog and coverage clocks
+    // read is the one it holds, and no clock reads the file again on its own (#2318).
+    let ttl = cfg.catalog.ttl_days;
+    let cfg = &cfg.due;
     let mut clocks = vec![
         // The one place the build fact is read. See [`clock_index`] for why it is an argument
         // and not a `cfg!` inside the function.
         clock_index(root, cfg.index_after, cfg!(feature = "vector-read")),
-        clock_catalog(root, &deps, today),
+        clock_catalog(root, &deps, ttl, today),
         clock_questions(root, cfg.questions_after),
         clock_phases(phases, cfg.phases_after, today),
         clock_superseded(root, &deps, cfg.superseded_after, today),
@@ -1270,6 +1274,7 @@ fn read_clocks_given(
             root,
             &deps,
             &cfg.coverage,
+            ttl,
             today,
             crate::vault::Cache::resolve(env).ok().as_ref(),
         ),
@@ -1316,7 +1321,7 @@ pub fn due(
     let cfg = crate::config::load_yidam_config(&root)?;
     let clocks = read_clocks(
         &root,
-        &cfg.due,
+        &cfg,
         crate::dates::today_days(),
         &crate::env::Env::process(),
     )?;

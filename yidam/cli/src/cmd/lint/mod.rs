@@ -1176,7 +1176,7 @@ fn carried_line(d: &baseline::Diff) -> Option<String> {
     ))
 }
 
-/// Refuse the three files [`run_checks`] reads as empty when they do not load.
+/// Refuse the four files [`run_checks`] reads as empty when they do not load.
 ///
 /// The checks degrade on each, so the editor keeps answering mid-edit. A command with an error
 /// channel calls this before it runs them, so a typo is reported as the file it is in and not
@@ -1195,6 +1195,10 @@ pub(crate) fn refuse_unloadable(root: &Path) -> Result<()> {
     // checks read, and they degrade to none, so a lock that does not load would report every
     // citation into one as unresolved rather than report the lock.
     crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
+    // `.yidam/config.toml` last (#2318). Every table refuses a key it does not know, so one
+    // typo fails the whole file, and the checks would run on the defaults: a misspelled key
+    // beside `escalate_after` would pass a gate that ignored `escalate_after`.
+    crate::config::load_yidam_config(root)?;
     Ok(())
 }
 
@@ -1493,6 +1497,30 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    /// #2318: one unknown key fails the whole config, and the commands refuse it by name
+    /// rather than run the checks on the defaults. No file is nothing declared.
+    #[test]
+    fn a_config_that_does_not_load_is_refused_before_the_checks() {
+        let tmp = clean_repo();
+        assert!(refuse_unloadable(tmp.path()).is_ok());
+        crate::git::fixture::write(
+            tmp.path(),
+            ".yidam/config.toml",
+            "[lint]\nescalate_afterr = 3\n",
+        );
+        let err = format!("{:#}", refuse_unloadable(tmp.path()).unwrap_err());
+        assert!(
+            err.contains("config.toml") && err.contains("escalate_afterr"),
+            "{err}"
+        );
+        crate::git::fixture::write(
+            tmp.path(),
+            ".yidam/config.toml",
+            "[lint]\nescalate_after = 3\n",
+        );
+        assert!(refuse_unloadable(tmp.path()).is_ok());
+    }
 
     /// A minimal well-formed corpus: two nodes pointing at each other.
     fn clean_repo() -> TempDir {

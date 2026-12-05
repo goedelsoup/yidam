@@ -671,7 +671,7 @@ pub(crate) fn read_cycle(root: &Path, strict: bool, today: i64) -> Result<CycleR
     let phases = crate::cmd::phases::collect_phases(root).unwrap_or_default();
     let owed = crate::cmd::due::read_clocks_with_phases(
         root,
-        &cfg.due,
+        &cfg,
         today,
         &crate::env::Env::process(),
         &phases,
