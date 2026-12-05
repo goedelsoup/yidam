@@ -603,7 +603,7 @@ makes the architectural call it deferred. The argument for feeding rather than r
 3. **The two sources answer different questions, and the shipped code says so.**
    `ref_state` is documented as *"the single classifier. `yidam status` counts these and
    `yidam phases` prints them, and they must not be able to disagree"*
-   ([`git/mod.rs:508-509`](../../yidam/cli/src/git/mod.rs#L508-L509)). `RefKind` answers *what is
+   ([`git/mod.rs:692-693`](../../yidam/cli/src/git/mod.rs#L692-L693)). `RefKind` answers *what is
    this ref*; the run record answers *what happened in this run*. Collapsing them recreates
    #272's actual defect — two surfaces free to disagree — one level up.
 

@@ -334,6 +334,9 @@ pub(crate) struct Baseline {
     /// The branch bounded work settles onto, from [`base_branch`].
     pub name: Option<String>,
     merged: std::collections::HashSet<String>,
+    /// `git cherry`'s answer for each unsettled bounded ref, read in one pass by
+    /// [`Baseline::read_cherries`]. A ref absent here is asked on its own (#2292).
+    cherries: std::collections::HashMap<String, Cherry>,
 }
 
 impl Baseline {
@@ -352,7 +355,34 @@ impl Baseline {
             .unwrap_or_default()
             .into_iter()
             .collect();
-        Self { name, merged }
+        Self {
+            name,
+            merged,
+            cherries: Default::default(),
+        }
+    }
+
+    /// Answer [`is_rewritten`]'s `git cherry` for every ref of `refs` that will ask it, in one
+    /// pass rather than one `cherry` each (#2292).
+    ///
+    /// Only where that pays: the pass is [`CHERRY_BATCH_PROCESSES`] processes whatever the
+    /// count, and a `cherry` each is one. Below that a ref still asks on its own, and so does
+    /// every ref when the pass cannot answer (no common ancestor, a ref that does not resolve).
+    pub fn read_cherries(&mut self, root: &Path, refs: &[PhaseRef]) {
+        let Some(base) = self.name.clone() else {
+            return;
+        };
+        let asking: Vec<&str> = refs
+            .iter()
+            .filter(|r| r.kind.settles() && !self.is_settled(&r.git_ref) && r.git_ref != base)
+            .map(|r| r.git_ref.as_str())
+            .collect();
+        if asking.len() <= CHERRY_BATCH_PROCESSES {
+            return;
+        }
+        if let Some(cherries) = cherry_batch(root, &base, &asking) {
+            self.cherries = cherries;
+        }
     }
 
     /// Whether `git_ref` is already an ancestor of the baseline — its work landed.
@@ -406,25 +436,27 @@ fn git_lines(root: &Path, args: &[&str]) -> Option<Vec<String>> {
 /// *combined* patch-id searched for among the baseline's commits, which is exact and unbounded in
 /// cost; this is the cheap 90% and it errs toward `active`, which is the safe direction — calling
 /// finished work in-flight is a wrong number, and calling in-flight work finished hides it.
-fn is_rewritten(root: &Path, git_ref: &str, base: Option<&str>) -> bool {
+///
+/// `known` is the `cherry` answer when [`Baseline::read_cherries`] has it, so the rebase arm
+/// costs nothing here; without it this asks `git cherry` itself.
+fn is_rewritten(root: &Path, git_ref: &str, base: Option<&str>, known: Option<Cherry>) -> bool {
     let Some(base) = base else { return false };
     if base == git_ref {
         return false;
     }
-    // A ref with no commits of its own has nothing to have been rewritten. `ref_state` cannot
-    // reach this — such a ref is an ancestor of the baseline, so `is_settled` claimed it — but
-    // the guard is load-bearing rather than defensive: `all()` over an empty iterator is
-    // **vacuously true**, so without it a ref carrying nothing would report as settled.
-    let Some(cherry) = git_lines(root, &["cherry", base, git_ref]) else {
+    let Some(cherry) = known.or_else(|| cherry_one(root, base, git_ref)) else {
         return false;
     };
-    if cherry.is_empty() {
-        return false;
-    }
-
-    // Rebase merge: every commit on the branch has an equivalent patch upstream.
-    if cherry.iter().all(|l| l.starts_with('-')) {
-        return true;
+    match cherry {
+        // A ref with no commits of its own has nothing to have been rewritten. `ref_state`
+        // cannot reach this — such a ref is an ancestor of the baseline, so `is_settled`
+        // claimed it — but the arm is load-bearing rather than defensive: "every commit is
+        // upstream" over no commits is **vacuously true**, so without it a ref carrying nothing
+        // would report as settled.
+        Cherry::Empty => return false,
+        // Rebase merge: every commit on the branch has an equivalent patch upstream.
+        Cherry::AllUpstream => return true,
+        Cherry::SomeNew => {}
     }
 
     // Squash merge: the branch introduces no file content the baseline lacks. Compared against
@@ -452,6 +484,158 @@ fn is_rewritten(root: &Path, git_ref: &str, base: Option<&str>) -> bool {
         .revs([base, git_ref])
         .paths(files)
         .succeeded()
+}
+
+/// What `git cherry <base> <ref>` says of a ref, as far as [`is_rewritten`] reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cherry {
+    /// No commit of its own (merges aside): nothing listed.
+    Empty,
+    /// Every commit marked `-`: the baseline holds an equivalent patch for each.
+    AllUpstream,
+    /// At least one `+`.
+    SomeNew,
+}
+
+/// `git cherry <base> <git_ref>` for one ref, or `None` when git refused.
+fn cherry_one(root: &Path, base: &str, git_ref: &str) -> Option<Cherry> {
+    let lines = git_lines(root, &["cherry", base, git_ref])?;
+    Some(if lines.is_empty() {
+        Cherry::Empty
+    } else if lines.iter().all(|l| l.starts_with('-')) {
+        Cherry::AllUpstream
+    } else {
+        Cherry::SomeNew
+    })
+}
+
+/// How many processes [`cherry_batch`] starts: `rev-parse`, `merge-base`, `log` and
+/// `patch-id`. A batch of more refs than this is cheaper than a `cherry` each.
+const CHERRY_BATCH_PROCESSES: usize = 4;
+
+/// `git cherry <base> <ref>` for every ref of `refs`, from one walk (#2292).
+///
+/// `cherry` compares the patch-id of each non-merge commit in `<base>..<ref>` against those of
+/// the non-merge commits in `<ref>..<base>`. Both sides of every ref lie in the commits
+/// reachable from the baseline or any ref and not from all of them, which is the one
+/// `log <base> <refs> ^<octopus merge base>` here. That walk gives each commit's parents, so
+/// each ref's two sides are computed from the graph, and `patch-id --stable` gives every
+/// commit's id in one process. The diff options are `cherry`'s own: no rename detection, and
+/// `--full-index --binary` so a binary file is compared by content rather than by name.
+///
+/// A commit `patch-id` prints nothing for changed nothing. `cherry` gives every such commit
+/// the same id, so here they share one too.
+///
+/// `None` when any step fails, including histories with no common ancestor, where the walk
+/// would be the whole of every history; the caller then asks each ref on its own.
+fn cherry_batch(
+    root: &Path,
+    base: &str,
+    refs: &[&str],
+) -> Option<std::collections::HashMap<String, Cherry>> {
+    use std::collections::{HashMap, HashSet};
+    let named: Vec<&str> = std::iter::once(base).chain(refs.iter().copied()).collect();
+    // `rev-parse` echoes the separator `revs` puts before the names, as if it were one.
+    let tips: Vec<String> = Git::new(root)
+        .arg("rev-parse")
+        .revs(&named)
+        .lines()?
+        .into_iter()
+        .filter(|l| l != run::END_OF_OPTIONS)
+        .collect();
+    if tips.len() != named.len() {
+        return None;
+    }
+    let common: Vec<String> = Git::new(root)
+        .args(["merge-base", "--octopus", "--all"])
+        .revs(&tips)
+        .lines()?
+        .into_iter()
+        .filter(|l| !l.is_empty())
+        .map(|l| format!("^{l}"))
+        .collect();
+    if common.is_empty() {
+        return None;
+    }
+    let log = Git::new(root)
+        .args([
+            "log",
+            "-p",
+            "--root",
+            "--no-diff-merges",
+            "--no-renames",
+            "--full-index",
+            "--binary",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--format=commit %H %P",
+        ])
+        .revs(tips.iter().chain(&common))
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+
+    // Every commit of the walk and its parents. A diff line cannot begin `commit `: each is
+    // prefixed with ` `, `+` or `-`, or is a header or binary-patch line that never is.
+    let mut parents: HashMap<String, Vec<String>> = HashMap::new();
+    for line in String::from_utf8_lossy(&log.stdout).lines() {
+        if let Some(rest) = line.strip_prefix("commit ") {
+            let mut f = rest.split_whitespace();
+            if let Some(sha) = f.next() {
+                parents.insert(sha.to_string(), f.map(str::to_string).collect());
+            }
+        }
+    }
+    let ids: HashMap<String, String> = Git::new(root)
+        .args(["patch-id", "--stable"])
+        .stdin(log.stdout)
+        .lines()?
+        .into_iter()
+        .filter_map(|l| {
+            let (id, sha) = l.split_once(' ')?;
+            Some((sha.to_string(), id.to_string()))
+        })
+        .collect();
+
+    // What a tip reaches inside the walk. Exact: a commit outside it is reachable from the
+    // common ancestor, so everything behind it is outside it too.
+    let reach = |tip: &str| -> HashSet<&str> {
+        let mut seen = HashSet::new();
+        let mut stack = vec![tip];
+        while let Some(sha) = stack.pop() {
+            let Some((sha, ps)) = parents.get_key_value(sha) else {
+                continue;
+            };
+            if seen.insert(sha.as_str()) {
+                stack.extend(ps.iter().map(String::as_str));
+            }
+        }
+        seen
+    };
+    let single = |sha: &&&str| parents.get(**sha).is_some_and(|p| p.len() <= 1);
+    let id = |sha: &str| ids.get(sha).map_or("", String::as_str);
+
+    let from_base = reach(&tips[0]);
+    let mut out = HashMap::new();
+    for (name, tip) in refs.iter().zip(&tips[1..]) {
+        let from_ref = reach(tip);
+        let upstream: HashSet<&str> = from_base
+            .difference(&from_ref)
+            .filter(single)
+            .map(|c| id(c))
+            .collect();
+        let mut own = from_ref.difference(&from_base).filter(single).peekable();
+        let answer = if own.peek().is_none() {
+            Cherry::Empty
+        } else if own.all(|c| upstream.contains(id(c))) {
+            Cherry::AllUpstream
+        } else {
+            Cherry::SomeNew
+        };
+        out.insert((*name).to_string(), answer);
+    }
+    Some(out)
 }
 
 /// What the tracked refs actually hold, split by the four things they can be.
@@ -510,13 +694,20 @@ pub const REF_DERIVED_STATES: [&str; 4] = ["active", "settled", "rewritten", "po
 /// implementations of "does this node cite that source" and only two of them agreed.
 ///
 /// `rewritten` is asked only after `settled` says no, so the prescribed merge costs no extra git
-/// invocation and a genuinely in-flight phase pays two.
+/// invocation. A ref that asks pays one `git cherry`, or nothing when
+/// [`Baseline::read_cherries`] answered it, and a genuinely in-flight phase three more for the
+/// squash check.
 pub(crate) fn ref_state(root: &Path, r: &PhaseRef, base: &Baseline) -> &'static str {
     if !r.kind.settles() {
         "position"
     } else if base.is_settled(&r.git_ref) {
         "settled"
-    } else if is_rewritten(root, &r.git_ref, base.name.as_deref()) {
+    } else if is_rewritten(
+        root,
+        &r.git_ref,
+        base.name.as_deref(),
+        base.cherries.get(&r.git_ref).copied(),
+    ) {
         "rewritten"
     } else {
         "active"
@@ -528,9 +719,11 @@ pub(crate) fn ref_state(root: &Path, r: &PhaseRef, base: &Baseline) -> &'static 
 /// This replaced a plain `phase_refs(root).len()`, which counted all three namespaces as
 /// active phases while reading none of `phase/*`. See [`RefKind`] for what that cost.
 pub fn phase_tally(root: &Path) -> PhaseTally {
-    let base = Baseline::read(root);
+    let mut base = Baseline::read(root);
+    let refs = phase_refs(root);
+    base.read_cherries(root, &refs);
     let mut tally = PhaseTally::default();
-    for r in phase_refs(root) {
+    for r in refs {
         match ref_state(root, &r, &base) {
             "position" => tally.positions += 1,
             "settled" => tally.settled += 1,
@@ -861,7 +1054,7 @@ mod tests {
                 .is_empty(),
             "the fixture must produce an empty cherry, or the guard is not under test"
         );
-        assert!(!is_rewritten(root, "alias", Some("main")));
+        assert!(!is_rewritten(root, "alias", Some("main"), None));
     }
 
     /// A branch carrying only empty commits has produced nothing, and is in flight rather than
@@ -886,6 +1079,115 @@ mod tests {
         );
         git(root, &["checkout", "-q", "main"]);
         assert_eq!(state(root, "phase/empty"), "active");
+    }
+
+    /// The batch is `git cherry` read a different way, so it is held to `cherry` itself, ref by
+    /// ref, over every shape the per-ref tests use and three they do not: a branch carrying a
+    /// merge, one rebase-merged before the baseline moved on and another after, and a pair of
+    /// empty commits, one on each side (#2292).
+    #[test]
+    fn the_cherry_batch_answers_what_cherry_answers_per_ref() {
+        let tmp = phases_repo();
+        let root = tmp.path();
+        rebase_merge(root, "phase/rebase");
+        squash_merge(root, "phase/squash", "phase: squash");
+        let first = rev(root, "phase/partial~1");
+        git(root, &["cherry-pick", "--no-gpg-sign", &first]);
+
+        // A branch whose history includes a merge of its own.
+        git(
+            root,
+            &["checkout", "-q", "-b", "phase/merged-in", "phase/active"],
+        );
+        git(
+            root,
+            &[
+                "merge",
+                "-q",
+                "--no-ff",
+                "--no-edit",
+                "-m",
+                "merge",
+                "phase/ff",
+            ],
+        );
+        // An empty commit on a branch, and another on the baseline.
+        git(root, &["checkout", "-q", "-b", "phase/empty", "main"]);
+        let empty = ["commit", "-q", "--allow-empty", "--no-gpg-sign", "-m"];
+        git(root, &[&empty[..], &["scope: nothing yet"]].concat());
+        git(root, &["checkout", "-q", "main"]);
+        git(root, &[&empty[..], &["chore: nothing either"]].concat());
+        // Rebase-merged, then the baseline edits the same file.
+        git(root, &["checkout", "-q", "-b", "phase/late", "main"]);
+        commit_file(root, "late", "L", "establish: late");
+        git(root, &["checkout", "-q", "main"]);
+        rebase_merge(root, "phase/late");
+        commit_file(root, "late", "edited", "chore: main edits late");
+        git(root, &["branch", "alias", "main~1"]);
+
+        let refs = [
+            "phase/ff",
+            "phase/rebase",
+            "phase/squash",
+            "phase/active",
+            "phase/partial",
+            "phase/merged-in",
+            "phase/empty",
+            "phase/late",
+            "alias",
+        ];
+        let batch = cherry_batch(root, "main", &refs).expect("the batch answers");
+        for r in refs {
+            assert_eq!(
+                batch.get(r).copied(),
+                cherry_one(root, "main", r),
+                "{r}: the batch and `git cherry` disagree"
+            );
+        }
+        // The fixture reaches every answer, or the comparison proves nothing about the missing one.
+        for want in [Cherry::Empty, Cherry::AllUpstream, Cherry::SomeNew] {
+            assert!(
+                batch.values().any(|c| *c == want),
+                "no ref answers {want:?}"
+            );
+        }
+    }
+
+    /// The batch is read only where it is cheaper, and where it is read, every ref takes the
+    /// state the per-ref read gives it.
+    #[test]
+    fn the_tally_reads_the_same_with_and_without_the_batch() {
+        let tmp = phases_repo();
+        let root = tmp.path();
+        rebase_merge(root, "phase/rebase");
+        squash_merge(root, "phase/squash", "phase: squash");
+        let refs = phase_refs(root);
+
+        let mut base = Baseline::read(root);
+        base.read_cherries(root, &refs);
+        assert_eq!(
+            base.cherries.len(),
+            5,
+            "five unsettled refs is more than the batch costs, so it is read"
+        );
+        let plain = Baseline::read(root);
+        for r in &refs {
+            assert_eq!(
+                ref_state(root, r, &base),
+                ref_state(root, r, &plain),
+                "{}",
+                r.git_ref
+            );
+        }
+
+        git(root, &["branch", "-D", "phase/active", "phase/partial"]);
+        let refs = phase_refs(root);
+        let mut base = Baseline::read(root);
+        base.read_cherries(root, &refs);
+        assert!(
+            base.cherries.is_empty(),
+            "three refs is fewer than the batch costs, so each asks on its own"
+        );
     }
 
     /// The tally splits all four, and its total is the ref count. A state that stopped being
