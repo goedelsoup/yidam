@@ -1935,6 +1935,13 @@ fn commit(
         None,
     )
     .with_context(|| format!("{target} moved while `{step}` was running; nothing was landed"))?;
+    // A proposal branch this run created is counted again now that it stands, because the
+    // count before the step could not see another writer opening one meanwhile (#2216).
+    if at.expected.is_none() {
+        crate::cmd::propose::write::settle_room(root, target, &built.sha).with_context(|| {
+            format!("`{step}` ran, but its proposal was withdrawn; the steps ahead of it landed")
+        })?;
+    }
 
     Ok(Some(Committed {
         branch: target.to_string(),

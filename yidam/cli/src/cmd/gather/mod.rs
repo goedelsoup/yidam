@@ -1283,40 +1283,46 @@ fn receipts_of(drafts: &[Draft]) -> Vec<String> {
 /// already holds exactly it, nothing is committed and no ref moves — a repeat gather over
 /// peers that have not moved writes nothing. A branch holding something *else* is refused
 /// unless `force`, for the reason `propose` refuses: it may be somebody's review in progress.
+///
+/// **The refusal is the write, not the check before it** (#2216). The branch is read once, as
+/// a sha, and the ref moves only if it still stands there — under `force`, the branch a person
+/// could see and not one written since. A writer that arrived in between and wrote this same
+/// tree is the unchanged result; one that wrote another tree is the refusal the check gives.
 fn land(root: &Path, name: &str, drafts: &[Draft], force: bool) -> Result<Landed> {
     let (full, short) = write::head(root)?;
     let branch = branch_for(name, &short);
     let nodes: Vec<String> = drafts.iter().map(|d| d.path.clone()).collect();
     let receipts = receipts_of(drafts);
+    let unchanged = |branch: String| Landed {
+        branch,
+        commits: vec![],
+        nodes: nodes.clone(),
+        receipts: receipts.clone(),
+        unchanged: true,
+    };
 
     let trees = trees(root, "HEAD", drafts)?;
     let last = trees.last().cloned().unwrap_or_default();
-    let existing = tree_of(root, &format!("refs/heads/{branch}"));
+    let standing = write::branch_tip(root, &branch);
+    let existing = standing.as_deref().and_then(|sha| tree_of(root, sha));
     if tree_of(root, "HEAD").as_deref() == Some(&last) || existing.as_deref() == Some(&last) {
-        return Ok(Landed {
-            branch,
-            commits: vec![],
-            nodes,
-            receipts,
-            unchanged: true,
-        });
+        return Ok(unchanged(branch));
     }
     if existing.is_some() && !force {
-        bail!(
-            "{branch} already exists and holds a different answer — the peers moved, or it \
-             was edited.\n  Review it with `git log --reverse HEAD..{branch}`, delete it, or \
-             re-run with --force to replace it."
-        );
+        bail!("{}", holds_another_answer(&branch));
     }
 
     let commits = chain(root, name, &full, &short, drafts, &trees)?;
     let tip = commits.last().cloned().unwrap_or(full);
-    write::git(
-        root,
-        None,
-        &["update-ref", &format!("refs/heads/{branch}"), &tip],
-        None,
-    )?;
+    match write::swap_branch(root, &branch, &tip, standing.as_deref())? {
+        write::Swap::Moved => {}
+        write::Swap::Lost { now } => {
+            if write::holds_tree(root, now.as_deref(), &last) {
+                return Ok(unchanged(branch));
+            }
+            bail!("{}", holds_another_answer(&branch));
+        }
+    }
     Ok(Landed {
         branch,
         commits: commits.iter().map(|c| write::short_of(root, c)).collect(),
@@ -1324,6 +1330,16 @@ fn land(root: &Path, name: &str, drafts: &[Draft], force: bool) -> Result<Landed
         receipts,
         unchanged: false,
     })
+}
+
+/// The refusal of a gather branch that holds something else: from the check, and from a
+/// write that lost the race to it.
+fn holds_another_answer(branch: &str) -> String {
+    format!(
+        "{branch} already exists and holds a different answer — the peers moved, or it was \
+         edited.\n  Review it with `git log --reverse HEAD..{branch}`, delete it, or re-run \
+         with --force to replace it."
+    )
 }
 
 /// A gather on a cluster, from the gathering pod's clone at `input` (#1217).

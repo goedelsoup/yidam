@@ -109,6 +109,11 @@ fn tree_of(root: &Path, rev: &str) -> Option<String> {
 ///
 /// The checkout is not touched. A branch holding something else is refused unless `force`,
 /// for the reason `propose` refuses: it may be somebody's review in progress.
+///
+/// **The refusal is the write, not the check before it** (#2216). The branch is read once, as
+/// a sha, and the ref moves only if it still stands there. A writer that arrived in between
+/// with these same files is the `None` result; one with other files is the check's refusal.
+/// A new branch is counted again once it lands, and withdrawn if that left too many open.
 pub(crate) fn land(
     root: &Path,
     to: &Proposal,
@@ -125,25 +130,42 @@ pub(crate) fn land(
         Writer::WorkingTree => to.head.to_string(),
     };
     let branch = to.branch;
-    let existing = tree_of(root, &format!("refs/heads/{branch}"));
-    if existing.is_some() && existing == tree_of(root, &tip) {
+    let standing = write::branch_tip(root, branch);
+    let existing = standing.as_deref().and_then(|sha| tree_of(root, sha));
+    let ours = tree_of(root, &tip);
+    if existing.is_some() && existing == ours {
         return Ok(None);
     }
     if existing.is_some() && !to.force {
-        bail!(
-            "{branch} already exists and holds a different import: the input changed, or the \
-             branch was edited.\n  Review it with `git log --reverse HEAD..{branch}`, delete \
-             it, or re-run with --force to replace it. Nothing was written."
-        );
+        bail!("{}", holds_another_import(branch));
     }
     write::require_room(root, branch)?;
-    write::git(
-        root,
-        None,
-        &["update-ref", &format!("refs/heads/{branch}"), &tip],
-        None,
-    )?;
+    match write::swap_branch(root, branch, &tip, standing.as_deref())? {
+        write::Swap::Moved => {}
+        write::Swap::Lost { now } => {
+            if ours
+                .as_deref()
+                .is_some_and(|t| write::holds_tree(root, now.as_deref(), t))
+            {
+                return Ok(None);
+            }
+            bail!("{}", holds_another_import(branch));
+        }
+    }
+    if standing.is_none() {
+        write::settle_room(root, branch, &tip)?;
+    }
     Ok(commit)
+}
+
+/// The refusal of an import branch that holds something else: from the check, and from a
+/// write that lost the race to it.
+fn holds_another_import(branch: &str) -> String {
+    format!(
+        "{branch} already exists and holds a different import: the input changed, or the \
+         branch was edited.\n  Review it with `git log --reverse HEAD..{branch}`, delete it, \
+         or re-run with --force to replace it. Nothing was written."
+    )
 }
 
 /// `propose/import/<name>/<short head>`, with `fallback` when `name` slugs to nothing.
