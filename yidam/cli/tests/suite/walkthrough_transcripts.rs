@@ -473,7 +473,15 @@ fn a_walkthrough_with_no_corpus_records_no_transcript() {
 /// One test rather than one per page: the set of pages is discovered, and a `#[test]` per
 /// discovered item is not a thing Rust can express. The failure names the page, the command
 /// and the diff, which is what a per-page test would have bought.
+///
+/// A page records the build a reader installs, which carries `vector-read`. Without it the
+/// index clock is unbuildable rather than undeclared, so `yidam cycle` on the incidents page
+/// counts one clock fewer: the transcript is right, and this build is not the one it records.
 #[test]
+#[cfg_attr(
+    not(feature = "vector-read"),
+    ignore = "the pages record a build that carries vector-read"
+)]
 fn every_walkthrough_transcript_is_still_the_output() {
     let root = repo_root();
     let known = examples();
