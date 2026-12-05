@@ -14,6 +14,7 @@
 
 use anyhow::Result;
 use serde_json::{json, Map, Value};
+use std::fmt::Write as _;
 use std::path::Path;
 
 use super::tools;
@@ -30,7 +31,7 @@ impl ProfileName {
     /// The name as the contract's `profiles` section and the handshake spell it.
     pub(crate) fn as_str(self) -> &'static str {
         match self {
-            ProfileName::Openai => "openai",
+            Self::Openai => "openai",
         }
     }
 }
@@ -366,7 +367,7 @@ fn empty_notice(profile: &Profile, canonical: &Value, omitted: usize) -> Value {
             let mut title = format!("No match ({code}): {message}");
             if let Some(n) = absence["instances"].as_u64() {
                 if !message.contains(&n.to_string()) {
-                    title.push_str(&format!(" ({n} searched.)"));
+                    let _ = write!(title, " ({n} searched.)");
                 }
             }
             (format!("{NOTICE}absence/{code}"), title)
@@ -448,7 +449,7 @@ fn fetch_notice(
         // may no longer hold, and the text says so rather than restating it.
         match state.retrieval.degraded_reason() {
             Some(reason) => {
-                let n = degraded_notice(profile, &reason);
+                let n = degraded_notice(profile, reason);
                 (
                     n["title"]
                         .as_str()
