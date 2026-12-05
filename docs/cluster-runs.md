@@ -507,7 +507,9 @@ secretGenerator:
 ```
 
 Every pod reads it as environment. The variable names are the ones the vault already reads,
-prefixed by the vault's name:
+prefixed by the vault's name. They reach `yidam` in the pod and not the calculator it runs. A
+step is handed only `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_*`, `TZ`, `TERM`, its contract, and
+what its `pass_env` names:
 
 ```sh
 YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID=...

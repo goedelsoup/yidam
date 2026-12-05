@@ -112,6 +112,7 @@ re-deriving it.
 | [0079](0079-rules-read-another-corpus-through-a-role.md) | I62 | A corpus's rules read another corpus through a role, and a law checks they cannot see past it (`yidam intersect`) | Accepted |
 | [0080](0080-a-class-reads-its-fit-from-its-instances.md) | I63 | A class reads its fit from what its instances carry (`yidam fit`) | Implemented |
 | [0081](0081-outbound-tls-prefers-a-hybrid-key-exchange.md) | I64 | Outbound TLS prefers a hybrid post-quantum key exchange | Draft |
+| [0082](0082-a-child-is-handed-an-allowlisted-environment.md) | I65 | A step or elector is handed an allowlisted environment (`pass_env`) | Implemented |
 
 ## Reading order
 

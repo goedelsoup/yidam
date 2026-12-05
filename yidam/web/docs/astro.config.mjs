@@ -219,6 +219,7 @@ const sidebar = [
       { slug: 'rfcs/0079-rules-read-another-corpus-through-a-role', label: '0079 · rules read another corpus through a role' },
       { slug: 'rfcs/0080-a-class-reads-its-fit-from-its-instances', label: '0080 · a class reads its fit from its instances' },
       { slug: 'rfcs/0081-outbound-tls-prefers-a-hybrid-key-exchange', label: '0081 · outbound TLS prefers a hybrid key exchange' },
+      { slug: 'rfcs/0082-a-child-is-handed-an-allowlisted-environment', label: '0082 · a child is handed an allowlisted environment' },
     ],
   },
   {

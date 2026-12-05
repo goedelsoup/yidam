@@ -801,8 +801,8 @@ calculator told otherwise would report every link out of its own subtree as brok
 calculator reads, so it makes their steps stale, exactly as editing a calculator's own script
 does. [why](directories.evidence.md#resolved-corpus-in-the-input-state)
 
-A step whose `reads` admit no corpus node is handed no `$YIDAM_GRAPH` and the name is removed from
-the environment rather than left empty, so a script may test for it. `disclosure-envelope` above
+A step whose `reads` admit no corpus node is handed no `$YIDAM_GRAPH` at all, rather than an
+empty one, so a script may test for it. `disclosure-envelope` above
 is such a step: it reads the first step's answer, not the first step's inputs.
 
 ### `after` — what must be up to date first
@@ -842,8 +842,8 @@ itself.
 **There is no path, and no config value, by which a run advances the current branch with an
 epistemic commit.** [why](directories.evidence.md#epistemic-runs-have-no-escape-hatch)
 
-**Credentials are named, never carried.** A capability declares which secret it needs by name;
-the value arrives from the environment. A committed file is not a place for a secret — the same
+**Credentials are named, never carried.** A capability declares which secret it needs by name,
+in `pass_env`; the value arrives from the environment. Nothing undeclared does. A committed file is not a place for a secret — the same
 rule `.yidam/vault` states for bytes.
 
 ### `.yidam/runs/`
