@@ -628,12 +628,12 @@ fn run(
         &step,
         tip,
         &[
-            ("YIDAM_SEAT", name),
-            ("YIDAM_QUESTION", question),
-            ("YIDAM_POSITION", &position),
-            ("YIDAM_MODEL", &decl.model),
-            ("YIDAM_MODEL_VERSION", &decl.version),
-            ("YIDAM_CONFIG", &digest),
+            (crate::env::ELECTOR_SEAT.name, name),
+            (crate::env::ELECTOR_QUESTION.name, question),
+            (crate::env::ELECTOR_POSITION.name, &position),
+            (crate::env::ELECTOR_MODEL.name, &decl.model),
+            (crate::env::ELECTOR_MODEL_VERSION.name, &decl.version),
+            (crate::env::ELECTOR_CONFIG.name, &digest),
         ],
     ) {
         Ok(p) => p,

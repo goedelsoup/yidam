@@ -21,6 +21,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 
+use crate::env::{self, Env};
 use crate::git::Git;
 
 /// Git LFS's switch for leaving each LFS file as its pointer. `core.hooksPath` stops hooks, not
@@ -45,10 +46,10 @@ const HOOK_LOCATION: &[&str] = &[
 ///
 /// `args` is the invocation without the program name. `--staged` and any `--root` are taken
 /// out of it, and the child is given the scratch tree's root instead.
-pub fn rerun(root: Option<&Path>, args: Vec<OsString>) -> Result<()> {
-    let resolved = crate::paths::resolve_root(root)?;
+pub fn rerun(root: Option<&Path>, args: Vec<OsString>, env: &Env) -> Result<()> {
+    let resolved = crate::paths::resolve_root_in(root, env)?;
     let top = toplevel(&resolved)?;
-    let tree = staged_tree(&top)?;
+    let tree = staged_tree(&top, env)?;
     let scratch = Scratch::add(&top)?;
     Git::new(&scratch.path)
         .env(LFS_SKIP_SMUDGE, "1")
@@ -74,7 +75,7 @@ pub fn rerun(root: Option<&Path>, args: Vec<OsString>) -> Result<()> {
         .arg("--root")
         .arg(&child_root)
         .current_dir(&scratch.path)
-        .env_remove(crate::paths::ROOT_VAR)
+        .env_remove(env::ROOT.name)
         .stdin(Stdio::null());
     for k in HOOK_LOCATION {
         cmd.env_remove(k);
@@ -214,6 +215,14 @@ fn toplevel(root: &Path) -> Result<PathBuf> {
     Ok(top)
 }
 
+/// The index `GIT_INDEX_FILE` names, or `None` where git exported none.
+///
+/// Git may hand a hook a path relative to the top level. Made absolute against it, so a
+/// `--root` below the top level, or a hook that changed directory, does not move it.
+fn hook_index(top: &Path, env: &Env) -> Option<PathBuf> {
+    env.path(&env::GIT_INDEX_FILE).map(|index| top.join(index))
+}
+
 /// The index written as a tree object.
 ///
 /// A hook git runs for `git commit <paths>` or `git commit -a` exports `GIT_INDEX_FILE`
@@ -224,11 +233,9 @@ fn toplevel(root: &Path) -> Result<PathBuf> {
 /// `write-tree` writes its cache-tree back into the index it reads, and a staged run writes
 /// nothing of the person's (RFC-0070 §2). So it reads a copy, made beside the scratch
 /// worktrees under the git directory and removed before this returns.
-fn staged_tree(top: &Path) -> Result<String> {
-    let index = match std::env::var_os("GIT_INDEX_FILE").filter(|v| !v.is_empty()) {
-        // Git may hand a hook a path relative to the top level. Made absolute against it, so
-        // a `--root` below the top level, or a hook that changed directory, does not move it.
-        Some(index) => top.join(index),
+fn staged_tree(top: &Path, env: &Env) -> Result<String> {
+    let index = match hook_index(top, env) {
+        Some(index) => index,
         None => top.join(
             Git::new(top)
                 .args(["rev-parse", "--git-path", "index"])
@@ -410,6 +417,34 @@ mod tests {
 
     fn os(v: &[&str]) -> Vec<OsString> {
         v.iter().map(OsString::from).collect()
+    }
+
+    /// `GIT_INDEX_FILE` is read from the environment handed in (#2241). Git hands a hook a
+    /// path relative to the top level, so a relative one is joined onto it and an absolute
+    /// one is itself.
+    #[test]
+    fn the_hook_index_is_found_against_the_top_level() {
+        let top = Path::new("/repo");
+        let set = |v: &str| Env::of(&[(env::GIT_INDEX_FILE.name, v)]);
+        assert_eq!(
+            hook_index(top, &set(".git/index.lock")),
+            Some(PathBuf::from("/repo/.git/index.lock"))
+        );
+        assert_eq!(
+            hook_index(top, &set("/elsewhere/next-index-1.lock")),
+            Some(PathBuf::from("/elsewhere/next-index-1.lock"))
+        );
+    }
+
+    /// Blank is unset, so the repository's own index is asked for instead.
+    #[test]
+    fn a_blank_hook_index_is_none() {
+        let top = Path::new("/repo");
+        assert_eq!(hook_index(top, &Env::default()), None);
+        for blank in ["", "  "] {
+            let env = Env::of(&[(env::GIT_INDEX_FILE.name, blank)]);
+            assert_eq!(hook_index(top, &env), None, "{blank:?}");
+        }
     }
 
     #[test]

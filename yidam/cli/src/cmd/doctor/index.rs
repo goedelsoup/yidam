@@ -363,9 +363,10 @@ pub(super) fn check_remote_index(root: &Path) -> Answer {
     // index is unreachable whatever the environment holds, and the declaration above is
     // still checked (#1257).
     #[cfg(feature = "s3-vectors")]
-    if let Err(e) = crate::vault::creds::resolve_scope(&crate::vault::creds::index_scope(), |k| {
-        std::env::var(k).ok()
-    }) {
+    if let Err(e) = crate::vault::creds::resolve_scope(
+        &crate::vault::creds::index_scope(),
+        &crate::env::Env::process(),
+    ) {
         return Answer::warn(
             first_line(&e.to_string()),
             Some(

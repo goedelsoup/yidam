@@ -15,8 +15,10 @@
 
 use std::time::Duration;
 
-pub const IDLE_VAR: &str = "YIDAM_FETCH_IDLE_SECS";
-pub const TOTAL_VAR: &str = "YIDAM_FETCH_TOTAL_SECS";
+use anyhow::Result;
+
+use crate::env::{Env, Var, FETCH_IDLE_SECS, FETCH_TOTAL_SECS};
+
 const IDLE_DEFAULT: u32 = 30;
 const TOTAL_DEFAULT: u32 = 300;
 
@@ -27,60 +29,48 @@ pub struct FetchLimits {
 }
 
 impl FetchLimits {
-    /// Read both limits through `env`, so a test passes a closure rather than setting the
-    /// process environment.
-    pub fn from_env(env: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+    /// Read both limits from `env`, so a test passes its own rather than setting the process
+    /// environment.
+    pub fn from_env(env: &Env) -> Result<Self> {
         Ok(Self {
-            idle: seconds(env, IDLE_VAR, IDLE_DEFAULT)?,
-            total: seconds(env, TOTAL_VAR, TOTAL_DEFAULT)?,
+            idle: seconds(env, &FETCH_IDLE_SECS, IDLE_DEFAULT)?,
+            total: seconds(env, &FETCH_TOTAL_SECS, TOTAL_DEFAULT)?,
         })
     }
 }
 
-fn seconds(
-    env: &dyn Fn(&str) -> Option<String>,
-    var: &str,
-    default: u32,
-) -> Result<Duration, String> {
-    let Some(raw) = env(var) else {
-        return Ok(Duration::from_secs(default.into()));
-    };
-    let v = raw.trim();
-    if v.is_empty() {
-        return Ok(Duration::from_secs(default.into()));
-    }
-    match v.parse::<u32>() {
-        Ok(n) if n > 0 => Ok(Duration::from_secs(n.into())),
-        _ => Err(format!(
-            "{var} is {raw:?}; set it to a positive whole number of seconds (at most {})",
-            u32::MAX
-        )),
-    }
+fn seconds(env: &Env, var: &Var, default: u32) -> Result<Duration> {
+    Ok(env
+        .secs(var)?
+        .unwrap_or_else(|| Duration::from_secs(default.into())))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn read(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
-        move |k| {
-            pairs
-                .iter()
-                .find(|(n, _)| *n == k)
-                .map(|(_, v)| v.to_string())
-        }
-    }
+    const IDLE_VAR: &str = FETCH_IDLE_SECS.name;
+    const TOTAL_VAR: &str = FETCH_TOTAL_SECS.name;
 
     #[test]
     fn unset_gives_thirty_and_three_hundred() {
-        let l = FetchLimits::from_env(&read(&[])).unwrap();
+        let l = FetchLimits::from_env(&Env::default()).unwrap();
         assert_eq!(l.idle, Duration::from_secs(30));
         assert_eq!(l.total, Duration::from_secs(300));
     }
 
+    /// The registry's default column is what the docs table is checked against.
+    #[test]
+    fn the_registry_states_the_same_defaults() {
+        assert_eq!(FETCH_IDLE_SECS.default, Some("30"));
+        assert_eq!(FETCH_TOTAL_SECS.default, Some("300"));
+        assert_eq!(IDLE_DEFAULT.to_string(), "30");
+        assert_eq!(TOTAL_DEFAULT.to_string(), "300");
+    }
+
     #[test]
     fn each_variable_sets_its_own_limit_and_an_empty_one_is_unset() {
-        let l = FetchLimits::from_env(&read(&[(IDLE_VAR, " 7 "), (TOTAL_VAR, "")])).unwrap();
+        let l = FetchLimits::from_env(&Env::of(&[(IDLE_VAR, " 7 "), (TOTAL_VAR, "")])).unwrap();
         assert_eq!(l.idle, Duration::from_secs(7));
         assert_eq!(l.total, Duration::from_secs(300));
     }
@@ -89,8 +79,9 @@ mod tests {
     fn a_bad_value_names_the_variable_and_the_value() {
         for bad in ["0", "-1", "1.5", "ten", "5s", "99999999999"] {
             for var in [IDLE_VAR, TOTAL_VAR] {
-                let env = move |k: &str| (k == var).then(|| bad.to_string());
-                let err = FetchLimits::from_env(&env).unwrap_err();
+                let err = FetchLimits::from_env(&Env::of(&[(var, bad)]))
+                    .unwrap_err()
+                    .to_string();
                 assert!(err.contains(var) && err.contains(bad), "{err}");
             }
         }

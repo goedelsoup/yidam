@@ -391,7 +391,7 @@ struct Stores;
 
 impl Transport for Stores {
     fn open(&self, name: &str, cfg: &vault::VaultConfig) -> Result<Box<dyn vault::Store>> {
-        vault::open(name, cfg)
+        vault::open(name, cfg, &crate::env::Env::process())
     }
 }
 
@@ -455,7 +455,7 @@ fn fetch_into(
 
 /// The cache this machine uses.
 fn cache() -> Result<Cache> {
-    Cache::resolve(|k| std::env::var(k).ok())
+    Cache::resolve(&crate::env::Env::process())
 }
 
 /// The vaults this repository declares, checked for coherence.

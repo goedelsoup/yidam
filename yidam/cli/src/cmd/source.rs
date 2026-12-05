@@ -44,6 +44,7 @@ use crate::cmd::catalog::location::{self, Context as Asking};
 use crate::cmd::catalog::{self, transport};
 use crate::cmd::operational::{Commit, Writer};
 use crate::cmd::propose::write;
+use crate::env::Env;
 use crate::report::Format;
 use crate::sources::bibliography::{self, Record};
 use crate::sources::draft::{self, Answered, Asker, Located, Needs, Resolved};
@@ -166,10 +167,6 @@ pub fn run(root: Option<&Path>, sub: SourceCommand) -> Result<()> {
     }
 }
 
-fn env(k: &str) -> Option<String> {
-    std::env::var(k).ok()
-}
-
 // ── check ────────────────────────────────────────────────────────────────────────────────
 
 #[derive(serde::Serialize)]
@@ -290,6 +287,7 @@ struct ListedScheme {
 fn list(root: &Path, format: Format) -> Result<()> {
     let packs = sources::load(root)?;
     let enabled = transform::enabled(&packs);
+    let env = Env::process();
     let report = ListReport {
         transforms_run: transform::AVAILABLE,
         source_packs: enabled
@@ -374,9 +372,9 @@ fn render_list(r: &ListReport) {
             "  contact        {}{}",
             n.contact,
             if n.contact_set {
-                format!(" — {} is set", crate::sources::endpoint::CONTACT_VAR)
+                format!(" — {} is set", crate::env::CONTACT.name)
             } else if n.contact == "required" {
-                format!(" — {} is not set", crate::sources::endpoint::CONTACT_VAR)
+                format!(" — {} is not set", crate::env::CONTACT.name)
             } else {
                 String::new()
             }
@@ -495,6 +493,7 @@ pub(crate) fn search(
         let path = root.join(&p.dir).join("fixtures").join(file);
         std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?
     } else {
+        let env = Env::process();
         if let Some(why) = Needs::of(m, &env).unmet() {
             bail!(
                 "{} was not asked: {why}. `--offline` answers from its fixtures",
@@ -649,6 +648,7 @@ pub(crate) fn with_asker<T>(
     if offline {
         return Ok(f(&mut draft::Fixtures { root }));
     }
+    let env = Env::process();
     let contact = transport::contact(&env).map_err(anyhow::Error::msg)?;
     let enabled = Enabled::from_packs(packs);
     let mut network = Network {
@@ -753,7 +753,12 @@ fn add(
                 archive_urls: false,
                 format,
             };
-            fetched.extend(catalog::fetch_in(root, &opts, &mut writer)?);
+            fetched.extend(catalog::fetch_in(
+                root,
+                &opts,
+                &mut writer,
+                &Env::process(),
+            )?);
         }
     }
 

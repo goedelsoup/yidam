@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use super::cas::ContentHash;
+use crate::env::{self, Env};
 
 /// Where the cache lives, and the artifacts in it.
 #[derive(Debug, Clone)]
@@ -71,8 +72,8 @@ impl Cache {
 
     /// The cache this machine uses, from the environment.
     ///
-    /// `lookup` is passed rather than read for the reason above; production callers hand it
-    /// [`std::env::var`].
+    /// `env` is passed rather than read for the reason above; production callers hand it
+    /// [`Env::process`].
     ///
     /// `YIDAM_VAULT_CACHE` wins outright. It exists for the case a shared cache is the wrong
     /// answer — a build agent with a scratch disk, or an operator who wants the bytes on an
@@ -80,19 +81,19 @@ impl Cache {
     /// a cache that cannot be written reports that at the moment it is written, naming the
     /// path, which is more useful than a check at startup that has to guess what will be
     /// attempted.
-    pub fn resolve(lookup: impl Fn(&str) -> Option<String>) -> Result<Self> {
-        if let Some(explicit) = lookup("YIDAM_VAULT_CACHE").filter(|s| !s.trim().is_empty()) {
-            return Ok(Self::at(PathBuf::from(explicit)));
+    pub fn resolve(env: &Env) -> Result<Self> {
+        if let Some(explicit) = env.path(&env::VAULT_CACHE) {
+            return Ok(Self::at(explicit));
         }
-        let base = match lookup("XDG_CACHE_HOME").filter(|s| !s.trim().is_empty()) {
-            Some(x) => PathBuf::from(x),
+        let base = match env.path(&env::XDG_CACHE_HOME) {
+            Some(x) => x,
             None => {
-                let home = lookup("HOME").filter(|s| !s.trim().is_empty()).context(
+                let home = env.path(&env::HOME).context(
                     "cannot locate a cache directory: neither YIDAM_VAULT_CACHE, \
                          XDG_CACHE_HOME nor HOME is set. Set YIDAM_VAULT_CACHE to say where \
                          vault artifacts should live.",
                 )?;
-                PathBuf::from(home).join(".cache")
+                home.join(".cache")
             }
         };
         Ok(Self::at(base.join("yidam").join("vault")))
@@ -405,16 +406,11 @@ fn read_dir_sorted(dir: &Path) -> Result<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
     use std::io::Write;
     use tempfile::TempDir;
 
-    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-        let map: HashMap<String, String> = pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        move |k: &str| map.get(k).cloned()
+    fn env(pairs: &[(&str, &str)]) -> Env {
+        Env::of(pairs)
     }
 
     fn file_with(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
@@ -425,7 +421,7 @@ mod tests {
 
     #[test]
     fn an_explicit_cache_directory_outranks_everything() {
-        let c = Cache::resolve(env(&[
+        let c = Cache::resolve(&env(&[
             ("YIDAM_VAULT_CACHE", "/scratch/vault"),
             ("XDG_CACHE_HOME", "/xdg"),
             ("HOME", "/home/x"),
@@ -436,10 +432,10 @@ mod tests {
 
     #[test]
     fn xdg_wins_over_home_and_home_is_the_fallback() {
-        let c = Cache::resolve(env(&[("XDG_CACHE_HOME", "/xdg"), ("HOME", "/home/x")])).unwrap();
+        let c = Cache::resolve(&env(&[("XDG_CACHE_HOME", "/xdg"), ("HOME", "/home/x")])).unwrap();
         assert_eq!(c.root(), Path::new("/xdg/yidam/vault"));
 
-        let c = Cache::resolve(env(&[("HOME", "/home/x")])).unwrap();
+        let c = Cache::resolve(&env(&[("HOME", "/home/x")])).unwrap();
         assert_eq!(c.root(), Path::new("/home/x/.cache/yidam/vault"));
     }
 
@@ -448,7 +444,7 @@ mod tests {
     /// only after it has happened.
     #[test]
     fn an_empty_variable_is_ignored_rather_than_used_as_a_path() {
-        let c = Cache::resolve(env(&[
+        let c = Cache::resolve(&env(&[
             ("YIDAM_VAULT_CACHE", "  "),
             ("XDG_CACHE_HOME", ""),
             ("HOME", "/home/x"),
@@ -459,7 +455,7 @@ mod tests {
 
     #[test]
     fn with_nothing_in_the_environment_it_says_what_to_set() {
-        let err = Cache::resolve(env(&[])).unwrap_err().to_string();
+        let err = Cache::resolve(&env(&[])).unwrap_err().to_string();
         assert!(err.contains("YIDAM_VAULT_CACHE"), "{err}");
     }
 

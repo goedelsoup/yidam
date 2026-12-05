@@ -50,11 +50,17 @@ pub(super) fn admit_in(root: &Path) -> Result<Admission> {
     // performs, so admitting on it would admit the same corpus on every tick until a person
     // re-vendored (#1511). So it is left out, and its origin is never read from here: an
     // admission depends on the corpus's remote, not on the template's.
-    let owed: Vec<String> = crate::cmd::due::read_clocks_with(root, &cfg.due, today, |_, _| None)?
-        .into_iter()
-        .filter(|c| c.state == State::Due && c.id != "template")
-        .map(|c| c.id.to_string())
-        .collect();
+    let owed: Vec<String> = crate::cmd::due::read_clocks_with(
+        root,
+        &cfg.due,
+        today,
+        &crate::env::Env::process(),
+        |_, _| None,
+    )?
+    .into_iter()
+    .filter(|c| c.state == State::Due && c.id != "template")
+    .map(|c| c.id.to_string())
+    .collect();
 
     // The proposal branches, so the dry run reads a proposed result as `run --dry-run` does
     // on a checkout that has them: an epistemic step whose result is on `propose/<tip>` is

@@ -24,6 +24,7 @@
 use std::path::Path;
 
 use super::{Actor, Clock, State};
+use crate::env::{self, Env};
 use crate::provenance::{base_release, release_version, MANIFEST};
 
 const Q: &str = "How many releases has the origin cut past this pin?";
@@ -131,7 +132,7 @@ pub(crate) fn parse_releases(listing: &str) -> Vec<Release> {
 /// still bounds it.
 ///
 /// An origin starting `-` is refused before it reaches git, where it would read as an option.
-pub(crate) fn list_releases(root: &Path, origin: &str) -> Option<String> {
+pub(crate) fn list_releases(root: &Path, origin: &str, env: &Env) -> Option<String> {
     if origin.is_empty() || origin == "unknown" || origin.starts_with('-') {
         return None;
     }
@@ -139,7 +140,7 @@ pub(crate) fn list_releases(root: &Path, origin: &str) -> Option<String> {
         .config("http.lowSpeedLimit", "1000")
         .config("http.lowSpeedTime", "10")
         .env("GIT_TERMINAL_PROMPT", "0");
-    if let Some(ssh) = batch_ssh_command(root) {
+    if let Some(ssh) = batch_ssh_command(root, env) {
         git = git.env("GIT_SSH_COMMAND", ssh);
     }
     let child = git
@@ -153,23 +154,39 @@ pub(crate) fn list_releases(root: &Path, origin: &str) -> Option<String> {
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// The `GIT_SSH_COMMAND` to run with, or `None` to leave the user's ssh as configured.
-fn batch_ssh_command(root: &Path) -> Option<String> {
-    let set = |s: Option<String>| s.filter(|s| !s.trim().is_empty());
-    let configured = set(std::env::var("GIT_SSH_COMMAND").ok()).or_else(|| {
-        if set(std::env::var("GIT_SSH").ok()).is_some() {
-            // `GIT_SSH` loses to `GIT_SSH_COMMAND`, so setting one here would bypass it.
-            return Some(String::new());
-        }
-        set(crate::git::Git::new(root)
+fn batch_ssh_command(root: &Path, env: &Env) -> Option<String> {
+    let ssh = match ssh_override(env) {
+        SshOverride::Command(command) => command,
+        SshOverride::Kept => return None,
+        SshOverride::Unset => crate::git::Git::new(root)
             .args(["config", "core.sshCommand"])
-            .try_run())
-    });
-    let ssh = match configured {
-        None => "ssh".to_string(),
-        Some(s) if s.is_empty() => return None,
-        Some(s) => s,
+            .try_run()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "ssh".to_string()),
     };
     is_openssh(&ssh).then(|| format!("{ssh} -o BatchMode=yes -o ConnectTimeout=10"))
+}
+
+/// What the environment says about ssh, before git's own configuration is asked.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SshOverride {
+    /// `GIT_SSH_COMMAND` names the command.
+    Command(String),
+    /// The environment names an ssh this must not replace: a `GIT_SSH` wrapper, which loses to
+    /// `GIT_SSH_COMMAND` and so would be bypassed by setting one, or a `GIT_SSH_COMMAND` that
+    /// is not UTF-8 and so cannot be read to add flags to.
+    Kept,
+    /// Neither variable is set, so `core.sshCommand` decides.
+    Unset,
+}
+
+pub(crate) fn ssh_override(env: &Env) -> SshOverride {
+    match env.string(&env::GIT_SSH_COMMAND) {
+        Ok(Some(command)) => SshOverride::Command(command),
+        Err(_) => SshOverride::Kept,
+        Ok(None) if env.path(&env::GIT_SSH).is_some() => SshOverride::Kept,
+        Ok(None) => SshOverride::Unset,
+    }
 }
 
 /// Whether a command line's program is OpenSSH by name, so `-o` means what it means there.

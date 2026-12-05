@@ -94,14 +94,14 @@ pub struct S3Store {
 }
 
 impl S3Store {
-    pub fn new(vault: &str, cfg: &VaultConfig) -> Result<Self> {
+    pub fn new(vault: &str, cfg: &VaultConfig, env: &crate::env::Env) -> Result<Self> {
         let location = parse_s3_url(&cfg.url)?;
         let super::config::S3Place {
             region,
             endpoint,
             path_style,
         } = cfg.s3_place();
-        let creds = super::creds::resolve(vault, |k| std::env::var(k).ok())?;
+        let creds = super::creds::resolve(vault, env)?;
         Ok(Self {
             location,
             region,

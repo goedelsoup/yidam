@@ -24,6 +24,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use super::transport::{Credential, Policy};
+use crate::env::Env;
 use crate::parse::CatalogLocation;
 use crate::sources::manifest::{parse_interval, Contact, Paginate};
 use crate::sources::resolve::{archives, Enabled, Resolved, WAYBACK};
@@ -31,8 +32,8 @@ use crate::sources::template::bind;
 
 /// What resolving a location reads besides the location.
 ///
-/// The environment is a closure rather than `std::env`, so a test states the variables it
-/// means and the planner stays pure.
+/// The environment is passed rather than read, so a test states the variables it means and
+/// the planner stays pure.
 pub struct Context<'a> {
     pub root: &'a Path,
     /// `--bind name=value`.
@@ -40,7 +41,7 @@ pub struct Context<'a> {
     pub packs: &'a Enabled,
     /// `YIDAM_CONTACT`, already read and checked by [`super::transport::contact`].
     pub contact: Option<&'a str>,
-    pub env: &'a dyn Fn(&str) -> Option<String>,
+    pub env: &'a Env,
 }
 
 /// What following one location would actually do.
@@ -297,7 +298,7 @@ pub(crate) fn policy_for(
             why: format!(
                 "`{identifier}` resolves through {pack}, which requires a contact. Set \
                  {} to an email address or URL its publisher can reach",
-                crate::sources::endpoint::CONTACT_VAR
+                crate::env::CONTACT.name
             ),
         });
     }
@@ -320,14 +321,12 @@ pub(crate) fn policy_for(
                  the pack"
             ),
         })?;
-        let value = (ctx.env)(var)
-            .filter(|v| !v.trim().is_empty())
-            .ok_or_else(|| Unfollowable::Unprovided {
-                why: format!(
-                    "`{identifier}` resolves through {pack}, which sends a credential from \
+        let value = ctx.env.named(var).ok_or_else(|| Unfollowable::Unprovided {
+            why: format!(
+                "`{identifier}` resolves through {pack}, which sends a credential from \
                      {var}, and {var} is not set"
-                ),
-            })?;
+            ),
+        })?;
         if value.chars().any(char::is_control) {
             return Err(Unfollowable::Unprovided {
                 why: format!("{var} holds a control character, which no request can carry"),
@@ -392,7 +391,7 @@ mod tests {
                 bindings,
                 packs: &Enabled::default(),
                 contact: None,
-                env: &|_| None,
+                env: &Env::default(),
             },
         )
     }
@@ -577,11 +576,7 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
             }])
         }
 
-        fn plan(
-            packs: &Enabled,
-            contact: Option<&str>,
-            env: &dyn Fn(&str) -> Option<String>,
-        ) -> Result<Plan, Unfollowable> {
+        fn plan(packs: &Enabled, contact: Option<&str>, env: &Env) -> Result<Plan, Unfollowable> {
             super::super::resolve(
                 &loc("identifier", "doi:10.1167/tvst.8.5.14"),
                 &Context {
@@ -600,7 +595,7 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
                 "contact = \"required\"\nmin_interval = \"250ms\"\narchive = \"wayback\"\n\
                  auth = [{ env = \"CR_TOKEN\", header = \"Crossref-Plus-API-Token\", prefix = \"Bearer \" }]",
             );
-            let env = |k: &str| (k == "CR_TOKEN").then(|| "t0k".to_string());
+            let env = Env::of(&[("CR_TOKEN", "t0k")]);
             let got = plan(&packs, Some("ops@example.org"), &env).unwrap();
             assert_eq!(
                 got,
@@ -629,7 +624,7 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
         /// Refused before a request, so the publisher never sees an anonymous one.
         #[test]
         fn a_required_contact_that_is_not_set_is_refused_and_named() {
-            let err = plan(&enabled("contact = \"required\""), None, &|_| None).unwrap_err();
+            let err = plan(&enabled("contact = \"required\""), None, &Env::default()).unwrap_err();
             assert!(matches!(err, Unfollowable::Unprovided { .. }), "{err:?}");
             assert!(err.message().contains("YIDAM_CONTACT"), "{}", err.message());
             assert!(!err.is_benign());
@@ -638,11 +633,8 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
         #[test]
         fn a_credential_whose_variable_is_unset_is_refused_by_its_name() {
             let packs = enabled("auth = [{ env = \"BLS_KEY\", query = \"registrationkey\" }]");
-            for env in [
-                &(|_: &str| None) as &dyn Fn(&str) -> Option<String>,
-                &|_: &str| Some("  ".into()),
-            ] {
-                let err = plan(&packs, None, env).unwrap_err();
+            for env in [Env::default(), Env::of(&[("BLS_KEY", "  ")])] {
+                let err = plan(&packs, None, &env).unwrap_err();
                 assert!(matches!(err, Unfollowable::Unprovided { .. }), "{err:?}");
                 assert!(
                     err.message().contains("BLS_KEY is not set"),
@@ -661,7 +653,7 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
                    { env = \"CL_TOKEN\", header = \"Authorization\", prefix = \"Token \", host = \"www.courtlistener.com\" },\
                    { env = \"CR_TOKEN\", header = \"Crossref-Plus-API-Token\", host = \"api.crossref.org\" }]",
             );
-            let env = |k: &str| (k == "CR_TOKEN").then(|| "t0k".to_string());
+            let env = Env::of(&[("CR_TOKEN", "t0k")]);
             let Plan::Identifier { policy, .. } = plan(&packs, None, &env).unwrap() else {
                 panic!("an identifier plans as one");
             };
@@ -669,7 +661,7 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
             assert_eq!(sent, ["CR_TOKEN"]);
 
             // Its own host's credential is still required.
-            let err = plan(&packs, None, &|_| None).unwrap_err();
+            let err = plan(&packs, None, &Env::default()).unwrap_err();
             assert!(
                 err.message().contains("CR_TOKEN is not set"),
                 "{}",
@@ -682,7 +674,7 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
         #[test]
         fn a_bare_credential_name_is_refused_rather_than_sent_somewhere() {
             let packs = enabled("auth = [\"BLS_KEY\"]");
-            let env = |_: &str| Some("k".to_string());
+            let env = Env::of(&[("BLS_KEY", "k")]);
             let err = plan(&packs, None, &env).unwrap_err();
             assert!(matches!(err, Unfollowable::Refused { .. }), "{err:?}");
         }
@@ -690,7 +682,7 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
         #[test]
         fn a_blocked_publisher_is_refused_with_the_packs_reason() {
             let packs = enabled("blocked = \"Akamai answers 403 to any non-browser client\"");
-            let err = plan(&packs, Some("ops@example.org"), &|_| None).unwrap_err();
+            let err = plan(&packs, Some("ops@example.org"), &Env::default()).unwrap_err();
             assert!(matches!(err, Unfollowable::Refused { .. }), "{err:?}");
             assert!(err.message().contains("Akamai"), "{}", err.message());
             assert!(err.message().contains("kind: file"), "{}", err.message());
@@ -699,7 +691,7 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
         /// The contact goes on every request when it is set, required or not.
         #[test]
         fn an_optional_contact_is_still_sent_when_set() {
-            let got = plan(&enabled(""), Some("ops@example.org"), &|_| None).unwrap();
+            let got = plan(&enabled(""), Some("ops@example.org"), &Env::default()).unwrap();
             let Plan::Identifier {
                 policy, archive, ..
             } = got

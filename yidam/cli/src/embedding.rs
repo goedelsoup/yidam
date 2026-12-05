@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
 
+use crate::env::{self, Env};
+
 /// The model an index is built with when `.yidam/config.toml` names none.
 pub const DEFAULT_MODEL: &str = "Xenova/all-MiniLM-L6-v2";
 
@@ -230,12 +232,9 @@ pub fn supported_list(all: &[Variant]) -> String {
 /// when that library is missing; checking first turns the panic into an error, which `retrieve`
 /// already degrades on and `index-build` already reports.
 pub fn load(model: EmbeddingModel, runtime: &Runtime) -> Result<TextEmbedding> {
-    self::runtime()?;
+    self::runtime(runtime)?;
     Ok(TextEmbedding::try_new(runtime.options(model))?)
 }
-
-/// The environment variable fastembed reads for its cache when it is handed none.
-pub const CACHE_ENV: &str = "FASTEMBED_CACHE_DIR";
 
 /// The directory, under a corpus root, the model is cached in when nothing names one.
 ///
@@ -249,28 +248,20 @@ pub const DEFAULT_CACHE_DIR: &str = ".fastembed_cache";
 /// Where the embedding model is cached for the corpus at `root`.
 ///
 /// `[index] cache_dir` first, relative to `root` when it is relative; then
-/// [`CACHE_ENV`], read as fastembed reads it; then [`DEFAULT_CACHE_DIR`] under `root`. One
+/// `FASTEMBED_CACHE_DIR`, blank being unset; then [`DEFAULT_CACHE_DIR`] under `root`. One
 /// answer for every reader — `index-build`, a search, `model fetch` — because a cache one of
 /// them seeds and another does not look in is a download the second one still needs.
 ///
 /// `HF_HOME` is not read here, and still wins: fastembed prefers it to any directory it is
 /// handed. That is fastembed's precedence, documented beside the key rather than overridden.
-pub fn cache_dir(root: &Path, index: &crate::config::IndexConfig) -> PathBuf {
-    cache_dir_from(
-        root,
-        index.cache_dir.as_deref(),
-        std::env::var_os(CACHE_ENV),
-    )
+pub fn cache_dir(root: &Path, index: &crate::config::IndexConfig, env: &Env) -> PathBuf {
+    cache_dir_from(root, index.cache_dir.as_deref(), env)
 }
 
-fn cache_dir_from(
-    root: &Path,
-    configured: Option<&Path>,
-    env: Option<std::ffi::OsString>,
-) -> PathBuf {
-    match (configured, env) {
+fn cache_dir_from(root: &Path, configured: Option<&Path>, env: &Env) -> PathBuf {
+    match (configured, env.path(&env::FASTEMBED_CACHE_DIR)) {
         (Some(dir), _) => root.join(dir),
-        (None, Some(dir)) if !dir.is_empty() => PathBuf::from(dir),
+        (None, Some(dir)) => dir,
         (None, _) => root.join(DEFAULT_CACHE_DIR),
     }
 }
@@ -288,22 +279,33 @@ pub struct Runtime {
     pub session_options: BTreeMap<String, String>,
     /// `None` is fastembed's own choice, which is relative to the working directory.
     pub cache_dir: Option<PathBuf>,
+    /// `ORT_DYLIB_PATH`, read where the runtime is described so [`load`] reads no environment.
+    /// Only the one target that loads ONNX Runtime at run time uses it; `None` there is the
+    /// loader's own search for `libonnxruntime.dylib`.
+    pub ort_dylib: Option<PathBuf>,
+}
+
+/// The ONNX Runtime library `ORT_DYLIB_PATH` names, blank being unset.
+fn ort_dylib(env: &Env) -> Option<PathBuf> {
+    env.path(&env::ORT_DYLIB_PATH)
 }
 
 impl Runtime {
     /// What `index-build` embeds with: every key `[index]` declares.
-    pub(crate) fn from_config(root: &Path, index: &crate::config::IndexConfig) -> Self {
+    pub(crate) fn from_config(root: &Path, index: &crate::config::IndexConfig, env: &Env) -> Self {
         Self {
             threads: index.threads,
             session_options: index.session_options.clone(),
-            cache_dir: Some(cache_dir(root, index)),
+            cache_dir: Some(cache_dir(root, index, env)),
+            ort_dylib: ort_dylib(env),
         }
     }
 
     /// What a search embeds a query with: fastembed's defaults, reading the corpus's cache.
-    pub(crate) fn for_query(root: &Path, index: &crate::config::IndexConfig) -> Self {
+    pub(crate) fn for_query(root: &Path, index: &crate::config::IndexConfig, env: &Env) -> Self {
         Self {
-            cache_dir: Some(cache_dir(root, index)),
+            cache_dir: Some(cache_dir(root, index, env)),
+            ort_dylib: ort_dylib(env),
             ..Self::default()
         }
     }
@@ -385,7 +387,7 @@ where
 
 /// Every target but one links ONNX Runtime statically, so there is nothing to find.
 #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-fn runtime() -> Result<()> {
+fn runtime(_runtime: &Runtime) -> Result<()> {
     Ok(())
 }
 
@@ -396,11 +398,11 @@ fn runtime() -> Result<()> {
 /// rather than becoming `ort`'s `expect`. Its version check is the one that matters: fastembed
 /// asks for ONNX Runtime API 24, so an older library is refused here by name.
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-fn runtime() -> Result<()> {
-    let path = std::env::var("ORT_DYLIB_PATH")
-        .ok()
-        .filter(|p| !p.is_empty())
-        .unwrap_or_else(|| "libonnxruntime.dylib".to_string());
+fn runtime(runtime: &Runtime) -> Result<()> {
+    let path = runtime
+        .ort_dylib
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("libonnxruntime.dylib"));
     match ort::init_from(&path) {
         Ok(_environment) => Ok(()),
         Err(e) => Err(anyhow::anyhow!(
@@ -717,7 +719,7 @@ mod tests {
         let index: crate::config::IndexConfig =
             toml::from_str("threads = 0\nsession_options = { \"mlas.disable_kleidiai\" = \"1\" }")
                 .unwrap();
-        let runtime = Runtime::from_config(Path::new("/corpus"), &index);
+        let runtime = Runtime::from_config(Path::new("/corpus"), &index, &Env::default());
         let options = runtime.options(EmbeddingModel::AllMiniLML6V2);
         assert_eq!(options.intra_threads, Some(0));
         assert_eq!(
@@ -730,42 +732,80 @@ mod tests {
         );
     }
 
+    /// `ORT_DYLIB_PATH` is read where the runtime is described (#2241), on every target, so
+    /// the one that loads the library at run time is handed a path and reads no environment.
+    #[test]
+    fn the_runtime_library_is_read_from_the_environment_handed_in() {
+        let set = Env::of(&[(env::ORT_DYLIB_PATH.name, " /opt/ort/libonnxruntime.dylib ")]);
+        assert_eq!(
+            ort_dylib(&set),
+            Some(PathBuf::from("/opt/ort/libonnxruntime.dylib"))
+        );
+        assert_eq!(ort_dylib(&Env::default()), None);
+        for blank in ["", "  "] {
+            let env = Env::of(&[(env::ORT_DYLIB_PATH.name, blank)]);
+            assert_eq!(ort_dylib(&env), None, "{blank:?}");
+        }
+    }
+
+    /// Both constructors carry it, and the cache with it, from one environment.
+    #[test]
+    fn both_runtimes_carry_the_library_and_the_cache() {
+        let root = Path::new("/corpus");
+        let index = crate::config::IndexConfig::default();
+        let env = Env::of(&[
+            (env::ORT_DYLIB_PATH.name, "/opt/ort/lib.dylib"),
+            (env::FASTEMBED_CACHE_DIR.name, "/models"),
+        ]);
+        for runtime in [
+            Runtime::from_config(root, &index, &env),
+            Runtime::for_query(root, &index, &env),
+        ] {
+            assert_eq!(runtime.ort_dylib, Some(PathBuf::from("/opt/ort/lib.dylib")));
+            assert_eq!(runtime.cache_dir, Some(PathBuf::from("/models")));
+        }
+        let bare = Runtime::for_query(root, &index, &Env::default());
+        assert_eq!(bare.ort_dylib, None);
+        assert_eq!(bare.cache_dir, Some(root.join(DEFAULT_CACHE_DIR)));
+    }
+
     /// The cache resolves from the corpus root, never the working directory (#1516): a
     /// configured relative path is under the root, an absolute one is itself, and with
     /// nothing configured the environment is read before the root's `.fastembed_cache`.
     #[test]
     fn the_cache_is_found_from_the_corpus_root() {
         let root = Path::new("/corpus");
+        let none = Env::default();
+        let set = Env::of(&[(env::FASTEMBED_CACHE_DIR.name, " /env ")]);
         assert_eq!(
-            cache_dir_from(root, None, None),
+            cache_dir_from(root, None, &none),
             PathBuf::from("/corpus/.fastembed_cache")
         );
         assert_eq!(
-            cache_dir_from(root, Some(Path::new("models")), Some("/env".into())),
+            cache_dir_from(root, Some(Path::new("models")), &set),
             PathBuf::from("/corpus/models"),
             "the config key beats the environment"
         );
         assert_eq!(
-            cache_dir_from(root, Some(Path::new("/shared/models")), None),
+            cache_dir_from(root, Some(Path::new("/shared/models")), &none),
             PathBuf::from("/shared/models")
         );
         assert_eq!(
-            cache_dir_from(root, None, Some("/env".into())),
-            PathBuf::from("/env")
+            cache_dir_from(root, None, &set),
+            PathBuf::from("/env"),
+            "read trimmed"
         );
-        assert_eq!(
-            cache_dir_from(root, None, Some("".into())),
-            PathBuf::from("/corpus/.fastembed_cache"),
-            "an empty variable names nothing"
-        );
-
-        let index: crate::config::IndexConfig = toml::from_str("cache_dir = \"models\"").unwrap();
-        let options = Runtime::for_query(root, &index).options(EmbeddingModel::AllMiniLML6V2);
-        assert_eq!(options.cache_dir, PathBuf::from("/corpus/models"));
-        assert_eq!(
-            options.intra_threads, None,
-            "a query takes fastembed's runtime"
-        );
+        for blank in ["", "  "] {
+            assert_eq!(
+                cache_dir_from(
+                    root,
+                    None,
+                    &Env::of(&[(env::FASTEMBED_CACHE_DIR.name, blank)])
+                ),
+                PathBuf::from("/corpus/.fastembed_cache"),
+                "a blank variable names nothing"
+            );
+        }
     }
 
     /// Absent keys leave fastembed's defaults alone, so a corpus that sets nothing builds the

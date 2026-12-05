@@ -509,8 +509,9 @@ impl Retrieval {
 pub(crate) fn load(
     root: &std::path::Path,
     model: &DomainModel,
+    env: &crate::env::Env,
 ) -> Result<(Retrieval, Option<String>)> {
-    if let Some(state) = remote_state(root, model)? {
+    if let Some(state) = remote_state(root, model, env)? {
         // `None`, not a guess. The commit a remote index was built at is on the records
         // themselves and reading it would cost a round trip at startup, on a path that may
         // never search. The MCP contract's `stale` is a tri-state for exactly this: the
@@ -523,7 +524,7 @@ pub(crate) fn load(
             .and_then(indexed_commit);
         return Ok((Retrieval::Remote(Box::new(state)), local));
     }
-    load_local(root, model)
+    load_local(root, model, env)
 }
 
 /// Build the remote state, or `None` when this corpus declares no remote index.
@@ -531,6 +532,7 @@ pub(crate) fn load(
 fn remote_state(
     root: &std::path::Path,
     model: &DomainModel,
+    env: &crate::env::Env,
 ) -> Result<Option<remote::RemoteState>> {
     use anyhow::Context;
 
@@ -566,10 +568,8 @@ fn remote_state(
         .unwrap_or_else(|| crate::embedding::DEFAULT_MODEL.to_string());
     let model_file = local.map(|c| c.model_file.clone());
 
-    let creds = crate::vault::creds::resolve_scope(&crate::vault::creds::index_scope(), |k| {
-        std::env::var(k).ok()
-    })
-    .context("the remote index declared in `[index.remote]` needs credentials")?;
+    let creds = crate::vault::creds::resolve_scope(&crate::vault::creds::index_scope(), env)
+        .context("the remote index declared in `[index.remote]` needs credentials")?;
 
     Ok(Some(remote::RemoteState {
         index: index.clone(),
@@ -580,7 +580,7 @@ fn remote_state(
         embedder: std::cell::RefCell::new(None),
         space: std::cell::RefCell::new(None),
         classes_are_path_derived: std::cell::Cell::new(false),
-        runtime: crate::embedding::Runtime::for_query(root, &config.index),
+        runtime: crate::embedding::Runtime::for_query(root, &config.index, env),
     }))
 }
 
@@ -588,12 +588,17 @@ fn remote_state(
 pub(crate) fn load(
     root: &std::path::Path,
     model: &DomainModel,
+    env: &crate::env::Env,
 ) -> Result<(Retrieval, Option<String>)> {
-    load_local(root, model)
+    load_local(root, model, env)
 }
 
 #[cfg(feature = "vector-read")]
-fn load_local(root: &std::path::Path, model: &DomainModel) -> Result<(Retrieval, Option<String>)> {
+fn load_local(
+    root: &std::path::Path,
+    model: &DomainModel,
+    env: &crate::env::Env,
+) -> Result<(Retrieval, Option<String>)> {
     use crate::embed_config::EmbedConfig;
     use crate::model::index_rows;
 
@@ -601,9 +606,9 @@ fn load_local(root: &std::path::Path, model: &DomainModel) -> Result<(Retrieval,
     // validator's to report, not a reason to stop answering: the default cache is what this
     // path read before the key existed (#1516).
     let runtime = crate::config::load_yidam_config(root)
-        .map(|c| crate::embedding::Runtime::for_query(root, &c.index))
+        .map(|c| crate::embedding::Runtime::for_query(root, &c.index, env))
         .unwrap_or_else(|_| {
-            crate::embedding::Runtime::for_query(root, &crate::config::IndexConfig::default())
+            crate::embedding::Runtime::for_query(root, &crate::config::IndexConfig::default(), env)
         });
 
     match &model.index {
@@ -638,6 +643,7 @@ fn load_local(root: &std::path::Path, model: &DomainModel) -> Result<(Retrieval,
 pub(crate) fn load(
     _root: &std::path::Path,
     model: &DomainModel,
+    _env: &crate::env::Env,
 ) -> Result<(Retrieval, Option<String>)> {
     match &model.index {
         // An index is on disk and this build cannot read it. Not `NoIndex`: the repair is

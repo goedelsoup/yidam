@@ -36,6 +36,7 @@ use super::record;
 use super::superseded;
 use super::transport::{self, Policy, Session};
 use crate::cmd::operational::{Commit, Writer};
+use crate::env::Env;
 use crate::parse::{parse_frontmatter, ArtifactOrigin, CatalogArtifact, CatalogLocation};
 use crate::paths::yidam_catalog_dir;
 use crate::sources::manifest::Paginate;
@@ -838,7 +839,7 @@ fn nothing_to_archive(planned: usize, looked: usize, urls: bool, waiting: usize)
 
 pub fn fetch(opts: &FetchOptions) -> Result<()> {
     let root = crate::paths::working_root()?;
-    let out = fetch_in(&root, opts, &mut Writer::WorkingTree)?;
+    let out = fetch_in(&root, opts, &mut Writer::WorkingTree, &Env::process())?;
     // A refusal is a finding: recorded, not retried, and the run says so in its exit code.
     let passed = !out.iter().any(EntryOutcome::was_refused);
     crate::report::gate(
@@ -856,14 +857,14 @@ pub(crate) fn fetch_in(
     root: &Path,
     opts: &FetchOptions,
     writer: &mut Writer,
+    env: &Env,
 ) -> Result<Vec<EntryOutcome>> {
     let root = root.to_path_buf();
     let catalog = yidam_catalog_dir(&root);
     let entries = select(&catalog, opts.entry.as_deref())?;
     let vaults = crate::vault::resolve(&crate::config::load_yidam_config(&root)?.vault, &root)?;
-    let cache = Cache::resolve(|k| std::env::var(k).ok())?;
-    let env = |k: &str| std::env::var(k).ok();
-    let contact = transport::contact(&env).map_err(anyhow::Error::msg)?;
+    let cache = Cache::resolve(env)?;
+    let contact = transport::contact(env).map_err(anyhow::Error::msg)?;
     let packs = Enabled::load(&root)?;
     // The archive's own spacing and contact come from the pack that declares `wayback:`, so a
     // run with `--archive` and no such pack is refused before it asks anything.
@@ -891,7 +892,7 @@ pub(crate) fn fetch_in(
         bindings: &opts.bind,
         packs: &packs,
         contact: contact.as_deref(),
-        env: &env,
+        env,
     };
     let mut net = Network {
         session: Session::new(),
@@ -1327,7 +1328,7 @@ mod tests {
             bindings: &o.bind,
             packs: &Enabled::default(),
             contact: None,
-            env: &|_| None,
+            env: &Env::default(),
         };
         plan_locations(locs, &ctx, o)
     }

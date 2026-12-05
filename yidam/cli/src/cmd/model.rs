@@ -81,8 +81,9 @@ fn fetch(root: Option<&Path>, from: Option<&Path>, model: Option<String>) -> Res
         .or_else(|| cfg.index.model.clone())
         .unwrap_or_else(|| DEFAULT_MODEL.to_string());
     let (embedding_model, _, _) = embedding::resolve_model(&name)?;
-    let runtime = Runtime::for_query(&root, &cfg.index);
-    let cache = effective_cache(&runtime, std::env::var_os("HF_HOME"));
+    let env = crate::env::Env::process();
+    let runtime = Runtime::for_query(&root, &cfg.index, &env);
+    let cache = effective_cache(&runtime, env.path(&crate::env::HF_HOME));
 
     match from {
         Some(source) => {
@@ -115,12 +116,9 @@ fn fetch(root: Option<&Path>, from: Option<&Path>, model: Option<String>) -> Res
 
 /// Where fastembed will actually read: `$HF_HOME` beats any directory it is handed.
 #[cfg(feature = "vector-read")]
-fn effective_cache(
-    runtime: &crate::embedding::Runtime,
-    hf_home: Option<std::ffi::OsString>,
-) -> PathBuf {
+fn effective_cache(runtime: &crate::embedding::Runtime, hf_home: Option<PathBuf>) -> PathBuf {
     match hf_home {
-        Some(home) => PathBuf::from(home),
+        Some(home) => home,
         None => runtime
             .cache_dir
             .clone()

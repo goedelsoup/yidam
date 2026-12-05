@@ -39,6 +39,7 @@ use anyhow::{bail, Result};
 
 use super::sigv4::Credentials;
 use super::web_identity::{Lease, WebIdentity};
+use crate::env::{self, Env};
 
 /// The vault whose name licenses the `AWS_*` fallback.
 const AMBIENT_VAULT: &str = super::config::DEFAULT_VAULT;
@@ -50,7 +51,8 @@ const AMBIENT_VAULT: &str = super::config::DEFAULT_VAULT;
 /// unconfigurable.
 pub fn env_prefix(vault: &str) -> String {
     format!(
-        "YIDAM_VAULT_{}_",
+        "{}{}_",
+        env::VAULT_PREFIX,
         vault.to_ascii_uppercase().replace('-', "_")
     )
 }
@@ -107,7 +109,7 @@ pub fn vault_scope(vault: &str) -> Scope {
 /// audience than its shell says so.
 pub fn index_scope() -> Scope {
     Scope {
-        prefix: "YIDAM_INDEX_".to_string(),
+        prefix: env::INDEX_PREFIX.to_string(),
         label: "the remote index".to_string(),
         ambient: true,
         isolation_note: None,
@@ -116,11 +118,11 @@ pub fn index_scope() -> Scope {
 
 /// Resolve the credentials for one vault.
 ///
-/// `lookup` is passed rather than read so this is testable without setting process-wide
+/// `env` is passed rather than read so this is testable without setting process-wide
 /// variables, which parallel tests cannot do independently. Production hands it
-/// [`std::env::var`].
-pub fn resolve(vault: &str, lookup: impl Fn(&str) -> Option<String>) -> Result<Provider> {
-    resolve_scope(&vault_scope(vault), lookup)
+/// [`Env::process`].
+pub fn resolve(vault: &str, env: &Env) -> Result<Provider> {
+    resolve_scope(&vault_scope(vault), env)
 }
 
 /// Where one scope's credentials come from: keys in the environment, or a role to assume with
@@ -236,8 +238,8 @@ fn unix_now() -> u64 {
 /// 3 before 4 is the AWS SDKs' own order. A scope's own role and own keys together are
 /// refused: the two name different principals, and picking one silently is the guess the
 /// half-pair rule below already declines to make.
-pub fn resolve_scope(scope: &Scope, lookup: impl Fn(&str) -> Option<String>) -> Result<Provider> {
-    let get = |k: &str| lookup(k).filter(|v| !v.trim().is_empty());
+pub fn resolve_scope(scope: &Scope, env: &Env) -> Result<Provider> {
+    let get = |k: &str| env.named(k);
     let prefix = &scope.prefix;
     let label = &scope.label;
 
@@ -254,7 +256,7 @@ pub fn resolve_scope(scope: &Scope, lookup: impl Fn(&str) -> Option<String>) -> 
         );
     }
 
-    let own_role = role(scope, prefix, &get)?;
+    let own_role = role(scope, prefix, env)?;
     match (own_role, own_id, own_secret) {
         (Some(_), Some(_), _) => bail!(
             "{label} has both a role and keys in the environment.\n  \
@@ -275,17 +277,20 @@ pub fn resolve_scope(scope: &Scope, lookup: impl Fn(&str) -> Option<String>) -> 
     }
 
     if scope.ambient {
-        if let (Some(id), Some(secret)) = (get("AWS_ACCESS_KEY_ID"), get("AWS_SECRET_ACCESS_KEY")) {
+        if let (Some(id), Some(secret)) = (
+            get(env::AWS_ACCESS_KEY_ID.name),
+            get(env::AWS_SECRET_ACCESS_KEY.name),
+        ) {
             return Ok(Provider::new(Source::Keys {
                 creds: Credentials {
                     access_key_id: id,
                     secret_access_key: secret,
-                    session_token: get("AWS_SESSION_TOKEN"),
+                    session_token: get(env::AWS_SESSION_TOKEN.name),
                 },
-                prefix: "AWS_".into(),
+                prefix: env::AWS_PREFIX.into(),
             }));
         }
-        if let Some(w) = role(scope, "AWS_", &get)? {
+        if let Some(w) = role(scope, env::AWS_PREFIX, env)? {
             return Ok(Provider::new(Source::WebIdentity(w)));
         }
         bail!(
@@ -311,11 +316,8 @@ pub fn resolve_scope(scope: &Scope, lookup: impl Fn(&str) -> Option<String>) -> 
 ///
 /// The file is checked here and read only at exchange time. Here, so `doctor` can say a
 /// token is missing without a network call; not read, because the kubelet rotates it.
-fn role(
-    scope: &Scope,
-    prefix: &str,
-    get: &dyn Fn(&str) -> Option<String>,
-) -> Result<Option<WebIdentity>> {
+fn role(scope: &Scope, prefix: &str, env: &Env) -> Result<Option<WebIdentity>> {
+    let get = |k: &str| env.named(k);
     let role_var = format!("{prefix}ROLE_ARN");
     let file_var = format!("{prefix}WEB_IDENTITY_TOKEN_FILE");
     let (role_arn, file) = match (get(&role_var), get(&file_var)) {
@@ -327,7 +329,7 @@ fn role(
             scope.label
         ),
     };
-    let token_file = PathBuf::from(file.trim());
+    let token_file = PathBuf::from(file);
     if !token_file.is_file() {
         bail!(
             "{} names a web identity token at {}, and there is no file there.\n  \
@@ -340,10 +342,10 @@ fn role(
     let session_name = get(&format!("{prefix}ROLE_SESSION_NAME"))
         .unwrap_or_else(|| format!("yidam-{}", unix_now()));
     Ok(Some(WebIdentity {
-        role_arn: role_arn.trim().to_string(),
+        role_arn,
         token_file,
         session_name,
-        sts_endpoint: super::web_identity::sts_endpoint(get),
+        sts_endpoint: super::web_identity::sts_endpoint(env)?,
         role_var,
     }))
 }
@@ -352,21 +354,16 @@ fn role(
 mod tests {
     use super::*;
     use crate::vault::web_identity::REFRESH_BEFORE;
-    use std::collections::HashMap;
 
-    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-        let m: HashMap<String, String> = pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        move |k: &str| m.get(k).cloned()
+    fn env(pairs: &[(&str, &str)]) -> Env {
+        Env::of(pairs)
     }
 
     #[test]
     fn a_vaults_own_variables_are_used() {
         let c = resolve(
             "sources",
-            env(&[
+            &env(&[
                 ("YIDAM_VAULT_SOURCES_ACCESS_KEY_ID", "AKIA_OWN"),
                 ("YIDAM_VAULT_SOURCES_SECRET_ACCESS_KEY", "s3cret"),
                 ("YIDAM_VAULT_SOURCES_SESSION_TOKEN", "tok"),
@@ -387,7 +384,7 @@ mod tests {
         );
         let c = resolve(
             "licensed-sources",
-            env(&[
+            &env(&[
                 ("YIDAM_VAULT_LICENSED_SOURCES_ACCESS_KEY_ID", "A"),
                 ("YIDAM_VAULT_LICENSED_SOURCES_SECRET_ACCESS_KEY", "B"),
             ]),
@@ -402,7 +399,7 @@ mod tests {
     fn default_falls_back_to_the_ambient_aws_variables() {
         let c = resolve(
             "default",
-            env(&[
+            &env(&[
                 ("AWS_ACCESS_KEY_ID", "AKIA_AMBIENT"),
                 ("AWS_SECRET_ACCESS_KEY", "s3cret"),
             ]),
@@ -419,7 +416,7 @@ mod tests {
     fn a_vaults_own_variables_outrank_the_ambient_ones() {
         let c = resolve(
             "default",
-            env(&[
+            &env(&[
                 ("YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID", "AKIA_OWN"),
                 ("YIDAM_VAULT_DEFAULT_SECRET_ACCESS_KEY", "s"),
                 ("AWS_ACCESS_KEY_ID", "AKIA_AMBIENT"),
@@ -437,7 +434,7 @@ mod tests {
     fn a_non_default_vault_does_not_inherit_the_ambient_variables() {
         let err = resolve(
             "sources",
-            env(&[
+            &env(&[
                 ("AWS_ACCESS_KEY_ID", "AKIA_AMBIENT"),
                 ("AWS_SECRET_ACCESS_KEY", "s3cret"),
             ]),
@@ -458,7 +455,7 @@ mod tests {
     fn half_a_credential_pair_is_reported_rather_than_fallen_through() {
         let err = resolve(
             "default",
-            env(&[
+            &env(&[
                 ("YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID", "AKIA_OWN"),
                 ("AWS_ACCESS_KEY_ID", "AKIA_AMBIENT"),
                 ("AWS_SECRET_ACCESS_KEY", "s"),
@@ -476,7 +473,7 @@ mod tests {
     fn empty_variables_are_not_credentials() {
         let err = resolve(
             "default",
-            env(&[("AWS_ACCESS_KEY_ID", "  "), ("AWS_SECRET_ACCESS_KEY", "")]),
+            &env(&[("AWS_ACCESS_KEY_ID", "  "), ("AWS_SECRET_ACCESS_KEY", "")]),
         )
         .map(|_| ())
         .unwrap_err()
@@ -488,7 +485,7 @@ mod tests {
     fn the_remote_index_uses_its_own_variables_first() {
         let c = resolve_scope(
             &index_scope(),
-            env(&[
+            &env(&[
                 ("YIDAM_INDEX_ACCESS_KEY_ID", "AKIA_INDEX"),
                 ("YIDAM_INDEX_SECRET_ACCESS_KEY", "s"),
                 ("YIDAM_INDEX_SESSION_TOKEN", "tok"),
@@ -509,7 +506,7 @@ mod tests {
     fn the_remote_index_may_inherit_the_ambient_variables() {
         let c = resolve_scope(
             &index_scope(),
-            env(&[
+            &env(&[
                 ("AWS_ACCESS_KEY_ID", "AKIA_AMBIENT"),
                 ("AWS_SECRET_ACCESS_KEY", "s"),
             ]),
@@ -523,7 +520,7 @@ mod tests {
         // different on purpose and this is where that is visible.
         assert!(resolve(
             "sources",
-            env(&[
+            &env(&[
                 ("AWS_ACCESS_KEY_ID", "AKIA_AMBIENT"),
                 ("AWS_SECRET_ACCESS_KEY", "s"),
             ]),
@@ -533,7 +530,7 @@ mod tests {
 
     #[test]
     fn the_remote_index_names_its_own_variables_when_it_has_none() {
-        let err = resolve_scope(&index_scope(), env(&[]))
+        let err = resolve_scope(&index_scope(), &env(&[]))
             .map(|_| ())
             .unwrap_err()
             .to_string();
@@ -544,7 +541,7 @@ mod tests {
 
     #[test]
     fn with_nothing_set_the_message_names_both_variables_it_wants() {
-        let err = resolve("default", env(&[]))
+        let err = resolve("default", &env(&[]))
             .map(|_| ())
             .unwrap_err()
             .to_string();
@@ -588,7 +585,7 @@ mod tests {
         let (_d, file) = token();
         let p = resolve(
             "sources",
-            env(&[
+            &env(&[
                 (
                     "YIDAM_VAULT_SOURCES_ROLE_ARN",
                     "arn:aws:iam::1:role/sources",
@@ -620,7 +617,7 @@ mod tests {
         let (_d, file) = token();
         let err = resolve(
             "sources",
-            env(&[
+            &env(&[
                 ("AWS_ROLE_ARN", "arn:aws:iam::1:role/pod"),
                 ("AWS_WEB_IDENTITY_TOKEN_FILE", &file),
             ]),
@@ -637,7 +634,7 @@ mod tests {
         let (_d, file) = token();
         let p = resolve(
             "default",
-            env(&[
+            &env(&[
                 ("AWS_ROLE_ARN", "arn:aws:iam::1:role/pod"),
                 ("AWS_WEB_IDENTITY_TOKEN_FILE", &file),
             ]),
@@ -669,7 +666,7 @@ mod tests {
         ];
         let with = |sets: &[&[(&str, &str)]]| {
             let all: Vec<(&str, &str)> = sets.iter().flat_map(|s| s.iter().copied()).collect();
-            resolve("default", env(&all)).unwrap()
+            resolve("default", &env(&all)).unwrap()
         };
 
         let p = with(&[&own_role, &ambient_keys, &ambient_role]);
@@ -687,7 +684,7 @@ mod tests {
         let (_d, file) = token();
         let err = resolve(
             "sources",
-            env(&[
+            &env(&[
                 ("YIDAM_VAULT_SOURCES_ROLE_ARN", "arn:aws:iam::1:role/r"),
                 ("YIDAM_VAULT_SOURCES_WEB_IDENTITY_TOKEN_FILE", &file),
                 ("YIDAM_VAULT_SOURCES_ACCESS_KEY_ID", "A"),
@@ -706,7 +703,7 @@ mod tests {
     fn half_a_role_is_reported_rather_than_fallen_through() {
         let err = resolve(
             "default",
-            env(&[
+            &env(&[
                 ("YIDAM_VAULT_DEFAULT_ROLE_ARN", "arn:aws:iam::1:role/r"),
                 ("AWS_ACCESS_KEY_ID", "AKIA_AMBIENT"),
                 ("AWS_SECRET_ACCESS_KEY", "s"),
@@ -728,7 +725,7 @@ mod tests {
     fn a_token_file_that_is_not_there_is_reported_at_resolution() {
         let err = resolve(
             "default",
-            env(&[
+            &env(&[
                 ("AWS_ROLE_ARN", "arn:aws:iam::1:role/r"),
                 ("AWS_WEB_IDENTITY_TOKEN_FILE", "/nonexistent/yidam/token"),
             ]),
@@ -745,7 +742,7 @@ mod tests {
         let (_d, file) = token();
         let p = resolve_scope(
             &index_scope(),
-            env(&[
+            &env(&[
                 ("YIDAM_INDEX_ROLE_ARN", "arn:aws:iam::1:role/index"),
                 ("YIDAM_INDEX_WEB_IDENTITY_TOKEN_FILE", &file),
                 ("AWS_ROLE_ARN", "arn:aws:iam::1:role/pod"),
@@ -756,7 +753,7 @@ mod tests {
         assert_eq!(role_of(&p).1, "YIDAM_INDEX_ROLE_ARN");
         let p = resolve_scope(
             &index_scope(),
-            env(&[
+            &env(&[
                 ("AWS_ROLE_ARN", "arn:aws:iam::1:role/pod"),
                 ("AWS_WEB_IDENTITY_TOKEN_FILE", &file),
             ]),
@@ -788,7 +785,7 @@ mod tests {
         let (_d, file) = token();
         let mut p = resolve(
             "default",
-            env(&[
+            &env(&[
                 ("AWS_ROLE_ARN", "arn:aws:iam::1:role/pod"),
                 ("AWS_WEB_IDENTITY_TOKEN_FILE", &file),
             ]),

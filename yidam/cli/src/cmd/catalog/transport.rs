@@ -54,7 +54,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::sources::endpoint::{host_of, CONTACT_VAR};
+use crate::env::{Env, CONTACT};
+use crate::sources::endpoint::host_of;
 use crate::sources::manifest::Place;
 
 /// The Wayback Machine's availability API: a read, which finds the capture nearest a time.
@@ -108,21 +109,18 @@ pub struct Policy {
 }
 
 /// `YIDAM_CONTACT`, if set, or why it cannot go in a header.
-pub fn contact(env: &dyn Fn(&str) -> Option<String>) -> Result<Option<String>, String> {
-    let Some(raw) = env(CONTACT_VAR) else {
+pub fn contact(env: &Env) -> Result<Option<String>, String> {
+    let Some(v) = env.string(&CONTACT).map_err(|e| e.to_string())? else {
         return Ok(None);
     };
-    let v = raw.trim();
-    if v.is_empty() {
-        return Ok(None);
-    }
     if v.chars().any(char::is_control) || !v.is_ascii() {
         return Err(format!(
-            "{CONTACT_VAR} holds a character a User-Agent header cannot carry; set it to an \
-             email address or a URL"
+            "{} holds a character a User-Agent header cannot carry; set it to an email \
+             address or a URL",
+            CONTACT.name
         ));
     }
-    Ok(Some(v.to_string()))
+    Ok(Some(v))
 }
 
 /// The User-Agent every request sends.
@@ -650,13 +648,8 @@ mod tests {
         assert!(err.contains("kind: file"), "{err}");
     }
 
-    fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
-        move |k| {
-            pairs
-                .iter()
-                .find(|(n, _)| *n == k)
-                .map(|(_, v)| (*v).to_string())
-        }
+    fn env(pairs: &[(&str, &str)]) -> Env {
+        Env::of(pairs)
     }
 
     #[test]
@@ -670,12 +663,12 @@ mod tests {
     #[test]
     fn a_contact_is_read_trimmed_and_refused_if_a_header_cannot_carry_it() {
         assert_eq!(
-            contact(&env(&[(CONTACT_VAR, " ops@example.org ")])),
+            contact(&env(&[(CONTACT.name, " ops@example.org ")])),
             Ok(Some("ops@example.org".into()))
         );
-        assert_eq!(contact(&env(&[(CONTACT_VAR, "  ")])), Ok(None));
+        assert_eq!(contact(&env(&[(CONTACT.name, "  ")])), Ok(None));
         assert_eq!(contact(&env(&[])), Ok(None));
-        assert!(contact(&env(&[(CONTACT_VAR, "a\r\nX-Injected: 1")])).is_err());
+        assert!(contact(&env(&[(CONTACT.name, "a\r\nX-Injected: 1")])).is_err());
     }
 
     fn query_key(v: &str) -> Credential {

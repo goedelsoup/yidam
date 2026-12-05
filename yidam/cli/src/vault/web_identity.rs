@@ -31,6 +31,7 @@ use anyhow::{anyhow, Context, Result};
 
 use super::retry::{self, Attempt, Failed, Fault};
 use super::sigv4::Credentials;
+use crate::env::{self, Env};
 
 /// How long before expiry a lease is exchanged again. Long enough that a request signed just
 /// before the line still arrives in time, and the margin the AWS SDKs use.
@@ -66,15 +67,18 @@ impl Lease {
 /// Read for every scope, a second vault's included. None of these says *who* a pod is, only
 /// where to ask, so reading them crosses no boundary. EKS's webhook sets `AWS_REGION`, and a
 /// regional endpoint is what an STS interface endpoint, and `[cluster.egress] sts`, serves.
-pub fn sts_endpoint(lookup: &dyn Fn(&str) -> Option<String>) -> String {
-    let get = |k: &str| lookup(k).filter(|v| !v.trim().is_empty());
-    if let Some(e) = get("AWS_ENDPOINT_URL_STS") {
-        return e.trim().trim_end_matches('/').to_string();
+pub fn sts_endpoint(env: &Env) -> Result<String> {
+    if let Some(e) = env.string(&env::AWS_ENDPOINT_URL_STS)? {
+        return Ok(e.trim_end_matches('/').to_string());
     }
-    match get("AWS_REGION").or_else(|| get("AWS_DEFAULT_REGION")) {
-        Some(r) => format!("https://sts.{}.amazonaws.com", r.trim()),
+    let region = match env.string(&env::AWS_REGION)? {
+        Some(r) => Some(r),
+        None => env.string(&env::AWS_DEFAULT_REGION)?,
+    };
+    Ok(match region {
+        Some(r) => format!("https://sts.{r}.amazonaws.com"),
         None => "https://sts.amazonaws.com".to_string(),
-    }
+    })
 }
 
 /// The form body of one `AssumeRoleWithWebIdentity` call. `DurationSeconds` is left to the
@@ -223,14 +227,9 @@ fn unix_from_iso8601(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
-    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-        let m: HashMap<String, String> = pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        move |k: &str| m.get(k).cloned()
+    fn env(pairs: &[(&str, &str)]) -> Env {
+        Env::of(pairs)
     }
 
     const OK: &str = r#"<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
@@ -333,21 +332,26 @@ mod tests {
             sts_endpoint(&env(&[
                 ("AWS_ENDPOINT_URL_STS", "http://127.0.0.1:9/"),
                 ("AWS_REGION", "eu-west-1")
-            ])),
+            ]))
+            .unwrap(),
             "http://127.0.0.1:9"
         );
         assert_eq!(
-            sts_endpoint(&env(&[("AWS_DEFAULT_REGION", "us-east-2")])),
+            sts_endpoint(&env(&[("AWS_DEFAULT_REGION", "us-east-2")])).unwrap(),
             "https://sts.us-east-2.amazonaws.com"
         );
         assert_eq!(
             sts_endpoint(&env(&[
                 ("AWS_REGION", "eu-west-1"),
                 ("AWS_DEFAULT_REGION", "x")
-            ])),
+            ]))
+            .unwrap(),
             "https://sts.eu-west-1.amazonaws.com"
         );
-        assert_eq!(sts_endpoint(&env(&[])), "https://sts.amazonaws.com");
+        assert_eq!(
+            sts_endpoint(&env(&[])).unwrap(),
+            "https://sts.amazonaws.com"
+        );
     }
 
     #[test]

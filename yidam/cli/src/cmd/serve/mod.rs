@@ -385,7 +385,8 @@ impl ServerState {
             })
             .collect();
 
-        let (retrieval, indexed_commit) = crate::retrieval::load(root, &model)?;
+        let (retrieval, indexed_commit) =
+            crate::retrieval::load(root, &model, &crate::env::Env::process())?;
         let index_source = retrieval.index_source(&model);
         let index_dir = model.index.as_ref().map(|i| i.dir.clone());
 
@@ -575,11 +576,6 @@ pub(crate) struct ActDecision {
     pub act: bool,
     pub withheld: Option<String>,
 }
-
-/// The environment variable a bearer token is read from (#939).
-///
-/// Outside the `serve-http` gate: a step's process is denied it in every build (#2237).
-pub(crate) const TOKEN_VAR: &str = "YIDAM_SERVE_TOKEN";
 
 /// The committer a commit written here would carry, or `None` where git names none.
 ///
@@ -909,7 +905,7 @@ pub fn serve_mcp_http(
     // Before the corpus loads: a bind that is not an address and a token that cannot be read
     // are mistakes in the command, and the operator should hear about them before a walk.
     let ip = http::bind_address(bind)?;
-    let token = http::token_source(|k| std::env::var(k).ok(), token_file)?;
+    let token = http::token_source(&crate::env::Env::process(), token_file)?;
     let auth = authentication(token, oauth)?;
     let unpacked = match (bundle, root) {
         (Some(_), Some(root)) => anyhow::bail!(

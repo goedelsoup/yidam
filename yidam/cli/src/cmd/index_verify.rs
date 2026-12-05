@@ -195,9 +195,10 @@ fn read_remote_config(root: Option<&Path>) -> Result<EmbedConfig> {
         "this corpus declares no `[index.remote]`, so there is no remote index to verify",
     )?;
     let remote = crate::s3vectors::RemoteIndex::resolve(declared)?;
-    let creds = crate::vault::creds::resolve_scope(&crate::vault::creds::index_scope(), |k| {
-        std::env::var(k).ok()
-    })?;
+    let creds = crate::vault::creds::resolve_scope(
+        &crate::vault::creds::index_scope(),
+        &crate::env::Env::process(),
+    )?;
     let client = crate::s3vectors::transport::Client::new(remote.clone(), creds)?;
     let session = crate::s3vectors::ops::Session::new(&client);
 

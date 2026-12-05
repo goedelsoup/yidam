@@ -668,7 +668,7 @@ pub(crate) fn read_cycle(root: &Path, strict: bool, today: i64) -> Result<CycleR
     // `tonpa.toml` or `tonpa.lock` that does not load they report every citation into a
     // dependency as introduced, and a round would record findings the corpus does not have.
     crate::cmd::lint::refuse_unloadable(root)?;
-    let owed = crate::cmd::due::read_clocks(root, &cfg.due, today)?;
+    let owed = crate::cmd::due::read_clocks(root, &cfg.due, today, &crate::env::Env::process())?;
     let due = owed.iter().filter(|c| c.state == State::Due).count();
     let (stale_steps, stale_steps_unread) = stale_steps(root);
     let in_flight = in_flight(root);

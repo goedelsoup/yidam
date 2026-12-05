@@ -5,9 +5,6 @@
 //! them, and they sit here, below `cmd/`, because the manifest and the pack resolver need them
 //! and a core module does not reach up into the command layer.
 
-/// The variable a fetch's contact is read from.
-pub const CONTACT_VAR: &str = "YIDAM_CONTACT";
-
 /// The host a URL names, lowercased, without user info or port.
 pub fn host_of(url: &str) -> Option<String> {
     let rest = url.split_once("://")?.1;
