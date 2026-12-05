@@ -108,7 +108,7 @@ the local `capabilities.toml` declares.
 a manifest, the corpus, skills, decisions and the index.
 [`read_corpus_at`](../../yidam/cli/src/cmd/tonpa/pinned.rs#L48) materialises a pinned path
 dependency from `.yidam/corpus` alone, and
-[`tree_digest`](../../yidam/cli/src/deps.rs#L533) hashes the same tree. A dependency's Rego or
+[`tree_digest`](../../yidam/cli/src/deps.rs#L543) hashes the same tree. A dependency's Rego or
 gluon file is in no archive and under no hash.
 
 ### Why the names are the whole problem
@@ -1029,7 +1029,6 @@ the same inputs write the same bytes.
       "alignment": "aligned",
       "applies_to": ["volume/db-1"],
       "verdicts": [{ "node": "volume/db-1", "verdict": "satisfied" }],
-      "summary": [],
       "rests_on": [
         {
           "corpus": ".",

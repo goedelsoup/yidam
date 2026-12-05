@@ -786,6 +786,406 @@ fn a_binding_with_two_layers_is_refused() {
     );
 }
 
+// ── the landed record (RFC-0079, the landed record; #2124) ────────────────────
+
+const RECORD: &str = ".yidam/runs/intersect/evidence/record.json";
+
+/// The mapping `derive check` holds a landed record through.
+const HELD: &str = "[[derive.records]]\npaths = [\".yidam/runs/intersect/**\"]\n\
+                    records = [\"/rows/*\"]\npackage = \"0/rests_on\"\n";
+
+fn commit_host(root: &Path, subject: &str) {
+    crate::common::git::git(root, &["add", "-A"]);
+    crate::common::git::git_at(
+        root,
+        &["commit", "-q", "--no-gpg-sign", "-m", subject],
+        crate::common::git::FIXTURE_DATE,
+    );
+}
+
+fn head(root: &Path) -> String {
+    crate::common::git::out(root, &["rev-parse", "HEAD"])
+}
+
+/// [`pinned_world`], with the host a committed repository that declares the mapping. Every
+/// seat is pinned or local at `HEAD`, so a landing is not refused.
+fn landable_world() -> (tempfile::TempDir, std::path::PathBuf, String) {
+    let (tmp, root, sha) = pinned_world();
+    write(&root, ".gitignore", ".yidam/tonpa/*/\n");
+    write(&root, ".yidam/config.toml", HELD);
+    crate::common::git::init(&root, "fixture@yidam.test", "Fixture");
+    commit_host(&root, "genesis: host");
+    (tmp, root, sha)
+}
+
+fn land(root: &Path) -> Run {
+    intersect(root, &["run", "evidence", "--land", "--format", "json"])
+}
+
+fn record(root: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(root.join(RECORD)).unwrap()).unwrap()
+}
+
+fn derive_check(root: &Path) -> Run {
+    run(root, &["derive", "check", "--format", "json"])
+}
+
+/// Every `derive-record-stale` message `derive check` reports, in order. Panics on any other
+/// finding: a stale record is stale, and nothing else.
+fn stale(root: &Path) -> Vec<String> {
+    let out = derive_check(root);
+    let doc = out.json();
+    let mut messages = Vec::new();
+    for d in doc["derivations"].as_array().unwrap() {
+        for f in d["findings"].as_array().unwrap() {
+            assert_eq!(f["check"], "derive-record-stale", "{doc:#}");
+            messages.push(f["message"].as_str().unwrap().to_string());
+        }
+    }
+    assert_eq!(out.code == 0, messages.is_empty(), "{doc:#}");
+    messages
+}
+
+/// A plain run commits nothing and writes nothing, whatever the tree would allow.
+#[test]
+fn a_run_without_land_writes_nothing() {
+    let (_tmp, root, _) = landable_world();
+    let before = head(&root);
+    let report = run_json(&root);
+    assert!(report.get("landed").is_none(), "{report:#}");
+    assert_eq!(head(&root), before);
+    assert!(!root.join(".yidam/runs").exists());
+    assert!(crate::common::git::out(&root, &["status", "--porcelain"]).is_empty());
+}
+
+/// The landing is one operational commit of one file, and each row names what it rests on:
+/// this repository, with the binding and one digest over its corpus, and the layer at its
+/// pin, with the role and that norm's own node.
+#[test]
+fn land_commits_the_rows_with_what_each_rests_on() {
+    let (_tmp, root, sha) = landable_world();
+    let before = head(&root);
+    let report = land(&root).ok().json();
+
+    assert_eq!(report["landed"]["path"], RECORD, "{report:#}");
+    let landed = report["landed"]["commit"].as_str().expect("a commit");
+    assert!(head(&root).starts_with(landed), "{report:#}");
+    assert_eq!(
+        crate::common::git::out(&root, &["rev-parse", "HEAD~1"]),
+        before
+    );
+    assert_eq!(
+        crate::common::git::out(&root, &["log", "-1", "--format=%an|%s"]),
+        "yidam intersect|compute: intersect evidence — 5 row(s) landed"
+    );
+    assert_eq!(
+        crate::common::git::out(&root, &["show", "--name-only", "--format=", "HEAD"]),
+        RECORD
+    );
+    assert!(crate::common::git::out(&root, &["status", "--porcelain"]).is_empty());
+
+    let record = record(&root);
+    assert_eq!(record["format_version"], 1);
+    assert_eq!(record["intersection"], "evidence");
+    assert_eq!(record["gaps"], report["gaps"]);
+    let rows = record["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 5, "{record:#}");
+    for (row, norm) in rows.iter().zip(report["norms"].as_array().unwrap()) {
+        assert_eq!(row["norm"], norm["norm"]);
+        assert_eq!(row["applies_to"], norm["applies_to"]);
+        let rests_on = row["rests_on"].as_array().unwrap();
+        assert_eq!(rests_on.len(), 2, "{row:#}");
+        let (host, layer) = (&rests_on[0], &rests_on[1]);
+        assert_eq!(host["corpus"], ".");
+        assert_eq!(host["pin"], "local");
+        assert_eq!(host["digest"].as_str().map(str::len), Some(64), "{host:#}");
+        assert_eq!(
+            host["files"][0]["path"],
+            ".yidam/intersections/evidence.toml"
+        );
+        assert_eq!(layer["corpus"], "rules");
+        assert_eq!(layer["pin"], sha.as_str());
+        let files: Vec<&str> = layer["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["path"].as_str().unwrap())
+            .collect();
+        let node = format!(".yidam/corpus/{}.yml", row["norm"].as_str().unwrap());
+        assert_eq!(
+            files,
+            [".yidam/roles/evidence/role.toml", node.as_str()],
+            "{row:#}"
+        );
+    }
+
+    assert_eq!(stale(&root), Vec::<String>::new());
+    assert_eq!(derive_check(&root).json()["records"], 5);
+}
+
+/// Landing what is already landed is a result, not a second commit and not a failure.
+#[test]
+fn landing_unchanged_rows_commits_nothing_and_passes() {
+    let (_tmp, root, _) = landable_world();
+    land(&root).ok();
+    let before = head(&root);
+    let bytes = std::fs::read(root.join(RECORD)).unwrap();
+
+    let again = land(&root).ok().json();
+    assert_eq!(again["landed"]["path"], RECORD);
+    assert_eq!(again["landed"]["commit"], Value::Null, "{again:#}");
+    assert_eq!(head(&root), before);
+    assert_eq!(std::fs::read(root.join(RECORD)).unwrap(), bytes);
+
+    let text = intersect(&root, &["run", "evidence", "--land"]);
+    text.ok();
+    assert!(
+        text.stdout.contains("already holds these rows"),
+        "{}",
+        text.stdout
+    );
+}
+
+/// With no mapping declared, the landing still lands, and says what would hold the record.
+#[test]
+fn land_prints_the_mapping_when_none_holds_the_record() {
+    let (_tmp, root, _) = landable_world();
+    std::fs::remove_file(root.join(".yidam/config.toml")).unwrap();
+    commit_host(&root, "revise: no mapping");
+    let out = intersect(&root, &["run", "evidence", "--land"]);
+    out.ok();
+    assert!(out.stdout.contains("landed "), "{}", out.stdout);
+    assert!(
+        out.stdout.contains("package = \"0/rests_on\""),
+        "{}",
+        out.stdout
+    );
+}
+
+/// `--land` after `mutate` is refused with `needle`, and nothing was written or committed.
+#[track_caller]
+fn land_refused(mutate: impl Fn(&Path, &Path), needle: &str) {
+    let (tmp, root, _) = landable_world();
+    mutate(&root, &tmp.path().join("rules"));
+    let before = head(&root);
+    let out = land(&root);
+    out.failed();
+    assert!(
+        out.stderr.contains(needle),
+        "expected `{needle}` in:\n{}",
+        out.stderr
+    );
+    assert_eq!(head(&root), before);
+    assert!(!root.join(RECORD).exists());
+}
+
+#[test]
+fn land_refuses_a_live_path_layer_by_name() {
+    land_refused(
+        |root, _| {
+            write(
+                root,
+                ".yidam/tonpa.toml",
+                "[dependencies.rules]\npath = \"../rules\"\n",
+            );
+            commit_host(root, "revise: unpin rules");
+        },
+        "the layer `rules` is a live path dependency",
+    );
+}
+
+#[test]
+fn land_refuses_a_live_path_subject_by_name() {
+    land_refused(
+        |root, _| {
+            let court = root.parent().unwrap().join("court");
+            crate::common::copy_tree(&root.join(".yidam/corpus"), &court.join(".yidam/corpus"));
+            let pinned = std::fs::read_to_string(root.join(".yidam/tonpa.toml")).unwrap();
+            write(
+                root,
+                ".yidam/tonpa.toml",
+                &format!("{pinned}\n[dependencies.court]\npath = \"../court\"\n"),
+            );
+            bind(
+                root,
+                &BINDING.replace("corpus = \".\"", "corpus = \"court\""),
+            );
+            commit_host(root, "revise: a live subject");
+        },
+        "the subject `court` is a live path dependency",
+    );
+}
+
+#[test]
+fn land_refuses_a_binding_that_differs_from_head() {
+    land_refused(
+        |root, _| bind(root, &format!("{BINDING}\n# edited\n")),
+        ".yidam/intersections/evidence.toml",
+    );
+}
+
+#[test]
+fn land_refuses_a_subject_node_that_differs_from_head() {
+    land_refused(
+        |root, _| {
+            write(
+                root,
+                ".yidam/corpus/memo/second.yml",
+                "class: memo\nlabel: Second\ndescription: A second note.\n",
+            )
+        },
+        "--land records what a commit holds",
+    );
+}
+
+#[test]
+fn land_refuses_a_run_with_a_norm_that_could_not_be_evaluated() {
+    land_refused(
+        |root, rules| {
+            norm(rules, "colour", r#"claim[colour = "red"]"#);
+            let sha = commit_rules_again(rules, "revise: a norm the role cannot read");
+            repin(root, &sha);
+            commit_host(root, "revise: repin rules");
+        },
+        "norm/colour",
+    );
+}
+
+#[test]
+fn land_refuses_a_name_that_is_not_one_segment() {
+    let (_tmp, root, _) = landable_world();
+    let out = intersect(&root, &["run", "../evidence", "--land"]);
+    out.failed();
+    assert!(
+        out.stderr.contains("is not a binding's name"),
+        "{}",
+        out.stderr
+    );
+}
+
+/// Another commit in the already-committed rule corpus. Returns it.
+fn commit_rules_again(rules: &Path, subject: &str) -> String {
+    crate::common::git::git(rules, &["add", "-A"]);
+    crate::common::git::git_at(
+        rules,
+        &["commit", "-q", "--no-gpg-sign", "-m", subject],
+        crate::common::git::FIXTURE_DATE,
+    );
+    crate::common::git::out(rules, &["rev-parse", "HEAD"])
+}
+
+/// Pin the host's `rules` dependency at `sha` and install it.
+fn repin(root: &Path, sha: &str) {
+    write(
+        root,
+        ".yidam/tonpa.toml",
+        &format!("[dependencies.rules]\npath = \"../rules\"\nrev = \"{sha}\"\n"),
+    );
+    let r = run(root, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+}
+
+/// A subject node changed: every row rests on the corpus digest, so every row is stale, and
+/// landing again clears it.
+#[test]
+fn a_changed_subject_makes_the_record_stale_until_it_is_landed_again() {
+    let (_tmp, root, _) = landable_world();
+    land(&root).ok();
+    write(
+        &root,
+        ".yidam/corpus/memo/second.yml",
+        "class: memo\nlabel: Second\ndescription: A second note.\n",
+    );
+    let messages = stale(&root);
+    assert_eq!(messages.len(), 5, "{messages:#?}");
+    assert!(
+        messages[0].contains(".yidam/corpus is now at"),
+        "{messages:#?}"
+    );
+
+    commit_host(&root, "revise: a second memo");
+    let again = land(&root).ok().json();
+    assert!(again["landed"]["commit"].is_string(), "{again:#}");
+    assert_eq!(stale(&root), Vec::<String>::new());
+}
+
+/// The binding changed: the finding names it.
+#[test]
+fn a_changed_binding_makes_the_record_stale() {
+    let (_tmp, root, _) = landable_world();
+    land(&root).ok();
+    bind(&root, &format!("{BINDING}\n# edited\n"));
+    let messages = stale(&root);
+    assert_eq!(messages.len(), 5, "{messages:#?}");
+    assert!(
+        messages[0].contains("`.yidam/intersections/evidence.toml` of this repository"),
+        "{messages:#?}"
+    );
+}
+
+/// The pin moved and no rule file did: every row says the pin moved, and none names a file.
+#[test]
+fn a_moved_pin_makes_the_record_stale() {
+    let (tmp, root, sha) = landable_world();
+    land(&root).ok();
+    let rules = tmp.path().join("rules");
+    write(&rules, "README.md", "# Rules\n");
+    let moved = commit_rules_again(&rules, "revise: a readme");
+    assert_ne!(moved, sha);
+    repin(&root, &moved);
+
+    let messages = stale(&root);
+    assert_eq!(messages.len(), 5, "{messages:#?}");
+    for m in &messages {
+        assert!(m.contains("the pin moved"), "{messages:#?}");
+    }
+}
+
+/// A rule file changed under a new pin: the one row that read it names the file beside the
+/// pin, and the rows that did not read it name the pin alone.
+#[test]
+fn a_changed_rule_file_is_named_by_the_row_that_read_it() {
+    let (tmp, root, _) = landable_world();
+    land(&root).ok();
+    let rules = tmp.path().join("rules");
+    norm(&rules, "settled", r#"claim[certainty = "disputed"]"#);
+    let moved = commit_rules_again(&rules, "revise: settled reads disputed");
+    repin(&root, &moved);
+
+    let messages = stale(&root);
+    assert_eq!(messages.len(), 6, "{messages:#?}");
+    let named: Vec<&String> = messages
+        .iter()
+        .filter(|m| m.contains("`.yidam/corpus/norm/settled.yml` of `rules`"))
+        .collect();
+    assert_eq!(named.len(), 1, "{messages:#?}");
+}
+
+/// A record whose layer is no longer the locked copy cannot be held to anything, and `derive
+/// check` says to install it rather than calling the record stale.
+#[test]
+fn a_record_whose_layer_is_not_the_locked_copy_is_unmatched() {
+    let (_tmp, root, _) = landable_world();
+    land(&root).ok();
+    write(
+        &root,
+        ".yidam/tonpa/rules/roles/evidence/role.toml",
+        "# edited\n",
+    );
+    let out = derive_check(&root);
+    assert_ne!(out.code, 0, "{}", out.stdout);
+    let doc = out.json();
+    let f = &doc["derivations"][0]["findings"][0];
+    assert_eq!(f["check"], "derive-record-unmatched", "{doc:#}");
+    assert!(
+        f["message"]
+            .as_str()
+            .unwrap()
+            .contains("yidam tonpa install"),
+        "{doc:#}"
+    );
+}
+
 // ── the report contract ──────────────────────────────────────────────────────
 
 /// Every path a schema declares under `prefix`, following `items`, `properties` and local `$ref`.
@@ -913,8 +1313,15 @@ fn every_emitted_field_is_declared_in_the_schema() {
     .failed()
     .json();
 
+    // A landing reaches `landed`, with a commit and, landed again, without one.
+    let (_landed_tmp, landed_root, _) = landable_world();
+    let landed = land(&landed_root).ok().json();
+    let landed_again = land(&landed_root).ok().json();
+
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in [
+        ("intersect run", &landed),
+        ("intersect run", &landed_again),
         ("intersect run", &measured_run),
         ("intersect check", &measured_check),
         ("intersect check", &measured_checked),
@@ -970,6 +1377,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "norms",
         "gaps",
         "failures",
+        "landed",
         "roles",
         "intersections",
     ] {

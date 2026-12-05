@@ -968,6 +968,19 @@ export interface YidamReportEnvelope {
    */
   failures?: IntersectFailure[];
   /**
+   * `intersect run --land` only. The record the rows were committed as. Absent from a run that was not asked to land.
+   */
+  landed?: {
+    /**
+     * The record, from the repository's root: `.yidam/runs/intersect/<name>/record.json`.
+     */
+    path: string;
+    /**
+     * The commit that holds the record, abbreviated. `null` when the committed record already held these rows, so nothing was committed.
+     */
+    commit: string | null;
+  };
+  /**
    * `intersect check` only. Every role under `.yidam/roles/`.
    */
   roles?: IntersectRole[];

@@ -53,7 +53,7 @@ use crate::parse::ExternalCitation;
 use crate::severity::Severity;
 
 mod records;
-pub(crate) use records::check_records;
+pub(crate) use records::{check_packaged, check_records, subject_digest, Package, PackageFile};
 
 /// The finding ids, named once. RFC-0045 §3.5's table, in its order.
 pub const UNRESOLVED: &str = "derive-unresolved";

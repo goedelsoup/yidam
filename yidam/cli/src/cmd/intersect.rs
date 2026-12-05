@@ -1,5 +1,5 @@
 //! `yidam intersect`: one corpus's rules, read against another corpus through a role
-//! (RFC-0079, Phases 2 to 4: #2118, #2119 and #2120).
+//! (RFC-0079, Phases 2 to 4 and 8: #2118, #2119, #2120 and #2124).
 //!
 //! A **role** is a directory in the rule corpus, `.yidam/roles/<role>/`, whose `role.toml`
 //! declares abstract classes, their typed properties, and the relationships between them. The
@@ -24,6 +24,10 @@
 //! its rows to the same law: each selected node may carry named quantities, and a script that
 //! fails gives none. A build without `calculators-gluon` evaluates no script and reports the
 //! measure `declined`, which is not a failure.
+//!
+//! Phase 8 (#2124) lets `run --land` commit what a run returned ([`land`]): one record per
+//! binding, each row naming the files and pins it rests on. Every other invocation still
+//! writes nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -40,6 +44,7 @@ use crate::report::Format;
 use crate::universal::Universal;
 
 mod judge;
+mod land;
 mod measure;
 mod reduct;
 
@@ -58,9 +63,14 @@ pub enum IntersectCommand {
     /// Say which subject nodes each norm of a binding applies to, and what could not be asked
     ///
     /// Exits nonzero on a load error or a norm that could not be evaluated, and not on a gap.
+    /// Writes nothing unless `--land` is given.
     Run {
         /// A binding under `.yidam/intersections/`, without `.toml`
         name: String,
+        /// Commit the rows as `.yidam/runs/intersect/<name>/record.json`, each with the files
+        /// and pins it rests on. Refused unless every seat is pinned or committed
+        #[arg(long)]
+        land: bool,
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
     },
@@ -87,8 +97,13 @@ pub fn run(root: Option<&Path>, sub: IntersectCommand) -> Result<()> {
     crate::paths::require_yidam_repo(&root)?;
     match sub {
         IntersectCommand::Check { name, format } => check_command(&root, name.as_deref(), format),
-        IntersectCommand::Run { name, format } => {
-            let report = evaluate_binding(&root, &name)?;
+        IntersectCommand::Run {
+            name,
+            land: true,
+            format,
+        } => land::run(&root, &name, format),
+        IntersectCommand::Run { name, format, .. } => {
+            let (report, _) = evaluate_binding(&root, &name)?;
             let passed = report.failures.is_empty();
             crate::report::gate(&root, format, report, passed, print_run)
         }
@@ -398,6 +413,27 @@ impl Norm {
     /// Whether anything is evaluated over this norm's reduct.
     fn has_rule(&self) -> bool {
         self.judge.is_some() || self.measure.is_some()
+    }
+
+    /// The files this one norm is read from: its node, its `judges` module and the test
+    /// beside it, and its `measures` script.
+    fn files(&self) -> Vec<FileRow> {
+        let judged = self.judge.iter().flat_map(|j| {
+            std::iter::once((&j.module.rel, &j.module.sha256))
+                .chain(j.test.iter().map(|t| (&t.rel, &t.sha256)))
+        });
+        let measured = self
+            .measure
+            .iter()
+            .map(|m| (&m.script.rel, &m.script.sha256));
+        std::iter::once((&self.rel, &self.sha256))
+            .chain(judged)
+            .chain(measured)
+            .map(|(path, sha256)| FileRow {
+                path: path.clone(),
+                sha256: sha256.clone(),
+            })
+            .collect()
     }
 }
 
@@ -1156,7 +1192,7 @@ fn spell(query: &lang::Query) -> String {
 
 // ── the report ────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct FileRow {
     pub path: String,
     pub sha256: String,
@@ -1334,6 +1370,20 @@ pub struct RunReport {
     pub norms: Vec<NormRow>,
     pub gaps: Vec<Gap>,
     pub failures: Vec<Failure>,
+    /// The record `--land` committed. Absent from a run that was not asked to land.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landed: Option<land::Landed>,
+}
+
+/// The files a run read, for a record that names them (RFC-0079, the landed record). The
+/// report lists a layer's files once; a landed row lists the ones its own norm used.
+struct Basis {
+    /// The binding file, from the host's root.
+    binding: FileRow,
+    /// The layer's `role.toml`, from the rule corpus's root.
+    role: FileRow,
+    /// Each norm's own files, by norm id.
+    norms: BTreeMap<String, Vec<FileRow>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1548,7 +1598,8 @@ fn terms(query: &lang::Query) -> (BTreeSet<&str>, BTreeSet<&str>) {
 }
 
 /// Load one binding, evaluate its layer's norms against its subject, and report.
-fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
+/// Evaluate one binding: the report, and the files it was read from.
+fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
     let path = binding_path(root, name);
     let file = format!(".yidam/intersections/{name}.toml");
     let text = match std::fs::read_to_string(&path) {
@@ -1875,7 +1926,22 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
     // Stable, so each kind keeps the order it was found in.
     gaps.sort_by_key(|g| GAP_KINDS.iter().position(|k| *k == g.kind));
 
-    Ok(RunReport {
+    let basis = Basis {
+        binding: FileRow {
+            path: file,
+            sha256: crate::deps::sha256_hex(text.as_bytes()),
+        },
+        role: FileRow {
+            path: role.toml_rel.clone(),
+            sha256: role.toml_sha256.clone(),
+        },
+        norms: role
+            .norms
+            .iter()
+            .map(|n| (n.id.clone(), n.files()))
+            .collect(),
+    };
+    let report = RunReport {
         intersection: name.to_string(),
         subject: SubjectRow {
             corpus: subject.name.clone(),
@@ -1890,7 +1956,9 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<RunReport> {
         norms,
         gaps,
         failures,
-    })
+        landed: None,
+    };
+    Ok((report, basis))
 }
 
 fn check_command(root: &Path, name: Option<&str>, format: Format) -> Result<()> {
@@ -1907,7 +1975,7 @@ fn check_command(root: &Path, name: Option<&str>, format: Format) -> Result<()> 
     };
     let intersections = names
         .iter()
-        .map(|n| evaluate_binding(root, n))
+        .map(|n| evaluate_binding(root, n).map(|(report, _)| report))
         .collect::<Result<Vec<_>>>()?;
     let passed = roles.iter().all(|r: &RoleRow| r.failures.is_empty())
         && intersections
@@ -2151,7 +2219,13 @@ mod args_tests {
             IntersectCommand::Check { name: Some(n), format } if n == "evidence" && format.is_json()
         ));
         let a = parse(&["run", "evidence"]).unwrap();
-        assert!(matches!(a.sub, IntersectCommand::Run { name, .. } if name == "evidence"));
+        assert!(matches!(
+            a.sub,
+            IntersectCommand::Run { name, land: false, .. } if name == "evidence"
+        ));
+        let a = parse(&["run", "evidence", "--land"]).unwrap();
+        assert!(matches!(a.sub, IntersectCommand::Run { land: true, .. }));
+        assert!(parse(&["check", "evidence", "--land"]).is_err());
         assert!(parse(&["run"]).is_err());
         assert!(parse(&[]).is_err());
     }

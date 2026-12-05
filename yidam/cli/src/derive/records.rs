@@ -661,6 +661,32 @@ pub(crate) fn subject_digest(root: &Path) -> Result<String> {
     Ok(crate::deps::tree_digest(&entries))
 }
 
+/// Hold one JSON document to its packages, as a `package` mapping would once it is on disk.
+///
+/// `intersect run --land` reads a record back through this before it commits one (RFC-0079,
+/// the landed record), so the check a landing passes is the check `derive check` runs. `rel`
+/// is the path the findings name.
+pub(crate) fn check_packaged(
+    root: &Path,
+    rel: &str,
+    doc: &Value,
+    records: &str,
+    package: &str,
+) -> Result<Vec<Derivation>> {
+    let held = Held::Packages(Relative::parse(package)?);
+    let (mut matched, mut out) = (0, Vec::new());
+    check_document(
+        &mut Ground::new(root),
+        rel,
+        doc,
+        &[records.to_string()],
+        &held,
+        &mut matched,
+        &mut out,
+    )?;
+    Ok(out)
+}
+
 /// The files and pins a package is held to, read once for a whole `derive check`.
 ///
 /// A record has one row per norm and every row names the same corpora, so the corpus digest,
