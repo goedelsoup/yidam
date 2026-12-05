@@ -14,8 +14,8 @@ module refuse a missing name in the same words.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Optional
 
 from ._text import WHITE_SPACE
 
@@ -41,7 +41,7 @@ class MissingName(ValueError):
     def __init__(self, name: str):
         self.name = name
         super().__init__(
-            "no %s: $%s is unset. Is this step running under `yidam run`?" % (_WHAT[name], name)
+            f"no {_WHAT[name]}: ${name} is unset. Is this step running under `yidam run`?"
         )
 
 
@@ -53,12 +53,12 @@ class StepContract:
     output_dir: str
     step: str
     input_commit: str
-    graph: Optional[str]
-    tables: Optional[str]
+    graph: str | None
+    tables: str | None
 
     def computed_dir(self) -> str:
         """``COMPUTED`` under the output tree, joined with ``/``. Nothing is created."""
-        return "%s/%s" % (self.output_dir.rstrip("/"), COMPUTED)
+        return f"{self.output_dir.rstrip('/')}/{COMPUTED}"
 
     def to_json(self) -> dict:
         """The JSON form the parity fixtures compare."""
@@ -73,12 +73,12 @@ class StepContract:
         }
 
 
-def _present(value: Optional[str]) -> Optional[str]:
+def _present(value: str | None) -> str | None:
     # Blank is Rust's `char::is_whitespace`, not `str.strip()`'s default.
     return value if value is not None and value.strip(WHITE_SPACE) else None
 
 
-def read_step_contract(lookup: Callable[[str], Optional[str]]) -> StepContract:
+def read_step_contract(lookup: Callable[[str], str | None]) -> StepContract:
     """Read the contract through ``lookup``.
 
     The first of the four always-set names that is unset or blank, in ``NAMES`` order, raises
