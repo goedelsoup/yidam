@@ -62,6 +62,7 @@ mod mutation_residue;
 mod packaging;
 mod parity_implementations;
 mod path_separators;
+mod plugin_mod;
 mod policy_equivalence;
 mod prelude_commit_vocabulary;
 mod prelude_glossary;

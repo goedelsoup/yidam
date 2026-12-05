@@ -102,6 +102,14 @@ the tool, and points at the prelude for the reasoning. None restates a rule: a s
 a closed vocabulary is a second thing to hold in step. About 1,200 tokens are always on; the
 rest is paid only when a skill fires.
 
+**It also changes Claude Code itself.** `/yidam-review` opens a pane that reads a corpus
+branch from yidam's own reports. It lists the commits in a range, and the nodes and edges the
+range changes. It shows what `graph-check`, `lint` and `regen --check` say, as CI will. The
+advisory reports follow, `check-diff` and `score`, and neither gates. Claude can ask for the
+same review through the `review_range` tool. A row above the prompt carries the loop, read
+from `yidam cycle`. Every verdict is the CLI's, and the plugin only arranges the reports. It
+runs read-only commands and writes nothing.
+
 **The plugin carries no binary.** Install `yidam` first — any channel in
 [installation](installation.md) — and the plugin's launcher will find it. If it cannot, it
 prints the install line rather than failing as a dead server. If `yidam` lives off `PATH`, set

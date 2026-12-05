@@ -1629,3 +1629,144 @@ fn every_skill_that_calls_an_act_tool_declares_a_stop() {
         "no skill declares an `act`-tier call, so the check above is vacuous"
     );
 }
+
+// ── the hooks module ──────────────────────────────────────────────────────────────────────────
+//
+// `yidam/plugin/hooks/` changes Claude Code itself: a review pane, a tool, a row above the
+// prompt. It is TypeScript nobody compiles here, and what it can run is one table,
+// `COMMANDS` in `hooks/yidam.ts`. `gates/plugin_mod.rs` holds that table to the files it names;
+// the three tests below hold it to the binary, which a gate may not start.
+
+/// The flag that stops each writing command the module runs from writing.
+///
+/// **A roster, and meant to be.** Which flag makes a writer read is a fact about that one
+/// command, and `--help-all` does not carry it. So a writer the table gains fails here until a
+/// person names its flag, and an entry that has stopped being true fails too.
+const READ_ONLY_FLAG: &[(&str, &str)] = &[("regen", "--check")];
+
+/// The module's reports all arrive through `--format json`, so a command it names has to exist
+/// and has to offer the flag — on the binary this tree builds, not the one the table was
+/// written against.
+#[test]
+fn every_command_the_module_runs_exists_and_answers_in_json() {
+    let offered = common::commands_from_help();
+    for row in common::plugin_commands() {
+        let command = row.argv[0].as_str();
+        assert!(
+            offered.contains(command),
+            "{}'s `{}` row runs `yidam {command}`, which `yidam --help-all` does not list",
+            common::PLUGIN_COMMAND_TABLE,
+            row.id
+        );
+        assert!(
+            common::advertises_format(&[command]),
+            "{}'s `{}` row runs `yidam {command} --format json`, and `yidam {command} --help` \
+             offers no `--format`",
+            common::PLUGIN_COMMAND_TABLE,
+            row.id
+        );
+    }
+}
+
+/// The module reviews; it must never write. `--help-all` marks every command that does, so a
+/// marked command in the table has to carry the flag that stops it.
+#[test]
+fn a_command_that_writes_is_run_with_the_flag_that_stops_it() {
+    let writers = common::writers_from_help();
+    let rows = common::plugin_commands();
+
+    for row in &rows {
+        let command = row.argv[0].as_str();
+        if !writers.get(command).copied().unwrap_or(false) {
+            continue;
+        }
+        let Some((_, flag)) = READ_ONLY_FLAG.iter().find(|(c, _)| *c == command) else {
+            panic!(
+                "{}'s `{}` row runs `yidam {command}`, which `--help-all` marks as writing, \
+                 and READ_ONLY_FLAG names no flag that stops it. The plugin's module is \
+                 read-only: name the flag here and put it in the row, or take the row out.",
+                common::PLUGIN_COMMAND_TABLE,
+                row.id
+            )
+        };
+        assert!(
+            row.argv.iter().any(|arg| arg == flag),
+            "{}'s `{}` row runs `yidam {}` without `{flag}`, so it writes",
+            common::PLUGIN_COMMAND_TABLE,
+            row.id,
+            row.argv.join(" ")
+        );
+    }
+
+    for (command, flag) in READ_ONLY_FLAG {
+        assert_eq!(
+            writers.get(*command),
+            Some(&true),
+            "READ_ONLY_FLAG excuses `{command}`, which `--help-all` no longer marks as writing"
+        );
+        assert!(
+            rows.iter().any(|row| row.argv[0] == *command),
+            "READ_ONLY_FLAG excuses `{command}`, which the table no longer runs"
+        );
+        let help = common::yidam()
+            .args([*command, "--help"])
+            .output()
+            .expect("running --help");
+        assert!(
+            String::from_utf8_lossy(&help.stdout).contains(flag),
+            "READ_ONLY_FLAG says `{flag}` stops `yidam {command}`, and its `--help` names no \
+             such flag"
+        );
+    }
+}
+
+/// `report.schema.json` leaves the rows of `diff` undeclared on purpose — its golden is empty,
+/// and the schema invents nothing — so the gate cannot hold what the module reads from them.
+/// This does, by making a change and asking for the report.
+#[test]
+fn the_diff_fields_the_module_reads_are_ones_the_binary_writes() {
+    let fixture = canonical_repo_root().join("yidam/sdks/parity/fixtures/reports/basic/repo");
+    let corpus = common::stage(&fixture, "establish: fixture");
+    let dir = corpus.path();
+
+    // One node with one link: a row under `nodes[]` and a row under `edges[]`.
+    let node = dir.join(".yidam/corpus/concept/backwater.yml");
+    std::fs::write(
+        &node,
+        "class: concept\n\
+         label: Backwater\n\
+         description: A reach the tailwater holds up.\n\
+         properties:\n  datum: navd88\n\
+         links:\n  - target: ../concept/tailwater.yml\n    relationship: depends-on\n",
+    )
+    .unwrap();
+    common::git::git_at(dir, &["add", "-A"], common::git::FIXTURE_DATE);
+    common::git::git_at(
+        dir,
+        &["commit", "-q", "-m", "establish: backwater"],
+        common::git::FIXTURE_DATE,
+    );
+
+    let report = common::run(dir, &["diff", "HEAD~1..HEAD", "--format", "json"])
+        .ok()
+        .json();
+    let mut written = BTreeSet::new();
+    common::paths_of(&report, "", &mut written);
+
+    let rows = common::plugin_commands();
+    let row = rows
+        .iter()
+        .find(|row| row.argv[0] == "diff")
+        .expect("the module's table has a `diff` row");
+    assert!(
+        row.reads.iter().any(|path| path.starts_with("nodes[]."))
+            && row.reads.iter().any(|path| path.starts_with("edges[]."))
+    );
+    for path in &row.reads {
+        assert!(
+            written.contains(path),
+            "the module reads `{path}` from `yidam diff --format json`, and a range that adds \
+             a node and an edge writes no such field. It wrote: {written:?}"
+        );
+    }
+}

@@ -763,17 +763,6 @@ fn help(args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
-/// Whether this command's own help offers `--format`.
-///
-/// The match is on an option line named exactly `--format` — `bundle` mentions the word in
-/// its description and has no such flag.
-fn advertises_format(args: &[&str]) -> bool {
-    help(args).lines().any(|l| {
-        let t = l.trim_start();
-        l.starts_with(' ') && (t.starts_with("--format ") || t.contains(", --format "))
-    })
-}
-
 /// Subcommand names under `group`, or none where it is not a group.
 ///
 /// A group's help is clap's, with a `Commands:` block. The top level is not read here: `yidam
@@ -846,7 +835,7 @@ fn reporting_commands() -> BTreeSet<String> {
     let mut reporting = BTreeSet::new();
     let mut groups = 0usize;
     for top in &tops {
-        if advertises_format(&[top]) {
+        if common::advertises_format(&[top]) {
             reporting.insert(top.clone());
             continue;
         }
@@ -856,7 +845,7 @@ fn reporting_commands() -> BTreeSet<String> {
         }
         groups += 1;
         for kid in kids {
-            if advertises_format(&[top, &kid]) {
+            if common::advertises_format(&[top, &kid]) {
                 reporting.insert(format!("{top} {kid}"));
             }
         }

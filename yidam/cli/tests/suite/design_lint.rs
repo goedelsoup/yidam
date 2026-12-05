@@ -542,8 +542,8 @@ fn the_lint_is_proved_against_a_file_that_breaks_it() {
 ///
 /// The last silence #611 left. `scripts/design-lint-selftest.sh` discovers file types from the
 /// tree, which proves a type the moment a file of it exists — one commit *after* the surface
-/// whose coverage was the point. `tsx` is that case: three gates put it in scope and this tree
-/// holds no `.tsx` file, so discovery alone would have proved every type except the one the
+/// whose coverage was the point. `tsx` was that case: three gates put it in scope and this tree
+/// held no `.tsx` file, so discovery alone would have proved every type except the one the
 /// issue was about.
 ///
 /// The repair was not to hardcode `tsx` in the script. That is the roster a fourth time, and it
@@ -604,9 +604,9 @@ fn the_selftest_proves_the_extensions_the_gates_declare() {
          Nothing fails when that happens except the script's own floor assertion, and that \
          runs in `design-lint`, not here."
     );
-    // `tsx` specifically, because it is the member that discovery cannot supply: no `.tsx` file
-    // exists in this tree. If one is added this assertion keeps passing and stops being the
-    // interesting one — the derivation is still what covers the member after it.
+    // `tsx` specifically, because it was the member discovery could not supply: no `.tsx` file
+    // existed in this tree. One does now (`yidam/plugin/hooks/`), so this assertion passes
+    // without being the interesting one; the derivation is what covers the next such member.
     assert!(
         declared.contains("tsx"),
         "{SELFTEST}'s expression `{program}` reads `{}` out of `CONSUMER_EXTENSIONS`, and `tsx` \

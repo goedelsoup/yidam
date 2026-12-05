@@ -63,6 +63,9 @@ dist/
 dist-*/
 .pnpm-store/
 *.tsbuildinfo
+# Claude Code lays the types a plugin's hooks module is checked against here, each time it
+# loads the plugin. They are the engine's, not this repository's.
+yidam/plugin/.claude-plugin/types/
 
 # Captured agent transcripts under a committed baseline.
 #
