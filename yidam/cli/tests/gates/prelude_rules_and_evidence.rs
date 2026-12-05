@@ -313,6 +313,12 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// **Raised by 27 more on the same four, when a class could read its fit from its instances
 /// (#2131, RFC-0080).** The delta is **27 words in `GRAPH.md`**: the sentence opening *Changing
 /// a class* that names `yidam fit` as what to read first. All four moved by the same 27.
+///
+/// **Raised by 16 on every occasion of the derived route when the loop became every agent's
+/// contract rather than a Claude Code feature (#2228).** The delta is **16 words in
+/// `sadhana/root/AGENTS.md`**, the route file: the paragraph naming the opening and closing
+/// `cycle` commands, with the hooks as what automates them. All five moved by the same 16. The
+/// template route is untouched.
 const READ_CEILING: &[(&str, &str, usize)] = &[
     ("AGENTS.md", "Before you write or revise a node", 7_414),
     ("AGENTS.md", "Before you run a phase", 4_710),
@@ -326,16 +332,16 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_391,
+        8_407,
     ),
-    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_687),
+    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_703),
     (
         "sadhana/root/AGENTS.md",
         "Before a claim crosses a corpus boundary",
-        5_734,
+        5_750,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_614),
-    ("sadhana/root/AGENTS.md", "Before you retrieve", 4_076),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_630),
+    ("sadhana/root/AGENTS.md", "Before you retrieve", 4_092),
 ];
 
 /// Ceiling on the bootstrap path, in words: **the measured figure at `b52e031`, with no slack.**

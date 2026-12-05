@@ -70,7 +70,7 @@ Two traps:
 - **A scaffold's regions are the re-vendor's to rewrite.** `yidam migrate scaffold` wraps the CI
   jobs and `CLAUDE.md` sections a re-vendor owns. A step the corpus added inside one is replaced
   by the next re-vendor, so read the dry run for files that were edited by hand. It refuses a
-  `.claude/settings.json` that already declares its own hooks.
+  `.claude/settings.json`, Claude Code's hook file, that already declares its own hooks.
 - **A class rename is not a find-and-replace.** `yidam migrate class <old> <new>` rewrites the
   definition, the directory and every edge into it as one event. Editing by hand puts every
   instance in violation until each is fixed.

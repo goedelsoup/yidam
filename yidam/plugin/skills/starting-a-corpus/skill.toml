@@ -8,5 +8,5 @@ when = "Three questions, and wait for the answers"
 ends = "asked"
 
 [[stop]]
-when = "Say so: the person restarts Claude Code"
+when = "Say so: the person restarts their agent session"
 ends = "handed-back"
