@@ -319,6 +319,11 @@ function verdict(passed: boolean): { word: string; tone: Tone } {
   return passed ? { word: 'passed', tone: 'good' } : { word: 'failed', tone: 'bad' }
 }
 
+/** What `regen --check` found, as a count: the words for it where its verdict gates nothing. */
+function regenFound(data: { stale: unknown[] }): string {
+  return count(data.stale.length, 'stale block')
+}
+
 function severityTone(severity: string): Tone {
   return severity === 'error' ? 'bad' : severity === 'warn' ? 'warn' : 'dim'
 }
@@ -399,7 +404,13 @@ export function reviewRows(review: Review): Row[] {
     rows.push(unread(lint))
   }
   const regen = review.regen
-  if (regen.kind === 'report') {
+  if (regen.kind === 'report' && !review.hasCorpus) {
+    // `regen --check` answers wherever a REGEN block is, and no CI here gates on
+    // what it says: what it found is drawn, without a verdict's word or colour.
+    push(`  regen --check · ${regenFound(regen.data)}, ${regen.data.unclaimed.length} unclaimed · nothing here gates on it`)
+    for (const one of regen.data.stale) push(`      stale ${one.file} (${one.generator})`)
+    for (const one of regen.data.unclaimed) push(`      unclaimed ${one.file} (${one.generator})`)
+  } else if (regen.kind === 'report') {
     const said = verdict(regen.data.passed)
     push(`  regen --check ${said.word}`, said.tone)
     for (const one of regen.data.stale) push(`      stale ${one.file} (${one.generator})`)
@@ -465,7 +476,9 @@ export function summaryLine(review: Review): string {
     `${name} ${outcome.kind === 'report' ? (outcome.data.passed ? 'passed' : 'failed') : outcome.kind === 'refused' ? 'declined' : 'not read'}`
   if (review.commits.kind === 'report') parts.push(count(review.commits.data.total, 'commit'))
   if (review.delta.kind === 'report') parts.push(`${count(review.delta.data.nodes.length, 'node')} changed`)
-  parts.push(gate('graph-check', review.graph), gate('lint', review.lint), gate('regen', review.regen))
+  parts.push(gate('graph-check', review.graph), gate('lint', review.lint))
+  // Outside a corpus `regen --check` still answers; its count is said, not a verdict no CI holds.
+  parts.push(review.regen.kind === 'report' && !review.hasCorpus ? `regen ${regenFound(review.regen.data)}` : gate('regen', review.regen))
   const range = review.range === null ? 'no range' : shortRange(review.range)
   const where = review.hasCorpus ? '' : ' (no .yidam/ here)'
   return `yidam review of ${range}: ${parts.join(', ')}${where}. The pane holds the rest.`
