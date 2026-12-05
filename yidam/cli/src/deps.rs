@@ -258,7 +258,7 @@ pub fn load_config(path: &Path) -> anyhow::Result<TonpaConfig> {
 
 /// A TOML error on one line: `line L, column C: <message>`. The library's own rendering is a
 /// multi-line source excerpt, which reads well on a terminal and breaks a `doctor` row.
-fn toml_error(text: &str, e: &toml::de::Error) -> String {
+pub(crate) fn toml_error(text: &str, e: &toml::de::Error) -> String {
     let message = e.message().trim();
     let Some(span) = e.span() else {
         return message.to_string();
@@ -620,8 +620,10 @@ pub fn installed_marker(name: &str, tonpa_dir: &Path, locked: &LockedPackage) ->
 /// treats them the same — it re-fetches at the pinned hash either way. A caller that cannot
 /// fetch has to tell them apart itself; [`installed_marker`] is where it looks.
 ///
-/// A pinned path dependency has no archive, so its entry is checked by [`corpus_digest`]
-/// over the materialised tree instead.
+/// A fetched bundle is its archive's hash, and then its unpacked `corpus/` and `roles/`
+/// against the archive's entries, since those trees are what every reader reads. A pinned
+/// path dependency has no archive, so its entry is checked by [`corpus_digest`] over the
+/// materialised tree instead.
 pub fn verify_installed(
     name: &str,
     tonpa_dir: &Path,
@@ -652,7 +654,59 @@ pub fn verify_installed(
         };
     }
     let data = std::fs::read(&marker)?;
-    Ok(sha256_hex(&data) == locked.sha256)
+    if sha256_hex(&data) != locked.sha256 {
+        return Ok(false);
+    }
+    // The archive is what was pinned, but every reader reads the copy unpacked beside it
+    // (#2294): its `corpus/` and `roles/` are the pin only when they hold the archive's
+    // entries under them, byte for byte, and nothing else.
+    unpacked_matches_archive(&data, &tonpa_dir.join(name))
+}
+
+/// The trees under a fetched bundle that readers read in place of its archive.
+const UNPACKED_TREES: [&str; 2] = ["corpus", "roles"];
+
+/// Do `<dir>/corpus/` and `<dir>/roles/` hold exactly the archive's entries under them?
+fn unpacked_matches_archive(archive: &[u8], dir: &Path) -> anyhow::Result<bool> {
+    use std::io::Read;
+    let mut want = std::collections::BTreeMap::new();
+    let gz = flate2::read::GzDecoder::new(std::io::Cursor::new(archive));
+    let mut tar = tar::Archive::new(gz);
+    for entry in tar.entries()? {
+        let mut entry = entry?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let rel = entry
+            .path()?
+            .components()
+            .filter_map(|c| match c {
+                std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        if !UNPACKED_TREES
+            .iter()
+            .any(|t| rel.strip_prefix(t).is_some_and(|r| r.starts_with('/')))
+        {
+            continue;
+        }
+        let mut buf = Vec::new();
+        entry.read_to_end(&mut buf)?;
+        want.insert(rel, buf);
+    }
+    let mut have = std::collections::BTreeMap::new();
+    for tree in UNPACKED_TREES {
+        let root = dir.join(tree);
+        if !root.is_dir() {
+            continue;
+        }
+        for (rel, bytes) in tree_entries(&root)? {
+            have.insert(format!("{tree}/{rel}"), bytes);
+        }
+    }
+    Ok(have == want)
 }
 
 /// The sibling repository and locked commit `query --dependency <name>` reads (RFC-0063 §2).

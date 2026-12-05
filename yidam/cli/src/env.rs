@@ -129,7 +129,8 @@ pub const INDEX_PREFIX: &str = "YIDAM_INDEX_";
 /// The prefix of the AWS SDK's variables, honoured where a scope is ambient.
 pub const AWS_PREFIX: &str = "AWS_";
 
-/// Every prefix a credential is read under. A name under one is never handed to a step.
+/// Every prefix a credential is read under. A name under one reaches a step or an elector only
+/// when its declaration names it in `pass_env` (RFC-0082).
 pub const CREDENTIAL_PREFIXES: &[&str] = &[AWS_PREFIX, VAULT_PREFIX, INDEX_PREFIX];
 
 /// What follows a credential prefix. `<prefix><suffix>` is a name a scope may read.
@@ -161,6 +162,19 @@ pub const ORT_DYLIB_PATH: Var = with_default(
 pub const GIT_INDEX_FILE: Var = var("GIT_INDEX_FILE", Kind::ThirdParty, Type::Path);
 pub const GIT_SSH_COMMAND: Var = var("GIT_SSH_COMMAND", Kind::ThirdParty, Type::String);
 pub const GIT_SSH: Var = var("GIT_SSH", Kind::ThirdParty, Type::String);
+
+// --- What a step or an elector is handed besides its contract (RFC-0082, #2245) ---
+
+/// The names a step's or an elector's process is handed from the caller's environment without
+/// declaring them. Everything else is cleared, and a declaration adds to this with `pass_env`.
+///
+/// Enough to find an interpreter and run it the way the caller's shell would: where programs
+/// are, a home, a scratch directory, the locale, the time zone and the terminal. Nothing here
+/// names data or a credential.
+pub const CHILD_BASE: &[&str] = &["PATH", "HOME", "TMPDIR", "LANG", "TZ", "TERM"];
+
+/// The prefixes of the base names: the locale categories, `LC_ALL` among them.
+pub const CHILD_BASE_PREFIXES: &[&str] = &["LC_"];
 
 // --- The step contract: set on a calculator's process ---
 
@@ -258,6 +272,12 @@ impl Env {
     /// The names set here, empty values included.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.0.keys().map(String::as_str)
+    }
+
+    /// The value set under `name`, exactly as set. For handing a variable on to a child whose
+    /// declaration names it, where the name is the declaration's and not a [`Var`].
+    pub fn raw_named(&self, name: &str) -> Option<&OsStr> {
+        self.0.get(name).map(OsString::as_os_str)
     }
 
     /// The value exactly as set, with no rule applied.
@@ -459,8 +479,8 @@ mod tests {
 
     #[test]
     fn a_credential_prefix_is_never_a_registered_input_other_than_the_vault_cache() {
-        // `YIDAM_VAULT_CACHE` sits under the vault prefix and is scrubbed from a step with the
-        // credentials; nothing else the CLI owns may share one.
+        // `YIDAM_VAULT_CACHE` sits under the vault prefix and, like the credentials, is handed
+        // to a step only when declared; nothing else the CLI owns may share one.
         let shared: Vec<&str> = REGISTRY
             .iter()
             .filter(|v| v.kind == Kind::Input)

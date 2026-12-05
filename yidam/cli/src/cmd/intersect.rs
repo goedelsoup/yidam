@@ -271,7 +271,13 @@ impl Opened {
         }
     }
 
-    fn dependency(root: &Path, name: &str) -> Result<Self> {
+    /// `locked` is what [`require_pinned_subject`] or [`require_pinned_layer`] returned: the
+    /// lock entry the installed copy was verified against, or `None` for a live path.
+    fn dependency(
+        root: &Path,
+        name: &str,
+        locked: Option<&crate::deps::LockedPackage>,
+    ) -> Result<Self> {
         let Some(dep) = crate::deps::resolved(root)?
             .into_iter()
             .find(|d| d.name == name)
@@ -286,16 +292,13 @@ impl Opened {
         let overlay = crate::corpus::Overlay::default();
         let nodes =
             crate::corpus::load_nodes(&owner, &crate::walk::walk_corpus_instances(&dir), &overlay);
-        let pin = match dep.kind {
-            crate::deps::DependencyKind::Path => "unpinned".to_string(),
-            crate::deps::DependencyKind::Fetched => {
-                let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
-                lock.packages
-                    .into_iter()
-                    .find(|p| p.name == name)
-                    .map(|p| p.pin().to_string())
-                    .unwrap_or_else(|| "unpinned".to_string())
-            }
+        let pin = match (dep.kind, locked) {
+            (crate::deps::DependencyKind::Fetched, Some(p)) => p.pin().to_string(),
+            (crate::deps::DependencyKind::Path, _) => "unpinned".to_string(),
+            (crate::deps::DependencyKind::Fetched, None) => bail!(
+                "`{name}` is read from an installed copy that was not checked against \
+                 tonpa.lock"
+            ),
         };
         Ok(Self {
             name: name.to_string(),
@@ -345,27 +348,19 @@ impl Opened {
 /// unpacked archive, which must still be the one locked and must carry `roles/`. Anything
 /// else is refused by name, with no fallback: a layer read from files the pin does not cover
 /// would report a pin it does not have.
-fn require_pinned_layer(root: &Path, name: &str, role: &str) -> Result<()> {
+fn require_pinned_layer(
+    root: &Path,
+    name: &str,
+    role: &str,
+) -> Result<Option<crate::deps::LockedPackage>> {
     if name == "." {
         bail!(
             "a layer names `.`, the host itself; the host as a layer is RFC-0079 Phase 6 and \
              this version reads one rule corpus, a dependency"
         );
     }
-    let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
-    let dep = config.dependencies.get(name);
-    if dep.is_some_and(|d| d.is_live_path()) {
-        return Ok(());
-    }
-    let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
-    let Some(locked) = lock.packages.iter().find(|p| p.name == name) else {
-        match dep {
-            Some(_) => bail!(
-                "layer `{name}` is not installed: tonpa.lock has no entry for it; run `yidam \
-                 tonpa install`"
-            ),
-            None => bail!("layer `{name}` is not a dependency declared in .yidam/tonpa.toml"),
-        }
+    let Some(locked) = locked_seat(root, "layer", name)? else {
+        return Ok(None);
     };
     let tonpa = crate::paths::tonpa_dir(root);
     if locked.rev.is_some() {
@@ -381,9 +376,53 @@ fn require_pinned_layer(root: &Path, name: &str, role: &str) -> Result<()> {
              travelled in a bundle (RFC-0079 §11), so rebuild it with this CLI"
         );
     }
-    if !crate::deps::verify_installed(name, &tonpa, locked)? {
+    require_installed(root, "layer", name, &locked)?;
+    Ok(Some(locked))
+}
+
+/// A dependency subject is held to its pin as a layer is (#2285), less the roles a subject
+/// does not read: a live path is read in place and reported `unpinned`, and an installed copy
+/// must be the one `tonpa.lock` pins. Otherwise the report's `subject.pin` would name a commit
+/// whose bytes were not the ones read.
+fn require_pinned_subject(root: &Path, name: &str) -> Result<Option<crate::deps::LockedPackage>> {
+    let Some(locked) = locked_seat(root, "subject", name)? else {
+        return Ok(None);
+    };
+    require_installed(root, "subject", name, &locked)?;
+    Ok(Some(locked))
+}
+
+/// The lock entry a dependency seat is read under, or `None` for a live path dependency,
+/// which has none. `seat` is `subject` or `layer`.
+fn locked_seat(root: &Path, seat: &str, name: &str) -> Result<Option<crate::deps::LockedPackage>> {
+    let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
+    let dep = config.dependencies.get(name);
+    if dep.is_some_and(crate::deps::Dependency::is_live_path) {
+        return Ok(None);
+    }
+    let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
+    let Some(locked) = lock.packages.into_iter().find(|p| p.name == name) else {
+        match dep {
+            Some(_) => bail!(
+                "{seat} `{name}` is not installed: tonpa.lock has no entry for it; run `yidam \
+                 tonpa install`"
+            ),
+            None => bail!("{seat} `{name}` is not a dependency declared in .yidam/tonpa.toml"),
+        }
+    };
+    Ok(Some(locked))
+}
+
+/// The copy under `.yidam/tonpa/<name>/` must be the one `locked` pins.
+fn require_installed(
+    root: &Path,
+    seat: &str,
+    name: &str,
+    locked: &crate::deps::LockedPackage,
+) -> Result<()> {
+    if !crate::deps::verify_installed(name, &crate::paths::tonpa_dir(root), locked)? {
         bail!(
-            "layer `{name}` is not the copy tonpa.lock pins; run `yidam tonpa install` to \
+            "{seat} `{name}` is not the copy tonpa.lock pins; run `yidam tonpa install` to \
              restore it"
         );
     }
@@ -1638,10 +1677,13 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
 
     let subject = match binding.subject.corpus.as_str() {
         "." => Opened::host(root),
-        dep => Opened::dependency(root, dep)?,
+        dep => {
+            let locked = require_pinned_subject(root, dep)?;
+            Opened::dependency(root, dep, locked.as_ref())?
+        }
     };
-    require_pinned_layer(root, &decl.corpus, &decl.role)?;
-    let rules = Opened::dependency(root, &decl.corpus)?;
+    let locked = require_pinned_layer(root, &decl.corpus, &decl.role)?;
+    let rules = Opened::dependency(root, &decl.corpus, locked.as_ref())?;
     let roles = load_roles(&rules)?;
     let Some(role) = roles.iter().find(|r| r.name == decl.role) else {
         bail!(

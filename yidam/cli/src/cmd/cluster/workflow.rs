@@ -1059,6 +1059,10 @@ fn template(s: &Settings, pod: &Pod) -> String {
         quote(&bounds.cpu_limit),
         quote(&bounds.memory_limit)
     );
+    // This is `yidam`'s environment in the pod, and not a calculator's. A step pod runs `yidam
+    // cluster step`, which spawns the calculator through `exec::process`, and that hands it only
+    // `env::CHILD_BASE`, `LC_*`, its contract and its `pass_env` (RFC-0082). So the vault secret
+    // `envFrom` loads below reaches a calculator only when its declaration names it.
     let _ = writeln!(
         y,
         "      env:\n        - name: TMPDIR\n          value: {}\n        - name: HOME\n          \

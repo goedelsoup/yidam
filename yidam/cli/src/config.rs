@@ -29,6 +29,16 @@ pub struct YidamConfig {
     pub derive: DeriveConfig,
     #[serde(default)]
     pub serve: ServeConfig,
+    /// The absolute URL this corpus is published under, if it is (RFC-0027 §5, RFC-0032 §4.2).
+    ///
+    /// A node's locator is `<public_base>/node/<class>/<name>`. Top-level rather than under
+    /// `[serve]` because it is a fact about the corpus and not about one server: the profile
+    /// `serve --mcp --profile openai` renders every `url` from it and refuses to start
+    /// without one, and `export --format rdf` is its second reader once it renders locators
+    /// (#2290). `--public-base` overrides it for one run, which is what a tunnel or a
+    /// loopback test wants.
+    #[serde(default)]
+    pub public_base: Option<String>,
     /// The stores this corpus keeps artifacts in, by name.
     ///
     /// Plural before it needs to be, and the reasoning is

@@ -59,8 +59,8 @@ release](https://github.com/goedelsoup/yidam/releases) . Drag it onto Claude Des
 Extensions pane, or use a shell:
 
 ```sh
-open yidam-0.29.0-aarch64-apple-darwin.mcpb    # Apple silicon
-open yidam-0.29.0-x86_64-apple-darwin.mcpb     # Intel
+open yidam-0.30.0-aarch64-apple-darwin.mcpb    # Apple silicon
+open yidam-0.30.0-x86_64-apple-darwin.mcpb     # Intel
 ```
 
 An `.mcpb` is a zip holding a manifest and the `yidam` binary. The bundle installs nothing onto
@@ -74,7 +74,7 @@ the corpus has an index (§1). On an Intel Mac that also needs `brew install onn
 Without it, `retrieve` over an index answers with an error that says so. It is also **macOS only**. Claude Desktop runs on macOS and Windows, and this repository cross-compiles no Windows
 target. A Linux user wants one of the routes below.
 
-The version is the CLI's own: `yidam-0.29.0-…` carries `yidam 0.29.0`. A bundle installed six
+The version is the CLI's own: `yidam-0.30.0-…` carries `yidam 0.30.0`. A bundle installed six
 months ago runs a binary these docs may no longer describe. Reinstalling is dragging a newer
 file onto the same pane.
 
@@ -417,6 +417,46 @@ write tool is listed. A write would have no branch to land on. No flag turns tha
 
 The commit and the domain come from the bundle's manifest. `initialize` reports the commit the
 bundle was made at, not an unknown one.
+
+### As two tools, for ChatGPT deep research
+
+ChatGPT deep research and company knowledge search only through two tools, `search` and `fetch`.
+`--profile openai` serves those two instead of the canonical list
+([RFC-0027](rfcs/0027-openai-profile.md)):
+
+```sh
+yidam serve --mcp --http --profile openai --public-base https://corpus.example.org
+```
+
+**A profile is a projection, not a second contract.** `search` is `retrieve` with `k: 5`, and
+`fetch` is `get_node`. Each is rendered into the shape the platform reads. Nothing here retrieves
+or reads by another path.
+
+| Tool | Projects | Answers |
+|---|---|---|
+| `search(query)` | `retrieve` | `{results: [{id, title, url}], yidam: {retrieve, omitted}}` |
+| `fetch(id)` | `get_node` | `{id, title, text, url, metadata}` |
+
+`yidam.retrieve` is the canonical `retrieve` answer, verbatim. So `degraded`, `absence` and
+`scope` reach any client that reads the extra key. Each tool lists an `outputSchema` that
+declares it.
+
+**A result whose `id` begins `yidam:notice/` is a notice, not a node.** A keyword search appends
+`yidam:notice/degraded`. An empty answer is one absence notice, never zero results. `fetch` reads a
+notice back, with `metadata.kind` set to `notice`.
+
+**Every `url` needs a base.** A node renders `<base>/node/<class>/<name>`. The base comes from
+`--public-base`, or from a top-level [`public_base`](configuration.md#public_base). Without one the
+server refuses to start. A dependency's nodes have no base of their own. `search` omits them and
+counts them in `yidam.omitted`. `fetch` still reads one by its qualified id, with a null `url`.
+
+**Every canonical tool refuses** with an error that begins `not-in-profile`. It names the profile
+and the tool. It wins over `capability-not-supported`, because no change to the corpus makes the
+call reachable under the profile. The handshake says which vocabulary is live, as
+`capabilities.yidam.profile`.
+
+**The profile is read-only.** A corpus with `[serve] act = true` refuses it at startup. One with
+`act = "when-identity"` has the tier withheld, and the banner says why.
 
 ---
 
@@ -852,14 +892,14 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.46.0",
+{"contract": "0.47.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
  "retrieve": {"vector": false, "reason": "no_index"},
  "graph": true, "ontology": true, "dependencies": false,
  "phases": false, "sangha": false, "act": false, "sources": false,
- "resources": true}
+ "resources": true, "profile": null}
 ```
 
 `corpus` is the banner, in the protocol (contract 0.13.0). Every other key here says what this

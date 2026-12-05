@@ -102,6 +102,10 @@ pub(crate) fn capabilities(state: &ServerState) -> Value {
         // here; under `"when-identity"` it is false and `state.act_withheld` says why.
         "act": state.act,
         "resources": true,
+        // Which vocabulary this server was started to speak (contract 0.47.0, RFC-0027), or
+        // null for the canonical one. A fact about how it was started, so it is orthogonal to
+        // every key above: a server under a profile still degrades, and says so here.
+        "profile": state.profile.as_ref().map(|p| p.name.as_str()),
     })
 }
 
@@ -111,7 +115,7 @@ pub(crate) fn capabilities(state: &ServerState) -> Value {
     clippy::expect_used,
     reason = "`CONTRACT` is `include_str!` of `mcp-contract.json`, which the conformance tests parse; it is valid or the binary was built from a broken tree"
 )]
-fn contract() -> &'static Value {
+pub(super) fn contract() -> &'static Value {
     static PARSED: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     PARSED.get_or_init(|| {
         serde_json::from_str(CONTRACT).expect("the compiled-in MCP contract is valid JSON")
@@ -150,6 +154,10 @@ fn backs(tier: &str, capabilities: &Value) -> bool {
 /// Derived from the contract rather than written beside it, so a tool added to the contract
 /// and not to this server fails the conformance check instead of quietly not existing.
 pub(crate) fn list(state: &ServerState) -> Value {
+    // Under a profile, exactly the profile's tools (RFC-0027 §2).
+    if let Some(profile) = &state.profile {
+        return super::profile::list(profile);
+    }
     let contract = contract();
     let capabilities = capabilities(state);
     #[expect(
@@ -393,6 +401,12 @@ pub(crate) fn call_as(
 /// have been a second parse of bytes this process had just serialised, on the read path, to
 /// recover fields it was holding a moment earlier.
 fn dispatch(state: &mut ServerState, name: &str, args: &Value) -> Result<Value, String> {
+    // Before `refuse_unbacked`: under a profile a canonical name refuses with `not-in-profile`
+    // whether or not its tier is backed (RFC-0027 §2), and the profile's own tools render the
+    // read arms below rather than adding to them.
+    if let Some(profile) = state.profile.clone() {
+        return super::profile::dispatch(state, &profile, name, args);
+    }
     if let Some(refusal) = refuse_unbacked(state, name) {
         return Err(refusal);
     }
@@ -594,7 +608,7 @@ fn find_any_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a super::Node
     }
 }
 
-fn retrieve(state: &ServerState, args: &Value) -> Result<Value, String> {
+pub(super) fn retrieve(state: &ServerState, args: &Value) -> Result<Value, String> {
     // The class argument, resolved once: by name, else by alias (RFC-0076 §5). Resolved here
     // rather than inside the answer so the response can say how, whichever arm answered.
     let class_filter = args["class"].as_str();
@@ -1470,7 +1484,7 @@ fn pack(state: &ServerState, args: &Value) -> Result<Value, String> {
     serde_json::to_value(crate::cmd::pack::run_on(&ctx, text, &opts)).map_err(|e| e.to_string())
 }
 
-fn get_node(state: &ServerState, args: &Value) -> Result<Value, String> {
+pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, String> {
     let id = args["id"].as_str().ok_or("missing required argument: id")?;
     let node = find_any_node(state, id).ok_or_else(|| format!("node not found: {id}"))?;
     Ok(json!({

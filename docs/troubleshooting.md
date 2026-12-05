@@ -11,6 +11,8 @@ $ yidam doctor
 yidam doctor — /home/you/my-domain
 
   ok    repository                     /home/you/my-domain
+  ok    config                         every key is one this binary reads
+  ok    env                            root from the working directory; vault cache /home/you/.cache/yidam/vault (HOME); model cache /home/you/my-domain/.fastembed_cache (default); fetch limits 30s (default) idle, 300s (default) total
   ok    mode                           authored — no `[corpus]` in .yidam/config.toml
   fail  provenance                     .yidam.toml records no resolvable commit
                                        → mise run yidam-vendor-update
@@ -60,6 +62,8 @@ decision record under `[doctor.declined]` in `.yidam/config.toml`. The check the
 | Check | The question |
 |---|---|
 | `repository` | Am I in a derived repository? |
+| `config` | Do `.yidam/config.toml` and `.yidam/tonpa.toml` parse, and does every key mean something? |
+| `env` | Which settings come from the environment here, and from where? |
 | `mode` | Is this corpus authored, or a projection? |
 | `provenance` | Does this repository record where it came from? |
 | `binary` | Is the running binary the one this repository pins? |
@@ -406,6 +410,24 @@ of the other. Two cases warn rather than fail:
 
 A pin with no resolvable commit is `provenance`'s finding. `commit` skips it rather than report
 it twice.
+
+## `config` names a key nothing reads
+
+Several tables in `.yidam/config.toml` and `.yidam/tonpa.toml` still accept keys they do not know.
+A misspelled key there is read as absent, so the feature it meant to set stays off.
+`config` lists each such key with its file and line, and the nearest real key:
+
+```console
+  warn  config                         1 unknown key(s): `[due] questons_after` (.yidam/config.toml line 5) — did you mean `questions_after`?
+```
+
+This is a warning for now, so `--strict` fails on it. A later release refuses unknown keys outright.
+A file that does not parse fails, naming the line.
+
+`env` lists the settings the environment can move, and where each came from.
+That covers the root, the vault and model caches, the fetch limits, and each vault's credentials.
+Credentials are named by variable, never by value.
+A variable whose value does not read fails, naming the variable.
 
 ## `vault` names where credentials came from
 

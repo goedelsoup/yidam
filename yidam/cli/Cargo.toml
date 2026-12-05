@@ -1,6 +1,6 @@
 [package]
 name = "yidam"
-version = "0.29.0"
+version = "0.30.0"
 edition = "2021"
 # The toolchain the root rust-toolchain.toml names, and it must stay that.
 # The resolver (with incompatible-rust-versions = "fallback") uses it to avoid dependencies
@@ -161,6 +161,9 @@ csv = "1.4"
 sha2 = "0.11"
 hex = "0.4"
 toml = "1.1"
+# `doctor`'s `config` check lists the keys a lenient `.yidam/config.toml` table drops (#2243).
+# Depends on serde alone.
+serde_ignored = "0.1"
 # The Rego interpreter behind `yidam policy` (RFC-0024). **Ungated**, and for the
 # reason `vault/mod.rs` gives about its own module: a feature buys the *network*,
 # and compiling a rule and deciding against it are neither. Under RFC-0024's

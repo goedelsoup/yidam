@@ -508,7 +508,7 @@ unproductive the report says so rather than shrugging:
 
 A rejected query **emits its report and exits 1**. That is the shape four commands already
 have — `doctor`
-([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L973)), `regen`
+([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1013)), `regen`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L700)), `rename`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L900)) and `index-verify`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L269)) all print, then
@@ -644,18 +644,18 @@ headline promise is that queries are checked before they run. Requiring the clas
 check static, makes property predicates on the anchor well-defined, and maps onto the
 `class_filter` argument `retrieve` already threads through both its vector and keyword paths:
 "let class_filter = args[…].as_str()"
-([`tools.rs:600`](../../yidam/cli/src/cmd/serve/tools.rs#L600)). `*~"…"` remains available and
+([`tools.rs:614`](../../yidam/cli/src/cmd/serve/tools.rs#L614)). `*~"…"` remains available and
 takes the `*` rules above.
 
 - `--anchor-k` defaults to **1**. An anchor is a starting point, not an answer; a five-wide
   anchor followed by a two-hop walk is a flood wearing a type. `retrieve`'s own default of 5,
   "args[…].as_u64().unwrap_or(5)"
-  ([`tools.rs:705`](../../yidam/cli/src/cmd/serve/tools.rs#L705)) is right for retrieval and
+  ([`tools.rs:719`](../../yidam/cli/src/cmd/serve/tools.rs#L719)) is right for retrieval and
   wrong here. The report lists the resolved entry nodes with their scores, so what it anchored
   on is always visible, and `bench` can vary k as part of the budget.
 - **The anchor is local.** `keyword_ranking` chains `state.dep_nodes` after `state.nodes`,
   ".chain(state.dep_nodes.iter())"
-  ([`tools.rs:1095`](../../yidam/cli/src/cmd/serve/tools.rs#L1095)) — correct for
+  ([`tools.rs:1109`](../../yidam/cli/src/cmd/serve/tools.rs#L1109)) — correct for
   retrieval, where an agent should be told the answer lives in a corpus this repository cites.
   A query labelled `"scope": "local"` must not silently enter through a dependency's node, so
   the query's anchor restricts to local nodes on both paths.
@@ -689,7 +689,7 @@ so `query` and `serve` cannot come to disagree about why retrieval is degraded.
 > [`retrieval/vector.rs`](../../yidam/cli/src/retrieval/vector.rs); `vector::retrieve` became
 > `vector::search` and returns *scores* rather than a response, so both branches of the
 > `degraded` shape are now built in one ungated place, where `body` writes
-> "reason.is_some()" ([`tools.rs:1027`](../../yidam/cli/src/cmd/serve/tools.rs#L1027))
+> "reason.is_some()" ([`tools.rs:1041`](../../yidam/cli/src/cmd/serve/tools.rs#L1041))
 > — which is the half of the
 > problem this section identified and did not propose fixing.
 

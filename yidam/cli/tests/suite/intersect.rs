@@ -618,16 +618,21 @@ fn the_host_as_a_layer_is_refused() {
 
 /// `rules` committed as a git repository. Returns its commit.
 fn commit_rules(rules: &Path) -> String {
-    crate::common::git::git(rules, &["init", "-q"]);
-    crate::common::git::git(rules, &["config", "user.name", "t"]);
-    crate::common::git::git(rules, &["config", "user.email", "t@example.invalid"]);
-    crate::common::git::git(rules, &["add", "-A"]);
+    commit_repo(rules, "genesis: rules")
+}
+
+/// `dir` committed as a git repository, as one commit with `subject`. Returns its commit.
+fn commit_repo(dir: &Path, subject: &str) -> String {
+    crate::common::git::git(dir, &["init", "-q"]);
+    crate::common::git::git(dir, &["config", "user.name", "t"]);
+    crate::common::git::git(dir, &["config", "user.email", "t@example.invalid"]);
+    crate::common::git::git(dir, &["add", "-A"]);
     crate::common::git::git_at(
-        rules,
-        &["commit", "-q", "--no-gpg-sign", "-m", "genesis: rules"],
+        dir,
+        &["commit", "-q", "--no-gpg-sign", "-m", subject],
         crate::common::git::FIXTURE_DATE,
     );
-    crate::common::git::out(rules, &["rev-parse", "HEAD"])
+    crate::common::git::out(dir, &["rev-parse", "HEAD"])
 }
 
 /// The world with `rules` committed and the host depending on it pinned at that commit,
@@ -744,6 +749,74 @@ fn a_fetched_bundle_layer_loads_and_is_pinned() {
     assert_eq!(applies(&report)[3].2, s(&["exhibit/deed"]), "{report:#}");
 }
 
+/// The unpacked copy of a fetched bundle is what every reader reads, so it is held to the
+/// archive the lock hashes (#2294): an edited subject file, or a role file planted beside the
+/// bundle's own, is refused by name rather than read under the locked pin.
+#[test]
+fn a_fetched_copy_edited_after_install_is_refused() {
+    let tmp = world();
+    let rules = tmp.path().join("rules");
+    commit_rules(&rules);
+    let r = run(&rules, &["bundle"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let bytes = std::fs::read(rules.join(".yidam/bundle.yiz")).unwrap();
+
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        "[dependencies.rules]\nurl = \"http://127.0.0.1:1/rules.yiz\"\n",
+    );
+    yidam::deps::extract_bundle(&bytes, &root.join(".yidam/tonpa/rules")).unwrap();
+    crate::common::lock_bundle(&root, "rules", "def5678");
+    let copy = root.join(".yidam/tonpa/court");
+    std::fs::create_dir_all(copy.join("corpus")).unwrap();
+    crate::common::copy_tree(&root.join(".yidam/corpus"), &copy.join("corpus"));
+    write(
+        &copy,
+        "manifest.yml",
+        "bundle_version: \"1\"\ncommit: \"abc1234\"\ngenesis: \"2026-01-01\"\n",
+    );
+    crate::common::lock_bundle(&root, "court", "abc1234");
+    bind(
+        &root,
+        &BINDING.replace("corpus = \".\"", "corpus = \"court\""),
+    );
+    assert_eq!(run_json(&root)["subject"]["pin"], "abc1234");
+
+    let brief = root.join(".yidam/tonpa/court/corpus/filing/brief.yml");
+    let original = std::fs::read(&brief).unwrap();
+    write(
+        &root,
+        ".yidam/tonpa/court/corpus/filing/brief.yml",
+        "class: filing\nlabel: Brief\ndescription: A brief.\nproperties:\n  status: settled\n",
+    );
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr
+            .contains("subject `court` is not the copy tonpa.lock pins"),
+        "{}",
+        out.stderr
+    );
+
+    std::fs::write(&brief, original).unwrap();
+    assert_eq!(run_json(&root)["subject"]["pin"], "abc1234");
+    write(
+        &root,
+        ".yidam/tonpa/rules/roles/evidence/fixtures/planted.toml",
+        "",
+    );
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr
+            .contains("`rules` is not the copy tonpa.lock pins"),
+        "{}",
+        out.stderr
+    );
+}
+
 #[test]
 fn a_fetched_layer_not_installed_is_refused() {
     refused(
@@ -783,6 +856,92 @@ fn a_binding_with_two_layers_is_refused() {
             bind(root, &format!("{BINDING}\n{layer}"));
         },
         "layer",
+    );
+}
+
+// ── a dependency subject is held to its pin (#2285) ──────────────────────────
+
+/// `court`, a sibling of `host` holding a copy of the host's subject corpus. Returns it.
+fn court_sibling(tmp: &Path) -> std::path::PathBuf {
+    let court = tmp.join("court");
+    std::fs::create_dir_all(court.join(".yidam/corpus")).unwrap();
+    crate::common::copy_tree(
+        &tmp.join("host/.yidam/corpus"),
+        &court.join(".yidam/corpus"),
+    );
+    court
+}
+
+/// The binding pointed at `court`, and `tonpa.toml` declaring `rules` and then `court` as
+/// `court_decl`. Returns the host.
+fn court_world(tmp: &Path, court_decl: &str) -> std::path::PathBuf {
+    let root = tmp.join("host");
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        &format!("[dependencies.rules]\npath = \"../rules\"\n\n[dependencies.court]\n{court_decl}"),
+    );
+    bind(
+        &root,
+        &BINDING.replace("corpus = \".\"", "corpus = \"court\""),
+    );
+    root
+}
+
+/// A live path subject is read from the sibling's working tree as it stands, and says so.
+#[test]
+fn a_live_path_subject_is_read_in_place_and_unpinned() {
+    let tmp = world();
+    court_sibling(tmp.path());
+    let root = court_world(tmp.path(), "path = \"../court\"\n");
+    let report = run_json(&root);
+    assert_eq!(report["subject"]["corpus"], "court");
+    assert_eq!(report["subject"]["pin"], "unpinned", "{report:#}");
+    assert_eq!(applies(&report)[3].2, s(&["exhibit/deed"]), "{report:#}");
+}
+
+/// An installed subject copy edited after the lock was written is refused, as a layer is,
+/// rather than read under a pin that does not cover it.
+#[test]
+fn a_pinned_subject_whose_copy_was_edited_is_refused() {
+    let tmp = world();
+    let sha = commit_repo(&court_sibling(tmp.path()), "genesis: court");
+    let root = court_world(
+        tmp.path(),
+        &format!("path = \"../court\"\nrev = \"{sha}\"\n"),
+    );
+    let r = run(&root, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_eq!(run_json(&root)["subject"]["pin"], sha.as_str());
+
+    write(
+        &root,
+        ".yidam/tonpa/court/corpus/filing/brief.yml",
+        "class: filing\nlabel: Brief\ndescription: A brief.\nproperties:\n  status: settled\n",
+    );
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr
+            .contains("subject `court` is not the copy tonpa.lock pins"),
+        "{}",
+        out.stderr
+    );
+}
+
+/// A subject declared but never installed is refused, pointing at the command that installs
+/// it, rather than read as `unpinned` or refused as unknown.
+#[test]
+fn a_fetched_subject_not_installed_is_refused() {
+    let tmp = world();
+    let root = court_world(tmp.path(), "url = \"http://127.0.0.1:1/court.yiz\"\n");
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr.contains("subject `court` is not installed")
+            && out.stderr.contains("yidam tonpa install"),
+        "{}",
+        out.stderr
     );
 }
 

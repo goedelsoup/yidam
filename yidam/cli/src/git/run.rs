@@ -87,7 +87,7 @@ const PINNED_CONFIG: &[(&str, &str)] =
 /// 2.50.1: `log`, `show`, `rev-list`, `rev-parse`, `diff`, `merge-base`, `ls-tree`,
 /// `cat-file`, `for-each-ref`, `check-ignore`. (`git var` rejects it, and takes no
 /// revision.)
-const END_OF_OPTIONS: &str = "--end-of-options";
+pub(super) const END_OF_OPTIONS: &str = "--end-of-options";
 
 /// One `git` invocation, described before it is run.
 ///
