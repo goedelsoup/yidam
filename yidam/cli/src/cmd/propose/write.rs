@@ -146,6 +146,10 @@ pub(crate) fn open_proposals(root: &Path) -> usize {
 /// **Only a new head is refused.** Writing onto a branch that already stands — a re-run at the
 /// same `HEAD`, `--force` replacing it — leaves the count where it was. An unset cap refuses
 /// nothing, which is the default.
+///
+/// **This check makes a refusal cheap; it does not hold the cap** (#2216). The count is read
+/// before the write, so two writers at different HEADs can each see one slot free. What
+/// holds the cap is [`settle_room`], which counts again once the new head has landed.
 pub(crate) fn require_room(root: &Path, branch: &str) -> Result<()> {
     if branch_exists(root, branch) {
         return Ok(());
@@ -166,6 +170,49 @@ pub(crate) fn require_room(root: &Path, branch: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Count again after a new head landed at `tip`, and withdraw it if that left too many open
+/// (#2216).
+///
+/// [`require_room`] counts before the write, so N writers at different HEADs can each see the
+/// last slot free and leave the count N-1 over the cap. This count is taken after every one of
+/// them has landed or is about to, and each writer that finds the cap exceeded deletes its own
+/// head and refuses. Racing writers may all back off, so a race errs under the cap and never
+/// over it.
+///
+/// The delete is a compare-and-swap on `tip`: a head that somebody else has moved since is
+/// theirs now, and is left where it stands. Called only for a head this write created; a
+/// replaced head did not change the count.
+pub(crate) fn settle_room(root: &Path, branch: &str, tip: &str) -> Result<()> {
+    let Some(cap) = crate::config::load_yidam_config(root)?
+        .cluster
+        .max_open_proposals
+    else {
+        return Ok(());
+    };
+    let open = open_proposals(root);
+    if open <= cap {
+        return Ok(());
+    }
+    let withdrawn = git(
+        root,
+        None,
+        &["update-ref", "-d", &format!("refs/heads/{branch}"), tip],
+        None,
+    )
+    .is_ok();
+    bail!(
+        "{open} proposal branches were open once {branch} landed and [cluster] \
+         max_open_proposals is {cap}: another writer took the last slot while this one was \
+         writing. {}\n  `git branch --list 'propose/*'` lists them; merge or delete one before \
+         another run may propose.",
+        if withdrawn {
+            format!("{branch} was withdrawn, so nothing this run wrote stands.")
+        } else {
+            format!("{branch} has moved since, so it was left where it stands.")
+        }
+    )
 }
 
 fn branch_exists(root: &Path, branch: &str) -> bool {
@@ -255,10 +302,10 @@ impl std::fmt::Display for AlreadyProposed {
 impl std::error::Error for AlreadyProposed {}
 
 /// git's spelling of *must not exist*, as the expected value of a ref.
-const ABSENT: &str = "0000000000000000000000000000000000000000";
+pub(crate) const ABSENT: &str = "0000000000000000000000000000000000000000";
 
 /// The sha `branch` stands at, or `None` where it does not exist.
-fn branch_tip(root: &Path, branch: &str) -> Option<String> {
+pub(crate) fn branch_tip(root: &Path, branch: &str) -> Option<String> {
     crate::git::Git::new(root)
         .args(["rev-parse", "--verify", "--quiet"])
         .rev(format!("refs/heads/{branch}"))
@@ -344,6 +391,9 @@ pub fn write(root: &Path, proposals: &[Proposal], force: bool) -> Result<Written
         });
     }
     land(root, &branch, &parent, standing.as_deref())?;
+    if standing.is_none() {
+        settle_room(root, &branch, &parent)?;
+    }
     Ok(Written { branch, commits })
 }
 
@@ -354,18 +404,35 @@ fn already_proposed(root: &Path, branch: String) -> AlreadyProposed {
     }
 }
 
-/// Move `branch` to `tip`, only if it still stands where [`write`] read it.
+/// What [`swap_branch`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Swap {
+    /// The branch held what was expected, and now holds the new tip.
+    Moved,
+    /// Somebody else wrote the branch since it was read. `now` is where it stands, or `None`
+    /// where it was deleted. Nothing was written.
+    Lost { now: Option<String> },
+}
+
+/// Move `branch` to `tip`, only if it still stands at `expected` (`None`: does not exist).
 ///
 /// `update-ref <ref> <new> <old>` is a compare-and-swap, and the all-zero sha is git's
-/// spelling of *must not exist* — the form `run` and `phase` land with. It is the last thing
-/// a write does, because a second check placed nearer the update would narrow the interval
-/// and leave it open.
+/// spelling of *must not exist* — the form `run` and `phase` land with. Every writer of a
+/// `propose/*` branch ends in this (#2201, #2216), because a writer that reads the branch,
+/// decides, and then updates unconditionally overwrites whoever arrived in between and tells
+/// both callers they landed. It is the last thing a write does, because a second check placed
+/// nearer the update would narrow the interval and leave it open.
 ///
-/// A lost race answers [`AlreadyProposed`], the refusal the early check gives, so both
-/// surfaces render it as they already do. Which failure it was is decided by reading the ref
-/// again rather than by git's wording: a branch that no longer holds `expected` was written
-/// by somebody else, and any other failure is git's own and is passed on as it came.
-fn land(root: &Path, branch: &str, tip: &str, expected: Option<&str>) -> Result<()> {
+/// Which failure it was is decided by reading the ref again rather than by git's wording: a
+/// branch that no longer holds `expected` was written by somebody else, and is [`Swap::Lost`]
+/// for the caller to answer in its own words. Any other failure is git's own and is passed on
+/// as it came.
+pub(crate) fn swap_branch(
+    root: &Path,
+    branch: &str,
+    tip: &str,
+    expected: Option<&str>,
+) -> Result<Swap> {
     let moved = git(
         root,
         None,
@@ -378,11 +445,36 @@ fn land(root: &Path, branch: &str, tip: &str, expected: Option<&str>) -> Result<
         None,
     );
     match moved {
-        Ok(_) => Ok(()),
-        Err(_) if branch_tip(root, branch).as_deref() != expected => {
-            Err(already_proposed(root, branch.to_string()).into())
+        Ok(_) => Ok(Swap::Moved),
+        Err(e) => {
+            let now = branch_tip(root, branch);
+            if now.as_deref() == expected {
+                Err(e)
+            } else {
+                Ok(Swap::Lost { now })
+            }
         }
-        Err(e) => Err(e),
+    }
+}
+
+/// Whether a branch that won the race from a writer of `tree` holds `tree` itself.
+///
+/// The benign lost race (#2216): two writers that read the same inputs built the same tree,
+/// and the one that landed second has nothing to add. `now` is [`Swap::Lost`]'s; a deleted
+/// branch holds no tree.
+pub(crate) fn holds_tree(root: &Path, now: Option<&str>, tree: &str) -> bool {
+    now.and_then(|sha| git(root, None, &["rev-parse", &format!("{sha}^{{tree}}")], None).ok())
+        .is_some_and(|t| t == tree)
+}
+
+/// Move `branch` to `tip`, only if it still stands where [`write`] read it.
+///
+/// A lost race answers [`AlreadyProposed`], the refusal the early check gives, so both
+/// surfaces render it as they already do.
+fn land(root: &Path, branch: &str, tip: &str, expected: Option<&str>) -> Result<()> {
+    match swap_branch(root, branch, tip, expected)? {
+        Swap::Moved => Ok(()),
+        Swap::Lost { .. } => Err(already_proposed(root, branch.to_string()).into()),
     }
 }
 
@@ -756,6 +848,134 @@ mod tests {
         let err = land(root, &branch, "not-a-sha", None).unwrap_err();
         assert!(err.downcast_ref::<AlreadyProposed>().is_none(), "{err}");
         assert!(!branch_exists(root, &branch));
+    }
+
+    /// The shared swap reports a lost race to its caller, and leaves the winner where it is
+    /// (#2216). gather, dispatch and import answer it in their own words.
+    #[test]
+    fn a_swap_that_loses_the_race_says_where_the_branch_now_stands() {
+        let dir = repo();
+        let root = dir.path();
+        let branch = "propose/gather/peer/abc";
+        let theirs = loose_commit(root, "open: theirs");
+        let ours = loose_commit(root, "open: ours");
+
+        point(root, branch, &theirs);
+        assert_eq!(
+            swap_branch(root, branch, &ours, None).unwrap(),
+            Swap::Lost {
+                now: Some(theirs.clone())
+            }
+        );
+        assert_eq!(branch_tip(root, branch).as_deref(), Some(theirs.as_str()));
+
+        assert_eq!(
+            swap_branch(root, branch, &ours, Some(&theirs)).unwrap(),
+            Swap::Moved,
+            "unmoved, so it is replaced"
+        );
+        assert_eq!(branch_tip(root, branch).as_deref(), Some(ours.as_str()));
+    }
+
+    /// A branch deleted since it was read is a lost race too, with nowhere to stand.
+    #[test]
+    fn a_swap_onto_a_branch_deleted_since_the_read_is_lost() {
+        let dir = repo();
+        let root = dir.path();
+        let branch = "propose/import/notes/abc";
+        let seen = loose_commit(root, "open: seen");
+        let ours = loose_commit(root, "open: ours");
+        assert_eq!(
+            swap_branch(root, branch, &ours, Some(&seen)).unwrap(),
+            Swap::Lost { now: None }
+        );
+        assert!(!branch_exists(root, branch));
+    }
+
+    /// Two writers that built the same tree: the second has nothing to add. Another tree is
+    /// a lost write, and a deleted branch holds no tree.
+    #[test]
+    fn the_benign_lost_race_is_the_one_whose_winner_holds_the_same_tree() {
+        let dir = repo();
+        let root = dir.path();
+        let tree = show(root, &["rev-parse", "HEAD^{tree}"]);
+        let theirs = loose_commit(root, "open: theirs");
+        assert!(holds_tree(root, Some(&theirs), &tree));
+
+        crate::git::fixture::write(root, "README.md", "moved\n");
+        crate::git::fixture::commit(root, "scaffold: another tree");
+        let other = show(root, &["rev-parse", "HEAD"]);
+        assert!(!holds_tree(root, Some(&other), &tree));
+        assert!(!holds_tree(root, None, &tree));
+    }
+
+    fn cap(root: &Path, n: usize) {
+        crate::git::fixture::write(
+            root,
+            ".yidam/config.toml",
+            &format!("[cluster]\nmax_open_proposals = {n}\n"),
+        );
+    }
+
+    /// Two writers each saw the last slot free and both landed. The one that counts after
+    /// landing withdraws its own head, and the other's is left standing (#2216).
+    #[test]
+    fn a_head_that_lands_over_the_cap_is_withdrawn() {
+        let dir = repo();
+        let root = dir.path();
+        cap(root, 1);
+        let theirs = loose_commit(root, "open: theirs");
+        let ours = loose_commit(root, "open: ours");
+        point(root, "propose/aaa", &theirs);
+        point(root, "propose/bbb", &ours);
+
+        let err = settle_room(root, "propose/bbb", &ours)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("max_open_proposals is 1"), "{err}");
+        assert!(err.contains("was withdrawn"), "{err}");
+        assert!(!branch_exists(root, "propose/bbb"), "ours still stands");
+        assert_eq!(
+            branch_tip(root, "propose/aaa").as_deref(),
+            Some(theirs.as_str())
+        );
+        assert_eq!(open_proposals(root), 1);
+    }
+
+    /// The withdrawal deletes only the commit this writer landed: a head moved since is
+    /// somebody else's.
+    #[test]
+    fn a_head_moved_since_it_landed_is_not_withdrawn() {
+        let dir = repo();
+        let root = dir.path();
+        cap(root, 1);
+        let theirs = loose_commit(root, "open: theirs");
+        let ours = loose_commit(root, "open: ours");
+        let since = loose_commit(root, "open: since");
+        point(root, "propose/aaa", &theirs);
+        point(root, "propose/bbb", &since);
+
+        let err = settle_room(root, "propose/bbb", &ours)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("left where it stands"), "{err}");
+        assert_eq!(
+            branch_tip(root, "propose/bbb").as_deref(),
+            Some(since.as_str())
+        );
+    }
+
+    /// At the cap, or with no cap, the head that landed stays.
+    #[test]
+    fn a_head_within_the_cap_is_kept() {
+        let dir = repo();
+        let root = dir.path();
+        let ours = loose_commit(root, "open: ours");
+        point(root, "propose/bbb", &ours);
+        settle_room(root, "propose/bbb", &ours).expect("no cap refuses nothing");
+        cap(root, 1);
+        settle_room(root, "propose/bbb", &ours).expect("one open at a cap of one is room");
+        assert!(branch_exists(root, "propose/bbb"));
     }
 
     /// Nothing to propose writes no ref. An empty branch would read as a run that found

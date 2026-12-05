@@ -826,20 +826,14 @@ fn land(
     }
     let tree = write::git(root, Some(&index), &["write-tree"], None)?;
 
-    let existing = tree_of(root, &format!("refs/heads/{branch}"));
+    // Read once, as a sha: the ref below moves only if it still stands here (#2216).
+    let standing = write::branch_tip(root, &branch);
+    let existing = standing.as_deref().and_then(|sha| tree_of(root, sha));
     if tree_of(root, tip).as_deref() == Some(&tree) || existing.as_deref() == Some(&tree) {
-        return Ok(Landed {
-            branch,
-            commit: None,
-            unchanged: true,
-        });
+        return Ok(unchanged(branch));
     }
     if existing.is_some() && !force {
-        bail!(
-            "{branch} already exists and holds a different position — the elector answered \
-             differently this time, or the branch was edited. Review it with `git log -p \
-             ma/{name}..{branch}`, delete it, or re-run with --force to replace it."
-        );
+        bail!("{}", holds_another_position(name, &branch));
     }
 
     let message = format!(
@@ -856,17 +850,40 @@ fn land(
         config = receipt.config.as_deref().unwrap_or_default(),
     );
     let sha = write::commit_tree(root, &tree, tip, &message, (AUTHOR_NAME, AUTHOR_EMAIL))?;
-    write::git(
-        root,
-        None,
-        &["update-ref", &format!("refs/heads/{branch}"), &sha],
-        None,
-    )?;
+    // A writer that arrived since the read and wrote this same tree is the unchanged result;
+    // one that wrote another is the refusal the check gives. Neither is overwritten.
+    match write::swap_branch(root, &branch, &sha, standing.as_deref())? {
+        write::Swap::Moved => {}
+        write::Swap::Lost { now } => {
+            if write::holds_tree(root, now.as_deref(), &tree) {
+                return Ok(unchanged(branch));
+            }
+            bail!("{}", holds_another_position(name, &branch));
+        }
+    }
     Ok(Landed {
         branch,
         commit: Some(write::short_of(root, &sha)),
         unchanged: false,
     })
+}
+
+fn unchanged(branch: String) -> Landed {
+    Landed {
+        branch,
+        commit: None,
+        unchanged: true,
+    }
+}
+
+/// The refusal of a dispatch branch that holds something else: from the check, and from a
+/// write that lost the race to it.
+fn holds_another_position(name: &str, branch: &str) -> String {
+    format!(
+        "{branch} already exists and holds a different position — the elector answered \
+         differently this time, or the branch was edited. Review it with `git log -p \
+         ma/{name}..{branch}`, delete it, or re-run with --force to replace it."
+    )
 }
 
 // ── the command ───────────────────────────────────────────────────────────────
