@@ -749,6 +749,74 @@ fn a_fetched_bundle_layer_loads_and_is_pinned() {
     assert_eq!(applies(&report)[3].2, s(&["exhibit/deed"]), "{report:#}");
 }
 
+/// The unpacked copy of a fetched bundle is what every reader reads, so it is held to the
+/// archive the lock hashes (#2294): an edited subject file, or a role file planted beside the
+/// bundle's own, is refused by name rather than read under the locked pin.
+#[test]
+fn a_fetched_copy_edited_after_install_is_refused() {
+    let tmp = world();
+    let rules = tmp.path().join("rules");
+    commit_rules(&rules);
+    let r = run(&rules, &["bundle"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let bytes = std::fs::read(rules.join(".yidam/bundle.yiz")).unwrap();
+
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        "[dependencies.rules]\nurl = \"http://127.0.0.1:1/rules.yiz\"\n",
+    );
+    yidam::deps::extract_bundle(&bytes, &root.join(".yidam/tonpa/rules")).unwrap();
+    crate::common::lock_bundle(&root, "rules", "def5678");
+    let copy = root.join(".yidam/tonpa/court");
+    std::fs::create_dir_all(copy.join("corpus")).unwrap();
+    crate::common::copy_tree(&root.join(".yidam/corpus"), &copy.join("corpus"));
+    write(
+        &copy,
+        "manifest.yml",
+        "bundle_version: \"1\"\ncommit: \"abc1234\"\ngenesis: \"2026-01-01\"\n",
+    );
+    crate::common::lock_bundle(&root, "court", "abc1234");
+    bind(
+        &root,
+        &BINDING.replace("corpus = \".\"", "corpus = \"court\""),
+    );
+    assert_eq!(run_json(&root)["subject"]["pin"], "abc1234");
+
+    let brief = root.join(".yidam/tonpa/court/corpus/filing/brief.yml");
+    let original = std::fs::read(&brief).unwrap();
+    write(
+        &root,
+        ".yidam/tonpa/court/corpus/filing/brief.yml",
+        "class: filing\nlabel: Brief\ndescription: A brief.\nproperties:\n  status: settled\n",
+    );
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr
+            .contains("subject `court` is not the copy tonpa.lock pins"),
+        "{}",
+        out.stderr
+    );
+
+    std::fs::write(&brief, original).unwrap();
+    assert_eq!(run_json(&root)["subject"]["pin"], "abc1234");
+    write(
+        &root,
+        ".yidam/tonpa/rules/roles/evidence/fixtures/planted.toml",
+        "",
+    );
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr
+            .contains("`rules` is not the copy tonpa.lock pins"),
+        "{}",
+        out.stderr
+    );
+}
+
 #[test]
 fn a_fetched_layer_not_installed_is_refused() {
     refused(

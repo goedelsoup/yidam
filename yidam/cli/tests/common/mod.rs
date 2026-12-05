@@ -734,11 +734,35 @@ pub fn lock_names(root: &Path, names: &[&str]) {
 /// [`lock_names`] for one package at `commit`, with a `bundle.yiz` beside its copy that the
 /// entry's hash matches, replacing any entry of that name.
 ///
+/// The bundle archives the copy's `corpus/` and `roles/` as they are when this is called, so
+/// call it after writing them: `verify_installed` holds the unpacked trees to the archive
+/// (#2294), and a file written after this is an edit to the pinned copy.
+///
 /// For a reader that checks the bundle against the lock, as `gather` does for a local peer.
 pub fn lock_bundle(root: &Path, name: &str, commit: &str) {
-    let bundle = format!("{name} at {commit}");
     let copy = root.join(".yidam/tonpa").join(name);
     std::fs::create_dir_all(&copy).unwrap();
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::default(),
+    ));
+    let mut append = |rel: &str, bytes: &[u8]| {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, rel, bytes).unwrap();
+    };
+    append("manifest.yml", format!("commit: \"{commit}\"\n").as_bytes());
+    for tree in ["corpus", "roles"] {
+        let dir = copy.join(tree);
+        if dir.is_dir() {
+            for (rel, bytes) in yidam::deps::tree_entries(&dir).unwrap() {
+                append(&format!("{tree}/{rel}"), &bytes);
+            }
+        }
+    }
+    let bundle = tar.into_inner().unwrap().finish().unwrap();
     std::fs::write(copy.join("bundle.yiz"), &bundle).unwrap();
     let path = root.join(".yidam/tonpa/tonpa.lock");
     let mut lock = yidam::deps::load_lock(&path).unwrap();
@@ -746,7 +770,7 @@ pub fn lock_bundle(root: &Path, name: &str, commit: &str) {
     lock.packages.push(yidam::deps::LockedPackage {
         name: name.to_string(),
         url: format!("http://127.0.0.1:1/{name}.yiz"),
-        sha256: yidam::deps::sha256_hex(bundle.as_bytes()),
+        sha256: yidam::deps::sha256_hex(&bundle),
         commit: Some(commit.to_string()),
         genesis: None,
         model: None,

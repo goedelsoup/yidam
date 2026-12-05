@@ -22,7 +22,6 @@ fn write(root: &Path, rel: &str, body: &str) {
 
 /// A peer installed at `commit`, locked as `tonpa install` leaves it (#1995).
 fn peer(root: &Path, name: &str, commit: &str, peak: &str) {
-    common::lock_bundle(root, name, commit);
     let base = format!(".yidam/tonpa/{name}");
     write(
         root,
@@ -40,6 +39,7 @@ fn peer(root: &Path, name: &str, commit: &str, peak: &str) {
         &format!("{base}/corpus/station/lf.yml"),
         &format!("class: station\nlabel: lf\nproperties:\n  usgs_id: \"01646500\"\n  flood_peak: {peak}\n"),
     );
+    common::lock_bundle(root, name, commit);
 }
 
 pub(crate) fn repo() -> tempfile::TempDir {
