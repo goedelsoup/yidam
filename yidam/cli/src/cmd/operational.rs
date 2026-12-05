@@ -94,13 +94,8 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
 /// in the module header: `require_committed_corpus` gates the whole of `.yidam/` because a
 /// proposal is drafted from a corpus-wide read, and none of this module's callers is.
 pub fn require_clean(root: &Path, paths: &[String]) -> Result<()> {
-    if paths.is_empty() {
-        return Ok(());
-    }
-    let mut args = vec!["status", "--porcelain", "--"];
-    args.extend(paths.iter().map(String::as_str));
-    let dirty = git(root, &args)?;
-    if dirty.trim().is_empty() {
+    let dirty = dirty(root, paths)?;
+    if dirty.is_empty() {
         return Ok(());
     }
     bail!(
@@ -108,11 +103,29 @@ pub fn require_clean(root: &Path, paths: &[String]) -> Result<()> {
          Commit or stash them first — otherwise the operational commit would carry edits \
          nobody reviewed alongside what it went to record.",
         dirty
-            .lines()
-            .map(|l| format!("  {}", l.trim()))
+            .iter()
+            .map(|l| format!("  {l}"))
             .collect::<Vec<_>>()
             .join("\n")
     )
+}
+
+/// Which of these paths differ from `HEAD`, as `git status --porcelain` lists them: one line
+/// per file, untracked ones included.
+///
+/// [`require_clean`] is this with the refusal a command that is about to commit the paths
+/// gives. A command that only *read* them, and records that it did, words its own.
+pub fn dirty(root: &Path, paths: &[String]) -> Result<Vec<String>> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut args = vec!["status", "--porcelain", "--"];
+    args.extend(paths.iter().map(String::as_str));
+    Ok(git(root, &args)?
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect())
 }
 
 /// Whether a subject line is one an unsupervised run may author.

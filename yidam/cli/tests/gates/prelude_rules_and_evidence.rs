@@ -644,7 +644,13 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **Raised to 21,795 when a norm's `measures` script was evaluated (#2120, RFC-0079 Phase 4).**
 /// The delta is **2 words in `directories.md`**: the `.glu` measure in the same sentence.
 /// 21,793 + 2 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_795;
+///
+/// **Raised to 21,810 when `intersect run --land` could commit its rows (#2124, RFC-0079 Phase
+/// 8).** The delta is **15 words in `directories.md`**: the 17-word sentence closing the
+/// `.yidam/intersections/` section that says so, less *live path*, which stopped being the only
+/// kind of layer in #2123. The record's own paragraph is under `.yidam/runs/`, in a section step
+/// 1 skips, so it is charged to nothing. 21,795 + 15 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_810;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

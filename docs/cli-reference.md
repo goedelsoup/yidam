@@ -121,7 +121,7 @@ survives it. Quoting the refusal itself owes nothing.
 | `derive-unresolved`, `derive-span-drift`, `derive-span-crosses-paragraph`, `derive-tag-drift` | error |
 | `derive-beyond-reach`, `derive-no-reach` | error |
 | `derive-unanswered-refusal`, `derive-stale-answer` | error |
-| `derive-record-unmatched` | error |
+| `derive-record-unmatched`, `derive-record-stale` | error |
 | `derive-refusal-candidate` | info |
 
 The candidate is a cited paragraph that reads like a refusal and declares none. It is a
@@ -135,6 +135,13 @@ Its governing quote must sit in one blank-line paragraph of that file, which car
 tag. That standing is the record's tier. A pointer or mapping matching nothing, or a record whose node or span is
 not a string, is `derive-record-unmatched`. A record has no reach and owes no answers. The JSON
 report counts the records matched in `records`.
+
+**A record can be held to what it rests on** instead
+([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--the-landed-record-2026-12-05)).
+A mapping that gives `package` points at a package, or a list of them, beside each record. A
+package names a corpus, its pin, and files with their hashes. A pin, a file or this
+repository's corpus that has moved since is `derive-record-stale`. A dependency that is not
+installed at its pin is `derive-record-unmatched`, and so is a record naming no package.
 
 No `[derive] paths` and no `[[derive.records]]` means nothing is read, and the check passes.
 
@@ -553,7 +560,7 @@ the read-only overview.
 | `phases` | Active inquiry phases — `ma/*`, `rigpa/*` and `phase/*` branches. `State` is `active`, `interrupted`, `settled`, `rewritten` or `position`. `Source` says which evidence decided it |
 | `replay` | Corpus health reconstructed across the repository's whole history. `--every` |
 | `cohort <repo>…` | What a set of derived repositories says about the prelude they inherited: per norm, how many kept it. `--paths` |
-| `intersect <sub>` | A dependency's rules read against a corpus through a role ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md)). `run <name>` reports which nodes each norm applies to, the verdict of each norm's `judges` module on each of them, the quantities its `measures` script gives them, and every gap the binding leaves; `check [name]` also runs every role against its fixtures and every `_test.rego`, and fails on a gap. A module or script whose rows change with how the subject was encoded is a failure, and gives no rows. A build without `calculators-gluon` reports a measure as `declined` and does not fail |
+| `intersect <sub>` * | A dependency's rules read against a corpus through a role ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md)). `run <name>` reports which nodes each norm applies to, the verdict of each norm's `judges` module on each of them, the quantities its `measures` script gives them, and every gap the binding leaves. It writes nothing unless `--land` is given; `run <name> --land` commits the rows as `.yidam/runs/intersect/<name>/record.json`, each with the files and pins it rests on, and is refused unless every seat is pinned or committed ([the landed record](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--the-landed-record-2026-12-05)). `check [name]` also runs every role against its fixtures and every `_test.rego`, and fails on a gap. A module or script whose rows change with how the subject was encoded is a failure, and gives no rows. A build without `calculators-gluon` reports a measure as `declined` and does not fail |
 | `decisions-log` * | Decision records in `.yidam/decisions/`, newest first. Writes the `<!-- REGEN: yidam decisions-log -->` block where that directory has a README carrying one *(no flags)* |
 | `sangha` | Electors, positions, and settled resolutions |
 | `vocabulary` | The closed commit vocabulary. `--check <subject>` tests a subject line before the commit exists, and exits 1 on a violation. A subject git wraps is judged by what it holds: the reverted subject inside `Revert "…"` or `Reapply "…"`, the target after `fixup!` or `squash!`, and an `amend!`'s replacement subject. A merge in progress and a change staging only `[object] paths` are exempt |

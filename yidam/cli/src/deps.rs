@@ -328,6 +328,16 @@ pub struct LockedPackage {
     pub roles: std::collections::BTreeMap<String, String>,
 }
 
+impl LockedPackage {
+    /// What a reader reports this entry as: its `commit`, or its `sha256` where it has none.
+    ///
+    /// `intersect` prints it beside a corpus, and a landed record's package is held to it
+    /// (RFC-0079 §11 and the amendment).
+    pub fn pin(&self) -> &str {
+        self.commit.as_deref().unwrap_or(&self.sha256)
+    }
+}
+
 /// Where a pinned path's export is unpacked: `<tonpa_dir>/<name>/export/<file name>`.
 ///
 /// `None` for a declared path with no file name (`.`, `..`, `/`), which tonpa refuses before
