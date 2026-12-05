@@ -3,7 +3,13 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// `.yidam/config.toml`.
+///
+/// **Every table refuses a key it does not know** (#2246). A misspelled key used to read as
+/// absent, so `[due] questons_after` left the feature off without a word. `doctor --only
+/// config` warned for one release before this, and now names the line that fails.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct YidamConfig {
     /// Read only by `index-build`, which the light default binary does not carry. The
     /// field is still parsed there so a config naming a model is not rejected by a binary
@@ -398,7 +404,13 @@ fn default_vault() -> String {
     "default".to_string()
 }
 
+/// The `[index]` section.
+///
+/// Strict like every table here, so no field may sit behind `#[cfg(feature = ...)]`: the
+/// light binary would then refuse a key it merely cannot act on. The fields it does not read
+/// carry `allow(dead_code)` instead.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IndexConfig {
     #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
     pub model: Option<String>,
@@ -445,6 +457,7 @@ pub struct IndexConfig {
 
 /// What this corpus has decided about its own gate.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LintConfig {
     /// Corpus-touching commits a dated finding may hold before it escalates to an error.
     ///
@@ -472,6 +485,7 @@ pub struct LintConfig {
 /// not already assert. Drafting a *deletion* asserts that the node should go, and no finding
 /// says that — so it is licensed only by a corpus that says so here, about itself.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProposeConfig {
     /// Corpus-touching commits an uncited node may hold before `propose` drafts its
     /// withdrawal.
@@ -502,6 +516,7 @@ pub struct ProposeConfig {
 /// the corpus decided about itself, which is where `escalate_after` and
 /// `withdraw_uncited_after` already live.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CatalogConfig {
     /// Days a catalog entry may stand before it is worth looking at again, when the entry
     /// does not declare its own.
@@ -532,6 +547,7 @@ pub struct CatalogConfig {
 ///
 /// The `[doctor]` section (RFC-0066 §2).
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DoctorConfig {
     /// Offers this repository decided against, each mapped to the decision record that says
     /// why. Keyed by **offer id**, not check id: one check can carry offers from two
@@ -561,6 +577,7 @@ pub enum SchemaOwner {
 
 /// The `[schema]` section.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SchemaConfig {
     /// ```toml
     /// [schema]
@@ -575,6 +592,7 @@ pub struct SchemaConfig {
 /// nobody has yet decided the meaning of, and inventing one in the binary would be the
 /// failure [`LintConfig::escalate_after`] describes at greater length.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DueConfig {
     /// Corpus-touching commits an open question may stand before it is due a look.
     ///
@@ -826,6 +844,7 @@ pub struct CoverageScopeConfig {
 /// Absent means the repository has **one** register and the corpus vocabulary governs every
 /// commit, which is what every repository did before this key existed.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ObjectConfig {
     /// Globs naming the artifact register, relative to the repository root.
     ///
@@ -939,6 +958,7 @@ pub struct DeriveRecords {
 /// not exist** — the name appears in RFC-0026 and RFC-0028 prose and nothing reads it — so the
 /// choice was this key or a flag.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ServeConfig {
     /// Whether a server started against this corpus may declare the `act` capability.
     ///
@@ -1377,5 +1397,35 @@ mod tests {
             err.contains("\"OnSuccess\"") && err.contains("OnPodSuccess"),
             "{err}"
         );
+    }
+
+    /// Every table refuses a key it does not know, naming the key (#2246). A typo used to
+    /// read as absent and leave the feature it was meant to set off.
+    #[test]
+    fn every_table_refuses_an_unknown_key() {
+        for table in [
+            "", "index", "lint", "propose", "catalog", "doctor", "schema", "due", "object", "serve",
+        ] {
+            let text = match table {
+                "" => "zz_probe = 1\n".to_string(),
+                t => format!("[{t}]\nzz_probe = 1\n"),
+            };
+            let err = toml::from_str::<YidamConfig>(&text)
+                .expect_err(&format!("[{table}] accepted an unknown key"))
+                .to_string();
+            assert!(err.contains("zz_probe"), "[{table}]: {err}");
+        }
+    }
+
+    /// A binary built without `vector-read` cannot act on `[index]`, and still parses it: a
+    /// config naming a model is not a config the light binary refuses.
+    #[test]
+    fn every_index_key_parses_in_any_build() {
+        let c: YidamConfig = toml::from_str(
+            "[index]\nmodel = \"m\"\nbatch_size = 4\nthreads = 2\ncache_dir = \"c\"\n\
+             [index.session_options]\nk = \"v\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.index.model.as_deref(), Some("m"));
     }
 }

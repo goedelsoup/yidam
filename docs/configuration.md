@@ -85,6 +85,7 @@ records which yidam governs the repository, and only that one gets to say.
 
 What this corpus has decided about itself. Every section and every key is optional, and
 **absent means the behaviour is off** — not a compiled-in default quietly applying.
+A key no table knows is refused, so a misspelling stops every command rather than reading as absent.
 
 Bootstrap scaffolds this file with every key present and commented out. That is the delivered
 state, not an unfinished one. A number shipped in a scaffold is one corpus's judgement,
@@ -1118,6 +1119,7 @@ the whole update, before anything changes. No pins vendors no packs.
 
 Bundle dependencies on other derived corpora. Written by `yidam tonpa add`; the lock file
 beside it records the hashes `tonpa verify` checks.
+A key no table knows is refused here too.
 
 ```toml
 [package]

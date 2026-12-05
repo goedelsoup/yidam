@@ -62,7 +62,7 @@ decision record under `[doctor.declined]` in `.yidam/config.toml`. The check the
 | Check | The question |
 |---|---|
 | `repository` | Am I in a derived repository? |
-| `config` | Do `.yidam/config.toml` and `.yidam/tonpa.toml` parse, and does every key mean something? |
+| `config` | Do `.yidam/config.toml` and `.yidam/tonpa.toml` parse? |
 | `env` | Which settings come from the environment here, and from where? |
 | `mode` | Is this corpus authored, or a projection? |
 | `provenance` | Does this repository record where it came from? |
@@ -413,16 +413,15 @@ it twice.
 
 ## `config` names a key nothing reads
 
-Several tables in `.yidam/config.toml` and `.yidam/tonpa.toml` still accept keys they do not know.
-A misspelled key there is read as absent, so the feature it meant to set stays off.
-`config` lists each such key with its file and line, and the nearest real key:
+Every table in `.yidam/config.toml` and `.yidam/tonpa.toml` refuses a key it does not know.
+A misspelled key once read as absent, so the feature it meant to set stayed off.
+Now every command that reads the file fails, and `config` names the line and the expected keys:
 
 ```console
-  warn  config                         1 unknown key(s): `[due] questons_after` (.yidam/config.toml line 5) — did you mean `questions_after`?
+  fail  config                         .yidam/config.toml line 5, column 1: unknown field `questons_after`, expected one of `questions_after`, `phases_after`, `index_after`, `superseded_after`, `asks_after`, `template_after`, `coverage`, `declined`
 ```
 
-This is a warning for now, so `--strict` fails on it. A later release refuses unknown keys outright.
-A file that does not parse fails, naming the line.
+Fix the spelling, or remove a key this release no longer reads.
 
 `env` lists the settings the environment can move, and where each came from.
 That covers the root, the vault and model caches, the fetch limits, and each vault's credentials.

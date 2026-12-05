@@ -619,7 +619,7 @@ const ROSTER: &[Question] = &[
     },
     Question {
         id: Check::CONFIG,
-        text: "Do `.yidam/config.toml` and `.yidam/tonpa.toml` parse, and does every key mean something?",
+        text: "Do `.yidam/config.toml` and `.yidam/tonpa.toml` parse?",
         asked: Asked::OfARepository,
         answer: |s| check_config(&s.root),
     },
