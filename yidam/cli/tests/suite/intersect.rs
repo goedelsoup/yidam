@@ -1896,6 +1896,64 @@ fn measured_world() -> tempfile::TempDir {
     tmp
 }
 
+/// [`landable_world`], with `claims` measured by [`SUPPORT`] at the pin.
+fn landable_measured_world() -> (tempfile::TempDir, std::path::PathBuf) {
+    let (tmp, root, _) = landable_world();
+    let rules = tmp.path().join("rules");
+    measured(&rules, "claims", "claim", "support.glu", SUPPORT);
+    let sha = commit_rules_again(&rules, "revise: claims are measured");
+    repin(&root, &sha);
+    commit_host(&root, "revise: repin rules");
+    (tmp, root)
+}
+
+/// A build without the typed arm reports the row without the quantities its role says to
+/// measure. A record of that row would be held to files it did not evaluate, so none lands.
+#[cfg(not(feature = "calculators-gluon"))]
+#[test]
+fn land_refuses_a_run_whose_measure_this_build_declined() {
+    let (_tmp, root) = landable_measured_world();
+    let before = head(&root);
+    let out = land(&root);
+    out.failed();
+    assert!(
+        out.stderr
+            .contains("declined the measure of 1 norm(s) (norm/claims)"),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(head(&root), before);
+    assert!(!root.join(RECORD).exists());
+}
+
+/// A measured row rests on its script as it rests on its node: the record names the `.glu`
+/// file with the role, and `derive check` holds the row to it.
+#[cfg(feature = "calculators-gluon")]
+#[test]
+fn a_measured_row_lands_resting_on_its_script() {
+    let (_tmp, root) = landable_measured_world();
+    land(&root).ok();
+    let record = record(&root);
+    let row = record["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["norm"] == "norm/claims")
+        .unwrap_or_else(|| panic!("{record:#}"));
+    assert!(row.get("quantities").is_some(), "{row:#}");
+    let files: Vec<&str> = row["rests_on"][1]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert!(
+        files.contains(&".yidam/roles/evidence/support.glu"),
+        "{files:?}"
+    );
+    assert_eq!(stale(&root), Vec::<String>::new());
+}
+
 /// One norm's row of a run.
 fn norm_row<'a>(report: &'a Value, norm: &str) -> &'a Value {
     report["norms"]
