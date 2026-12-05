@@ -259,6 +259,16 @@ fn clone_delivers_none_of_it() {
         "clone failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // #2269: the run ends by saying what the clone is for, in the clone's own name.
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("BOOTSTRAP.md") && stdout.contains("first-corpus-by-hand"),
+        "`yidam clone` did not end with both routes:\n{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("cd {}", target.display())),
+        "the next steps do not name the target:\n{stdout}"
+    );
 
     let leaked: Vec<&&str> = yidam::NOT_INHERITED
         .iter()

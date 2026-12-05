@@ -2208,6 +2208,8 @@ this repository runs against itself. Also excluded: its installer, release and r
 packaging and its `.github/`. So are its plugin manifest, its editor launch configuration and its
 demo shell.
 A derived repository can neither run nor update any of it (#807).
+`clone` ends by naming two routes out of the state it leaves. One is an agent at `BOOTSTRAP.md`.
+The other is the by-hand page, given as a URL because `docs/` does not travel (#2269).
 `overlay` refuses a target that already has a `.yidam/`. It refuses the checkout it copies from,
 by any path, since copying a file onto itself empties it (#1880). It also refuses a target whose
 `yidam/`, `sadhana/` or `samudaya/` holds that checkout. It adds `yidam/`, `sadhana/`,
