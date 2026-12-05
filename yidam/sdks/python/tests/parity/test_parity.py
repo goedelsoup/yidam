@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from yidam_core import alias, corpus, embed, git, graph, markers, ontology, uri
+from yidam_core import alias, corpus, embed, git, graph, markers, ontology, step, uri
 
 FIXTURES_DIR = Path(__file__).parent.parent.parent.parent / "parity" / "fixtures"
 
@@ -257,3 +257,20 @@ def test_parity_read_aliases():
         got = alias.read_aliases(corpus.parse_instance(inp["content"]), inp["alias_properties"])
         want = json.loads(fx["expected"]["aliases"])
         assert [vars(a) for a in got] == want, fx["description"]
+
+
+def test_parity_read_step_contract():
+    """The environment is a table in the fixture, and the lookup reads it. A fixture expects
+    either the contract as JSON or the refusal's words."""
+    fixtures = load_fixtures("read_step_contract")
+    assert fixtures, "no read_step_contract fixtures"
+    for fx in fixtures:
+        env = fx["input"]["env"]
+        exp = fx["expected"]
+        if "contract" in exp:
+            got = step.read_step_contract(env.get)
+            assert got.to_json() == json.loads(exp["contract"]), fx["description"]
+        else:
+            with pytest.raises(step.MissingName) as refused:
+                step.read_step_contract(env.get)
+            assert str(refused.value) == exp["error"], fx["description"]

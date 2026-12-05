@@ -1,0 +1,11 @@
+function = "read_step_contract"
+description = "Blank is the Unicode White_Space property: U+3000 alone is blank, and U+001F is a value"
+
+[input.env]
+YIDAM_IN = "/tmp/in"
+YIDAM_OUT = "/tmp/out"
+YIDAM_STEP = "\u001F"
+YIDAM_INPUT_COMMIT = "　"
+
+[expected]
+error = "no input commit: $YIDAM_INPUT_COMMIT is unset. Is this step running under `yidam run`?"

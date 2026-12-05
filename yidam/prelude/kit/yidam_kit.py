@@ -54,11 +54,24 @@ class KitError(ValueError):
 
 # -- the step contract -----------------------------------------------------------------------
 
+# Rust's `char::is_whitespace`, the Unicode White_Space property. `str.strip()` with no argument
+# also strips U+001C to U+001F, so a name set to one of those would be blank here and a value in
+# the Rust kit and the SDKs.
+_WHITE_SPACE = "".join(
+    chr(c)
+    for c in [*range(0x09, 0x0E), 0x20, 0x85, 0xA0, 0x1680, *range(0x2000, 0x200B), 0x2028,
+              0x2029, 0x202F, 0x205F, 0x3000]
+)
+
+
+def _blank(value):
+    return not value.strip(_WHITE_SPACE)
+
 
 def _contract(name, what):
     """`$name`, or a refusal saying `what` is missing. A blank value is no value."""
     value = os.environ.get(name, "")
-    if not value.strip():
+    if _blank(value):
         raise KitError(
             "no %s: $%s is unset. Is this step running under `yidam run`?" % (what, name)
         )
@@ -364,7 +377,7 @@ def read(path=None):
     """
     if path is None:
         path = os.environ.get("YIDAM_GRAPH", "")
-        if not path.strip():
+        if _blank(path):
             raise KitError(
                 "no resolved corpus: $YIDAM_GRAPH is unset. Does this step's `reads` cover "
                 ".yidam/corpus?"
@@ -490,7 +503,7 @@ def table(path, tables=None, root=None):
     """
     if tables is None:
         tables = os.environ.get("YIDAM_TABLES", "")
-        if not tables.strip():
+        if _blank(tables):
             raise KitError(
                 "no table declarations: $YIDAM_TABLES is unset. Does this step's `reads` cover "
                 "a table a catalog entry declares?"

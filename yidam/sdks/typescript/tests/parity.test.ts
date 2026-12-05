@@ -5,6 +5,7 @@ import { parse } from 'smol-toml'
 import { describe, it, expect } from 'vitest'
 import { readAliases } from '../src/alias.ts'
 import { parseInstance, instanceToJson } from '../src/corpus.ts'
+import { readStepContract, stepContractToJson } from '../src/step.ts'
 import {
   composeEmbedText,
   splitPassages,
@@ -360,6 +361,29 @@ describe('parity: read_aliases', () => {
         inp['alias_properties'] as string[],
       )
       expect(got).toEqual(JSON.parse(exp['aliases']))
+    })
+  }
+})
+
+// ── read_step_contract ────────────────────────────────────────────────────────
+//
+// The environment is a table in the fixture, and the lookup reads it. A fixture expects either
+// the contract as JSON or the refusal's words.
+
+describe('parity: read_step_contract', () => {
+  const fixtures = loadFixtures('read_step_contract')
+  it('has fixtures', () => expect(fixtures.length).toBeGreaterThan(0))
+
+  for (const fx of fixtures) {
+    const env = (fx['input'] as Record<string, unknown>)['env'] as Record<string, string>
+    const exp = fx['expected'] as Record<string, string>
+    it(fx['description'] as string, () => {
+      const lookup = (name: string) => env[name]
+      if ('contract' in exp) {
+        expect(stepContractToJson(readStepContract(lookup))).toEqual(JSON.parse(exp['contract']))
+      } else {
+        expect(() => readStepContract(lookup)).toThrow(exp['error'])
+      }
     })
   }
 })

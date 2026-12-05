@@ -1,0 +1,11 @@
+function = "read_step_contract"
+description = "The four names a step is always handed, and no corpus or tables"
+
+[input.env]
+YIDAM_IN = "/tmp/in"
+YIDAM_OUT = "/tmp/out"
+YIDAM_STEP = "travel-tier"
+YIDAM_INPUT_COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+[expected]
+contract = '{"input_dir": "/tmp/in", "output_dir": "/tmp/out", "step": "travel-tier", "input_commit": "0123456789abcdef0123456789abcdef01234567", "graph": null, "tables": null, "computed_dir": "/tmp/out/.yidam/computed"}'

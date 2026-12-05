@@ -6,5 +6,6 @@ pub mod graph;
 pub mod markers;
 pub mod ontology;
 pub mod prose;
+pub mod step;
 pub mod uri;
 pub mod yaml;

@@ -22,6 +22,7 @@ is a build error — `mise run parity` enforces it before running any SDK tests.
 | `compose_embed_text` | Compose the one string a node is embedded as, out of the node and the four field lists its class declared |
 | `split_passages` | Split a composed embed text into passages no longer than a character budget, each led by the node's label (RFC-0060) |
 | `read_aliases` | Read a node's other names — its `aliases:` and the properties its class names in `alias_properties:` — each kept as written (RFC-0076) |
+| `read_step_contract` | Read the step contract `yidam run` hands a step through a caller's lookup, refusing a missing name in the prelude kit's words |
 
 The parity surface is versioned in [`VERSION`](VERSION). Any change to a function's
 contract — input shape, output shape, or classification logic — requires bumping this
@@ -77,6 +78,10 @@ and in what order, is held here. Each name is kept exactly as written. Whether t
 the CLI's question, answered by the fold its label checks use, and no SDK repeats it. A name that
 is empty or `White_Space` alone is dropped. The fixtures write no `yes`, `no`, `on` or `off` alias:
 PyYAML reads those as booleans, the out-of-contract scalar `parse_instance` already names.
+
+**`read_step_contract` reads a lookup, not the environment.** A fixture's `[input.env]` table is
+the lookup, so no runner touches its own process. Blank is the Unicode `White_Space` property, as
+everywhere in this surface, and a CLI test holds the refusal's words to the prelude kit's.
 
 **`references:` is a named field, not a key that survives `extra`.** A node's reference to a thing
 that is not a node — an issue, a crate, a catalog entry — goes in `references:`, as a **string** in

@@ -1,0 +1,10 @@
+function = "read_step_contract"
+description = "A blank required name is refused as an unset one is, the first in contract order"
+
+[input.env]
+YIDAM_IN = "/tmp/in"
+YIDAM_OUT = "/tmp/out"
+YIDAM_STEP = " \t"
+
+[expected]
+error = "no step name: $YIDAM_STEP is unset. Is this step running under `yidam run`?"
