@@ -779,8 +779,28 @@ fn every_emitted_field_is_declared_in_the_schema() {
         .failed()
         .json();
 
+    // A measured norm reaches `quantities` and `summary` in a build that evaluates the script,
+    // and `declined` in one that does not.
+    let measured_tmp = measured_world();
+    let measured_run = run_json(&measured_tmp.path().join("host"));
+    let measured_check = intersect(
+        &measured_tmp.path().join("rules"),
+        &["check", "--format", "json"],
+    )
+    .ok()
+    .json();
+    let measured_checked = intersect(
+        &measured_tmp.path().join("host"),
+        &["check", "--format", "json"],
+    )
+    .failed()
+    .json();
+
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in [
+        ("intersect run", &measured_run),
+        ("intersect check", &measured_check),
+        ("intersect check", &measured_checked),
         ("intersect check", &roles),
         ("intersect run", &full),
         ("intersect check", &checked),
@@ -809,11 +829,23 @@ fn every_emitted_field_is_declared_in_the_schema() {
 
     // A failure under a binding carries no fixture, and one under a role no layer. A judge's
     // failure under a binding is reached above; the fields only a role's check writes are not.
-    let unreached = [
-        "failures[].fixture",
-        "intersections[].failures[].fixture",
-        "roles[].failures[].layer",
+    let mut unreached = vec![
+        "failures[].fixture".to_string(),
+        "intersections[].failures[].fixture".to_string(),
+        "roles[].failures[].layer".to_string(),
     ];
+    // Each build writes one side of a measure and cannot reach the other.
+    let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {
+        true => &["declined"],
+        false => &["quantities", "summary"],
+    };
+    for row in [
+        "norms[]",
+        "intersections[].norms[]",
+        "roles[].norms[].fixtures[]",
+    ] {
+        unreached.extend(other_build.iter().map(|field| format!("{row}.{field}")));
+    }
     let mut paths = Vec::new();
     for key in [
         "intersection",
@@ -831,7 +863,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
     let missing: Vec<&String> = paths
         .iter()
         .filter(|p| !emitted.contains(*p))
-        .filter(|p| !unreached.iter().any(|u| p.starts_with(u)))
+        .filter(|p| !unreached.iter().any(|u| p.starts_with(u.as_str())))
         .collect();
     assert!(
         missing.is_empty(),
@@ -1252,5 +1284,673 @@ fn the_report_records_the_hash_of_every_rule_file() {
             .find(|f| f["path"] == rel.as_str())
             .unwrap_or_else(|| panic!("no row for {rel}: {files:#?}"));
         assert_eq!(row["sha256"], want.as_str(), "{rel}");
+    }
+}
+
+// ── measures (RFC-0079 Phase 4) ──────────────────────────────────────────────
+
+/// For each selected claim, how many sources it rests on; and how many claims there were.
+///
+/// Line 1 and the indentation are the typed arm's own rule (`gluon_arm::prelude`).
+const SUPPORT: &str = r#"\corpus ->
+    let same : String -> String -> Bool = \a b -> a == b
+
+    let selected : String -> Bool = \id ->
+        foldable.foldl (\acc row -> if same row.node id then True else acc) False corpus.signals
+
+    let sources node =
+        foldable.foldl
+            (\n link -> if same link.relationship "rests-on" then n + 1 else n)
+            0
+            node.links
+
+    let rows =
+        foldable.foldl
+            (\acc node ->
+                if selected node.id then
+                    array.append
+                        acc
+                        [{ node = node.id,
+                           values = [{ name = "sources", value = Int (sources node) }] }]
+                else acc)
+            []
+            corpus.nodes
+
+    { signals = rows, summary = [{ name = "claims", value = Int (array.len rows) }] }
+"#;
+
+/// The role reads a `measures` property, and the norm `name` names `file` beside `role.toml`.
+fn measured(rules: &Path, name: &str, selects: &str, file: &str, script: &str) {
+    write(
+        rules,
+        ".yidam/corpus/norm.ont.yml",
+        "class: norm\nlabel: Norm\ndescription: A rule.\nproperties:\n  - name: selects\n    type: string\n    required: true\n  - name: measures\n    type: string\nedge_policy: exhaustive\n",
+    );
+    write(
+        rules,
+        ".yidam/roles/evidence/role.toml",
+        &ROLE.replace(
+            "selects = \"selects\"\n",
+            "selects = \"selects\"\nmeasures = \"measures\"\n",
+        ),
+    );
+    write(
+        rules,
+        &format!(".yidam/corpus/norm/{name}.yml"),
+        &format!(
+            "class: norm\nlabel: {name}\ndescription: {name}\nproperties:\n  selects: '{selects}'\n  measures: {file}\n"
+        ),
+    );
+    write(rules, &format!(".yidam/roles/evidence/{file}"), script);
+}
+
+/// The world, with `claims` measured by [`SUPPORT`].
+fn measured_world() -> tempfile::TempDir {
+    let tmp = world();
+    measured(
+        &tmp.path().join("rules"),
+        "claims",
+        "claim",
+        "support.glu",
+        SUPPORT,
+    );
+    tmp
+}
+
+/// One norm's row of a run.
+fn norm_row<'a>(report: &'a Value, norm: &str) -> &'a Value {
+    report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["norm"] == norm)
+        .unwrap_or_else(|| panic!("no row for {norm}: {report:#}"))
+}
+
+/// One norm's row of a role's check.
+fn role_norm<'a>(out: &'a Value, norm: &str) -> &'a Value {
+    out["roles"][0]["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["norm"] == norm)
+        .unwrap_or_else(|| panic!("no row for {norm}: {out:#}"))
+}
+
+/// Collapse what only one build writes about a measure into one marker, so that a report reads
+/// the same from a build that evaluated the script and from one that declined it.
+fn redact_measure(v: &mut Value) -> bool {
+    match v {
+        Value::Array(items) => items
+            .iter_mut()
+            .fold(false, |any, i| redact_measure(i) || any),
+        Value::Object(map) => {
+            let mut any = false;
+            for key in ["quantities", "summary", "declined"] {
+                any |= map.remove(key).is_some();
+            }
+            if any {
+                map.insert("measure".to_string(), Value::String("<MEASURE>".into()));
+            }
+            map.values_mut()
+                .fold(any, |any, i| redact_measure(i) || any)
+        }
+        _ => false,
+    }
+}
+
+/// A report as its golden holds it: the measure redacted and the world's own directory named.
+#[track_caller]
+fn golden(name: &str, mut report: Value, world: &Path) {
+    assert!(
+        redact_measure(&mut report),
+        "the measure redaction matched nothing, so `{name}` holds no measure:\n{report:#}"
+    );
+    // The build's own header is not what these goldens are about, and its feature list is
+    // the one line that must differ between the two builds held to them.
+    report["yidam"] = serde_json::json!({
+        "version": "<VERSION>",
+        "commit": "<COMMIT>",
+        "features": ["<FEATURES>"],
+    });
+    let text = serde_json::to_string_pretty(&report).unwrap() + "\n";
+    let canon = world.canonicalize().unwrap();
+    let text = text
+        .replace(&canon.display().to_string(), "<WORLD>")
+        .replace(&world.display().to_string(), "<WORLD>");
+    crate::common::golden::assert(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/goldens/intersect")
+            .join(name),
+        &text,
+    );
+}
+
+/// The same bytes from a build that evaluates the script and from one that declines it: the
+/// goldens are recorded once and both builds are held to them.
+#[test]
+fn a_measured_report_is_the_same_in_every_build_once_the_measure_is_redacted() {
+    let tmp = measured_world();
+    golden("run.json", run_json(&tmp.path().join("host")), tmp.path());
+    golden(
+        "check.json",
+        intersect(&tmp.path().join("rules"), &["check", "--format", "json"])
+            .ok()
+            .json(),
+        tmp.path(),
+    );
+}
+
+#[test]
+fn the_report_records_the_hash_of_a_measures_script_in_every_build() {
+    let tmp = measured_world();
+    let report = run_json(&tmp.path().join("host"));
+    let rel = ".yidam/roles/evidence/support.glu";
+    let want = {
+        use sha2::Digest as _;
+        hex::encode(sha2::Sha256::digest(SUPPORT.as_bytes()))
+    };
+    let files = report["layers"][0]["files"].as_array().unwrap();
+    let row = files
+        .iter()
+        .find(|f| f["path"] == rel)
+        .unwrap_or_else(|| panic!("no row for {rel}: {files:#?}"));
+    assert_eq!(row["sha256"], want.as_str());
+}
+
+#[test]
+fn a_measure_that_is_not_a_bare_glu_name_is_refused() {
+    for (file, needle) in [
+        ("support.rego", "`.glu` script beside role.toml"),
+        ("../support.glu", "not a path"),
+    ] {
+        let tmp = measured_world();
+        let rules = tmp.path().join("rules");
+        let path = rules.join(".yidam/corpus/norm/claims.yml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replace("support.glu", file)).unwrap();
+        let said = intersect(&rules, &["check"]).failed().said();
+        assert!(said.contains(needle), "{file}: {said}");
+    }
+}
+
+#[test]
+fn a_measure_whose_script_does_not_exist_is_refused_in_every_build() {
+    let tmp = measured_world();
+    let rules = tmp.path().join("rules");
+    std::fs::remove_file(rules.join(".yidam/roles/evidence/support.glu")).unwrap();
+    let said = intersect(&rules, &["check"]).failed().said();
+    assert!(
+        said.contains(".yidam/roles/evidence/support.glu does not exist"),
+        "{said}"
+    );
+}
+
+/// A build without the typed arm says so and fails nothing: the role is correct, and this
+/// binary is not the one that evaluates it.
+#[cfg(not(feature = "calculators-gluon"))]
+#[test]
+fn run_declines_a_measure_this_build_cannot_evaluate() {
+    let tmp = measured_world();
+    let root = tmp.path().join("host");
+    let report = run_json(&root);
+    let row = norm_row(&report, "norm/claims");
+    let why = row["declined"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{report:#}"));
+    assert!(why.contains("calculators-gluon"), "{why}");
+    assert!(row.get("quantities").is_none(), "{report:#}");
+    assert!(row.get("summary").is_none(), "{report:#}");
+    assert!(
+        report["failures"].as_array().unwrap().is_empty(),
+        "{report:#}"
+    );
+    // A norm that names no measure declines nothing.
+    assert!(norm_row(&report, "norm/settled").get("declined").is_none());
+
+    let said = intersect(&root, &["run", "evidence"]).ok().said();
+    let line = said
+        .lines()
+        .find(|l| l.trim_start().starts_with("measures declined: "))
+        .unwrap_or_else(|| panic!("no declined line:\n{said}"));
+    assert!(line.contains("calculators-gluon"), "{line}");
+}
+
+#[cfg(not(feature = "calculators-gluon"))]
+#[test]
+fn check_prints_a_declined_measure_on_its_own_line_and_passes() {
+    let tmp = measured_world();
+    let rules = tmp.path().join("rules");
+    let out = intersect(&rules, &["check", "--format", "json"])
+        .ok()
+        .json();
+    let fixture = &role_norm(&out, "norm/claims")["fixtures"][0];
+    assert!(
+        fixture["declined"]
+            .as_str()
+            .unwrap()
+            .contains("calculators-gluon"),
+        "{out:#}"
+    );
+    assert!(fixture.get("quantities").is_none(), "{out:#}");
+    assert!(out["roles"][0]["failures"].as_array().unwrap().is_empty());
+
+    let said = intersect(&rules, &["check"]).ok().said();
+    let lines: Vec<&str> = said
+        .lines()
+        .filter(|l| l.trim_start().starts_with("measures declined: "))
+        .collect();
+    assert_eq!(lines.len(), 1, "{said}");
+    assert!(lines[0].contains("calculators-gluon"), "{said}");
+}
+
+/// A planted measure that fails the law in a full build is declined here like any other: this
+/// build does not run it, so it cannot say what it would have answered.
+#[cfg(not(feature = "calculators-gluon"))]
+#[test]
+fn a_script_this_build_cannot_evaluate_is_not_judged_by_it() {
+    let tmp = world();
+    let rules = tmp.path().join("rules");
+    measured(&rules, "claims", "claim", "planted.glu", "\\corpus -> 1\n");
+    intersect(&rules, &["check"]).ok();
+}
+
+#[cfg(feature = "calculators-gluon")]
+mod typed {
+    use super::*;
+
+    /// `(node, name, value)` for one row's quantities.
+    fn quantities(row: &Value) -> Option<Vec<(String, String, Value)>> {
+        row.get("quantities").map(|q| {
+            q.as_array()
+                .unwrap()
+                .iter()
+                .map(|r| {
+                    (
+                        r["node"].as_str().unwrap().to_string(),
+                        r["name"].as_str().unwrap().to_string(),
+                        r["value"].clone(),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    fn q(node: &str, name: &str, value: impl Into<Value>) -> (String, String, Value) {
+        (node.to_string(), name.to_string(), value.into())
+    }
+
+    #[test]
+    fn run_writes_a_quantity_for_what_a_measure_says() {
+        let tmp = measured_world();
+        let root = tmp.path().join("host");
+        let report = run_json(&root);
+        let row = norm_row(&report, "norm/claims");
+        assert_eq!(
+            quantities(row),
+            Some(vec![
+                q("filing/brief", "sources", 0),
+                q("filing/motion", "sources", 1),
+            ]),
+            "{report:#}"
+        );
+        assert_eq!(
+            row["summary"],
+            serde_json::json!([{"name": "claims", "value": 2}]),
+            "{report:#}"
+        );
+        assert!(row.get("declined").is_none(), "{report:#}");
+        // A norm with no `measures` script gives no quantities at all, not an empty list.
+        assert_eq!(quantities(norm_row(&report, "norm/settled")), None);
+        assert!(
+            report["failures"].as_array().unwrap().is_empty(),
+            "{report:#}"
+        );
+
+        let said = intersect(&root, &["run", "evidence"]).ok().said();
+        assert!(said.contains("filing/motion  sources=1"), "{said}");
+        assert!(said.contains("summary: claims=2"), "{said}");
+        assert!(!said.contains("measures declined"), "{said}");
+    }
+
+    #[test]
+    fn check_writes_the_fixtures_quantities() {
+        let tmp = measured_world();
+        let rules = tmp.path().join("rules");
+        let out = intersect(&rules, &["check", "--format", "json"])
+            .ok()
+            .json();
+        let fixture = &role_norm(&out, "norm/claims")["fixtures"][0];
+        assert_eq!(
+            quantities(fixture),
+            Some(vec![q("claim/a", "sources", 1)]),
+            "{out:#}"
+        );
+        assert!(fixture.get("declined").is_none(), "{out:#}");
+        let said = intersect(&rules, &["check"]).ok().said();
+        assert!(said.contains("claim/a  sources=1"), "{said}");
+    }
+
+    /// `run` on a world whose `claims` is measured by `script`: the one failure, and the report.
+    #[track_caller]
+    fn script_failure(script: &str) -> (Value, Value) {
+        let tmp = world();
+        measured(
+            &tmp.path().join("rules"),
+            "claims",
+            "claim",
+            "planted.glu",
+            script,
+        );
+        let report = intersect(
+            &tmp.path().join("host"),
+            &["run", "evidence", "--format", "json"],
+        )
+        .failed()
+        .json();
+        let row = norm_row(&report, "norm/claims");
+        assert_eq!(quantities(row), None, "{report:#}");
+        assert!(row.get("summary").is_none(), "{report:#}");
+        let failures = report["failures"].as_array().unwrap();
+        assert_eq!(failures.len(), 1, "{report:#}");
+        assert_eq!(failures[0]["norm"], "norm/claims");
+        assert_eq!(
+            failures[0]["query"], ".yidam/roles/evidence/planted.glu",
+            "{report:#}"
+        );
+        (failures[0].clone(), report)
+    }
+
+    /// A script whose rows are `rows`, an expression over `node`, for every selected node.
+    fn per_selected(rows: &str) -> String {
+        format!(
+            r#"\corpus ->
+    let same : String -> String -> Bool = \a b -> a == b
+
+    let selected : String -> Bool = \id ->
+        foldable.foldl (\acc row -> if same row.node id then True else acc) False corpus.signals
+
+    let rows =
+        foldable.foldl
+            (\acc node ->
+                if selected node.id then
+                    array.append
+                        acc
+                        {rows}
+                else acc)
+            []
+            corpus.nodes
+
+    {{ signals = rows, summary = [] }}
+"#
+        )
+    }
+
+    #[test]
+    fn a_row_keyed_by_a_token_outside_the_selection_is_a_rule_failure() {
+        let (f, _) = script_failure(
+            "\\corpus ->\n    { signals = [{ node = \"0000000000000000\", values = [{ name = \"n\", value = Int 1 }] }],\n      summary = [] }\n",
+        );
+        assert_eq!(f["code"], "token-outside-selection", "{f:#}");
+        assert!(
+            f["message"].as_str().unwrap().contains("0000000000000000"),
+            "{f:#}"
+        );
+    }
+
+    /// A node the norm did not select is in the reduct, and a row on it is refused all the
+    /// same: `sourced` reaches the exhibit, and `claims` did not select it.
+    #[test]
+    fn a_row_on_a_node_the_norm_only_reached_is_a_rule_failure() {
+        let (f, _) = script_failure(
+            "\\corpus ->\n    { signals =\n        array.functor.map\n            (\\node -> { node = node.id, values = [{ name = \"n\", value = Int 1 }] })\n            corpus.nodes,\n      summary = [] }\n",
+        );
+        assert_eq!(f["code"], "token-outside-selection", "{f:#}");
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_read_is_a_rule_failure() {
+        for (rows, needle) in [
+            (
+                r#"[{ node = node.id, values = [{ name = "n", value = Int 1 }] }, { node = node.id, values = [] }]"#,
+                "two rows",
+            ),
+            (
+                r#"[{ node = node.id, values = [{ name = "n", value = Int 1 }, { name = "n", value = Int 2 }] }]"#,
+                "said twice",
+            ),
+            (
+                r#"[{ node = node.id, values = [{ name = "", value = Int 1 }] }]"#,
+                "no name",
+            ),
+            (
+                r#"[{ node = node.id, values = [{ name = "n", value = Empty }] }]"#,
+                "empty",
+            ),
+        ] {
+            let (f, _) = script_failure(&per_selected(rows));
+            assert_eq!(f["code"], "malformed-row", "{rows}: {f:#}");
+            assert!(
+                f["message"].as_str().unwrap().contains(needle),
+                "{rows}: {f:#}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_script_that_does_not_typecheck_is_a_rule_failure() {
+        let (f, _) = script_failure("\\corpus -> 1\n");
+        assert_eq!(f["code"], "evaluation-failed", "{f:#}");
+    }
+
+    /// A text that is a token names a node, and the report writes the node.
+    #[test]
+    fn a_quantity_that_names_a_node_is_written_as_its_id() {
+        let tmp = world();
+        measured(
+            &tmp.path().join("rules"),
+            "claims",
+            "claim",
+            "itself.glu",
+            &per_selected(
+                r#"[{ node = node.id, values = [{ name = "itself", value = Text node.id }] }]"#,
+            ),
+        );
+        let report = run_json(&tmp.path().join("host"));
+        assert_eq!(
+            quantities(norm_row(&report, "norm/claims")),
+            Some(vec![
+                q("filing/brief", "itself", "filing/brief"),
+                q("filing/motion", "itself", "filing/motion"),
+            ]),
+            "{report:#}"
+        );
+    }
+
+    /// Reads position: says of each selected node whether it was the first one handed over.
+    fn reads_first() -> String {
+        r#"\corpus ->
+    let same : String -> String -> Bool = \a b -> a == b
+
+    let selected : String -> Bool = \id ->
+        foldable.foldl (\acc row -> if same row.node id then True else acc) False corpus.signals
+
+    let first =
+        foldable.foldl
+            (\acc node -> if acc.seen then acc else { seen = True, id = node.id })
+            { seen = False, id = "" }
+            corpus.nodes
+
+    { signals =
+        foldable.foldl
+            (\acc node ->
+                if selected node.id then
+                    array.append
+                        acc
+                        [{ node = node.id,
+                            values = [{ name = "first", value = Flag (same node.id first.id) }] }]
+                else acc)
+            []
+            corpus.nodes,
+      summary = [] }
+"#
+        .to_string()
+    }
+
+    /// The planted measure: it reads how the subject was encoded, and `check` must catch it.
+    #[test]
+    fn check_fails_a_planted_measure_that_reads_the_first_node() {
+        let tmp = world();
+        let rules = tmp.path().join("rules");
+        measured(&rules, "claims", "claim", "planted.glu", &reads_first());
+        write(
+            &rules,
+            ".yidam/roles/evidence/fixtures/many.toml",
+            &many_claims(),
+        );
+        let out = intersect(&rules, &["check", "--format", "json"])
+            .failed()
+            .json();
+        let failures = out["roles"][0]["failures"].as_array().unwrap();
+        assert_eq!(
+            failures.len(),
+            1,
+            "the planted measure passed check:\n{out:#}"
+        );
+        let f = &failures[0];
+        assert_eq!(f["code"], "intersection-not-equivariant", "{f:#}");
+        assert_eq!(f["query"], ".yidam/roles/evidence/planted.glu", "{f:#}");
+        assert!(
+            ["tokens", "order"].contains(&f["variation"].as_str().unwrap()),
+            "{f:#}"
+        );
+        assert!(f["row"].as_str().unwrap().starts_with("claim/"), "{f:#}");
+        assert!(f["fixture"].is_string(), "{f:#}");
+        // Every fixture or none: no fixture carries a quantity of a measure that failed on one.
+        for fixture in role_norm(&out, "norm/claims")["fixtures"]
+            .as_array()
+            .unwrap()
+        {
+            assert!(fixture.get("quantities").is_none(), "{out:#}");
+        }
+    }
+
+    #[test]
+    fn run_withholds_the_quantities_of_a_measure_that_fails_the_law() {
+        let (f, _) = script_failure(&reads_first());
+        assert_eq!(f["code"], "intersection-not-equivariant", "{f:#}");
+        assert_eq!(f["layer"], "rules", "{f:#}");
+        assert!(f["variation"].is_string(), "{f:#}");
+        assert!(f["row"].as_str().unwrap().starts_with("filing/"), "{f:#}");
+    }
+
+    /// A summary that reads the encoding differs in no node's row, and is caught all the same.
+    #[test]
+    fn a_summary_that_reads_the_encoding_fails_the_law() {
+        let (f, _) = script_failure(
+            r#"\corpus ->
+    let first =
+        foldable.foldl
+            (\acc node -> if acc.seen then acc else { seen = True, id = node.id })
+            { seen = False, id = "" }
+            corpus.nodes
+
+    { signals = [], summary = [{ name = "first", value = Text first.id }] }
+"#,
+        );
+        assert_eq!(f["code"], "intersection-not-equivariant", "{f:#}");
+        assert_eq!(f["row"], "summary", "{f:#}");
+    }
+
+    /// A judge and a measure on one norm answer side by side, and one failing withholds only
+    /// its own rows.
+    #[test]
+    fn a_norm_may_be_judged_and_measured() {
+        let tmp = judged_world();
+        let rules = tmp.path().join("rules");
+        let role = rules.join(".yidam/roles/evidence/role.toml");
+        let text = std::fs::read_to_string(&role).unwrap();
+        std::fs::write(
+            &role,
+            text.replace(
+                "judges = \"judges\"\n",
+                "judges = \"judges\"\nmeasures = \"measures\"\n",
+            ),
+        )
+        .unwrap();
+        let ont = rules.join(".yidam/corpus/norm.ont.yml");
+        let text = std::fs::read_to_string(&ont).unwrap();
+        std::fs::write(
+            &ont,
+            text.replace(
+                "  - name: judges\n    type: string\n",
+                "  - name: judges\n    type: string\n  - name: measures\n    type: string\n",
+            ),
+        )
+        .unwrap();
+        let node = rules.join(".yidam/corpus/norm/claims.yml");
+        let text = std::fs::read_to_string(&node).unwrap();
+        std::fs::write(&node, format!("{text}  measures: support.glu\n")).unwrap();
+        write(&rules, ".yidam/roles/evidence/support.glu", SUPPORT);
+
+        let root = tmp.path().join("host");
+        let report = run_json(&root);
+        let row = norm_row(&report, "norm/claims");
+        assert_eq!(row["verdicts"].as_array().unwrap().len(), 3, "{report:#}");
+        assert_eq!(row["quantities"].as_array().unwrap().len(), 3, "{report:#}");
+        let said = intersect(&root, &["run", "evidence"]).ok().said();
+        assert!(
+            said.contains("filing/motion  satisfied  sources=1"),
+            "{said}"
+        );
+
+        write(
+            &rules,
+            ".yidam/roles/evidence/support.glu",
+            "\\corpus -> 1\n",
+        );
+        let report = intersect(&root, &["run", "evidence", "--format", "json"])
+            .failed()
+            .json();
+        let row = norm_row(&report, "norm/claims");
+        assert_eq!(row["verdicts"].as_array().unwrap().len(), 3, "{report:#}");
+        assert!(row.get("quantities").is_none(), "{report:#}");
+    }
+
+    /// Renaming a subject class, and the binding to match, changes no quantity but the node ids.
+    #[test]
+    fn renaming_a_subject_class_and_its_binding_changes_no_quantity() {
+        let tmp = measured_world();
+        let root = tmp.path().join("host");
+        let before = run_json(&root);
+        let before_row = norm_row(&before, "norm/claims");
+        let want: Vec<_> = quantities(before_row)
+            .unwrap()
+            .into_iter()
+            .map(|(node, name, v)| (node.replace("filing/", "pleading/"), name, v))
+            .collect();
+        let corpus = root.join(".yidam/corpus");
+        std::fs::remove_file(corpus.join("filing.ont.yml")).unwrap();
+        std::fs::rename(corpus.join("filing"), corpus.join("pleading")).unwrap();
+        host_class_renamed(&root);
+        let after = run_json(&root);
+        let after_row = norm_row(&after, "norm/claims");
+        assert_eq!(quantities(after_row).unwrap(), want, "{after:#}");
+        assert_eq!(after_row["summary"], before_row["summary"], "{after:#}");
+    }
+
+    /// The redaction the goldens rest on fires on what this build writes, and takes all of it.
+    #[test]
+    fn the_measure_redaction_takes_every_field_a_full_build_writes() {
+        let tmp = measured_world();
+        let mut report = run_json(&tmp.path().join("host"));
+        assert!(norm_row(&report, "norm/claims").get("quantities").is_some());
+        assert!(redact_measure(&mut report));
+        let row = norm_row(&report, "norm/claims");
+        assert_eq!(row["measure"], "<MEASURE>", "{report:#}");
+        for key in ["quantities", "summary", "declined"] {
+            assert!(row.get(key).is_none(), "{report:#}");
+        }
+        assert!(norm_row(&report, "norm/settled").get("measure").is_none());
     }
 }

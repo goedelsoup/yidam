@@ -1,0 +1,109 @@
+{
+  "format_version": "1",
+  "intersections": [],
+  "passed": true,
+  "roles": [
+    {
+      "corpus": ".",
+      "description": "What a claim rests on.",
+      "failures": [],
+      "files": [
+        {
+          "path": ".yidam/roles/evidence/role.toml",
+          "sha256": "e4939fcfb9032a9d4745dd8f3f0a7b0e89c00c3fae5580199eab914c6a34af9c"
+        },
+        {
+          "path": ".yidam/corpus/norm/claims.yml",
+          "sha256": "8cd9ba4322dc42a7c017ab1d8e393d77c4ee29a17ff883bb6869c5ffc8705dce"
+        },
+        {
+          "path": ".yidam/corpus/norm/disputed.yml",
+          "sha256": "4fad0e60be4148c2af20bc20265a326bc0f83099cbc46a0e751cddd6cb13cfc7"
+        },
+        {
+          "path": ".yidam/corpus/norm/settled.yml",
+          "sha256": "772267dad602240506970d6b44df56433e2b77015db43e2eaf7c1f2c55021de6"
+        },
+        {
+          "path": ".yidam/corpus/norm/sourced.yml",
+          "sha256": "70574935cf559c2fba6c341aa50cfe300e6a3e8a4ad949b8fd42bb636c92b09a"
+        },
+        {
+          "path": ".yidam/corpus/norm/witnessed.yml",
+          "sha256": "bfb1750a885ec30d850ef89a4db32374b39ea542717feb3704c9bc21d2fd4009"
+        },
+        {
+          "path": ".yidam/roles/evidence/support.glu",
+          "sha256": "abcd49d1bfc97bccf04c661871826e9c1e2daa73bf42263e4b56ed05af7582ca"
+        },
+        {
+          "path": ".yidam/roles/evidence/fixtures/small.toml",
+          "sha256": "1bed59898febf8b67cec794bb619905c4d186d3543e9d0e011ed418700633eb7"
+        }
+      ],
+      "norms": [
+        {
+          "fixtures": [
+            {
+              "applies_to": [
+                "claim/a"
+              ],
+              "fixture": "small",
+              "measure": "<MEASURE>"
+            }
+          ],
+          "norm": "norm/claims"
+        },
+        {
+          "fixtures": [
+            {
+              "applies_to": [],
+              "fixture": "small"
+            }
+          ],
+          "norm": "norm/disputed"
+        },
+        {
+          "fixtures": [
+            {
+              "applies_to": [
+                "claim/a"
+              ],
+              "fixture": "small"
+            }
+          ],
+          "norm": "norm/settled"
+        },
+        {
+          "fixtures": [
+            {
+              "applies_to": [
+                "source/s"
+              ],
+              "fixture": "small"
+            }
+          ],
+          "norm": "norm/sourced"
+        },
+        {
+          "fixtures": [
+            {
+              "applies_to": [],
+              "fixture": "small"
+            }
+          ],
+          "norm": "norm/witnessed"
+        }
+      ],
+      "role": "evidence"
+    }
+  ],
+  "root": "<WORLD>/rules",
+  "yidam": {
+    "commit": "<COMMIT>",
+    "features": [
+      "<FEATURES>"
+    ],
+    "version": "<VERSION>"
+  }
+}

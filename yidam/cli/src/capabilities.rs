@@ -418,16 +418,23 @@ impl Run {
             #[cfg(feature = "calculators-gluon")]
             Self::Gluon { .. } => None,
             #[cfg(not(feature = "calculators-gluon"))]
-            Self::Gluon { .. } => Some(
-                "The typed calculator arm is compiled out of this binary. It is evaluated by a \
-                 build carrying `--features calculators-gluon`, which RFC-0042 keeps outside the \
-                 default set because it costs 71 packages and +6.8 MB on the binary `install.sh` \
-                 downloads — so this declaration is correct and this build is not the one that \
-                 runs it",
-            ),
+            Self::Gluon { .. } => Some(TYPED_ARM_COMPILED_OUT),
         }
     }
 }
+
+/// Why a build without `calculators-gluon` evaluates no `.glu`.
+///
+/// One sentence, read by [`Run::unrunnable_because`] for a calculator and by `yidam intersect`
+/// for a norm's `measures` (RFC-0079 §7), so the two cannot come to say different things about
+/// the same missing feature.
+#[cfg(not(feature = "calculators-gluon"))]
+pub(crate) const TYPED_ARM_COMPILED_OUT: &str =
+    "The typed calculator arm is compiled out of this binary. It is evaluated by a \
+     build carrying `--features calculators-gluon`, which RFC-0042 keeps outside the \
+     default set because it costs 71 packages and +6.8 MB on the binary `install.sh` \
+     downloads — so this declaration is correct and this build is not the one that \
+     runs it";
 
 /// Why a step in a plan cannot be invoked, and which part of its declaration says so.
 ///

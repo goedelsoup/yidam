@@ -49,6 +49,23 @@ pub(super) struct RuleFile {
     pub source: String,
 }
 
+impl RuleFile {
+    /// Read `file` from a role's directory. `None` is a file that is not there.
+    pub(super) fn read(dir: &Path, role: &str, file: &str) -> anyhow::Result<Option<Self>> {
+        let rel = format!(".yidam/roles/{role}/{file}");
+        match std::fs::read(dir.join(file)) {
+            Ok(bytes) => Ok(Some(Self {
+                name: file.to_string(),
+                rel,
+                sha256: crate::deps::sha256_hex(&bytes),
+                source: String::from_utf8_lossy(&bytes).into_owned(),
+            })),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(anyhow::Error::new(e).context(format!("reading {rel}"))),
+        }
+    }
+}
+
 /// A norm's `judges` module, and the test file beside it.
 #[derive(Debug, Clone)]
 pub(super) struct Judge {
@@ -70,19 +87,7 @@ pub(super) fn load(dir: &Path, role: &str, norm: &str, name: &str) -> anyhow::Re
              `.rego` module beside role.toml, not a path and not a `_test.rego`"
         );
     }
-    let read = |file: &str| -> anyhow::Result<Option<RuleFile>> {
-        let rel = format!(".yidam/roles/{role}/{file}");
-        match std::fs::read(dir.join(file)) {
-            Ok(bytes) => Ok(Some(RuleFile {
-                name: file.to_string(),
-                rel,
-                sha256: crate::deps::sha256_hex(&bytes),
-                source: String::from_utf8_lossy(&bytes).into_owned(),
-            })),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(anyhow::Error::new(e).context(format!("reading {rel}"))),
-        }
-    };
+    let read = |file: &str| RuleFile::read(dir, role, file);
     let Some(module) = read(name)? else {
         anyhow::bail!(
             "norm `{norm}` of role `{role}` is judged by `{name}`, and \
@@ -112,7 +117,8 @@ impl Verdict {
     }
 }
 
-/// Why a rule gives no verdicts. The caller adds the layer, the norm and the fixture.
+/// Why a rule gives no verdicts, or a measure no quantities. The caller adds the layer, the
+/// norm and the fixture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Refusal {
     pub code: &'static str,
@@ -121,12 +127,13 @@ pub(super) struct Refusal {
     pub rule: Option<String>,
     /// For `intersection-not-equivariant`: which of [`VARIATIONS`].
     pub variation: Option<&'static str>,
-    /// For `intersection-not-equivariant`: the first row that differs, by node id.
+    /// For `intersection-not-equivariant`: the first row that differs, by node id, or
+    /// `summary` where it is a measure's summary that differs.
     pub row: Option<String>,
 }
 
 impl Refusal {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(super) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -152,6 +159,9 @@ pub(super) mod code {
     pub const TOKEN_OUTSIDE_SELECTION: &str = "token-outside-selection";
     pub const VERDICT_IN_BOTH: &str = "verdict-in-both";
     pub const TOKEN_COLLISION: &str = "token-collision";
+    /// A measure's row that cannot be written: unnamed, said twice, or holding no value.
+    #[cfg_attr(not(feature = "calculators-gluon"), allow(dead_code))]
+    pub const MALFORMED_ROW: &str = "malformed-row";
     pub const TEST_FAILED: &str = "test-failed";
     pub const NOT_EQUIVARIANT: &str = "intersection-not-equivariant";
 }
@@ -369,33 +379,27 @@ fn first_difference(
     None
 }
 
-/// Judge `baseline` and hold the rule to the law: the verdicts under every variation must be
-/// the verdicts under the baseline. `unbound` is the same corpus with unbound nodes added, and
-/// what the norm selected there.
-pub(super) fn lawful(
-    policies: &mut Policies,
-    layer: &Layer,
-    role: &RoleFile,
-    baseline: Selected<'_>,
-    unbound: Selected<'_>,
-) -> std::result::Result<BTreeMap<String, Verdict>, Refusal> {
-    let rows = judge_once(
-        policies,
-        baseline.view,
-        layer,
-        role,
-        baseline.ids,
-        SEEDS[0],
-        Order::First,
-    )?;
+/// Hold a rule to the law: what `once` answers under every variation must be what it answers
+/// under the baseline. `unbound` is the same corpus with unbound nodes added, and what the
+/// norm selected there. `difference` names the first row two answers disagree on, and says how.
+///
+/// One loop for both rule forms, so a verdict and a quantity are held to the same three
+/// variations and refused in the same words.
+pub(super) fn law<'a, T>(
+    baseline: Selected<'a>,
+    unbound: Selected<'a>,
+    mut once: impl FnMut(Selected<'a>, &str, Order) -> std::result::Result<T, Refusal>,
+    difference: impl Fn(&T, &T) -> Option<(String, String)>,
+) -> std::result::Result<T, Refusal> {
+    let rows = once(baseline, SEEDS[0], Order::First)?;
     for variation in VARIATIONS {
         let (at, seed, order) = match variation {
             "tokens" => (baseline, SEEDS[1], Order::First),
             "order" => (baseline, SEEDS[0], Order::Second),
             _ => (unbound, SEEDS[0], Order::First),
         };
-        let other = judge_once(policies, at.view, layer, role, at.ids, seed, order)?;
-        if let Some((row, said)) = first_difference(&rows, &other) {
+        let other = once(at, seed, order)?;
+        if let Some((row, said)) = difference(&rows, &other) {
             return Err(Refusal {
                 code: code::NOT_EQUIVARIANT,
                 message: format!(
@@ -409,6 +413,22 @@ pub(super) fn lawful(
         }
     }
     Ok(rows)
+}
+
+/// Judge `baseline` and hold the module to [`law`].
+pub(super) fn lawful(
+    policies: &mut Policies,
+    layer: &Layer,
+    role: &RoleFile,
+    baseline: Selected<'_>,
+    unbound: Selected<'_>,
+) -> std::result::Result<BTreeMap<String, Verdict>, Refusal> {
+    law(
+        baseline,
+        unbound,
+        |at, seed, order| judge_once(policies, at.view, layer, role, at.ids, seed, order),
+        first_difference,
+    )
 }
 
 /// What a norm selects, checked once: every query it translated to, with its check.

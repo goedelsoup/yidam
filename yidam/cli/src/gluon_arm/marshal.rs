@@ -262,7 +262,7 @@ fn key_of(k: &yidam_core::yaml::Value) -> String {
 /// see the whole of its input has to be *told*, and a constructor it can match on is how. If a
 /// later reader admits a shape this one cannot type, a script sees the constructor that says so
 /// instead of a signal that quietly is not there.
-fn signal_read(v: &serde_json::Value) -> Value {
+pub(crate) fn signal_read(v: &serde_json::Value) -> Value {
     match v {
         serde_json::Value::String(s) => Value::Text(s.clone()),
         serde_json::Value::Bool(b) => Value::Flag(*b),
