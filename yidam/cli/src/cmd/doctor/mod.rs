@@ -38,8 +38,10 @@ use std::path::{Path, PathBuf};
 use crate::paths::{pinned_binary, yidam_bin_path, yidam_index_dir, Pinned};
 use crate::provenance::MANIFEST;
 
+mod config;
 mod corpora;
 mod corpus;
+mod environment;
 mod governance;
 mod hook;
 mod index;
@@ -49,8 +51,10 @@ mod pin;
 mod scaffold;
 mod vault;
 
+use config::*;
 use corpora::*;
 use corpus::*;
+use environment::*;
 use governance::*;
 use hook::*;
 use index::*;
@@ -287,6 +291,8 @@ pub struct Check {
 
 impl Check {
     const REPOSITORY: &'static str = "repository";
+    const CONFIG: &'static str = "config";
+    const ENV: &'static str = "env";
     const MODE: &'static str = "mode";
     const PROVENANCE: &'static str = "provenance";
     const BINARY: &'static str = "binary";
@@ -527,6 +533,10 @@ struct Subject {
     today: i64,
     /// `[doctor.declined]`, applied to each check that carries offers.
     declines: Declines,
+    /// The environment the settings `env` reports are read from.
+    env: crate::env::Env,
+    /// Where the root came from: `--root`, `YIDAM_ROOT`, or the working directory.
+    root_from: &'static str,
 }
 
 /// Whether a question can be answered about a directory that is not a derived repository.
@@ -606,6 +616,18 @@ const ROSTER: &[Question] = &[
         text: "Am I in a derived repository?",
         asked: Asked::Anywhere,
         answer: |s| check_repository(&s.root),
+    },
+    Question {
+        id: Check::CONFIG,
+        text: "Do `.yidam/config.toml` and `.yidam/tonpa.toml` parse, and does every key mean something?",
+        asked: Asked::OfARepository,
+        answer: |s| check_config(&s.root),
+    },
+    Question {
+        id: Check::ENV,
+        text: "Which settings come from the environment here, and from where?",
+        asked: Asked::OfARepository,
+        answer: |s| check_env(&s.root, s.root_from, &s.env),
     },
     Question {
         id: Check::MODE,
@@ -759,10 +781,11 @@ const ROSTER: &[Question] = &[
     },
 ];
 
-/// Run the checks against `root`.
+/// Run the checks against `root`, for a test.
 ///
 /// `running` and `path_var` are passed rather than read so the two environment-sensitive
-/// checks are testable; production hands them [`std::env::current_exe`] and `$PATH`.
+/// checks are testable. [`doctor`] builds its [`Subject`] itself, with this process's
+/// executable, environment and the root's origin, and asks through [`ask_all`].
 ///
 /// `only` names the questions to report — every one when it is empty.
 ///
@@ -770,7 +793,8 @@ const ROSTER: &[Question] = &[
 /// what makes the rest unanswerable. Asking `contract` of a directory that is not a
 /// repository should say `skipped`, as the full run does, and not read an ontology that is
 /// not there.
-pub(crate) fn diagnose(
+#[cfg(test)]
+fn diagnose(
     root: &Path,
     running: Option<&Path>,
     path_var: Option<&std::ffi::OsStr>,
@@ -783,7 +807,15 @@ pub(crate) fn diagnose(
         path_var: path_var.map(std::ffi::OsStr::to_os_string),
         today,
         declines: Declines::read(root),
+        env: crate::env::Env::process(),
+        root_from: "the working directory",
     };
+    ask_all(&subject, only)
+}
+
+/// Ask every question in [`ROSTER`] that `only` names about `subject`; see [`diagnose`].
+fn ask_all(subject: &Subject, only: &[&str]) -> Vec<Check> {
+    let root = subject.root.as_path();
     // Set the moment the repository check fails, which is what makes the rest of the roster
     // unanswerable. Every later question sees it; the two that can be asked anywhere ignore
     // it. See [`Asked`] for why this is the discriminator.
@@ -794,7 +826,7 @@ pub(crate) fn diagnose(
         if !reported && question.id != Check::REPOSITORY {
             continue;
         }
-        let check = question.ask(&subject, unanswerable);
+        let check = question.ask(subject, unanswerable);
         // `!= Ok` rather than `== Fail`: since #914 the repository check has a third
         // answer, and it is a `warn`. A clone that has not been bootstrapped has no more
         // history to read than one that is not a repository at all, so the rest of the
@@ -949,17 +981,25 @@ pub fn doctor(
     format: crate::report::Format,
 ) -> Result<()> {
     let only = selected(only)?;
-    let root = crate::paths::resolve_root(root)?;
-    let running = std::env::current_exe().ok();
     let env = crate::env::Env::process();
-    let path_var = env.raw(&crate::env::PATH);
-    let checks = diagnose(
-        &root,
-        running.as_deref(),
-        path_var,
-        crate::dates::today_days(),
-        &only,
-    );
+    let root_from = match (root, env.path(&crate::env::ROOT)) {
+        (Some(_), _) => "--root",
+        (None, Some(_)) => crate::env::ROOT.name,
+        (None, None) => "the working directory",
+    };
+    let root = crate::paths::resolve_root_in(root, &env)?;
+    let subject = Subject {
+        root: root.clone(),
+        running: std::env::current_exe().ok(),
+        path_var: env
+            .raw(&crate::env::PATH)
+            .map(std::ffi::OsStr::to_os_string),
+        today: crate::dates::today_days(),
+        declines: Declines::read(&root),
+        env,
+        root_from,
+    };
+    let checks = ask_all(&subject, &only);
     // Under `--only` no selected check owns an unknown key, so only a full run judges one:
     // `yidam-vendor-update`'s `--only contract --strict` must not fail on a typo elsewhere.
     let unknown = if only.is_empty() {
@@ -1061,6 +1101,8 @@ mod tests {
             path_var: None,
             today: 20_000,
             declines: Declines::default(),
+            env: crate::env::Env::default(),
+            root_from: "the working directory",
         };
         ROSTER
             .iter()
@@ -1269,6 +1311,8 @@ mod tests {
             path_var: None,
             today: 20_000,
             declines: Declines::default(),
+            env: crate::env::Env::default(),
+            root_from: "the working directory",
         };
         let authored = check_mode(tmp.path());
         assert_eq!(authored.verdict, Verdict::Ok);

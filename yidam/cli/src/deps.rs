@@ -258,7 +258,7 @@ pub fn load_config(path: &Path) -> anyhow::Result<TonpaConfig> {
 
 /// A TOML error on one line: `line L, column C: <message>`. The library's own rendering is a
 /// multi-line source excerpt, which reads well on a terminal and breaks a `doctor` row.
-fn toml_error(text: &str, e: &toml::de::Error) -> String {
+pub(crate) fn toml_error(text: &str, e: &toml::de::Error) -> String {
     let message = e.message().trim();
     let Some(span) = e.span() else {
         return message.to_string();

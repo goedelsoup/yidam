@@ -170,6 +170,8 @@ fn the_json_report_carries_the_envelope_and_every_check() {
         .collect();
     let mut want = [
         "repository",
+        "config",
+        "env",
         "mode",
         "provenance",
         "binary",
@@ -738,4 +740,35 @@ fn a_re_vendor_without_a_binary_that_knows_the_question_is_quiet() {
     .unwrap();
     std::fs::set_permissions(&yidam, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(run_vendor_line(tmp.path(), old.path()), "");
+}
+
+/// A misspelled key in a table that still accepts unknown keys is named, with its line and
+/// the key it was probably meant to be (#2243). A warning, so it gates only under `--strict`.
+#[test]
+fn a_misspelled_config_key_is_named_and_gates_only_under_strict() {
+    let tmp = fixture();
+    std::fs::write(
+        tmp.path().join(".yidam/config.toml"),
+        "[due]\nquestons_after = 3\n",
+    )
+    .unwrap();
+
+    let r = run(
+        tmp.path(),
+        &["doctor", "--only", "config", "--format", "json"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("valid JSON");
+    let check = &v["checks"][0];
+    assert_eq!(check["id"], "config", "{check:#?}");
+    assert_eq!(check["verdict"], "warn", "{check:#?}");
+    let detail = check["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("`[due] questons_after` (.yidam/config.toml line 2)")
+            && detail.contains("did you mean `questions_after`?"),
+        "{detail}"
+    );
+
+    let strict = run(tmp.path(), &["doctor", "--only", "config", "--strict"]);
+    assert_eq!(strict.code, 1, "{}", strict.stdout);
 }

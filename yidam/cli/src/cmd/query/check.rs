@@ -319,7 +319,10 @@ impl Schema<'_> {
 ///
 /// Edit distance 1, because the case it exists for — `sourced-from` against `sources-from` —
 /// is exactly that, and a looser rule turns a useful note into noise.
-fn near_miss<'a>(name: &str, mut candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+pub(crate) fn near_miss<'a>(
+    name: &str,
+    mut candidates: impl Iterator<Item = &'a str>,
+) -> Option<&'a str> {
     candidates.find(|c| edit_distance_1(name, c))
 }
 
