@@ -213,8 +213,10 @@ fn humanize(slug: &str) -> String {
 /// It was four to six a ref (#2261): author, start date, unique-commit count, ancestry and
 /// the phase record were each asked of each ref, and a corpus of two hundred refs spent most of
 /// a `cycle` here. Now one `for-each-ref` gives every tip, one `log` every unique commit, one
-/// `for-each-ref --merged` the ancestry, and one `cat-file` every record. A bounded ref that
-/// has not settled by ancestry still pays [`crate::git::ref_state`]'s rewritten check.
+/// `for-each-ref --merged` the ancestry, and one `cat-file` every record. The rewritten check's
+/// `git cherry` is one pass for every ref that has not settled by ancestry, once there are
+/// enough of them to pay for it (#2292); a ref whose commits are not all upstream still pays
+/// [`crate::git::ref_state`]'s squash check on its own.
 pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
     // Local *and* remote-tracking, via `crate::git::phase_refs`. This listed
     // `refs/heads/{ma,rigpa}` only, which is invisible in a fresh clone — see that
@@ -224,7 +226,8 @@ pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
         return Ok(Vec::new());
     }
 
-    let baseline = crate::git::Baseline::read(root);
+    let mut baseline = crate::git::Baseline::read(root);
+    baseline.read_cherries(root, &phases);
     let tips = tips(root);
     // Commits and start date are relative to the base branch: only work unique to the phase
     // counts. With no baseline every commit a ref reaches is its own, as `rev-list --count
