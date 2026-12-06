@@ -70,7 +70,7 @@ between the two runs is one row that vanished and one that appeared. Nothing in 
 report says they are the same node, and RFC-0079 deliberately gives nothing that could:
 *"The binary keeps the map from token to node and uses it once, to write the report's rows in
 the subject's names."*
-([`RFC-0079:455-456`](0079-rules-read-another-corpus-through-a-role.md#L455-L456)) A token is a
+([`RFC-0079:457-458`](0079-rules-read-another-corpus-through-a-role.md#L457-L458)) A token is a
 hash of a seed and the node's id, so a renamed node has a different token at each state.
 
 **A vanished row has three causes and the reports do not say which.** A verdict present at
@@ -85,10 +85,10 @@ the other side needs a second checkout or a stash, with the dependencies install
 
 RFC-0079 says so in its own list of what it leaves alone:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:856-857`](0079-rules-read-another-corpus-through-a-role.md#L856-L857)) Its roadmap
+([`RFC-0079:858-859`](0079-rules-read-another-corpus-through-a-role.md#L858-L859)) Its roadmap
 names what this shape adds:
 *"Node identity between corpora, and evaluation at two revisions."*
-([`RFC-0079:970`](0079-rules-read-another-corpus-through-a-role.md#L970))
+([`RFC-0079:972`](0079-rules-read-another-corpus-through-a-role.md#L972))
 
 #2127 lists five questions as not decided. Each is settled here.
 
@@ -161,7 +161,7 @@ says why a dependency is harder:
 *"whatever bundle is unpacked now, and a bundle carries no history"*
 ([`at.rs:399-400`](../../yidam/cli/src/cmd/query/at.rs#L399-L400)). So in Phases 2 to 5 a
 dependency seat is served by the installed copy, and only when
-[`verify_installed`](../../yidam/cli/src/deps.rs#L632) says it is the copy that state's lock
+[`verify_installed`](../../yidam/cli/src/deps.rs#L650) says it is the copy that state's lock
 pins. A dependency seat whose pin differs between `base` and `head` is refused by name. The
 message says that a moved dependency seat is Phase 6.
 
