@@ -230,6 +230,7 @@ const sidebar = [
       { slug: 'rfcs/0087-a-formula-reads-its-parameters-from-its-norm', label: '0087 · a formula reads its parameters from its norm' },
       { slug: 'rfcs/0088-a-reader-records-a-doubt', label: '0088 · a reader records a doubt' },
       { slug: 'rfcs/0089-an-edge-declares-it-never-loops', label: '0089 · an edge declares it never loops' },
+      { slug: 'rfcs/0091-a-verified-claim-rests-on-a-decision-record', label: '0091 · a verified claim rests on a decision record' },
     ],
   },
   {

@@ -172,3 +172,14 @@ as mappings.
 - ~~**Should a quotation count as a citation of its entry (#1174)?**~~ **Answered: yes.** A
   quotation names its entry more exactly than an edge `source:` does, and the edge already
   counted. See *A quotation cites its entry*.
+
+## Amendment — one of the four readers also reads decision records (2026-12-06)
+
+*A quotation cites its entry* says that `catalog-uncited`, `verified-unsourced`,
+`catalog audit` and serve's citations "read one count". That still holds for the count of
+catalog citations. All four read it, and a quotation's `of:` is counted in it as before.
+
+Since [RFC-0091](0091-a-verified-claim-rests-on-a-decision-record.md), `verified-unsourced`
+reads one thing more. A node that links or names a decision record this corpus holds is not
+reported. The record is not added to the count, so the other three readers are unchanged. A
+quotation's `of:` names a catalog entry and never a decision record.

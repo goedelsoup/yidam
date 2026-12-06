@@ -20,9 +20,10 @@ how each may be written — tens of tokens instead of a prose file held in conte
   `claim-tag-malformed`.
 - **Two spellings, two places.** A property on a class declared `type: claim` accepts the
   bare token and the bracketed one. Prose is scanned for the bracketed form only.
-- **A `[verified]` claim in a node that cites no catalog entry is reported**, as
-  `verified-unsourced`. The repair is a citation *or* a demotion, and which one is a judgment
-  — nothing proposes a promotion for you. Over-counting evidence is the flattering error.
+- **A `[verified]` claim in a node that cites no catalog entry and names no decision record
+  is reported**, as `verified-unsourced`. The repair is a citation *or* a demotion, and which
+  one is a judgment — nothing proposes a promotion for you. Over-counting evidence is the
+  flattering error.
 - **A tag on a claim you cited from a dependency does not transfer.** The producer's standing
   is theirs. See the `citing-a-dependency` skill.
 - **An edge is a claim too, and it takes the tag on the link.** `claim_tag:` on the link

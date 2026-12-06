@@ -1,0 +1,5 @@
+class: concept
+label: Stipulation
+description: A walk in this corpus stops three links from where it began. [verified]
+links:
+  - target: ../../decisions/walk-depth.yml

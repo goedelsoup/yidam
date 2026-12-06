@@ -60,6 +60,54 @@ impl DecisionRecord {
     }
 }
 
+/// The decision records a corpus holds, by the two things a node can write to reach one.
+///
+/// A `source:` names a record, and a `links:` target or a prose link points at its file. Two
+/// checks ask whether a value reaches a held record: `edge-source-unresolved` and its entry
+/// sibling ask it of a name, and `verified-unsourced` asks it of a name and of a path
+/// (RFC-0091). They read one index so that a record an edge may rest on and a record a node's
+/// `[verified]` claim may rest on are the same set.
+///
+/// A record whose YAML did not parse is still held: it is in [`Self::paths`], and in
+/// [`Self::names`] by its file stem. `malformed-yaml` reports the file, and reporting every
+/// edge that names it as well would put one defect on many nodes.
+pub(crate) struct DecisionIndex {
+    /// Decision records by declared `id:` and by file stem. Both, because the corpus that asked
+    /// keeps them equal and a corpus that does not has not said which it addresses one by.
+    names: std::collections::HashSet<String>,
+    /// Decision records by normalized path, which is what a link resolves to.
+    paths: std::collections::HashSet<PathBuf>,
+}
+
+impl DecisionIndex {
+    pub(crate) fn build(decisions: &[DecisionRecord]) -> Self {
+        let stem = |p: &std::path::Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
+        Self {
+            names: decisions
+                .iter()
+                .flat_map(|d| d.decision.id.clone().into_iter().chain(stem(&d.path)))
+                .collect(),
+            paths: decisions
+                .iter()
+                .map(|d| super::normalize(&d.path))
+                .collect(),
+        }
+    }
+
+    /// Whether `written` is a held record's `id:` or file stem, exactly as written.
+    ///
+    /// The caller trims, as both edge checks do before they ask. Nothing is folded here, so a
+    /// name `edge-source-unresolved` reports cannot be one `verified-unsourced` accepts.
+    pub(crate) fn names(&self, written: &str) -> bool {
+        self.names.contains(written)
+    }
+
+    /// Whether `path`, already normalized, is a held record's file.
+    pub(crate) fn holds(&self, path: &Path) -> bool {
+        self.paths.contains(path)
+    }
+}
+
 /// Every decision record under `dir`, in the walk's order.
 ///
 /// Takes the directory rather than a root, because `due` and the log resolve one from a path
@@ -78,4 +126,47 @@ pub(crate) fn load_decisions(root: &Path, dir: &Path) -> Vec<DecisionRecord> {
             DecisionRecord::parse(p, rel, &text)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(stem: &str, yaml: &str) -> DecisionRecord {
+        let rel = format!(".yidam/decisions/{stem}.yml");
+        DecisionRecord::parse(PathBuf::from(format!("/repo/{rel}")), rel, yaml)
+    }
+
+    /// A record answers to its `id:` and to its file stem, and to nothing else. The value is
+    /// compared as written, so a caller that wants padding ignored trims it first.
+    #[test]
+    fn a_record_is_named_by_its_id_and_by_its_stem() {
+        let index = DecisionIndex::build(&[record("0007-walk-depth", "id: walk-depth\n")]);
+        assert!(index.names("walk-depth"));
+        assert!(index.names("0007-walk-depth"));
+        assert!(!index.names(" walk-depth"));
+        assert!(!index.names("0007-walk-depth.yml"));
+        assert!(!index.names(""));
+    }
+
+    /// A link reaches a record by its file, through a normalized path.
+    #[test]
+    fn a_record_is_held_by_its_normalized_path() {
+        let index = DecisionIndex::build(&[record("0007-walk-depth", "id: walk-depth\n")]);
+        let written = Path::new("/repo/.yidam/corpus/concept/../../decisions/0007-walk-depth.yml");
+        assert!(index.holds(&crate::corpus::normalize(written)));
+        assert!(!index.holds(Path::new("/repo/.yidam/decisions/other.yml")));
+    }
+
+    /// A record that did not parse has no `id:`. It is held by its path and named by its stem,
+    /// so one broken file is one `malformed-yaml` finding and not one per node that names it.
+    #[test]
+    fn a_malformed_record_is_held_and_named_by_its_stem() {
+        let broken = record("0007-walk-depth", "id: 'walk-depth\n");
+        assert!(broken.malformed.is_some());
+        let index = DecisionIndex::build(&[broken]);
+        assert!(index.names("0007-walk-depth"));
+        assert!(!index.names("walk-depth"));
+        assert!(index.holds(Path::new("/repo/.yidam/decisions/0007-walk-depth.yml")));
+    }
 }

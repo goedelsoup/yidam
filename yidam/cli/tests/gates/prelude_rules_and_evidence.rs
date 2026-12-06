@@ -324,8 +324,14 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// both routes, when an edge could be declared acyclic (#2302, RFC-0089).** The delta is **16
 /// words in `GRAPH.md`**: the `edge-cycle` row of the class-contract table. All four moved by
 /// the same 16.
+///
+/// **Raised by 5 on *Before you write or revise a node*, on both routes, when a `[verified]`
+/// claim could rest on a decision record (#2300, RFC-0091).** The delta is **5 words in
+/// `agent-conduct.md`**: *and names no decision record*, in the `verified-unsourced` rule. Both
+/// moved by the same 5. The argument is in `agent-conduct.evidence.md` and charged to
+/// [`PAIR_FLOOR`].
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_430),
+    ("AGENTS.md", "Before you write or revise a node", 7_435),
     ("AGENTS.md", "Before you run a phase", 4_710),
     (
         "AGENTS.md",
@@ -337,7 +343,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_423,
+        8_428,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_703),
     (
@@ -664,7 +670,12 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **Raised to 21,827 when an edge could be declared acyclic (#2302, RFC-0089).** The delta is
 /// **16 words in `GRAPH.md`**: the `edge-cycle` row of the class-contract table. 21,811 + 16 is
 /// this figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_827;
+///
+/// **Raised to 21,832 when a `[verified]` claim could rest on a decision record (#2300,
+/// RFC-0091).** The delta is **5 words in `agent-conduct.md`**: *and names no decision record*,
+/// in the `verified-unsourced` rule, the same 5 the node route moved by. 21,827 + 5 is this
+/// figure exactly. The argument is in `agent-conduct.evidence.md` and charged to [`PAIR_FLOOR`].
+const BOOTSTRAP_CEILING: usize = 21_832;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
