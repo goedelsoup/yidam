@@ -1128,17 +1128,18 @@ name = "my-domain"
 [dependencies.upstream-hydrology]
 github = "someone/hydrology-corpus"
 tag    = "v1.2.0"
-
-[index]
-merge_imported_index = true
 ```
 
 A dependency is named by exactly one source — `github`, `url`, or `path`. A `path` may add
 `rev = "<full sha>"` to read the sibling at that commit instead of its working tree. A pinned
 path may also add `export = "<file>"`. That file is read at the pin, unpacked to
 `.yidam/tonpa/<name>/export/` and hashed in the lock. It is refused when the corpus moved
-after the commit that last wrote it. `merge_imported_index`
-defaults to **true**: an imported corpus's vectors join the local index so retrieval spans both.
+after the commit that last wrote it.
+
+`[index] merge_imported_index` is accepted and has no effect. Vector retrieval does not span a
+dependency, whatever the key says.
+[Sharing a derivation](sharing-derivations.md#what-changes-once-a-dependency-is-installed) names
+the gap, and [#2333](https://github.com/goedelsoup/yidam/issues/2333) tracks closing it.
 A repository with no dependencies and one that never declared any are the same answer to every
 caller, and neither is an error.
 
