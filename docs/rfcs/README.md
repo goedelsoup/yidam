@@ -116,6 +116,7 @@ re-deriving it.
 | [0084](0084-a-step-counts-its-links.md) | I67 | A step counts its links (`#rel` and `#^rel` in a query step) | Implemented |
 | [0085](0085-a-change-is-read-at-two-revisions.md) | I68 | A change is read through a role at two revisions (`intersect diff`) | Draft |
 | [0086](0086-a-role-is-read-against-many-subjects.md) | I69 | A role is read against many subjects and collated (`intersect collate`) | Draft |
+| [0087](0087-a-formula-reads-its-parameters-from-its-norm.md) | I70 | A formula reads its parameters from its norm, and precedence annotates a quantity as it annotates a verdict | Draft |
 
 ## Reading order
 
