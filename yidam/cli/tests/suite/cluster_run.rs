@@ -3396,8 +3396,9 @@ fn an_intersection_whose_layer_no_pod_can_install_is_refused_in_the_pod() {
     assert!(stderr.contains("installing `rules`"), "{stderr}");
 }
 
-/// `cluster workflow` over `dir`: the steps of the DAG, by name, and the header.
-fn workflow_steps(dir: &Path) -> (Vec<(String, String)>, String) {
+/// `cluster workflow` over `dir`: the steps of the DAG, by name, the header, and what it said
+/// on stderr.
+fn workflow_run(dir: &Path) -> (Vec<(String, String)>, String, String) {
     let o = crate::common::yidam()
         .current_dir(dir)
         .args([
@@ -3427,32 +3428,109 @@ fn workflow_steps(dir: &Path) -> (Vec<(String, String)>, String) {
             )
         })
         .collect();
-    (steps, text)
+    (steps, text, String::from_utf8_lossy(&o.stderr).to_string())
 }
 
 /// A binding whose layer is a locked bundle is a step, from a template that may fetch it. One
-/// whose layer is a live path — `examples/cloud-inventory`'s — is not: its pod would refuse on
-/// every run and stop the chain, so the header says to land it from a checkout instead.
+/// over a path dependency, live or pinned, never is (RFC-0079, third amendment): its pod would
+/// refuse on every run and stop the chain. The header names it and stderr warns, each with
+/// what to do instead. `examples/cloud-inventory`'s live path is the worked example (#2326).
 #[test]
 fn the_workflow_runs_a_binding_a_pod_can_install_and_names_one_it_cannot() {
     let c = intersect_cluster();
-    let (steps, _) = workflow_steps(&c.e.path());
+    let (steps, _, stderr) = workflow_run(&c.e.path());
     assert_eq!(
         steps.last(),
         Some(&(INTERSECT.to_string(), "step-intersect-evidence".to_string())),
         "{steps:?}"
     );
+    assert!(!stderr.contains("is not a step"), "{stderr}");
 
     let e = Example::materialize("cloud-inventory");
-    let (steps, header) = workflow_steps(&e.path());
+    let (steps, header, stderr) = workflow_run(&e.path());
     assert!(
         steps
             .iter()
             .all(|(step, _)| !step.starts_with("intersect/")),
         "{steps:?}"
     );
+    let live = "intersect/controls: `fleet-controls` is a live path dependency, which has no pin. \
+                `intersect run --land` refuses it too. Pin it with `yidam tonpa add \
+                <path>@<commit>` to land the record from a checkout, or depend on a fetched \
+                bundle to land it from a cluster run.";
     assert!(
-        header.contains("# not a step: intersect/controls: `fleet-controls` is not locked"),
+        header.contains(&format!("# not a step: {live}")),
         "{header}"
+    );
+    let warned = live.replacen(": ", " is not a step: ", 1);
+    assert!(stderr.contains(&format!("warning: {warned}")), "{stderr}");
+}
+
+/// The two other reasons a binding is not a step: its dependency is a pinned path, which a pod
+/// has no checkout of, or the lock does not name it. The fixture's binding is its only work, so
+/// `cluster workflow` refuses, and the refusal says why the binding did not count and what
+/// lands its record instead.
+#[test]
+fn the_workflow_names_a_pinned_path_and_an_unlocked_binding_with_what_to_do_instead() {
+    let c = intersect_cluster();
+    let host = c.e.path();
+    let refusal = |host: &Path| {
+        let o = crate::common::yidam()
+            .current_dir(host)
+            .args([
+                "cluster",
+                "workflow",
+                "--remote",
+                "r",
+                "--image",
+                "i",
+                "--vault-url",
+                "file:///v",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            !o.status.success(),
+            "{}",
+            String::from_utf8_lossy(&o.stdout)
+        );
+        String::from_utf8_lossy(&o.stderr).to_string()
+    };
+    let rev = "0123456789abcdef0123456789abcdef01234567";
+    let lock = host.join(".yidam/tonpa/tonpa.lock");
+    let mut locked = yidam::deps::load_lock(&lock).unwrap();
+    for p in &mut locked.packages {
+        p.rev = Some(rev.to_string());
+    }
+    std::fs::write(&lock, toml::to_string(&locked).unwrap()).unwrap();
+    std::fs::write(
+        host.join(".yidam/tonpa.toml"),
+        format!("[dependencies.rules]\npath = \"../rules\"\nrev = \"{rev}\"\n"),
+    )
+    .unwrap();
+    let stderr = refusal(&host);
+    assert!(
+        stderr.contains(
+            "intersect/evidence is not a step: `rules` is a pinned path dependency, which a \
+             pod has no checkout of. Land the record from a checkout with `yidam intersect run \
+             evidence --land`, or depend on a fetched bundle."
+        ),
+        "{stderr}"
+    );
+
+    locked.packages.clear();
+    std::fs::write(&lock, toml::to_string(&locked).unwrap()).unwrap();
+    std::fs::write(
+        host.join(".yidam/tonpa.toml"),
+        "[dependencies.rules]\nurl = \"http://127.0.0.1:1/rules.yiz\"\n",
+    )
+    .unwrap();
+    let stderr = refusal(&host);
+    assert!(
+        stderr.contains(
+            "intersect/evidence is not a step: `rules` is not locked, so no pod can install \
+             it. Run `yidam tonpa install` to lock it."
+        ),
+        "{stderr}"
     );
 }
