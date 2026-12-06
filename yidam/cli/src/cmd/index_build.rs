@@ -33,6 +33,20 @@ pub const COLUMNS: &[&str] = &[
     "vector",
 ];
 
+/// The file beside `corpus.arrow` that holds the rows of installed dependencies (#2333).
+///
+/// **A second file, and that is the decision.** `corpus.arrow` is read whole by `bundle`,
+/// `index-push` and the sqlite export, and by every older binary, and each of them takes a
+/// row in it for one of this corpus's nodes. A dependency's rows mixed in would be shipped
+/// inside this corpus's bundle and pushed to a remote bucket under this corpus's id: its
+/// text republished by a repository that only installed it. So the rows this corpus does
+/// not own sit where only the reader that knows about them looks, and nothing that
+/// publishes an index had to change.
+///
+/// Written only when a dependency contributed a row. The index directory is removed and
+/// rebuilt whole, so the file of an earlier build cannot outlive the records it came from.
+pub const TONPA_ARROW: &str = "tonpa.arrow";
+
 #[derive(Clone, serde::Deserialize)]
 struct EmbedRecord {
     path: String,
@@ -52,6 +66,10 @@ struct EmbedRecord {
     /// the whole composed text: [`into_passages`] sets it.
     #[serde(skip)]
     passage: u32,
+    /// The installed dependency the node belongs to, as `embed` wrote it (#2333). Absent for
+    /// this corpus's own nodes and its catalog sources, and decides the file a row goes in.
+    #[serde(default)]
+    origin: Option<String>,
 }
 
 /// One row per passage (RFC-0060 §2.2): each record's text split by
@@ -130,10 +148,27 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
         return Ok(());
     }
 
+    // This corpus's records, and its dependencies' (#2333). They are embedded together, by
+    // the one model, and written apart: see [`TONPA_ARROW`]. Everything `meta.json` counts
+    // and everything the contract below vouches for is the first of the two, as it was.
+    let (foreign, records): (Vec<EmbedRecord>, Vec<EmbedRecord>) =
+        records.into_iter().partition(|r| r.origin.is_some());
     let node_count = records.len();
     let records = into_passages(records);
     let row_count = records.len();
     println!("Loaded {node_count} embedding record(s), {row_count} passage(s).");
+    let foreign_nodes = foreign.len();
+    let foreign = into_passages(foreign);
+    if !foreign.is_empty() {
+        let packages: std::collections::BTreeSet<&str> =
+            foreign.iter().filter_map(|r| r.origin.as_deref()).collect();
+        println!(
+            "  and {foreign_nodes} record(s), {} passage(s), of {} installed dependenc{}.",
+            foreign.len(),
+            packages.len(),
+            if packages.len() == 1 { "y" } else { "ies" }
+        );
+    }
 
     // Whether this index may vouch for its own class metadata (RFC-0033 §4.5).
     //
@@ -165,7 +200,11 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
 
     let mut model = crate::embedding::load(embedding_model.clone(), &runtime)?;
 
-    let texts: Vec<String> = records.iter().map(|r| r.text.clone()).collect();
+    let texts: Vec<String> = records
+        .iter()
+        .chain(&foreign)
+        .map(|r| r.text.clone())
+        .collect();
     println!(
         "Embedding {} texts (batch: {batch_size}, {})…",
         texts.len(),
@@ -185,7 +224,17 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
     )?;
 
     // Encoded before the old index is removed, so a failure here leaves that one standing.
-    let ipc_bytes = encode_corpus_arrow(&records, &embeddings, embedding_dim)?;
+    let (local_vectors, foreign_vectors) = embeddings.split_at(records.len().min(embeddings.len()));
+    let ipc_bytes = encode_corpus_arrow(&records, local_vectors, embedding_dim)?;
+    let tonpa_bytes = if foreign.is_empty() {
+        None
+    } else {
+        Some(encode_tonpa_arrow(
+            &foreign,
+            foreign_vectors,
+            embedding_dim,
+        )?)
+    };
 
     if index_dir.exists() {
         std::fs::remove_dir_all(&index_dir)?;
@@ -194,6 +243,10 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
 
     std::fs::write(index_dir.join("corpus.arrow"), &ipc_bytes)?;
     println!("  Arrow IPC exported: {} bytes", ipc_bytes.len());
+    if let Some(bytes) = &tonpa_bytes {
+        std::fs::write(index_dir.join(TONPA_ARROW), bytes)?;
+        println!("  dependency rows → {TONPA_ARROW}: {} bytes", bytes.len());
+    }
 
     let commit = head_commit_short(&root);
     let generated_at = std::time::SystemTime::now()
@@ -244,6 +297,12 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
         "Index built: {node_count} node(s), {row_count} passage(s) → {} (model: {model_name})",
         index_dir.display(),
     );
+    if foreign_nodes > 0 {
+        println!(
+            "  plus {foreign_nodes} dependency node(s), read by `retrieve` and never by \
+             `bundle` or `index-push`"
+        );
+    }
     Ok(())
 }
 
@@ -264,7 +323,30 @@ fn encode_corpus_arrow(
     embeddings: &[Vec<f32>],
     dim: i32,
 ) -> Result<Vec<u8>> {
-    let schema = Arc::new(Schema::new(vec![
+    encode_arrow(records, embeddings, dim, false)
+}
+
+/// The dependencies' rows as [`TONPA_ARROW`]: [`COLUMNS`], then `origin`, the dependency
+/// each row belongs to.
+///
+/// The same writer with one more column, so the two files cannot drift in what a row is.
+/// `origin` is not nullable there. Every row in that file has one, and a row without one is
+/// a row of this corpus, which belongs in the other file.
+fn encode_tonpa_arrow(
+    records: &[EmbedRecord],
+    embeddings: &[Vec<f32>],
+    dim: i32,
+) -> Result<Vec<u8>> {
+    encode_arrow(records, embeddings, dim, true)
+}
+
+fn encode_arrow(
+    records: &[EmbedRecord],
+    embeddings: &[Vec<f32>],
+    dim: i32,
+    with_origin: bool,
+) -> Result<Vec<u8>> {
+    let mut fields = vec![
         Field::new("path", DataType::Utf8, false),
         Field::new("class", DataType::Utf8, false),
         Field::new("label", DataType::Utf8, false),
@@ -278,7 +360,11 @@ fn encode_corpus_arrow(
             DataType::FixedSizeList(Arc::new(Field::new("item", DataType::Float32, true)), dim),
             false,
         ),
-    ]));
+    ];
+    if with_origin {
+        fields.push(Field::new("origin", DataType::Utf8, false));
+    }
+    let schema = Arc::new(Schema::new(fields));
 
     let paths: StringArray = records.iter().map(|r| Some(r.path.as_str())).collect();
     let classes: StringArray = records.iter().map(|r| Some(r.class.as_str())).collect();
@@ -296,18 +382,23 @@ fn encode_corpus_arrow(
     let item_field = Arc::new(Field::new("item", DataType::Float32, true));
     let vector_array = FixedSizeListArray::new(item_field, dim, Arc::new(flat_floats), None);
 
-    let batch = RecordBatch::try_new(
-        schema.clone(),
-        vec![
-            Arc::new(paths),
-            Arc::new(classes),
-            Arc::new(labels),
-            Arc::new(passages),
-            Arc::new(texts_arr),
-            Arc::new(properties_arr),
-            Arc::new(vector_array),
-        ],
-    )?;
+    let mut columns: Vec<arrow_array::ArrayRef> = vec![
+        Arc::new(paths),
+        Arc::new(classes),
+        Arc::new(labels),
+        Arc::new(passages),
+        Arc::new(texts_arr),
+        Arc::new(properties_arr),
+        Arc::new(vector_array),
+    ];
+    if with_origin {
+        let origins: StringArray = records
+            .iter()
+            .map(|r| Some(r.origin.as_deref().unwrap_or_default()))
+            .collect();
+        columns.push(Arc::new(origins));
+    }
+    let batch = RecordBatch::try_new(schema.clone(), columns)?;
 
     let mut ipc_bytes: Vec<u8> = Vec::new();
     {
@@ -331,12 +422,14 @@ mod tests {
             text: format!("gauge {i} on a river"),
             properties: properties.map(|p| serde_json::from_str(p).unwrap()),
             passage: 0,
+            origin: None,
         }
     }
 
     fn decode(ipc: Vec<u8>) -> IndexData {
         IndexData {
             arrow_ipc: ipc,
+            tonpa_ipc: None,
             meta_raw: b"{}".to_vec(),
             meta: serde_json::json!({}),
             source: crate::index_source::IndexSource::Local,
@@ -457,6 +550,7 @@ mod tests {
                     truncated: false,
                     corpus: None,
                     properties: None,
+                    origin: None,
                 })
                 .collect();
             crate::s3vectors::response::finish(hits, |_| true, 2)
@@ -505,5 +599,81 @@ mod tests {
             schema.field_with_name("vector").unwrap().data_type(),
             &DataType::FixedSizeList(Arc::new(Field::new("item", DataType::Float32, true)), 2)
         );
+    }
+
+    /// A dependency's node, as `embed` records it: under `.yidam/tonpa/`, naming its package.
+    fn foreign(i: usize, package: &str) -> EmbedRecord {
+        EmbedRecord {
+            path: format!(".yidam/tonpa/{package}/corpus/gauge/g{i:02}.yml"),
+            origin: Some(package.to_string()),
+            ..record(i, None)
+        }
+    }
+
+    /// A dependency's rows are written to a file of their own, with the one column that says
+    /// whose they are, and read back through the one reader that asks for them (#2333).
+    ///
+    /// The other half is what the split is for: `index_rows` — what `bundle`, `index-push`
+    /// and the sqlite export publish from — sees none of them.
+    #[test]
+    fn dependency_rows_are_a_second_file_the_publishers_never_read() {
+        let local = [record(0, None), record(1, None)];
+        let theirs = [foreign(0, "hydro"), foreign(1, "acme/rivers")];
+        let ipc = encode_tonpa_arrow(&theirs, &[vec![0.0, 1.0], vec![1.0, 0.0]], 2).unwrap();
+
+        let reader = arrow_ipc::reader::FileReader::try_new(std::io::Cursor::new(&ipc), None)
+            .expect("an Arrow IPC file");
+        let schema = reader.schema();
+        let names: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+        assert_eq!(
+            names[..COLUMNS.len()],
+            *COLUMNS,
+            "the corpus's columns, first"
+        );
+        assert_eq!(names[COLUMNS.len()..], ["origin"], "then whose row it is");
+        assert!(!schema.field_with_name("origin").unwrap().is_nullable());
+
+        let index = IndexData {
+            tonpa_ipc: Some(ipc),
+            ..decode(encode_corpus_arrow(&local, &[vec![0.5, 0.5], vec![0.5, -0.5]], 2).unwrap())
+        };
+        let rows = crate::model::dependency_rows(&index).expect("the reader decodes it");
+        let seen: Vec<(&str, Option<&str>)> = rows
+            .iter()
+            .map(|r| (r.path.as_str(), r.origin.as_deref()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (".yidam/tonpa/hydro/corpus/gauge/g00.yml", Some("hydro")),
+                (
+                    ".yidam/tonpa/acme/rivers/corpus/gauge/g01.yml",
+                    Some("acme/rivers")
+                ),
+            ]
+        );
+        assert_eq!(rows[1].vector, [1.0, 0.0]);
+
+        let own = index_rows(&index).expect("the corpus's own rows");
+        assert_eq!(own.len(), 2, "this corpus's rows, and no one else's");
+        assert!(own.iter().all(|r| r.origin.is_none()));
+    }
+
+    /// An index with no second file holds no dependency rows — the state of every index
+    /// built before #2333, and of every corpus that installs nothing.
+    #[test]
+    fn an_index_without_the_second_file_has_no_dependency_rows() {
+        let index = decode(encode_corpus_arrow(&[record(0, None)], &[vec![1.0]], 1).unwrap());
+        assert!(crate::model::dependency_rows(&index).unwrap().is_empty());
+    }
+
+    /// A corpus that holds nothing of its own and installs a dependency still builds: its
+    /// `corpus.arrow` is a file of no rows, and a reader takes it for that.
+    #[test]
+    fn a_corpus_with_only_dependency_rows_writes_an_empty_corpus_file() {
+        let index = decode(encode_corpus_arrow(&[], &[], 3).unwrap());
+        assert!(index_rows(&index)
+            .expect("an empty file decodes")
+            .is_empty());
     }
 }

@@ -143,11 +143,14 @@ pub(crate) fn search(
             // ceiling in `.yidam/index/` to cut against — so this backend answers `false`
             // about every row it will ever hold.
             truncated: false,
-            // Nor is this one. One index directory holds one corpus, so every row a local
-            // scan can return is this repository's own — which is what `None` says. Spanning
-            // corpora is a property of a shared *bucket*, and this backend has none to share.
+            // Nor is this one. A local index is built by this repository, so no row in it
+            // came out of a shared *bucket* — which is what `None` says. Spanning corpora
+            // that way is a property of the remote backend, and this one has none to share.
             corpus: None,
             properties: r.properties.clone(),
+            // What a local index *can* hold since #2333: the rows of a dependency installed
+            // under `.yidam/tonpa/`, each naming the package it came from.
+            origin: r.origin.clone(),
         })
         .collect();
 

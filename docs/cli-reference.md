@@ -1360,8 +1360,8 @@ The pod still fails. That record is what `status` shows.
 
 | Command | What it does |
 |---|---|
-| `embed` * | Extract embedding text from corpus instances to `.yidam/embeddings/`. `--no-catalog`, `--dry-run` |
-| `index-build` * | Build the vector index as Arrow IPC (`corpus.arrow`), which `retrieve` and the web shell read. `--model`. Needs `vector-read`, which is in the default set |
+| `embed` * | Extract embedding text from corpus instances, and from each installed dependency's, to `.yidam/embeddings/`. `--no-catalog`, `--dry-run` |
+| `index-build` * | Build the vector index as Arrow IPC (`corpus.arrow`, and `tonpa.arrow` for dependencies' rows), which `retrieve` and the web shell read. `--model`. Needs `vector-read`, which is in the default set |
 | `index-push` | Mirror `.yidam/index/` into the vector bucket `[index.remote]` declares. `--dry-run`, `--create`. Needs `vector-read`, which is in the default set |
 | `model fetch` * | Put the embedding model in the corpus's model cache and check it loads. `--from <dir>` copies it from a directory instead of downloading; `--model`. Needs `vector-read` |
 

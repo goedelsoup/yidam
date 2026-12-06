@@ -224,13 +224,31 @@ fn refuse_names<'a>(file: &Path, names: impl IntoIterator<Item = &'a str>) -> an
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct IndexConfig {
-    /// Accepted so a file that sets it still loads; nothing reads it (#2329, #2333).
+    /// Whether vector retrieval spans the installed dependencies (#2333). On by default.
+    ///
+    /// Read in two places, so that turning it off does not wait for a rebuild: `yidam embed`
+    /// writes no dependency record while it is off and removes the ones an earlier run left,
+    /// and the retrieval load ignores the dependency rows of an index that still holds them.
+    /// Keyword retrieval spans dependencies either way; that is `serve`'s reading of
+    /// `tonpa.toml`, and this key has never governed it.
     #[serde(default = "default_true")]
     pub merge_imported_index: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+/// Whether `root` asks for its dependencies' nodes in the vector index: `[index]
+/// merge_imported_index`, `true` when the key, the table or the file is absent.
+///
+/// A `tonpa.toml` that does not load is [`load_config`]'s error and is carried, as
+/// [`resolved`] carries it: answering `true` over a file that could not be read would embed
+/// a dependency set the file may have meant to exclude.
+pub fn merges_imported_index(root: &Path) -> anyhow::Result<bool> {
+    Ok(load_config(&crate::paths::tonpa_config_path(root))?
+        .index
+        .is_none_or(|index| index.merge_imported_index))
 }
 
 /// Read `.yidam/tonpa.toml`, or an empty config when there is none.

@@ -110,6 +110,23 @@ pub struct EmbedRecord {
     /// reads them with the evaluator `query` uses.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub properties: std::collections::BTreeMap<String, serde_json::Value>,
+    /// The installed dependency this node belongs to, and absent for this repository's own
+    /// (#2333).
+    ///
+    /// The name [`crate::model::NodeView::origin`] already gives a dependency's node on the
+    /// keyword side, carried here so a vector row can say the same thing. `path` alone does
+    /// not: a live path dependency is read from a sibling checkout, and its record is
+    /// written under the `.yidam/tonpa/<name>/corpus/` spelling a fetched one has, so that
+    /// one node has one path whichever way it was installed.
+    ///
+    /// **Absent where there is none**, for the reason [`Self::signals`] is: a corpus with no
+    /// dependencies writes byte-identical records to the ones it wrote before.
+    ///
+    /// `index-build` reads it to decide which file a row goes in. A dependency's rows are
+    /// not this corpus's to publish, so they never enter `corpus.arrow`, which `bundle`,
+    /// `index-push` and the sqlite export ship whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// The values [`EmbedRecord::properties`] carries for one node: every property its class
@@ -399,6 +416,133 @@ fn quantile(sorted: &[usize], p: usize) -> usize {
 /// `catalog` class from colliding with this.
 const CATALOG_RECORDS: &str = "_catalog";
 
+/// The directory under `.yidam/embeddings/` that holds installed dependencies' records, as
+/// `_tonpa/<name>/corpus/<class>/<stem>.json` (#2333).
+///
+/// Underscored for the reason [`CATALOG_RECORDS`] is. The `corpus` segment is there because a
+/// dependency's name may hold a `/`: `.yidam/tonpa/` keeps `a` and `a/b` apart with it, and
+/// this directory mirrors that one.
+const TONPA_RECORDS: &str = "_tonpa";
+
+/// One installed dependency's corpus, read for embedding.
+///
+/// Everything a record is composed from is the **dependency's own**: its class files decide
+/// which fields are prose and which properties are ordered, and its `universal.yml` is read
+/// from its corpus directory and not inherited from here. The rule [`crate::cmd::query::Graph::foreign`]
+/// states for a query holds for the text a query is answered from.
+struct DependencyCorpus {
+    name: String,
+    dir: PathBuf,
+    nodes: Vec<crate::corpus::Node>,
+    classes: Vec<crate::corpus::Class>,
+    prose_fields: crate::prose::ProseFields,
+    retrievable: crate::retrievable::Retrievable,
+    universal: crate::universal::Universal,
+}
+
+/// Every dependency [`crate::deps::resolved`] can read, loaded. Empty when `tonpa.toml`
+/// turns `merge_imported_index` off, which is the switch (#2333).
+///
+/// A `tonpa.toml` or `tonpa.lock` that does not load is an error, as it is for every reader
+/// of the dependency set (#2003): embedding this corpus alone over a file that failed to
+/// parse would then prune every dependency record on the strength of a typo.
+fn dependency_corpora(root: &Path) -> Result<Vec<DependencyCorpus>> {
+    if !crate::deps::merges_imported_index(root)? {
+        return Ok(Vec::new());
+    }
+    let overlay = crate::corpus::Overlay::default();
+    Ok(crate::deps::resolved(root)?
+        .into_iter()
+        .map(|dep| {
+            let dir = dep.corpus_dir;
+            let owner = dir.parent().unwrap_or(&dir).to_path_buf();
+            DependencyCorpus {
+                nodes: crate::corpus::load_nodes(
+                    &owner,
+                    &crate::walk::walk_corpus_instances(&dir),
+                    &overlay,
+                ),
+                classes: crate::corpus::read_classes(&dir),
+                prose_fields: crate::prose::ProseFields::load(&dir),
+                retrievable: crate::retrievable::Retrievable::load(&dir),
+                universal: crate::universal::Universal::parse(
+                    &std::fs::read_to_string(dir.join("universal.yml")).unwrap_or_default(),
+                ),
+                name: dep.name,
+                dir,
+            }
+        })
+        .collect())
+}
+
+/// What a node's record is composed against: one corpus's declarations.
+struct Declarations<'a> {
+    prose_fields: &'a crate::prose::ProseFields,
+    retrievable: &'a crate::retrievable::Retrievable,
+    classes: &'a [crate::corpus::Class],
+    universal: &'a crate::universal::Universal,
+}
+
+/// The record for one node, less the two things only its corpus knows: the path it is
+/// reported under and whose it is.
+///
+/// One function for this repository's nodes and a dependency's (#2333), because the text is
+/// what the vector is made from: two compositions over one model are two vector spaces, which
+/// is the defect #1031 moved the assembler into the SDK to end.
+fn node_record(
+    inst: &crate::parse::CorpusInstance,
+    class: &str,
+    declared: &Declarations<'_>,
+    commit: &str,
+) -> EmbedRecord {
+    // Every declared prose field, and since #746 the properties a class flagged too. A
+    // node whose substance is in `summary` and `findings` was embedded on its label and
+    // its edge names alone — retrievable by title and by nothing it says. The same was
+    // true of `properties.method`, a block scalar on 341 nodes across 214 KB in the
+    // measured corpora, none of which was in any embedding.
+    //
+    // Since #717 the retrievable axis is asked for too, because this is the one reader
+    // for which prose was nearly the right question and not the same one. A gage's
+    // `parameter: "00060"` and `units: cubic feet per second` are not prose — flagging
+    // them as prose would make `node-too-long` count the code and `missing-description`
+    // accept it — and they are exactly the strings a query is typed in. `prose::text` is
+    // still what the two checks read, and the union of the two axes is taken inside the
+    // assembler, so this callsite cannot ask for one and silently miss the other.
+    //
+    // Node text is what an index is built from, so a corpus that flags a property must
+    // re-embed. That is the change rather than a side effect of it.
+    //
+    // Composed by the SDK and not here (#1031, RFC-0007). This repository composed
+    // `label · prose · Related: <stems>.` and a downstream consumer composed something
+    // else over the same corpus, which is two vector spaces from one set of weights and
+    // no way to tell which was right. All this file now decides is which fields go in;
+    // `compose_embed_text` is a parity function held to a shared fixture.
+    //
+    // Since RFC-0076 the node's other names follow its label, so a query typed as a
+    // former name or an abbreviation lands where the label would. The class's alias
+    // properties are read from the classes this walk already parsed.
+    let text = yidam_core::embed::compose_embed_text(
+        inst,
+        &crate::retrievable::fields(
+            declared.prose_fields,
+            declared.retrievable,
+            class,
+            declared.classes,
+        ),
+    );
+    EmbedRecord {
+        path: String::new(),
+        class: class.to_string(),
+        label: inst.label.as_deref().unwrap_or("").to_string(),
+        text,
+        commit: commit.to_string(),
+        kind: KIND_NODE.to_string(),
+        signals: Default::default(),
+        properties: ordered_properties(inst, class, declared.classes, declared.universal),
+        origin: None,
+    }
+}
+
 /// Where `embed` writes the record for `source`: `<embeddings>/<dir>/<stem>.json`.
 fn record_path(embeddings_dir: &Path, dir: &str, source: &Path) -> PathBuf {
     let stem = source.file_stem().unwrap_or_default().to_string_lossy();
@@ -497,7 +641,13 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
     // warning: `Node::malformed` carries the same `serde_yaml` message this printed.
     let read = crate::corpus::Corpus::open(&root);
     let instances = read.nodes();
-    if instances.is_empty() && sources.is_empty() {
+    // Read before the empty check below, so a repository that holds nothing of its own and
+    // installs a corpus still embeds what it installed (#2333).
+    let dependencies = dependency_corpora(&root)?;
+    if instances.is_empty()
+        && sources.is_empty()
+        && dependencies.iter().all(|dep| dep.nodes.is_empty())
+    {
         // A corpus emptied since the last run still has that run's records, and `index-build`
         // would index every one of them.
         if !opts.dry_run {
@@ -529,6 +679,12 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
     // record of a node or source this run did not find, and is removed below (#1625).
     let mut keep: BTreeSet<PathBuf> = BTreeSet::new();
 
+    let declared = Declarations {
+        prose_fields: &prose_fields,
+        retrievable: &retrievable,
+        classes: read.classes(),
+        universal: &universal,
+    };
     let mut count = 0;
     let mut skipped = 0usize;
     for node in instances {
@@ -546,49 +702,10 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
             keep.insert(out);
             continue;
         }
-        let inst = &node.inst;
-
-        let label = inst.label.as_deref().unwrap_or("").to_string();
-        // Every declared prose field, and since #746 the properties a class flagged too. A
-        // node whose substance is in `summary` and `findings` was embedded on its label and
-        // its edge names alone — retrievable by title and by nothing it says. The same was
-        // true of `properties.method`, a block scalar on 341 nodes across 214 KB in the
-        // measured corpora, none of which was in any embedding.
-        //
-        // Since #717 the retrievable axis is asked for too, because this is the one reader
-        // for which prose was nearly the right question and not the same one. A gage's
-        // `parameter: "00060"` and `units: cubic feet per second` are not prose — flagging
-        // them as prose would make `node-too-long` count the code and `missing-description`
-        // accept it — and they are exactly the strings a query is typed in. `prose::text` is
-        // still what the two checks read, and the union of the two axes is taken inside the
-        // assembler, so this callsite cannot ask for one and silently miss the other.
-        //
-        // Node text is what an index is built from, so a corpus that flags a property must
-        // re-embed. That is the change rather than a side effect of it.
-        //
-        // Composed by the SDK and not here (#1031, RFC-0007). This repository composed
-        // `label · prose · Related: <stems>.` and a downstream consumer composed something
-        // else over the same corpus, which is two vector spaces from one set of weights and
-        // no way to tell which was right. All this file now decides is which fields go in;
-        // `compose_embed_text` is a parity function held to a shared fixture.
-        //
-        // Since RFC-0076 the node's other names follow its label, so a query typed as a
-        // former name or an abbreviation lands where the label would. The class's alias
-        // properties are read from the classes this walk already parsed.
-        let text = yidam_core::embed::compose_embed_text(
-            inst,
-            &crate::retrievable::fields(&prose_fields, &retrievable, &class, read.classes()),
-        );
-
         let record = EmbedRecord {
             path: node.rel.clone(),
-            class: class.clone(),
-            label,
-            text,
-            commit: commit.clone(),
-            kind: KIND_NODE.to_string(),
             signals: signals.for_node(&node.rel),
-            properties: ordered_properties(inst, &class, read.classes(), &universal),
+            ..node_record(&node.inst, &class, &declared, &commit)
         };
 
         if opts.dry_run {
@@ -601,6 +718,68 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
             keep.insert(out);
         }
         count += 1;
+    }
+
+    // ── Dependencies ─────────────────────────────────────────────────────────
+    //
+    // Written under [`TONPA_RECORDS`], and into `keep`. So the prune below is what removes a
+    // dependency's records when it is uninstalled, and all of them when `tonpa.toml` turns
+    // `merge_imported_index` off, by the rule that already removes a deleted node's.
+    //
+    // A dry run counts them and measures none. Its report is the metadata a push would
+    // carry, and `index-push` sends this corpus's rows only.
+    let mut dependency_counts: Vec<(&str, usize)> = Vec::new();
+    for dep in &dependencies {
+        let declared = Declarations {
+            prose_fields: &dep.prose_fields,
+            retrievable: &dep.retrievable,
+            classes: &dep.classes,
+            universal: &dep.universal,
+        };
+        let records_dir = embeddings_dir
+            .join(TONPA_RECORDS)
+            .join(&dep.name)
+            .join("corpus");
+        let mut written = 0usize;
+        for node in &dep.nodes {
+            // The node's path under its corpus directory, which is the one thing a fetched
+            // copy and a sibling checkout agree on.
+            let under = node.path.strip_prefix(&dep.dir).unwrap_or(&node.path);
+            let class = class_of_path(under);
+            let out = node_record_path(&records_dir, &dep.dir, &node.path, &class);
+            if let Some(e) = &node.malformed {
+                eprintln!(
+                    "[warn] skipping {}::{}: {e}",
+                    dep.name,
+                    crate::paths::slash(under)
+                );
+                skipped += 1;
+                keep.insert(out);
+                continue;
+            }
+            let record = EmbedRecord {
+                // The spelling `retrieve`'s keyword rows already report a dependency's node
+                // under, for a fetched dependency and a live path one alike.
+                path: format!(
+                    ".yidam/tonpa/{}/corpus/{}",
+                    dep.name,
+                    crate::paths::slash(under)
+                ),
+                origin: Some(dep.name.clone()),
+                ..node_record(&node.inst, &class, &declared, &commit)
+            };
+            if !opts.dry_run {
+                if let Some(dir) = out.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                std::fs::write(&out, serde_json::to_string_pretty(&record)?)?;
+                keep.insert(out);
+            }
+            written += 1;
+        }
+        if written > 0 {
+            dependency_counts.push((&dep.name, written));
+        }
     }
 
     // ── Catalog ──────────────────────────────────────────────────────────────
@@ -644,6 +823,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
             signals: Default::default(),
             // A catalog entry is not a corpus node and declares no properties.
             properties: Default::default(),
+            origin: None,
         };
         if opts.dry_run {
             footprints.observe(&corpus, &commit, &record);
@@ -663,6 +843,28 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
             "  {} node(s) carry computed signal(s): {}",
             signals.nodes(),
             signals.names().join(", ")
+        );
+    }
+    if !dependency_counts.is_empty() {
+        let total: usize = dependency_counts.iter().map(|(_, n)| n).sum();
+        let names: Vec<String> = dependency_counts
+            .iter()
+            .map(|(name, n)| format!("{name} ({n})"))
+            .collect();
+        println!(
+            "  {total} node(s) from {} dependenc{}: {}{}",
+            dependency_counts.len(),
+            if dependency_counts.len() == 1 {
+                "y"
+            } else {
+                "ies"
+            },
+            names.join(", "),
+            if opts.dry_run {
+                " — not measured below: a push carries this corpus only"
+            } else {
+                ""
+            }
         );
     }
     if source_count > 0 {
@@ -1023,6 +1225,7 @@ mod tests {
             kind: "node".into(),
             signals: BTreeMap::from([("travels_as".to_string(), Value::Bool(true))]),
             properties: BTreeMap::from([("began".to_string(), Value::from("1893"))]),
+            origin: Some("pkg".into()),
         };
         let json = serde_json::to_value(&record).unwrap();
         for key in json.as_object().unwrap().keys() {

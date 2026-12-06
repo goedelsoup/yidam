@@ -209,6 +209,18 @@ pub struct Hit {
     /// (see `index_push::to_vectors`), so a `where` on a remote-backed server is refused
     /// before the search rather than applied to rows that cannot carry it.
     pub properties: Option<String>,
+    /// The installed dependency this row's node belongs to, or `None` when the node is this
+    /// repository's own (#2333).
+    ///
+    /// The same name, with the same meaning, a keyword result's `origin` has: a corpus under
+    /// `.yidam/tonpa/`, whose nodes this process has read and `get_node` can return under
+    /// `<origin>::<id>`. That is what separates it from [`Self::corpus`], which names a
+    /// corpus nothing here can open.
+    ///
+    /// **Only a local index sets it.** `index-build` writes dependency rows to a file of
+    /// their own and `index-push` does not send them, so a remote index holds none and
+    /// every row it returns answers `None`.
+    pub origin: Option<String>,
 }
 
 /// What a search may return, in the part of the question a server can be asked.
@@ -600,7 +612,7 @@ fn load_local(
     env: &crate::env::Env,
 ) -> Result<(Retrieval, Option<String>)> {
     use crate::embed_config::EmbedConfig;
-    use crate::model::index_rows;
+    use crate::model::{dependency_rows, index_rows};
 
     // Only the cache is read from `[index]` here, and strictly (#2318), as `remote_state`
     // reads the same file in the default build. One typo fails the whole file, and the
@@ -611,7 +623,13 @@ fn load_local(
 
     match &model.index {
         Some(idx) => {
-            let rows = index_rows(idx)?;
+            let mut rows = index_rows(idx)?;
+            // The dependencies' rows beside them (#2333), where the index holds any.
+            // `tonpa.toml` is read only then: a repository whose index has no such rows
+            // loads as it did, whatever state that file is in.
+            if idx.tonpa_ipc.is_some() {
+                rows.extend(admitted_dependency_rows(root, dependency_rows(idx)?)?);
+            }
             // The reproducibility contract is authoritative for the model;
             // fall back to meta.json for indexes built before it existed.
             let model_id = idx
@@ -635,6 +653,36 @@ fn load_local(
         }
         None => Ok((Retrieval::NoIndex, None)),
     }
+}
+
+/// The dependency rows a search may return: those of a dependency this repository still
+/// installs, and none at all when `tonpa.toml` turns `merge_imported_index` off (#2333).
+///
+/// Asked at load and not left to the next `index-build`, because both are statements about
+/// *now*. A row whose package was removed names a node `get_node` can no longer return, and
+/// a row kept after the switch was turned off is the merge the key exists to refuse. The
+/// index on disk is not rewritten; `embed` drops the records and the next build drops the
+/// rows.
+///
+/// A `tonpa.toml` or lock that does not load is an error, as it is for every reader of the
+/// dependency set (#2003): the rows cannot be vouched for, and ranking this corpus alone
+/// would read as an answer over all of it.
+#[cfg(feature = "vector-read")]
+fn admitted_dependency_rows(
+    root: &std::path::Path,
+    rows: Vec<crate::model::VectorRow>,
+) -> Result<Vec<crate::model::VectorRow>> {
+    if rows.is_empty() || !crate::deps::merges_imported_index(root)? {
+        return Ok(Vec::new());
+    }
+    let installed: std::collections::BTreeSet<String> = crate::deps::resolved(root)?
+        .into_iter()
+        .map(|dep| dep.name)
+        .collect();
+    Ok(rows
+        .into_iter()
+        .filter(|row| row.origin.as_ref().is_some_and(|o| installed.contains(o)))
+        .collect())
 }
 
 #[cfg(not(feature = "vector-read"))]
@@ -1164,6 +1212,7 @@ mod tests {
 
         let index = IndexData {
             arrow_ipc: ipc,
+            tonpa_ipc: None,
             meta_raw: br#"{"indexed_commit":"abc123"}"#.to_vec(),
             meta: serde_json::json!({"indexed_commit": "abc123", "model_name": "m"}),
             source: crate::index_source::IndexSource::Local,
@@ -1214,6 +1263,7 @@ mod tests {
             truncated: false,
             corpus: None,
             properties: None,
+            origin: None,
         }
     }
 
@@ -1316,5 +1366,82 @@ mod tests {
         // The witness's corpus is not a corpus, and no set admits it.
         assert!(!wide.admits(crate::s3vectors::META_CORPUS));
         assert!(!Corpora::own("abc123").admits(crate::s3vectors::META_CORPUS));
+    }
+
+    /// A dependency's row, as [`crate::model::dependency_rows`] decodes one.
+    #[cfg(feature = "vector-read")]
+    fn dependency_row(package: &str) -> crate::model::VectorRow {
+        crate::model::VectorRow {
+            path: format!(".yidam/tonpa/{package}/corpus/gauge/a.yml"),
+            class: "gauge".to_string(),
+            label: "Gauge A".to_string(),
+            passage: 0,
+            text: "a gauge on a river".to_string(),
+            vector: vec![1.0, 0.0],
+            properties: None,
+            origin: Some(package.to_string()),
+        }
+    }
+
+    /// A repository beside two siblings, `kept` declared as a path dependency and `gone`
+    /// not, with whatever `[index]` table the test supplies.
+    #[cfg(feature = "vector-read")]
+    fn root_depending_on_kept(index_table: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("me");
+        for sibling in ["kept", "gone"] {
+            std::fs::create_dir_all(crate::paths::yidam_corpus_dir(&tmp.path().join(sibling)))
+                .unwrap();
+        }
+        let config = crate::paths::tonpa_config_path(&root);
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(
+            config,
+            format!("[dependencies]\nkept = {{ path = \"../kept\" }}\n{index_table}"),
+        )
+        .unwrap();
+        (tmp, root)
+    }
+
+    /// The index on disk is what the last build saw. What a search may return is decided
+    /// against what is installed *now*: the rows of a dependency since removed are dropped at
+    /// load, not at the next `index-build` (#2333).
+    #[cfg(feature = "vector-read")]
+    #[test]
+    fn the_rows_of_a_dependency_no_longer_installed_are_not_searched() {
+        let (_tmp, root) = root_depending_on_kept("");
+        let rows = vec![dependency_row("kept"), dependency_row("gone")];
+        let admitted = admitted_dependency_rows(&root, rows).unwrap();
+        let origins: Vec<_> = admitted.iter().map(|r| r.origin.as_deref()).collect();
+        assert_eq!(origins, [Some("kept")]);
+    }
+
+    /// `merge_imported_index = false` is the switch, and it is read at load: the rows are in
+    /// the index still, and none of them is searched.
+    #[cfg(feature = "vector-read")]
+    #[test]
+    fn merge_imported_index_off_admits_no_dependency_row() {
+        let (_tmp, root) = root_depending_on_kept("\n[index]\nmerge_imported_index = false\n");
+        let admitted = admitted_dependency_rows(&root, vec![dependency_row("kept")]).unwrap();
+        assert!(admitted.is_empty());
+
+        // And on, said out loud, is the default said out loud.
+        let (_tmp, root) = root_depending_on_kept("\n[index]\nmerge_imported_index = true\n");
+        let admitted = admitted_dependency_rows(&root, vec![dependency_row("kept")]).unwrap();
+        assert_eq!(admitted.len(), 1);
+    }
+
+    /// A `tonpa.toml` that does not load fails the load. Ranking this corpus alone would read
+    /// as an answer over every corpus the index holds.
+    #[cfg(feature = "vector-read")]
+    #[test]
+    fn dependency_rows_are_not_admitted_past_a_tonpa_toml_that_does_not_load() {
+        let (_tmp, root) = root_depending_on_kept("");
+        std::fs::write(crate::paths::tonpa_config_path(&root), "[dependencies\n").unwrap();
+        assert!(admitted_dependency_rows(&root, vec![dependency_row("kept")]).is_err());
+        // With no dependency row to vouch for, the file is never read.
+        assert!(admitted_dependency_rows(&root, Vec::new())
+            .unwrap()
+            .is_empty());
     }
 }

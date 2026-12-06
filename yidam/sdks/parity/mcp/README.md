@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.48.0",
+    "contract": "0.49.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -477,9 +477,10 @@ that is asked to span answers `local`, with the same rows a local run gives. Tha
 error and must not be reported as one — it is what the CLI already does, and `scope` is where a
 caller learns whether its request took effect.
 
-**An anchored spanning query is rejected `anchor-across`**, unchanged: the vector index is this
-corpus's, and resolving an anchor against it to enter a foreign corpus would rank a
-dependency's nodes in a space built from someone else's text.
+**An anchored spanning query is rejected `anchor-across`**, unchanged. From 0.49.0 a local
+index holds a dependency's rows, so the reason is no longer the index's reach: an anchor is
+resolved once, against this repository's nodes, and a spanning query runs once per corpus. An
+anchored span would enter through local text and answer with a dependency's rows beside it.
 
 **When the dependency set is read is part of the snapshot.** A conforming server answers a
 spanning call from the corpus it loaded at startup, like every other tool. Reading dependencies

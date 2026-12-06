@@ -694,22 +694,25 @@ fn precheck(
         });
     }
 
-    // **An anchored `--across` is refused, and the reason is the one #268 gives.** The vector
-    // index is built from this repository's corpus alone — `embed` walks `.yidam/corpus`, and
-    // `IndexConfig::merge_imported_index` names a merge nothing performs — so an anchor would
-    // enter through local text and then hand back rows from a dependency's scan beside it.
-    // The keyword fallback *could* span, and that is worse rather than better: anchoring would
-    // then reach further in the build without the index than in the build with it. Refused
-    // uniformly, because a boundary that is invisible at the moment an agent is about to write
-    // a claim is the failure this flag exists to prevent.
+    // **An anchored `--across` is refused, and the reason is no longer the index's reach.**
+    // Since #2333 the index holds a dependency's rows beside this corpus's, so the rows exist
+    // to enter through. What is missing is the resolution: an anchor is resolved once, against
+    // this repository's nodes, and `--across` runs the query once per corpus. An anchored span
+    // would enter through local text and then hand back rows from a dependency's scan beside
+    // it. The keyword fallback *could* span, and that is worse rather than better: anchoring
+    // would then reach further in the build without the index than in the build with it.
+    // Refused uniformly, because a boundary that is invisible at the moment an agent is about
+    // to write a claim is the failure this flag exists to prevent. Resolving the anchor per
+    // corpus is #2348.
     if across && parsed.steps.iter().any(|s| s.anchor.is_some()) {
         return Err(check::Rejection {
             step: Some(0),
             code: check::code::ANCHOR_ACROSS,
-            message: "the vector index covers this repository's corpus and not its \
-                      dependencies, so an anchored query cannot span them without entering \
-                      through local text and answering with foreign rows. Enter at the class \
-                      and filter with a predicate, or drop `--across`."
+            message: "an anchor is resolved once, against this repository's nodes, and \
+                      `--across` runs the query once per corpus, so an anchored query cannot \
+                      span dependencies without entering through local text and answering \
+                      with foreign rows. Enter at the class and filter with a predicate, or \
+                      drop `--across`."
                 .to_string(),
         });
     }
@@ -1890,8 +1893,8 @@ mod tests {
         assert!(rendered.contains("across the dependency set"), "{rendered}");
     }
 
-    /// The index covers this repository and not its dependencies, so an anchored span would
-    /// enter through local text and answer with foreign rows.
+    /// An anchor is resolved once, against this repository's nodes, so an anchored span would
+    /// enter through local text and answer with foreign rows (#2348).
     #[test]
     fn an_anchored_across_is_refused_with_the_reason() {
         let dir = with_dependency();

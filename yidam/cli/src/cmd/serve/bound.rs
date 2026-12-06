@@ -23,7 +23,8 @@
 //!
 //! # A dependency's node is checked against the dependency's ontology
 //!
-//! The keyword arm searches every installed dependency's nodes, and a foreign node's
+//! Both arms search every installed dependency's nodes — the keyword arm reads them, and a
+//! local index holds their rows since #2333 — and a foreign node's
 //! `began` is typed by the foreign corpus's `tenure.ont.yml` and nothing else. So the
 //! predicate is typechecked once per corpus it may be asked of, and a dependency whose own
 //! ontology rejects it — no such property, or the property is a string there — contributes
@@ -93,11 +94,11 @@ impl Scope {
 #[derive(Debug)]
 pub(crate) struct Bound {
     preds: Vec<Pred>,
-    /// This corpus's verdict — the one the vector arm's rows are all subject to, since a
-    /// local index holds one corpus by construction.
+    /// This corpus's verdict — the one every row and node of its own is subject to.
     local: Scope,
     /// Each installed dependency's verdict, by package; `None` where its ontology rejected
-    /// the predicate. Only the keyword arm has foreign nodes to ask.
+    /// the predicate. Asked of that dependency's nodes by the keyword arm and of its rows by
+    /// the vector arm (#2333), so the two cannot disagree about one node.
     foreign: BTreeMap<String, Option<Scope>>,
 }
 
@@ -144,29 +145,52 @@ impl Bound {
         })
     }
 
-    /// The classes this corpus's rows may belong to — the pushable half.
+    /// The classes a row of the local index may belong to — the pushable half.
+    ///
+    /// This corpus's narrowed classes and every dependency's, as one set: the index holds
+    /// both kinds of row (#2333) and the filter is asked of a row before anything knows whose
+    /// it is. A row that gets through on another corpus's class is not thereby admitted —
+    /// [`Self::admits_row`] asks the row's own corpus, and answers `None` for it.
     #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
-    pub(crate) fn classes(&self) -> &[String] {
-        &self.local.classes
+    pub(crate) fn classes(&self) -> Vec<String> {
+        let all: std::collections::BTreeSet<&String> = self
+            .foreign
+            .values()
+            .flatten()
+            .flat_map(|scope| scope.classes.iter())
+            .chain(self.local.classes.iter())
+            .collect();
+        all.into_iter().cloned().collect()
     }
 
     /// Does a row of the local index satisfy the predicate?
     ///
     /// `properties` is the row's `properties` column: a JSON object of its declared date and
     /// number values, or `None` for a row that has none. Absence is absence — `began>?1893`
-    /// admits a row with no `began`, `began>1893` does not — exactly as over the YAML. A row
-    /// of a class outside [`Self::classes`] is refused; the vector arm pushes that half into
-    /// the filter, so it never reaches here.
+    /// admits a row with no `began`, `began>1893` does not — exactly as over the YAML.
+    ///
+    /// `origin` picks the ontology, as [`Self::admits_node`] picks it: a dependency's row is
+    /// typed by the dependency. `None` for a row the predicate was never asked of — its class
+    /// is outside what its own corpus narrowed to, or that corpus rejected the predicate —
+    /// which is not a row that failed it, and does not count toward the denominator an empty
+    /// answer reports.
     #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
-    pub(crate) fn admits_row(&self, class: &str, properties: Option<&str>) -> bool {
+    pub(crate) fn admits_row(
+        &self,
+        origin: Option<&str>,
+        class: &str,
+        properties: Option<&str>,
+    ) -> Option<bool> {
+        let scope = match origin {
+            None => &self.local,
+            Some(pkg) => self.foreign.get(pkg)?.as_ref()?,
+        };
         let object: serde_json::Value = properties
             .and_then(|p| serde_json::from_str(p).ok())
             .unwrap_or(serde_json::Value::Null);
-        self.local
-            .admits(class, &self.preds, |prop| {
-                object.get(prop).map(exec::json_scalars).unwrap_or_default()
-            })
-            .unwrap_or(false)
+        scope.admits(class, &self.preds, |prop| {
+            object.get(prop).map(exec::json_scalars).unwrap_or_default()
+        })
     }
 
     /// Does a node the server loaded satisfy the predicate?

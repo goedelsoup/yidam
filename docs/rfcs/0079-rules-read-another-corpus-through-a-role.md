@@ -113,7 +113,7 @@ the local `capabilities.toml` declares.
 a manifest, the corpus, skills, decisions and the index.
 [`read_corpus_at`](../../yidam/cli/src/cmd/tonpa/pinned.rs#L48) materialises a pinned path
 dependency from `.yidam/corpus` alone, and
-[`tree_digest`](../../yidam/cli/src/deps.rs#L548) hashes the same tree. A dependency's Rego or
+[`tree_digest`](../../yidam/cli/src/deps.rs#L566) hashes the same tree. A dependency's Rego or
 gluon file is in no archive and under no hash.
 
 ### Why the names are the whole problem
@@ -967,8 +967,8 @@ tracked, and only the first is specified.
 | Shape | What meets what | Tracked | What it adds beyond this RFC |
 |---|---|---|---|
 | Norm × subject | one corpus's rules, another's nodes | #2116, Phases 1 to 8 | Nothing. This RFC. |
-| Formula × subject | one corpus's parameters, another's quantities | #2125, a follow-up RFC | A norm's own properties as a calculator's parameters, and precedence between quantities from two layers. |
-| Template × fillers | one role, many subjects | #2126, a follow-up RFC | One role read against several subjects and collated, and `gather`'s `Correspondence` folded onto the binding. |
+| Formula × subject | one corpus's parameters, another's quantities | #2125, [RFC-0087](0087-a-formula-reads-its-parameters-from-its-norm.md) | A norm's own properties as a calculator's parameters, and precedence between quantities from two layers. |
+| Template × fillers | one role, many subjects | #2126, [RFC-0086](0086-a-role-is-read-against-many-subjects.md) | One role read against several subjects and collated, and `gather`'s `Correspondence` folded onto the binding. |
 | Change × standing state | one corpus's change, another's rules, at two pins | #2127, [RFC-0085](0085-a-change-is-read-at-two-revisions.md) | Node identity between corpora, and evaluation at two revisions. The hardest of the four. Nothing here assumes it. |
 
 Four smaller items are tracked on #2116 and specified nowhere yet: value crosswalks for
