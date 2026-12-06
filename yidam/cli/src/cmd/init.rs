@@ -189,10 +189,10 @@ edges:
 /// One `<class>/<slug>.yml`, linking at the next instance in the ring.
 ///
 /// `[open]` rather than `[verified]`, and that is not a placeholder detail. A `[verified]`
-/// claim resting on no catalog entry is a `verified-unsourced` finding on the first run, and
-/// a corpus whose every claim is settled on the day it is created is a corpus whose tags are
-/// decoration. `open-questions` answering with something is the other half: the report is
-/// how a reader sees that the tag did anything.
+/// claim resting on no catalog entry and no decision record is a `verified-unsourced` finding
+/// on the first run, and a corpus whose every claim is settled on the day it is created is a
+/// corpus whose tags are decoration. `open-questions` answering with something is the other
+/// half: the report is how a reader sees that the tag did anything.
 fn instance_file(class: &str, slug: &str, target_class: &str, target_slug: &str) -> Written {
     let body = format!(
         "\

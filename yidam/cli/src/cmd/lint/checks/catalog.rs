@@ -46,8 +46,8 @@ pub fn linked_paths(
 /// `catalog/` with a `.md` appended to a `.md`. Neither reading can admit the other's mistake,
 /// so a caller testing membership against the catalog gets exactly the entries the value
 /// names. The third spelling an edge source admits, a decision record's `id:`, is not a path
-/// and is not resolved here: `edge-source-unresolved` reads it, and a citation is a thing that
-/// resolves to the catalog.
+/// and is not resolved here: `edge-source-unresolved` and `verified-unsourced` read it through
+/// [`DecisionIndex`], and a citation is a thing that resolves to the catalog.
 ///
 /// **This is the one place every direction resolves a stem.** `edge-source-unresolved` asks
 /// whether a `source:` names something held; `catalog-uncited` asks whether an entry is named
@@ -195,13 +195,21 @@ pub const VERIFIED_UNSOURCED: CheckSpec = CheckSpec {
     title: "A claim asserted at `[verified]` that rests on nothing",
     severity: Severity::Warn,
     rationale: "`[verified]` means supported by a committed primary source. A node asserting one \
-         while linking to no catalog entry has claimed a standing it cannot demonstrate. \
+         while citing no catalog entry and naming no decision record this corpus holds has \
+         claimed a standing it cannot demonstrate. \
          This is the one direction the claim vocabulary exists to prevent: over-counting \
          evidence is the flattering error, and a mature corpus measured eight miscounts of \
          which all eight promoted. The catalog checks beside this one verify the catalog's \
          own bookkeeping; this is the only one that asks whether a claim rests on anything. \
          The fix is a citation or a demotion, and which of the two is the author's call — \
-         nothing here proposes a promotion, ever.",
+         nothing here proposes a promotion, ever. \
+         \
+         A decision record is admitted because a claim can state what this corpus ruled, and \
+         for a ruling the committed record is the primary source (RFC-0091). The node reaches \
+         one by a `links:` target or a prose link to the record's file, or by an edge's or an \
+         evidenced entry's `source:` naming its `id:`. That is the rule `edge-source-unresolved` \
+         already applies to an edge. A record grounds what the corpus decided and nothing \
+         about the world, and it is not counted as a citation of any catalog entry.",
 };
 
 /// A `[verified]` claim in a node that draws on no registered source.
@@ -221,15 +229,20 @@ pub const VERIFIED_UNSOURCED: CheckSpec = CheckSpec {
 /// standing rests on anything at all.
 ///
 /// `[verified]` means **supported by a committed primary source**. A node making one while
-/// linking to no catalog entry has asserted a standing it cannot demonstrate from inside the
-/// repository.
+/// citing no catalog entry and naming no decision record has asserted a standing it cannot
+/// demonstrate from inside the repository.
 ///
 /// # What counts as resting on something
 ///
 /// A link that resolves to a file under `.yidam/catalog/`, or an edge `source:` or a declared
-/// quotation's `of:` that names one. That is the same resolution [`citations`] performs, so a
-/// node this check calls unsourced is exactly a node absent from every entry's citation list —
+/// quotation's `of:` that names one. That is the same resolution [`citations`] performs, so
 /// the two cannot come to disagree about what a citation is.
+///
+/// Or a decision record this corpus holds (RFC-0091, #2300) — see [`rests_on_a_decision`]. A
+/// node this check passes is therefore no longer exactly a node present in some entry's
+/// citation list: one resting on a record alone is passed here and cited nowhere. That gap is
+/// the point. A record is what the corpus ruled, [`citations`] counts what it retrieved, and
+/// folding the first into the second would be the over-count this check exists to prevent.
 ///
 /// **A `cites:` into a dependency does not count**, and that is RFC-0019's rule rather than a
 /// simplification. A foreign tag is the producer's tag: it records what *that* corpus's
@@ -252,10 +265,12 @@ pub fn verified_unsourced(
     nodes: &[Node],
     sources: &[Source],
     fields: &crate::claims::ClaimFields,
+    decisions: &[DecisionRecord],
     catalog: &Path,
     quotations: &Declared,
 ) -> Check {
     let registered: HashSet<PathBuf> = sources.iter().map(|s| normalize(&s.path)).collect();
+    let held = DecisionIndex::build(decisions);
     let violations = nodes
         .iter()
         .filter_map(|n| {
@@ -272,6 +287,9 @@ pub fn verified_unsourced(
             }
             let links = linked_paths_of(n, catalog, quotations);
             if links.iter().any(|p| registered.contains(p)) {
+                return None;
+            }
+            if rests_on_a_decision(n, quotations, &held) {
                 return None;
             }
             // Named separately because the fix differs: a node already citing a dependency
@@ -293,6 +311,47 @@ pub fn verified_unsourced(
         })
         .collect();
     Check::new(&VERIFIED_UNSOURCED, violations)
+}
+
+/// Whether `node` links or names a decision record this corpus holds (RFC-0091).
+///
+/// Four forms, each the form the same node would use to reach a catalog entry:
+///
+/// - a `links:` target, or a markdown link in the prose, that resolves to the record's file;
+/// - an edge's `source:`, or an evidenced entry's `source`, that names the record by `id:` or
+///   by file stem. That is [`DecisionIndex::names`], which `edge-source-unresolved` and
+///   `entry-source-unresolved` resolve the same value with.
+///
+/// **A `source:` written as a path to the record's file is not one of them.** The edge check
+/// reports that value at Error, because a `source:` names a record and does not point at it.
+/// A value one check calls unresolved must not be what discharges another.
+///
+/// Neither is a bare `decisions/<stem>` mention, nor a `references:` entry. Those are two of
+/// the forms `decision-uncited` counts, and it asks a weaker question: whether anything can
+/// find the record. A sentence that mentions a record has not rested a claim on it. A
+/// quotation's `of:` is left out too, because a quotation is words taken from a source and a
+/// record is not where a claim's words come from.
+///
+/// One record discharges every `[verified]` in the node, as one catalog entry does. Which
+/// claim rests on which record is not something a node can say, for either kind.
+fn rests_on_a_decision(node: &Node, quotations: &Declared, held: &DecisionIndex) -> bool {
+    let links = node.inst.links.as_deref().unwrap_or(&[]);
+    let dir = node.path.parent().unwrap_or(&node.path);
+    links
+        .iter()
+        .filter_map(|l| l.target.as_ref())
+        .any(|t| held.holds(&crate::corpus::resolve_target(&node.path, t)))
+        || links
+            .iter()
+            .filter_map(|l| l.source.as_deref())
+            .any(|s| held.names(s.trim()))
+        || quotations
+            .entry_sources(&class_of(node), &node.inst)
+            .iter()
+            .any(|s| held.names(s))
+        || prose_links(&node.rel, dir, &node.text)
+            .iter()
+            .any(|l| held.holds(&normalize(&l.resolved)))
 }
 
 /// How many corpus nodes rest on a source, and which of them.
@@ -1046,6 +1105,7 @@ mod tests {
             &nodes,
             &[catalog_source("nwis", true)],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );
@@ -1064,6 +1124,7 @@ mod tests {
             &nodes,
             &[catalog_source("nwis", true)],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );
@@ -1089,6 +1150,7 @@ mod tests {
             &nodes,
             &[catalog_source("nwis", true)],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );
@@ -1113,6 +1175,7 @@ mod tests {
             &nodes,
             &[catalog_source("nwis", true)],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );
@@ -1132,6 +1195,7 @@ mod tests {
             &nodes,
             &[catalog_source("nwis", true)],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );
@@ -1152,6 +1216,7 @@ mod tests {
             &nodes,
             &[catalog_source("nwis", true)],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );
@@ -1177,6 +1242,7 @@ mod tests {
             &nodes,
             &[catalog_source("nwis", true)],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );
@@ -1200,6 +1266,7 @@ mod tests {
             &nodes,
             &[],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );
@@ -1218,6 +1285,7 @@ mod tests {
             &nodes,
             &[],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );
@@ -1738,6 +1806,7 @@ mod tests {
                 &[corpus_node("a", t)],
                 &[catalog_source("nwis", true)],
                 &claim_fields(),
+                &[],
                 &catalog_dir(),
                 &no_quotations(),
             )
@@ -2015,6 +2084,208 @@ mod tests {
         assert_eq!(cited("note"), 0, "the class declares it prose");
     }
 
+    /// A decision record at the path `load_decisions` gives it, which a node under
+    /// `corpus/concept/` reaches as `../../decisions/<stem>.yml`.
+    fn decision(stem: &str, yaml: &str) -> DecisionRecord {
+        let rel = format!(".yidam/decisions/{stem}.yml");
+        DecisionRecord::parse(PathBuf::from(format!("/repo/{rel}")), rel, yaml)
+    }
+
+    /// One held record whose `id:` differs from its file stem, so a test can say which of the
+    /// two a node named.
+    fn held() -> Vec<DecisionRecord> {
+        vec![decision(
+            "0007-walk-depth",
+            "id: walk-depth\nsummary: A walk stops at depth three.\n",
+        )]
+    }
+
+    /// The check over one node, with `nwis` in the catalog and `decisions` held.
+    fn unsourced_given(yaml: &str, decisions: &[DecisionRecord]) -> Check {
+        verified_unsourced(
+            &[corpus_node("a", yaml)],
+            &[catalog_source("nwis", true)],
+            &claim_fields(),
+            decisions,
+            &catalog_dir(),
+            &no_quotations(),
+        )
+    }
+
+    /// RFC-0091, #2300: a node whose only link is a decision record states what this corpus
+    /// ruled, and the record is where the ruling is. The same node with the record gone is
+    /// the finding it always was.
+    #[test]
+    fn a_verified_claim_linking_a_decision_record_is_sourced() {
+        let node =
+            "class: c\ndescription: |\n  A walk stops at depth three. [verified]\nlinks:\n  \
+                    - target: ../../decisions/0007-walk-depth.yml\n";
+        let c = unsourced_given(node, &held());
+        assert!(c.passed(), "{:?}", c.violations);
+        assert_eq!(
+            unsourced_given(node, &[]).violations.len(),
+            1,
+            "a link to a record this corpus does not hold grounds nothing"
+        );
+    }
+
+    /// A markdown link in the prose is a link, as it is for a catalog entry.
+    #[test]
+    fn a_verified_claim_linking_a_decision_record_in_prose_is_sourced() {
+        let c = unsourced_given(
+            "class: c\ndescription: |\n  A walk stops at depth three, by \
+             [the ruling](../../decisions/0007-walk-depth.yml). [verified]\nlinks: []\n",
+            &held(),
+        );
+        assert!(c.passed(), "{:?}", c.violations);
+    }
+
+    /// The case the issue filed: `edge-source-unresolved` resolves an edge `source:` naming a
+    /// record, and the node holding that edge was still called unsourced. By `id:` and by
+    /// file stem, padded or not, because those are what the edge check resolves.
+    #[test]
+    fn a_verified_claim_resting_on_an_edge_source_naming_a_decision_is_sourced() {
+        for source in ["walk-depth", "0007-walk-depth", "'  walk-depth '"] {
+            let c = unsourced_given(
+                &format!(
+                    "class: c\ndescription: |\n  A statement. [verified]\nlinks:\n  \
+                     - target: ../concept/b.yml\n    claim_tag: verified\n    source: {source}\n"
+                ),
+                &held(),
+            );
+            assert!(c.passed(), "source: {source}: {:?}", c.violations);
+        }
+    }
+
+    /// RFC-0050's entry `source` is resolved as an edge's, so it grounds as an edge's does.
+    /// Undeclared, the same value is a property nothing reads.
+    #[test]
+    fn a_verified_claim_resting_on_an_entry_source_naming_a_decision_is_sourced() {
+        let (_d, classes) = loaded_class(
+            "concept",
+            "class: concept\ndescription: A concept.\nproperties:\n  - name: effects\n    \
+             type: list\n    fields:\n      - { name: claim_tag, type: claim }\n      \
+             - { name: source, type: ref }\n",
+        );
+        let universal = crate::universal::Universal::default();
+        let nodes = vec![corpus_node(
+            "a",
+            "class: concept\ndescription: |\n  A statement. [verified]\nproperties:\n  \
+             effects:\n    - claim_tag: inference\n      source: walk-depth\nlinks: []\n",
+        )];
+        let check = |quotations: &Declared| {
+            verified_unsourced(
+                &nodes,
+                &[],
+                &claim_fields(),
+                &held(),
+                &catalog_dir(),
+                quotations,
+            )
+        };
+        let declared = check(&Declared::new(&classes, &universal));
+        assert!(declared.passed(), "{:?}", declared.violations);
+        assert_eq!(check(&no_quotations()).violations.len(), 1);
+    }
+
+    /// A mention is not a link. `decision-uncited` counts both of these forms, and it asks
+    /// whether a record can be found, which is a weaker question than what a claim rests on.
+    #[test]
+    fn mentioning_a_decision_record_does_not_source_a_claim() {
+        for node in [
+            "class: c\ndescription: |\n  Settled in decisions/0007-walk-depth. [verified]\n\
+             links: []\n",
+            "class: c\ndescription: |\n  A statement. [verified]\nreferences:\n  \
+             - decision/walk-depth\nlinks: []\n",
+            "class: c\ndescription: |\n  Written as `[the ruling](../../decisions/0007-walk-depth.yml)` \
+             in code. [verified]\nlinks: []\n",
+        ] {
+            assert_eq!(
+                unsourced_given(node, &held()).violations.len(),
+                1,
+                "{node}"
+            );
+        }
+    }
+
+    /// A `source:` names a record and does not point at one. `edge-source-unresolved` reports
+    /// the path form at Error, and a value one check calls unresolved cannot discharge another.
+    #[test]
+    fn a_source_written_as_a_path_to_a_decision_record_does_not_source_a_claim() {
+        let c = unsourced_given(
+            "class: c\ndescription: |\n  A statement. [verified]\nlinks:\n  \
+             - target: ../concept/b.yml\n    source: ../../decisions/0007-walk-depth.yml\n",
+            &held(),
+        );
+        assert_eq!(c.violations.len(), 1);
+    }
+
+    /// A record whose YAML is broken is still a record this corpus holds: `malformed-yaml`
+    /// reports the file. It has no `id:` to be named by, so its stem is its name.
+    #[test]
+    fn a_malformed_decision_record_is_still_held() {
+        let broken = vec![decision("0007-walk-depth", "id: 'walk-depth\n")];
+        assert!(broken[0].malformed.is_some(), "the fixture must not parse");
+        let by = |link: &str| {
+            unsourced_given(
+                &format!("class: c\ndescription: |\n  A statement. [verified]\nlinks:\n  {link}\n"),
+                &broken,
+            )
+            .violations
+            .len()
+        };
+        assert_eq!(by("- target: ../../decisions/0007-walk-depth.yml"), 0);
+        assert_eq!(
+            by("- target: ../concept/b.yml\n    source: 0007-walk-depth"),
+            0
+        );
+        assert_eq!(
+            by("- target: ../concept/b.yml\n    source: walk-depth"),
+            1,
+            "an `id:` nothing could read names nothing"
+        );
+    }
+
+    /// RFC-0019's rule is kept: a `cites:` alone is still the foreign-tag finding. Beside a
+    /// held record the node has a local ground, and the dependency is no longer all it has.
+    #[test]
+    fn a_decision_record_beside_a_dependency_citation_sources_the_claim() {
+        let cites = "class: c\ndescription: |\n  A statement. [verified]\ncites:\n  \
+                     - package: upstream\n    node: concept/x.yml\n    tag: verified\n";
+        let alone = unsourced_given(&format!("{cites}links: []\n"), &held());
+        assert_eq!(alone.violations.len(), 1);
+        assert!(
+            alone.violations[0].detail.contains("does not transfer"),
+            "{:?}",
+            alone.violations[0]
+        );
+        let grounded = unsourced_given(
+            &format!("{cites}links:\n  - target: ../../decisions/0007-walk-depth.yml\n"),
+            &held(),
+        );
+        assert!(grounded.passed(), "{:?}", grounded.violations);
+    }
+
+    /// What RFC-0091 leaves alone. A node resting on a record is passed by this check and is
+    /// a citation of no catalog entry, so `catalog-uncited` and the expiry clocks count what
+    /// they counted before.
+    #[test]
+    fn a_decision_record_is_not_a_citation_of_any_catalog_entry() {
+        let node = corpus_node(
+            "a",
+            "class: c\ndescription: |\n  A statement. [verified]\nlinks:\n  \
+             - target: ../../decisions/0007-walk-depth.yml\n  \
+             - target: ../concept/b.yml\n    source: walk-depth\n",
+        );
+        let cites = citations(
+            &[catalog_source("nwis", true)],
+            &[node],
+            &catalog_dir(),
+            &no_quotations(),
+        );
+        assert_eq!(cites, vec![Vec::<String>::new()]);
+    }
+
     /// A `[verified]` claim that rests only on a quotation is not unsourced. It is the same
     /// count, so the two checks cannot disagree on it.
     #[test]
@@ -2031,6 +2302,7 @@ mod tests {
             &nodes,
             &[catalog_source("nwis", true)],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &quotations,
         );
@@ -2039,6 +2311,7 @@ mod tests {
             &nodes,
             &[catalog_source("nwis", true)],
             &claim_fields(),
+            &[],
             &catalog_dir(),
             &no_quotations(),
         );

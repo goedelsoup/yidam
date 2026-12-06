@@ -1,0 +1,8 @@
+id: walk-depth
+summary: A walk in this corpus stops three links from where it began.
+context: |
+  The findings corpus needs one claim that rests on a ruling and on no retrieved source.
+decision: |
+  A walk stops at depth three.
+rationale: |
+  So that a claim resting on a decision record has a negative case for verified-unsourced.

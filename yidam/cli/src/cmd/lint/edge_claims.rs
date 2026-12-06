@@ -153,7 +153,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::model::{Check, CheckSpec, Severity, Violation};
-use crate::corpus::{normalize, DecisionRecord, Edges, Node, Source};
+use crate::corpus::{normalize, DecisionIndex, DecisionRecord, Edges, Node, Source};
 use crate::universal::Universal;
 
 /// The check ids, named once — a filter keyed on a literal would drift from the id the
@@ -271,21 +271,17 @@ struct Held {
     /// The catalog directory, which is what a bare stem — `1889-municipal-register` for
     /// `.yidam/catalog/1889-municipal-register.md` — resolves against.
     catalog: PathBuf,
-    /// Decision records by declared `id:` and by file stem. Both, because the corpus that asked
-    /// keeps them equal and a corpus that does not has not said which it addresses one by.
-    decisions: HashSet<String>,
+    /// Decision records, by `id:` and by file stem. The index is the one `verified-unsourced`
+    /// reads (RFC-0091), so a record an edge may rest on is a record a node's claim may.
+    decisions: DecisionIndex,
 }
 
 impl Held {
     fn build(sources: &[Source], decisions: &[DecisionRecord], catalog: &Path) -> Self {
-        let stem = |p: &std::path::Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
         Self {
             catalog_paths: sources.iter().map(|s| normalize(&s.path)).collect(),
             catalog: catalog.to_path_buf(),
-            decisions: decisions
-                .iter()
-                .flat_map(|d| d.decision.id.clone().into_iter().chain(stem(&d.path)))
-                .collect(),
+            decisions: DecisionIndex::build(decisions),
         }
     }
 
@@ -293,11 +289,12 @@ impl Held {
     ///
     /// The two catalog readings are [`super::checks::source_targets`]'s, the function
     /// `catalog-uncited` counts an edge source with (#1158), so an edge this check resolves is
-    /// an edge that check counts. The decision reading is this check's own: a record is not a
-    /// catalog entry, and citing one is not citing a source.
+    /// an edge that check counts. The decision reading is not counted there: a record is not a
+    /// catalog entry, and naming one adds nothing to an entry's citations. It is shared with
+    /// `verified-unsourced`, which asks whether a claim rests on a record (RFC-0091).
     fn resolves(&self, from: &Node, written: &str) -> bool {
         let dir = from.path.parent().unwrap_or(&from.path);
-        self.decisions.contains(written)
+        self.decisions.names(written)
             || super::checks::source_targets(dir, &self.catalog, written)
                 .iter()
                 .any(|p| self.catalog_paths.contains(p))

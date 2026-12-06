@@ -4,6 +4,8 @@ A lint positive-case fixture for `yidam/cli/tests/suite/findings_corpus.rs`, del
 
 Each broken file is broken for one reason and is named for the check it is the positive case for. `retrieval.yml`, `traversal.yml` and `registered-survey.md` are the clean scaffolding: `traversal.yml` cites every catalog entry that must count as cited, and `registered-survey.md` holds the one `url` location that switches `source-unregistered` on.
 
+`stipulation.yml` is clean too, and is the negative case for `verified-unsourced` (RFC-0091). Its one link is to the decision record `walk-depth.yml`, and it cites no catalog entry. It raises no finding because a `[verified]` claim may rest on a record this corpus holds.
+
 | File | Positive case for |
 | --- | --- |
 | `.yidam/catalog/catalog-expired.md` | `catalog-expired` |
@@ -25,9 +27,9 @@ Each broken file is broken for one reason and is named for the check it is the p
 | `.yidam/corpus/concept/edge-source-unresolved.yml` | `edge-source-unresolved` |
 | `.yidam/corpus/concept/entry-source-unresolved.yml` | `entry-source-unresolved` |
 | `.yidam/corpus/concept/source-unregistered.yml` | `source-unregistered` |
-| the one record under `.yidam/decisions` | `decision-uncited` |
+| the record under `.yidam/decisions` that is named for its check | `decision-uncited` |
 | `.yidam/capabilities/calculator-script.glu` with `.yidam/capabilities.toml` | `calculator-script` |
 
-This table names the decision record without its directory prefix on purpose: a mention of that path from any file would cite the record and silence its finding.
+This table names that decision record without its directory prefix on purpose: a mention of that path from any file would cite the record and silence its finding.
 
 There are no incidental findings. The `catalog-expired` detail counts days to today, so it changes daily; match its check and node, not its text. `catalog-pin-ambiguous` has no case here: it needs two commits sharing a 7-digit prefix, which only a brute-forced commit could provide, and that would break on any edit to this directory.
