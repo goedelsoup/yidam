@@ -408,7 +408,9 @@ fn plan_node(root: &Path, node_dir: &Path, file: &str, text: &str) -> NodePlan {
     // `mask_fenced` and not `mask_code`: a fenced block is shown rather than said, so a tag
     // inside one is an example and must not be rewritten — but an inline code span is where the
     // citation *is*. Both maskers preserve byte offsets, so the spans index the original text.
-    let masked = crate::markdown::mask_fenced(text);
+    // A finding record is masked too: a tag quoted in its `detail` is not the node's, and
+    // rewriting it would change a record's words (#2360).
+    let masked = crate::markdown::mask_fenced(&crate::findings::mask(text));
     for tag in detail_tags(&masked) {
         let detail = tag.detail().to_string();
         if detail.is_empty() {
@@ -561,6 +563,23 @@ mod tests {
                 text,
             )
         }
+    }
+
+    /// A finding record is not the node's prose (#2360): a tag quoted in its `detail` is not
+    /// a citation to lift, and rewriting it would change the words a record carries.
+    #[test]
+    fn a_tag_in_a_finding_record_is_neither_rewritten_nor_lifted() {
+        let f = Fixture::new();
+        let bare = "class: concept\ndescription: |\n  The rate rose. [inference]\n";
+        let carried = crate::findings::fixture::carrying(
+            bare,
+            "the node said [verified — ../../catalog/a-source.md] and [verified — a hunch]",
+        );
+        let plan = f.plan(&carried);
+        assert!(plan.rewrites.is_empty(), "{:?}", plan.rewrites);
+        assert!(plan.append.is_empty(), "{:?}", plan.append);
+        assert!(plan.lifts.is_empty());
+        assert_eq!(plan.prose, 0);
     }
 
     #[test]

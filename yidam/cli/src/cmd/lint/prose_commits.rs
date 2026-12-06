@@ -44,7 +44,9 @@ pub(crate) fn check(root: &Path, nodes: &[Node], sources: &[Source]) -> Check {
         .filter(|(rel, _)| read_here(rel));
     let mut sightings: Vec<(&str, String)> = Vec::new();
     for (rel, text) in texts {
-        for hex in commits_named(text) {
+        // A finding record is not the file's prose: "at <hex>" in a `detail` dates nothing
+        // the node read (#2360).
+        for hex in commits_named(&crate::findings::mask(text)) {
             if !sightings.iter().any(|(r, h)| *r == rel && *h == hex) {
                 sightings.push((rel, hex));
             }
@@ -255,6 +257,25 @@ mod tests {
             "{}",
             c.violations[0].detail
         );
+    }
+
+    /// A finding record is not the file's prose (#2360): "at <hex>" in a `detail` is a
+    /// reader's or the gate's sentence, and dates nothing the node read.
+    #[test]
+    fn a_commit_named_in_a_finding_record_is_not_reported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (here, _, _) = pair(tmp.path());
+        let text = crate::findings::fixture::carrying(
+            "class: concept\ndescription: |\n  The rate rose.\n",
+            "the node was right at 0000000deadbeef and wrong after",
+        );
+        assert_eq!(
+            commits_named(&text),
+            ["0000000deadbeef"],
+            "the scan itself reads whatever it is handed"
+        );
+        let c = check(&here, &[node(".yidam/corpus/concept/n.yml", &text)], &[]);
+        assert!(c.violations.is_empty(), "{:?}", c.violations);
     }
 
     #[test]

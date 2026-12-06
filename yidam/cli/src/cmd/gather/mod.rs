@@ -408,7 +408,8 @@ pub struct GatherReport {
 /// the one `external-citation-span-drift` applies — so a span chosen here is one the gate
 /// will hold to.
 fn quote(text: &str, peer_prop: &str, value: &str) -> Option<String> {
-    let flat = crate::citation::flatten(text);
+    // Not from a finding record: its `detail` is a sentence about the node (#2360).
+    let flat = crate::citation::flatten(&crate::findings::mask(text));
     let labelled = format!("{peer_prop}: {value}");
     [labelled, value.to_string()].into_iter().find(|s| {
         !crate::citation::flatten(s).is_empty() && flat.contains(&crate::citation::flatten(s))

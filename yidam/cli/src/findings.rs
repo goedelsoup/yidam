@@ -282,6 +282,81 @@ fn block_lines(yaml: &str) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
+/// Whether `line` opens a top-level `yidam:` block, in any form a hand may have written it.
+///
+/// Wider than [`block_lines`]' test on purpose. That one finds the block this tool wrote, and
+/// this tool writes the header alone on its line. [`mask`] has to find the block a reader must
+/// not take for prose, and `yidam: {findings: [{detail: …}]}` is one with no such line. What
+/// follows the key has to be nothing, a comment or a flow mapping: `yidam: a tool for…` at
+/// column zero of a Markdown page is a sentence, and the indented lines under it are its own.
+fn opens_block(line: &str) -> bool {
+    line.strip_prefix(CONTAINER)
+        .and_then(|rest| rest.strip_prefix(':'))
+        .map(str::trim)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['{', '#']))
+}
+
+/// `text` with its top-level `yidam:` block blanked to spaces, every byte offset kept.
+///
+/// **What a whole-text reader of a node reads instead of the node's bytes** (#2360). A record's
+/// `detail` is the gate's sentence about the node, or a reader's doubt about it (RFC-0088); it
+/// is not something the node says. A scanner that reads the file's bytes cannot tell: an
+/// evidence tag in a `detail` was a claim the node made, a link in one cited a catalog entry,
+/// a URL in one was a source, and plain words in one were prose a `refuses:` span could quote.
+/// So every such reader masks first, with this, and the record is read by [`parse`] alone.
+///
+/// Blanked rather than removed, as [`crate::claims::mask_links`] blanks the `links:` block and
+/// for the same reason: a line number or a byte span found in the masked text is one in the
+/// file. Borrowed when the document holds no block, which is nearly every document.
+///
+/// The block is found as text and not by parsing, so a file whose YAML is broken somewhere
+/// else still has its records kept out of its prose. A header with no closing fence gives
+/// [`region`] nothing; the whole text is then read as the YAML, because a block that
+/// [`parse`] cannot reach is still not prose. A comment at column zero does not end the
+/// block, as it does not in YAML.
+pub(crate) fn mask(text: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+    let at_line_start = |i: usize| i == 0 || text.as_bytes()[i - 1] == b'\n';
+    let keyed = |i: usize| text[i + CONTAINER.len()..].starts_with(':');
+    if !text
+        .match_indices(CONTAINER)
+        .any(|(i, _)| at_line_start(i) && keyed(i))
+    {
+        return Cow::Borrowed(text);
+    }
+    let (from, to) = region(text).map_or((0, text.len()), |r| (r.start, r.end));
+    let mut out: Option<String> = None;
+    let (mut at, mut inside) = (from, false);
+    for raw in text[from..to].split_inclusive('\n') {
+        // A CRLF file keeps its `\r`: blanked, a line would end ` \n` and the fence below a
+        // catalog entry's block would no longer follow a line ending of its own kind.
+        let line = raw.trim_end_matches(['\r', '\n']);
+        let nl = &raw[line.len()..];
+        let top_level = !line.trim().is_empty() && !line.starts_with([' ', '\t', '#']);
+        if inside && top_level {
+            inside = false;
+        }
+        if !inside && opens_block(line) {
+            inside = true;
+        }
+        if inside {
+            let out = out.get_or_insert_with(|| text[..at].to_string());
+            crate::markdown::blank_into(line, out);
+            out.push_str(nl);
+        } else if let Some(out) = out.as_mut() {
+            out.push_str(raw);
+        }
+        at += raw.len();
+    }
+    match out {
+        Some(mut out) => {
+            out.push_str(&text[to..]);
+            Cow::Owned(out)
+        }
+        None => Cow::Borrowed(text),
+    }
+}
+
 /// Write `findings` onto `text`, replacing any block already there.
 ///
 /// An empty list removes the block rather than writing `findings: []`, so a node that has no
@@ -344,6 +419,21 @@ pub fn remove(text: &str, id: &str) -> Option<String> {
     let all = parse(text);
     let kept: Vec<Finding> = all.iter().filter(|f| f.id != id).cloned().collect();
     (kept.len() != all.len()).then(|| write(text, &kept))?
+}
+
+/// What the per-scanner tests of #2360 share: a record whose `detail` holds everything a
+/// whole-text scanner looks for, and the node carrying it.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{add, Finding, READER_DOUBT};
+
+    /// An evidence tag, a markdown link and a URL, in one reader's sentence.
+    pub(crate) const LOADED: &str = "the node calls this [verified], against [the entry](../../catalog/nwis.md) and https://example.org/doubt/figure.html";
+
+    /// `text` carrying one open `reader-doubt` record whose `detail` is `detail`.
+    pub(crate) fn carrying(text: &str, detail: &str) -> String {
+        add(text, &Finding::open(READER_DOUBT, detail, "4f2a1c9")).expect("the block is written")
+    }
 }
 
 #[cfg(test)]
@@ -635,5 +725,109 @@ mod tests {
     fn the_block_is_read_from_a_catalog_entry_too() {
         let text = "---\nobtained: true\nyidam:\n  findings:\n    - id: abc\n---\nbody\n";
         assert!(parse_reporting(text).1.is_some());
+    }
+
+    // ── the mask every whole-text reader reads through (#2360) ────────────────
+
+    /// Blanked, not removed: a line number or a byte span found in the masked text is one in
+    /// the file, and everything outside the block is the file's own bytes.
+    #[test]
+    fn the_mask_blanks_the_block_and_moves_no_byte_outside_it() {
+        let text = fixture::carrying(NODE, fixture::LOADED);
+        let masked = mask(&text);
+        assert_eq!(masked.len(), text.len());
+        assert_eq!(masked.lines().count(), text.lines().count());
+        assert!(
+            masked.starts_with(NODE),
+            "the node's own lines are untouched"
+        );
+        for needle in [CONTAINER, "detail", "[verified]", "](", "https://"] {
+            assert!(
+                !masked[NODE.len()..].contains(needle),
+                "{needle:?} survives: {masked}"
+            );
+        }
+        assert!(masked[NODE.len()..].chars().all(|c| c == ' ' || c == '\n'));
+        assert_eq!(
+            parse(&masked),
+            Vec::new(),
+            "and the mask is not what reads records"
+        );
+    }
+
+    /// Nearly every document, and nearly every one names `.yidam/` somewhere.
+    #[test]
+    fn a_document_with_no_block_is_borrowed() {
+        for text in [
+            NODE,
+            "class: c\ndescription: |\n  See .yidam/corpus/c/x.yml and the yidam: key.\n",
+            "---\nname: a\n---\n\nyidam: a tool for keeping a corpus.\n  It reads YAML.\n",
+            "# A page\n\nyidam: a sentence at column zero.\n  Its continuation.\n",
+        ] {
+            assert!(
+                matches!(mask(text), std::borrow::Cow::Borrowed(_)),
+                "{text:?}"
+            );
+        }
+    }
+
+    /// The block need not be last: a hand may put a key after it, and that key is the node's.
+    #[test]
+    fn the_mask_ends_where_the_next_top_level_key_begins() {
+        let text = "class: c\nyidam:\n  findings:\n    - id: abc\n# a note at column zero\n      detail: '[verified]'\n\nlinks:\n  - target: ../c.ont.yml\n";
+        let masked = mask(text);
+        assert_eq!(masked.len(), text.len());
+        assert!(masked.starts_with("class: c\n"));
+        assert!(
+            masked.ends_with("\nlinks:\n  - target: ../c.ont.yml\n"),
+            "{masked}"
+        );
+        assert!(
+            !masked.contains("[verified]") && !masked.contains("a note"),
+            "{masked}"
+        );
+    }
+
+    /// A block a hand wrote on one line has no header line of its own, and is a block.
+    #[test]
+    fn the_mask_finds_a_block_written_in_flow_form() {
+        let text =
+            "class: c\nyidam: {findings: [{id: abc, detail: 'it is [verified]'}]}\nlabel: C\n";
+        let masked = mask(text);
+        assert_eq!(masked.len(), text.len());
+        assert!(!masked.contains("[verified]"), "{masked}");
+        assert!(masked.starts_with("class: c\n") && masked.ends_with("\nlabel: C\n"));
+    }
+
+    /// A catalog entry carries the block in its frontmatter. The prose below it is the
+    /// entry's, whatever it says at column zero.
+    #[test]
+    fn the_mask_reaches_a_catalog_entrys_frontmatter_and_stops_at_its_fence() {
+        let body =
+            "\nWhat the source holds. [verified]\n\nyidam:\n  is the key a record sits under.\n";
+        for nl in ["\n", "\r\n"] {
+            let entry = format!("---\nname: usgs-nwis\ntype: api\n---\n{body}").replace('\n', nl);
+            let text = fixture::carrying(&entry, fixture::LOADED);
+            let masked = mask(&text);
+            assert_eq!(masked.len(), text.len(), "{nl:?}");
+            let fence = format!("{nl}---{nl}");
+            let (fm, below) = masked
+                .split_once(&fence)
+                .expect("the closing fence is kept");
+            assert!(fm.contains("name: usgs-nwis"), "{masked:?}");
+            assert!(
+                !fm.contains("detail") && !fm.contains("https://"),
+                "{masked:?}"
+            );
+            assert_eq!(below, body.replace('\n', nl), "{nl:?}");
+        }
+    }
+
+    /// A header that never closes gives the parser nothing, and its records are still not
+    /// prose.
+    #[test]
+    fn the_mask_reads_an_unclosed_header_as_yaml() {
+        let text = "---\nname: a\nyidam:\n  findings:\n    - detail: '[verified]'\n";
+        assert!(!mask(text).contains("[verified]"));
     }
 }

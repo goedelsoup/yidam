@@ -673,3 +673,18 @@ fn a_peer_asked_beside_a_lock_that_does_not_load_refuses_with_the_locks_error() 
         "{reason}"
     );
 }
+
+/// A value only a finding record holds is not the peer's to be quoted (#2360): the record's
+/// `detail` is a sentence about the node, and a span chosen from it would cite the gate.
+#[test]
+fn a_value_only_a_finding_record_holds_is_not_quoted() {
+    let bare = "class: gage\nlabel: Canyon\nproperties:\n  station: Canyon Ferry\n";
+    let carried =
+        crate::findings::fixture::carrying(bare, "the peak_cfs: 41200 figure is disputed");
+    assert_eq!(quote(&carried, "peak_cfs", "41200"), None);
+    assert_eq!(
+        quote(&carried, "station", "Canyon Ferry").as_deref(),
+        Some("station: Canyon Ferry"),
+        "and the node's own text still is"
+    );
+}
