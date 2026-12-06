@@ -113,6 +113,7 @@ re-deriving it.
 | [0080](0080-a-class-reads-its-fit-from-its-instances.md) | I63 | A class reads its fit from what its instances carry (`yidam fit`) | Implemented |
 | [0081](0081-outbound-tls-prefers-a-hybrid-key-exchange.md) | I64 | Outbound TLS prefers a hybrid post-quantum key exchange | Draft |
 | [0082](0082-a-child-is-handed-an-allowlisted-environment.md) | I65 | A step or elector is handed an allowlisted environment (`pass_env`) | Implemented |
+| [0084](0084-a-step-counts-its-links.md) | I67 | A step counts its links (`#rel` and `#^rel` in a query step) | Implemented |
 
 ## Reading order
 

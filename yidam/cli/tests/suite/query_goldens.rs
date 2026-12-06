@@ -188,6 +188,20 @@ const CASES: &[Case] = &[
         args: &[],
         code: 0,
     },
+    // A step filtered by how many distinct nodes it links to (#2298, RFC-0084).
+    Case {
+        name: "degree-out",
+        query: "reach[#measured-by=1]",
+        args: &[],
+        code: 0,
+    },
+    // The same count from the far end: how many nodes link here.
+    Case {
+        name: "degree-in",
+        query: "concept[#^exhibits>=1]",
+        args: &[],
+        code: 0,
+    },
     // `*` narrowed by a property predicate, with the skipped classes named.
     Case {
         name: "star-filter",

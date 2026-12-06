@@ -777,6 +777,9 @@ Two rules for that reconstruction:
 2. **No disjunction across steps** — no `(a|b)`. One path, one traversal, one cost.
 3. **No aggregation.** No `count`, no `group by`. The report carries the counts, so an
    aggregate would be a second way to compute a number that is already in the payload.
+   **Amended by [RFC-0084](0084-a-step-counts-its-links.md):** a node's count of links, as a
+   filter on its step (`finding[#supported-by=1]`), is in no report, so it is not that second
+   way. Totals, `count` and `group by` stay out.
 4. **No negation over paths** — "reaches with no `measured-by`" is not expressible. That
    question is `orphan-out`; "edges landing on the wrong class" is `edge-target-class`. **The
    questions a query would need negation for are already checks** — computed once, dated,

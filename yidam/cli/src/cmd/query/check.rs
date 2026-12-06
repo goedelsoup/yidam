@@ -660,6 +660,56 @@ fn check_hop(
     Ok(())
 }
 
+/// Check a degree predicate against one class: **it is the hop it counts, checked as one** (#2298).
+///
+/// `class[#rel=1]` counts what `class -rel-> *` would reach, and `class[#^rel=1]` what
+/// `class <-rel- *` would. So the verdict is [`check_hop`]'s over that hop, with `*` at the far
+/// end: a relationship the class's `exhaustive` vocabulary refuses is `unlicensed-hop` here
+/// too, rather than a count that is zero by construction and reads as a finding. A `*` step
+/// narrows to the classes that can be asked, exactly as a property predicate narrows it.
+///
+/// Every class on a `*` step checks the same backward hop, so a diagnostic is kept once.
+fn check_degree(
+    step_index: usize,
+    class: &Class,
+    pred: &Pred,
+    direction: Dir,
+    schema: &Schema,
+    out: &mut Vec<Diagnostic>,
+) -> Result<(), Rejection> {
+    let here = Step {
+        class: class.name.clone(),
+        anchor: None,
+        filter: Vec::new(),
+    };
+    let anywhere = Step {
+        class: "*".to_string(),
+        anchor: None,
+        filter: Vec::new(),
+    };
+    let mut found = Vec::new();
+    check_hop(
+        step_index, &pred.prop, direction, &here, &anywhere, schema, &mut found,
+    )?;
+    // Backward, every class is an author, and the ones that stay silent about `rel` are not
+    // news once one class declares it toward this one: `reach` declares `measured-by` toward
+    // `gage`, so `gage[#^measured-by=1]` has no reason to warn about `concept`.
+    let declared_toward = direction == Dir::In
+        && schema.classes.iter().any(|author| {
+            matches!(licence(author, &pred.prop),
+                     Licence::Declared(targets) if target_admits(&targets, &class.name))
+        });
+    for diagnostic in found {
+        if declared_toward && diagnostic.code == diagnostic_code::UNDECLARED_RELATIONSHIP {
+            continue;
+        }
+        if !out.contains(&diagnostic) {
+            out.push(diagnostic);
+        }
+    }
+    Ok(())
+}
+
 /// What the corpus actually does with a relationship the class does not declare.
 ///
 /// The three situations #261 needs distinguishable from each other and from an empty result.
@@ -786,7 +836,14 @@ pub fn check(query: &Query, schema: &Schema) -> Result<Checked, Rejection> {
                 let Some(class) = schema.class(name) else {
                     continue;
                 };
-                match check_pred(index, class, pred, schema.universal, &mut diagnostics) {
+                let verdict = match pred.degree {
+                    Some(direction) => {
+                        check_degree(index, class, pred, direction, schema, &mut diagnostics)
+                    }
+                    None => check_pred(index, class, pred, schema.universal, &mut diagnostics),
+                };
+                match verdict {
+                    Ok(()) if pred.degree.is_some() => kept.push(name.clone()),
                     Ok(()) => {
                         if let Some(t) = declared_type(class, &pred.prop, schema.universal) {
                             declared.insert((name.clone(), pred.prop.clone()), t.to_string());
@@ -801,7 +858,10 @@ pub fn check(query: &Query, schema: &Schema) -> Result<Checked, Rejection> {
                     reject(
                         code::UNDECLARED_PROPERTY,
                         Some(index),
-                        format!("no class declares `{}`", pred.prop),
+                        match pred.degree {
+                            Some(_) => format!("no class can be asked `{}`", pred.spelled()),
+                            None => format!("no class declares `{}`", pred.prop),
+                        },
                     )
                 }));
             }
@@ -953,6 +1013,61 @@ mod tests {
         let e = check(&parse("reach -measured-by-> concept").unwrap(), &f.schema()).unwrap_err();
         assert_eq!(e.code, "unlicensed-hop");
         assert!(e.message.contains("asks for `concept`"), "{}", e.message);
+    }
+
+    // ── degree predicates (#2298) ─────────────────────────────────────────────
+
+    /// A concept that declares one edge, so `exhaustive` binds it.
+    const STRICT_CONCEPT: &str = "class: concept\nedge_policy: exhaustive\nedges:\n  - \
+                                  relationship: refines\n    target: concept\n    \
+                                  direction: out\n";
+
+    /// A count is the hop it counts, checked as one: refused where the hop would be.
+    #[test]
+    fn a_degree_the_class_vocabulary_refuses_is_an_unlicensed_hop() {
+        let mut f = streamflow();
+        f.classes[0] = class(&format!("{REACH}edge_policy: exhaustive\n"));
+        assert!(check(&parse("reach[#measured-by=1]").unwrap(), &f.schema()).is_ok());
+        let e = check(&parse("reach[#bears-on=1]").unwrap(), &f.schema()).unwrap_err();
+        assert_eq!(e.code, "unlicensed-hop");
+    }
+
+    /// `*` narrows to the classes a count can be asked of, the way a property narrows it, and
+    /// a degree records no declared type: it is compared as a number by the executor.
+    #[test]
+    fn a_degree_narrows_a_star_and_records_no_property_type() {
+        let mut f = streamflow();
+        f.classes[1] = class(&format!("{GAGE}edge_policy: exhaustive\n"));
+        f.classes[2] = class(STRICT_CONCEPT);
+        let checked = check(&parse("*[#measured-by>=1]").unwrap(), &f.schema()).unwrap();
+        assert!(checked.narrowed[0].contains(&"reach".to_string()));
+        assert!(!checked.narrowed[0].contains(&"gage".to_string()));
+        assert!(checked.declared.is_empty());
+        assert!(checked
+            .diagnostics
+            .iter()
+            .any(|d| d.code == diagnostic_code::NARROWED));
+    }
+
+    /// `#^` is checked from the authoring end, which is every class: `gage` is a target
+    /// `reach` declares, and `concept` is not.
+    #[test]
+    fn a_backward_degree_is_licensed_by_the_class_that_authors_it() {
+        let f = streamflow();
+        assert!(check(&parse("gage[#^measured-by=0]").unwrap(), &f.schema()).is_ok());
+        // A class with no `edges:` licenses everything whatever its policy, so every class
+        // here declares one.
+        let strict = Fixture::new(vec![
+            class(&format!("{REACH}edge_policy: exhaustive\n")),
+            class(&format!("{GAGE}edge_policy: exhaustive\n")),
+            class(STRICT_CONCEPT),
+        ]);
+        let e = check(
+            &parse("concept[#^measured-by=0]").unwrap(),
+            &strict.schema(),
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "unlicensed-hop");
     }
 
     #[test]

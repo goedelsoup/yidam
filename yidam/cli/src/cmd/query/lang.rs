@@ -91,6 +91,15 @@ pub struct Pred {
     /// operators above can express. Eleven classes across six measured corpora are shaped
     /// that way (#725).
     pub or_absent: bool,
+    /// `#rel` or `#^rel`: **the predicate counts links, and `prop` is the relationship** (#2298).
+    ///
+    /// The count is the number of distinct nodes at the other end of `prop` from this node —
+    /// links it authors for [`Dir::Out`], links that land on it for [`Dir::In`] — and the
+    /// operand is a non-negative integer. Two links to one node count once, which is
+    /// RFC-0072's rule for an edge's cardinality, so a step's degree and the bound a class
+    /// declares are one number. RFC-0084 records why this is not the aggregation RFC-0018
+    /// declined: the report carries per-step totals, and no per-node count was in it.
+    pub degree: Option<Dir>,
 }
 
 impl Pred {
@@ -101,7 +110,12 @@ impl Pred {
     /// is the one that stops matching the first.
     pub fn spelled(&self) -> String {
         format!(
-            "{}{}{}{}",
+            "{}{}{}{}{}",
+            match self.degree {
+                None => "",
+                Some(Dir::Out) => "#",
+                Some(Dir::In) => "#^",
+            },
             self.prop,
             self.op.as_str(),
             match self.or_absent {
@@ -127,7 +141,7 @@ pub struct Step {
     pub filter: Vec<Pred>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Dir {
     /// `-rel->` — follow the edge in its authoring direction.
     Out,
@@ -318,7 +332,20 @@ pub fn parse_where(raw: &str) -> Result<Vec<Pred>, ParseError> {
         .strip_prefix('[')
         .and_then(|r| r.strip_suffix(']'))
         .unwrap_or(raw);
-    parse_filter(raw, 0).map_err(|e| ParseError { token: None, ..e })
+    let preds = parse_filter(raw, 0).map_err(|e| ParseError { token: None, ..e })?;
+    // A `where` filters rows that arrive without their links, so a count of links has nothing
+    // to read. Refused by name rather than answered as zero (#2298).
+    if let Some(p) = preds.iter().find(|p| p.degree.is_some()) {
+        return Err(err(
+            format!(
+                "`{}` counts links, and a `where` filters nodes without their links — \
+                 write it in a `query` step instead",
+                p.spelled()
+            ),
+            None,
+        ));
+    }
+    Ok(preds)
 }
 
 fn parse_filter(raw: &str, token: usize) -> Result<Vec<Pred>, ParseError> {
@@ -354,38 +381,11 @@ fn parse_filter(raw: &str, token: usize) -> Result<Vec<Pred>, ParseError> {
         if part.is_empty() {
             return Err(err("an empty predicate between commas", Some(token)));
         }
-        // First operator character wins, so a value may contain `=` and `~`.
-        //
-        // Widening this set is safe for the same reason the original three were: `ident_ok`
-        // admits none of these characters, so the first one in a predicate is always the
-        // operator and never a byte of the property name. A value may still hold any of them,
-        // because a value is whatever follows the operator.
-        let at = part.find(['=', '!', '~', '<', '>', '?']).ok_or_else(|| {
-            err(
-                format!("`{part}` is not a predicate — it has no operator"),
-                Some(token),
-            )
-        })?;
-        let (prop, rest) = part.split_at(at);
-        let (op, rest) = match rest.as_bytes() {
-            [b'!', b'=', ..] => (Op::Ne, &rest[2..]),
-            [b'!', ..] => {
-                return Err(err(
-                    format!("`!` is not an operator — write `!=` (in `{part}`)"),
-                    Some(token),
-                ))
-            }
-            [b'<', b'=', ..] => (Op::Le, &rest[2..]),
-            [b'<', ..] => (Op::Lt, &rest[1..]),
-            [b'>', b'=', ..] => (Op::Ge, &rest[2..]),
-            [b'>', ..] => (Op::Gt, &rest[1..]),
-            // `?` in operator position is the absence test, and it takes no operand. A `?`
-            // *after* an operator is the or-absent affix below, which is a different thing
-            // and is why this arm has to say which one the caller wrote.
-            [b'?', ..] => (Op::Absent, &rest[1..]),
-            [b'=', ..] => (Op::Eq, &rest[1..]),
-            _ => (Op::Contains, &rest[1..]),
-        };
+        if let Some(counted) = part.strip_prefix('#') {
+            out.push(parse_degree(part, counted, token)?);
+            continue;
+        }
+        let (prop, op, rest) = split_op(part, token)?;
         let prop = prop.trim();
         if !ident_ok(prop) {
             return Err(err(format!("`{prop}` is not a property name"), Some(token)));
@@ -409,6 +409,7 @@ fn parse_filter(raw: &str, token: usize) -> Result<Vec<Pred>, ParseError> {
                 op,
                 value: String::new(),
                 or_absent: false,
+                degree: None,
             });
             continue;
         }
@@ -421,9 +422,94 @@ fn parse_filter(raw: &str, token: usize) -> Result<Vec<Pred>, ParseError> {
             op,
             value: parse_value(value.trim(), token)?,
             or_absent,
+            degree: None,
         });
     }
     Ok(out)
+}
+
+/// Split a predicate at its operator: what precedes it, the operator, and what follows.
+fn split_op(part: &str, token: usize) -> Result<(&str, Op, &str), ParseError> {
+    // First operator character wins, so a value may contain `=` and `~`.
+    //
+    // Widening this set is safe for the same reason the original three were: `ident_ok`
+    // admits none of these characters, so the first one in a predicate is always the
+    // operator and never a byte of the property name. A value may still hold any of them,
+    // because a value is whatever follows the operator.
+    let at = part.find(['=', '!', '~', '<', '>', '?']).ok_or_else(|| {
+        err(
+            format!("`{part}` is not a predicate — it has no operator"),
+            Some(token),
+        )
+    })?;
+    let (prop, rest) = part.split_at(at);
+    let (op, rest) = match rest.as_bytes() {
+        [b'!', b'=', ..] => (Op::Ne, &rest[2..]),
+        [b'!', ..] => {
+            return Err(err(
+                format!("`!` is not an operator — write `!=` (in `{part}`)"),
+                Some(token),
+            ))
+        }
+        [b'<', b'=', ..] => (Op::Le, &rest[2..]),
+        [b'<', ..] => (Op::Lt, &rest[1..]),
+        [b'>', b'=', ..] => (Op::Ge, &rest[2..]),
+        [b'>', ..] => (Op::Gt, &rest[1..]),
+        // `?` in operator position is the absence test, and it takes no operand. A `?`
+        // *after* an operator is the or-absent affix below, which is a different thing
+        // and is why this arm has to say which one the caller wrote.
+        [b'?', ..] => (Op::Absent, &rest[1..]),
+        [b'=', ..] => (Op::Eq, &rest[1..]),
+        _ => (Op::Contains, &rest[1..]),
+    };
+    Ok((prop, op, rest))
+}
+
+/// A degree predicate: `#rel=1`, `#^rel>=2` (#2298, RFC-0084).
+///
+/// `part` is the whole predicate, for messages; `counted` is it with the `#` taken off. The
+/// relationship has to be an identifier, which is narrower than a hop allows: a hop is its
+/// own token and its affixes delimit the name, but here the name is ended by the first
+/// operator character, so a relationship holding `=` or `!` would split in the wrong place.
+fn parse_degree(part: &str, counted: &str, token: usize) -> Result<Pred, ParseError> {
+    let (direction, counted) = match counted.strip_prefix('^') {
+        Some(rest) => (Dir::In, rest),
+        None => (Dir::Out, counted),
+    };
+    let (relationship, op, rest) = split_op(counted, token)?;
+    let relationship = relationship.trim();
+    if !ident_ok(relationship) {
+        return Err(err(
+            format!(
+                "`{relationship}` is not a relationship a count can name — `#` takes a \
+                 relationship written as an identifier (in `{part}`)"
+            ),
+            Some(token),
+        ));
+    }
+    if matches!(op, Op::Contains | Op::Absent) || rest.starts_with('?') {
+        return Err(err(
+            format!(
+                "`{part}` counts links, and a count takes `=`, `!=`, `<`, `<=`, `>` or `>=` \
+                 — never `~`, `?`, or an or-absent `?`: every node has a count"
+            ),
+            Some(token),
+        ));
+    }
+    let value = rest.trim();
+    if value.parse::<u64>().is_err() {
+        return Err(err(
+            format!("`{value}` is not a count — `{part}` needs a whole number, such as `1`"),
+            Some(token),
+        ));
+    }
+    Ok(Pred {
+        prop: relationship.to_string(),
+        op,
+        value: value.to_string(),
+        or_absent: false,
+        degree: Some(direction),
+    })
 }
 
 fn parse_step(raw: &str, token: usize) -> Result<Step, ParseError> {
@@ -620,19 +706,22 @@ mod tests {
                     prop: "regulated".into(),
                     op: Op::Contains,
                     value: "yes".into(),
-                    or_absent: false
+                    or_absent: false,
+                    degree: None,
                 },
                 Pred {
                     prop: "length_km".into(),
                     op: Op::Eq,
                     value: "24".into(),
-                    or_absent: false
+                    or_absent: false,
+                    degree: None,
                 },
                 Pred {
                     prop: "claim_tag".into(),
                     op: Op::Ne,
                     value: "open".into(),
-                    or_absent: false
+                    or_absent: false,
+                    degree: None,
                 },
             ]
         );
@@ -752,6 +841,64 @@ mod tests {
             let q = parse(&format!("reach[{written}]")).unwrap();
             assert_eq!(q.steps[0].filter[0].spelled(), written);
         }
+    }
+
+    // ── degree ────────────────────────────────────────────────────────────────
+
+    /// The journalism walkthrough's question (#2298): a finding with one source.
+    #[test]
+    fn a_degree_predicate_names_its_relationship_and_its_direction() {
+        let q = parse("finding[#supported-by=1] -about-> entity").unwrap();
+        assert_eq!(
+            q.steps[0].filter,
+            vec![Pred {
+                prop: "supported-by".into(),
+                op: Op::Eq,
+                value: "1".into(),
+                or_absent: false,
+                degree: Some(Dir::Out),
+            }]
+        );
+        let q = parse("document[#^supported-by>=2, title~memo]").unwrap();
+        assert_eq!(q.steps[0].filter[0].degree, Some(Dir::In));
+        assert_eq!(q.steps[0].filter[0].op, Op::Ge);
+        assert_eq!(q.steps[0].filter[1].degree, None);
+    }
+
+    #[test]
+    fn every_degree_operator_spells_back_to_what_was_parsed() {
+        for written in [
+            "#rel=1", "#rel!=0", "#rel<2", "#rel<=2", "#rel>0", "#rel>=2", "#^rel=0", "#^rel>=3",
+        ] {
+            let q = parse(&format!("finding[{written}]")).unwrap();
+            assert_eq!(q.steps[0].filter[0].spelled(), written);
+        }
+    }
+
+    /// Every node has a count, so absence has nothing to test, and a count is a whole number.
+    #[test]
+    fn a_degree_refuses_what_a_count_cannot_mean() {
+        for (written, says) in [
+            ("#rel~1", "counts links"),
+            ("#rel?", "counts links"),
+            ("#rel>=?1", "counts links"),
+            ("#rel=one", "is not a count"),
+            ("#rel=-1", "is not a count"),
+            ("#rel=1.5", "is not a count"),
+            ("#=1", "is not a relationship"),
+            ("#^=1", "is not a relationship"),
+        ] {
+            let e = parse(&format!("finding[{written}]")).unwrap_err();
+            assert!(e.message.contains(says), "{written}: {e}");
+        }
+    }
+
+    /// A `where` reads rows without their links: a count there would always be zero.
+    #[test]
+    fn a_where_refuses_a_degree() {
+        let e = parse_where("#supported-by=1").unwrap_err();
+        assert!(e.message.contains("counts links"), "{e}");
+        assert!(parse_where("title~memo").is_ok());
     }
 
     // ── anchors ───────────────────────────────────────────────────────────────

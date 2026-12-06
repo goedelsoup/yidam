@@ -434,6 +434,14 @@ fn translate(
             .ok_or_else(|| format!("no property corresponds to `{local}`"))
     };
     for pred in &mut step.filter {
+        // A correspondence maps properties and no relationships, so a count of links has no
+        // name to be carried under.
+        if pred.degree.is_some() {
+            return Err(format!(
+                "`{}` counts links, and a correspondence maps properties only",
+                pred.spelled()
+            ));
+        }
         pred.prop = map(&pred.prop)?;
     }
     let answer = map(&spec.answer)?;

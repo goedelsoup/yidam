@@ -226,8 +226,39 @@ pub(crate) fn json_scalars(value: &serde_json::Value) -> Vec<String> {
     }
 }
 
+/// How many distinct nodes each node reaches over each relationship, each way (#2298).
+///
+/// Keyed by `(node id, relationship, direction)`. Built once per query from the same edge
+/// list the walk reads, so a step's degree and the hops after it agree about which links are
+/// traversable. A node absent from the map reaches nothing, and its count is zero.
+type Degrees = BTreeMap<(String, String, Dir), usize>;
+
+fn degrees(edges: &[(String, String, String)]) -> Degrees {
+    // Distinct ends, not links: two links to one node count once, RFC-0072's rule.
+    let mut ends: BTreeMap<(String, String, Dir), BTreeSet<&str>> = BTreeMap::new();
+    for (from, relationship, to) in edges {
+        ends.entry((from.clone(), relationship.clone(), Dir::Out))
+            .or_default()
+            .insert(to);
+        ends.entry((to.clone(), relationship.clone(), Dir::In))
+            .or_default()
+            .insert(from);
+    }
+    ends.into_iter().map(|(k, v)| (k, v.len())).collect()
+}
+
 /// Whether a node satisfies a step: its class, then its predicates.
-fn step_holds(node: &Node, step: &Step, checked: &Checked, index: usize) -> bool {
+///
+/// A degree predicate reads the node's count off `degrees` and compares it as a `number`, so
+/// `#supported-by>=2` and `pages>=2` are one comparison over two kinds of value.
+fn step_holds(
+    node: &Node,
+    id: &str,
+    step: &Step,
+    checked: &Checked,
+    index: usize,
+    degrees: &Degrees,
+) -> bool {
     let class = class_of(node);
     // The check's narrowing — for `*` with a predicate, the classes that actually declare
     // it. For a named class it is that class.
@@ -240,6 +271,13 @@ fn step_holds(node: &Node, step: &Step, checked: &Checked, index: usize) -> bool
         return false;
     }
     step.filter.iter().all(|p| {
+        if let Some(direction) = p.degree {
+            let count = degrees
+                .get(&(id.to_string(), p.prop.clone(), direction))
+                .copied()
+                .unwrap_or(0);
+            return pred_holds_over(&[count.to_string()], p, Some("number"));
+        }
         let declared = checked
             .declared
             .get(&(class.clone(), p.prop.clone()))
@@ -278,6 +316,7 @@ pub fn execute(
         }
     }
 
+    let degrees = degrees(&edges);
     let mut read: BTreeSet<String> = BTreeSet::new();
     let mut edges_walked = 0usize;
 
@@ -301,7 +340,7 @@ pub fn execute(
                     continue;
                 };
                 read.insert(want.clone());
-                if step_holds(node, &query.steps[0], checked, 0) {
+                if step_holds(node, want, &query.steps[0], checked, 0, &degrees) {
                     current.push(want.clone());
                 }
             }
@@ -321,7 +360,7 @@ pub fn execute(
                     continue;
                 }
                 read.insert(id(node));
-                if step_holds(node, &query.steps[0], checked, 0) {
+                if step_holds(node, &id(node), &query.steps[0], checked, 0, &degrees) {
                     current.push(id(node));
                 }
             }
@@ -354,7 +393,9 @@ pub fn execute(
                 continue;
             };
             read.insert(target.clone());
-            if step_holds(node, landing, checked, index + 1) && !next.contains(target) {
+            if step_holds(node, target, landing, checked, index + 1, &degrees)
+                && !next.contains(target)
+            {
                 next.push(target.clone());
             }
         }
@@ -630,6 +671,85 @@ mod tests {
             ".yidam/corpus",
             None,
         )
+    }
+
+    /// Two reaches measured by gages: `upper` by two, once twice over; `lower` by one.
+    fn degrees_corpus() -> Vec<Node> {
+        vec![
+            node("gage/canyon.yml", "gage", &[], &[]),
+            node("gage/valley.yml", "gage", &[], &[]),
+            node("gage/idle.yml", "gage", &[], &[]),
+            node(
+                "reach/upper.yml",
+                "reach",
+                &[],
+                &[
+                    ("../gage/canyon.yml", "measured-by"),
+                    ("../gage/canyon.yml", "measured-by"),
+                    ("../gage/valley.yml", "measured-by"),
+                ],
+            ),
+            node(
+                "reach/lower.yml",
+                "reach",
+                &[],
+                &[("../gage/canyon.yml", "measured-by")],
+            ),
+        ]
+    }
+
+    fn run_degrees(query: &str, narrowed: Vec<Vec<&str>>) -> Outcome {
+        let nodes = degrees_corpus();
+        let q = super::super::lang::parse(query).unwrap();
+        let checked = Checked {
+            narrowed: narrowed
+                .into_iter()
+                .map(|v| v.into_iter().map(String::from).collect())
+                .collect(),
+            ..Checked::default()
+        };
+        execute(
+            &q,
+            &checked,
+            &nodes,
+            &Edges::build(&nodes),
+            ".yidam/corpus",
+            None,
+        )
+    }
+
+    /// #2298: the count is of distinct nodes at the far end, RFC-0072's rule, so two links
+    /// from `upper` to `canyon` count once and `upper` reaches two gages, not three.
+    #[test]
+    fn a_degree_counts_distinct_nodes_at_the_far_end() {
+        let one = run_degrees("reach[#measured-by=1]", vec![vec!["reach"]]);
+        assert_eq!(one.matched, vec!["reach/lower.yml"]);
+        let two = run_degrees("reach[#measured-by=2]", vec![vec!["reach"]]);
+        assert_eq!(two.matched, vec!["reach/upper.yml"]);
+        let three = run_degrees("reach[#measured-by>=3]", vec![vec!["reach"]]);
+        assert!(three.matched.is_empty(), "{:?}", three.matched);
+    }
+
+    /// `#^` counts the links that land on a node, and a node nothing reaches counts zero.
+    #[test]
+    fn a_backward_degree_counts_who_links_here_and_absent_is_zero() {
+        let shared = run_degrees("gage[#^measured-by>=2]", vec![vec!["gage"]]);
+        assert_eq!(shared.matched, vec!["gage/canyon.yml"]);
+        let unmeasuring = run_degrees("gage[#^measured-by=0]", vec![vec!["gage"]]);
+        assert_eq!(unmeasuring.matched, vec!["gage/idle.yml"]);
+        let other = run_degrees("gage[#measured-by=0]", vec![vec!["gage"]]);
+        assert_eq!(other.matched.len(), 3, "no gage authors `measured-by`");
+    }
+
+    /// A degree filters a landing step too, and the walk after it starts from what it kept.
+    #[test]
+    fn a_degree_filters_a_step_the_walk_lands_on() {
+        let out = run_degrees(
+            "reach[#measured-by=1] -measured-by-> gage[#^measured-by>=2]",
+            vec![vec!["reach"], vec!["gage"]],
+        );
+        assert_eq!(out.matched, vec!["gage/canyon.yml"]);
+        assert_eq!(out.reached, vec![1, 1]);
     }
 
     #[test]

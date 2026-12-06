@@ -1232,6 +1232,24 @@ fn translate(query: &lang::Query, layer: &Layer) -> Translation {
         for (step, subject_class) in query.steps.iter().zip(&combination) {
             let mut filter = Vec::new();
             for pred in &step.filter {
+                // A degree predicate names a relationship, so it is bound the way a hop is:
+                // through the layer's relationships, direction and all (#2298).
+                if let Some(direction) = pred.degree {
+                    let Some(b) = layer.relationships.get(&pred.prop) else {
+                        unasked.insert((*subject_class).clone());
+                        continue 'combination;
+                    };
+                    filter.push(lang::Pred {
+                        prop: b.relationship.clone(),
+                        degree: Some(match (b.direction, direction) {
+                            (Direction::Same, d) => d,
+                            (Direction::Reversed, lang::Dir::Out) => lang::Dir::In,
+                            (Direction::Reversed, lang::Dir::In) => lang::Dir::Out,
+                        }),
+                        ..pred.clone()
+                    });
+                    continue;
+                }
                 match layer.property(&step.class, subject_class, &pred.prop) {
                     Some(prop) => filter.push(lang::Pred {
                         prop: prop.to_string(),
@@ -2109,7 +2127,9 @@ fn evaluate_layer(
                         norms: naming(&|q| {
                             q.steps.iter().any(|s| {
                                 &s.class == role_class
-                                    && s.filter.iter().any(|p| &p.prop == role_prop)
+                                    && s.filter
+                                        .iter()
+                                        .any(|p| p.degree.is_none() && &p.prop == role_prop)
                             })
                         }),
                         nodes: Vec::new(),
