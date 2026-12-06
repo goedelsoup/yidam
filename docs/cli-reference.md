@@ -361,6 +361,16 @@ The catalog clock reads the interval [where it already lived](configuration.md#c
 rather than restating it under `[due]`. A source's TTL is a statement about the source. Two places
 to set one number means one of them is wrong.
 
+**Each expired source is listed with the nodes that cite it.** The text report prints one line per
+source, with its days past and a count. `--format json` names the nodes under `expired`, as
+`cited_by`. The most-cited source comes first, so a record under many claims sorts above one nothing
+cites. The list is the one `catalog-audit` reports as `cited_by`.
+
+```
+.yidam/catalog/stage-discharge.md — 309 day(s) past, cited by 2 node(s)
+.yidam/catalog/gauge.md — 2501 day(s) past, cited by nothing
+```
+
 **A pinned read is measured by change, not by age** (RFC-0051). A `file` location with a `commit`
 is due when its file at the reference revision is a different object. That revision is `HEAD` for
 this repository and the dependency's `rev` for a sibling. So a branch that changes pinned code sees

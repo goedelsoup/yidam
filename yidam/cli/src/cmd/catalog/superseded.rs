@@ -597,7 +597,15 @@ pub(crate) fn citing_nodes(root: &Path) -> HashMap<std::path::PathBuf, Vec<Strin
 /// `config` is the caller's loaded `tonpa.toml`, not read here: a file that does not load is
 /// the caller's error to carry, and read as declaring nothing it left every pin under `repo:`
 /// unread (#2009).
-pub(crate) fn read(root: &Path, config: &crate::deps::TonpaConfig) -> Reading {
+///
+/// `citing` is [`citing_nodes`], handed over rather than walked for here. `yidam due` reads it
+/// for its catalog clock too, and the walk is the whole corpus: this is the caller's one read,
+/// asked for only when an entry holds a version to compare.
+pub(crate) fn read<'a>(
+    root: &Path,
+    config: &crate::deps::TonpaConfig,
+    citing: impl FnOnce() -> &'a HashMap<std::path::PathBuf, Vec<String>>,
+) -> Reading {
     let dir = yidam_catalog_dir(root);
     let entries: Vec<(std::path::PathBuf, Vec<CatalogArtifact>)> = walk_md_files(&dir)
         .into_iter()
@@ -622,7 +630,7 @@ pub(crate) fn read(root: &Path, config: &crate::deps::TonpaConfig) -> Reading {
     if entries.is_empty() {
         return out;
     }
-    let citing = citing_nodes(root);
+    let citing = citing();
 
     let rel = |p: &Path| crate::paths::slash(p.strip_prefix(root).unwrap_or(p));
     let rels: Vec<String> = entries.iter().map(|(p, _)| rel(p)).collect();
