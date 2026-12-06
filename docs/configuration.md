@@ -1266,28 +1266,128 @@ Any other value, or none, is `required`.
 
 ## Environment variables
 
-| Variable | Read by | Effect |
-|---|---|---|
-| `YIDAM_ROOT` | every command that reads a corpus, and the Claude Code plugin's launcher | The corpus to act on when `--root` is not passed. The flag wins, and an empty value is unset. The launcher serves it in place of the project's git toplevel |
-| `YIDAM_BIN_DIR` | `install.sh` | Install target, default `~/.local/bin` |
-| `YIDAM_VERSION` | `install.sh` | Install a specific tag rather than the latest |
-| `YIDAM_REPO` | `install.sh` | Resolve releases from a fork |
-| `GITHUB_TOKEN` | `install.sh` | Optional. Raises the release-listing rate limit; the anonymous limit is 60/hour per IP |
-| `YIDAM_API` | `install.sh` | GitHub API origin, default `https://api.github.com` — for an Enterprise host |
-| `YIDAM_REF` | `yidam-vendor-update`, `yidam-vendor-status` | Target a tag, branch or `HEAD` instead of the newest `cli/v*` release |
-| `YIDAM_CODE` | `ext-dev` | The editor CLI, when `code` is not on `PATH` |
-| `YIDAM_REQUIRE_CONTRACT` | extension tests | Turn a missing or stale binary from a skip into a failure; CI sets it |
-| `YIDAM_BUILD_COMMIT` | build script | Stamps the commit `yidam --version` reports |
-| `YIDAM_FETCH_IDLE_SECS`, `YIDAM_FETCH_TOTAL_SECS` | `tonpa add`, `install`, `update`; `cluster ask` | Whole seconds, positive; anything else is refused before a request is sent. A bundle fetch fails when no bytes arrive for the first (default 30), and when it is not complete within the second (default 300) |
-| `YIDAM_SERVE_TOKEN` | `serve --mcp --http` | The bearer token every request must carry. An empty value is refused; so is setting it beside `--token-file` |
-| `YIDAM_VAULT_<NAME>_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_SESSION_TOKEN` | every vault command | One vault's keys. `<NAME>` is upper-cased, hyphens as underscores |
-| `YIDAM_VAULT_<NAME>_ROLE_ARN`, `_WEB_IDENTITY_TOKEN_FILE`, `_ROLE_SESSION_NAME` | every vault command | One vault's role, assumed by web identity. A vault given its own role and its own keys is refused |
-| `YIDAM_INDEX_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_SESSION_TOKEN` | the remote index | Keys for the vector index `[index.remote]` declares |
-| `YIDAM_INDEX_ROLE_ARN`, `_WEB_IDENTITY_TOKEN_FILE`, `_ROLE_SESSION_NAME` | the remote index | A role for that index, assumed by web identity. Its own role and keys together are refused |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE` | the `default` vault and the remote index only | The fallback when their own variables are unset. Never read for any other vault |
-| `FASTEMBED_CACHE_DIR` | `index-build`, `retrieve`, `model fetch` | The model cache when `[index] cache_dir` is unset |
-| `HF_HOME`, `HF_ENDPOINT`, `HF_TOKEN` | the model download | Read by fastembed. `HF_HOME` beats every other cache setting |
-| `AWS_ENDPOINT_URL_STS` | web identity | The STS endpoint; otherwise the regional one for `AWS_REGION` |
+Every variable the CLI reads or sets is registered once, in
+[`src/env.rs`](../yidam/cli/src/env.rs). One rule covers how each is read:
+
+- A value that is empty after trimming counts as unset.
+- A value is used trimmed.
+- An invalid value is refused, and the error names the variable. It never falls back to a default.
+
+`YIDAM_SERVE_TOKEN` is the one exception. An empty token is refused, because unset would mean
+"no token".
+
+Each table gives a variable's **type** and its **default**. The **Empty** column says what an
+empty value does. `unset` is the rule above. `refused` stops the command. `set` means presence
+alone counts, so an empty value still switches the knob on.
+
+A gate, [`env_reference.rs`](../yidam/cli/tests/gates/env_reference.rs), holds these tables to
+the code. A variable read anywhere and missing here fails it, and so does a row nothing reads.
+
+### Corpus and runtime
+
+| Variable | Type | Default | Empty | Read by | Effect |
+|---|---|---|---|---|---|
+| `YIDAM_ROOT` | path | — | unset | every command that reads a corpus, and the Claude Code plugin's launcher | The corpus to act on when `--root` is not passed. The flag wins. The launcher serves it in place of the project's git toplevel |
+| `YIDAM_SERVE_TOKEN` | string | — | refused | `serve --mcp --http` | The bearer token every request must carry. Setting it beside `--token-file` is refused. A secret: never printed |
+| `YIDAM_FETCH_IDLE_SECS` | secs | `30` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when no bytes arrive for this long. Whole seconds, positive; anything else is refused before a request is sent |
+| `YIDAM_FETCH_TOTAL_SECS` | secs | `300` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when it is not complete within this long. Validated as `YIDAM_FETCH_IDLE_SECS` is |
+| `YIDAM_VAULT_CACHE` | path | `$XDG_CACHE_HOME/yidam/vault` | unset | every vault command, `catalog`, `source` | Where vault artifacts are cached on this machine. It wins outright; a step sees it only through `pass_env` |
+| `YIDAM_CONTACT` | string | — | unset | `catalog fetch`, `source` | Appended to the fetcher's user agent as `(+<contact>)`. A pack declaring `contact = "required"` is refused without it |
+| `XDG_CACHE_HOME` | path | `$HOME/.cache` | unset | the vault cache | The base of the vault cache when `YIDAM_VAULT_CACHE` is unset |
+| `HOME` | path | — | unset | the vault cache; a step's process | The last fallback for the vault cache. Handed to every step and elector |
+| `PATH` | string | — | unset | `doctor`; a step's process | Searched for tools. Handed to every step and elector |
+| `FASTEMBED_CACHE_DIR` | path | — | unset | `index-build`, `retrieve`, `model fetch` | The model cache when `[index] cache_dir` is unset |
+| `HF_HOME` | path | — | unset | `model`, `doctor`, the model download | Beats every other model cache setting. Read by fastembed too |
+| `HF_ENDPOINT`, `HF_TOKEN` | string | — | unset | the model download | Read by fastembed, not by `yidam`: a mirror, and a token for a gated model |
+| `ORT_DYLIB_PATH` | path | `libonnxruntime.dylib` | unset | embedding, on an Intel Mac build | The ONNX Runtime library to load. Unset leaves the search to the system loader |
+| `GIT_INDEX_FILE` | path | — | unset | the staged gates, under a git hook | The index git exported to the hook. A relative path is taken against the top level |
+| `GIT_SSH_COMMAND`, `GIT_SSH` | string | — | unset | `due` | The ssh `due` probes a remote with. It adds batch-mode flags to the first, and leaves a `GIT_SSH` wrapper alone |
+
+### Credentials
+
+None of these is printed, and none reaches a step or an elector unless its declaration names it
+in `pass_env`.
+
+| Variable | Type | Default | Empty | Read by | Effect |
+|---|---|---|---|---|---|
+| `YIDAM_VAULT_<NAME>_ACCESS_KEY_ID`, `YIDAM_VAULT_<NAME>_SECRET_ACCESS_KEY`, `YIDAM_VAULT_<NAME>_SESSION_TOKEN` | string | — | unset | every vault command | One vault's keys. `<NAME>` is the vault's name upper-cased, hyphens as underscores |
+| `YIDAM_VAULT_<NAME>_ROLE_ARN`, `YIDAM_VAULT_<NAME>_ROLE_SESSION_NAME` | string | — | unset | every vault command | One vault's role, assumed by web identity. A vault given its own role and its own keys is refused |
+| `YIDAM_VAULT_<NAME>_WEB_IDENTITY_TOKEN_FILE` | path | — | unset | every vault command | The token file for that role |
+| `YIDAM_INDEX_ACCESS_KEY_ID`, `YIDAM_INDEX_SECRET_ACCESS_KEY`, `YIDAM_INDEX_SESSION_TOKEN` | string | — | unset | the remote index | Keys for the vector index `[index.remote]` declares |
+| `YIDAM_INDEX_ROLE_ARN`, `YIDAM_INDEX_ROLE_SESSION_NAME` | string | — | unset | the remote index | A role for that index, assumed by web identity. Its own role and keys together are refused |
+| `YIDAM_INDEX_WEB_IDENTITY_TOKEN_FILE` | path | — | unset | the remote index | The token file for that role |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | string | — | unset | the `default` vault and the remote index only | The fallback keys when their own variables are unset. Never read for any other vault |
+| `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME` | string | — | unset | the `default` vault and the remote index only | The fallback role, on the same terms |
+| `AWS_WEB_IDENTITY_TOKEN_FILE` | path | — | unset | the `default` vault and the remote index only | The fallback token file |
+| `AWS_ENDPOINT_URL_STS` | string | — | unset | web identity | The STS endpoint. Unset, the regional one is used |
+| `AWS_REGION`, `AWS_DEFAULT_REGION` | string | — | unset | web identity | The region of that endpoint, `AWS_REGION` first. Neither set means the global endpoint |
+
+### Step and elector contract
+
+The CLI sets these on the process it runs. It never reads them as input. A step is handed the
+step contract, an elector the elector contract. Both also get `PATH`, `HOME`, `TMPDIR`, `LANG`,
+`TZ`, `TERM`, the `LC_*` names, and what their `pass_env` names.
+
+| Variable | Type | Default | Empty | Read by | Effect |
+|---|---|---|---|---|---|
+| `YIDAM_IN` | path | — | unset | a step | The scratch tree holding what the step declared in `reads`. The step runs there |
+| `YIDAM_OUT` | path | — | unset | a step, an elector | The scratch tree the process writes into. Only declared paths are committed |
+| `YIDAM_STEP` | string | — | unset | a step | The step's name |
+| `YIDAM_INPUT_COMMIT` | string | — | unset | a step | The commit the inputs were read from |
+| `YIDAM_GRAPH` | path | — | unset | a step | The resolved corpus, sliced to what the step reads. Absent when its `reads` admit no corpus node |
+| `YIDAM_TABLES` | path | — | unset | a step | The declarations of the tables the step reads. Absent when it reads none |
+| `YIDAM_SEAT` | string | — | unset | an elector | The seat being dispatched |
+| `YIDAM_QUESTION` | string | — | unset | an elector | The question it answers |
+| `YIDAM_POSITION` | string | — | unset | an elector | Where its position is expected, under `YIDAM_OUT` |
+| `YIDAM_MODEL`, `YIDAM_MODEL_VERSION` | string | — | unset | an elector | The model and version the seat's registry row records |
+| `YIDAM_CONFIG` | string | — | unset | an elector | The config hash that row records |
+
+[`dispatch`](cli-reference.md#dispatch-runs-an-agent-seat-and-proposes-what-it-wrote) and
+[`run`](cli-reference.md#run-is-a-plan-and-only-an-operational-commit-advances-your-branch)
+say what each process may write.
+
+### Install and tooling
+
+| Variable | Type | Default | Empty | Read by | Effect |
+|---|---|---|---|---|---|
+| `YIDAM_BIN_DIR` | path | `~/.local/bin` | unset | `install.sh` | Where the binary is installed |
+| `YIDAM_VERSION` | string | the newest release | unset | `install.sh` | Install this tag rather than the newest |
+| `YIDAM_REPO` | string | `goedelsoup/yidam` | unset | `install.sh`, `render-formula.sh` | Resolve releases from a fork |
+| `YIDAM_API` | string | `https://api.github.com` | unset | `install.sh` | The GitHub API origin, for an Enterprise host |
+| `GITHUB_TOKEN`, `GH_TOKEN` | string | — | unset | `install.sh` | Raises the release-listing rate limit, `GITHUB_TOKEN` first. The anonymous limit is 60 an hour per IP |
+| `YIDAM_REF` | string | the newest `cli/v*` release | unset | `yidam-vendor-update`, `yidam-vendor-status` | Target a tag, a branch or `HEAD` instead |
+| `YIDAM_SOURCE_ORIGIN`, `YIDAM_SOURCE_COMMIT` | string | — | unset | `yidam-build-source` | The repository and commit to build. `yidam-vendor-update` sets both; the task refuses to run without them |
+| `YIDAM_BIN` | path | `yidam` on `PATH` | unset | the Claude Code plugin's launcher; the extension tests | The binary to run. The launcher refuses one that is not executable |
+| `YIDAM_CODE` | string | `code` | unset | `ext-dev` | The editor CLI |
+| `YIDAM_EDIT_ROOT` | path | the working directory | unset | `yidam-edit` | The corpus the editor serves. `bin/yidam-edit.mjs` sets it from `--root` |
+| `YIDAM_EDIT_PORT` | number | the editor's own | unset | `edit-dev` | Passed to `yidam-edit` as `--port` |
+| `YIDAM_BUILD_COMMIT` | string | the checkout's `HEAD` | unset | `build.rs` | The commit `yidam --version` reports |
+
+### Contributor and test knobs
+
+These matter only inside this repository.
+
+| Variable | Type | Default | Empty | Read by | Effect |
+|---|---|---|---|---|---|
+| `YIDAM_REQUIRE_CONTRACT` | string | — | unset | the extension tests | Turns a missing or stale binary from a skip into a failure. CI sets it |
+| `YIDAM_PACK_OUT` | path | — | unset | `editors/web/scripts/check-package.mjs` | Keeps the checked tarball at this path, so the publish job ships what was inspected |
+| `YIDAM_QUALITY_REPORT` | path | — | unset | the docs build | The quality report `/quality/` renders. Unset, the page says none was available |
+| `YIDAM_QUALITY_SERIES` | path | — | unset | the docs build | The history behind the quality trend. Unset, the series is empty |
+| `YIDAM_EMBED_PARITY` | string | — | unset | the embed parity tests | `1` runs the cross-SDK embedding parity check; anything else skips it |
+| `YIDAM_S3_TEST` | string | — | set | `vault_s3` | Runs the vault tests against a local MinIO |
+| `YIDAM_S3VECTORS_TEST` | string | — | set | `s3vectors_live` | Runs the remote index tests against real S3 Vectors |
+| `YIDAM_S3VECTORS_BUCKET` | string | — | unset | `s3vectors_live` | The bucket those tests use. They fail without it |
+| `YIDAM_S3VECTORS_REGION` | string | `us-east-1` | unset | `s3vectors_live` | Its region |
+| `YIDAM_STS_EMULATOR_TEST` | string | — | set | `vault_web_identity` | Runs the web identity tests against an STS emulator |
+| `YIDAM_PREVIOUS_VERSION` | string | — | unset | `receipt-compat` | The released CLI to check receipts against. The task sets it |
+| `YIDAM_PREVIOUS_BIN` | path | — | unset | `receipt_compat` | That release's binary. The task downloads it; the test fails without it |
+| `YIDAM_JOURNEY_TRANSCRIPT` | string | — | set | the session journeys | Prints a passing journey's transcript too |
+| `YIDAM_E2E_IMAGE` | string | built | unset | `cluster/e2e/run.sh` | An image already built from `yidam/cluster/Dockerfile` |
+| `YIDAM_E2E_KEEP` | string | — | unset | `cluster/e2e/run.sh` | `1` leaves the cluster up afterwards |
+| `YIDAM_E2E_ARTIFACTS` | path | a temporary directory | unset | `cluster/e2e/run.sh` | Where diagnostics go on failure |
+| `YIDAM_E2E_BREAK` | string | — | unset | `cluster/e2e/run.sh` | A deliberate defect, to show the job can go red |
+| `YIDAM_E2E_RUN_TIMEOUT` | secs | `1800` | unset | `cluster/e2e/run.sh` | How long the run may take |
+| `YIDAM_E2E_STALL_SECONDS` | secs | `180` | unset | `cluster/e2e/run.sh` | How long the run may go without progress |
 
 ## Editor settings
 

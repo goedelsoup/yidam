@@ -101,6 +101,8 @@ YIDAM_REF=v0.2.0 mise run yidam-vendor-update    # target a tag or branch
 mise run yidam-vendor-status                     # is there a newer release?
 ```
 
+[`YIDAM_REF`](configuration.md#install-and-tooling) is in the environment reference.
+
 This re-vendors `.yidam/.vendor/prelude/` and rewrites `.yidam.toml`. Domain content is
 untouched.
 

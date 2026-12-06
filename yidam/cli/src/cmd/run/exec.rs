@@ -461,7 +461,7 @@ pub fn invoke(cap: &Capability, inputs: &Inputs, step: &str, commit: &str) -> Re
     }
 }
 
-/// The shell arm with variables of the caller's own beside the five, for a producer that is not a
+/// The shell arm with variables of the caller's own beside the six, for a producer that is not a
 /// manifest step (#477).
 ///
 /// `yidam dispatch` runs an elector through exactly this arm — the same materialized tree, the
@@ -481,7 +481,7 @@ pub(crate) fn invoke_argv(
 
 /// The shell arm: a process, standing in the input tree, writing into a scratch output tree.
 ///
-/// The contract is five environment variables and a working directory, and it is deliberately
+/// The contract is six environment variables and a working directory, and it is deliberately
 /// small enough to implement in a shell script — the first calculator is one, because a
 /// vertical slice that needed a build system to demonstrate would be demonstrating the build
 /// system.
