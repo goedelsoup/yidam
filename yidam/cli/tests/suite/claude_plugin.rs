@@ -815,6 +815,68 @@ fn the_plugin_is_reachable_from_the_documentation() {
     }
 }
 
+/// The `/plugin` lines a file writes as lines of their own, in the order it writes them.
+fn plugin_lines(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("/plugin "))
+        .collect()
+}
+
+/// The root README installs the plugin in the plugin README's own two lines (#2278).
+///
+/// The root README is where a reader starts, and until #2278 it listed four install channels
+/// and never said the plugin exists. It now carries the lines under `Getting started`, beside
+/// the binary's. They are a second copy of an instruction, and a copy that drifts is an
+/// install line that fails in front of a newcomer, so the two files are held to each other in
+/// both directions: every line the plugin README gives is in the section, and the README
+/// writes no `/plugin` line the plugin README does not.
+#[test]
+fn the_root_readme_installs_the_plugin_in_the_plugin_readmes_own_lines() {
+    let readme = read("README.md");
+    let section: Vec<&str> = readme
+        .lines()
+        .skip_while(|l| l.trim() != "## Getting started")
+        .skip(1)
+        .take_while(|l| !l.starts_with("## "))
+        .collect();
+    assert!(
+        !section.is_empty(),
+        "README.md has no `## Getting started` section, which is where #2278 puts the plugin"
+    );
+    let started = section.join("\n");
+
+    let mut theirs: Vec<String> = Vec::new();
+    for (name, dir) in marketplace_plugins() {
+        let path = dir.join("README.md");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{name}'s README.md is unreadable ({e})"));
+        theirs.extend(plugin_lines(&text).into_iter().map(String::from));
+    }
+    // One line adds the marketplace and one installs from it. Fewer than two means the plugin
+    // README stopped writing them as lines, and everything below would hold of nothing.
+    assert!(
+        theirs.len() >= 2,
+        "the plugin READMEs give {theirs:?} as their `/plugin` lines; the install is two"
+    );
+
+    let ours = plugin_lines(&started);
+    for line in &theirs {
+        assert!(
+            ours.contains(&line.as_str()),
+            "README.md's Getting started does not carry `{line}`, which is how the plugin's \
+             own README installs it. It carries {ours:?}."
+        );
+    }
+    for line in plugin_lines(&readme) {
+        assert!(
+            theirs.iter().any(|t| t == line),
+            "README.md writes `{line}`, which is not a line of the plugin's own README \
+             ({theirs:?}). One of the two has been edited without the other."
+        );
+    }
+}
+
 // ── what the prose counts ─────────────────────────────────────────────────────
 //
 // Everything above derives its vocabulary from the contract and the skills directory, which
@@ -970,9 +1032,11 @@ fn permitted(counted: &str, s: &Shipped) -> Option<Vec<usize>> {
 /// The prose that describes the plugin may only count to numbers this repository produces.
 ///
 /// The scanned surface is the plugin as a reader meets it: the marketplace entry, the plugin
-/// manifest, the plugin's own README, and the page the marketplace instruction lives on. All
-/// four are discovered from the marketplace rather than listed, except the last, which
-/// [`the_plugin_is_reachable_from_the_documentation`] already pins by name.
+/// manifest, the plugin's own README, the page the marketplace instruction lives on, and the
+/// root README, which says what the two install lines install (#2278). The first three are
+/// discovered from the marketplace rather than listed. The last two are named:
+/// [`the_plugin_is_reachable_from_the_documentation`] pins the page, and
+/// [`the_root_readme_installs_the_plugin_in_the_plugin_readmes_own_lines`] the README.
 #[test]
 fn every_count_the_plugin_prose_writes_is_one_the_repository_produces() {
     let s = shipped();
@@ -1023,6 +1087,7 @@ fn every_count_the_plugin_prose_writes_is_one_the_repository_produces() {
         }
     }
     prose.push((PLUGIN_DOC.into(), read(PLUGIN_DOC)));
+    prose.push(("README.md".into(), read("README.md")));
 
     let mut wrong = Vec::new();
     for (where_, text) in &prose {
