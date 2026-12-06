@@ -2,10 +2,10 @@ use anyhow::{bail, Result};
 use std::path::Path;
 
 use super::config::{
-    load_config, load_lock, name_from_url, resolve_url, save_config, save_lock, Dependency,
-    LockFile, TonpaConfig,
+    github_base, github_name, load_config, load_lock, name_from_url, resolve_url, save_config,
+    save_lock, Dependency, LockFile, TonpaConfig,
 };
-use super::install::install_package;
+use super::install::{install_package, latest_tag, no_bundle_on};
 
 /// The repository a `.yidam/tonpa` directory belongs to — the root `yidam tonpa` was given
 /// (`--root`, `YIDAM_ROOT`, or the working directory), recovered from the path it built.
@@ -110,10 +110,11 @@ pub async fn cmd_add(
         return Ok(());
     }
 
-    let url = resolve_url(&dep)?;
-    let name = name_override
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| name_from_url(&url));
+    let name = match (name_override, &dep.github) {
+        (Some(n), _) => n.to_string(),
+        (None, Some(github)) => github_name(github),
+        (None, None) => name_from_url(&resolve_url(&dep)?),
+    };
     refuse_name(&name)?;
 
     if config.dependencies.contains_key(&name) {
@@ -121,8 +122,29 @@ pub async fn cmd_add(
     }
     refuse_overlap(&name, &config, &lock)?;
 
-    println!("Adding {name}");
-    let locked = install_package(&name, &url, tonpa_dir, None).await?;
+    // `org/repo` is the latest release, read as its tag and declared at it (#2327). The
+    // `releases/latest` address serves other bytes after the producer's next release, so a lock
+    // naming it could not be installed from again; the tagged address keeps serving these.
+    let resolved_latest = match (&dep.github, &dep.tag) {
+        (Some(github), None) => {
+            let tag = latest_tag(&github_base(&crate::env::Env::process())?, github).await?;
+            dep.tag = Some(tag.clone());
+            Some((github.clone(), tag))
+        }
+        _ => None,
+    };
+    let url = resolve_url(&dep)?;
+
+    match &resolved_latest {
+        Some((_, tag)) => println!("Adding {name} at {tag}"),
+        None => println!("Adding {name}"),
+    }
+    let locked = install_package(&name, &url, tonpa_dir, None)
+        .await
+        .map_err(|e| match &resolved_latest {
+            Some((github, tag)) => no_bundle_on(e, github, tag),
+            None => e,
+        })?;
 
     config.dependencies.insert(name.clone(), dep);
     lock.packages.retain(|p| p.name != name);

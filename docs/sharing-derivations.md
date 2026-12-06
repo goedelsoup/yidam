@@ -148,10 +148,14 @@ would put sharing behind a toolchain nobody needs to read Markdown.
 ### Fetched dependencies
 
 ```sh
-yidam tonpa add org/repo          # → releases/latest/download/bundle.yiz
+yidam tonpa add org/repo          # → the latest release's tag, then as below
 yidam tonpa add org/repo@v1.2.0   # → releases/download/v1.2.0/bundle.yiz
 yidam tonpa add https://…/bundle.yiz
 ```
+
+`org/repo` reads the latest release's tag and declares the dependency at it. The
+`releases/latest` address serves new bytes after every release, so it is never locked.
+`YIDAM_GITHUB_URL` names another host, such as GitHub Enterprise.
 
 `add` writes the declaration to `.yidam/tonpa.toml`, fetches the bundle, records its
 `sha256` in `.yidam/tonpa/tonpa.lock`, and unpacks it to `.yidam/tonpa/<name>/`. **Commit
@@ -165,7 +169,7 @@ does not read the unpacked prose: its links resolve in the corpus it came from, 
 | `tonpa list` | What is installed — node counts, embedding model, genesis date |
 | `tonpa verify` | Do the installed bundles still hash to what the lock says? Nonzero if not |
 | `tonpa install` | Bring the tree into agreement with the lock, fetching at the pinned hash |
-| `tonpa update [name]` | Re-fetch at the *latest* bundle and move the pin |
+| `tonpa update [name]` | Re-fetch at the *latest* bundle and move the pin. An `org/repo` dependency moves to the latest release, whatever `tag` it declares |
 | `tonpa remove <name>` | Drop the declaration, the lock entry, and the files |
 
 The distinction that matters is `install` versus `update`. **`install` fetches at the hash

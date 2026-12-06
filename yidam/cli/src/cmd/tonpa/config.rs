@@ -26,20 +26,54 @@ pub fn resolve_url(dep: &Dependency) -> Result<String> {
         return Ok(url.clone());
     }
     if let Some(github) = &dep.github {
-        let tag = dep.tag.as_deref().unwrap_or("latest");
-        if tag == "latest" {
-            return Ok(format!(
-                "https://github.com/{github}/releases/latest/download/bundle.yiz"
-            ));
-        }
-        return Ok(format!(
-            "https://github.com/{github}/releases/download/{tag}/bundle.yiz"
-        ));
+        let base = github_base(&crate::env::Env::process())?;
+        // A declaration without a `tag` was written before `add` read one (#2327). It still
+        // resolves to the moving address it was locked at; `status` names it, and `update`
+        // writes its tag.
+        return Ok(match dep.tag.as_deref() {
+            None | Some("latest") => github_latest_url(&base, github),
+            Some(tag) => github_asset_url(&base, github, tag),
+        });
     }
     if let Some(path) = &dep.path {
         bail!("local path dependencies not yet supported: {path}");
     }
     bail!("dependency must specify at least one of: url, github, path");
+}
+
+/// The host an `org/repo` dependency resolves against: `YIDAM_GITHUB_URL`, else GitHub's, with
+/// no trailing slash.
+pub fn github_base(env: &crate::env::Env) -> Result<String> {
+    let var = &crate::env::GITHUB_URL;
+    let base = env
+        .string(var)?
+        .unwrap_or_else(|| var.default.unwrap_or("https://github.com").to_string());
+    Ok(base.trim_end_matches('/').to_string())
+}
+
+/// The address GitHub answers with a redirect to the latest release's asset. It serves other
+/// bytes after every release, so it is asked for a tag and never locked (#2327).
+pub fn github_latest_url(base: &str, github: &str) -> String {
+    format!("{base}/{github}/releases/latest/download/bundle.yiz")
+}
+
+/// One release's asset: the address that keeps serving the same bytes.
+pub fn github_asset_url(base: &str, github: &str, tag: &str) -> String {
+    format!("{base}/{github}/releases/download/{tag}/bundle.yiz")
+}
+
+/// The name an `org/repo` dependency is added under when `--name` is not given: the repository.
+///
+/// Not [`name_from_url`]: on a tagged address that finds the tag, and every dependency added at
+/// `v1.0.0` would be called `v1.0.0`.
+pub fn github_name(github: &str) -> String {
+    github
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("unknown")
+        .to_string()
 }
 
 /// Why `export` is refused on a dependency that is not a pinned path (RFC-0063 §1). One
@@ -87,4 +121,40 @@ pub fn save_lock(lock: &LockFile, path: &Path) -> Result<()> {
     let text = toml::to_string_pretty(lock).context("serialising tonpa.lock")?;
     std::fs::write(path, text)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_github_dependency_is_named_for_its_repository_not_its_tag() {
+        assert_eq!(github_name("acme/property"), "property");
+        assert_eq!(github_name("acme/property/"), "property");
+        let tagged = github_asset_url("https://github.com", "acme/property", "v1.2.0");
+        assert_eq!(
+            name_from_url(&tagged),
+            "v1.2.0",
+            "the reason github_name exists"
+        );
+    }
+
+    #[test]
+    fn the_github_host_is_read_without_a_trailing_slash() {
+        use crate::env::Env;
+        assert_eq!(github_base(&Env::default()).unwrap(), "https://github.com");
+        let env = Env::of(&[("YIDAM_GITHUB_URL", " https://ghe.example/ ")]);
+        assert_eq!(github_base(&env).unwrap(), "https://ghe.example");
+    }
+
+    #[test]
+    fn a_tagless_declaration_still_resolves_to_the_address_it_was_locked_at() {
+        let dep = Dependency {
+            github: Some("acme/property".into()),
+            ..Default::default()
+        };
+        assert!(resolve_url(&dep)
+            .unwrap()
+            .ends_with("/acme/property/releases/latest/download/bundle.yiz"));
+    }
 }
