@@ -594,6 +594,188 @@ fn an_expired_source_is_due_and_propose_is_what_discharges_it() {
     );
 }
 
+/// A catalog entry `name`, retrieved on `retrieved`, under its own `ttl` where one is given.
+///
+/// `location` is the list the header is typed as. Written as a bare URL the whole header fails
+/// to load, `retrieved:` with it, and the entry is dated from its commit instead.
+fn source(root: &Path, name: &str, retrieved: &str, ttl: Option<u32>) {
+    let ttl = ttl.map_or(String::new(), |d| format!("ttl_days: {d}\n"));
+    let dir = root.join(".yidam/catalog");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(format!("{name}.md")),
+        format!(
+            "---\nid: {name}\nlocation:\n  - kind: url\n    value: https://example.test/{name}\nretrieved: \"{retrieved}\"\n{ttl}---\n\nA {name} record.\n"
+        ),
+    )
+    .unwrap();
+}
+
+/// A node at `rel` citing the catalog entry `entry`.
+fn citing_entry(root: &Path, rel: &str, label: &str, entry: &str) {
+    node(
+        root,
+        rel,
+        &format!("class: concept\nlabel: {label}\nlinks:\n  - target: ../../catalog/{entry}.md\n    relationship: sourced-from\n"),
+    );
+}
+
+/// Two expired records and one inside its TTL (#2299). `gauge` is 29 days past and cited by
+/// two nodes; `rainfall` is 60 days past and cited by none; `stage` is nine days old and cited
+/// by one. The uncited record is the more overdue, so an order by age alone would lead with it.
+fn two_expired_one_cited() -> tempfile::TempDir {
+    let tmp = repo();
+    let root = tmp.path();
+    source(root, "gauge", "2026-01-01", None);
+    source(root, "rainfall", "2025-12-01", None);
+    source(root, "stage", "2026-02-20", None);
+    citing_entry(root, "concept/tailwater.yml", "Tailwater", "gauge");
+    citing_entry(root, "concept/low-flow.yml", "Low flow", "gauge");
+    citing_entry(root, "concept/crest.yml", "Crest", "stage");
+    commit(root, "2026-02-20", "cite: three records");
+    config(root, "[catalog]\nttl_days = 30\n");
+    tmp
+}
+
+/// The join the issue asks for: each expired record carries the nodes resting on it, the one
+/// nothing cites says so with an empty list, and a record inside its TTL has no row at all.
+#[test]
+fn each_expired_source_names_the_nodes_citing_it() {
+    let tmp = two_expired_one_cited();
+    let c = find(&clocks(tmp.path()), "catalog").clone();
+    assert_eq!(c.state, State::Due, "{c:?}");
+    assert_eq!(c.overdue, 2, "{c:?}");
+    assert_eq!(
+        c.expired,
+        vec![
+            Expired {
+                entry: ".yidam/catalog/gauge.md".into(),
+                overdue_days: 29,
+                cited_by: vec![
+                    ".yidam/corpus/concept/low-flow.yml".into(),
+                    ".yidam/corpus/concept/tailwater.yml".into(),
+                ],
+            },
+            Expired {
+                entry: ".yidam/catalog/rainfall.md".into(),
+                overdue_days: 60,
+                cited_by: Vec::new(),
+            },
+        ],
+        "the cited record first, though the uncited one is further past: {c:?}"
+    );
+    // The row count is the clock's own count, and `detail` still names the worst by age.
+    assert!(
+        c.detail.contains("2 expired, worst 60 day(s) past"),
+        "{c:?}"
+    );
+    // Not the acts `cycle` hands out: those lines are the pinned files, and there are none.
+    assert!(c.subjects.is_empty(), "{c:?}");
+}
+
+/// The text report gives a count per record and no names; the record inside its TTL and the
+/// node citing it are on no line.
+#[test]
+fn the_text_report_counts_the_nodes_under_each_expired_source() {
+    let tmp = two_expired_one_cited();
+    let root = tmp.path();
+    let out = render(&DueReport::new(clocks(root), false), root);
+    assert!(
+        out.contains(".yidam/catalog/gauge.md — 29 day(s) past, cited by 2 node(s)"),
+        "{out}"
+    );
+    assert!(
+        out.contains(".yidam/catalog/rainfall.md — 60 day(s) past, cited by nothing"),
+        "{out}"
+    );
+    assert!(!out.contains("stage.md"), "{out}");
+    assert!(
+        !out.contains("low-flow"),
+        "names are JSON's to carry: {out}"
+    );
+}
+
+/// More expired records than the text report lists are counted, not printed.
+#[test]
+fn the_text_report_caps_the_expired_sources_it_lists() {
+    let row = |n: usize| Expired {
+        entry: format!(".yidam/catalog/s{n:02}.md"),
+        overdue_days: 1,
+        cited_by: Vec::new(),
+    };
+    let mut clock = Clock::new("catalog", "Q", State::Due, "many").owing(
+        SUBJECTS_SHOWN + 3,
+        "yidam propose",
+        Actor::tool(&["yidam", "propose"]),
+    );
+    clock.expired = (0..SUBJECTS_SHOWN + 3).map(row).collect();
+    let out = render(&DueReport::new(vec![clock], false), Path::new("/tmp/x"));
+    assert_eq!(
+        out.matches("cited by nothing").count(),
+        SUBJECTS_SHOWN,
+        "{out}"
+    );
+    assert!(out.contains("… and 3 more"), "{out}");
+}
+
+/// The key is absent where nothing has expired, and `cited_by` is present on every row: a
+/// record nothing cites is a list of none, not a field a consumer has to default.
+#[test]
+fn the_expired_rows_serialize_only_where_something_expired() {
+    let tmp = two_expired_one_cited();
+    let root = tmp.path();
+    let due = serde_json::to_value(find(&clocks(root), "catalog")).unwrap();
+    assert_eq!(
+        due["expired"][1]["cited_by"],
+        serde_json::json!([]),
+        "{due}"
+    );
+    assert_eq!(
+        due["expired"][0]["cited_by"].as_array().map(Vec::len),
+        Some(2)
+    );
+
+    config(root, "[catalog]\nttl_days = 365\n");
+    let ok = serde_json::to_value(find(&clocks(root), "catalog")).unwrap();
+    assert_eq!(ok["state"], "ok", "{ok}");
+    assert!(ok.get("expired").is_none(), "{ok}");
+    // Every other clock, due or not, has no such key either.
+    for c in clocks(root).iter().filter(|c| c.id != "catalog") {
+        assert!(c.expired.is_empty(), "{c:?}");
+    }
+}
+
+/// A changed pin and an expiry on one clock: the pinned file stays the only subject, which is
+/// what `cycle` hands out as the act's target, and the expired record keeps its row beside it.
+#[test]
+fn a_changed_pin_leaves_the_expired_rows_beside_the_subjects() {
+    let tmp = repo();
+    let root = tmp.path();
+    let at = code(root, "2026-01-02", "pub fn load() {}\n");
+    pinned_entry(root, &at, None);
+    source(root, "gauge", "2026-01-01", Some(30));
+    citing_entry(root, "concept/low-flow.yml", "Low flow", "gauge");
+    commit(root, "2026-01-03", "cite: the game crate and the gauge");
+    code(root, "2026-01-04", "pub fn load() -> u8 { 1 }\n");
+
+    let c = find(&clocks(root), "catalog").clone();
+    assert_eq!(c.state, State::Due, "{c:?}");
+    assert_eq!(c.overdue, 2, "{c:?}");
+    assert_eq!(c.subjects.len(), 1, "{c:?}");
+    assert!(
+        c.subjects[0].starts_with("game — src/lib.rs changed"),
+        "{c:?}"
+    );
+    assert_eq!(
+        c.expired,
+        vec![Expired {
+            entry: ".yidam/catalog/gauge.md".into(),
+            overdue_days: 29,
+            cited_by: vec![".yidam/corpus/concept/low-flow.yml".into()],
+        }]
+    );
+}
+
 // ── the superseded clock ──────────────────────────────────────────────────────
 
 /// A catalog entry for `gauge`, holding one record per digest, each fetched from location 0.

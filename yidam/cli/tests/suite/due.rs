@@ -222,6 +222,63 @@ fn the_json_report_carries_the_envelope_and_every_clock() {
     }
 }
 
+/// The catalog clock's expired rows, read through the binary (#2299). The fixture holds three
+/// records under the staged TTL: `stage-discharge`, which two nodes cite, and `gauge` and
+/// `gauge-record`, which none do. The cited one leads though `gauge` is years further past.
+#[test]
+fn an_expired_source_carries_the_nodes_citing_it() {
+    let tmp = stage();
+    let clock = |v: &serde_json::Value, list: &str| {
+        v[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "catalog")
+            .cloned()
+            .expect("the catalog clock")
+    };
+
+    let c = clock(&json(tmp.path()), "clocks");
+    let rows = c["expired"].as_array().expect("the expired rows");
+    let got: Vec<(&str, &serde_json::Value)> = rows
+        .iter()
+        .map(|r| (r["entry"].as_str().unwrap(), &r["cited_by"]))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                ".yidam/catalog/stage-discharge.md",
+                &serde_json::json!([
+                    ".yidam/corpus/concept/low-flow.yml",
+                    ".yidam/corpus/concept/tailwater.yml"
+                ])
+            ),
+            (".yidam/catalog/gauge.md", &serde_json::json!([])),
+            (".yidam/catalog/gauge-record.md", &serde_json::json!([])),
+        ],
+        "{c}"
+    );
+    for row in rows {
+        assert!(row["overdue_days"].as_i64().unwrap() > 0, "{row}");
+    }
+    assert_eq!(c["overdue"], 3, "one row per expired record: {c}");
+
+    // The text report gives the count and leaves the names to JSON.
+    let out = run(tmp.path(), &["due"]).stdout;
+    assert!(
+        out.contains(".yidam/catalog/stage-discharge.md — ") && out.contains("cited by 2 node(s)"),
+        "{out}"
+    );
+    assert_eq!(out.matches("cited by nothing").count(), 2, "{out}");
+    assert!(!out.contains("tailwater"), "{out}");
+
+    // `cycle`'s owed half is the same clock through the same reader.
+    let cycle = run(tmp.path(), &["cycle", "--format", "json"]);
+    let v: serde_json::Value = serde_json::from_str(&cycle.stdout).expect("valid JSON");
+    assert_eq!(clock(&v, "owed")["expired"], c["expired"], "{v}");
+}
+
 /// Two formats, one verdict. A report that gates differently depending on how it was asked
 /// is the failure RFC-0016 states as absolute.
 #[test]

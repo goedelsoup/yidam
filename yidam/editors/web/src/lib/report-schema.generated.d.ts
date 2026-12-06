@@ -256,6 +256,23 @@ export interface YidamReportEnvelope {
      * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
      */
     subjects?: string[];
+    /**
+     * The source records past their TTL, each with the nodes citing it, on the `catalog` clock and only when `due`. One row per expired entry, so a clock owed only a changed pin carries none. Ordered most-cited first, then most overdue, then by path. Every row is listed, however many; a text rendering may show fewer, and prints a count where this carries the names. Absent otherwise, which a consumer MUST read as an empty list.
+     */
+    expired?: {
+      /**
+       * Repo-relative path of the catalog entry.
+       */
+      entry: string;
+      /**
+       * Days past the entry's TTL. Always positive: an entry inside its TTL has no row.
+       */
+      overdue_days: number;
+      /**
+       * Repo-relative paths of the corpus instances linking to the entry, sorted: `catalog-audit`'s `cited_by` for the same entry, from the same read. Always present, and empty when nothing cites the entry.
+       */
+      cited_by: string[];
+    }[];
   }[];
   /**
    * `due` only. Clocks past their interval. A consumer MUST NOT render this as a fault count. `cycle` carries the same count, for the same reason and with the same prohibition.
@@ -1949,6 +1966,23 @@ export interface YidamReportEnvelope {
      * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
      */
     subjects?: string[];
+    /**
+     * The source records past their TTL, each with the nodes citing it, on the `catalog` clock and only when `due`. One row per expired entry, so a clock owed only a changed pin carries none. Ordered most-cited first, then most overdue, then by path. Every row is listed, however many; a text rendering may show fewer, and prints a count where this carries the names. Absent otherwise, which a consumer MUST read as an empty list.
+     */
+    expired?: {
+      /**
+       * Repo-relative path of the catalog entry.
+       */
+      entry: string;
+      /**
+       * Days past the entry's TTL. Always positive: an entry inside its TTL has no row.
+       */
+      overdue_days: number;
+      /**
+       * Repo-relative paths of the corpus instances linking to the entry, sorted: `catalog-audit`'s `cited_by` for the same entry, from the same read. Always present, and empty when nothing cites the entry.
+       */
+      cited_by: string[];
+    }[];
   }[];
   /**
    * `cycle` only. The manifest's steps whose committed receipt does not stand at the tip, read by `yidam run --dry-run`'s planner against the local checkout — owed as surely as a due clock, and the half `due` has no clock for. Empty when the corpus declares no manifest, and empty when the planner refused (see `stale_steps_unread`). NOT SPELLED `stale`, which this schema already gives to `regen --check` as an array of REGEN blocks.
