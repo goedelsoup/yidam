@@ -2552,6 +2552,10 @@
                       "type": "string",
                       "description": "The edge's `cardinality:` as written, emitted only when the edge declares one (RFC-0072 \u00a75). What the file says, not what `lint` thinks of it: a value outside `one`, `zero-or-one`, `one-or-more` and `many`, or one that disagrees with another entry of its group, is shown as written, and whether it bounds anything is `edge-cardinality-invalid`'s answer. A value that is not a string is not emitted, as every reader of the key reads it as absent."
                     },
+                    "acyclic": {
+                      "type": "boolean",
+                      "description": "`true` when the edge declares `acyclic: true`, emitted only then (RFC-0089 \u00a74). Never `false`: `false`, an absent key and a value that is not a boolean all declare nothing, and the key is omitted."
+                    },
                     "review": {
                       "type": "object",
                       "required": [

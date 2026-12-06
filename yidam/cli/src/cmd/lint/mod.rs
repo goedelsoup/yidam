@@ -447,6 +447,11 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::edge_cardinality_unmet(i.nodes(), i.edges(), i.classes()),
     },
     Entry {
+        spec: &checks::EDGE_CYCLE,
+        asked: Asked::Always,
+        run: |i| checks::edge_cycle(i.nodes(), i.edges(), i.classes()),
+    },
+    Entry {
         spec: &checks::INTERVAL_OVERLAP,
         asked: Asked::Always,
         run: |i| checks::interval_overlap(i.nodes(), i.edges(), i.classes()),

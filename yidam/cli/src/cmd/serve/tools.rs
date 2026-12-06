@@ -1884,6 +1884,11 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
             if !e.cardinality.is_empty() {
                 edge["cardinality"] = json!(e.cardinality);
             }
+            // `true` only when the edge declares `acyclic: true`, and absent otherwise, never
+            // `false`, so an edge that declares nothing answers as it did before (RFC-0089 §4).
+            if e.acyclic {
+                edge["acyclic"] = json!(true);
+            }
             // Who wrote the declaration, as history reads it (RFC-0078 §5): absent, never null,
             // where history cannot say. Retrieval does not read it (§6).
             if let Some(review) = written
@@ -2754,6 +2759,33 @@ mod tests {
                     "description": ""}]),
             "an edge declaring no bound answers exactly as before"
         );
+    }
+
+    /// RFC-0089 §4: an edge declaring `acyclic: true` says so, and one declaring `false`, a
+    /// value that is not a boolean, or nothing carries no key at all.
+    #[test]
+    fn licensed_edges_carries_a_declared_acyclic_and_omits_every_other_value() {
+        let mut state = test_state();
+        state.classes.push((
+            "unit".to_string(),
+            crate::corpus::Class::parse(
+                "unit.ont.yml",
+                "class: unit\nedges:\n\
+                 \x20 - relationship: requires\n    target: unit\n    acyclic: true\n\
+                 \x20 - relationship: part-of\n    target: course\n    acyclic: false\n\
+                 \x20 - relationship: amends\n    target: unit\n    acyclic: \"true\"\n\
+                 \x20 - relationship: cites\n    target: source\n",
+            )
+            .contract(),
+        ));
+        let r = call_ok(&mut state, "licensed_edges", json!({"class": "unit"}));
+        let acyclic: Vec<_> = r["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e.get("acyclic").cloned())
+            .collect();
+        assert_eq!(acyclic, [Some(json!(true)), None, None, None], "{r:#}");
     }
 
     /// A declared class nobody has written into is a statement about the corpus.

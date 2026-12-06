@@ -243,6 +243,11 @@ pub struct OntologyEdge {
     /// say (RFC-0072). Read and published; whether the word is one of the four is `lint`'s.
     #[serde(default)]
     pub cardinality: String,
+    /// Whether following this relationship is declared never to come back to the node it
+    /// left (RFC-0089). `true` only when the edge writes `acyclic: true`; `false`, absent and
+    /// a value that is not a boolean all read as not declared.
+    #[serde(default)]
+    pub acyclic: bool,
 }
 
 /// Classes the ontology says nothing points at.
@@ -381,6 +386,7 @@ pub fn parse_class(name: &str, content: &str) -> Result<OntologyClass, ClassPars
                     direction: str_of(e, "direction"),
                     description: str_of(e, "description"),
                     cardinality: str_of(e, "cardinality"),
+                    acyclic: e.get("acyclic").and_then(crate::yaml::Value::as_bool) == Some(true),
                 })
                 .collect()
         })
@@ -629,6 +635,10 @@ pub fn compile_class_schema(class: &OntologyClass) -> Value {
                         if !e.cardinality.is_empty() {
                             edge.insert("cardinality".into(), json!(e.cardinality));
                         }
+                        // The same for a declared loop-free relationship (RFC-0089 §2).
+                        if e.acyclic {
+                            edge.insert("acyclic".into(), json!(true));
+                        }
                         Value::Object(edge)
                     })
                     .collect(),
@@ -686,6 +696,7 @@ mod source_class_tests {
                     direction: (*direction).into(),
                     description: String::new(),
                     cardinality: String::new(),
+                    acyclic: false,
                 })
                 .collect(),
             ..Default::default()
@@ -841,5 +852,20 @@ mod parse_class_tests {
         .unwrap();
         let cards: Vec<&str> = class.edges.iter().map(|e| e.cardinality.as_str()).collect();
         assert_eq!(cards, ["one", "", ""]);
+    }
+
+    /// `acyclic` is declared only by `true`: `false`, a string and absence are not.
+    #[test]
+    fn an_edge_is_acyclic_only_when_it_says_true() {
+        let class = parse_class(
+            "unit",
+            "edges:\n  - relationship: requires\n    target: unit\n    acyclic: true\n  \
+             - relationship: part-of\n    target: course\n    acyclic: false\n  \
+             - relationship: amends\n    target: unit\n    acyclic: \"true\"\n  \
+             - relationship: notes\n    target: memo\n",
+        )
+        .unwrap();
+        let declared: Vec<bool> = class.edges.iter().map(|e| e.acyclic).collect();
+        assert_eq!(declared, [true, false, false, false]);
     }
 }

@@ -1082,6 +1082,10 @@ export interface YidamReportEnvelope {
            */
           cardinality?: string;
           /**
+           * `true` when the edge declares `acyclic: true`, emitted only then (RFC-0089 §4). Never `false`: `false`, an absent key and a value that is not a boolean all declare nothing, and the key is omitted.
+           */
+          acyclic?: boolean;
+          /**
            * What git history says of an edge's declaration, emitted only where history can say (RFC-0078 §5): absent, never null, outside a git repository, in a shallow or partial clone, where the working-tree declaration differs from the one at `HEAD` or its file is untracked, and where the declaration's key is shared by two entries. `commit` is the full object name of the commit that wrote the declaration's present content. `attested` is integrity, not approval: it does not mean a person read the declaration (RFC-0078 §6).
            */
           review?: {

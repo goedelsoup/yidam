@@ -23,6 +23,7 @@ function cls(name: string, edges: [string, string][]): OntologyClass {
       direction,
       description: '',
       cardinality: '',
+      acyclic: false,
     })),
     metrics: [],
   }
@@ -121,5 +122,27 @@ describe('parseClass metrics and cardinality', () => {
       ].join('\n'),
     )
     expect(cls.edges.map((e) => e.cardinality)).toEqual(['one', '', ''])
+  })
+
+  it('reads an edge as acyclic only when it says true', () => {
+    const cls = parseClass(
+      'unit',
+      [
+        'edges:',
+        '  - relationship: requires',
+        '    target: unit',
+        '    acyclic: true',
+        '  - relationship: part-of',
+        '    target: course',
+        '    acyclic: false',
+        '  - relationship: amends',
+        '    target: unit',
+        "    acyclic: 'true'",
+        '  - relationship: notes',
+        '    target: memo',
+        '',
+      ].join('\n'),
+    )
+    expect(cls.edges.map((e) => e.acyclic)).toEqual([true, false, false, false])
   })
 })

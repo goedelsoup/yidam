@@ -376,7 +376,7 @@ most expensive thing in the document. The original said so, about this design, a
 That bridge is now the plan. [`Overlay`](../../yidam/cli/src/corpus/overlay.rs#L15) is a
 `pub struct` in the lint module, and
 [`run_checks_with`](../../yidam/cli/src/cmd/lint/mod.rs#L140) is the entry point the language
-server calls on every change ([`lsp.rs:255`](../../yidam/cli/src/cmd/lsp.rs#L255): *"run_checks_with"*) — but it is
+server calls on every change ([`lsp.rs:259`](../../yidam/cli/src/cmd/lsp.rs#L259): *"run_checks_with"*) — but it is
 reachable only through `serve --lsp`. `yidam lint` has no overlay flag, and the extension is no
 prior art here: it carries no LSP client and no dependencies at all, running `lint --format json`
 against the tree and building diagnostics itself.
@@ -471,13 +471,13 @@ being built:
   [`Overlay::unsaved_instances`](../../yidam/cli/src/corpus/overlay.rs#L57) adds the buffers
   the walker would have accepted, and the server declares it —
   `experimental.yidam.unsavedInstances` in the `initialize` result
-  ([`lsp.rs:457`](../../yidam/cli/src/cmd/lsp.rs#L457): *"unsavedInstances": true*) — so a bridge on an older binary can say
+  ([`lsp.rs:461`](../../yidam/cli/src/cmd/lsp.rs#L461): *"unsavedInstances": true*) — so a bridge on an older binary can say
   *saved nodes only* rather than show a clean verdict it did not earn.
 - **The barrier is an unknown request.** `publishDiagnostics` is a notification, and a clean
   buffer publishes nothing new, so a page cannot tell *clean* from *not judged yet*. The server
   answers any request it does not know with `null`, and does so **after** the publishes a
   preceding change produced —
-  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1376)
+  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1386)
   pins the order. The bridge sends `$/yidam/barrier` after every `didChange` and treats the
   reply as the verdict's edge
   ([`overlay.ts:396`](../../yidam/editors/web/src/lib/overlay.ts#L396)). No protocol extension,
@@ -532,7 +532,7 @@ the phase shipped as two routes and one page. Three things it settled by being b
   finishes.
 - **It did not need Phase 2.** `propose`'s whole input schema is `{ dry_run }`, described there as
   "Draft everything and write no branch"
-  ([`tools.json:2567`](../../yidam/sdks/parity/mcp/tools.json#L2567));
+  ([`tools.json:2570`](../../yidam/sdks/parity/mcp/tools.json#L2570));
   it drafts from the gate's findings on the committed corpus and refuses a dirty `.yidam/`
   ([`write.rs:110`](../../yidam/cli/src/cmd/propose/write.rs#L110)). Nothing a form produces can
   reach it. The two phases were ordered by an assumption that a write takes content, and this one
@@ -744,7 +744,7 @@ does not propose to move it.
   palette rather than the editor's theme API.
 - ~~**The design system's React components have never been hydrated.**~~ **Answered 2026-09-06:
   they survive.** No `client:*` directive appeared on any quality page —
-  [`astro.config.mjs:314-315`](../../yidam/web/docs/astro.config.mjs#L314-L315): *"this is a
+  [`astro.config.mjs:315-316`](../../yidam/web/docs/astro.config.mjs#L315-L316): *"this is a
   build-time renderer: React produces HTML and none of it is shipped to a reader."* This surface
   is now the first consumer to ship them to a browser, and the spike was run rather than
   reasoned about: `mise run edit-dev` against the reports golden corpus, driven with headless

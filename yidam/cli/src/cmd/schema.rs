@@ -537,6 +537,17 @@ pub fn corpus_ontology_schema() -> Value {
                                             does, and `edge-cardinality-invalid` reports a \
                                             group that disagrees. Absent bounds nothing."
                         },
+                        "acyclic": {
+                            "type": "boolean",
+                            "description": "`true` declares that following this relationship \
+                                            never comes back to the node it left (RFC-0089). \
+                                            `edge-cycle` reports, once each, every set of \
+                                            nodes that reach one another by it. One entry \
+                                            declaring it covers the whole relationship in \
+                                            that direction. `false` or absent checks nothing; \
+                                            a symmetric relationship, written at both ends, \
+                                            does not declare it."
+                        },
                         "description": non_empty_string()
                     },
                     "required": ["relationship", "target", "direction"],

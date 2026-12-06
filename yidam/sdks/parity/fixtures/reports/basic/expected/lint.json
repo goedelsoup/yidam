@@ -261,6 +261,14 @@
       "violations": []
     },
     {
+      "id": "edge-cycle",
+      "title": "Nodes reach one another through a relationship declared acyclic",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "interval-overlap",
       "title": "More holders of one target at once than it seats, or an interval ending before it starts",
       "severity": "error",

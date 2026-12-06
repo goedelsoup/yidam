@@ -1,0 +1,49 @@
+function = "compile_class_schema"
+description = "An edge declared `acyclic: true` carries `acyclic: true` on its `x-yidam-edges` entry. `false`, a value that is not a boolean, and absence all publish no key, so a class that declares nothing compiles as it always did (RFC-0089)"
+
+[input]
+name = "unit"
+content = """
+edges:
+  - relationship: requires
+    target: unit
+    direction: out
+    acyclic: true
+  - relationship: part-of
+    target: course
+    direction: out
+    acyclic: false
+  - relationship: amends
+    target: unit
+    direction: out
+    acyclic: "true"
+  - relationship: taught-by
+    target: teacher
+    direction: in
+    cardinality: one
+    acyclic: true
+  - relationship: cites
+    target: source
+    direction: out
+"""
+
+[expected]
+schema = """
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "yidam corpus node — unit",
+  "type": "object",
+  "properties": {
+    "class": { "const": "unit" }
+  },
+  "required": ["class"],
+  "additionalProperties": true,
+  "x-yidam-edges": [
+    { "relationship": "requires", "target": "unit", "direction": "out", "acyclic": true },
+    { "relationship": "part-of", "target": "course", "direction": "out" },
+    { "relationship": "amends", "target": "unit", "direction": "out" },
+    { "relationship": "taught-by", "target": "teacher", "direction": "in", "cardinality": "one", "acyclic": true },
+    { "relationship": "cites", "target": "source", "direction": "out" }
+  ]
+}
+"""

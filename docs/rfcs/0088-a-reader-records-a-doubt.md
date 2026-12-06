@@ -39,6 +39,13 @@
 > and is replaced by the readers #2366 did not audit. The contract's note for `doubt` gave the
 > old reason too, and it is reworded under MCP contract 0.50.1.
 
+> **Amended 2026-12-06 (#2374).** The four places #2366 left unread were read, and each one
+> that takes a node's text was run against a record. Three CLI readers took a record's words
+> for the node's own, and each now skips the block: `yidam diff`'s claim count, the language
+> server's references and definition, and the planners of `yidam rename`. `cmd/check_diff`
+> reads no node text. The open question is narrowed to the one place left, the SDK marker
+> scanners (#2378). No refusal changes, and no contract does.
+
 ## Summary
 
 An agent reading a corpus over MCP can now say that a node looks wrong. `doubt` takes a node
@@ -291,11 +298,13 @@ the one thing §2 says it holds.
 
 ## Open questions
 
-- **Readers #2366 did not audit.** #2360 lists the whole-text readers that now skip the
-  `yidam:` block. Four places were left unread: the hover and rename paths of `cmd/lsp.rs`,
-  `cmd/check_diff`, `cmd/diff.rs`, and the readers under `yidam/sdks`. Any of them may still
-  read a record's words as the node's own. §4's refusal covers a doubt's words there, and
-  nothing covers a `detail` that `propose` composed.
+- **The SDK marker scanners.** #2374 read the four places #2366 left unread, and one is still
+  open. `scan_markers`, `parse_markers` and `update_regen` under `yidam/sdks` take a file's
+  whole text, and no SDK has a mask. A REGEN marker in a `detail` is a block to all three
+  SDKs, and `update_regen` rewrites the record's words (#2378). §4 does not cover it: a marker
+  is not a tag, a link or a URL, it moves none of the three counts, and `doubt` carries it.
+  The CLI's own regen path skips the block. What is owed is a mask in each SDK, which is a
+  parity function. Whether `doubt` should also turn a marker away is for that issue to settle.
 - **Who asked.** The record names no reader. On loopback the committer is the person who ran
   the server, and that is the only identity there is. When #427 gives a remote caller a
   subject, the record or the commit should carry it.

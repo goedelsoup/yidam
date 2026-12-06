@@ -74,7 +74,7 @@ visible" (RFC-0004) is meaningless without a way to test conformance.
 Add a **`reports/` fixture family** under `yidam/sdks/parity/fixtures/reports/`, a sibling of the
 per-function fixtures, and make `mise run parity` diff every re-implementer's report output against
 it — exactly as the eight function fixtures are diffed today
-([`yidam/sdks/parity/README.md:331`](../../yidam/sdks/parity/README.md#L331): *"`mise run parity` runs the fixture check
+([`yidam/sdks/parity/README.md:334`](../../yidam/sdks/parity/README.md#L334): *"`mise run parity` runs the fixture check
 before any SDK tests"*; Rust runner `yidam/sdks/rust/tests/parity.rs:11-76`, Python `.../python/tests/parity/test_parity.py:9-42`).
 
 Because a report takes a *corpus tree* rather than one string, each fixture is a **directory**, not
@@ -149,7 +149,7 @@ output shape (a new `kind`, a reordered column, a different open predicate) requ
 change *and* a `VERSION` bump *and* a same-PR update to every SDK implementation, exactly as a
 function-contract change does (`VERSIONING.md:68-73`). This is the precedent already set for the
 `embed_config` fixtures, which live under `fixtures/` and are versioned with parity but run by a
-dedicated task ([`yidam/sdks/parity/README.md:468`](../../yidam/sdks/parity/README.md#L468): *"These fixtures are run by
+dedicated task ([`yidam/sdks/parity/README.md:471`](../../yidam/sdks/parity/README.md#L471): *"These fixtures are run by
 `mise run embed-parity`, not the default `parity` task"*); `reports/` follows the same pattern.
 
 ## Dependency on RFC-0002

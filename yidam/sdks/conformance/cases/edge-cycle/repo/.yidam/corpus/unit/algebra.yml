@@ -1,0 +1,6 @@
+class: unit
+label: Algebra
+description: A unit that requires calculus, three steps from requiring itself.
+links:
+  - target: ../unit/calculus.yml
+    relationship: requires

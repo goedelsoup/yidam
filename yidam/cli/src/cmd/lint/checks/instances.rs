@@ -835,6 +835,7 @@ mod tests {
             target: target.into(),
             direction: Some(direction.into()),
             cardinality: None,
+            acyclic: None,
             description: String::new(),
         }
     }
@@ -1354,6 +1355,7 @@ mod tests {
                 target: "b".into(),
                 direction: None,
                 cardinality: None,
+                acyclic: None,
                 description: String::new(),
             }],
             label: String::new(),

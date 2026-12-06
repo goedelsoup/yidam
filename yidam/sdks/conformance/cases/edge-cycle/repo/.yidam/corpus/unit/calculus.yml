@@ -1,0 +1,6 @@
+class: unit
+label: Calculus
+description: A unit that requires geometry.
+links:
+  - target: ../unit/geometry.yml
+    relationship: requires

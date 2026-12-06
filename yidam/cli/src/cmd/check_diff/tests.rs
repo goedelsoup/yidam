@@ -34,6 +34,7 @@ fn class(name: &str, properties: &[&str], edges: &[&str]) -> Class {
                 target: String::new(),
                 direction: None,
                 cardinality: None,
+                acyclic: None,
                 description: String::new(),
             })
             .collect(),

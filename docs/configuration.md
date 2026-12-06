@@ -1299,10 +1299,18 @@ the nodes linking to it. `edge-cardinality-exceeded` is an error: more than one 
 or `zero-or-one`. `edge-cardinality-unmet` warns when no node is reached through `one` or
 `one-or-more`. It does not gate.
 
+**`acyclic: true` on an edge says following it never comes back.** A prerequisite, an
+amendment or a part may say it. One entry covers its relationship in its direction, whatever
+the target. `edge-cycle` is an error. It reports each set of nodes that reach one another by
+it once, on the node whose path sorts first. A node that links to itself is a set of one. A
+symmetric relationship, written at both ends, loops by design and does not declare it. `false`
+and absent check nothing. See RFC-0089.
+
 **Both are read back as written.** `yidam graph --format json` gives each class a `metrics`
 list and each edge its `cardinality`. A metric is listed when it has a name, valid or not. It
 carries the `unit` of the property its `over` names, except on a `count`. The MCP tool
-`licensed_edges` gives each edge its `cardinality` too. A class that declares neither reads as
+`licensed_edges` gives each edge its `cardinality` too. Both carry `acyclic: true` where it is
+declared. A class that declares neither reads as
 before: the keys are omitted, not empty.
 
 **Each declaration reads its `review` from git history.** `licensed_edges` edges carry it. So do

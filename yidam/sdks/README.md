@@ -181,6 +181,7 @@ OntologyEdge
   description  : string
   cardinality  : string            — RFC-0072: one | zero-or-one | one-or-more | many, as
                                      written; empty when the edge does not say
+  acyclic      : bool              — RFC-0089: true only when the edge writes `acyclic: true`
 
 OntologyMetric
   name        : string             — never empty: an entry without one is not a metric
@@ -204,8 +205,9 @@ is closed only when the class declared any, matching `undeclared-property`, whic
 `links[].relationship` is not constrained at all: the gate licenses a relationship only for
 edges landing on another instance, and JSON Schema cannot resolve a path. The declared
 relationships are published as `x-yidam-edges` for completion instead of as a rule, each
-with its `cardinality` when the edge declares one. The metrics are published beside them as
-`x-yidam-metrics`, `name`, `aggregate`, `over` and `by` each, and omitted when there are none.
+with its `cardinality` when the edge declares one and `acyclic: true` when it declares that.
+The metrics are published beside them as `x-yidam-metrics`, `name`, `aggregate`, `over` and
+`by` each, and omitted when there are none.
 Neither is a constraint. The reader keeps a metric as written: whether its aggregate is one of
 the five, or its `over` is a declared property, is `lint`'s to say.
 
@@ -412,7 +414,7 @@ pub struct OntologyClass { pub name, pub label, pub description, pub properties,
 pub struct OntologyProperty { pub name, pub property_type, pub description, pub required,
                               pub unit, pub values, pub items, pub fields }
 pub struct OntologyEdge { pub relationship, pub target, pub direction, pub description,
-                          pub cardinality }
+                          pub cardinality, pub acyclic }
 pub struct OntologyMetric { pub name, pub aggregate, pub over, pub by, pub description }
 pub struct ClassParseError  // .reason() -> &str
 pub const LIST_ITEM_TYPES: [&str; 6]
@@ -523,7 +525,8 @@ export function updateRegen(text: string, command: string, newContent: string): 
 // @yidam/core/ontology
 export interface OntologyClass { name, label, description, properties, edges, metrics }
 export interface OntologyProperty { name, type, description, required, unit, values, items, fields }
-export interface OntologyEdge { relationship, target, direction, description, cardinality }
+export interface OntologyEdge { relationship, target, direction, description, cardinality,
+                                acyclic }
 export interface OntologyMetric { name, aggregate, over, by, description }
 export const LIST_ITEM_TYPES, CLAIM_TOKENS
 export class ClassParseError extends Error
