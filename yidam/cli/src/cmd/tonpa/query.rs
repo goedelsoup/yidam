@@ -2,9 +2,10 @@ use anyhow::{bail, Result};
 use std::path::Path;
 
 use super::config::{
-    load_config, load_lock, resolve_url, save_lock, Dependency, LockFile, LockedPackage,
+    github_base, load_config, load_lock, resolve_url, save_lock, Dependency, LockFile,
+    LockedPackage,
 };
-use super::install::{corpus_nodes, install_package, verify_installed};
+use super::install::{corpus_nodes, install_package, latest_tag, no_bundle_on, verify_installed};
 
 // ── list ──────────────────────────────────────────────────────────────────────
 
@@ -109,10 +110,21 @@ pub fn cmd_status(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
                     println!("  [not installed]  {name}  — run `yidam tonpa install`");
                     issues += 1;
                 } else if verify_installed(name, tonpa_dir, lk).unwrap_or(false) {
-                    println!(
-                        "  [ok]             {name}  ({} nodes)",
-                        lk.nodes.unwrap_or(0)
-                    );
+                    // Installed and intact, but a fresh clone could not install it again
+                    // after the producer's next release (#2327).
+                    if dep.github.is_some() && dep.tag.is_none() {
+                        println!(
+                            "  [moving]         {name}  — locked at the releases/latest address, \
+                             which serves the next release's bytes once there is one; run \
+                             `yidam tonpa update {name}` to pin its tag"
+                        );
+                        issues += 1;
+                    } else {
+                        println!(
+                            "  [ok]             {name}  ({} nodes)",
+                            lk.nodes.unwrap_or(0)
+                        );
+                    }
                 } else {
                     println!("  [hash mismatch]  {name}  — run `yidam tonpa install`");
                     issues += 1;
@@ -502,7 +514,17 @@ pub async fn cmd_update(
         }
 
         match update_fetched(n, &dep, tonpa_dir, &mut lock).await {
-            Ok(Fetched::Moved) => changed = true,
+            Ok(Fetched::Moved { tag }) => {
+                changed = true;
+                // A `github` dependency is declared at the release the lock now pins (#2327),
+                // as a pinned path's `rev` moves with its lock entry above.
+                if let (Some(tag), Some(d)) = (tag, config.dependencies.get_mut(n)) {
+                    if d.tag.as_deref() != Some(tag.as_str()) {
+                        d.tag = Some(tag);
+                        config_changed = true;
+                    }
+                }
+            }
             Ok(Fetched::Current { counted: c }) => counted |= c,
             Err(e) => {
                 eprintln!("  FAIL {n}: {e:#}");
@@ -544,33 +566,60 @@ pub async fn cmd_update(
 
 /// What `update` did to one fetched dependency.
 enum Fetched {
-    /// A new bundle replaced the locked entry, or added one.
-    Moved,
+    /// A new bundle replaced the locked entry, or added one. `tag` is the release a `github`
+    /// dependency is now at, for its declaration.
+    Moved { tag: Option<String> },
     /// The bundle is the locked one; `counted` when its locked node count was corrected.
     Current { counted: bool },
 }
 
 /// One fetched dependency fetched again. The lock entry is touched only once the bundle is
 /// installed, so an error leaves it as it was.
+///
+/// "Again" for a `github` dependency is its repository's latest release, whatever `tag` it is
+/// declared at (#2327). Every `org/repo` that `add` writes carries a tag, so a tag that held a
+/// dependency in place would leave `update` nothing to move.
 async fn update_fetched(
     n: &str,
     dep: &Dependency,
     tonpa_dir: &Path,
     lock: &mut LockFile,
 ) -> Result<Fetched> {
-    let url = resolve_url(dep)?;
-    let old_hash = lock
-        .packages
-        .iter()
-        .find(|p| p.name == n)
-        .map(|p| p.sha256.clone());
+    let old = lock.packages.iter().find(|p| p.name == n).cloned();
 
     println!("Updating {n} …");
-    let locked = install_package(n, &url, tonpa_dir, None).await?;
+    let (url, latest) = match &dep.github {
+        Some(github) => {
+            let tag = latest_tag(&github_base(&crate::env::Env::process())?, github).await?;
+            let at = Dependency {
+                tag: Some(tag.clone()),
+                ..dep.clone()
+            };
+            (resolve_url(&at)?, Some((github.clone(), tag)))
+        }
+        None => (resolve_url(dep)?, None),
+    };
+    let locked = install_package(n, &url, tonpa_dir, None)
+        .await
+        .map_err(|e| match &latest {
+            Some((github, tag)) => no_bundle_on(e, github, tag),
+            None => e,
+        })?;
+    let tag = latest.map(|(_, tag)| tag);
 
-    match old_hash {
-        Some(h) if h == locked.sha256 => {
-            println!("  {n} is already up to date");
+    match old {
+        // The same bytes at the same address, declared where they are. A lock still at
+        // `releases/latest` is moved to the tagged address even when the bytes agree: that
+        // address is what it lacks.
+        Some(p)
+            if p.sha256 == locked.sha256
+                && p.url == locked.url
+                && (tag.is_none() || tag == dep.tag) =>
+        {
+            match &tag {
+                Some(t) => println!("  {n} is already at {t}"),
+                None => println!("  {n} is already up to date"),
+            }
             // The entry just made is dropped, all but its count: the bundle is the locked
             // one, and only a lock written before #1945 counted it differently.
             let counted = match (lock.packages.iter_mut().find(|p| p.name == n), locked.nodes) {
@@ -579,13 +628,17 @@ async fn update_fetched(
             };
             return Ok(Fetched::Current { counted });
         }
-        Some(_) => println!("  {n} updated"),
+        Some(_) => match (&dep.tag, &tag) {
+            (Some(from), Some(to)) if from != to => println!("  {n}: {from} → {to}"),
+            (None, Some(to)) => println!("  {n}: releases/latest → {to}"),
+            _ => println!("  {n} updated"),
+        },
         None => println!("  {n} added to lock"),
     }
 
     lock.packages.retain(|p| p.name != n);
     lock.packages.push(locked);
-    Ok(Fetched::Moved)
+    Ok(Fetched::Moved { tag })
 }
 
 /// Set a locked entry's `nodes` to `nodes`, the count the model reads from its installed copy,

@@ -3725,3 +3725,279 @@ fn a_tonpa_toml_that_does_not_load_stops_every_reader_of_the_dependency_set_on_o
     let across = assert_answers("missing");
     assert!(!across.contains("producer::"), "{across}");
 }
+
+// ── `org/repo` pins its release (#2327) ─────────────────────────────────────────
+
+/// A loopback server answering as GitHub does for `acme/prop`'s release assets: the latest
+/// release's `releases/latest/download/bundle.yiz` redirects to its tagged address, and each
+/// tagged address serves that release's bytes. A release whose bytes are `None` carries no
+/// `bundle.yiz`.
+struct FakeGitHub {
+    base: String,
+    releases: Releases,
+}
+
+/// Each release's tag and its `bundle.yiz`, oldest first.
+type Releases = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<Vec<u8>>)>>>;
+
+impl FakeGitHub {
+    fn start() -> Self {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let releases: Releases = std::sync::Arc::default();
+        let (shared, host) = (std::sync::Arc::clone(&releases), base.clone());
+        std::thread::spawn(move || {
+            for sock in listener.incoming() {
+                let Ok(mut sock) = sock else { continue };
+                let mut got = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !String::from_utf8_lossy(&got).contains("\r\n\r\n") {
+                    match sock.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => got.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&got).into_owned();
+                let path = head.split(' ').nth(1).unwrap_or("").to_string();
+                let releases = shared.lock().unwrap().clone();
+                let (status, location, body) =
+                    if path == "/acme/prop/releases/latest/download/bundle.yiz" {
+                        match releases.last() {
+                            Some((tag, _)) => (
+                                "302 Found",
+                                Some(format!(
+                                    "{host}/acme/prop/releases/download/{tag}/bundle.yiz"
+                                )),
+                                Vec::new(),
+                            ),
+                            None => ("404 Not Found", None, Vec::new()),
+                        }
+                    } else {
+                        let served = path
+                            .strip_prefix("/acme/prop/releases/download/")
+                            .and_then(|r| r.strip_suffix("/bundle.yiz"))
+                            .and_then(|tag| releases.iter().find(|(t, _)| t == tag))
+                            .and_then(|(_, bytes)| bytes.clone());
+                        match served {
+                            Some(bytes) => ("200 OK", None, bytes),
+                            None => ("404 Not Found", None, Vec::new()),
+                        }
+                    };
+                let location = location.map_or(String::new(), |l| format!("location: {l}\r\n"));
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\n{location}content-length: {}\r\n\
+                     connection: close\r\n\r\n",
+                    body.len()
+                );
+                let mut answer = answer.into_bytes();
+                answer.extend_from_slice(&body);
+                let _ = sock.write_all(&answer);
+            }
+        });
+        Self { base, releases }
+    }
+
+    /// Publish `tag` as the latest release.
+    fn release(&self, tag: &str, bundle: Option<Vec<u8>>) {
+        self.releases
+            .lock()
+            .unwrap()
+            .push((tag.to_string(), bundle));
+    }
+
+    /// `yidam` in `dir`, resolving `org/repo` against this server.
+    fn run(&self, dir: &Path, args: &[&str]) -> common::Run {
+        common::Run::of(
+            common::yidam()
+                .current_dir(dir)
+                .args(args)
+                .env("YIDAM_GITHUB_URL", &self.base),
+        )
+    }
+}
+
+/// A producer's bundle with `extra` nodes beyond its first, as `yidam bundle` writes it.
+fn release_bundle(dir: &Path, extra: usize) -> Vec<u8> {
+    let corpus = dir.join(".yidam/corpus");
+    std::fs::create_dir_all(corpus.join("gage")).unwrap();
+    std::fs::write(corpus.join("gage.ont.yml"), "class: gage\nlabel: gage\n").unwrap();
+    for i in 0..=extra {
+        std::fs::write(
+            corpus.join(format!("gage/g{i}.yml")),
+            format!("class: gage\nlabel: Gage {i}\n"),
+        )
+        .unwrap();
+    }
+    let r = run(dir, &["bundle"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    std::fs::read(dir.join(".yidam/bundle.yiz")).unwrap()
+}
+
+/// A producer with release `v1` published and a consumer beside it.
+fn github_release_v1() -> (tempfile::TempDir, FakeGitHub, std::path::PathBuf, Vec<u8>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let gh = FakeGitHub::start();
+    let v1 = release_bundle(&tmp.path().join("producer"), 0);
+    gh.release("v1", Some(v1.clone()));
+    let consumer = tmp.path().join("consumer");
+    std::fs::create_dir_all(consumer.join(".yidam/corpus")).unwrap();
+    common::git::git(&consumer, &["init", "-q"]);
+    (tmp, gh, consumer, v1)
+}
+
+/// The producer's second release: one node more than the first.
+fn release_v2(tmp: &tempfile::TempDir, gh: &FakeGitHub) -> Vec<u8> {
+    let v2 = release_bundle(&tmp.path().join("producer"), 1);
+    gh.release("v2", Some(v2.clone()));
+    v2
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn tonpa_toml(consumer: &Path) -> String {
+    std::fs::read_to_string(consumer.join(".yidam/tonpa.toml")).unwrap()
+}
+
+/// `add org/repo` declares the latest release's tag and locks its address, so a fresh clone
+/// installs after the producer has released again (#2327).
+#[test]
+fn a_dependency_added_as_org_repo_installs_in_a_fresh_clone_after_the_next_release() {
+    let (tmp, gh, consumer, v1) = github_release_v1();
+
+    let r = gh.run(&consumer, &["tonpa", "add", "acme/prop"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("Adding prop at v1\n"), "{}", r.stdout);
+    let toml = tonpa_toml(&consumer);
+    assert!(toml.contains("github = \"acme/prop\""), "{toml}");
+    assert!(toml.contains("tag = \"v1\""), "{toml}");
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(
+        lock.contains(&format!(
+            "url = \"{}/acme/prop/releases/download/v1/bundle.yiz\"",
+            gh.base
+        )),
+        "{lock}"
+    );
+    assert!(lock.contains(&sha256(&v1)), "{lock}");
+
+    release_v2(&tmp, &gh);
+    std::fs::remove_dir_all(consumer.join(".yidam/tonpa/prop")).unwrap();
+    let r = gh.run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_eq!(std::fs::read_to_string(consumer.join(LOCK)).unwrap(), lock);
+}
+
+/// `update` moves a `github` dependency to the latest release, in the declaration and the lock
+/// together, and says so; run again, it says it is already there.
+#[test]
+fn update_moves_a_github_dependency_to_the_latest_release() {
+    let (tmp, gh, consumer, _) = github_release_v1();
+    let r = gh.run(&consumer, &["tonpa", "add", "acme/prop"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let v2 = release_v2(&tmp, &gh);
+
+    let r = gh.run(&consumer, &["tonpa", "update", "prop"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("\n  prop: v1 → v2\n"), "{}", r.stdout);
+    assert!(tonpa_toml(&consumer).contains("tag = \"v2\""));
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(
+        lock.contains("/acme/prop/releases/download/v2/bundle.yiz\""),
+        "{lock}"
+    );
+    assert!(lock.contains(&sha256(&v2)), "{lock}");
+
+    let r = gh.run(&consumer, &["tonpa", "update", "prop"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("\n  prop is already at v2\n"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// A tag written by hand does not hold the dependency: `update` moves it (#2327).
+#[test]
+fn update_moves_a_dependency_added_at_a_tag() {
+    let (tmp, gh, consumer, _) = github_release_v1();
+    let r = gh.run(&consumer, &["tonpa", "add", "acme/prop@v1"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        consumer.join(".yidam/tonpa/prop").is_dir(),
+        "named for the repository, not the tag"
+    );
+    release_v2(&tmp, &gh);
+
+    let r = gh.run(&consumer, &["tonpa", "update"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("\n  prop: v1 → v2\n"), "{}", r.stdout);
+    assert!(tonpa_toml(&consumer).contains("tag = \"v2\""));
+}
+
+/// The redirect names the latest release whatever it carries; one without a `bundle.yiz` is
+/// said as that, with the way to pin another.
+#[test]
+fn a_latest_release_without_a_bundle_is_named() {
+    let (_tmp, gh, consumer, _) = github_release_v1();
+    gh.release("docs-only", None);
+
+    let r = gh.run(&consumer, &["tonpa", "add", "acme/prop"]);
+    assert_ne!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr
+            .contains("acme/prop's latest release, docs-only, has no bundle.yiz"),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stderr.contains("`acme/prop@<tag>`"), "{}", r.stderr);
+    assert!(!consumer.join(".yidam/tonpa.toml").exists());
+}
+
+/// A declaration and lock written before #2327 name `releases/latest`. `status` says so, and
+/// `update` writes the tag even though the bytes have not moved.
+#[test]
+fn a_lock_at_releases_latest_is_named_by_status_and_pinned_by_update() {
+    let (_tmp, gh, consumer, v1) = github_release_v1();
+    let r = gh.run(&consumer, &["tonpa", "add", "acme/prop"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    // As an older `add` wrote them.
+    let toml = tonpa_toml(&consumer).replace("tag = \"v1\"\n", "");
+    std::fs::write(consumer.join(".yidam/tonpa.toml"), &toml).unwrap();
+    let lock = std::fs::read_to_string(consumer.join(LOCK))
+        .unwrap()
+        .replace("releases/download/v1/", "releases/latest/download/");
+    std::fs::write(consumer.join(LOCK), &lock).unwrap();
+
+    let r = gh.run(&consumer, &["tonpa", "status"]);
+    assert!(
+        r.stdout
+            .contains("[moving]         prop  — locked at the releases/latest address"),
+        "{}",
+        r.stdout
+    );
+
+    let r = gh.run(&consumer, &["tonpa", "update", "prop"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("\n  prop: releases/latest → v1\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(tonpa_toml(&consumer).contains("tag = \"v1\""));
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(
+        lock.contains("/releases/download/v1/bundle.yiz\""),
+        "{lock}"
+    );
+    assert!(lock.contains(&sha256(&v1)), "{lock}");
+
+    let r = gh.run(&consumer, &["tonpa", "status"]);
+    assert!(r.stdout.contains("[ok]             prop"), "{}", r.stdout);
+}

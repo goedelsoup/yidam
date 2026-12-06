@@ -109,6 +109,11 @@ pub const FETCH_TOTAL_SECS: Var = with_default(
     var("YIDAM_FETCH_TOTAL_SECS", Kind::Input, Type::Secs),
     "300",
 );
+/// The host a `github` tonpa dependency (`org/repo`) resolves against.
+pub const GITHUB_URL: Var = with_default(
+    var("YIDAM_GITHUB_URL", Kind::Input, Type::String),
+    "https://github.com",
+);
 /// Where vault artifacts are cached on this machine.
 pub const VAULT_CACHE: Var = var("YIDAM_VAULT_CACHE", Kind::Input, Type::Path);
 
@@ -207,6 +212,7 @@ pub const REGISTRY: &[&Var] = &[
     &SERVE_TOKEN,
     &FETCH_IDLE_SECS,
     &FETCH_TOTAL_SECS,
+    &GITHUB_URL,
     &VAULT_CACHE,
     &AWS_ACCESS_KEY_ID,
     &AWS_SECRET_ACCESS_KEY,

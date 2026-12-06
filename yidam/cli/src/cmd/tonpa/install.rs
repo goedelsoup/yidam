@@ -37,11 +37,7 @@ async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
             FETCH_IDLE_SECS.name
         )
     };
-    let client = reqwest::Client::builder()
-        .user_agent("yidam-tonpa/0.1")
-        .read_timeout(idle)
-        .build()
-        .context("building HTTP client")?;
+    let client = client(idle, reqwest::redirect::Policy::default())?;
     let resp = match client.get(url).send().await {
         Ok(r) => r,
         Err(e) if e.is_timeout() => return Err(idle_error()),
@@ -55,6 +51,128 @@ async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
         Err(e) if e.is_timeout() => Err(idle_error()),
         Err(e) => Err(anyhow::Error::new(e).context(format!("reading response body from {url}"))),
     }
+}
+
+fn client(idle: Duration, redirect: reqwest::redirect::Policy) -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent("yidam-tonpa/0.1")
+        .read_timeout(idle)
+        .redirect(redirect)
+        .build()
+        .context("building HTTP client")
+}
+
+// ── latest release ────────────────────────────────────────────────────────────
+
+/// The tag of `github`'s latest release, read from where `base` redirects its
+/// `releases/latest/download/bundle.yiz` (#2327).
+///
+/// GitHub answers that address with a 302 to `releases/download/<tag>/bundle.yiz`, so the tag
+/// costs one request with no API call and no token. The redirect is not followed: the address
+/// it names is the one worth locking, and the bytes are fetched from there. It names the latest
+/// release whether or not that release carries a `bundle.yiz`; the fetch that follows says so.
+pub async fn latest_tag(base: &str, github: &str) -> Result<String> {
+    let url = super::config::github_latest_url(base, github);
+    let limits = FetchLimits::from_env(&Env::process())?;
+    let ask = async {
+        let resp = match client(limits.idle, reqwest::redirect::Policy::none())?
+            .get(&url)
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(e) if e.is_timeout() => bail!(
+                "GET {url} timed out: no answer for {} s (the idle limit); set {} to wait longer",
+                limits.idle.as_secs(),
+                FETCH_IDLE_SECS.name
+            ),
+            Err(e) => return Err(anyhow::Error::new(e).context(format!("GET {url}"))),
+        };
+        let status = resp.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            bail!("{github} has no published release ({url} answered 404)");
+        }
+        if !status.is_redirection() {
+            bail!(
+                "HTTP {status} from {url}\n  expected a redirect to the latest release's \
+                 tagged address; pin one with `{github}@<tag>`"
+            );
+        }
+        let Some(location) = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|l| l.to_str().ok())
+        else {
+            bail!("{url} redirected without a readable Location");
+        };
+        tag_from_location(&url, location, github)
+    };
+    match tokio::time::timeout(limits.total, ask).await {
+        Ok(tag) => tag,
+        Err(_) => bail!(
+            "GET {url} timed out: more than {} s in all (the whole-fetch limit); set {} to \
+             allow longer",
+            limits.total.as_secs(),
+            FETCH_TOTAL_SECS.name
+        ),
+    }
+}
+
+/// `e`, a failed fetch of `github`'s latest release `tag`, said as what it is when the release
+/// has no `bundle.yiz`: the redirect names the latest release whatever its assets are.
+pub fn no_bundle_on(e: anyhow::Error, github: &str, tag: &str) -> anyhow::Error {
+    if e.to_string().starts_with("HTTP 404") {
+        e.context(format!(
+            "{github}'s latest release, {tag}, has no bundle.yiz\n  pin a release that \
+             carries one with `{github}@<tag>`"
+        ))
+    } else {
+        e
+    }
+}
+
+/// The tag in a redirect from `asked` to `<host>/<github>/releases/download/<tag>/bundle.yiz`.
+/// `location` may be relative to `asked`.
+fn tag_from_location(asked: &str, location: &str, github: &str) -> Result<String> {
+    let refused = || {
+        anyhow::anyhow!(
+            "{asked} redirected to {location}\n  expected \
+             /{github}/releases/download/<tag>/bundle.yiz; pin a release with `{github}@<tag>`"
+        )
+    };
+    let target = reqwest::Url::parse(asked)
+        .and_then(|a| a.join(location))
+        .map_err(|_| refused())?;
+    let prefix = format!("/{}/releases/download/", github.trim_matches('/'));
+    let tag = target
+        .path()
+        .strip_prefix(&prefix)
+        .and_then(|rest| rest.strip_suffix("/bundle.yiz"))
+        .filter(|t| !t.is_empty())
+        .ok_or_else(refused)?;
+    let tag = percent_decode(tag).ok_or_else(refused)?;
+    if tag == "latest" {
+        return Err(refused());
+    }
+    Ok(tag)
+}
+
+/// `%XX` escapes decoded; `None` for a malformed escape or a result that is not UTF-8.
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 // ── hash ──────────────────────────────────────────────────────────────────────
@@ -292,6 +410,49 @@ fn read_index_dims(dest: &Path) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const LATEST: &str = "https://github.com/acme/prop/releases/latest/download/bundle.yiz";
+
+    /// The tag GitHub's redirect names, absolute or relative, escaped or not (#2327).
+    #[test]
+    fn the_tag_is_read_from_the_redirect_to_a_tagged_release() {
+        for (location, tag) in [
+            (
+                "https://github.com/acme/prop/releases/download/v1.2.0/bundle.yiz",
+                "v1.2.0",
+            ),
+            ("/acme/prop/releases/download/v2/bundle.yiz", "v2"),
+            (
+                "/acme/prop/releases/download/release%2F2026-12/bundle.yiz",
+                "release/2026-12",
+            ),
+        ] {
+            assert_eq!(
+                tag_from_location(LATEST, location, "acme/prop").unwrap(),
+                tag,
+                "{location}"
+            );
+        }
+    }
+
+    /// A redirect anywhere else names no tag, and is refused rather than locked.
+    #[test]
+    fn a_redirect_to_anything_but_a_tagged_asset_is_refused() {
+        for location in [
+            "/acme/prop/releases/latest/download/bundle.yiz",
+            "/acme/other/releases/download/v1/bundle.yiz",
+            "/acme/prop/releases/download//bundle.yiz",
+            "/acme/prop/releases/tag/v1",
+            "/login?return_to=%2Facme%2Fprop",
+            "/acme/prop/releases/download/v%ZZ/bundle.yiz",
+        ] {
+            let e = tag_from_location(LATEST, location, "acme/prop").unwrap_err();
+            assert!(
+                e.to_string().contains("`acme/prop@<tag>`"),
+                "{location}: {e}"
+            );
+        }
+    }
 
     /// What `install_package` locks for a bundle `yidam bundle` wrote: its three nodes, not
     /// its three nodes and two class files (#1945). The bundle's own layout, unpacked.
