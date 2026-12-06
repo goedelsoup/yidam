@@ -114,6 +114,7 @@ re-deriving it.
 | [0081](0081-outbound-tls-prefers-a-hybrid-key-exchange.md) | I64 | Outbound TLS prefers a hybrid post-quantum key exchange | Draft |
 | [0082](0082-a-child-is-handed-an-allowlisted-environment.md) | I65 | A step or elector is handed an allowlisted environment (`pass_env`) | Implemented |
 | [0084](0084-a-step-counts-its-links.md) | I67 | A step counts its links (`#rel` and `#^rel` in a query step) | Implemented |
+| [0085](0085-a-change-is-read-at-two-revisions.md) | I68 | A change is read through a role at two revisions (`intersect diff`) | Draft |
 | [0086](0086-a-role-is-read-against-many-subjects.md) | I69 | A role is read against many subjects and collated (`intersect collate`) | Draft |
 
 ## Reading order
