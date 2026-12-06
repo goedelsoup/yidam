@@ -73,8 +73,9 @@ visible" (RFC-0004) is meaningless without a way to test conformance.
 
 Add a **`reports/` fixture family** under `yidam/sdks/parity/fixtures/reports/`, a sibling of the
 per-function fixtures, and make `mise run parity` diff every re-implementer's report output against
-it — exactly as the eight function fixtures are diffed today (`yidam/sdks/parity/README.md:44-62`;
-Rust runner `yidam/sdks/rust/tests/parity.rs:11-76`, Python `.../python/tests/parity/test_parity.py:9-42`).
+it — exactly as the eight function fixtures are diffed today
+([`yidam/sdks/parity/README.md:331`](../../yidam/sdks/parity/README.md#L331): *"`mise run parity` runs the fixture check
+before any SDK tests"*; Rust runner `yidam/sdks/rust/tests/parity.rs:11-76`, Python `.../python/tests/parity/test_parity.py:9-42`).
 
 Because a report takes a *corpus tree* rather than one string, each fixture is a **directory**, not
 a single TOML:
@@ -148,7 +149,8 @@ output shape (a new `kind`, a reordered column, a different open predicate) requ
 change *and* a `VERSION` bump *and* a same-PR update to every SDK implementation, exactly as a
 function-contract change does (`VERSIONING.md:68-73`). This is the precedent already set for the
 `embed_config` fixtures, which live under `fixtures/` and are versioned with parity but run by a
-dedicated task (`README.md:65-79`); `reports/` follows the same pattern.
+dedicated task ([`yidam/sdks/parity/README.md:468`](../../yidam/sdks/parity/README.md#L468): *"These fixtures are run by
+`mise run embed-parity`, not the default `parity` task"*); `reports/` follows the same pattern.
 
 ## Dependency on RFC-0002
 
@@ -215,7 +217,9 @@ obligation only for implementers claiming report parity.
   `s.lines().count()` over the on-disk file (`walk.rs:76-80`) — an artifact of YAML formatting, not
   graph semantics; a re-implementer that *generates* its corpus (BOSC does) cannot match it without
   byte-identical YAML. Leaning toward marking it **advisory/excluded** from the portable diff,
-  mirroring how byte spans are excluded from the function fixtures (`README.md:39-41`).
+  mirroring how byte spans are excluded from the function fixtures
+  ([`yidam/sdks/parity/README.md:230`](../../yidam/sdks/parity/README.md#L230): *"Span fields (`span`, byte offsets) are
+  intentionally excluded from fixtures."*).
 - **Which lint variants to freeze.** `default` / `--warn` / `--suggest` differ only in exit code and
   the extra `→ suggestion` line (`lint.rs:190-198`). Freeze all three, or freeze `default` plus a
   declared exit-code delta?
