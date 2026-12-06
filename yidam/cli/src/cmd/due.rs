@@ -239,6 +239,25 @@ impl State {
     }
 }
 
+/// One source record past its TTL, and the nodes resting on it.
+///
+/// The catalog clock's row. An expired record nothing cites and one under forty claims are the
+/// same count of one, and only the second is this week's work (#2299).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Expired {
+    /// Repo-relative path of the entry, as the clock's `detail` names the worst one.
+    pub entry: String,
+    /// Days past its TTL. Always positive: an entry inside its TTL has no row.
+    pub overdue_days: i64,
+    /// The nodes citing the entry, repo-relative and sorted — `catalog-audit`'s `cited_by`,
+    /// from the same read. Empty when nothing cites it, and serialized either way: a consumer
+    /// reads "cited by nothing" as a list of none, not as a key that went missing.
+    pub cited_by: Vec<String>,
+}
+
+/// The nodes citing each catalog entry, keyed by the entry's normalized path.
+type Citing = std::collections::HashMap<std::path::PathBuf, Vec<String>>;
+
 /// One clock: what it measures, what this corpus said about it, and what it found.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Clock {
@@ -282,6 +301,14 @@ pub struct Clock {
     /// this read already holds. The other clocks name a command that prints its own list.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub subjects: Vec<String>,
+    /// The source records past their TTL, each with the nodes citing it. Omitted when empty.
+    ///
+    /// Only `catalog` fills it, and beside [`Self::subjects`] rather than in it: those lines
+    /// are what `cycle` hands an act as its targets, and on this clock they are the pinned
+    /// files to re-read. Most-cited first, then most overdue, then by path — the record forty
+    /// claims rest on sorts above the one nothing does.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub expired: Vec<Expired>,
 }
 
 impl Clock {
@@ -312,6 +339,7 @@ impl Clock {
             actor: None,
             record: None,
             subjects: Vec::new(),
+            expired: Vec::new(),
         }
     }
 
@@ -565,11 +593,16 @@ fn clock_index(root: &Path, after: Option<usize>, can_build: bool) -> Clock {
 /// recorded only at the origin. Every age here is computed from what is
 /// recorded — the entry's `retrieved:`, or the commit that last touched its file. An expiry
 /// does not claim the upstream changed. It claims nobody has looked.
-fn clock_catalog(
+///
+/// **Each expired record carries the nodes citing it**, from `citing` — the read
+/// `catalog-audit` reports as `cited_by`. It is asked for only once something has expired, so
+/// a corpus with nothing past its TTL walks nothing for this.
+fn clock_catalog<'a>(
     root: &Path,
     deps: &crate::deps::TonpaConfig,
     default_ttl: Option<u32>,
     today: i64,
+    citing: impl FnOnce() -> &'a Citing,
 ) -> Clock {
     const Q: &str = "Have any source records aged past their TTL?";
     let dir = yidam_catalog_dir(root);
@@ -670,13 +703,14 @@ fn clock_catalog(
         said.push(format!("{} pinned read(s) changed", pins.changed.len()));
     }
     let owed = expired.len() + pins.changed.len();
-    let clock = Clock::new(
+    let mut clock = Clock::new(
         Clock::CATALOG,
         Q,
         State::Due,
         format!("{}; {measured}", said.join(", ")),
     )
     .at(interval);
+    clock.expired = expired_rows(root, &expired, citing);
     if pins.changed.is_empty() {
         return clock.owing(
             owed,
@@ -695,6 +729,43 @@ fn clock_catalog(
     let mut clock = clock.owing(owed, remedy, Actor::Person);
     clock.subjects = pins.changed.iter().map(|c| c.line()).collect();
     clock
+}
+
+/// Each expired entry beside the nodes citing it, most-cited first.
+///
+/// The key is the one [`crate::cmd::catalog::audit`] looks an entry up by: its absolute path,
+/// normalized. An [`Age`](crate::cmd::lint::ttl::Age) names its entry repo-relative, so it is
+/// joined to `root` first — looked up as written, every entry would read as cited by nothing.
+fn expired_rows<'a>(
+    root: &Path,
+    expired: &[&crate::cmd::lint::ttl::Age],
+    citing: impl FnOnce() -> &'a Citing,
+) -> Vec<Expired> {
+    if expired.is_empty() {
+        return Vec::new();
+    }
+    let citing = citing();
+    let mut rows: Vec<Expired> = expired
+        .iter()
+        .map(|age| {
+            let mut cited_by = citing
+                .get(&crate::corpus::normalize(&root.join(&age.entry)))
+                .cloned()
+                .unwrap_or_default();
+            cited_by.sort();
+            Expired {
+                entry: age.entry.clone(),
+                overdue_days: age.overdue_days().unwrap_or_default(),
+                cited_by,
+            }
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        (b.cited_by.len(), b.overdue_days)
+            .cmp(&(a.cited_by.len(), a.overdue_days))
+            .then_with(|| a.entry.cmp(&b.entry))
+    });
+    rows
 }
 
 /// How long has a question gone unanswered?
@@ -911,14 +982,15 @@ fn clock_phases(rows: &[crate::cmd::phases::PhaseRow], after: Option<u32>, today
 /// whether any claim resting on them did — a feed that re-serialized its whitespace is a new
 /// version here. That is the reason this is a clock and not a lint finding: the node is owed a
 /// look, and is not wrong.
-fn clock_superseded(
+fn clock_superseded<'a>(
     root: &Path,
     deps: &crate::deps::TonpaConfig,
     after: Option<u32>,
     today: i64,
+    citing: impl FnOnce() -> &'a Citing,
 ) -> Clock {
     const Q: &str = "Does a node cite a source it read before its latest version?";
-    let read = crate::cmd::catalog::superseded::read(root, deps);
+    let read = crate::cmd::catalog::superseded::read(root, deps, citing);
     let nodes: usize = read.superseded.iter().map(|s| s.nodes.len()).sum();
 
     let mut measured = match read.versioned {
@@ -1265,14 +1337,19 @@ fn read_clocks_given(
     // read is the one it holds, and no clock reads the file again on its own (#2318).
     let ttl = cfg.catalog.ttl_days;
     let cfg = &cfg.due;
+    // Two clocks ask which nodes cite an entry, and the answer is one walk of the corpus.
+    // Read on the first that needs it, and by neither where nothing has expired and no entry
+    // holds a second version.
+    let cited = std::cell::OnceCell::new();
+    let citing = || cited.get_or_init(|| crate::cmd::catalog::superseded::citing_nodes(root));
     let mut clocks = vec![
         // The one place the build fact is read. See [`clock_index`] for why it is an argument
         // and not a `cfg!` inside the function.
         clock_index(root, cfg.index_after, cfg!(feature = "vector-read")),
-        clock_catalog(root, &deps, ttl, today),
+        clock_catalog(root, &deps, ttl, today, citing),
         clock_questions(root, cfg.questions_after),
         clock_phases(phases, cfg.phases_after, today),
-        clock_superseded(root, &deps, cfg.superseded_after, today),
+        clock_superseded(root, &deps, cfg.superseded_after, today, citing),
         clock_asks(root, &deps, cfg.asks_after, today),
         // The cache is the machine's, resolved from the environment passed in, so a
         // test reads a scratch directory and never a developer's real one. A cache that cannot
@@ -1376,6 +1453,29 @@ pub(crate) fn render(report: &DueReport, root: &Path) -> String {
                 "",
                 "",
                 c.subjects.len() - SUBJECTS_SHOWN
+            );
+        }
+        // After the pinned files, which are the lines the remedy's "each file below" means.
+        // A count and not the names: one record can sit under forty nodes, and the row's job
+        // is to say which expiry is work. The names are a request, as every list here is.
+        for row in c.expired.iter().take(SUBJECTS_SHOWN) {
+            let cited = match row.cited_by.len() {
+                0 => "nothing".to_string(),
+                n => format!("{n} node(s)"),
+            };
+            let _ = writeln!(
+                out,
+                "  {:<5} {:<10}   {} — {} day(s) past, cited by {cited}",
+                "", "", row.entry, row.overdue_days
+            );
+        }
+        if c.expired.len() > SUBJECTS_SHOWN {
+            let _ = writeln!(
+                out,
+                "  {:<5} {:<10}   … and {} more (`--format json` lists every one)",
+                "",
+                "",
+                c.expired.len() - SUBJECTS_SHOWN
             );
         }
         // A decline prints where to read why. Without it the row says only that somebody

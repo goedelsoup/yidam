@@ -2731,6 +2731,17 @@ const UNREACHED: &[(&str, &str)] = &[
         "`cycle`'s owed half is `due`'s clocks through `due`'s reader — see `clocks[].subjects`",
     ),
     (
+        "clocks[].expired",
+        "the `catalog` clock carries its expired rows only when `due`, which needs a `[catalog] \
+         ttl_days` this fixture does not declare — and declaring one moves `status.json`'s \
+         `catalog_expired` and every lint golden with it. `due/tests.rs` builds the two-expired \
+         case, and tests/suite/due.rs stages the TTL and reads the rows through the binary",
+    ),
+    (
+        "owed[].expired",
+        "`cycle`'s owed half is `due`'s clocks through `due`'s reader — see `clocks[].expired`",
+    ),
+    (
         "extracted[].commit.sha",
         "the golden is a `--dry-run`, which commits nothing, against the fixture every other \
          golden reads — the committed arm is tests/suite/catalog_extract.rs, end to end",
