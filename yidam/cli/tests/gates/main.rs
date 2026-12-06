@@ -71,6 +71,7 @@ mod prelude_rules_and_evidence;
 mod primitive_colours;
 mod publish_guard;
 mod quality_surface;
+mod readme;
 mod recorded_output;
 mod repo_walks;
 mod root_decisions;

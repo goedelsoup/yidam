@@ -1,4 +1,4 @@
-//! Five journeys: a person's afternoon with the binary, one command after another over one
+//! Six journeys: a person's afternoon with the binary, one command after another over one
 //! repository, asserted on what each step left behind (#2140, part of #2138).
 //!
 //! Every other test in the suite is one stage. A defect that lives in the hand-off between two
@@ -9,6 +9,7 @@
 //! | journey | tag | over |
 //! |---|---|---|
 //! | first run, `init` to `export` | smoke | a corpus `init` writes |
+//! | the first corpus, as the README prints it | smoke | a corpus `init` writes, untouched |
 //! | a real bootstrap, by `clone` and `overlay` | full | the template checkout, and a repository of a person's own |
 //! | a shared vault, two clones | full | `examples/journalism`, the one example whose catalog names artifacts |
 //! | three rounds of the cycle | full | `examples/streamflow` |
@@ -28,6 +29,59 @@ fn write(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
+}
+
+// ── 0. the first corpus, as the README prints it ─────────────────────────────────────────
+
+/// The four commands `README.md` and `docs/quickstart.md` give a newcomer, and the two lines
+/// both say the gate prints (#2268, #2272).
+///
+/// The journey below this one goes over the same start and then leaves it: it names classes
+/// and edits what `init` wrote. A reader of the README has done neither, so what they see is
+/// what a bare `init` leaves behind, and both files quote it. This runs exactly that and holds
+/// each file to the output, so a change to either summary line fails here and not in front of
+/// someone on their first command. `gates/readme.rs` holds where the path sits in each file.
+#[test]
+fn journey_smoke_the_first_corpus_the_readme_prints_passes_its_gate() {
+    let mut j = Journey::over(Scratch::empty(), "a new repository");
+
+    j.git(&["init", "-q"]);
+    j.git(&["config", "user.name", "First Corpus"]);
+    j.git(&["config", "user.email", "first-corpus@example.invalid"]);
+    j.ok(&["init"]);
+    let checked = j.ok(&["graph-check"]).stdout;
+    let linted = j.ok(&["lint"]).stdout;
+
+    for (command, printed) in [("graph-check", &checked), ("lint", &linted)] {
+        let lines: Vec<&str> = printed.lines().filter(|l| !l.trim().is_empty()).collect();
+        j.expect(
+            lines.len() == 1,
+            &format!(
+                "`yidam {command}` over a bare `init` prints one line, which is what the \
+                 README and the quickstart each show for it"
+            ),
+        );
+        for rel in ["README.md", "docs/quickstart.md"] {
+            let text = std::fs::read_to_string(common::repo_root().join(rel)).unwrap();
+            // The quickstart shows the line as a comment under the command that prints it.
+            let shown = text
+                .lines()
+                .any(|l| l.trim().trim_start_matches("# ") == lines[0].trim());
+            j.expect(
+                shown,
+                &format!(
+                    "{rel} shows what `yidam {command}` prints over a bare `init`, as a line \
+                     of its own: {:?}",
+                    lines[0]
+                ),
+            );
+        }
+    }
+
+    // The fourth line the README gives: its subject is one the commit vocabulary accepts.
+    j.git(&["add", "-A"]);
+    j.git(&["commit", "-q", "-m", "genesis: my-domain"]);
+    j.ok(&["lint", "--commits"]);
 }
 
 // ── 1. first run ─────────────────────────────────────────────────────────────────────────

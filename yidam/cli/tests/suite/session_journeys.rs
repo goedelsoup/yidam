@@ -272,10 +272,128 @@ impl Drop for Mcp {
     }
 }
 
+/// A commit id as either side of the comparison below writes one: seven or forty hex digits
+/// standing alone. Each run of the journey makes its own commits, so the ids in the README are
+/// the ids of the run it was cut from and of no other.
+fn without_commit_ids(line: &str) -> String {
+    let mut out = String::new();
+    let mut run = String::new();
+    let mut before: Option<char> = None;
+    let flush = |run: &mut String, out: &mut String, before: Option<char>, after: Option<char>| {
+        let alone =
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric);
+        if alone && matches!(run.len(), 7 | 40) {
+            out.push_str("<id>");
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+    };
+    let mut prev: Option<char> = None;
+    for c in line.chars() {
+        if c.is_ascii_digit() || ('a'..='f').contains(&c) {
+            if run.is_empty() {
+                before = prev;
+            }
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out, before, Some(c));
+            out.push(c);
+        }
+        prev = Some(c);
+    }
+    flush(&mut run, &mut out, before, None);
+    out
+}
+
+/// The fenced block `README.md` marks as cut from `journey`'s transcript.
+fn readme_session(journey: &str) -> Vec<String> {
+    let readme = std::fs::read_to_string(common::repo_root().join("README.md")).unwrap();
+    let marker = format!("<!-- session: {journey} -->");
+    let mut after = readme.lines().skip_while(|l| l.trim() != marker).skip(1);
+    assert!(
+        after.next().is_some_and(|l| l.starts_with("```")),
+        "README.md has no fenced block directly under `{marker}`. The marker is how the \
+         session the README shows is found, and held to this journey (#2098)."
+    );
+    after
+        .take_while(|l| !l.starts_with("```"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Hold the session `README.md` shows to the transcript it says it was cut from.
+///
+/// Every line shown has to be a line this run printed, in the order it printed them. A line
+/// that opens with `~` or `$` is a step, and has to be a step's label whole. Any other line is
+/// output, and `…` in it is a cut: the pieces between the cuts have to occur, in order, within
+/// one line of output; a line with no cut has to be a line of output whole. Commit ids are
+/// compared as ids, not as digits ([`without_commit_ids`]). On a line that is not one, this
+/// answers with the line.
+fn shown_in_transcript(shown: &[String], transcript: &str) -> Result<(), String> {
+    let steps = shown
+        .iter()
+        .filter(|l| l.trim_start().starts_with(['~', '$']))
+        .count();
+    // Without a floor, a README that kept the marker over an empty block would pass.
+    if shown.len() < 8 || steps < 4 {
+        return Err(format!(
+            "the session README.md shows is {} line(s) with {steps} step(s) among them; it was \
+             eleven lines and six steps when this was written, and a block cut down to \
+             nothing would otherwise be held to nothing",
+            shown.len()
+        ));
+    }
+    let printed: Vec<String> = transcript.lines().map(without_commit_ids).collect();
+    // A step as the transcript writes it: `[7] ~ propose  → exit 0, 0.02s`.
+    let label = |line: &str| -> Option<String> {
+        let rest = line.strip_prefix('[')?.split_once("] ")?.1;
+        Some(rest.rsplit_once("  → exit ")?.0.to_string())
+    };
+    let mut at = 0;
+    for line in shown {
+        let want = without_commit_ids(line.trim());
+        let found = printed.iter().enumerate().skip(at).find(|(_, p)| {
+            if want.starts_with(['~', '$']) {
+                label(p).is_some_and(|l| l == want)
+            } else if want.contains('…') {
+                let mut rest = p.as_str();
+                want.split('…')
+                    .map(str::trim)
+                    .filter(|piece| !piece.is_empty())
+                    .all(|piece| match rest.find(piece) {
+                        Some(i) => {
+                            rest = &rest[i + piece.len()..];
+                            true
+                        }
+                        None => false,
+                    })
+            } else {
+                p.trim() == want
+            }
+        });
+        match found {
+            Some((i, _)) => at = i + 1,
+            None => {
+                return Err(format!(
+                    "README.md shows a line this session did not print, or printed earlier \
+                     than the line shown above it:\n\n  {}\n\nThe block under the \
+                     `<!-- session: … -->` marker is cut from this transcript; cut it again \
+                     from the one below (#2098).",
+                    line.trim()
+                ))
+            }
+        }
+    }
+    Ok(())
+}
+
 /// An agent's session against a corpus that declares `act`, scripted call by call.
 ///
 /// The calls are literal, so the run is the same every time: the transcript the journey prints
-/// (`YIDAM_JOURNEY_TRANSCRIPT=1`) is the one #2098 wants shown. The corpus is the contract's own
+/// (`YIDAM_JOURNEY_TRANSCRIPT=1`) is the one #2098 wants shown, and `README.md` shows lines cut
+/// from it. The journey's last act is to hold those lines to the transcript it has just made.
+/// The corpus is the contract's own
 /// `corpus-acting`: two `concept` nodes and one catalog source whose TTL ran out in 2020, which
 /// is the one thing `propose` has to say about it.
 ///
@@ -525,6 +643,14 @@ fn journey_smoke_an_agent_session_writes_a_proposal_is_refused_and_reconnects() 
             == 1,
         "the session left exactly one proposal branch behind",
     );
+
+    // What README.md shows of this session is what this session printed.
+    let shown = readme_session(
+        "journey_smoke_an_agent_session_writes_a_proposal_is_refused_and_reconnects",
+    );
+    if let Err(why) = shown_in_transcript(&shown, &j.transcript()) {
+        j.fail(&why);
+    }
 }
 
 // ── 2. an HTTP session ────────────────────────────────────────────────────────────────────
