@@ -25,8 +25,8 @@ no options at all are marked *(no flags)*.
 
 **`--root <DIR>` names the corpus to read.** Every command that reads one takes it. So do
 the generators that refresh a README block, and the builds that write under `.yidam/`.
-`YIDAM_ROOT` supplies it when the flag is absent, and the flag wins when both are given. An empty
-`YIDAM_ROOT` counts as unset. Without either, `yidam` finds a repository with
+`YIDAM_ROOT` supplies it when the flag is absent, and the flag wins when both are given. Its
+empty rule is in [the reference](configuration.md#corpus-and-runtime). Without either, `yidam` finds a repository with
 `git rev-parse --show-toplevel` from wherever the process started, which makes the working
 directory load-bearing. It takes the corpus directory or any directory inside one. The `root`
 field of every JSON report says which one was resolved.

@@ -366,6 +366,8 @@ mise run yidam-vendor-update           # re-vendor and re-pin to the newest cli/
 YIDAM_REF=v0.2.0 mise run yidam-vendor-update   # target a tag or branch
 ```
 
+[`YIDAM_REF`](configuration.md#install-and-tooling) is in the environment reference.
+
 This re-vendors `.yidam/.vendor/prelude/` and rewrites `.yidam.toml`. It does not touch domain
 content. Upgrading the *binary* is a separate act on a separate release train — see
 [Versioning and releases](versioning.md).

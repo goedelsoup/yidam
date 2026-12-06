@@ -115,7 +115,7 @@ runs read-only commands and writes nothing.
 prints the install line rather than failing as a dead server. If `yidam` lives off `PATH`, set
 `YIDAM_BIN` to it.
 
-**One corpus can be served to every project.** Set `YIDAM_ROOT` to it, in your shell or in Claude
+**One corpus can be served to every project.** Set [`YIDAM_ROOT`](configuration.md#corpus-and-runtime) to it, in your shell or in Claude
 Code's settings `env`. The launcher then serves that corpus wherever a session opens. A
 subdirectory of a corpus serves that corpus, as it does for `yidam status`. The launcher
 refuses, naming the variable, if no `.yidam/` is at or above it. Without the variable it serves
@@ -269,7 +269,7 @@ capability block, and the `absence` and `degraded` fields. Only the framing diff
 | | |
 |---|---|
 | `--bind` | `127.0.0.1`. A server on `0.0.0.0` is reachable by anything on the network, and this one asks no one who they are. Any address off loopback prints a warning at startup, naming every tool it exposes. It takes an IP address, not a name: `::1` and `::` work, and `localhost` is refused. |
-| `YIDAM_SERVE_TOKEN` or `--token-file` | Unset. Set one, and every request must carry `Authorization: Bearer <token>`. |
+| [`YIDAM_SERVE_TOKEN`](configuration.md#corpus-and-runtime) or `--token-file` | Unset. Set one, and every request must carry `Authorization: Bearer <token>`. |
 | `--allow-origin` | Empty. A request carrying an `Origin` header is refused unless you name it; one carrying none — `curl`, and every server-to-server client — passes. |
 
 The `Origin` rule is the MCP spec's defence against DNS rebinding. That is where a page on some
