@@ -121,8 +121,8 @@ yidam vocabulary --check "fix(cli): …" # check a subject before the commit exi
 yidam lint --commits --range main..HEAD
 ```
 
-The subject line convention here is a conventional-commit prefix followed by a clause naming the
-actual defect or change, not a summary of the diff. `git log` is the best guide.
+A subject line here is one verb from that list, alone and with no `(scope)`, then a colon and a
+clause naming the actual defect or change, not a summary of the diff. `git log` is the best guide.
 
 ## Repository layout
 
