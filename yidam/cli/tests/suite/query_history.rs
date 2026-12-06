@@ -853,3 +853,48 @@ fn the_divergence_note_is_about_head_and_not_about_the_working_tree() {
         "an uncommitted ontology edit changed a claim about HEAD"
     );
 }
+
+/// A yidam root below the top of its repository, as every host under `examples/` is (#2338).
+///
+/// `ls-tree --full-tree` read the `.yidam/corpus` pathspec from the top of the repository
+/// whatever `--root` said, so in `examples/cloud-inventory` `--at HEAD` answered with an empty
+/// corpus at exit 0. A corpus sits at the top here too, so a listing read from the wrong place
+/// answers with the wrong node rather than none, and the comparison names it.
+#[test]
+fn a_root_below_the_top_of_its_repository_is_read_at_a_commit() {
+    let tmp = repo();
+    let top = tmp.path();
+    write(top, ".yidam/corpus/gage.ont.yml", "class: gage\n");
+    write(
+        top,
+        ".yidam/corpus/gage/decoy.yml",
+        "class: gage\nlabel: D\n",
+    );
+    let host = top.join("examples/host");
+    write(&host, ".yidam/corpus/gage.ont.yml", "class: gage\n");
+    write(
+        &host,
+        ".yidam/corpus/gage/canyon.yml",
+        "class: gage\nlabel: C\n",
+    );
+    write(
+        &host,
+        ".yidam/corpus/gage/valley.yml",
+        "class: gage\nlabel: V\n",
+    );
+    git(top, &["add", "-A"]);
+    git(top, &["commit", "-qm", "chore: genesis — nested"]);
+
+    let at = |extra: &[&str]| {
+        let mut args = vec!["gage", "--root", "examples/host"];
+        args.extend_from_slice(extra);
+        ids(&json(top, &args))
+    };
+    let now = at(&[]);
+    assert_eq!(now.len(), 2, "the live read is the control: {now:?}");
+    assert_eq!(
+        at(&["--at", "HEAD"]),
+        now,
+        "`--at HEAD` on a clean tree read another corpus than the root's"
+    );
+}

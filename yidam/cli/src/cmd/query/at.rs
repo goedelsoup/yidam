@@ -204,10 +204,16 @@ struct Entry {
 /// left the corpus. `--at HEAD` on a clean tree stopped being the identity, with no diagnostic
 /// and at exit 0. `-z` terminates records with NUL and never quotes.
 ///
+/// **No `--full-tree`, because the root need not be the top of the repository (#2338).** With
+/// it the pathspec is read from the top, so a root at `examples/cloud-inventory` listed
+/// nothing and `--at HEAD` answered with an empty corpus at exit 0. Without it git runs in the
+/// root, reads the pathspec from there and names each path from there too, which is the
+/// root-relative form [`is_instance`] tests.
+///
 /// [`is_instance`]: crate::cmd::lint::history::is_instance
 fn tree(root: &Path, commit: &str) -> Result<Vec<Entry>> {
     let out = crate::git::Git::new(root)
-        .args(["ls-tree", "-r", "--full-tree", "-z"])
+        .args(["ls-tree", "-r", "-z"])
         .rev(commit)
         .paths([".yidam/corpus"])
         .output()?;
