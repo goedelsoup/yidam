@@ -1,4 +1,4 @@
-//! `yidam due` — the eight clocks, read together, on a schedule.
+//! `yidam due` — the nine clocks, read together, on a schedule.
 //!
 //! Four clocks existed in a derived repository and nothing read them as a set: index
 //! staleness, a catalog entry's TTL, how long a question has gone unanswered, and how long a
@@ -21,6 +21,10 @@
 //! The eighth is the template's (#1511): how many releases its origin has cut past this
 //! repository's pin. `.yidam.toml` recorded a commit and a date, and a date cannot tell a quiet
 //! upstream from a stale pin. It is the one clock that reads the network, once.
+//!
+//! The ninth reads a date a node carries (RFC-0090, #2297): a renewal, a filing, a review. The
+//! other eight measure ages the repository keeps about itself, and a date about the world was
+//! a property nothing compared with today. `query` takes a literal date and has no clock.
 //!
 //! A practice is not performed because you suspect something. It is performed because it is
 //! time, and nothing here said it was time.
@@ -50,7 +54,8 @@
 //! entry or as `[catalog] ttl_days`. This command reads it there rather than restating it.
 //! The other six are `[due]` keys, absent by default, and a clock with no interval reports
 //! what it measured and calls nothing due. The seventh's declaration is not an interval but a
-//! universe — `[[due.coverage]]` — and with none declared it is unset in the same way.
+//! universe — `[[due.coverage]]` — and with none declared it is unset in the same way. The
+//! ninth's is a window, `[[due.dates]]`, and it is unset the same way again.
 //!
 //! # What discharges a clock, checked rather than assumed
 //!
@@ -68,8 +73,9 @@
 //! | asks | A person reading the far side at its new pin, then marking the ask `answered` or moving its `pin:`. Whether a corpus answered a question is a reading of its text. |
 //! | coverage | A person adding an instance per missing member, or narrowing the universe. Whether a listed bill belongs in this corpus is scope, which is a judgement. |
 //! | template | A person re-vendoring with `mise run yidam-vendor-update`. A release can change the commit vocabulary or a check's severity, and whether to take it now is a judgement. |
+//! | dates | A person doing what the date names, then committing the date it moves to. A drafted bump would discharge the clock with no renewal made. |
 //!
-//! One of eight. That is the honest surface, and the remedy column says so per clock rather
+//! One of nine. That is the honest surface, and the remedy column says so per clock rather
 //! than this command growing a `--propose` that would shell into a command a reader can run.
 
 use anyhow::Result;
@@ -271,9 +277,9 @@ pub struct Clock {
     /// What is owed, one line each, on a [`State::Due`] clock whose remedy is an act per
     /// subject. Omitted when empty.
     ///
-    /// Only `superseded` fills it. Its remedy is a re-read of particular nodes, and a count with
-    /// no names would send a reader to reconstruct from history the list this read already
-    /// holds. The other clocks name a command that prints its own list.
+    /// `superseded`, `coverage` and `dates` fill it. Each one's remedy is an act on particular
+    /// nodes or members, and a count with no names would send a reader to reconstruct the list
+    /// this read already holds. The other clocks name a command that prints its own list.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub subjects: Vec<String>,
 }
@@ -287,6 +293,7 @@ impl Clock {
     const ASKS: &'static str = "asks";
     const COVERAGE: &'static str = "coverage";
     const TEMPLATE: &'static str = "template";
+    const DATES: &'static str = "dates";
 
     fn new(
         id: &'static str,
@@ -443,7 +450,7 @@ impl DueReport {
     }
 }
 
-// ── the eight clocks ─────────────────────────────────────────────────────────
+// ── the nine clocks ──────────────────────────────────────────────────────────
 
 /// Is the index built against the corpus as it stands?
 ///
@@ -553,7 +560,7 @@ fn clock_index(root: &Path, after: Option<usize>, can_build: bool) -> Clock {
 /// where it already lived. Reading it from a `[due]` key instead would be a second place to
 /// set one number.
 ///
-/// **No network, and none is possible from here.** That is true of seven clocks; the
+/// **No network, and none is possible from here.** That is true of eight clocks; the
 /// template's is the exception, because the releases it counts are cut after the pin and are
 /// recorded only at the origin. Every age here is computed from what is
 /// recorded — the entry's `retrieved:`, or the commit that last touched its file. An expiry
@@ -1183,7 +1190,7 @@ fn clock_coverage(
 /// Read every clock against `root`.
 ///
 /// `today` is passed rather than read, so a report over a fixture is the same report
-/// tomorrow. Four of these clocks count days, and a wall-clock feature whose own tests depend
+/// tomorrow. Five of these clocks count days, and a wall-clock feature whose own tests depend
 /// on the day they run is the failure the argument in `lint::today_iso` describes.
 /// A decline is applied **after** the clock is read, never instead of reading it, so a
 /// declined clock still reports what it measured. That is [`State::Undeclared`]'s rule and it
@@ -1286,6 +1293,8 @@ fn read_clocks_given(
         cfg.declined.contains_key(Clock::TEMPLATE),
         list,
     ));
+    // Last, after the row that may be absent, so the eight before it keep their order.
+    clocks.push(dates::clock(root, &cfg.dates, today));
     Ok(clocks
         .into_iter()
         .map(|c| match cfg.declined.get(c.id) {
@@ -1453,6 +1462,7 @@ impl DueArgs {
 }
 
 mod coverage;
+mod dates;
 mod template;
 
 #[cfg(test)]

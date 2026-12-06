@@ -611,6 +611,60 @@ fn a_push_is_admitted_once_and_the_landers_own_push_is_not() {
     assert!(s(&after["because"]).contains("nothing is owed"), "{after}");
 }
 
+/// RFC-0090. A watched date is owed from the first day of its window until a person commits
+/// the date it moves to, and no step of a run makes that commit. So a corpus owing nothing
+/// but a date is not admitted, or every tick of that window would run it again.
+#[test]
+fn a_date_inside_its_window_is_owed_to_a_person_and_admits_no_run() {
+    let c = Cluster::new();
+    c.push_to_main("add: an obligation whose renewal has lapsed", |root| {
+        let corpus = root.join(".yidam/corpus");
+        std::fs::write(
+            corpus.join("obligation.ont.yml"),
+            "class: obligation\nlabel: Obligation\nproperties:\n  - name: renews\n    type: date\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(corpus.join("obligation")).unwrap();
+        std::fs::write(
+            corpus.join("obligation/lease.yml"),
+            "class: obligation\nlabel: Lease\nproperties:\n  renews: 2000-01-01\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".yidam/config.toml"),
+            "[[due.dates]]\nclass = \"obligation\"\nproperty = \"renews\"\nwithin = 90\n",
+        )
+        .unwrap();
+    });
+    // Whatever the push left for a run to do, done: what is owed after it is the date alone.
+    run_admitted(&c, c.admit()["stale"].as_array().unwrap());
+
+    // The clock is due at the tip admission reads.
+    c.sync();
+    let (stdout, stderr, code) = c.yidam_in(&c.e.path(), &["due", "--format", "json"]);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let due: Value = serde_json::from_str(&stdout).unwrap();
+    let dates = due["clocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|clock| clock["id"] == "dates")
+        .expect("a dates clock");
+    assert_eq!(dates["state"], "due", "{dates}");
+
+    let admission = c.admit();
+    assert_eq!(
+        admission["owed"],
+        json!([]),
+        "admission counted a clock no run discharges: {admission}"
+    );
+    assert_eq!(admission["admitted"], false, "{admission}");
+    assert!(
+        s(&admission["because"]).contains("nothing is owed"),
+        "{admission}"
+    );
+}
+
 // ── the boundary ──────────────────────────────────────────────────────────────
 
 fn set_mode_recursively(dir: &Path, dir_mode: u32, file_mode: u32) {

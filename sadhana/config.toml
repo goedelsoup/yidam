@@ -82,12 +82,22 @@
 # matches = "^(HB|SB|HJR|SJR)\\b"
 # scope = { relationship = "introduced-in", target = "general-assembly/136th-general-assembly.yml" }
 
+# A date a node carries about the world — a renewal, a filing, an expiry — and how many days
+# ahead to look. `class` is a class this corpus defines and `property` a property declared
+# `type: date` on it. A node whose date is on or before today plus `within` is owed, and a
+# date already past stays owed: only a commit moving it, removing it or ending the instance
+# discharges it. A person's to see to, and never a reason for a cluster run.
+# [[due.dates]]
+# class = "obligation"
+# property = "renews"
+# within = 90
+
 # Clocks this corpus examined and does not want, each naming the record that argues it.
 # Unset and declined are different states and only one of them was a choice: without this,
 # a corpus that considered a vector index and chose against it reports identically to one
 # that has never heard of it, and the only remedy `due` can offer the first is to declare an
 # interval for work nobody intends. The key is the clock's id — `index`, `catalog`,
-# `questions`, `phases`, `superseded`, `asks`, `coverage`, `template` — and the value is a record in `.yidam/decisions/`,
+# `questions`, `phases`, `superseded`, `asks`, `coverage`, `template`, `dates` — and the value is a record in `.yidam/decisions/`,
 # by its `id:` or its file stem. The record is required: a decline naming one this repository does not hold
 # is not honoured, and `due` says so rather than going quiet.
 # [due.declined]

@@ -50,6 +50,10 @@ pub(super) fn admit_in(root: &Path) -> Result<Admission> {
     // performs, so admitting on it would admit the same corpus on every tick until a person
     // re-vendored (#1511). So it is left out, and its origin is never read from here: an
     // admission depends on the corpus's remote, not on the template's.
+    //
+    // Nor is the dates clock (RFC-0090). A watched date is owed for its whole window, and
+    // what moves it is a person's commit after the act it names. No step of a run does that,
+    // so admitting on it would admit on every tick from the window's first day to the commit.
     let owed: Vec<String> = crate::cmd::due::read_clocks_with(
         root,
         &cfg,
@@ -58,7 +62,7 @@ pub(super) fn admit_in(root: &Path) -> Result<Admission> {
         |_, _| None,
     )?
     .into_iter()
-    .filter(|c| c.state == State::Due && c.id != "template")
+    .filter(|c| c.state == State::Due && !matches!(c.id, "template" | "dates"))
     .map(|c| c.id.to_string())
     .collect();
 

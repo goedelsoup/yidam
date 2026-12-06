@@ -207,6 +207,7 @@ fn the_json_report_carries_the_envelope_and_every_clock() {
             "asks",
             "catalog",
             "coverage",
+            "dates",
             "index",
             "phases",
             "questions",
@@ -328,9 +329,9 @@ fn a_declined_clock_reaches_the_json_as_its_own_state_and_is_not_owed() {
     // Three clocks remain due, and the declined one is neither owed nor counted as unset.
     assert_eq!(v["due"], 3, "{}", serde_json::to_string_pretty(&v).unwrap());
     assert_eq!(v["declined"], 1);
-    // `coverage` is the one left unset: it is declared by a universe, not an interval, and
-    // this fixture declares none.
-    assert_eq!(v["undeclared"], 1);
+    // `coverage` and `dates` are the two left unset: one is declared by a universe and the
+    // other by a window, not an interval, and this fixture declares neither.
+    assert_eq!(v["undeclared"], 2);
     assert_eq!(v["unknown_declines"].as_array().unwrap().len(), 0);
 
     // And `--strict` still reads the decline as settled rather than as something owed.
@@ -341,10 +342,72 @@ fn a_declined_clock_reaches_the_json_as_its_own_state_and_is_not_owed() {
         "{}",
         text.stdout
     );
-    // One clock is unset — `coverage`, which this fixture gives no universe — and the
-    // declined `index` must not be counted beside it.
+    // Two clocks are unset — `coverage`, which this fixture gives no universe, and `dates`,
+    // which it gives no window — and the declined `index` must not be counted beside them.
     assert!(
-        text.stdout.contains("1 clock(s) have no interval declared"),
+        text.stdout.contains("2 clock(s) have no interval declared"),
+        "{}",
+        text.stdout
+    );
+}
+
+/// The dates clock end to end, on the real clock (RFC-0090, #2297).
+///
+/// The unit tests pin `today`; the binary reads it. So the two dates here are ones no run of
+/// this test can move across a window: one lapsed in 2000, and one in a year the window will
+/// not reach. Membership is asserted and no day count is, for the same reason.
+#[test]
+fn the_dates_clock_names_a_node_inside_its_window_and_not_one_outside() {
+    let tmp = stage();
+    let root = tmp.path();
+    std::fs::write(
+        root.join(".yidam/corpus/obligation.ont.yml"),
+        "class: obligation\nlabel: Obligation\nproperties:\n  - name: renews\n    type: date\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join(".yidam/corpus/obligation")).unwrap();
+    for (stem, renews) in [("lapsed", "2000-01-01"), ("far", "9999-01-01")] {
+        std::fs::write(
+            root.join(format!(".yidam/corpus/obligation/{stem}.yml")),
+            format!("class: obligation\nlabel: {stem}\nproperties:\n  renews: {renews}\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[[due.dates]]\nclass = \"obligation\"\nproperty = \"renews\"\nwithin = 90\n",
+    )
+    .unwrap();
+
+    let v = json(root);
+    let dates = v["clocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "dates")
+        .expect("a dates clock");
+    assert_eq!(dates["state"], "due", "{dates}");
+    assert_eq!(dates["overdue"], 1, "{dates}");
+    assert_eq!(dates["kind"], "person", "{dates}");
+    assert_eq!(dates["interval"], "[[due.dates]]", "{dates}");
+    let subjects = dates["subjects"].as_array().unwrap();
+    assert_eq!(subjects.len(), 1, "{dates}");
+    let named = subjects[0].as_str().unwrap();
+    assert!(
+        named.starts_with("obligation/lapsed.yml — `renews` 2000-01-01, lapsed "),
+        "{named}"
+    );
+
+    // The text report names the same node, and being owed a date is still not a failure.
+    let text = run(root, &["due"]);
+    assert_eq!(text.code, 0, "{}", text.stderr);
+    assert!(
+        text.stdout.contains("obligation/lapsed.yml"),
+        "{}",
+        text.stdout
+    );
+    assert!(
+        !text.stdout.contains("obligation/far.yml"),
         "{}",
         text.stdout
     );

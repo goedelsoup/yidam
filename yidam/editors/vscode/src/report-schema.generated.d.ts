@@ -212,11 +212,11 @@ export interface YidamReportEnvelope {
    */
   withdraw_uncited_after?: number | null;
   /**
-   * `due` only. The eight clocks, each with the interval this corpus declared for it. A clock in state `undeclared` still reports what it measured: nobody has set it, which is not the same as its reading zero. Nor is it the same as `declined`, which is a corpus that decided against what the clock measures and recorded why — the two read identically until `record` is read.
+   * `due` only. The nine clocks, each with the interval this corpus declared for it. A clock in state `undeclared` still reports what it measured: nobody has set it, which is not the same as its reading zero. Nor is it the same as `declined`, which is a corpus that decided against what the clock measures and recorded why — the two read identically until `record` is read.
    */
   clocks?: {
     /**
-     * Stable identifier: `index`, `catalog`, `questions`, `phases`, `superseded`, `asks`, `coverage` or `template`.
+     * Stable identifier: `index`, `catalog`, `questions`, `phases`, `superseded`, `asks`, `coverage`, `template` or `dates`.
      */
     id: string;
     /**
@@ -228,7 +228,7 @@ export interface YidamReportEnvelope {
      */
     state: "due" | "ok" | "undeclared" | "declined" | "unmeasurable" | "unbuildable";
     /**
-     * The declaration that sets this clock's interval, as a reader would write it. Null when this corpus has not set one. The catalog clock reads `[catalog] ttl_days` and each entry's own `ttl_days:`; the other four read `[due]` keys.
+     * The declaration that sets this clock's interval, as a reader would write it. Null when this corpus has not set one. The catalog clock reads `[catalog] ttl_days` and each entry's own `ttl_days:`; the coverage clock reads `[[due.coverage]]` and the dates clock `[[due.dates]]`; the rest read `[due]` keys.
      */
     interval?: string | null;
     /**
@@ -253,7 +253,7 @@ export interface YidamReportEnvelope {
      */
     record?: string | null;
     /**
-     * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
+     * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it; on `dates`, a node, the property and the date it carries there, and how far that date is from today. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
      */
     subjects?: string[];
   }[];
@@ -1905,11 +1905,11 @@ export interface YidamReportEnvelope {
     } | null;
   }[];
   /**
-   * `cycle` only. What this repository is owed — the same eight clocks `due` reports, read through `due`'s own reader and carrying the same item shape. A consumer MUST NOT render a `due` clock as a fault: a corpus with three expired sources is owed, not unhealthy, and `doctor` is the report that answers whether anything is wrong.
+   * `cycle` only. What this repository is owed — the same nine clocks `due` reports, read through `due`'s own reader and carrying the same item shape. A consumer MUST NOT render a `due` clock as a fault: a corpus with three expired sources is owed, not unhealthy, and `doctor` is the report that answers whether anything is wrong.
    */
   owed?: {
     /**
-     * Stable identifier: `index`, `catalog`, `questions`, `phases`, `superseded`, `asks`, `coverage` or `template`.
+     * Stable identifier: `index`, `catalog`, `questions`, `phases`, `superseded`, `asks`, `coverage`, `template` or `dates`.
      */
     id: string;
     /**
@@ -1921,7 +1921,7 @@ export interface YidamReportEnvelope {
      */
     state: "due" | "ok" | "undeclared" | "declined" | "unmeasurable" | "unbuildable";
     /**
-     * The declaration that sets this clock's interval, as a reader would write it. Null when this corpus has not set one. The catalog clock reads `[catalog] ttl_days` and each entry's own `ttl_days:`; the other four read `[due]` keys.
+     * The declaration that sets this clock's interval, as a reader would write it. Null when this corpus has not set one. The catalog clock reads `[catalog] ttl_days` and each entry's own `ttl_days:`; the coverage clock reads `[[due.coverage]]` and the dates clock `[[due.dates]]`; the rest read `[due]` keys.
      */
     interval?: string | null;
     /**
@@ -1946,7 +1946,7 @@ export interface YidamReportEnvelope {
      */
     record?: string | null;
     /**
-     * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
+     * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it; on `dates`, a node, the property and the date it carries there, and how far that date is from today. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
      */
     subjects?: string[];
   }[];
@@ -2092,7 +2092,7 @@ export interface YidamReportEnvelope {
      */
     source: "blocked" | "owed" | "in_flight" | "practice";
     /**
-     * The command or act, as a reader would run or perform it. For an owed clock this is `due`'s own remedy verbatim — seven of the eight clocks are discharged by a person, not by a command this binary runs.
+     * The command or act, as a reader would run or perform it. For an owed clock this is `due`'s own remedy verbatim — eight of the nine clocks are discharged by a person, not by a command this binary runs.
      */
     act: string;
     /**
