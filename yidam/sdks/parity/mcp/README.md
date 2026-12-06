@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.50.0",
+    "contract": "0.50.1",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -1077,8 +1077,10 @@ The tier's second write, and the only tool that carries a caller's text into a c
   record is a finding record under the node's `yidam:` key. Its `check` is `reader-doubt`, and its
   `detail` is the argument as sent.
 - **The words are carried as given, or not at all.** One line, at most 500 characters. A server
-  MUST refuse words that change the node's claim count, its prose-link count or its URL count,
-  and MUST NOT rewrite them to pass.
+  MUST refuse words that hold an evidence tag, a markdown link or a bare URL, and MUST NOT
+  rewrite them to pass. It finds them by counting claims, prose links and URLs in the node's
+  whole text, the `yidam:` key included, before and after the record. A gate that skips the key
+  counts none of them as the node's own, so the count is not the gate's (contract 0.50.1, #2371).
 - **One commit per doubt, appended.** The branch is `propose/doubt/<head>`, and never the
   `propose/<head>` branch `propose` creates. The same words against the same node answer
   `already: true` and write nothing, on the branch or once merged.

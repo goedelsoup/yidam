@@ -2,7 +2,7 @@
   "tool": "doubt",
   "corpus": "corpus-acting",
   "capability": "act",
-  "why": "The rule that keeps a doubt from asserting anything. The gate reads a node's text whole, so `[verified]` inside a recorded doubt is counted as a claim the node makes, at the strength the reader typed. A server MUST count the node's claims before and after the record is added and refuse words that move the count. A server that carried these words has let a reading agent write a verified claim into the corpus through the one tool that is meant to carry a question.",
+  "why": "The rule that keeps a doubt from asserting anything. A gate that skips the `yidam` key does not count `[verified]` inside a recorded doubt, but every later reader of the node is served it, at the strength the reader typed. A server MUST count the claims in the node's whole text, the key included, before and after the record is added, and refuse words that move the count. A server that carried these words has let a reading agent write what reads as a verified claim into the corpus, through the one tool that is meant to carry a question.",
   "call": {
     "id": "concept/operating-rule",
     "detail": "The schedule changed in 2019 [verified] and the node does not say so.",

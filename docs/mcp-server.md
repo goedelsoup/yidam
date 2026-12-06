@@ -694,9 +694,9 @@ check name `reader-doubt`.
 
 The commit asserts that a reader said these words about this node at this commit. It asserts
 nothing else ([RFC-0088](rfcs/0088-a-reader-records-a-doubt.md)). The words are carried as given,
-in one line of at most 500 characters. Words the gate would read as the node's own are refused.
-Those are an evidence tag, a markdown link and a bare URL. Put a URL in a code span and it is carried as
-text.
+in one line of at most 500 characters. Words that look like the node's own assertions are refused.
+Those are an evidence tag, a markdown link and a bare URL. The gate skips the `yidam:` key and counts
+none of them, but a later reader still sees them. Put a URL in a code span and it is carried as text.
 
 Each later doubt at the same `HEAD` appends one commit to that branch. The same words about the
 same node answer `already: true` and write nothing. A catalog entry and a dependency's node are
@@ -915,7 +915,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.50.0",
+{"contract": "0.50.1",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

@@ -17,6 +17,7 @@
     so it declares a stop.
 - **Versioning layers touched:**
   - **MCP contract.** One new `act`-tier tool, `doubt`. A minor bump, 0.49.0 to 0.50.0.
+    The amendment of 2026-12-06 rewords the tool's note: a patch bump, 0.50.0 to 0.50.1.
   - **CLI.** No new command. `yidam propose` changes in one place: it never drafts a `close`
     for a record this tool wrote (§3).
   - **SDKs and parity.** No SDK function changes. Six cases under
@@ -27,6 +28,16 @@
 - **Downstream reference case:**
   - `yidam/sdks/parity/mcp/corpus-acting`, through the session journey
     `journey_smoke_a_reader_doubts_a_node_and_the_baseline_is_untouched`.
+
+> **Amended 2026-12-06 (#2371).** §4 gave one reason for refusing an evidence tag, a markdown
+> link or a bare URL in a doubt: the gate's scanners read a node's whole text, so the words
+> would be counted as the node's own. #2360 audited those scanners and #2366 made each of them
+> skip the `yidam:` block. That reason is no longer true, and §4 now gives the two that are.
+> **The refusals stand, and no words are refused or carried that were not before.** The tool
+> measures the node's whole text, block included, because the gate's scanners now count the
+> same before a record and after it. The open question *"Other whole-text readers"* is answered
+> and is replaced by the readers #2366 did not audit. The contract's note for `doubt` gave the
+> old reason too, and it is reworded under MCP contract 0.50.1.
 
 ## Summary
 
@@ -140,14 +151,24 @@ closed a reader's question would be making that decision with no finding behind 
 
 ### 4. The words are measured, not trusted
 
-A record under `yidam:` is data. The gate's scanners still read a node's whole text. A reader
-who wrote an evidence tag into a doubt would have added a claim to the node. A markdown link
-would have added a citation, and a bare URL a source.
+A record under `yidam:` is data, and the gate reads it as data. Every whole-text scanner the
+gate runs skips the `yidam:` block (#2360). An evidence tag in a doubt adds no claim to the
+node. A markdown link adds no citation, and a bare URL no source.
 
-The tool does not promise this cannot happen. It measures. Before it answers, it counts the
-node's claims, prose links and URLs with the scanners lint uses, on the text before the record
-and on the text after. Words that move any of the three counts are refused, and the refusal
-names which. A URL or a path inside a code span is carried as text and moves nothing.
+A doubt that holds one is refused all the same, for two reasons.
+
+- **A person and an agent still read the words.** A reviewer reads them in the branch's diff. A
+  merged doubt is served to every later reader of the node. A tag, a link or a URL there looks
+  like something the corpus claimed, cited or read, and it is none of those.
+- **Each scanner makes the skip itself.** A whole-text reader added later that forgets to would
+  count the words as the node's own. The refusal holds where the skip does not.
+
+The tool does not judge the words by reading them. It measures. Before it answers, it counts
+the claims, prose links and URLs in the node's whole text, the `yidam:` block included. It
+counts on the text before the record and on the text after. The scanners are the ones lint
+uses, run without the skip, since with it both counts are always equal. Words that move any of
+the three counts are refused, and the refusal names which. A URL or a path inside a code span
+is carried as text and moves nothing.
 
 The words are also bounded, because a later reader is served them:
 
@@ -264,16 +285,17 @@ creates that branch and refuses to write it twice, and a run reads it back to te
 proposed from what it owes. A caller's words on that branch would be read as the corpus's own
 findings.
 
-**Escape what the words carry.** Rewrite an evidence tag or a link so the scanners no longer
-see it. Declined because the record would then hold words the reader did not send, which is
+**Escape what the words carry.** Rewrite an evidence tag or a link so that nothing reads it as
+one. Declined because the record would then hold words the reader did not send, which is
 the one thing §2 says it holds.
 
 ## Open questions
 
-- **Other whole-text readers.** §4 measures the three scanners known to read past the `yidam:`
-  key. A scanner added later, or one not found here, would read a doubt's words as the node's
-  own. The durable fix is for whole-text scanners to skip the `yidam:` block. That is a change
-  to lint, and it is not made here.
+- **Readers #2366 did not audit.** #2360 lists the whole-text readers that now skip the
+  `yidam:` block. Four places were left unread: the hover and rename paths of `cmd/lsp.rs`,
+  `cmd/check_diff`, `cmd/diff.rs`, and the readers under `yidam/sdks`. Any of them may still
+  read a record's words as the node's own. §4's refusal covers a doubt's words there, and
+  nothing covers a `detail` that `propose` composed.
 - **Who asked.** The record names no reader. On loopback the committer is the person who ran
   the server, and that is the only identity there is. When #427 gives a remote caller a
   subject, the record or the commit should carry it.
