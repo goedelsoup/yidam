@@ -577,6 +577,7 @@ const ROSTER: &[Entry] = &[
                 i.nodes(),
                 i.sources(),
                 i.claim_fields(),
+                i.decisions(),
                 i.catalog_dir(),
                 &i.quotations(),
             )

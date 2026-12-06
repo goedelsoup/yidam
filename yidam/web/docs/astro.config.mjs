@@ -231,6 +231,7 @@ const sidebar = [
       { slug: 'rfcs/0088-a-reader-records-a-doubt', label: '0088 · a reader records a doubt' },
       { slug: 'rfcs/0089-an-edge-declares-it-never-loops', label: '0089 · an edge declares it never loops' },
       { slug: 'rfcs/0090-a-date-a-node-carries-comes-due', label: '0090 · a date a node carries comes due' },
+      { slug: 'rfcs/0091-a-verified-claim-rests-on-a-decision-record', label: '0091 · a verified claim rests on a decision record' },
     ],
   },
   {

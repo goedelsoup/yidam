@@ -61,10 +61,10 @@ readers and agents can assess the node's reliability without reading sources:
 - **Write the tag exactly, and put anything else beside it.** `[verified — Pearl 2009]` is not
   a tag. Write `[verified]` and then the citation. `yidam lint` reports the near miss as
   `claim-tag-malformed`. [why](agent-conduct.evidence.md#claim-tag-malformed)
-- **A `[verified]` claim in a node that links no catalog entry is reported**, as
-  `verified-unsourced`. The fix is a citation or a demotion, and which it is belongs to you:
-  nothing proposes a promotion. A `cites:` into a dependency does not discharge it, because a
-  foreign tag is the producer's and does not transfer.
+- **A `[verified]` claim in a node that links no catalog entry and names no decision record
+  is reported**, as `verified-unsourced`. The fix is a citation or a demotion, and which it is
+  belongs to you: nothing proposes a promotion. A `cites:` into a dependency does not discharge
+  it, because a foreign tag is the producer's and does not transfer.
   [why](agent-conduct.evidence.md#verified-unsourced)
 - **To name a tag rather than make one, say that you are naming it.** The signal is **grammar,
   not typography** — a tag is read as named on four shapes and no others:

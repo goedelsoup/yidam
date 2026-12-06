@@ -32,6 +32,13 @@ prevent. A mature corpus measured eight miscounts and **every one of them promot
 why the remedy is stated as a choice between a citation and a demotion, and why nothing in the
 tooling proposes the promotion.
 
+A decision record this corpus holds discharges the finding too (RFC-0091). A claim can state
+what the corpus ruled, and for a ruling the committed record is the primary source: no document
+outside the repository says it. A node reaches the record by a link to its file, or by an edge's
+`source:` naming its `id:`, which `edge-source-unresolved` already resolved. The record grounds
+the ruling and nothing about the world. A claim about the world still needs a catalog entry, and
+a record is counted as a citation of none.
+
 ## naming-a-tag
 
 A node whose subject touches the evidence vocabulary has to write the tokens in order to talk

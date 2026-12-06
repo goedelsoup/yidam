@@ -120,6 +120,7 @@ re-deriving it.
 | [0088](0088-a-reader-records-a-doubt.md) | I71 | A reader records a doubt against a node (the MCP `doubt` tool) | Implemented |
 | [0089](0089-an-edge-declares-it-never-loops.md) | I72 | An edge declares it never loops | Implemented |
 | [0090](0090-a-date-a-node-carries-comes-due.md) | I73 | A date a node carries comes due: a ninth `due` clock over `[[due.dates]]` | Implemented |
+| [0091](0091-a-verified-claim-rests-on-a-decision-record.md) | I74 | A `[verified]` claim may rest on a decision record | Implemented |
 
 ## Reading order
 
