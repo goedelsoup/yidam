@@ -1,0 +1,6 @@
+class: unit
+label: Loops back
+description: A unit that requires one which requires it, where its class declares requires acyclic.
+links:
+  - target: ../unit/prerequisite.yml
+    relationship: requires

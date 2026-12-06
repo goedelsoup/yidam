@@ -100,6 +100,10 @@
     "rationale": "A class that declares `cardinality: one` or `one-or-more` on a relationship and direction has said each instance reaches at least one node by it. An instance that reaches none is incomplete rather than false: a corpus is written over time, and a node not yet linked would fail the gate until its links were written. So it warns and does not gate. The count is the one `edge-cardinality-exceeded` makes (RFC-0072)."
   },
   {
+    "id": "edge-cycle",
+    "rationale": "A class that declares `acyclic: true` on a relationship has said that following it never comes back: a prerequisite nobody can start, an amendment with no current wording or a part that contains itself is what a loop means there. The links walked are those written by an instance whose class declares the relationship `out` acyclic, or reaching one whose class declares it `in` acyclic. Each set of nodes that reach one another is reported once, on the node whose path sorts first, naming every node and one loop; a node linking to itself is a set of one (RFC-0089)."
+  },
+  {
     "id": "interval-overlap",
     "rationale": "A class that declares `interval:` has said which of its properties are an instance's start and end, and one that also declares `exclusive_over:` has said no two instances may hold the same target by that relationship at once — one sheriff at a time. Two that overlap give *who held it then* two answers. A `capacity:` names the target's own count, so three commissioners at once is not a finding. Intervals are half-open and compared as `query` orders dates: at the precision both sides share, so `1893` and `1893-06-01` are adjacent rather than overlapping, and an absent end is still open. A class that declares no `interval:` is not checked."
   },

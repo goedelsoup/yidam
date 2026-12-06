@@ -1,0 +1,9 @@
+class: unit
+label: Unit
+description: A course unit in the edge-cycle conformance case, taken after the units it requires.
+edges:
+  - relationship: requires
+    target: unit
+    direction: out
+    acyclic: true
+    description: A unit that must be taken before this one; following it never comes back.
