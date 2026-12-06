@@ -967,7 +967,7 @@ tracked, and only the first is specified.
 | Shape | What meets what | Tracked | What it adds beyond this RFC |
 |---|---|---|---|
 | Norm × subject | one corpus's rules, another's nodes | #2116, Phases 1 to 8 | Nothing. This RFC. |
-| Formula × subject | one corpus's parameters, another's quantities | #2125, a follow-up RFC | A norm's own properties as a calculator's parameters, and precedence between quantities from two layers. |
+| Formula × subject | one corpus's parameters, another's quantities | #2125, [RFC-0087](0087-a-formula-reads-its-parameters-from-its-norm.md) | A norm's own properties as a calculator's parameters, and precedence between quantities from two layers. |
 | Template × fillers | one role, many subjects | #2126, a follow-up RFC | One role read against several subjects and collated, and `gather`'s `Correspondence` folded onto the binding. |
 | Change × standing state | one corpus's change, another's rules, at two pins | #2127, a follow-up RFC | Node identity between corpora, and evaluation at two revisions. The hardest of the four. Nothing here assumes it. |
 
