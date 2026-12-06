@@ -1436,7 +1436,7 @@ description = "List active inquiry phases (ma/* and rigpa/* branches) with owner
 run = "yidam phases"
 
 [due]
-description = "What is due? Four clocks read together: index staleness, catalog TTL, unanswered questions, phases in flight. Read-only, exits zero — being owed is not being broken."
+description = "What is due? Nine clocks read together: index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries. Read-only, exits zero — being owed is not being broken."
 run = "yidam due"
 
 # Beside `due` and deliberately not in `ci`. Divergence from a kuten is a question for a
