@@ -14,9 +14,10 @@
   - **tonpa.** A pinned path dependency may declare `export`, a file in the dependency's
     repository. tonpa reads it at `rev`, unpacks it, and locks its hash. The field is
     optional, so every existing `tonpa.toml` and lock still parses. The other direction does not
-    hold. `Dependency` and `LockedPackage` ignore keys they do not know, so a CLI from before
-    this change drops `export` without a word. It never unpacks the file, and an `install` it
-    runs rewrites the lock without `export` or `export_sha256` (§1, "Older CLIs").
+    hold. At this change `Dependency` and `LockedPackage` ignored keys they did not know, so a
+    CLI from before it drops `export` without a word. It never unpacks the file, and an
+    `install` it runs rewrites the lock without `export` or `export_sha256` (§1, "Older CLIs").
+    `Dependency` has refused an unknown key since #2246; `LockedPackage` still ignores one.
   - **Config.** `[derive]` gains `[[derive.records]]` tables, which map span records in a JSON
     file onto `derive check`'s citation. Absent means `derive check` reads exactly what it reads
     today. `DeriveConfig` ignores unknown keys too. So an older CLI reads the table as absent,
@@ -244,9 +245,10 @@ on each finding.
 already shipped, and two changes keep it from mattering.
 
 - **`[derive]` rejects unknown keys from this release.** A later key then fails an older CLI's
-  parse instead of passing it. The `Dependency` and `LockedPackage` tables stay lenient, for the
-  reason #1466 gives about `rev`: a lock an older CLI cannot read takes every fetched dependency
-  down with it.
+  parse instead of passing it. The `LockedPackage` table stays lenient, for the reason #1466
+  gives about `rev`: a lock an older CLI cannot read takes every fetched dependency down with
+  it. `Dependency` was lenient too until #2246 made it refuse an unknown key. A CLI from before
+  #2246 drops a later key; one from #2246 on refuses the whole `tonpa.toml`.
 - **The report counts what it read.** `derive check --format json` carries `records`, the number
   of records the mappings matched. A consumer's CI holds it above zero. An older CLI emits no such
   key, so that assertion fails on it, which is the point.

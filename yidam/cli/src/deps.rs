@@ -58,8 +58,8 @@ pub struct Dependency {
     /// One file in the dependency's repository, read at `rev` and unpacked beside the corpus
     /// (RFC-0063 §1). Meaningful on a pinned path only, and refused on any other form.
     ///
-    /// Additive, like `rev`. The table stays lenient about keys it does not know, so a CLI from
-    /// before this field drops it without a word; RFC-0063 §1 "Older CLIs" is what that costs.
+    /// Additive, like `rev`. A CLI before #2246 drops it without a word (RFC-0063 §1 "Older
+    /// CLIs"); one from #2246 on refuses the file, since this table denies unknown keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export: Option<String>,
 }
