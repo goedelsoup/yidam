@@ -2675,6 +2675,10 @@ const UNREACHED: &[(&str, &str)] = &[
         "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
     ),
     (
+        "overlaps",
+        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+    ),
+    (
         "landed",
         "`intersect run --land` is on NO_REPORT, as `intersect run` is, and it commits. \
          `intersect.rs` lands a record and holds both paths to this schema",

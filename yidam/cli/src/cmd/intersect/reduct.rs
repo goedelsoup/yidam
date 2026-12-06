@@ -343,7 +343,7 @@ mod tests {
     /// `holder` is `person` (kind = role), `thing` is `asset`; `owns` is `held-by` reversed.
     fn layer() -> Layer {
         Layer {
-            corpus: "rules".into(),
+            name: "rules".into(),
             classes: BTreeMap::from([
                 ("holder".into(), vec!["person".into()]),
                 ("thing".into(), vec!["asset".into()]),

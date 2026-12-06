@@ -650,7 +650,12 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// `.yidam/intersections/` section that says so, less *live path*, which stopped being the only
 /// kind of layer in #2123. The record's own paragraph is under `.yidam/runs/`, in a section step
 /// 1 skips, so it is charged to nothing. 21,795 + 15 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_810;
+///
+/// **Raised to 21,811 when a binding could read several layers, the host's among them (#2122,
+/// RFC-0079 Phase 6).** The delta is **1 word in `directories.md`**: *one layer* became
+/// *layers*, and *or here* names the host as a layer's corpus. 21,810 + 1 is this figure
+/// exactly.
+const BOOTSTRAP_CEILING: usize = 21_811;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

@@ -968,6 +968,10 @@ export interface YidamReportEnvelope {
    */
   failures?: IntersectFailure[];
   /**
+   * `intersect run` only. Nodes selected by norms of more than one layer, with no `[[precedence]]` between them. Listed, never judged, and never affects the exit status of either command.
+   */
+  overlaps?: IntersectOverlap[];
+  /**
    * `intersect run --land` only. The record the rows were committed as. Absent from a run that was not asked to land.
    */
   landed?: {
@@ -3281,14 +3285,18 @@ export interface AnIntersectSubjectCorpus {
   pin: string;
 }
 /**
- * The rule corpus a binding reads its norms from, through one role.
+ * The rule corpus a binding reads its norms from, through one role. A binding's layers are listed in the order it declares them, which is the report's order and decides nothing else.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_layer".
  */
 export interface IntersectLayer {
   /**
-   * The layer's dependency name.
+   * The layer's `name` in the binding, or its corpus where it gives none. Every other `layer` field in the report is this name.
+   */
+  name: string;
+  /**
+   * The layer's dependency name, or `.` for the host's own corpus.
    */
   corpus: string;
   /**
@@ -3296,7 +3304,7 @@ export interface IntersectLayer {
    */
   role: string;
   /**
-   * `unpinned` for a live path dependency, otherwise the locked commit of a pinned path dependency or the locked sha256 of a fetched bundle (RFC-0079 §11).
+   * `local` for the host's own corpus, `unpinned` for a live path dependency, otherwise the locked commit of a pinned path dependency or the locked sha256 of a fetched bundle (RFC-0079 §11).
    */
   pin: string;
   files: IntersectFile[];
@@ -3321,6 +3329,9 @@ export interface IntersectFile {
  * via the `definition` "intersect_norm".
  */
 export interface IntersectNorm {
+  /**
+   * The layer's name.
+   */
   layer: string;
   norm: string;
   /**
@@ -3367,6 +3378,30 @@ export interface IntersectVerdict {
    * `violated` never changes the exit code: it is a finding about the subject, not a failure of the command.
    */
   verdict: "satisfied" | "violated" | "undetermined";
+  /**
+   * `intersect run` only, under a binding with `[[precedence]]`: the verdicts on this node the host follows over this one. This row still stands; precedence changes no verdict. Absent when nothing preempts it.
+   */
+  preempted_by?: IntersectPreemption[];
+}
+/**
+ * A verdict the host follows over this one: the `by` side of a `[[precedence]]` entry, judging the same node.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_preemption".
+ */
+export interface IntersectPreemption {
+  /**
+   * The `by` side's layer name.
+   */
+  layer: string;
+  /**
+   * The `by` side's norm, which also has a verdict on this node.
+   */
+  norm: string;
+  /**
+   * The node in the host's own corpus that the entry names as its reason.
+   */
+  because: string;
 }
 /**
  * One named quantity a norm's `measures` script gave a node the norm selected (RFC-0079 §7).
@@ -3413,6 +3448,9 @@ export interface IntersectGap {
    */
   kind:
     "unbound-term" | "unaligned-norm" | "missing-property" | "unbound-subject-class" | "empty-norm";
+  /**
+   * The layer's name.
+   */
   layer: string;
   /**
    * The role term at issue, or null when the gap is not about one.
@@ -3439,7 +3477,7 @@ export interface IntersectGap {
  */
 export interface IntersectFailure {
   /**
-   * The layer's corpus. Absent on a failure under `roles[]`, which has no subject.
+   * The layer's name. Absent on a failure under `roles[]`, which has no subject.
    */
   layer?: string;
   /**
@@ -3471,6 +3509,38 @@ export interface IntersectFailure {
    * `intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict or quantity differed, or `summary` where a measure's summary did.
    */
   row?: string;
+}
+/**
+ * A subject node that norms of more than one layer select, with no `[[precedence]]` entry between them (RFC-0079 §10). Listed and not judged: whether the norms disagree is not something the binary can know. An overlap fails neither command.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_overlap".
+ */
+export interface IntersectOverlap {
+  /**
+   * The node id, in the subject's own names.
+   */
+  node: string;
+  /**
+   * The norms that select the node with no precedence between them and a norm of another layer, in the report's order.
+   */
+  norms: IntersectNormRef[];
+}
+/**
+ * One norm of one layer.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_norm_ref".
+ */
+export interface IntersectNormRef {
+  /**
+   * The layer's name.
+   */
+  layer: string;
+  /**
+   * The norm's node id in the layer's corpus.
+   */
+  norm: string;
 }
 /**
  * One role in the repository's rule corpus, its norms checked against the role's own fixtures.
@@ -3536,6 +3606,7 @@ export interface IntersectRun {
   norms: IntersectNorm[];
   gaps: IntersectGap[];
   failures: IntersectFailure[];
+  overlaps: IntersectOverlap[];
 }
 /**
  * The corpus the binding reads, and the version it was read at.

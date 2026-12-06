@@ -359,7 +359,9 @@ direction = "reversed"
 ```
 
 `corpus` is `"."` for the host's own corpus or the name of a dependency in `.yidam/tonpa.toml`.
-The subject and a layer may not name the same corpus.
+The subject and a layer may not name the same corpus. A layer may also carry `name`. Without
+one it is named by its corpus. The report and `[[precedence]]` (§10) call a layer by its
+name, so two layers reading one corpus need a name each.
 
 The three maps are not `gather`'s `Correspondence`, which is one name to one name in both of
 its maps. The inventory shows why that does not fit.
@@ -657,6 +659,7 @@ it. The envelope RFC-0001 gives every report is omitted, and hashes are cut shor
   "subject": { "corpus": ".", "pin": "local" },
   "layers": [
     {
+      "name": "fleet-controls",
       "corpus": "fleet-controls",
       "role": "fleet",
       "pin": "unpinned",
@@ -736,7 +739,7 @@ The text format prints the same content as tables, one per norm, then the gaps.
 
 ### 10. Layers and precedence
 
-Phase 6. Until then a binding has one layer.
+Phase 6 (#2122). Before it, a binding had one layer.
 
 A subject may be read against several rule corpora at once: a group's controls and a site's,
 a house style and a series style. Each is a `[[layers]]` entry with its own role and its own
@@ -759,8 +762,9 @@ by = "site-controls:rule/shared-custody"
 because = "ruling/site-custody-prevails"
 ```
 
-`over` and `by` each name a layer, or one norm in a layer. `because` names a node in the
-host's own corpus, and a missing node is a load error. The host's reason is then a local
+`over` and `by` each name a layer, or one norm in a layer as `<layer>:<norm>`. They must name
+two different layers. `because` names a node in the host's own corpus, and a missing node is a
+load error. The host's reason is then a local
 node, tagged at the host's standard and open to the host's review, like anything else the
 host asserts.
 
@@ -986,6 +990,8 @@ non-zero on a `violated` verdict, and an MCP tool.
    in the amendment: `.yidam/runs/intersect/<name>/record.json`, and a row is a receipt.
 5. **How is overlap between layers with no declared precedence shown?** §10 lists the nodes.
    Whether the list is useful, or only long, needs two real layers.
+   Phase 6 built the list, as `overlaps`, with each node's norms. It is still open: the
+   reference case has one layer, and scratch layers in a suite are not real ones.
 6. **Should a fixture carry its expected rows?** §1's fixtures are inputs only, and the law
    is what is tested on them. Expected rows would make a fixture a test of the norm as well.
    The `_test.rego` beside a module already does that for a verdict, and nothing does for a
@@ -999,6 +1005,8 @@ non-zero on a `violated` verdict, and an MCP tool.
    one more thing every rule must handle.
 8. **Does the order of layers ever matter?** §10 says no. If it never does, `[[layers]]`
    need not be described as ordered at all.
+   Phase 6 decided: it never does. The list's order is the report's order and nothing else.
+   A suite test reverses two layers and finds the same rows.
 9. **What is the lock field called, and what does it cover?** One hash over `roles/**`, or
    one per role. One per role lets a host see which role moved. Phase 7 decided: `roles`, one
    hash per role.

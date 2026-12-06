@@ -1,5 +1,5 @@
 //! `yidam intersect`: one corpus's rules, read against another corpus through a role
-//! (RFC-0079, Phases 2 to 4 and 8: #2118, #2119, #2120 and #2124).
+//! (RFC-0079, Phases 2 to 4, 6 and 8: #2118, #2119, #2120, #2122 and #2124).
 //!
 //! A **role** is a directory in the rule corpus, `.yidam/roles/<role>/`, whose `role.toml`
 //! declares abstract classes, their typed properties, and the relationships between them. The
@@ -28,6 +28,11 @@
 //! Phase 8 (#2124) lets `run --land` commit what a run returned ([`land`]): one record per
 //! binding, each row naming the files and pins it rests on. Every other invocation still
 //! writes nothing.
+//!
+//! Phase 6 (#2122) reads a subject against several layers at once. Each layer is evaluated
+//! alone, and the host's `[[precedence]]` marks a preempted verdict without changing it.
+//! Nodes that norms of two layers select with no precedence between them are listed under
+//! `overlaps`, and not judged.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -198,6 +203,20 @@ struct BindingFile {
     subject: SubjectDecl,
     #[serde(default)]
     layers: Vec<LayerDecl>,
+    #[serde(default)]
+    precedence: Vec<PrecedenceDecl>,
+}
+
+/// Which side the host follows where two layers both judge one node (RFC-0079 §10).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrecedenceDecl {
+    /// A layer's name, or `<layer>:<norm>`.
+    over: String,
+    /// A layer's name, or `<layer>:<norm>`.
+    by: String,
+    /// A node in the host's own corpus that says why.
+    because: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -209,6 +228,9 @@ struct SubjectDecl {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerDecl {
+    /// What the report and `[[precedence]]` call the layer. Defaults to `corpus`.
+    #[serde(default)]
+    name: Option<String>,
     corpus: String,
     role: String,
     /// Role class → the subject classes under it.
@@ -353,12 +375,6 @@ fn require_pinned_layer(
     name: &str,
     role: &str,
 ) -> Result<Option<crate::deps::LockedPackage>> {
-    if name == "." {
-        bail!(
-            "a layer names `.`, the host itself; the host as a layer is RFC-0079 Phase 6 and \
-             this version reads one rule corpus, a dependency"
-        );
-    }
     let Some(locked) = locked_seat(root, "layer", name)? else {
         return Ok(None);
     };
@@ -891,9 +907,10 @@ fn strip_yml(id: String) -> String {
 
 // ── the binding ───────────────────────────────────────────────────────────────
 
-/// A binding's one layer, checked against its role and its subject.
+/// A binding's layer, checked against its role and its subject.
 struct Layer {
-    corpus: String,
+    /// The layer's name: its `name`, or its corpus.
+    name: String,
     classes: BTreeMap<String, Vec<String>>,
     properties: BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>>,
     relationships: BTreeMap<String, RelBinding>,
@@ -921,7 +938,7 @@ impl Layer {
     /// one [`reduct::build`] serve `check` on fixtures and `run` on a subject.
     fn identity(role: &RoleFile) -> Self {
         Self {
-            corpus: ".".to_string(),
+            name: ".".to_string(),
             classes: role
                 .classes
                 .keys()
@@ -1097,7 +1114,7 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
     }
 
     Ok(Layer {
-        corpus: decl.corpus,
+        name: decl.name.unwrap_or(decl.corpus),
         classes: decl.classes,
         properties: decl.properties,
         relationships: decl.relationships,
@@ -1245,6 +1262,8 @@ pub struct SubjectRow {
 
 #[derive(Debug, Serialize)]
 pub struct LayerRow {
+    /// The layer's `name` in the binding, or its corpus where it gives none.
+    pub name: String,
     pub corpus: String,
     pub role: String,
     pub pin: String,
@@ -1297,6 +1316,34 @@ pub struct VerdictRow {
     pub node: String,
     /// `satisfied`, `violated` or `undetermined`.
     pub verdict: &'static str,
+    /// The other side's verdicts the host's `[[precedence]]` follows over this one. The row
+    /// stands: precedence changes no verdict.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub preempted_by: Vec<PreemptionRow>,
+}
+
+/// A verdict on the `by` side of a `[[precedence]]` entry, on the node an `over` row judges.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreemptionRow {
+    pub layer: String,
+    pub norm: String,
+    /// The host's node that says why.
+    pub because: String,
+}
+
+/// One norm of one layer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NormRef {
+    pub layer: String,
+    pub norm: String,
+}
+
+/// A node that norms of more than one layer select, with no `[[precedence]]` between them.
+/// Listed, and not judged.
+#[derive(Debug, Serialize)]
+pub struct OverlapRow {
+    pub node: String,
+    pub norms: Vec<NormRef>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1375,6 +1422,7 @@ fn verdict_rows(rows: BTreeMap<String, judge::Verdict>) -> Vec<VerdictRow> {
         .map(|(node, v)| VerdictRow {
             node,
             verdict: v.as_str(),
+            preempted_by: Vec::new(),
         })
         .collect()
 }
@@ -1409,6 +1457,8 @@ pub struct RunReport {
     pub norms: Vec<NormRow>,
     pub gaps: Vec<Gap>,
     pub failures: Vec<Failure>,
+    /// Nodes selected by norms of more than one layer with no `[[precedence]]` between them.
+    pub overlaps: Vec<OverlapRow>,
     /// The record `--land` committed. Absent from a run that was not asked to land.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub landed: Option<land::Landed>,
@@ -1419,6 +1469,12 @@ pub struct RunReport {
 struct Basis {
     /// The binding file, from the host's root.
     binding: FileRow,
+    /// Each layer's files, by the layer's name.
+    layers: BTreeMap<String, LayerBasis>,
+}
+
+/// The files one layer read.
+struct LayerBasis {
     /// The layer's `role.toml`, from the rule corpus's root.
     role: FileRow,
     /// Each norm's own files, by norm id.
@@ -1638,6 +1694,8 @@ fn terms(query: &lang::Query) -> (BTreeSet<&str>, BTreeSet<&str>) {
 
 /// Load one binding, evaluate its layer's norms against its subject, and report.
 /// Evaluate one binding: the report, and the files it was read from.
+/// Every layer of a binding, each evaluated alone, then the host's precedence and the overlaps
+/// between layers (RFC-0079 §10). The order of `[[layers]]` is the order of the report.
 fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
     let path = binding_path(root, name);
     let file = format!(".yidam/intersections/{name}.toml");
@@ -1658,21 +1716,31 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
     let binding: BindingFile =
         toml::from_str(&text).with_context(|| format!("{file} does not load"))?;
 
-    let mut layers = binding.layers;
-    let decl = match layers.len() {
-        0 => bail!("{file} names no layer"),
-        1 => layers.remove(0),
-        n => bail!(
-            "{file} names {n} layers; one layer per binding until RFC-0079 Phase 6 adds \
-             layers and precedence"
-        ),
-    };
-    if decl.corpus == binding.subject.corpus {
-        bail!(
-            "{file}: the subject and the layer are both `{}`; a corpus's rules are read \
-             against another corpus",
-            decl.corpus
-        );
+    if binding.layers.is_empty() {
+        bail!("{file} names no layer");
+    }
+    let mut names = BTreeSet::new();
+    for decl in &binding.layers {
+        let layer = decl.name.as_deref().unwrap_or(&decl.corpus);
+        if layer.is_empty() || layer.contains(':') {
+            bail!(
+                "{file}: `{layer}` is not a layer's name: a name is not empty and has no `:`, \
+                 which `[[precedence]]` reads as the start of a norm"
+            );
+        }
+        if !names.insert(layer.to_string()) {
+            bail!(
+                "{file}: two layers are named `{layer}`; a layer is named by its corpus unless \
+                 it gives a `name`, so two layers reading one corpus need a `name` each"
+            );
+        }
+        if decl.corpus == binding.subject.corpus {
+            bail!(
+                "{file}: the subject and the layer `{layer}` are both `{}`; a corpus's rules \
+                 are read against another corpus",
+                decl.corpus
+            );
+        }
     }
 
     let subject = match binding.subject.corpus.as_str() {
@@ -1682,9 +1750,90 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
             Opened::dependency(root, dep, locked.as_ref())?
         }
     };
-    let locked = require_pinned_layer(root, &decl.corpus, &decl.role)?;
-    let rules = Opened::dependency(root, &decl.corpus, locked.as_ref())?;
-    let roles = load_roles(&rules)?;
+    // The host's own corpus: a layer when one names `.`, and where each `because` must be.
+    let needs_host =
+        binding.layers.iter().any(|l| l.corpus == ".") || !binding.precedence.is_empty();
+    let host_opened = (subject.name != "." && needs_host).then(|| Opened::host(root));
+    let host = match subject.name.as_str() {
+        "." => Some(&subject),
+        _ => host_opened.as_ref(),
+    };
+
+    let mut outcomes = Vec::new();
+    for decl in binding.layers {
+        outcomes.push(evaluate_layer(root, &file, decl, &subject, host)?);
+    }
+    let precedence = resolve_precedence(&file, &binding.precedence, &outcomes, host)?;
+
+    let mut layers = Vec::new();
+    let mut norms = Vec::new();
+    let mut gaps = Vec::new();
+    let mut failures = Vec::new();
+    let mut basis = Basis {
+        binding: FileRow {
+            path: file,
+            sha256: crate::deps::sha256_hex(text.as_bytes()),
+        },
+        layers: BTreeMap::new(),
+    };
+    for outcome in outcomes {
+        basis.layers.insert(outcome.row.name.clone(), outcome.basis);
+        layers.push(outcome.row);
+        norms.extend(outcome.norms);
+        gaps.extend(outcome.gaps);
+        failures.extend(outcome.failures);
+    }
+    preempt(&mut norms, &precedence);
+    let overlaps = overlaps(&norms, &precedence);
+
+    let report = RunReport {
+        intersection: name.to_string(),
+        subject: SubjectRow {
+            corpus: subject.name.clone(),
+            pin: subject.pin.clone(),
+        },
+        layers,
+        norms,
+        gaps,
+        failures,
+        overlaps,
+        landed: None,
+    };
+    Ok((report, basis))
+}
+
+/// What one layer yields, evaluated alone: its norms see its own reduct and nothing of
+/// another layer's.
+struct LayerOutcome {
+    row: LayerRow,
+    norms: Vec<NormRow>,
+    gaps: Vec<Gap>,
+    failures: Vec<Failure>,
+    basis: LayerBasis,
+}
+
+fn evaluate_layer(
+    root: &Path,
+    file: &str,
+    decl: LayerDecl,
+    subject: &Opened,
+    host: Option<&Opened>,
+) -> Result<LayerOutcome> {
+    let file = file.to_string();
+    let corpus = decl.corpus.clone();
+    let dependency;
+    let rules: &Opened = match decl.corpus.as_str() {
+        "." => match host {
+            Some(host) => host,
+            None => bail!("{file}: a layer names `.`, and the host's corpus was not read"),
+        },
+        dep => {
+            let locked = require_pinned_layer(root, dep, &decl.role)?;
+            dependency = Opened::dependency(root, dep, locked.as_ref())?;
+            &dependency
+        }
+    };
+    let roles = load_roles(rules)?;
     let Some(role) = roles.iter().find(|r| r.name == decl.role) else {
         bail!(
             "{file}: `{}` carries no role `{}`{}",
@@ -1703,7 +1852,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
             }
         );
     };
-    let layer = check_layer(decl, role, &subject, &file)?;
+    let layer = check_layer(decl, role, subject, &file)?;
 
     let subject_schema = subject.schema();
     let by_id: BTreeMap<String, &Node> = subject
@@ -1736,7 +1885,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
         let query = match role_checked(role, norm) {
             Ok((q, _)) => q,
             Err(mut f) => {
-                f.layer = Some(layer.corpus.clone());
+                f.layer = Some(layer.name.clone());
                 failures.push(*f);
                 continue;
             }
@@ -1745,14 +1894,14 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
             Translation::Unaligned(terms) => {
                 unaligned_gaps.push(Gap {
                     kind: "unaligned-norm",
-                    layer: layer.corpus.clone(),
+                    layer: layer.name.clone(),
                     term: Some(terms.join(", ")),
                     subject_class: None,
                     norms: vec![norm.id.clone()],
                     nodes: Vec::new(),
                 });
                 norms.push(NormRow {
-                    layer: layer.corpus.clone(),
+                    layer: layer.name.clone(),
                     norm: norm.id.clone(),
                     alignment: "unaligned",
                     unasked: Vec::new(),
@@ -1777,7 +1926,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
                         Err(r) => {
                             failed = true;
                             failures.push(Failure {
-                                layer: Some(layer.corpus.clone()),
+                                layer: Some(layer.name.clone()),
                                 norm: norm.id.clone(),
                                 query: spell(translated),
                                 code: r.code.to_string(),
@@ -1816,7 +1965,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
                             Ok(rows) => verdicts = Some(verdict_rows(rows)),
                             // A rule that failed answers for no node.
                             Err(refusal) => failures.push(Failure::ruled(
-                                Some(layer.corpus.clone()),
+                                Some(layer.name.clone()),
                                 norm,
                                 &j.module,
                                 refusal,
@@ -1827,7 +1976,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
                         match measure::measure(m, &layer, &role.file, at, unbound_at) {
                             Ok(outcome) => measure = measured(outcome),
                             Err(refusal) => failures.push(Failure::ruled(
-                                Some(layer.corpus.clone()),
+                                Some(layer.name.clone()),
                                 norm,
                                 &m.script,
                                 refusal,
@@ -1858,7 +2007,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
                 if selected.is_empty() {
                     empty_gaps.push(Gap {
                         kind: "empty-norm",
-                        layer: layer.corpus.clone(),
+                        layer: layer.name.clone(),
                         term: None,
                         subject_class: None,
                         norms: vec![norm.id.clone()],
@@ -1866,7 +2015,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
                     });
                 }
                 norms.push(NormRow {
-                    layer: layer.corpus.clone(),
+                    layer: layer.name.clone(),
                     norm: norm.id.clone(),
                     alignment: match unasked.is_empty() {
                         true => "aligned",
@@ -1898,7 +2047,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
         if subject_classes.is_empty() {
             gaps.push(Gap {
                 kind: "unbound-term",
-                layer: layer.corpus.clone(),
+                layer: layer.name.clone(),
                 term: Some(role_class.clone()),
                 subject_class: None,
                 norms: naming(&|q| terms(q).0.contains(role_class.as_str())),
@@ -1911,7 +2060,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
                 if layer.property(role_class, sc, role_prop).is_none() {
                     gaps.push(Gap {
                         kind: "unbound-term",
-                        layer: layer.corpus.clone(),
+                        layer: layer.name.clone(),
                         term: Some(format!("{role_class}.{role_prop}")),
                         subject_class: Some(sc.clone()),
                         norms: naming(&|q| {
@@ -1930,7 +2079,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
         if !layer.relationships.contains_key(role_rel) {
             gaps.push(Gap {
                 kind: "unbound-term",
-                layer: layer.corpus.clone(),
+                layer: layer.name.clone(),
                 term: Some(role_rel.clone()),
                 subject_class: None,
                 norms: naming(&|q| terms(q).1.contains(role_rel.as_str())),
@@ -1942,7 +2091,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
     for ((term, sc), (nodes, norms)) in missing {
         gaps.push(Gap {
             kind: "missing-property",
-            layer: layer.corpus.clone(),
+            layer: layer.name.clone(),
             term: Some(term),
             subject_class: Some(sc),
             norms: norms.into_iter().collect(),
@@ -1956,7 +2105,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
         if layer.role_class_of(sc).is_none() {
             gaps.push(Gap {
                 kind: "unbound-subject-class",
-                layer: layer.corpus.clone(),
+                layer: layer.name.clone(),
                 term: None,
                 subject_class: Some(sc.to_string()),
                 norms: Vec::new(),
@@ -1968,11 +2117,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
     // Stable, so each kind keeps the order it was found in.
     gaps.sort_by_key(|g| GAP_KINDS.iter().position(|k| *k == g.kind));
 
-    let basis = Basis {
-        binding: FileRow {
-            path: file,
-            sha256: crate::deps::sha256_hex(text.as_bytes()),
-        },
+    let basis = LayerBasis {
         role: FileRow {
             path: role.toml_rel.clone(),
             sha256: role.toml_sha256.clone(),
@@ -1983,24 +2128,214 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
             .map(|n| (n.id.clone(), n.files()))
             .collect(),
     };
-    let report = RunReport {
-        intersection: name.to_string(),
-        subject: SubjectRow {
-            corpus: subject.name.clone(),
-            pin: subject.pin.clone(),
-        },
-        layers: vec![LayerRow {
-            corpus: layer.corpus.clone(),
+    Ok(LayerOutcome {
+        row: LayerRow {
+            name: layer.name.clone(),
+            corpus: corpus.clone(),
             role: role.name.clone(),
             pin: rules.pin.clone(),
             files: role.files(false),
-        }],
+        },
         norms,
         gaps,
         failures,
-        landed: None,
-    };
-    Ok((report, basis))
+        basis,
+    })
+}
+
+// ── precedence and overlaps (RFC-0079 §10) ─────────────────────────────────────
+
+/// One side of a `[[precedence]]` entry: a layer, or one norm in it.
+#[derive(Debug, PartialEq, Eq)]
+struct Side {
+    layer: String,
+    norm: Option<String>,
+}
+
+impl Side {
+    /// `<layer>` or `<layer>:<norm>`, split on the first `:`.
+    fn parse(text: &str) -> Self {
+        match text.split_once(':') {
+            Some((layer, norm)) => Self {
+                layer: layer.to_string(),
+                norm: Some(norm.to_string()),
+            },
+            None => Self {
+                layer: text.to_string(),
+                norm: None,
+            },
+        }
+    }
+
+    fn covers(&self, layer: &str, norm: &str) -> bool {
+        self.layer == layer && self.norm.as_deref().is_none_or(|n| n == norm)
+    }
+}
+
+/// A `[[precedence]]` entry, checked against the layers and the host's corpus.
+struct Precedence {
+    over: Side,
+    by: Side,
+    because: String,
+}
+
+impl Precedence {
+    /// Whether this entry stands between these two norms, either way round.
+    fn between(&self, a: &NormRef, b: &NormRef) -> bool {
+        (self.over.covers(&a.layer, &a.norm) && self.by.covers(&b.layer, &b.norm))
+            || (self.over.covers(&b.layer, &b.norm) && self.by.covers(&a.layer, &a.norm))
+    }
+}
+
+/// Each entry's sides must name a layer of this binding, or a norm in one, and two different
+/// layers; its `because` must be a node in the host's own corpus. Each failure is a load
+/// error, because it is a mistake in the binding.
+fn resolve_precedence(
+    file: &str,
+    decls: &[PrecedenceDecl],
+    outcomes: &[LayerOutcome],
+    host: Option<&Opened>,
+) -> Result<Vec<Precedence>> {
+    let host_nodes: BTreeSet<String> = host
+        .map(|h| h.nodes.iter().map(|n| node_id(n, &h.corpus_dir)).collect())
+        .unwrap_or_default();
+    let mut resolved = Vec::new();
+    for decl in decls {
+        let mut sides = Vec::new();
+        for (key, text) in [("over", &decl.over), ("by", &decl.by)] {
+            let side = Side::parse(text);
+            let Some(layer) = outcomes.iter().find(|o| o.row.name == side.layer) else {
+                bail!(
+                    "{file}: [[precedence]] {key} = \"{text}\" names no layer of this binding \
+                     (its layers are {})",
+                    outcomes
+                        .iter()
+                        .map(|o| format!("`{}`", o.row.name))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            };
+            if let Some(norm) = &side.norm {
+                if !layer.basis.norms.contains_key(norm) {
+                    bail!(
+                        "{file}: [[precedence]] {key} = \"{text}\": layer `{}` has no norm \
+                         `{norm}`",
+                        side.layer
+                    );
+                }
+            }
+            sides.push(side);
+        }
+        let (Some(by), Some(over)) = (sides.pop(), sides.pop()) else {
+            continue;
+        };
+        if over.layer == by.layer {
+            bail!(
+                "{file}: [[precedence]] over = \"{}\" and by = \"{}\" are both in layer `{}`; \
+                 precedence is between layers, and each layer is evaluated alone",
+                decl.over,
+                decl.by,
+                over.layer
+            );
+        }
+        if !host_nodes.contains(&decl.because) {
+            bail!(
+                "{file}: [[precedence]] because = \"{}\" is not a node in this repository's \
+                 corpus; the host's reason for following one layer over another is a node of \
+                 its own",
+                decl.because
+            );
+        }
+        resolved.push(Precedence {
+            over,
+            by,
+            because: decl.because.clone(),
+        });
+    }
+    Ok(resolved)
+}
+
+/// Where both sides of an entry judge one node, the `over` row gains `preempted_by`. No row
+/// is removed and no verdict changes.
+fn preempt(norms: &mut [NormRow], precedence: &[Precedence]) {
+    let mut marks: Vec<(usize, usize, PreemptionRow)> = Vec::new();
+    for (i, over) in norms.iter().enumerate() {
+        let Some(verdicts) = &over.verdicts else {
+            continue;
+        };
+        for entry in precedence
+            .iter()
+            .filter(|e| e.over.covers(&over.layer, &over.norm))
+        {
+            for by in norms.iter().filter(|b| entry.by.covers(&b.layer, &b.norm)) {
+                let Some(theirs) = &by.verdicts else {
+                    continue;
+                };
+                for (j, v) in verdicts.iter().enumerate() {
+                    if theirs.iter().any(|t| t.node == v.node) {
+                        marks.push((
+                            i,
+                            j,
+                            PreemptionRow {
+                                layer: by.layer.clone(),
+                                norm: by.norm.clone(),
+                                because: entry.because.clone(),
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    for (i, j, mark) in marks {
+        if let Some(row) = norms
+            .get_mut(i)
+            .and_then(|n| n.verdicts.as_mut())
+            .and_then(|v| v.get_mut(j))
+        {
+            if !row.preempted_by.contains(&mark) {
+                row.preempted_by.push(mark);
+            }
+        }
+    }
+}
+
+/// Every node that norms of two layers select with no entry between them, with those norms in
+/// the report's order. Whether they disagree is not something the binary can know.
+fn overlaps(norms: &[NormRow], precedence: &[Precedence]) -> Vec<OverlapRow> {
+    let mut by_node: BTreeMap<&str, Vec<NormRef>> = BTreeMap::new();
+    for n in norms {
+        for node in &n.applies_to {
+            by_node.entry(node.as_str()).or_default().push(NormRef {
+                layer: n.layer.clone(),
+                norm: n.norm.clone(),
+            });
+        }
+    }
+    let mut rows = Vec::new();
+    for (node, selecting) in by_node {
+        let mut listed = vec![false; selecting.len()];
+        for (i, a) in selecting.iter().enumerate() {
+            for (j, b) in selecting.iter().enumerate().skip(i + 1) {
+                if a.layer != b.layer && !precedence.iter().any(|e| e.between(a, b)) {
+                    listed[i] = true;
+                    listed[j] = true;
+                }
+            }
+        }
+        let norms: Vec<NormRef> = selecting
+            .into_iter()
+            .zip(listed)
+            .filter_map(|(n, l)| l.then_some(n))
+            .collect();
+        if !norms.is_empty() {
+            rows.push(OverlapRow {
+                node: node.to_string(),
+                norms,
+            });
+        }
+    }
+    rows
 }
 
 fn check_command(root: &Path, name: Option<&str>, format: Format) -> Result<()> {
@@ -2070,15 +2405,22 @@ fn print_selected(
     quantities: Option<&[QuantityRow]>,
     summary: &[SummaryRow],
 ) {
-    let by_node: BTreeMap<&str, &str> = verdicts
+    let by_node: BTreeMap<&str, &VerdictRow> = verdicts
         .unwrap_or_default()
         .iter()
-        .map(|v| (v.node.as_str(), v.verdict))
+        .map(|v| (v.node.as_str(), v))
         .collect();
     for node in applies_to {
         let mut line = format!("{indent}{node}");
-        if let Some(verdict) = by_node.get(node.as_str()) {
-            let _ = write!(line, "  {verdict}");
+        if let Some(v) = by_node.get(node.as_str()) {
+            let _ = write!(line, "  {}", v.verdict);
+            for p in &v.preempted_by {
+                let _ = write!(
+                    line,
+                    "  preempted by {}:{} (because {})",
+                    p.layer, p.norm, p.because
+                );
+            }
         }
         for q in quantities
             .unwrap_or_default()
@@ -2107,23 +2449,27 @@ fn print_declined(indent: &str, declined: Option<&str>) {
 
 fn print_run(report: &RunReport) {
     for layer in &report.layers {
+        let named = match layer.name == layer.corpus {
+            true => format!("`{}`", layer.corpus),
+            false => format!("`{}` (`{}`)", layer.name, layer.corpus),
+        };
         println!(
-            "{}: subject `{}` ({}), layer `{}` role `{}` ({})",
-            report.intersection,
-            report.subject.corpus,
-            report.subject.pin,
-            layer.corpus,
-            layer.role,
-            layer.pin
+            "{}: subject `{}` ({}), layer {named} role `{}` ({})",
+            report.intersection, report.subject.corpus, report.subject.pin, layer.role, layer.pin
         );
     }
+    // A layer's name before each norm only where there is more than one to tell apart.
+    let several = report.layers.len() > 1;
     for norm in &report.norms {
         println!();
+        let id = match several {
+            true => format!("{}:{}", norm.layer, norm.norm),
+            false => norm.norm.clone(),
+        };
         match norm.unasked.is_empty() {
-            true => println!("  {}  {}", norm.norm, norm.alignment),
+            true => println!("  {id}  {}", norm.alignment),
             false => println!(
-                "  {}  {} (unasked: {})",
-                norm.norm,
+                "  {id}  {} (unasked: {})",
                 norm.alignment,
                 norm.unasked.join(", ")
             ),
@@ -2139,6 +2485,18 @@ fn print_run(report: &RunReport) {
             &norm.summary,
         );
         print_declined("    ", norm.declined.as_deref());
+    }
+    if !report.overlaps.is_empty() {
+        println!();
+        println!("  overlaps (no precedence between these layers; listed, not judged):");
+        for overlap in &report.overlaps {
+            let norms: Vec<String> = overlap
+                .norms
+                .iter()
+                .map(|n| format!("{}:{}", n.layer, n.norm))
+                .collect();
+            println!("    {}  {}", overlap.node, norms.join(", "));
+        }
     }
     if !report.gaps.is_empty() {
         println!();
@@ -2270,6 +2628,24 @@ mod args_tests {
         assert!(parse(&["check", "evidence", "--land"]).is_err());
         assert!(parse(&["run"]).is_err());
         assert!(parse(&[]).is_err());
+    }
+
+    #[test]
+    fn a_precedence_side_is_a_layer_or_a_norm_split_on_the_first_colon() {
+        use super::Side;
+        assert_eq!(
+            Side::parse("site-controls"),
+            Side {
+                layer: "site-controls".into(),
+                norm: None
+            }
+        );
+        let side = Side::parse(".:rule/shared-custody");
+        assert_eq!(side.layer, ".");
+        assert_eq!(side.norm.as_deref(), Some("rule/shared-custody"));
+        assert!(side.covers(".", "rule/shared-custody"));
+        assert!(!side.covers(".", "rule/other"));
+        assert!(Side::parse("site").covers("site", "rule/any"));
     }
 
     #[test]
