@@ -75,6 +75,16 @@ pub(super) fn step_in(
     if let Some(b) = builtin::find(name) {
         return builtin_in(root, b, input, image_digest, store, scratch);
     }
+    if let Some(binding) = name.strip_prefix(super::intersect::PREFIX) {
+        return super::intersect::step_in(
+            root,
+            binding,
+            input,
+            store,
+            scratch,
+            &super::gather::fetch_url,
+        );
+    }
     let m = Manifest::load(root)?;
     let cap = m.get(name)?;
     // The whole declaration, not the kind alone: an unbuilt calculator is the right kind and
@@ -221,7 +231,13 @@ pub(super) fn step_in(
 }
 
 /// Bundle `sha` against `input` and put it in the vault; the digest is what the lander fetches.
-fn ship(root: &Path, input: &str, sha: &str, store: &dyn Store, scratch: &Path) -> Result<String> {
+pub(super) fn ship(
+    root: &Path,
+    input: &str,
+    sha: &str,
+    store: &dyn Store,
+    scratch: &Path,
+) -> Result<String> {
     // A ref that is not a branch, so the bundle has a name to carry the commit under. The
     // prerequisite is the input: the lander already holds it, and a bundle without one would
     // carry the corpus's whole history back through the vault on every step.

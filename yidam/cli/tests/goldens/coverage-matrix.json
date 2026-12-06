@@ -10,7 +10,7 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 173,
+    "covered": 176,
     "of": 616,
     "rows": [
       {
@@ -27,7 +27,7 @@
       },
       {
         "name": "bundle",
-        "cells": "-------x"
+        "cells": "x------x"
       },
       {
         "name": "bundle-status",
@@ -63,7 +63,7 @@
       },
       {
         "name": "cluster",
-        "cells": "-------x"
+        "cells": "x------x"
       },
       {
         "name": "cohort",
@@ -171,7 +171,7 @@
       },
       {
         "name": "init",
-        "cells": "------xx"
+        "cells": "x-----xx"
       },
       {
         "name": "intersect",
@@ -324,7 +324,7 @@
     ]
   },
   "features": {
-    "covered": 46,
+    "covered": 47,
     "of": 48,
     "rows": [
       {
@@ -377,7 +377,7 @@
       },
       {
         "name": "tonpa.toml",
-        "cells": "o--ox---"
+        "cells": "x--ox---"
       },
       {
         "name": "warehouse",

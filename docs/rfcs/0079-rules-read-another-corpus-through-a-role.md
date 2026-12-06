@@ -38,6 +38,9 @@
   - **Phase 8 (the amendment).** `intersect run` gains `--land`. The report gains `landed`.
     `.yidam/runs/` gains `intersect/<name>/record.json`. `[[derive.records]]` gains `package`,
     and `derive check` gains one finding, `derive-record-stale`.
+  - **Landing from a cluster run (the second amendment).** `cluster step` accepts
+    `intersect/<name>`, and `cluster land` lands what it builds. `cluster workflow` adds one
+    step per binding. The record, the report and `derive check` do not change.
   - **The bump.** Minor for the CLI in each phase. A derived repository owes nothing on
     upgrade (Migration).
 - **Parent epic:** #2116 — this RFC is #2117, and specifies #2118 through #2124, one per phase
@@ -493,7 +496,7 @@ classes. No field is added to any of those types.
 A verdict comes from a new Rego family, declared in Rust as every family is. RFC-0026 gives
 the reason a family's rule of composition is
 *"declared in the Rust that owns the family"*
-([`RFC-0026:362-363`](0026-orchestrator-layer.md#L362-L363)): written anywhere else, it can be
+([`RFC-0026:368-369`](0026-orchestrator-layer.md#L368-L369)): written anywhere else, it can be
 edited out. This family's rule is that norms do not compose at all.
 
 **One engine per norm.** Each norm's module is loaded alone, with its `_test.rego` and nothing
@@ -533,7 +536,7 @@ says whether the value was missing from the node or unbound for its class.
 **What the family does not do.** It refuses nothing and gates nothing. RFC-0026 draws the
 line this stays behind:
 *"policy decides whether a run happens; it does not decide what a run may say"*
-([`RFC-0026:373-374`](0026-orchestrator-layer.md#L373-L374)). A verdict is a row in a report.
+([`RFC-0026:379-380`](0026-orchestrator-layer.md#L379-L380)). A verdict is a row in a report.
 
 ### 7. `measures`: the quantity
 
@@ -1098,7 +1101,7 @@ message names the seat.
 | the subject or the layer is a live path dependency | a working tree is not a pin, so the row could not say what it read |
 | a dependency seat is not the copy `tonpa.lock` pins | the pin would name files that were not the ones read |
 | the binding, `tonpa.toml` or `tonpa.lock` differs from `HEAD` | the record would name a file no commit holds |
-| the subject is the host and `.yidam/corpus` differs from `HEAD` | the same, for the subject |
+| the subject or a layer is the host, and `.yidam/corpus` or that layer's `.yidam/roles/<role>` differs from `HEAD` | the same, for what the host was read from |
 | a norm failed, or a measure was declined | a record with a row missing reads as a record of all of them |
 | no norm yielded a row | there is nothing to record |
 
@@ -1162,8 +1165,8 @@ commits the new record. `derive check` then passes.
 - **Any committed change to a local subject makes every row stale.** One digest covers
   `.yidam/corpus`, so a node no norm selected moves it too. A digest per selected node would
   be narrower, and it would miss a node that newly matches a `selects`.
-- **Landing from a cluster pod is not specified.** `--land` writes through the working tree.
-  The detached writer that `cluster run` uses, and its path allow-list, are a follow-up.
+- **Landing from a cluster pod.** The
+  [second amendment](#amendment--landing-from-a-cluster-run-2026-12-06) specifies it.
 - **Two layers.** Phase 6 gives a binding more than one. Each row then names its own layer's
   package, and nothing here changes.
 - **Nothing reads a landed row as evidence.** That would need the host's own node, and
@@ -1172,3 +1175,68 @@ commits the new record. `derive check` then passes.
 **Falsifier.** This amendment is wrong if a host has to hand-edit a record to keep `derive
 check` green, or if a row goes stale with nothing in its message a person can act on. The
 suite tests land a record, move each of the four things in turn, and read the message.
+
+## Amendment — landing from a cluster run (2026-12-06)
+
+`intersect run <name> --land` commits on the current branch of a working tree. A cluster pod
+has no working tree, and `cluster land` knew only a capability's receipt and a gather's
+branch. So a cluster run could not land a record (#2286). This amendment lets it. It changes
+nothing about the record, so `derive check` reads a record landed this way as it reads one
+landed from a checkout. RFC-0026 §8.2 states the lander's side.
+
+**1. An intersection is a step, not a capability.** A cluster step named `intersect/<name>`
+builds the record for `.yidam/intersections/<name>.toml`. No manifest entry wraps it.
+`cluster workflow` adds one such step per binding, after every capability, so the record
+reads what the chain landed. Each is a `step` pod and a `land` pod, like any other step. A
+binding with a seat no pod can install is not a step, since its pod would refuse on every run
+and stop the chain behind it. That is a live path dependency, a pinned path dependency or an
+unlocked one. The workflow's header names it, and its record lands from a checkout.
+
+**2. "Local at `HEAD`" means the pin the pod was handed.** The pod clones that commit and
+calls the code `--land` calls, so every refusal in decision 4 holds in the pod. A clean clone
+holds nothing that differs from `HEAD`. A dependency seat must still be locked and verify as
+installed. The pod installs it first, from the vault when the vault holds the bundle the lock
+hashes, and from the lock's url when it does not, as a gather's asker does. A pinned path
+dependency has no bundle a pod can fetch, so the pod refuses it by name. A live path
+dependency is refused as `--land` refuses it. A binding with a dependency seat runs in a pod
+that may reach the internet. One without runs in a pod that reaches only the vault.
+
+**3. One commit, one path, and the lander reads it off the commit.** The pod writes the
+record through the detached writer, on the pin, and ships it through the vault. The step
+record names the record as its receipt. The lander lands it only when every one of these
+holds:
+
+| what the lander reads | what must hold |
+|---|---|
+| the commit's parents | exactly one, and it is the pin |
+| the subject | its verb is `compute`, and the step record says `operational` |
+| the author | `yidam intersect` |
+| the change from the pin | one path, added or modified, and it is `.yidam/runs/intersect/<name>/record.json` |
+
+Anything else is refused, and nothing lands.
+
+**4. It goes to the branch, and moves only over what it does not rest on.** `compute:` is
+operational, so the target is the branch, written with a lease. If the branch moved since the
+pin, the lander rebuilds the commit on the new tip, with the same author and message. It does
+this only when every path the record rests on has the same blob in both commits. Those paths
+are the ones decision 4 holds to `HEAD`: the binding, `tonpa.toml`, `tonpa.lock`, each local
+role, and `.yidam/corpus` when the host is a seat. The binding at the pin says which. If any
+of them moved, the record would be stale the moment it landed, so nothing lands. The next run
+builds it again.
+
+**5. Unchanged bytes are not a commit.** When the pin already holds the record the pod
+builds, the step reports `unchanged`, carries no commit, and the lander lands nothing. This
+is decision 6's `null`.
+
+**What this does not decide.**
+
+- **A pinned path dependency on a cluster.** It would need the dependency's repository in
+  the pod. A host that wants cluster landing depends on a fetched bundle instead.
+- **The record beside other receipts.** Each step lands its own commit, so a record never
+  shares one with a capability's receipt.
+
+**Falsifier.** This amendment is wrong if a record landed from a pod and one landed with
+`--land` from a checkout of the same pin differ in a byte, or if the lander lands a commit
+that writes anything but the record. The cluster suite lands a record from a pod, runs
+`--land` in a checkout of the branch and finds nothing to commit, and forges a commit for
+each row of decision 3's table.

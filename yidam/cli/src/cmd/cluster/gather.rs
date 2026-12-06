@@ -149,12 +149,12 @@ pub(super) fn ask(
 }
 
 #[cfg(feature = "tonpa")]
-fn fetch_url(url: &str) -> Result<Vec<u8>> {
+pub(super) fn fetch_url(url: &str) -> Result<Vec<u8>> {
     crate::runtime::block_on(crate::cmd::tonpa::install::fetch_bytes(url))
 }
 
 #[cfg(not(feature = "tonpa"))]
-fn fetch_url(url: &str) -> Result<Vec<u8>> {
+pub(super) fn fetch_url(url: &str) -> Result<Vec<u8>> {
     bail!("this binary was built without the `tonpa` feature and cannot fetch {url}")
 }
 
@@ -188,47 +188,13 @@ pub(crate) fn ask_in(
     })
 }
 
-/// Put the peer's locked `.yiz` under `root/.yidam/tonpa/<peer>/`, from the vault when it has
-/// it and from its url when it does not — and then into the vault, so the next asker of this
-/// pin transfers nothing.
+/// Put the peer's locked `.yiz` under `root/.yidam/tonpa/<peer>/`, with the one-entry lock
+/// `tonpa install` would have written beside it.
 fn unpack(ask: &Ask, store: &dyn Store, root: &Path, fetch: Fetch) -> Result<Source> {
     let Some(lock) = &ask.lock else {
         bail!("tonpa.lock has no entry for it, so there is no bundle an asker can fetch");
     };
-    let hash = ContentHash::parse(&lock.sha256)
-        .with_context(|| format!("tonpa.lock's sha256 for {} is not a digest", ask.peer))?;
-    let dir = crate::paths::tonpa_dir(root).join(&ask.peer);
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let file = dir.join("fetched.yiz");
-    let has = store
-        .has(&hash)
-        .with_context(|| format!("asking {} for {}", store.describe(), lock.sha256))?;
-    let source = if has {
-        store
-            .get(&hash, &file)
-            .with_context(|| format!("fetching {} from {}", lock.sha256, store.describe()))?;
-        Source::Vault
-    } else {
-        let bytes = fetch(&lock.url).with_context(|| format!("fetching {}", lock.url))?;
-        std::fs::write(&file, &bytes).with_context(|| format!("writing {}", file.display()))?;
-        Source::Fetched
-    };
-    let bytes = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
-    let got = crate::deps::sha256_hex(&bytes);
-    if got != lock.sha256 {
-        bail!(
-            "the bundle at {} hashes to {got}, and tonpa.lock pins {}",
-            lock.url,
-            lock.sha256
-        );
-    }
-    if source == Source::Fetched {
-        store
-            .put(&hash, &file)
-            .with_context(|| format!("putting {} in {}", lock.sha256, store.describe()))?;
-    }
-    crate::deps::extract_bundle(&bytes, &dir)?;
-    std::fs::remove_file(&file).ok();
+    let source = place(store, root, &ask.peer, &lock.url, &lock.sha256, fetch)?;
     // The entry `tonpa install` would have written beside the copy: the graph reads a fetched
     // copy only by a name `tonpa.lock` holds (#1995), and this root holds this one peer.
     let entry = crate::deps::LockFile {
@@ -253,6 +219,52 @@ fn unpack(ask: &Ask, store: &dyn Store, root: &Path, fetch: Fetch) -> Result<Sou
         toml::to_string(&entry).context("serialising tonpa.lock")?,
     )
     .with_context(|| format!("writing {}", lock_path.display()))?;
+    Ok(source)
+}
+
+/// Put the bundle `sha256` names under `root/.yidam/tonpa/<name>/`, from the vault when it has
+/// it and from `url` when it does not — and then into the vault, so the next pod that wants
+/// this pin transfers nothing. Unpacked as `tonpa install` unpacks it, `bundle.yiz` beside its
+/// trees, so `verify_installed` holds it to the lock. An asker and an intersection's step both
+/// install a dependency this way (#1217, #2286).
+pub(super) fn place(
+    store: &dyn Store,
+    root: &Path,
+    name: &str,
+    url: &str,
+    sha256: &str,
+    fetch: Fetch,
+) -> Result<Source> {
+    let hash = ContentHash::parse(sha256)
+        .with_context(|| format!("tonpa.lock's sha256 for {name} is not a digest"))?;
+    let dir = crate::paths::tonpa_dir(root).join(name);
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let file = dir.join("fetched.yiz");
+    let has = store
+        .has(&hash)
+        .with_context(|| format!("asking {} for {sha256}", store.describe()))?;
+    let source = if has {
+        store
+            .get(&hash, &file)
+            .with_context(|| format!("fetching {sha256} from {}", store.describe()))?;
+        Source::Vault
+    } else {
+        let bytes = fetch(url).with_context(|| format!("fetching {url}"))?;
+        std::fs::write(&file, &bytes).with_context(|| format!("writing {}", file.display()))?;
+        Source::Fetched
+    };
+    let bytes = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+    let got = crate::deps::sha256_hex(&bytes);
+    if got != sha256 {
+        bail!("the bundle at {url} hashes to {got}, and tonpa.lock pins {sha256}");
+    }
+    if source == Source::Fetched {
+        store
+            .put(&hash, &file)
+            .with_context(|| format!("putting {sha256} in {}", store.describe()))?;
+    }
+    crate::deps::extract_bundle(&bytes, &dir)?;
+    std::fs::remove_file(&file).ok();
     Ok(source)
 }
 

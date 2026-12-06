@@ -987,6 +987,19 @@ impl Example {
         }
     }
 
+    /// A workspace a test built itself, holding a repository at `dir/<name>`: for a suite
+    /// that drives an example's machinery over a fixture no example ships.
+    pub fn adopt(dir: tempfile::TempDir, name: &str) -> Self {
+        assert!(
+            dir.path().join(name).join(".git").exists(),
+            "{name} is not a repository"
+        );
+        Self {
+            dir,
+            name: name.to_string(),
+        }
+    }
+
     /// [`Example::materialize`], with every step this build cannot invoke struck from the manifest.
     ///
     /// **For the suites that run a whole plan.** `yidam run` with no step named resolves the

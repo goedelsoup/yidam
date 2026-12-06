@@ -49,7 +49,7 @@ use crate::report::Format;
 use crate::universal::Universal;
 
 mod judge;
-mod land;
+pub(crate) mod land;
 mod measure;
 mod reduct;
 
@@ -981,6 +981,49 @@ impl Layer {
     }
 }
 
+/// The seats a binding names, by corpus: what a landing pins or holds to `HEAD`, and what a
+/// cluster pod has to install before it can evaluate (#2286).
+pub(crate) struct Seats {
+    /// The subject's corpus: `.` or a dependency's name.
+    pub subject: String,
+    /// Each layer's `(corpus, role)`, in the binding's order.
+    pub layers: Vec<(String, String)>,
+}
+
+impl Seats {
+    /// Read off a binding's text, without evaluating it.
+    pub(crate) fn of(file: &str, text: &str) -> Result<Self> {
+        let binding: BindingFile =
+            toml::from_str(text).with_context(|| format!("{file} does not load"))?;
+        Ok(Self {
+            subject: binding.subject.corpus,
+            layers: binding
+                .layers
+                .into_iter()
+                .map(|l| (l.corpus, l.role))
+                .collect(),
+        })
+    }
+
+    /// The dependencies among them, each once, subject first.
+    pub(crate) fn dependencies(&self) -> Vec<&str> {
+        let mut deps: Vec<&str> = Vec::new();
+        let corpora = std::iter::once(self.subject.as_str())
+            .chain(self.layers.iter().map(|(corpus, _)| corpus.as_str()));
+        for corpus in corpora {
+            if corpus != "." && !deps.contains(&corpus) {
+                deps.push(corpus);
+            }
+        }
+        deps
+    }
+}
+
+/// The binding file `name` is read from, from the repository's root.
+pub(crate) fn binding_file(name: &str) -> String {
+    format!(".yidam/intersections/{name}.toml")
+}
+
 fn binding_path(root: &Path, name: &str) -> PathBuf {
     root.join(".yidam")
         .join("intersections")
@@ -988,7 +1031,7 @@ fn binding_path(root: &Path, name: &str) -> PathBuf {
 }
 
 /// Every binding the host authors, by name.
-fn binding_names(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn binding_names(root: &Path) -> Result<Vec<String>> {
     let dir = root.join(".yidam").join("intersections");
     let mut names: Vec<String> = match std::fs::read_dir(&dir) {
         Ok(entries) => entries
@@ -1698,7 +1741,7 @@ fn terms(query: &lang::Query) -> (BTreeSet<&str>, BTreeSet<&str>) {
 /// between layers (RFC-0079 §10). The order of `[[layers]]` is the order of the report.
 fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
     let path = binding_path(root, name);
-    let file = format!(".yidam/intersections/{name}.toml");
+    let file = binding_file(name);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

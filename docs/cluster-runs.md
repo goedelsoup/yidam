@@ -43,6 +43,15 @@ runs per peer, and a failed one does not stop the rest. Its peer is reported `re
 lander refuses a gather commit that is not `open:`. It also refuses one that touches anything
 but the gather's own nodes and receipts.
 
+Each binding in `.yidam/intersections/` adds one more step, `intersect/<name>`, after the last
+capability. It builds the binding's record at the pin, as `yidam intersect run <name> --land`
+would, and the lander lands it on the branch. The pod installs each dependency the binding
+reads. It takes the bundle from the vault, or from its lock url when the vault lacks it. A binding over a path
+dependency, live or pinned, is not a step, since no pod can install it. The workflow's header
+names it, and you land its record from a checkout with `--land`. The lander refuses an intersection commit
+that is not one `compute:` commit by `yidam intersect` writing that record alone. It refuses
+to re-parent one over a move that touched what the record rests on.
+
 ## Generate the manifest
 
 Run it in a checkout. The output is a complete Argo `Workflow`.
@@ -400,11 +409,12 @@ The workflow labels every pod with its corpus, `yidam.dev/corpus`, and its kind,
 |---|---|---|
 | `remote` | `admit`, `pin`, `land-*` | the remote |
 | `vault` | `step-*`, `survey-*`, `gather-*`, `catalog-extract` | the vault |
-| `internet` | `catalog-fetch`, `ask-*` | anywhere but the remote |
+| `internet` | `catalog-fetch`, `ask-*`, an `intersect/<name>` step with a dependency | anywhere but the remote |
 
 Every pod also reaches DNS and the API server. Argo's `wait` sidecar shares the pod's network
 and records task results through the API. `catalog-fetch` runs from its own template,
-`step-catalog-fetch`, since it alone among the steps reads the internet.
+`step-catalog-fetch`, since it reads the internet. So does an intersection whose binding has a
+dependency, from `step-intersect-<name>`, since it may fetch that bundle.
 
 A policy matches addresses, not hosts. Set them in `[cluster.egress]`. See
 [configuration.md](configuration.md#cluster). Then write the policies into the overlay:

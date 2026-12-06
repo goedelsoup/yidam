@@ -29,7 +29,7 @@
 //! credential's mount is worth more than the guarantee that a value is quoted. The output
 //! is parse-checked in the tests, which is the guarantee that matters.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -92,6 +92,12 @@ struct Settings {
     steps: Vec<String>,
     /// `.yidam/gathers/<name>.toml`, by name — each a fan-out after the chain (#1217).
     gathers: Vec<String>,
+    /// The `intersect/<name>` steps among `steps` whose binding has a dependency seat, so
+    /// their pod may fetch a bundle the vault lacks by its lock url (#2286).
+    fetching: BTreeSet<String>,
+    /// Each binding that is not a step, with why: a seat no pod can install. Its record lands
+    /// from a checkout, with `intersect run <name> --land`, and the header says so.
+    landed_by_hand: Vec<String>,
     names: Names,
     /// Every pod's bounds: `[cluster.pod]` over the compiled-in sizes.
     pod: Bounds,
@@ -317,10 +323,28 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
     let m = Manifest::load(root)?;
     let plan = m.plan(None)?;
     let gathers = gathers(root);
-    if plan.is_empty() && gathers.is_empty() {
+    let intersections = super::intersect::intersections(root)?;
+    let mut fetching = BTreeSet::new();
+    let mut landed_by_hand = Vec::new();
+    let mut runnable = Vec::new();
+    for name in &intersections {
+        match super::intersect::on_a_cluster(root, name)? {
+            super::intersect::OnACluster::Runs { fetches } => {
+                if fetches {
+                    fetching.insert(super::intersect::step_name(name));
+                }
+                runnable.push(name.clone());
+            }
+            super::intersect::OnACluster::Cannot(why) => {
+                landed_by_hand.push(format!("{name}: {why}"));
+            }
+        }
+    }
+    let intersections = runnable;
+    if plan.is_empty() && gathers.is_empty() && intersections.is_empty() {
         bail!(
-            "{MANIFEST} declares no capabilities and .yidam/gathers/ holds no gather, so there \
-             is no workflow to write"
+            "{MANIFEST} declares no capabilities, .yidam/gathers/ holds no gather and \
+             .yidam/intersections/ no binding a pod can land, so there is no workflow to write"
         );
     }
     super::builtin::refuse_shadowing(&plan)?;
@@ -403,8 +427,12 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
             .map(|b| b.name)
             .chain(plan.iter().copied())
             .map(str::to_string)
+            // After every capability, so a record reads what the chain landed (#2286).
+            .chain(intersections.iter().map(|n| super::intersect::step_name(n)))
             .collect(),
         gathers,
+        fetching,
+        landed_by_hand,
         pod,
         step_pods,
         cleanup: Cleanup::builtin().over(&cfg.cluster.cleanup),
@@ -574,6 +602,22 @@ fn header(s: &Settings) -> String {
         );
     }
     let _ = writeln!(h, "#\n# steps: {}", s.steps.join(" → "));
+    if s.steps
+        .iter()
+        .any(|n| n.starts_with(super::intersect::PREFIX))
+    {
+        h.push_str(
+            "# An intersect/<name> step builds that binding's record at the pin and lands it on\n\
+             # the branch as one compute: commit. One with a dependency seat may fetch its\n\
+             # bundle by its lock url when the vault does not hold it.\n",
+        );
+    }
+    for why in &s.landed_by_hand {
+        let _ = writeln!(
+            h,
+            "# not a step: intersect/{why}. Land it from a checkout with `intersect run --land`."
+        );
+    }
     if !s.gathers.is_empty() {
         let _ = writeln!(
             h,
@@ -695,7 +739,7 @@ fn spec(s: &Settings) -> String {
     }
     for step in &s.steps {
         let task = task_name(step);
-        let template = match s.step_pods.contains_key(step) || reaches_the_world(step) {
+        let template = match s.step_pods.contains_key(step) || s.reaches_the_world(step) {
             true => format!("step-{task}"),
             false => "step".to_string(),
         };
@@ -743,7 +787,7 @@ fn spec(s: &Settings) -> String {
     }
     // A built-in that reads the world gets its own template, so the internet reaches no
     // calculator's pod (#1232). Never one of `step_pods`: a manifest cannot declare a built-in.
-    for step in s.steps.iter().filter(|n| reaches_the_world(n)) {
+    for step in s.steps.iter().filter(|n| s.reaches_the_world(n)) {
         let name = format!("step-{}", task_name(step));
         y.push_str(&template(s, &step_pod(&name, &s.pod, Egress::Internet)));
     }
@@ -817,6 +861,14 @@ fn step_pod<'a>(name: &'a str, bounds: &'a Bounds, egress: Egress) -> Pod<'a> {
 /// internet. Every other step's pod reaches the vault and nothing else.
 fn reaches_the_world(step: &str) -> bool {
     super::builtin::find(step).is_some_and(|b| b.op.reaches_the_world())
+}
+
+impl Settings {
+    /// [`reaches_the_world`], or an intersection that may fetch a dependency's bundle by its
+    /// lock url, as an asker does.
+    fn reaches_the_world(&self, step: &str) -> bool {
+        reaches_the_world(step) || self.fetching.contains(step)
+    }
 }
 
 /// One gather's four tasks: plan it, ask every planned peer in its own pod, settle, land.
@@ -1301,6 +1353,8 @@ mod tests {
             on_push: None,
             steps: vec!["a".into(), "b".into()],
             gathers: vec![],
+            fetching: BTreeSet::new(),
+            landed_by_hand: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),
@@ -1364,6 +1418,8 @@ mod tests {
             on_push: None,
             steps: vec!["a".into()],
             gathers: vec!["g".into()],
+            fetching: BTreeSet::new(),
+            landed_by_hand: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),
@@ -1493,6 +1549,8 @@ mod tests {
             on_push: None,
             steps: vec!["a".into()],
             gathers: vec![],
+            fetching: BTreeSet::new(),
+            landed_by_hand: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),
@@ -1537,6 +1595,8 @@ mod tests {
             on_push: None,
             steps: vec!["a".into()],
             gathers: vec!["units".into()],
+            fetching: BTreeSet::new(),
+            landed_by_hand: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),
@@ -1589,6 +1649,54 @@ mod tests {
         assert!(header(&s).contains("# gathers: units"));
     }
 
+    /// An intersection is a step after every capability (#2286): its pod is `cluster step
+    /// intersect/<name>`, its lander the one every step has, and only one whose binding has a
+    /// dependency seat gets a template of its own that may reach the internet for a bundle.
+    #[test]
+    fn an_intersection_is_a_step_after_the_chain() {
+        let mut s = every_template();
+        s.fetching.insert("intersect/evidence".into());
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&spec(&s)).expect("the spec parses");
+        let tasks = doc["templates"][0]["dag"]["tasks"].as_sequence().unwrap();
+        let names: Vec<&str> = tasks.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        let at = |n: &str| names.iter().position(|t| *t == n).unwrap();
+        assert!(at("land-b") < at("step-intersect-evidence"), "{names:?}");
+        assert!(at("land-intersect-own") < at("survey-units"), "{names:?}");
+        let task = |n: &str| tasks.iter().find(|t| t["name"] == n).unwrap();
+        assert_eq!(
+            task("step-intersect-evidence")["depends"].as_str(),
+            Some("land-b.Succeeded")
+        );
+        assert_eq!(
+            task("step-intersect-evidence")["arguments"]["parameters"][0]["value"].as_str(),
+            Some("intersect/evidence")
+        );
+        assert_eq!(
+            task("step-intersect-evidence")["template"].as_str(),
+            Some("step-intersect-evidence")
+        );
+        assert_eq!(
+            task("step-intersect-own")["template"].as_str(),
+            Some("step")
+        );
+        assert_eq!(
+            task("land-intersect-own")["template"].as_str(),
+            Some("land")
+        );
+        let fetching = doc["templates"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "step-intersect-evidence")
+            .expect("a template for the fetching intersection");
+        assert_eq!(
+            fetching["metadata"]["labels"][EGRESS_LABEL].as_str(),
+            Some(Egress::Internet.label())
+        );
+        assert!(header(&s).contains("intersect/<name> step"));
+    }
+
     /// Every pod the workflow starts is one a namespace enforcing the `restricted` Pod Security
     /// Standard admits, and every path it writes is a volume, since its root is read-only
     /// (#1230). The templates are walked, not named, so one added later is held to this without
@@ -1611,6 +1719,8 @@ mod tests {
             on_push: None,
             steps: vec!["catalog-fetch".into(), "a".into()],
             gathers: vec!["units".into()],
+            fetching: BTreeSet::new(),
+            landed_by_hand: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::from([("a".into(), Bounds::builtin())]),
@@ -1777,8 +1887,18 @@ mod tests {
             namespace: None,
             cron: Some("0 6 * * *".into()),
             on_push: None,
-            steps: vec!["catalog-fetch".into(), "a".into(), "b".into()],
+            steps: vec![
+                "catalog-fetch".into(),
+                "a".into(),
+                "b".into(),
+                "intersect/evidence".into(),
+                "intersect/own".into(),
+            ],
             gathers: vec!["units".into()],
+            // Empty, so the fixture writes one template per call site: a fetching
+            // intersection is a second world-reaching `step` template, as `catalog-fetch` is.
+            fetching: BTreeSet::new(),
+            landed_by_hand: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::from([("b".into(), wide)]),
@@ -2077,7 +2197,7 @@ mod tests {
                 continue;
             };
             steps += 1;
-            let want = match reaches_the_world(step) {
+            let want = match every_template().reaches_the_world(step) {
                 true => Egress::Internet,
                 false => Egress::Vault,
             };
@@ -2176,6 +2296,8 @@ mod tests {
             on_push: None,
             steps: vec!["a".into()],
             gathers: vec![],
+            fetching: BTreeSet::new(),
+            landed_by_hand: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),

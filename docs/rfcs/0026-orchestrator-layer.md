@@ -95,6 +95,12 @@
   takes none, so the rule is the address space with `[cluster.egress] remote` as `except`.
   `toFQDNs` cannot name an in-cluster Service, so that case stays on the plain flavour. The
   e2e runs under Calico and Cilium.
+- **Amended 2026-12-06 (#2286):** §8.2 is new. An intersection's landed record (RFC-0079)
+  runs on a cluster as a step named `intersect/<name>`. The pod builds the record at the pin
+  with `--land`'s own refusals and installs each locked dependency from the vault or its url.
+  The lander lands only one `compute:` commit by `yidam intersect` that writes the record and
+  nothing else. It goes to the branch, and is re-parented only when nothing the record rests
+  on moved.
 - **Downstream reference case:** none yet. The first consumer is `examples/streamflow`, by
   construction — see "Why the first thing built is not the manifest".
 
@@ -1027,6 +1033,32 @@ all read the pin that step's land moved.
 Checking only the commit's class would not have been enough. `classify_commit` is total, so an
 unlisted verb such as `chore:` is epistemic and would have been proposed. A gather opens questions
 and does nothing else, so its lander accepts only `open:`.
+
+### 8.2 — An intersection's record lands from a pod
+
+*Amended 2026-12-06 (#2286).*
+
+RFC-0079's landed record was written by `intersect run <name> --land`, on the current branch of
+a working tree. A generated workflow now gives each binding in `.yidam/intersections/` a step
+named `intersect/<name>`, after every capability. Its decisions are RFC-0079's second amendment.
+What it asks of this RFC's pods is below.
+
+- **`cluster step intersect/<name>`** clones the pin and installs each dependency seat from its
+  lock, as `cluster ask` installs a peer: from the vault when `has` answers yes, otherwise from
+  the lock `url`, checked against the lock's sha256 and then put in the vault. A pinned path
+  dependency has no bundle, so the pod refuses it. The pod then runs what `--land` runs, with
+  the same refusals, and writes the record through §7.1's detached writer. A pin that already
+  holds those bytes builds nothing.
+- **`cluster land`** takes a step record named `intersect/<name>` as an intersection. The commit
+  must have one parent, the pin. Its verb must be `compute`, its author `yidam intersect`, and
+  its one change, an addition or a modification, must be that binding's record. It goes to the
+  branch with a lease. A moved branch is re-parented over only when every path the record rests
+  on, as the binding at the pin names them, has the same blob at the new tip. Otherwise it is
+  refused, as a capability's is when the move touched what it reads.
+
+The step pod reaches only the vault unless the binding has a dependency seat. Then it may also
+fetch that seat's bundle, so its template is its own and labelled for the internet, as
+`catalog-fetch`'s is.
 
 ### 9 — An elector run is defined before a cluster defines it
 

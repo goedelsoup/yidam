@@ -145,7 +145,7 @@ fn host(host: &Path) {
 }
 
 /// `host` and `rules`, side by side. Returns the directory holding both.
-fn world() -> tempfile::TempDir {
+pub(crate) fn world() -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
     rules(&tmp.path().join("rules"));
     host(&tmp.path().join("host"));
@@ -601,7 +601,7 @@ fn a_layer_that_is_its_own_subject_is_refused() {
 // ── pinned and bundled layers (RFC-0079 §11, Phase 7) ─────────────────────────
 
 /// `rules` committed as a git repository. Returns its commit.
-fn commit_rules(rules: &Path) -> String {
+pub(crate) fn commit_rules(rules: &Path) -> String {
     commit_repo(rules, "genesis: rules")
 }
 
@@ -1326,10 +1326,10 @@ fn a_fetched_subject_not_installed_is_refused() {
 
 // ── the landed record (RFC-0079, the landed record; #2124) ────────────────────
 
-const RECORD: &str = ".yidam/runs/intersect/evidence/record.json";
+pub(crate) const RECORD: &str = ".yidam/runs/intersect/evidence/record.json";
 
 /// The mapping `derive check` holds a landed record through.
-const HELD: &str = "[[derive.records]]\npaths = [\".yidam/runs/intersect/**\"]\n\
+pub(crate) const HELD: &str = "[[derive.records]]\npaths = [\".yidam/runs/intersect/**\"]\n\
                     records = [\"/rows/*\"]\npackage = \"0/rests_on\"\n";
 
 fn commit_host(root: &Path, subject: &str) {

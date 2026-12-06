@@ -56,7 +56,11 @@ impl Cluster {
     /// Streamflow as the example declares it, typed step included. For what does not run a
     /// step, such as generating the workflow, which is the same in either build.
     fn as_declared() -> Self {
-        let e = Example::materialize("streamflow");
+        Self::over(Example::materialize("streamflow"))
+    }
+
+    /// `e`'s repository as the corpus, pushed to a fresh bare remote's `main`.
+    fn over(e: Example) -> Self {
         let work = tempfile::tempdir().unwrap();
         let remote = work.path().join("remote.git");
         git(work.path(), &["init", "-q", "--bare", "remote.git"]);
@@ -3117,5 +3121,338 @@ fn refused_as_a_gather(subject: &str) {
     assert_eq!(
         out(&c.remote(), &["for-each-ref", "refs/heads/propose"]),
         ""
+    );
+}
+
+// ── an intersection's record (#2286) ──────────────────────────────────────────
+
+/// The world `intersect.rs` lands from, with the layer a fetched bundle rather than a pinned
+/// path: a pod has no checkout of a path, and has a vault. The copy under `.yidam/tonpa/` is
+/// ignored, so the pin carries the lock and not the copy, and the bundle the lock hashes is
+/// in the vault under that hash — which is where the pod finds it, its url serving nothing.
+fn intersect_cluster() -> Cluster {
+    use crate::intersect::{commit_rules, world, HELD};
+    let tmp = world();
+    let rules = tmp.path().join("rules");
+    commit_rules(&rules);
+    let o = crate::common::yidam()
+        .current_dir(&rules)
+        .args(["bundle"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let built = std::fs::read(rules.join(".yidam/bundle.yiz")).unwrap();
+
+    let host = tmp.path().join("host");
+    std::fs::write(
+        host.join(".yidam/tonpa.toml"),
+        "[dependencies.rules]\nurl = \"http://127.0.0.1:1/rules.yiz\"\n",
+    )
+    .unwrap();
+    yidam::deps::extract_bundle(&built, &host.join(".yidam/tonpa/rules")).unwrap();
+    crate::common::lock_bundle(&host, "rules", "def5678");
+    std::fs::write(host.join(".gitignore"), ".yidam/tonpa/*/\n").unwrap();
+    std::fs::write(host.join(".yidam/config.toml"), HELD).unwrap();
+    // No capability: `cluster workflow` reads a manifest, and the intersection is the run.
+    std::fs::write(host.join(".yidam/capabilities.toml"), "").unwrap();
+    for args in [
+        vec!["init", "-q", "-b", "main"],
+        vec!["config", "user.email", "fixture@yidam.test"],
+        vec!["config", "user.name", "Fixture"],
+        vec!["add", "-A"],
+        vec!["commit", "-qm", "genesis: host"],
+    ] {
+        git(&host, &args);
+    }
+    let bytes = std::fs::read(host.join(".yidam/tonpa/rules/bundle.yiz")).unwrap();
+    let c = Cluster::over(Example::adopt(tmp, "host"));
+    c.vault_put(&bytes);
+    c
+}
+
+const INTERSECT: &str = "intersect/evidence";
+
+impl Cluster {
+    /// The record as the remote's `main` holds it.
+    fn landed_record_bytes(&self) -> String {
+        out(
+            &self.remote(),
+            &[
+                "show",
+                &format!("refs/heads/main:{}", crate::intersect::RECORD),
+            ],
+        )
+    }
+}
+
+/// The pod builds the record `--land` builds, the lander puts it on the branch as one
+/// `compute:` commit by `yidam intersect`, and a checkout of that branch reads it as one it
+/// landed itself: `derive check` holds every row, and `--land` there finds nothing to commit.
+#[test]
+fn an_intersection_runs_as_a_pod_and_lands_its_record_on_the_branch() {
+    let c = intersect_cluster();
+    let before = c.main_tip();
+    let pin = c.pin();
+    let step = c.step(INTERSECT, s(&pin["bundle"]));
+    assert_eq!(step["outcome"], "ran", "{step}");
+    assert_eq!(step["class"], "operational");
+    assert_eq!(step["verb"], "compute");
+    assert_eq!(step["receipt"], crate::intersect::RECORD);
+
+    let landed = c.land(&step);
+    assert_eq!(landed["target"], "main", "{landed}");
+    assert_eq!(landed["class"], "operational");
+    let tip = c.main_tip();
+    assert_eq!(out(&c.remote(), &["rev-parse", "main^"]), before);
+    assert_eq!(
+        out(&c.remote(), &["log", "-1", "--format=%an|%s", "main"]),
+        "yidam intersect|compute: intersect evidence — 5 row(s) landed"
+    );
+    assert_eq!(
+        out(&c.remote(), &["show", "--name-only", "--format=", "main"]),
+        crate::intersect::RECORD
+    );
+
+    // A checkout of the branch, with the layer installed as `tonpa install` leaves it.
+    c.sync();
+    let root = c.e.path();
+    let check = c.yidam_in(&root, &["derive", "check", "--format", "json"]);
+    assert_eq!(check.2, 0, "{}{}", check.0, check.1);
+    let doc: Value = serde_json::from_str(&check.0).unwrap();
+    assert_eq!(doc["records"], 5, "{doc:#}");
+    let local = c.yidam_in(
+        &root,
+        &["intersect", "run", "evidence", "--land", "--format", "json"],
+    );
+    assert_eq!(local.2, 0, "{}{}", local.0, local.1);
+    let local: Value = serde_json::from_str(&local.0).unwrap();
+    assert_eq!(local["landed"]["commit"], Value::Null, "{local:#}");
+    assert_eq!(c.main_tip(), tip);
+
+    // The pin it landed: the record is current there, and nothing is built or landed.
+    let again = c.step(INTERSECT, s(&landed["next"]["bundle"]));
+    assert_eq!(again["outcome"], "unchanged", "{again}");
+    assert!(c.land(&again)["landed"].is_null());
+    assert_eq!(c.main_tip(), tip);
+}
+
+/// A tip that moved under nothing the record rests on takes the record, rebuilt on it by
+/// the same author; one that moved the binding does not, and nothing lands.
+#[test]
+fn an_intersection_re_parents_over_an_unrelated_commit_and_not_over_its_binding() {
+    let c = intersect_cluster();
+    let pin = c.pin();
+    let step = c.step(INTERSECT, s(&pin["bundle"]));
+    let unrelated = c.push_to_main("revise: a note", |root| {
+        std::fs::write(root.join("NOTES.md"), "unrelated\n").unwrap();
+    });
+    let landed = c.land(&step);
+    assert_eq!(landed["reparented"], true, "{landed}");
+    assert_eq!(out(&c.remote(), &["rev-parse", "main^"]), unrelated);
+    assert_eq!(
+        out(&c.remote(), &["log", "-1", "--format=%an", "main"]),
+        "yidam intersect"
+    );
+    let bytes = c.landed_record_bytes();
+    assert!(bytes.contains("\"intersection\": \"evidence\""), "{bytes}");
+
+    // A fresh world, so the step builds a record; then the binding moves before it lands.
+    let c = intersect_cluster();
+    let pin = c.pin();
+    let edited = c.push_to_main("revise: the binding", |root| {
+        let path = root.join(".yidam/intersections/evidence.toml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("# edited\n{text}")).unwrap();
+    });
+    let step = c.step(INTERSECT, s(&pin["bundle"]));
+    assert_eq!(step["outcome"], "ran", "{step}");
+    let (stdout, stderr, code) = c.land_raw(&step);
+    assert_ne!(code, 0, "{stdout}");
+    assert!(stderr.contains("touched what it reads"), "{stderr}");
+    assert_eq!(c.main_tip(), edited, "nothing landed");
+}
+
+/// A forged intersection commit: its subject, its author, the files it writes, and the words
+/// the lander's refusal must carry.
+type Forged<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)], &'a str);
+
+/// A commit built by hand, as a pod that lied would build it, is held to what `--land`
+/// writes and refused on each way it is not.
+#[test]
+fn the_lander_refuses_an_intersection_commit_that_is_not_its_record() {
+    let c = intersect_cluster();
+    let input = c.main_tip();
+    let record = crate::intersect::RECORD;
+    let cases: [Forged; 4] = [
+        (
+            "compute: intersect evidence — 5 row(s) landed",
+            "yidam intersect",
+            &[(record, "{}\n"), (".yidam/corpus/memo/planted.yml", "x\n")],
+            "writes",
+        ),
+        (
+            "compute: intersect evidence — 5 row(s) landed",
+            "yidam intersect",
+            &[(".yidam/runs/intersect/other/record.json", "{}\n")],
+            "writes",
+        ),
+        (
+            "revise: intersect evidence",
+            "yidam intersect",
+            &[(record, "{}\n")],
+            "`compute:` commit",
+        ),
+        (
+            "compute: intersect evidence — 5 row(s) landed",
+            "pod",
+            &[(record, "{}\n")],
+            "authored by",
+        ),
+    ];
+    for (i, (subject, author, files, needle)) in cases.iter().enumerate() {
+        let forge = c.work.path().join(format!("forge-{i}"));
+        git(
+            c.work.path(),
+            &[
+                "clone",
+                "-q",
+                "--branch",
+                "main",
+                c.remote().to_str().unwrap(),
+                forge.file_name().unwrap().to_str().unwrap(),
+            ],
+        );
+        for (path, body) in *files {
+            let file = forge.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, body).unwrap();
+        }
+        git(&forge, &["add", "-A"]);
+        git(
+            &forge,
+            &[
+                "-c",
+                &format!("user.name={author}"),
+                "-c",
+                "user.email=intersect@yidam",
+                "commit",
+                "-qm",
+                subject,
+            ],
+        );
+        let sha = out(&forge, &["rev-parse", "HEAD"]);
+        git(&forge, &["update-ref", "refs/yidam/out", &sha]);
+        let file = c.work.path().join(format!("forged-{i}.bundle"));
+        git(
+            &forge,
+            &[
+                "bundle",
+                "create",
+                "-q",
+                file.to_str().unwrap(),
+                &format!("{input}..refs/yidam/out"),
+            ],
+        );
+        let bundle = c.vault_put(&std::fs::read(&file).unwrap());
+        let step = json!({
+            "format_version": 1,
+            "step": INTERSECT,
+            "outcome": "ran",
+            "sha": sha,
+            "class": "operational",
+            "verb": "compute",
+            "receipt": record,
+            "input": input,
+            "bundle": bundle,
+        });
+        let (stdout, stderr, code) = c.land_raw(&step);
+        assert_ne!(code, 0, "{subject}: {stdout}");
+        assert!(stderr.contains(needle), "{subject}: {stderr}");
+        assert!(stderr.contains("nothing was landed"), "{stderr}");
+        assert_eq!(c.main_tip(), input, "the branch did not move");
+    }
+}
+
+/// A layer the vault does not hold and its url does not serve is refused in the pod, by
+/// name, before anything is evaluated: the record could not say what it read.
+#[test]
+fn an_intersection_whose_layer_no_pod_can_install_is_refused_in_the_pod() {
+    let c = intersect_cluster();
+    let vault = c.work.path().join("vault");
+    std::fs::remove_dir_all(&vault).unwrap();
+    std::fs::create_dir_all(&vault).unwrap();
+    let pin = c.pin();
+    let mut args = vec![
+        "cluster".to_string(),
+        "step".to_string(),
+        INTERSECT.to_string(),
+        "--bundle".to_string(),
+        s(&pin["bundle"]).to_string(),
+    ];
+    args.extend(c.vault_args());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (stdout, stderr, code) = c.yidam(&args);
+    assert_ne!(code, 0, "{stdout}");
+    assert!(stderr.contains("installing `rules`"), "{stderr}");
+}
+
+/// `cluster workflow` over `dir`: the steps of the DAG, by name, and the header.
+fn workflow_steps(dir: &Path) -> (Vec<(String, String)>, String) {
+    let o = crate::common::yidam()
+        .current_dir(dir)
+        .args([
+            "cluster",
+            "workflow",
+            "--remote",
+            "r",
+            "--image",
+            "i",
+            "--vault-url",
+            "file:///v",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let text = String::from_utf8_lossy(&o.stdout).to_string();
+    let doc: Value = yidam_core::yaml::from_slice(&o.stdout).unwrap();
+    let steps = doc["spec"]["templates"][0]["dag"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| s(&t["name"]).starts_with("step-"))
+        .map(|t| {
+            (
+                s(&t["arguments"]["parameters"][0]["value"]).to_string(),
+                s(&t["template"]).to_string(),
+            )
+        })
+        .collect();
+    (steps, text)
+}
+
+/// A binding whose layer is a locked bundle is a step, from a template that may fetch it. One
+/// whose layer is a live path — `examples/cloud-inventory`'s — is not: its pod would refuse on
+/// every run and stop the chain, so the header says to land it from a checkout instead.
+#[test]
+fn the_workflow_runs_a_binding_a_pod_can_install_and_names_one_it_cannot() {
+    let c = intersect_cluster();
+    let (steps, _) = workflow_steps(&c.e.path());
+    assert_eq!(
+        steps.last(),
+        Some(&(INTERSECT.to_string(), "step-intersect-evidence".to_string())),
+        "{steps:?}"
+    );
+
+    let e = Example::materialize("cloud-inventory");
+    let (steps, header) = workflow_steps(&e.path());
+    assert!(
+        steps
+            .iter()
+            .all(|(step, _)| !step.starts_with("intersect/")),
+        "{steps:?}"
+    );
+    assert!(
+        header.contains("# not a step: intersect/controls: `fleet-controls` is not locked"),
+        "{header}"
     );
 }
