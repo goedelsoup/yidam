@@ -290,8 +290,9 @@ pub struct Clock {
     /// What is owed, one line each, on a [`State::Due`] clock whose remedy is an act per
     /// subject. Omitted when empty.
     ///
-    /// Only `superseded` fills it. Its remedy is a re-read of particular nodes, and a count with
-    /// no names would send a reader to reconstruct from history the list this read already
+    /// Four clocks fill it: `catalog` (the pinned reads whose file changed), `superseded`,
+    /// `asks` and `coverage`. Each one's remedy is an act per subject, and a count with no
+    /// names would send a reader to reconstruct from history the list this read already
     /// holds. The other clocks name a command that prints its own list.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub subjects: Vec<String>,

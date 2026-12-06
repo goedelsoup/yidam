@@ -567,19 +567,16 @@ fn a_settled_phase_is_not_in_flight() {
 fn an_expired_source_is_due_and_propose_is_what_discharges_it() {
     let tmp = repo();
     let root = tmp.path();
-    let dir = root.join(".yidam/catalog");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("gauge.md"),
-        "---\nid: gauge\nlocation: https://example.test/gauge\nretrieved: 2026-01-01\n---\n\nA gauge record.\n",
-    )
-    .unwrap();
-    commit(root, "2026-01-01", "cite: the gauge record");
+    // Retrieved 59 days before the clock's day and committed on it: read from `retrieved:` the
+    // entry is 29 days past a 30-day TTL, read from its commit date it is not past at all.
+    source(root, "gauge", "2026-01-01", None);
+    commit(root, "2026-03-01", "cite: the gauge record");
     config(root, "[catalog]\nttl_days = 30\n");
 
     let c = find(&clocks(root), "catalog").clone();
     assert_eq!(c.state, State::Due, "{c:?}");
     assert_eq!(c.overdue, 1);
+    assert_eq!(c.expired[0].overdue_days, 29, "{c:?}");
     assert!(
         c.remedy.as_deref().unwrap_or_default().contains("propose"),
         "{c:?}"
@@ -1161,14 +1158,10 @@ fn an_interval_beats_a_decline_of_the_same_clock() {
     let tmp = repo();
     let root = tmp.path();
     decision(root, "due-clocks", "declined");
-    let dir = root.join(".yidam/catalog");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("gauge.md"),
-        "---\nid: gauge\nlocation: https://example.test/gauge\nretrieved: 2026-01-01\n---\n\nA gauge record.\n",
-    )
-    .unwrap();
-    commit(root, "2026-01-01", "cite: the gauge record");
+    // Retrieved 59 days before the clock's day and committed on it: read from `retrieved:` the
+    // entry is 29 days past a 30-day TTL, read from its commit date it is not past at all.
+    source(root, "gauge", "2026-01-01", None);
+    commit(root, "2026-03-01", "cite: the gauge record");
     config(
         root,
         "[catalog]\nttl_days = 30\n\n[due.declined]\ncatalog = \"due-clocks\"\n",
