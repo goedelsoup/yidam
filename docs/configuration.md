@@ -478,6 +478,43 @@ yidam has no retired standing. The corpus says what retired means in the declara
 **A gap is a worklist, not a defect.** The clock never fails a gate. `--strict` treats it like
 any other due clock. Narrow a universe that lists more than this corpus means to hold.
 
+### `[[due.dates]]`
+
+The dates this corpus watches, for `due`'s `dates` clock (RFC-0090). Each table names a class,
+a property on it declared `type: date`, and how many days ahead to look.
+
+```toml
+[[due.dates]]
+class = "obligation"
+property = "renews"
+within = 90
+```
+
+All three keys are required. An unknown key stops the load, as it does in every table here.
+
+**The window is one date.** The clock adds `within` to today and asks what `query` asks. A node
+is owed when its date is on or before that date. So the row is the answer to
+`query 'obligation[renews<=DATE]'`. A date written as `2027` or `2027-03` is compared at the
+precision it was written to. A list of dates makes one subject, on its earliest owed date.
+
+**A date already past stays owed.** Leaving it out would shrink the worklist on the day a
+renewal was missed. Three things discharge a subject, and each is a commit.
+
+- The date moves past the window.
+- The property is removed.
+- The instance ends. That needs an `interval:` on the class, and an `end` date that has passed.
+
+An `end` written only to the year or month has not passed while today falls inside it. Where
+`property` is the interval's own `end`, the third rule does not apply.
+
+**What the clock does not read as clear.** A class this corpus does not define reads
+`unmeasurable`. So does a property not declared `type: date`. A value that is not a date is
+counted on the row. The clock then reads `unmeasurable` while nothing else is owed. A node
+without the property is not a subject.
+
+The clock reads this repository's nodes only. Its remedy is a person's. It is never a reason
+for [a cluster run](cluster-runs.md), because no step of a run moves a date.
+
 ### `[due.declined]`
 
 Clocks this corpus decided it does not want, each naming the record that argues it.
@@ -487,7 +524,7 @@ Clocks this corpus decided it does not want, each naming the record that argues 
 index = "due-clocks"
 ```
 
-The key is the clock's id: `index`, `catalog`, `questions`, `phases`, `superseded`, `asks`, `coverage` or `template`. The value
+The key is the clock's id: `index`, `catalog`, `questions`, `phases`, `superseded`, `asks`, `coverage`, `template` or `dates`. The value
 is a decision record in `.yidam/decisions/`, by its `id:` or its file stem.
 
 **Unset and declined are different states.** Without this key they report the same. A corpus
