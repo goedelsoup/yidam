@@ -22,6 +22,7 @@ pub(crate) mod bound;
 #[cfg(feature = "serve-http")]
 mod bundle;
 mod covers;
+mod doubt;
 #[cfg(feature = "serve-http")]
 pub(crate) mod http;
 #[cfg(feature = "serve-http")]
@@ -834,11 +835,12 @@ fn banner(state: &ServerState) {
     }
     if state.act {
         eprintln!(
-            "act: DECLARED — `propose` and `cycle` are served, and `propose` writes a \
-             `propose/*` branch. Nothing merges itself, and no epistemic commit is written \
-             anywhere else. A write reloads this server's corpus snapshot, so reads after it \
-             answer from what was written; an edit made outside this server still needs a \
-             restart."
+            "act: DECLARED — `propose`, `doubt` and `cycle` are served. `propose` writes a \
+             `propose/*` branch from this corpus's own findings, and `doubt` appends a \
+             reader's words to a `propose/doubt/*` branch. Nothing merges itself, and no \
+             epistemic commit is written anywhere else. A write reloads this server's corpus \
+             snapshot, so reads after it answer from what was written; an edit made outside \
+             this server still needs a restart."
         );
     }
     // Beside `act`, and for the same reason: what this server does to the working tree, said at

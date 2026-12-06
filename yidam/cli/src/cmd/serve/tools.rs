@@ -463,31 +463,35 @@ fn wrap(outcome: Result<Value, String>) -> Value {
 
 // ── the act tier ──────────────────────────────────────────────────────────────
 
-/// The `act` tier's two tools, or `None` for a name that is not one of them.
+/// The `act` tier's three tools, or `None` for a name that is not one of them.
 ///
-/// # Why this is a separate arm and not two more lines in the match below
+/// # Why this is a separate arm and not three more lines in the match below
 ///
-/// Every read tool takes `&ServerState` and could take `&*state` here. These two need the
-/// mutable borrow — `propose` writes, and a write reloads the snapshot — and returning early
-/// keeps that borrow from spanning the read arms. It also puts the whole of what this server
-/// may do to a repository in one function, which is the thing a reviewer asks about.
+/// Every read tool takes `&ServerState` and could take `&*state` here. These need the
+/// mutable borrow — `propose` and `doubt` write, and a write reloads the snapshot — and
+/// returning early keeps that borrow from spanning the read arms. It also puts the whole of
+/// what this server may do to a repository in one function, which is the thing a reviewer asks
+/// about.
 ///
 /// # What a write may be
 ///
-/// `propose` and nothing else. RFC-0026's invariant is the licence: *a run authors
-/// operational commits directly; every epistemic commit it produces goes to a proposal
+/// `propose` and `doubt`, and nothing else. RFC-0026's invariant is the licence: *a run
+/// authors operational commits directly; every epistemic commit it produces goes to a proposal
 /// branch, and nothing merges itself* — and `propose` is the command built to that shape. It
 /// drafts `open:`, `withdraw:` and `close:` against a `propose/<head>` branch, never onto the
-/// baseline, and a person reviews the branch as commits. `cycle` joins the tier and writes
-/// nothing at all: RFC-0029 §2.3 puts it here because the tier means *addressed to an agent
-/// that can act here*, not *performs a write*, so an agent never reads "here is your next
-/// act" from a surface where it cannot act.
+/// baseline, and a person reviews the branch as commits. `doubt` (RFC-0088) writes one `open:`
+/// to a `propose/doubt/<head>` branch under the same invariant, carrying a reader's words
+/// where `propose` carries a finding's; [`super::doubt`] holds what it may assert. `cycle`
+/// joins the tier and writes nothing at all: RFC-0029 §2.3 puts it here because the tier means
+/// *addressed to an agent that can act here*, not *performs a write*, so an agent never reads
+/// "here is your next act" from a surface where it cannot act.
 ///
 /// Nothing else is reachable. There is no `merge`, no `run`, no `index-build`, and adding one
 /// is a contract event under RFC-0005 rather than an arm in this match.
 fn act(state: &mut ServerState, name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "propose" => act_propose(state, args),
+        "doubt" => super::doubt::doubt(state, args),
         "cycle" => act_cycle(state),
         _ => return None,
     })
@@ -574,7 +578,7 @@ fn act_cycle(state: &ServerState) -> Result<Value, String> {
 /// path shape is *served* behaviour that no case pins in either direction, and narrowing it
 /// silently is the mistake #777 was about; `the_parser_answers_every_shape_the_fallback_used_to`
 /// records that it currently catches nothing.
-fn find_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a super::Node> {
+pub(super) fn find_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a super::Node> {
     let reference = yidam_core::uri::parse_reference(id)?;
     if reference.corpus.is_some() {
         return None;

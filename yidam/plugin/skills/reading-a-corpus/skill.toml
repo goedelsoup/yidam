@@ -1,4 +1,8 @@
 # Where this skill is for, what it calls and where it stops (RFC-0075).
 # Read by yidam/cli/tests/suite/claude_plugin.rs, and by nothing at runtime.
 state = "corpus"
-calls = ["retrieve", "get_node", "neighbors", "list_nodes", "open_questions", "claims", "query", "paths", "pack", "estimate", "covers", "search_sources", "resolve_source"]
+calls = ["retrieve", "get_node", "neighbors", "list_nodes", "open_questions", "claims", "query", "paths", "pack", "estimate", "covers", "search_sources", "resolve_source", "doubt"]
+
+[[stop]]
+when = "Tell the person which branch holds it, and leave the answer to them."
+ends = "handed-back"

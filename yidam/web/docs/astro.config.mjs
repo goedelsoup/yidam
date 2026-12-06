@@ -228,6 +228,7 @@ const sidebar = [
       { slug: 'rfcs/0085-a-change-is-read-at-two-revisions', label: '0085 · a change is read at two revisions' },
       { slug: 'rfcs/0086-a-role-is-read-against-many-subjects', label: '0086 · a role is read against many subjects' },
       { slug: 'rfcs/0087-a-formula-reads-its-parameters-from-its-norm', label: '0087 · a formula reads its parameters from its norm' },
+      { slug: 'rfcs/0088-a-reader-records-a-doubt', label: '0088 · a reader records a doubt' },
     ],
   },
   {

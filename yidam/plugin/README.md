@@ -10,7 +10,7 @@
 ## What it installs
 
 **The server.** [`.mcp.json`](.mcp.json) registers `yidam serve --mcp` over stdio, which is
-the surface RFC-0005 froze: seventeen read tools over the corpus, two more at the `act` tier
+the surface RFC-0005 froze: seventeen read tools over the corpus, three more at the `act` tier
 that a corpus has to ask for, a capability block that declares its holes at connect time, and
 an `absence` field on every empty answer saying which kind of nothing it is.
 
@@ -27,7 +27,7 @@ work only the CLI does:
 | `tagging-a-claim` | an evidence tag | `claim_tags` |
 | `linking-a-node` | a link between nodes | `licensed_edges`; `neighbors` where the class contract is absent |
 | `citing-a-dependency` | a `cites:` into a dependency | `check_citation` |
-| `reading-a-corpus` | answering from the corpus | `retrieve`, `get_node`, `query`, … |
+| `reading-a-corpus` | answering from the corpus | `retrieve`, `get_node`, `query`, …; `doubt` where a node does not hold |
 | `upgrading-a-corpus` | a re-vendor or a migration | nothing — runs `yidam migrate` and the vendor task |
 | `resolving-in-a-sangha` | settling a disagreement between electors | nothing — git and `yidam sangha` |
 | `storing-an-artifact` | bytes too large or too licensed for git | nothing — runs `yidam vault` |

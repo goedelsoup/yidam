@@ -1,0 +1,14 @@
+{
+  "tool": "doubt",
+  "corpus": "corpus-acting",
+  "capability": "act",
+  "why": "The same rule as the evidence tag, for the third thing the gate counts. A bare URL in a node's text is a source the node names, and `uncited` holds the node to cataloguing it. A doubt that carried one would hand the corpus a source it never chose and a finding against the node for not citing it. The reader can still point at the page: a URL in a code span is text to that scanner, and the contract says so.",
+  "call": {
+    "id": "concept/operating-rule",
+    "detail": "See https://example.org/operating-record for the second schedule.",
+    "dry_run": true
+  },
+  "expect": {
+    "refused": "doubt-refused"
+  }
+}

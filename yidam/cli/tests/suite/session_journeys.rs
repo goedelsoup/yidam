@@ -1,5 +1,6 @@
-//! Two journeys whose middle is a server that stays up: an agent's MCP session over stdio, and
-//! a session against `serve --http` over a bundle in a vault (#2143, part of #2138).
+//! Three journeys whose middle is a server that stays up: an agent's MCP session over stdio, a
+//! reader's doubt over the same transport (#2304), and a session against `serve --http` over a
+//! bundle in a vault (#2143, part of #2138).
 //!
 //! `mcp_serve.rs` runs 38 cases against a server it starts and stops inside one test, one
 //! corpus per case, and `serve_http.rs` answers one request per server after `/readyz`. Neither
@@ -10,6 +11,7 @@
 //! | journey | tag | over |
 //! |---|---|---|
 //! | an agent session: read, write, refused, repaired, reconnected | smoke | `sdks/parity/mcp/corpus-acting` |
+//! | a reader doubts a node: drafted, written, repeated, appended, merged | smoke | `sdks/parity/mcp/corpus-acting` |
 //! | an HTTP session over an exported bundle | smoke | `examples/streamflow` |
 //!
 //! The journey helper runs commands to completion. A server does not complete, so each exchange
@@ -525,6 +527,321 @@ fn journey_smoke_an_agent_session_writes_a_proposal_is_refused_and_reconnects() 
             == 1,
         "the session left exactly one proposal branch behind",
     );
+}
+
+/// A reading agent finds a node wrong and says so, and the baseline is untouched (#2304).
+///
+/// Before `doubt` an agent's only write was `propose`, which takes `dry_run` and drafts from the
+/// corpus's own findings. An agent that read a node and disagreed could tell its user and
+/// nobody else. This is that session, over the same `corpus-acting`: read a node, record a
+/// doubt against it, and look at what the call left in git.
+///
+/// What it asserts is RFC-0088's sentence, a clause at a time. One `open:` commit, authored by
+/// the tool, on `propose/doubt/<head>`. The commit touches the doubted node's file and carries
+/// the reader's words. `main`, the index and the working tree are where they were. The same
+/// words again write nothing. A second doubt appends. `propose` still has its own branch at
+/// this HEAD. And once a person merges the doubts, the corpus still lints clean and `propose`
+/// does not offer to close what no tool opened.
+#[test]
+fn journey_smoke_a_reader_doubts_a_node_and_the_baseline_is_untouched() {
+    let src = common::repo_root().join("yidam/sdks/parity/mcp/corpus-acting");
+    let mut j = Journey::over(
+        Scratch::staged(&src, "genesis: an acting corpus"),
+        "sdks/parity/mcp/corpus-acting",
+    );
+    let root = j.root();
+    let rule = ".yidam/corpus/concept/operating-rule.yml";
+    let schedule = ".yidam/corpus/concept/release-schedule.yml";
+    let words =
+        "The rule names one schedule, and the operating record lists a second for the dry season.";
+    let trim = |s: &str| s.trim().to_string();
+    let squeeze = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    let head = trim(&j.git(&["rev-parse", "--short", "HEAD"]).stdout);
+    let branch = format!("propose/doubt/{head}");
+    let rule_before = std::fs::read_to_string(root.join(rule)).unwrap();
+    j.ok(&["lint"]);
+
+    // ── connect, and read ────────────────────────────────────────────────────────────────
+    let mut c = Mcp::connect(&root);
+    macro_rules! step {
+        ($what:expr, $f:expr) => {
+            exchange(&mut j, &mut c, $what, Mcp::take_log, $f)
+        };
+    }
+    let cap = step!("initialize", |c| c.initialize());
+    check!(j, cap["act"] == true, "the handshake declares act");
+    let listed = step!("tools/list", |c| c.request("tools/list", json!({})));
+    check!(
+        j,
+        listed["tools"]
+            .as_array()
+            .is_some_and(|t| t.iter().any(|t| t["name"] == "doubt")),
+        "`doubt` is listed where act is declared",
+    );
+    let node = step!("get_node concept/operating-rule", |c| c
+        .tool("get_node", json!({"id": "concept/operating-rule"})));
+    check!(
+        j,
+        !node.is_error && node.value["label"] == "Operating rule",
+        "the node the reader is about to doubt reads back",
+    );
+
+    // ── the draft, which writes nothing ──────────────────────────────────────────────────
+    let draft = step!("doubt, dry run", |c| c.tool(
+        "doubt",
+        json!({"id": "concept/operating-rule", "detail": words, "dry_run": true})
+    ));
+    check!(
+        j,
+        !draft.is_error && draft.value["written"].is_null() && draft.value["already"] == false,
+        "a dry run drafts the record and writes nothing",
+    );
+    check!(
+        j,
+        j.git(&["for-each-ref", "refs/heads/propose"])
+            .stdout
+            .trim()
+            .is_empty(),
+        "the dry run left no branch",
+    );
+
+    // ── the write ────────────────────────────────────────────────────────────────────────
+    let wrote = step!("doubt", |c| c.tool(
+        "doubt",
+        json!({"id": "concept/operating-rule", "detail": words})
+    ));
+    check!(j, !wrote.is_error, "the doubt is accepted");
+    check!(
+        j,
+        wrote.value["branch"] == branch.as_str()
+            && wrote.value["written"]["branch"] == branch.as_str()
+            && wrote.value["written"]["commits"]
+                .as_array()
+                .is_some_and(|a| a.len() == 1),
+        "the call names `propose/doubt/<head>` and the one commit it wrote",
+    );
+    check!(
+        j,
+        wrote.value["finding"]["check"] == "reader-doubt"
+            && wrote.value["finding"]["detail"] == words
+            && wrote.value["finding"]["standing"] == "open"
+            && wrote.value["node"] == rule
+            && wrote.value["finding"] == draft.value["finding"],
+        "the record is the one the dry run drafted: the reader's words, under `reader-doubt`",
+    );
+    // What the write left behind is in git, not in the reply.
+    let tip = trim(
+        &j.git(&["rev-parse", "--verify", &format!("refs/heads/{branch}")])
+            .stdout,
+    );
+    let on_branch = j
+        .git(&["log", "--format=%s", &format!("main..{branch}")])
+        .stdout;
+    check!(
+        j,
+        on_branch.lines().count() == 1 && on_branch.starts_with("open:"),
+        "the branch holds one `open:` commit above main",
+    );
+    check!(
+        j,
+        trim(&j.git(&["log", "-1", "--format=%ae", &branch]).stdout) == "doubt@yidam",
+        "the tool is the author, so the commit does not borrow a person's name",
+    );
+    check!(
+        j,
+        j.git(&["diff", "--name-only", &format!("main..{branch}")])
+            .stdout
+            .trim()
+            == rule,
+        "the commit touches the doubted node's file and nothing else",
+    );
+    let body = j.git(&["log", "-1", "--format=%B", &branch]).stdout;
+    check!(
+        j,
+        squeeze(&body).contains(words),
+        "the commit message carries the reader's words",
+    );
+    check!(
+        j,
+        body.contains(&format!("Finding: reader-doubt {rule}"))
+            && body.contains(&format!("Proposed-from: {head}")),
+        "the trailers name the record and the commit the reader was looking at",
+    );
+    let recorded = j.git(&["show", &format!("{branch}:{rule}")]).stdout;
+    check!(
+        j,
+        recorded.contains("reader-doubt") && squeeze(&recorded).contains(words),
+        "the node on the branch holds the record",
+    );
+    check!(
+        j,
+        trim(&j.git(&["rev-parse", "--short", "main"]).stdout) == head,
+        "main did not move",
+    );
+    check!(
+        j,
+        j.git(&["show", &format!("main:{rule}")]).stdout == rule_before
+            && !rule_before.contains("yidam:"),
+        "the node on main is the node that was committed, with no record under it",
+    );
+    check!(
+        j,
+        j.git(&["status", "--porcelain"]).stdout.trim().is_empty()
+            && std::fs::read_to_string(root.join(rule)).unwrap() == rule_before,
+        "the working tree is clean and the file on disk is unchanged",
+    );
+
+    // ── the reads after it ───────────────────────────────────────────────────────────────
+    let node_after = step!("get_node concept/operating-rule (after the doubt)", |c| c
+        .tool("get_node", json!({"id": "concept/operating-rule"})));
+    check!(
+        j,
+        node_after.value == node.value,
+        "a read after the write is the read before it: the doubt is on a branch",
+    );
+
+    // ── the same words again, and then different ones ────────────────────────────────────
+    let again = step!("doubt (the same words again)", |c| c.tool(
+        "doubt",
+        json!({"id": "concept/operating-rule", "detail": words})
+    ));
+    check!(
+        j,
+        !again.is_error
+            && again.value["already"] == true
+            && again.value["written"].is_null()
+            && again.value["finding"] == wrote.value["finding"],
+        "the same words are already on file: an answer, with the standing record, and no write",
+    );
+    check!(
+        j,
+        trim(
+            &j.git(&["rev-parse", &format!("refs/heads/{branch}")])
+                .stdout
+        ) == tip,
+        "the repeated call left the branch where it was",
+    );
+    let second = step!("doubt (a second node)", |c| {
+        c.tool(
+        "doubt",
+        json!({
+            "id": "concept/release-schedule",
+            "detail": "This reads as the current schedule, and the record it cites ran out in 2020.",
+        })
+    )
+    });
+    check!(
+        j,
+        !second.is_error && second.value["written"]["branch"] == branch.as_str(),
+        "a second doubt at this HEAD lands on the same branch",
+    );
+    check!(
+        j,
+        trim(
+            &j.git(&["rev-parse", &format!("refs/heads/{branch}~1")])
+                .stdout
+        ) == tip,
+        "it was appended: the first doubt's commit is its parent",
+    );
+    let touched = j
+        .git(&["diff", "--name-only", &format!("main..{branch}")])
+        .stdout;
+    check!(
+        j,
+        touched.lines().collect::<Vec<_>>() == [rule, schedule],
+        "two doubts, two commits, two node files",
+    );
+
+    // ── a refusal ────────────────────────────────────────────────────────────────────────
+    let tagged = step!("doubt (words carrying an evidence tag)", |c| c.tool(
+        "doubt",
+        json!({
+            "id": "concept/operating-rule",
+            "detail": "The schedule changed in 2019 [verified] and the node does not say so.",
+        })
+    ));
+    check!(
+        j,
+        tagged.is_error && tagged.text.starts_with("doubt-refused"),
+        "words that would count as the node's own claim are refused",
+    );
+
+    // ── `propose` is not in its way, nor it in `propose`'s ───────────────────────────────
+    let proposed = step!("propose", |c| c.tool("propose", json!({})));
+    check!(
+        j,
+        !proposed.is_error
+            && proposed.value["written"]["branch"] == format!("propose/{head}").as_str(),
+        "`propose` writes its own branch at this HEAD beside the doubts",
+    );
+    check!(
+        j,
+        j.git(&["for-each-ref", "refs/heads/propose"])
+            .stdout
+            .lines()
+            .count()
+            == 2,
+        "two proposal branches stand: the corpus's findings, and the reader's doubts",
+    );
+
+    // ── a person merges the doubts ───────────────────────────────────────────────────────
+    j.git(&["merge", "--ff-only", "-q", &branch]);
+    let merged = trim(&j.git(&["rev-parse", "--short", "HEAD"]).stdout);
+    check!(j, merged != head, "main moved onto the doubts");
+    j.ok(&["lint"]);
+    step!("disconnect", |c| c.disconnect());
+    drop(c);
+
+    let mut c = Mcp::connect(&root);
+    macro_rules! step {
+        ($what:expr, $f:expr) => {
+            exchange(&mut j, &mut c, $what, Mcp::take_log, $f)
+        };
+    }
+    let cap = step!("initialize (a new connection)", |c| c.initialize());
+    check!(
+        j,
+        cap["corpus"]["commit"] == merged.as_str() && cap["corpus"]["nodes"] == 2,
+        "the new connection serves the merged commit, and a doubt added no node",
+    );
+    let served = step!("get_node concept/operating-rule (reconnected)", |c| c
+        .tool("get_node", json!({"id": "concept/operating-rule"})));
+    check!(
+        j,
+        served.value["content"]
+            .as_str()
+            .is_some_and(|t| t.contains("reader-doubt") && squeeze(t).contains(words)),
+        "the merged doubt is served with the node, under the name that says whose words it is",
+    );
+    check!(
+        j,
+        served.value["links"] == node.value["links"]
+            && served.value["description"] == node.value["description"],
+        "and the node's own description and links are what they were",
+    );
+    let after = step!("propose, dry run (reconnected)", |c| c
+        .tool("propose", json!({"dry_run": true})));
+    check!(
+        j,
+        !after.is_error
+            && after.value["proposals"].as_array().is_some_and(|a| a
+                .iter()
+                .all(|p| p["verb"] != "close" && p["check"] != "reader-doubt")),
+        "`propose` drafts no `close` for a doubt: no tool opened it, and no tool retires it",
+    );
+    let standing = step!("doubt (the merged words, reconnected)", |c| c.tool(
+        "doubt",
+        json!({"id": "concept/operating-rule", "detail": words})
+    ));
+    check!(
+        j,
+        !standing.is_error
+            && standing.value["already"] == true
+            && standing.value["written"].is_null(),
+        "the merged words are on the baseline, so saying them again writes nothing",
+    );
+    step!("disconnect", |c| c.disconnect());
 }
 
 // ── 2. an HTTP session ────────────────────────────────────────────────────────────────────

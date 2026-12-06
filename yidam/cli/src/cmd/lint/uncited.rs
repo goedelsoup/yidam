@@ -207,7 +207,7 @@ fn ends_url(c: char) -> bool {
 ///
 /// A host without a dot is not read as a URL. Prose about URLs writes `http://www` to name a
 /// scheme and a host form, and one corpus that studies a website does exactly that.
-fn urls_in(line: &str) -> Vec<&str> {
+pub(crate) fn urls_in(line: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(at) = line[from..].find("http").map(|i| from + i) {

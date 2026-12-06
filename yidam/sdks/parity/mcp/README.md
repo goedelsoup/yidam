@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.49.0",
+    "contract": "0.50.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -262,7 +262,7 @@ Four consequences for a conforming server:
 refused to start (#1444). A corpus may now declare the tier *where its clauses hold*. Where one
 fails, the server serves the read tiers and declares `act: false`.
 
-- **The refusal says which clause failed.** A call to `propose` or `cycle` is refused
+- **The refusal says which clause failed.** A call to an `act` tool is refused
   `capability-not-supported` as before. Its message adds the failed clause and its remedy.
 - **The handshake does not distinguish the two.** The tier is absent either way, and the reason
   is in the refusal.
@@ -400,7 +400,8 @@ list — and that is the one this gate reads.
 
 ## A tier that writes (contract 0.22.0)
 
-`act` — one tier, two tools: `propose` and `cycle`. RFC-0005 froze thirteen names and every one
+`act` — one tier, and two tools when it was added: `propose` and `cycle`. A third, `doubt`, joined
+at 0.50.0 and has its own section below. RFC-0005 froze thirteen names and every one
 of them reads, so this is a change to a frozen contract rather than an addition, and
 [RFC-0029](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0029-write-tier.md) is the
 argument.
@@ -1062,3 +1063,29 @@ It reads names only, never a description, and makes no retrieval call. It is adv
 the words are present and not that the question is answerable (RFC-0077, #1906). The call record
 gains an `unmatched` key on every line, the count of a `covers` question's unmatched words and
 null for every other tool.
+
+## A reader's question (contract 0.50.0)
+
+| Tool | Tier | Writes |
+|---|---|---|
+| `doubt` | `act` | one `open:` commit on `propose/doubt/<head>`, holding a reader's words about one node |
+
+The tier's second write, and the only tool that carries a caller's text into a commit (RFC-0088,
+#2304). What a conforming server holds to:
+
+- **The commit asserts one thing:** a reader said these words about this node at this commit. The
+  record is a finding record under the node's `yidam:` key. Its `check` is `reader-doubt`, and its
+  `detail` is the argument as sent.
+- **The words are carried as given, or not at all.** One line, at most 500 characters. A server
+  MUST refuse words that change the node's claim count, its prose-link count or its URL count,
+  and MUST NOT rewrite them to pass.
+- **One commit per doubt, appended.** The branch is `propose/doubt/<head>`, and never the
+  `propose/<head>` branch `propose` creates. The same words against the same node answer
+  `already: true` and write nothing, on the branch or once merged.
+- **No tool closes one.** `propose` MUST NOT draft a `close` for a `reader-doubt` record.
+- **A refusal begins `doubt-refused`.** A tier the server does not serve is refused
+  `capability-not-supported` first, as for every tool.
+
+It reloads the snapshot after a write, as `propose` does, and no read tool answers differently
+across the call. The six cases under `cases/doubt/` run against `corpus-acting/`, and the one that
+drafts passes `dry_run`, because cases on one corpus share a staged repository.

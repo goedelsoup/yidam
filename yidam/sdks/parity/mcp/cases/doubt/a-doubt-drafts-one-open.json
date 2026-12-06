@@ -1,0 +1,30 @@
+{
+  "tool": "doubt",
+  "corpus": "corpus-acting",
+  "capability": "act",
+  "why": "The channel #2304 found missing, run end to end: a reader that thinks a node is wrong says so, and what comes back is the one record a person will review. `finding.check` is `reader-doubt` and `finding.detail` is the caller's words exactly, because that pair is the whole of what the commit asserts — a reader said this, about this node. A server that rewrote the words, or filed them under a check of its own, has put a statement in the corpus that nobody made.\n\n`dry_run: true`, for the reason `propose`'s case gives: the cases on this corpus share one staged repository, and a case that wrote a branch would change it for every case after. The draft is identical either way; `written` is the only field that differs.\n\n`branch` is not asserted because it ends in the staged repository's own HEAD. `node` is: it is the path the commit would touch, and it is the doubted node's file and nothing else.",
+  "call": {
+    "id": "concept/operating-rule",
+    "detail": "The rule names one schedule, and the operating record lists a second for the dry season.",
+    "dry_run": true
+  },
+  "expect": {
+    "fields": [
+      "branch",
+      "head",
+      "node",
+      "subject",
+      "finding",
+      "already",
+      "written"
+    ],
+    "equalsAt": {
+      "node": ".yidam/corpus/concept/operating-rule.yml",
+      "finding.check": "reader-doubt",
+      "finding.detail": "The rule names one schedule, and the operating record lists a second for the dry season.",
+      "finding.standing": "open",
+      "already": false,
+      "written": null
+    }
+  }
+}

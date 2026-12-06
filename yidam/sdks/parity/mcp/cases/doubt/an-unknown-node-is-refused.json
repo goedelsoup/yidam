@@ -1,0 +1,14 @@
+{
+  "tool": "doubt",
+  "corpus": "corpus-acting",
+  "capability": "act",
+  "why": "A doubt is a record in a node's file, so a doubt about a node that is not there has nowhere to live. The refusal is a tool error beginning `doubt-refused`, and it is not an answer with an empty `finding`: a caller that got an answer would believe its question was on file.",
+  "call": {
+    "id": "concept/no-such-node",
+    "detail": "This node says more than its source does.",
+    "dry_run": true
+  },
+  "expect": {
+    "refused": "doubt-refused"
+  }
+}
