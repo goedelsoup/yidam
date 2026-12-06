@@ -1264,7 +1264,8 @@ prints an Argo `Workflow`. With `--cron` it prints a `CronWorkflow` that admits 
 `--on-push` it also prints an Argo Events `EventSource` and `Sensor`. A push to the branch
 then submits the run, which admits first. It
 runs in a checkout and writes nothing. Every flag it takes overrides one `[cluster]` key.
-`--image` names the container image every pod runs.
+`--image` names the container image every pod runs. A binding over a path dependency is not a
+step. The header names it, and stderr warns with what lands its record instead.
 
 **`network-policy`** prints the NetworkPolicies that limit what each kind of pod reaches.
 Every pod reaches DNS and the API server.
@@ -1304,7 +1305,8 @@ no `--branch`. That is the point of it, and a test holds it.
 Its `--image` is the reference the pod started from. The receipt records it only when it pins a digest.
 Named `intersect/<binding>`, it builds that binding's landed record instead, with the refusals
 of `intersect run --land`. It installs each dependency the binding reads from the vault, or from
-its lock url. The lander lands that record on the branch and nothing else (RFC-0026 §8.2).
+its lock url. A path dependency, live or pinned, has neither, so it never runs here. The lander
+lands that record on the branch and nothing else (RFC-0026 §8.2).
 
 **`land`** reads a step record and verifies the bundle. It reads the class off the commit, not
 off the record. Then it pushes the commit to `main` or to `propose/<input>`, with
@@ -2294,7 +2296,7 @@ edges `lint` names, and merge it. Run again at the same `HEAD`, the import chang
 
 | Subcommand | Effect |
 |---|---|
-| `add` | Add a dependency, fetch it, and update the lock file. `../sibling@<sha>` pins a path dependency to a commit, and `--export <file>` locks a file read at that commit |
+| `add` | Add a dependency, fetch it, and update the lock file. `../sibling@<sha>` pins a path dependency to a commit, and `--export <file>` locks a file read at that commit. A binding over a path dependency does not run on a cluster; a fetched one does |
 | `install` | Install everything declared in `.yidam/tonpa.toml` |
 | `remove` | Remove a dependency and delete its installed files |
 | `list` | Installed packages with node counts and model info |

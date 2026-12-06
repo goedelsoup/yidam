@@ -8,7 +8,8 @@
 //!   refusals are its own, called here unchanged: [`prepare`] is the code `--land` runs.
 //! - Each dependency seat is installed from its lock first, from the vault when it holds the
 //!   bundle and from its lock url when it does not, by the code an asker installs a peer with.
-//!   A pinned path dependency has no bundle, and a live one no pin; both are refused here.
+//!   A pinned path dependency has no bundle, and a live one no pin; both are refused here,
+//!   and neither is ever a step (RFC-0079, third amendment).
 //! - The record is written through [`Writer::Detached`] on the pin: one commit, one path. It is
 //!   bundled and put in the vault like a step's, and the lander decides where it goes.
 //!
@@ -48,14 +49,26 @@ pub(crate) enum OnACluster {
     /// Every seat is local or a fetched bundle the lock pins. `fetches` says whether there is
     /// any dependency, whose bundle a pod may fetch by its lock url when the vault lacks it.
     Runs { fetches: bool },
-    /// A seat no pod can install, and why. The binding is not a step: its pod would refuse on
-    /// every run, and stop the chain behind it.
-    Cannot(String),
+    /// A seat no pod can install. The binding is not a step: its pod would refuse on every
+    /// run, and stop the chain behind it.
+    Cannot(Skipped),
+}
+
+/// Why a binding is not a step, and what lands its record instead (#2326). The workflow's
+/// header and `cluster workflow`'s stderr both say it.
+pub(crate) struct Skipped {
+    /// The binding's name.
+    pub(crate) name: String,
+    /// The seat no pod can install, and why.
+    pub(crate) why: String,
+    /// What to do instead. A live path is refused by `--land` too, so it is not told to land
+    /// from a checkout.
+    pub(crate) instead: String,
 }
 
 /// Whether `name`'s step can run in a pod: every dependency seat is locked, as a fetched
-/// bundle. A live path dependency has no pin and a pinned path dependency no bundle, so
-/// `--land` from a checkout is the only way their records land.
+/// bundle. A path dependency never runs on a cluster (RFC-0079, third amendment): a live one
+/// has no pin, and a pinned one is materialised from a checkout no cluster task has.
 pub(crate) fn on_a_cluster(root: &Path, name: &str) -> Result<OnACluster> {
     let file = binding_file(name);
     let text =
@@ -65,18 +78,45 @@ pub(crate) fn on_a_cluster(root: &Path, name: &str) -> Result<OnACluster> {
     if deps.is_empty() {
         return Ok(OnACluster::Runs { fetches: false });
     }
+    let skipped = |why: String, instead: String| {
+        Ok(OnACluster::Cannot(Skipped {
+            name: name.to_string(),
+            why,
+            instead,
+        }))
+    };
+    let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
     let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root))?;
     for dep in deps {
+        // A live path never enters the lock, so it is named before the lock is read.
+        if config
+            .dependencies
+            .get(dep)
+            .is_some_and(crate::deps::Dependency::is_live_path)
+        {
+            return skipped(
+                format!("`{dep}` is a live path dependency, which has no pin"),
+                "`intersect run --land` refuses it too. Pin it with `yidam tonpa add \
+                 <path>@<commit>` to land the record from a checkout, or depend on a fetched \
+                 bundle to land it from a cluster run"
+                    .to_string(),
+            );
+        }
         match lock.packages.iter().find(|p| p.name == dep) {
             None => {
-                return Ok(OnACluster::Cannot(format!(
-                    "`{dep}` is not locked, so no pod can install it"
-                )))
+                return skipped(
+                    format!("`{dep}` is not locked, so no pod can install it"),
+                    "Run `yidam tonpa install` to lock it".to_string(),
+                )
             }
             Some(p) if p.rev.is_some() => {
-                return Ok(OnACluster::Cannot(format!(
-                    "`{dep}` is a pinned path dependency, which a pod has no checkout of"
-                )))
+                return skipped(
+                    format!("`{dep}` is a pinned path dependency, which a pod has no checkout of"),
+                    format!(
+                        "Land the record from a checkout with `yidam intersect run {name} \
+                         --land`, or depend on a fetched bundle"
+                    ),
+                )
             }
             Some(_) => {}
         }
