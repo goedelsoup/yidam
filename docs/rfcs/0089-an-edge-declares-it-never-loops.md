@@ -153,7 +153,8 @@ The LSP reports `edge-cycle` as a diagnostic, as it reports every lint check.
   changes nothing about how a link table joins. It does change whether a recursive query over
   one terminates, and #2381 asks whether the export should say so.
 - **A loop across relationships.** A loop that goes out by `requires` and back by `part-of` is
-  not reported. Each declaration bounds its own relationship.
+  not reported. Each declaration bounds its own relationship. #2382 asks how two could be
+  declared one order without joining a relationship to its own inverse.
 - **A topological order.** Nothing lists the order a loop-free relationship implies. A
   curriculum's reading order is a query, not a check.
 
