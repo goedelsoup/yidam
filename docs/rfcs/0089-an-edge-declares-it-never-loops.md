@@ -156,7 +156,9 @@ The LSP reports `edge-cycle` as a diagnostic, as it reports every lint check.
   not reported. Each declaration bounds its own relationship. #2382 asks how two could be
   declared one order without joining a relationship to its own inverse.
 - **A topological order.** Nothing lists the order a loop-free relationship implies. A
-  curriculum's reading order is a query, not a check.
+  curriculum's reading order is not a check, and no query lists it either: RFC-0018 declines
+  transitive closure. #2384 asks whether a relationship declared acyclic is reason to revisit
+  that.
 
 ## What this does not touch
 
