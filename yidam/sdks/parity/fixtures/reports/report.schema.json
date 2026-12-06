@@ -127,7 +127,7 @@
       "properties": {
         "layer": {
           "type": "string",
-          "description": "The layer's corpus. Absent on a failure under `roles[]`, which has no subject."
+          "description": "The layer's name. Absent on a failure under `roles[]`, which has no subject."
         },
         "norm": {
           "type": "string",
@@ -185,6 +185,13 @@
             "undetermined"
           ],
           "description": "`violated` never changes the exit code: it is a finding about the subject, not a failure of the command."
+        },
+        "preempted_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_preemption"
+          },
+          "description": "`intersect run` only, under a binding with `[[precedence]]`: the verdicts on this node the host follows over this one. This row still stands; precedence changes no verdict. Absent when nothing preempts it."
         }
       }
     },
@@ -246,7 +253,8 @@
         "layers",
         "norms",
         "gaps",
-        "failures"
+        "failures",
+        "overlaps"
       ],
       "description": "One binding evaluated: the shape `intersect run` emits at the top level, and each item of `intersect check`'s `intersections`.",
       "properties": {
@@ -280,6 +288,74 @@
           "items": {
             "$ref": "#/$defs/intersect_failure"
           }
+        },
+        "overlaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_overlap"
+          }
+        }
+      }
+    },
+    "intersect_overlap": {
+      "type": "object",
+      "required": [
+        "node",
+        "norms"
+      ],
+      "description": "A subject node that norms of more than one layer select, with no `[[precedence]]` entry between them (RFC-0079 \u00a710). Listed and not judged: whether the norms disagree is not something the binary can know. An overlap fails neither command.",
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "The node id, in the subject's own names."
+        },
+        "norms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_norm_ref"
+          },
+          "description": "The norms that select the node with no precedence between them and a norm of another layer, in the report's order."
+        }
+      }
+    },
+    "intersect_norm_ref": {
+      "type": "object",
+      "required": [
+        "layer",
+        "norm"
+      ],
+      "description": "One norm of one layer.",
+      "properties": {
+        "layer": {
+          "type": "string",
+          "description": "The layer's name."
+        },
+        "norm": {
+          "type": "string",
+          "description": "The norm's node id in the layer's corpus."
+        }
+      }
+    },
+    "intersect_preemption": {
+      "type": "object",
+      "required": [
+        "layer",
+        "norm",
+        "because"
+      ],
+      "description": "A verdict the host follows over this one: the `by` side of a `[[precedence]]` entry, judging the same node.",
+      "properties": {
+        "layer": {
+          "type": "string",
+          "description": "The `by` side's layer name."
+        },
+        "norm": {
+          "type": "string",
+          "description": "The `by` side's norm, which also has a verdict on this node."
+        },
+        "because": {
+          "type": "string",
+          "description": "The node in the host's own corpus that the entry names as its reason."
         }
       }
     },
@@ -304,16 +380,21 @@
     "intersect_layer": {
       "type": "object",
       "required": [
+        "name",
         "corpus",
         "role",
         "pin",
         "files"
       ],
-      "description": "The rule corpus a binding reads its norms from, through one role.",
+      "description": "The rule corpus a binding reads its norms from, through one role. A binding's layers are listed in the order it declares them, which is the report's order and decides nothing else.",
       "properties": {
+        "name": {
+          "type": "string",
+          "description": "The layer's `name` in the binding, or its corpus where it gives none. Every other `layer` field in the report is this name."
+        },
         "corpus": {
           "type": "string",
-          "description": "The layer's dependency name."
+          "description": "The layer's dependency name, or `.` for the host's own corpus."
         },
         "role": {
           "type": "string",
@@ -321,7 +402,7 @@
         },
         "pin": {
           "type": "string",
-          "description": "`unpinned` for a live path dependency, otherwise the locked commit of a pinned path dependency or the locked sha256 of a fetched bundle (RFC-0079 \u00a711)."
+          "description": "`local` for the host's own corpus, `unpinned` for a live path dependency, otherwise the locked commit of a pinned path dependency or the locked sha256 of a fetched bundle (RFC-0079 \u00a711)."
         },
         "files": {
           "type": "array",
@@ -342,7 +423,8 @@
       "description": "One norm and the subject nodes its translated `selects` returned.",
       "properties": {
         "layer": {
-          "type": "string"
+          "type": "string",
+          "description": "The layer's name."
         },
         "norm": {
           "type": "string"
@@ -418,7 +500,8 @@
           "description": "Listed in this order (RFC-0079 \u00a79)."
         },
         "layer": {
-          "type": "string"
+          "type": "string",
+          "description": "The layer's name."
         },
         "term": {
           "type": [
@@ -2267,6 +2350,13 @@
         "$ref": "#/$defs/intersect_failure"
       },
       "description": "`intersect run` only. Non-empty fails the command."
+    },
+    "overlaps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_overlap"
+      },
+      "description": "`intersect run` only. Nodes selected by norms of more than one layer, with no `[[precedence]]` between them. Listed, never judged, and never affects the exit status of either command."
     },
     "landed": {
       "type": "object",

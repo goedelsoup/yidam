@@ -598,22 +598,6 @@ fn a_layer_that_is_its_own_subject_is_refused() {
     );
 }
 
-#[test]
-fn the_host_as_a_layer_is_refused() {
-    refused(
-        |root, _| {
-            bind(
-                root,
-                &BINDING
-                    .replace("corpus = \"rules\"", "corpus = \"host\"")
-                    .replace("corpus = \".\"", "corpus = \"rules\"")
-                    .replace("corpus = \"host\"", "corpus = \".\""),
-            )
-        },
-        "the host itself",
-    );
-}
-
 // ── pinned and bundled layers (RFC-0079 §11, Phase 7) ─────────────────────────
 
 /// `rules` committed as a git repository. Returns its commit.
@@ -848,14 +832,409 @@ fn a_binding_with_no_layer_is_refused() {
     refused(|root, _| bind(root, "[subject]\ncorpus = \".\"\n"), "layer");
 }
 
+// ── layers and precedence (RFC-0079 §10, Phase 6) ────────────────────────────
+
+/// The binding's one layer, read from `corpus` and under `name` where one is given.
+fn layer_section(corpus: &str, name: Option<&str>) -> String {
+    let layer = BINDING[BINDING.find("[[layers]]").unwrap()..]
+        .replace("corpus = \"rules\"", &format!("corpus = \"{corpus}\""));
+    match name {
+        Some(name) => layer.replace("[[layers]]\n", &format!("[[layers]]\nname = \"{name}\"\n")),
+        None => layer,
+    }
+}
+
+/// The binding with a second layer, `more`, after `rules`, and `extra` after both.
+fn layered(extra: &str) -> String {
+    format!("{BINDING}\n{}\n{extra}", layer_section("more", None))
+}
+
+/// The judged world with `more`, a second rule corpus: a copy of `rules`, so its `claims` is
+/// judged by [`CERTAINTY`] too and every norm of either layer selects what its twin does.
+/// The host binds both. Its `memo/note` is the node a `because` names.
+fn layered_world() -> tempfile::TempDir {
+    let tmp = judged_world();
+    let more = tmp.path().join("more");
+    std::fs::create_dir_all(&more).unwrap();
+    crate::common::copy_tree(&tmp.path().join("rules"), &more);
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        "[dependencies.rules]\npath = \"../rules\"\n\n[dependencies.more]\npath = \"../more\"\n",
+    );
+    bind(&root, &layered(""));
+    tmp
+}
+
+const PRECEDENCE: &str =
+    "[[precedence]]\nover = \"rules\"\nby = \"more:norm/claims\"\nbecause = \"memo/note\"\n";
+
+/// One layer's row for one norm.
+fn layer_row<'a>(report: &'a Value, layer: &str, norm: &str) -> &'a Value {
+    report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["layer"] == layer && n["norm"] == norm)
+        .unwrap_or_else(|| panic!("no row for {layer}:{norm}: {report:#}"))
+}
+
+/// Every row as `(layer, norm, node, verdict)`, sorted, with `preempted_by` left out.
+fn verdict_set(report: &Value) -> Vec<(String, String, String, String)> {
+    let mut rows = Vec::new();
+    for n in report["norms"].as_array().unwrap() {
+        for v in n["verdicts"].as_array().into_iter().flatten() {
+            rows.push((
+                n["layer"].as_str().unwrap().to_string(),
+                n["norm"].as_str().unwrap().to_string(),
+                v["node"].as_str().unwrap().to_string(),
+                v["verdict"].as_str().unwrap().to_string(),
+            ));
+        }
+    }
+    rows.sort();
+    rows
+}
+
+/// Every norm row as `(layer, norm, applies_to)`, sorted.
+fn applies_set(report: &Value) -> Vec<(String, String, Vec<String>)> {
+    let mut rows: Vec<_> = report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                n["layer"].as_str().unwrap().to_string(),
+                n["norm"].as_str().unwrap().to_string(),
+                serde_json::from_value(n["applies_to"].clone()).unwrap(),
+            )
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// `overlaps` as `node → {layer:norm}`.
+fn overlap_set(report: &Value) -> std::collections::BTreeMap<String, Vec<String>> {
+    report["overlaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| {
+            let mut norms: Vec<String> = o["norms"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| {
+                    format!(
+                        "{}:{}",
+                        n["layer"].as_str().unwrap(),
+                        n["norm"].as_str().unwrap()
+                    )
+                })
+                .collect();
+            norms.sort();
+            (o["node"].as_str().unwrap().to_string(), norms)
+        })
+        .collect()
+}
+
+fn layer_names(report: &Value) -> Vec<String> {
+    report["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn layered_refused(extra: &str, needle: &str) {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    bind(&root, &layered(extra));
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr.contains(needle),
+        "expected `{needle}` in:\n{}",
+        out.stderr
+    );
+}
+
 #[test]
-fn a_binding_with_two_layers_is_refused() {
-    refused(
-        |root, _| {
-            let layer = &BINDING[BINDING.find("[[layers]]").unwrap()..];
-            bind(root, &format!("{BINDING}\n{layer}"));
-        },
-        "layer",
+fn two_layers_emit_both_layers_verdicts_for_a_node_both_select() {
+    let tmp = layered_world();
+    let report = run_json(&tmp.path().join("host"));
+    assert_eq!(layer_names(&report), s(&["rules", "more"]), "{report:#}");
+    assert_eq!(report["layers"][1]["corpus"], "more");
+    for layer in ["rules", "more"] {
+        let row = layer_row(&report, layer, "norm/claims");
+        let appeal = row["verdicts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["node"] == "filing/appeal")
+            .unwrap_or_else(|| panic!("{layer} gives no verdict on the appeal: {report:#}"));
+        assert_eq!(appeal["verdict"], "violated");
+        assert!(appeal.get("preempted_by").is_none(), "{report:#}");
+    }
+    // Each layer's gaps are its own, and the first layer's come first.
+    let gap_layers: Vec<&str> = report["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["layer"].as_str().unwrap())
+        .collect();
+    let first_more = gap_layers.iter().position(|l| *l == "more").unwrap();
+    assert!(gap_layers[..first_more].iter().all(|l| *l == "rules"));
+    assert!(gap_layers[first_more..].iter().all(|l| *l == "more"));
+}
+
+#[test]
+fn a_node_both_layers_select_with_no_precedence_is_an_overlap_without_a_verdict() {
+    let tmp = layered_world();
+    let report = run_json(&tmp.path().join("host"));
+    let overlaps = overlap_set(&report);
+    let appeal = overlaps
+        .get("filing/appeal")
+        .unwrap_or_else(|| panic!("the appeal is not an overlap: {report:#}"));
+    assert!(
+        appeal.contains(&"rules:norm/claims".to_string()),
+        "{report:#}"
+    );
+    assert!(
+        appeal.contains(&"more:norm/claims".to_string()),
+        "{report:#}"
+    );
+    // Listed, and not judged: an overlap carries no verdict of its own.
+    for o in report["overlaps"].as_array().unwrap() {
+        assert!(
+            o.get("verdict").is_none() && o.get("verdicts").is_none(),
+            "{o:#}"
+        );
+    }
+    // The memo is bound by neither layer and selected by no norm.
+    assert!(!overlaps.contains_key("memo/note"));
+    // `run` passes over an overlap.
+    let text = intersect(&tmp.path().join("host"), &["run", "evidence"]);
+    text.ok();
+    assert!(text.stdout.contains("overlaps"), "{}", text.stdout);
+}
+
+#[test]
+fn precedence_adds_preempted_by_and_removes_no_row() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    let plain = run_json(&root);
+    bind(&root, &layered(PRECEDENCE));
+    let ruled = run_json(&root);
+
+    assert_eq!(verdict_set(&plain), verdict_set(&ruled), "{ruled:#}");
+    assert_eq!(applies_set(&plain), applies_set(&ruled));
+    let over = layer_row(&ruled, "rules", "norm/claims");
+    for v in over["verdicts"].as_array().unwrap() {
+        assert_eq!(
+            v["preempted_by"],
+            serde_json::json!([{ "layer": "more", "norm": "norm/claims", "because": "memo/note" }]),
+            "{ruled:#}"
+        );
+    }
+    let by = layer_row(&ruled, "more", "norm/claims");
+    for v in by["verdicts"].as_array().unwrap() {
+        assert!(v.get("preempted_by").is_none(), "{ruled:#}");
+    }
+    // The entry stands between `rules` and `more:norm/claims` only: that pair is no longer an
+    // overlap, and a `more` norm it does not name still overlaps.
+    let overlaps = overlap_set(&ruled);
+    let appeal = &overlaps["filing/appeal"];
+    assert!(
+        !appeal.contains(&"more:norm/claims".to_string()),
+        "{ruled:#}"
+    );
+    assert!(
+        appeal.contains(&"more:norm/settled".to_string())
+            || appeal.contains(&"more:norm/disputed".to_string()),
+        "{ruled:#}"
+    );
+    let text = intersect(&root, &["run", "evidence"]);
+    text.ok();
+    assert!(
+        text.stdout
+            .contains("preempted by more:norm/claims (because memo/note)"),
+        "{}",
+        text.stdout
+    );
+
+    // A whole layer over a whole layer covers every pair between them.
+    bind(
+        &root,
+        &layered("[[precedence]]\nover = \"rules\"\nby = \"more\"\nbecause = \"memo/note\"\n"),
+    );
+    let whole = run_json(&root);
+    assert_eq!(verdict_set(&plain), verdict_set(&whole));
+    assert_eq!(whole["overlaps"], serde_json::json!([]), "{whole:#}");
+    assert!(layer_row(&whole, "rules", "norm/claims")["verdicts"][0]
+        .get("preempted_by")
+        .is_some());
+}
+
+#[test]
+fn a_precedence_whose_because_is_not_a_local_node_is_refused() {
+    layered_refused(
+        &PRECEDENCE.replace("memo/note", "ruling/nowhere"),
+        "because = \"ruling/nowhere\" is not a node",
+    );
+}
+
+#[test]
+fn a_precedence_naming_no_layer_or_norm_or_one_layer_twice_is_refused() {
+    layered_refused(
+        &PRECEDENCE.replace("over = \"rules\"", "over = \"elsewhere\""),
+        "names no layer",
+    );
+    layered_refused(
+        &PRECEDENCE.replace("more:norm/claims", "more:norm/absent"),
+        "has no norm `norm/absent`",
+    );
+    layered_refused(
+        &PRECEDENCE.replace("more:norm/claims", "rules:norm/claims"),
+        "are both in layer `rules`",
+    );
+}
+
+#[test]
+fn reordering_layers_changes_the_order_of_the_report_and_no_row() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    bind(&root, &layered(PRECEDENCE));
+    let first = run_json(&root);
+    bind(
+        &root,
+        &format!(
+            "[subject]\ncorpus = \".\"\n\n{}\n{}\n{PRECEDENCE}",
+            layer_section("more", None),
+            layer_section("rules", None)
+        ),
+    );
+    let second = run_json(&root);
+    assert_eq!(layer_names(&second), s(&["more", "rules"]), "{second:#}");
+    assert_eq!(second["norms"][0]["layer"], "more");
+    assert_eq!(verdict_set(&first), verdict_set(&second));
+    assert_eq!(applies_set(&first), applies_set(&second));
+    assert_eq!(overlap_set(&first), overlap_set(&second));
+    let preempted = |r: &Value| layer_row(r, "rules", "norm/claims")["verdicts"].clone();
+    assert_eq!(preempted(&first), preempted(&second));
+}
+
+#[test]
+fn the_law_holds_for_each_layer_alone() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    let more = tmp.path().join("more");
+    write(&more, ".yidam/roles/evidence/certainty.rego", READS_FIRST);
+    std::fs::remove_file(more.join(".yidam/roles/evidence/certainty_test.rego")).unwrap();
+    let report = intersect(&root, &["run", "evidence", "--format", "json"])
+        .failed()
+        .json();
+    let failures = report["failures"].as_array().unwrap();
+    assert!(
+        failures
+            .iter()
+            .any(|f| f["layer"] == "more" && f["code"] == "intersection-not-equivariant"),
+        "{report:#}"
+    );
+    assert!(failures.iter().all(|f| f["layer"] == "more"), "{report:#}");
+    assert!(layer_row(&report, "more", "norm/claims")
+        .get("verdicts")
+        .is_none());
+    assert!(
+        layer_row(&report, "rules", "norm/claims")["verdicts"]
+            .as_array()
+            .is_some_and(|v| !v.is_empty()),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn two_layers_on_one_corpus_need_a_name_each() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let twice = format!("{BINDING}\n{}", layer_section("rules", None));
+    bind(&root, &twice);
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(
+        out.stderr.contains("two layers are named `rules`"),
+        "{}",
+        out.stderr
+    );
+
+    bind(
+        &root,
+        &format!("{BINDING}\n{}", layer_section("rules", Some("again"))),
+    );
+    let report = run_json(&root);
+    assert_eq!(layer_names(&report), s(&["rules", "again"]), "{report:#}");
+    assert_eq!(report["layers"][1]["corpus"], "rules");
+    assert_eq!(
+        layer_row(&report, "again", "norm/claims")["applies_to"],
+        layer_row(&report, "rules", "norm/claims")["applies_to"]
+    );
+
+    bind(
+        &root,
+        &format!("{BINDING}\n{}", layer_section("rules", Some("a:b"))),
+    );
+    let out = intersect(&root, &["run", "evidence"]);
+    out.failed();
+    assert!(out.stderr.contains("not a layer's name"), "{}", out.stderr);
+}
+
+/// The host holds rules about a dependency: its own role read against `court`.
+#[test]
+fn the_host_is_a_layer_over_a_dependency_subject() {
+    let tmp = world();
+    court_sibling(tmp.path());
+    let root = tmp.path().join("host");
+    let rules = tmp.path().join("rules");
+    crate::common::copy_tree(&rules.join(".yidam/roles"), &root.join(".yidam/roles"));
+    crate::common::copy_tree(
+        &rules.join(".yidam/corpus/norm"),
+        &root.join(".yidam/corpus/norm"),
+    );
+    std::fs::copy(
+        rules.join(".yidam/corpus/norm.ont.yml"),
+        root.join(".yidam/corpus/norm.ont.yml"),
+    )
+    .unwrap();
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        "[dependencies.court]\npath = \"../court\"\n",
+    );
+    bind(
+        &root,
+        &BINDING
+            .replace("corpus = \".\"", "corpus = \"court\"")
+            .replace("corpus = \"rules\"", "corpus = \".\""),
+    );
+    let report = run_json(&root);
+    assert_eq!(report["subject"]["corpus"], "court", "{report:#}");
+    assert_eq!(report["layers"][0]["name"], ".");
+    assert_eq!(report["layers"][0]["pin"], "local");
+    assert!(
+        report["layers"][0]["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["path"] == ".yidam/roles/evidence/role.toml"),
+        "{report:#}"
+    );
+    assert_eq!(
+        layer_row(&report, ".", "norm/claims")["applies_to"],
+        serde_json::json!(["filing/brief", "filing/motion"]),
+        "{report:#}"
     );
 }
 
@@ -1486,6 +1865,16 @@ fn every_emitted_field_is_declared_in_the_schema() {
     .failed()
     .json();
 
+    // Two layers with a precedence entry reach `layers[].name`, `preempted_by` and
+    // `overlaps[]`, under a run and under a check.
+    let layered_tmp = layered_world();
+    let layered_root = layered_tmp.path().join("host");
+    bind(&layered_root, &layered(PRECEDENCE));
+    let layered_run = run_json(&layered_root);
+    let layered_checked = intersect(&layered_root, &["check", "--format", "json"])
+        .failed()
+        .json();
+
     // A landing reaches `landed`, with a commit and, landed again, without one.
     let (_landed_tmp, landed_root, _) = landable_world();
     let landed = land(&landed_root).ok().json();
@@ -1493,6 +1882,8 @@ fn every_emitted_field_is_declared_in_the_schema() {
 
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in [
+        ("intersect run", &layered_run),
+        ("intersect check", &layered_checked),
         ("intersect run", &landed),
         ("intersect run", &landed_again),
         ("intersect run", &measured_run),
@@ -1530,6 +1921,8 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "failures[].fixture".to_string(),
         "intersections[].failures[].fixture".to_string(),
         "roles[].failures[].layer".to_string(),
+        // A role's fixture is read through no binding, so through no precedence.
+        "roles[].norms[].fixtures[].verdicts[].preempted_by".to_string(),
     ];
     // Each build writes one side of a measure and cannot reach the other.
     let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {
@@ -1550,6 +1943,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "norms",
         "gaps",
         "failures",
+        "overlaps",
         "landed",
         "roles",
         "intersections",

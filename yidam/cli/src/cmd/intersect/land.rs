@@ -111,13 +111,19 @@ fn require_pinned_seat(root: &Path, seat: &str, name: &str) -> Result<()> {
 }
 
 /// The record names files by what `HEAD` holds, so each must be what `HEAD` holds.
-fn require_committed(root: &Path, binding: &str, local_subject: bool) -> Result<()> {
+fn require_committed(
+    root: &Path,
+    binding: &str,
+    local_subject: bool,
+    local_roles: &[String],
+) -> Result<()> {
     let mut paths = vec![
         binding.to_string(),
         ".yidam/tonpa.toml".to_string(),
         ".yidam/tonpa/tonpa.lock".to_string(),
     ];
-    if local_subject {
+    paths.extend(local_roles.iter().cloned());
+    if local_subject || !local_roles.is_empty() {
         paths.push(".yidam/corpus".to_string());
     }
     let dirty = crate::cmd::operational::dirty(root, &paths)?;
@@ -190,17 +196,22 @@ fn build(root: &Path, report: &RunReport, basis: &Basis) -> Result<String> {
     });
     let mut rows = Vec::new();
     for norm in &report.norms {
-        let Some(layer) = report.layers.iter().find(|l| l.corpus == norm.layer) else {
+        let Some(layer) = report.layers.iter().find(|l| l.name == norm.layer) else {
             bail!(
                 "norm `{}` names layer `{}`, which the report does not carry",
                 norm.norm,
                 norm.layer
             );
         };
-        let Some(own) = basis.norms.get(&norm.norm) else {
+        let Some(own) = basis
+            .layers
+            .get(&norm.layer)
+            .and_then(|l| l.norms.get(&norm.norm).map(|n| (&l.role, n)))
+        else {
             bail!("norm `{}` has no files to rest on", norm.norm);
         };
-        let mut read = vec![basis.role.clone()];
+        let (role, own) = own;
+        let mut read = vec![role.clone()];
         read.extend(own.iter().cloned());
         let mut rests_on = vec![host.clone()];
         rests_on.extend(subject.clone());
@@ -333,10 +344,16 @@ pub(super) fn run(root: &Path, name: &str, format: Format) -> Result<()> {
     if !local_subject {
         require_pinned_seat(root, "subject", &report.subject.corpus)?;
     }
+    // The host as a layer is local, as the host as the subject is: what it read is held to
+    // `HEAD` below, not to a pin.
+    let mut local_roles = Vec::new();
     for layer in &report.layers {
-        require_pinned_seat(root, "layer", &layer.corpus)?;
+        match layer.corpus.as_str() {
+            "." => local_roles.push(format!(".yidam/roles/{}", layer.role)),
+            corpus => require_pinned_seat(root, "layer", corpus)?,
+        }
     }
-    require_committed(root, &basis.binding.path, local_subject)?;
+    require_committed(root, &basis.binding.path, local_subject, &local_roles)?;
     require_whole(&report)?;
 
     let path = record_path(name);

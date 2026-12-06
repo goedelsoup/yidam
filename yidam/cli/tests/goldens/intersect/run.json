@@ -83,6 +83,7 @@
           "sha256": "abcd49d1bfc97bccf04c661871826e9c1e2daa73bf42263e4b56ed05af7582ca"
         }
       ],
+      "name": "rules",
       "pin": "unpinned",
       "role": "evidence"
     }
@@ -127,6 +128,7 @@
       "norm": "norm/witnessed"
     }
   ],
+  "overlaps": [],
   "root": "<WORLD>/host",
   "subject": {
     "corpus": ".",

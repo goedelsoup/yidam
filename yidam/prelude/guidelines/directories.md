@@ -474,8 +474,8 @@ measure. `yidam intersect check` runs every norm against every fixture.
 
 ## `.yidam/intersections/` (optional)
 
-One binding per file, `<name>.toml`: a subject corpus, one layer naming a role in a dependency,
-and which of the subject's classes, properties and relationships each role term means.
+One binding per file, `<name>.toml`: a subject corpus, layers naming a role in a dependency
+or here, and which of the subject's classes, properties and relationships each role term means.
 `yidam intersect run <name>` reports which subject nodes each norm applies to, and every term
 the binding leaves unbound as a gap. `yidam intersect check` fails on a gap. With `--land`, and
 every seat pinned or local at `HEAD`, the run commits its rows under `.yidam/runs/intersect/`.
