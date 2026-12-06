@@ -42,7 +42,6 @@ docs/rfcs/0020-proposal-surface.md → ../../yidam/cli/src/corpus/class.rs#L107-
 docs/rfcs/0020-proposal-surface.md → ../../yidam/cli/src/corpus/class.rs#L76-L85
 docs/rfcs/0028-kuten-layer.md → ../../VERSIONING.md#L138-L141
 docs/rfcs/0028-kuten-layer.md → ../../yidam/cli/src/cmd/due.rs#L233
-docs/rfcs/0028-kuten-layer.md → ../../yidam/cli/src/cmd/due.rs#L369
 docs/rfcs/0028-kuten-layer.md → ../../yidam/cli/src/cmd/due.rs#L457
 docs/rfcs/0028-kuten-layer.md → ../../yidam/cli/src/cmd/lint/commits.rs#L52
 docs/rfcs/0028-kuten-layer.md → ../../yidam/cli/src/cmd/log.rs#L119

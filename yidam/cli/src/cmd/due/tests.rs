@@ -92,7 +92,7 @@ fn find<'a>(clocks: &'a [Clock], id: &str) -> &'a Clock {
 fn a_corpus_that_declared_nothing_is_owed_nothing() {
     let tmp = repo();
     let all = clocks(tmp.path());
-    assert_eq!(all.len(), 8, "eight clocks: {all:?}");
+    assert_eq!(all.len(), 9, "nine clocks: {all:?}");
     for c in &all {
         assert_ne!(
             c.state,
@@ -1070,7 +1070,7 @@ fn a_clock_declined_in_writing_is_not_a_clock_nobody_set() {
     // And it leaves the sentence about unset clocks to the clocks that really are unset.
     let report = DueReport::new(all, false);
     assert_eq!(report.declined, 1);
-    assert_eq!(report.undeclared, 7, "a decline was counted as an absence");
+    assert_eq!(report.undeclared, 8, "a decline was counted as an absence");
     assert_eq!(report.due, 0);
 }
 
@@ -2705,7 +2705,7 @@ c999\trefs/tags/cli/v0.26
         })
         .unwrap();
         assert!(all.iter().all(|c| c.id != "template"), "{all:?}");
-        assert_eq!(all.len(), 7);
+        assert_eq!(all.len(), 8);
     }
 
     #[test]
@@ -2856,5 +2856,480 @@ c999\trefs/tags/cli/v0.26
         let bytes = std::ffi::OsStr::from_bytes(b"ssh -i \xff");
         let env = crate::env::Env::of(&[(crate::env::GIT_SSH_COMMAND.name, bytes)]);
         assert_eq!(ssh_override(&env), SshOverride::Kept);
+    }
+}
+
+// ── the dates clock (RFC-0090, #2297) ─────────────────────────────────────────
+
+mod dates_clock {
+    use super::*;
+
+    /// A class with one `date` property to watch and one property that is not a date.
+    const OBLIGATION: &str = "class: obligation\nlabel: Obligation\nproperties:\n  \
+                              - name: renews\n    type: date\n  \
+                              - name: counterparty\n    type: string\n";
+
+    /// Ninety days from [`today`] is `2026-05-30`.
+    const WATCH: &str =
+        "[[due.dates]]\nclass = \"obligation\"\nproperty = \"renews\"\nwithin = 90\n";
+
+    fn obligation(root: &Path, stem: &str, properties: &str) {
+        node(
+            root,
+            &format!("obligation/{stem}.yml"),
+            &format!("class: obligation\nlabel: {stem}\nproperties:\n{properties}"),
+        );
+    }
+
+    /// [`repo`], with the class defined and `[[due.dates]]` watching `renews` ninety days out.
+    fn watched() -> tempfile::TempDir {
+        let tmp = repo();
+        node(tmp.path(), "obligation.ont.yml", OBLIGATION);
+        config(tmp.path(), WATCH);
+        tmp
+    }
+
+    fn dates(root: &Path) -> Clock {
+        find(&clocks(root), "dates").clone()
+    }
+
+    /// The case #2297 asks for: three dated nodes, the clock pinned, and the two inside the
+    /// window named — the third not.
+    #[test]
+    fn the_two_dates_inside_the_window_are_named_and_the_third_is_not() {
+        let tmp = watched();
+        let root = tmp.path();
+        obligation(root, "lease", "  renews: 2026-03-15\n");
+        obligation(root, "licence", "  renews: 2026-05-20\n");
+        obligation(root, "insurance", "  renews: 2026-09-01\n");
+
+        let c = dates(root);
+        assert_eq!(c.state, State::Due, "{c:?}");
+        assert_eq!(c.overdue, 2, "{c:?}");
+        assert_eq!(
+            c.subjects,
+            [
+                "obligation/lease.yml — `renews` 2026-03-15, in 14 day(s)",
+                "obligation/licence.yml — `renews` 2026-05-20, in 80 day(s)",
+            ],
+            "{c:?}"
+        );
+        assert!(
+            c.subjects.iter().all(|s| !s.contains("insurance")),
+            "a date outside the window was named: {c:?}"
+        );
+        assert_eq!(
+            c.detail,
+            "obligation.renews: 2 of 3 within 90 day(s), by 2026-05-30"
+        );
+        assert_eq!(c.interval.as_deref(), Some("[[due.dates]]"));
+        // Not `propose`: the date a node moves to is the outcome of the act it names.
+        assert_eq!(c.actor, Some(Actor::Person));
+    }
+
+    /// The row is the answer to `class[property<=HORIZON]`, so the clock adds no second rule
+    /// for ordering dates — coarse values included.
+    #[test]
+    fn the_row_is_what_query_answers_for_the_horizon() {
+        let tmp = watched();
+        let root = tmp.path();
+        obligation(root, "a", "  renews: 2026-03-15\n");
+        obligation(root, "b", "  renews: 2026-05\n");
+        obligation(root, "c", "  renews: 2026\n");
+        obligation(root, "d", "  renews: 2026-06\n");
+        obligation(root, "e", "  renews: 2027\n");
+        obligation(root, "f", "  renews: 2026-05-31\n");
+        obligation(root, "g", "  counterparty: nobody\n");
+
+        let c = dates(root);
+        let asked = crate::cmd::query::run(
+            root,
+            "obligation[renews<=2026-05-30]",
+            &crate::cmd::query::Options::default(),
+        )
+        .unwrap();
+        assert!(asked.rejected.is_none(), "{:?}", asked.rejected);
+        assert_eq!(asked.matched, 3);
+        assert_eq!(c.overdue, asked.matched, "{c:?}");
+    }
+
+    /// The window's last day is inside it and the day after is not.
+    #[test]
+    fn the_horizon_itself_is_inside_the_window() {
+        let tmp = watched();
+        let root = tmp.path();
+        obligation(root, "on", "  renews: 2026-05-30\n");
+        obligation(root, "after", "  renews: 2026-05-31\n");
+
+        let c = dates(root);
+        assert_eq!(
+            c.subjects,
+            ["obligation/on.yml — `renews` 2026-05-30, in 90 day(s)"],
+            "{c:?}"
+        );
+    }
+
+    /// A date already past is inside every window. Dropping it would shrink the worklist on
+    /// the day a renewal was missed.
+    #[test]
+    fn a_lapsed_date_is_still_owed_and_listed_first() {
+        let tmp = watched();
+        let root = tmp.path();
+        obligation(root, "soon", "  renews: 2026-03-02\n");
+        obligation(root, "missed", "  renews: 2026-02-01\n");
+        obligation(root, "now", "  renews: 2026-03-01\n");
+
+        let c = dates(root);
+        assert_eq!(
+            c.subjects,
+            [
+                "obligation/missed.yml — `renews` 2026-02-01, lapsed 28 day(s) ago",
+                "obligation/now.yml — `renews` 2026-03-01, today",
+                "obligation/soon.yml — `renews` 2026-03-02, in 1 day(s)",
+            ],
+            "{c:?}"
+        );
+        let remedy = c.remedy.unwrap_or_default();
+        assert!(remedy.contains("commit the date it moves to"), "{remedy}");
+    }
+
+    /// A date written to the month or the year is compared at the precision it shares with
+    /// the horizon (RFC-0018), and printed as written: there is no day count to give.
+    #[test]
+    fn a_coarse_date_is_compared_at_the_precision_it_was_written_to() {
+        let tmp = watched();
+        let root = tmp.path();
+        obligation(root, "may", "  renews: 2026-05\n");
+        obligation(root, "june", "  renews: 2026-06\n");
+        obligation(root, "next-year", "  renews: 2027\n");
+
+        let c = dates(root);
+        assert_eq!(
+            c.subjects,
+            ["obligation/may.yml — `renews` 2026-05"],
+            "{c:?}"
+        );
+    }
+
+    /// One node, one subject, on the earliest date it is owed on.
+    #[test]
+    fn a_list_of_dates_is_one_subject_on_its_earliest() {
+        let tmp = watched();
+        let root = tmp.path();
+        obligation(
+            root,
+            "staged",
+            "  renews:\n    - 2026-09-01\n    - 2026-04-10\n    - 2026-03-20\n",
+        );
+
+        let c = dates(root);
+        assert_eq!(
+            c.subjects,
+            ["obligation/staged.yml — `renews` 2026-03-20, in 19 day(s)"],
+            "{c:?}"
+        );
+        assert!(c.detail.contains("1 of 1 within"), "{}", c.detail);
+    }
+
+    /// An instance that carries no date owes none, and is not counted as dated.
+    #[test]
+    fn an_instance_without_the_property_is_not_a_subject() {
+        let tmp = watched();
+        let root = tmp.path();
+        obligation(root, "undated", "  counterparty: nobody\n");
+        obligation(root, "far", "  renews: 2026-12-01\n");
+
+        let c = dates(root);
+        assert_eq!(c.state, State::Ok, "{c:?}");
+        assert_eq!(c.overdue, 0);
+        assert_eq!(
+            c.detail,
+            "obligation.renews: 0 of 1 within 90 day(s), by 2026-05-30"
+        );
+        assert_eq!(c.remedy, None);
+    }
+
+    /// A value nobody could order is not one shown to be outside the window, so a table
+    /// holding one is not reported as measured-and-clear.
+    #[test]
+    fn a_value_that_is_not_a_date_is_counted_and_never_read_as_clear() {
+        let tmp = watched();
+        let root = tmp.path();
+        obligation(root, "vague", "  renews: when the board meets\n");
+        obligation(root, "far", "  renews: 2026-12-01\n");
+
+        let c = dates(root);
+        assert_eq!(c.state, State::Unmeasurable, "{c:?}");
+        assert!(c.detail.ends_with("1 not a date"), "{}", c.detail);
+
+        // Beside a date that is owed, the clock is due and still says so.
+        obligation(root, "lease", "  renews: 2026-03-15\n");
+        let c = dates(root);
+        assert_eq!(c.state, State::Due, "{c:?}");
+        assert_eq!(c.overdue, 1);
+        assert!(c.detail.ends_with("1 not a date"), "{}", c.detail);
+    }
+
+    /// A table the corpus cannot back is unmeasured, never zero owed.
+    #[test]
+    fn a_table_the_corpus_cannot_back_is_unmeasured() {
+        let tmp = watched();
+        let root = tmp.path();
+        obligation(
+            root,
+            "lease",
+            "  renews: 2026-03-15\n  counterparty: 2026-03-15\n",
+        );
+
+        for (class, property, why) in [
+            (
+                "lease",
+                "renews",
+                "lease.renews: this corpus defines no class `lease`",
+            ),
+            (
+                "obligation",
+                "counterparty",
+                "obligation.counterparty: `counterparty` is declared `string`, not `date`",
+            ),
+            (
+                "obligation",
+                "expires",
+                "obligation.expires: neither `obligation` nor universal.yml declares `expires`",
+            ),
+        ] {
+            config(
+                root,
+                &format!(
+                    "[[due.dates]]\nclass = \"{class}\"\nproperty = \"{property}\"\nwithin = 90\n"
+                ),
+            );
+            let c = dates(root);
+            assert_eq!(c.state, State::Unmeasurable, "{c:?}");
+            assert_eq!(c.detail, why);
+            assert_eq!(c.overdue, 0, "{c:?}");
+            assert!(c.subjects.is_empty(), "{c:?}");
+        }
+    }
+
+    /// `universal.yml` declares a property for every class, and a date declared there is a
+    /// date.
+    #[test]
+    fn a_date_universal_yml_declares_is_watched() {
+        let tmp = watched();
+        let root = tmp.path();
+        node(
+            root,
+            "universal.yml",
+            "properties:\n  - name: review_by\n    type: date\n    description: When to look again\n",
+        );
+        config(
+            root,
+            "[[due.dates]]\nclass = \"obligation\"\nproperty = \"review_by\"\nwithin = 7\n",
+        );
+        obligation(root, "lease", "  review_by: 2026-03-05\n");
+
+        let c = dates(root);
+        assert_eq!(
+            c.subjects,
+            ["obligation/lease.yml — `review_by` 2026-03-05, in 4 day(s)"],
+            "{c:?}"
+        );
+    }
+
+    /// A class with an interval: an instance whose `end` has passed no longer holds, and owes
+    /// nothing on a date it carried while it did.
+    const CONTRACT: &str = "class: contract\nlabel: Contract\nproperties:\n  \
+                            - name: began\n    type: date\n  \
+                            - name: ended\n    type: date\n  \
+                            - name: renews\n    type: date\n\
+                            interval:\n  start: began\n  end: ended\n";
+
+    fn contract(root: &Path, stem: &str, properties: &str) {
+        node(
+            root,
+            &format!("contract/{stem}.yml"),
+            &format!(
+                "class: contract\nlabel: {stem}\nproperties:\n  began: 2020-01-01\n{properties}"
+            ),
+        );
+    }
+
+    fn contracts(property: &str, within: u32) -> tempfile::TempDir {
+        let tmp = repo();
+        node(tmp.path(), "contract.ont.yml", CONTRACT);
+        config(
+            tmp.path(),
+            &format!(
+                "[[due.dates]]\nclass = \"contract\"\nproperty = \"{property}\"\nwithin = {within}\n"
+            ),
+        );
+        tmp
+    }
+
+    #[test]
+    fn an_instance_whose_interval_has_ended_owes_nothing() {
+        let tmp = contracts("renews", 90);
+        let root = tmp.path();
+        contract(root, "over", "  renews: 2026-03-15\n  ended: 2026-02-01\n");
+        // `end` is exclusive: an instance ending today no longer holds today.
+        contract(
+            root,
+            "over-today",
+            "  renews: 2026-03-15\n  ended: 2026-03-01\n",
+        );
+        contract(root, "open", "  renews: 2026-03-16\n");
+        contract(
+            root,
+            "ending-later",
+            "  renews: 2026-03-17\n  ended: 2026-06-01\n",
+        );
+
+        let c = dates(root);
+        assert_eq!(
+            c.subjects,
+            [
+                "contract/open.yml — `renews` 2026-03-16, in 15 day(s)",
+                "contract/ending-later.yml — `renews` 2026-03-17, in 16 day(s)",
+            ],
+            "{c:?}"
+        );
+        assert_eq!(
+            c.detail,
+            "contract.renews: 2 of 4 within 90 day(s), by 2026-05-30, 2 ended"
+        );
+    }
+
+    /// `ended: 2026` read on 1 March 2026 says only that the instance ends some time this
+    /// year. It has not been shown to have passed, so the date is still owed.
+    #[test]
+    fn an_end_too_coarse_to_have_passed_discharges_nothing() {
+        let tmp = contracts("renews", 90);
+        let root = tmp.path();
+        contract(root, "this-year", "  renews: 2026-03-15\n  ended: 2026\n");
+        contract(
+            root,
+            "this-month",
+            "  renews: 2026-03-16\n  ended: 2026-03\n",
+        );
+        contract(root, "last-year", "  renews: 2026-03-17\n  ended: 2025\n");
+
+        let c = dates(root);
+        assert_eq!(c.overdue, 2, "{c:?}");
+        assert!(c.subjects[0].starts_with("contract/this-year.yml"), "{c:?}");
+        assert!(
+            c.subjects[1].starts_with("contract/this-month.yml"),
+            "{c:?}"
+        );
+        assert!(c.detail.ends_with("1 ended"), "{}", c.detail);
+    }
+
+    /// Where the watched property is the interval's own `end`, a lapsed date must not
+    /// discharge itself by passing.
+    #[test]
+    fn the_watched_date_is_never_its_own_end() {
+        let tmp = contracts("ended", 30);
+        let root = tmp.path();
+        contract(root, "lapsed", "  ended: 2026-02-01\n");
+        contract(root, "ending", "  ended: 2026-03-20\n");
+
+        let c = dates(root);
+        assert_eq!(
+            c.subjects,
+            [
+                "contract/lapsed.yml — `ended` 2026-02-01, lapsed 28 day(s) ago",
+                "contract/ending.yml — `ended` 2026-03-20, in 19 day(s)",
+            ],
+            "{c:?}"
+        );
+        assert!(!c.detail.contains("ended,"), "{}", c.detail);
+        assert!(!c.detail.ends_with("ended"), "{}", c.detail);
+    }
+
+    /// Two tables are one clock: each reports its own count, and the subjects are both's.
+    #[test]
+    fn every_table_is_read_into_the_one_clock() {
+        let tmp = watched();
+        let root = tmp.path();
+        node(root, "contract.ont.yml", CONTRACT);
+        config(
+            root,
+            &format!(
+                "{WATCH}\n[[due.dates]]\nclass = \"contract\"\nproperty = \"renews\"\nwithin = 7\n"
+            ),
+        );
+        obligation(root, "lease", "  renews: 2026-03-15\n");
+        contract(root, "hosting", "  renews: 2026-03-04\n");
+        contract(root, "audit", "  renews: 2026-03-15\n");
+
+        let c = dates(root);
+        assert_eq!(c.interval.as_deref(), Some("[[due.dates]] × 2"));
+        assert_eq!(
+            c.detail,
+            "obligation.renews: 1 of 1 within 90 day(s), by 2026-05-30; \
+             contract.renews: 1 of 2 within 7 day(s), by 2026-03-08"
+        );
+        assert_eq!(
+            c.subjects,
+            [
+                "obligation/lease.yml — `renews` 2026-03-15, in 14 day(s)",
+                "contract/hosting.yml — `renews` 2026-03-04, in 3 day(s)",
+            ],
+            "{c:?}"
+        );
+    }
+
+    /// No table is an unset clock: it names the table that would set it and reads no corpus.
+    #[test]
+    fn no_table_is_an_unset_clock_and_the_last_row() {
+        let tmp = repo();
+        let all = clocks(tmp.path());
+        let c = all.last().unwrap();
+        assert_eq!(c.id, "dates", "the ninth clock is the last row: {all:?}");
+        assert_eq!(c.state, State::Undeclared);
+        assert_eq!(c.detail, "no date declared");
+        let remedy = c.remedy.clone().unwrap_or_default();
+        assert!(
+            remedy.starts_with("declare `[[due.dates]]` in .yidam/config.toml"),
+            "{remedy}"
+        );
+    }
+
+    /// A corpus that keeps no dated obligations says so once, in writing.
+    #[test]
+    fn the_clock_can_be_declined() {
+        let tmp = repo();
+        let root = tmp.path();
+        decision(root, "no-dates", "this corpus holds no dated obligations");
+        config(root, "[due.declined]\ndates = \"no-dates\"\n");
+
+        let all = clocks(root);
+        let c = find(&all, "dates");
+        assert_eq!(c.state, State::Declined, "{c:?}");
+        assert_eq!(c.remedy, None);
+        assert!(
+            unknown_declines(&crate::config::load_yidam_config(root).unwrap().due, &all).is_empty()
+        );
+    }
+
+    /// A half-written table is a configuration that does not load, as `[[due.coverage]]`'s is
+    /// — not a clock that silently watches nothing.
+    #[test]
+    fn a_table_missing_a_key_or_carrying_a_stray_one_does_not_load() {
+        let tmp = repo();
+        let root = tmp.path();
+        for body in [
+            "[[due.dates]]\nclass = \"obligation\"\nproperty = \"renews\"\n",
+            "[[due.dates]]\nclass = \"obligation\"\nwithin = 90\n",
+            "[[due.dates]]\nproperty = \"renews\"\nwithin = 90\n",
+            "[[due.dates]]\nclass = \"obligation\"\nproperty = \"renews\"\nwithin = 90\nexcept = \"x\"\n",
+            "[[due.dates]]\nclass = \"obligation\"\nproperty = \"renews\"\nwithin = -1\n",
+        ] {
+            config(root, body);
+            assert!(
+                crate::config::load_yidam_config(root).is_err(),
+                "this loaded:\n{body}"
+            );
+        }
     }
 }

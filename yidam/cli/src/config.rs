@@ -694,6 +694,22 @@ pub struct DueConfig {
     /// ```
     #[serde(default)]
     pub coverage: Vec<CoverageConfig>,
+    /// The dates this corpus watches, each a class, a `date` property on it and how many days
+    /// ahead to look (RFC-0090, #2297).
+    ///
+    /// **The declaration is the interval, as [`Self::coverage`]'s is.** A renewal or a filing
+    /// date is a property like any other until something compares it with today, and this is
+    /// the one place that does. A node whose date is on or before today plus `within` is owed
+    /// from the day the window reaches it. No table leaves the clock undeclared.
+    ///
+    /// ```toml
+    /// [[due.dates]]
+    /// class = "obligation"
+    /// property = "renews"
+    /// within = 90
+    /// ```
+    #[serde(default)]
+    pub dates: Vec<DatesConfig>,
     /// Clocks this corpus decided it does not want, each naming the record that argues it.
     ///
     /// **Unset and declined are different states, and only one of them was a choice.** A
@@ -703,7 +719,7 @@ pub struct DueConfig {
     /// permanently due, which is a clock a reader learns to skip.
     ///
     /// The key is the clock's `id` — `index`, `catalog`, `questions`, `phases`, `superseded`,
-    /// `asks`, `coverage`, `template` — and the value is a decision record in `.yidam/decisions/`, by its `id:` or its file stem.
+    /// `asks`, `coverage`, `template`, `dates` — and the value is a decision record in `.yidam/decisions/`, by its `id:` or its file stem.
     /// **The record is required**, and that is the whole of what makes this a declaration
     /// rather than a mute button: a decline naming a record this repository does not hold
     /// is not honoured, and `due` says so. It is `.yidam/lint-baseline.yml`'s property —
@@ -789,6 +805,26 @@ pub struct CoverageConfig {
     /// the declaration that needs to know. Each instance left out is counted in the report.
     #[serde(default)]
     pub except: Option<CoverageExcept>,
+}
+
+/// One `[[due.dates]]` table: a date a class's instances carry, and how far ahead of it this
+/// corpus wants to be told (RFC-0090, #2297).
+///
+/// All three keys are required, so a table missing one is refused when the config loads. What
+/// only the corpus can settle is left to the clock, which reports the table as one it cannot
+/// measure: a class this corpus does not define, or a property not declared `type: date`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DatesConfig {
+    /// The class whose instances carry the date — the directory under `.yidam/corpus/`.
+    pub class: String,
+    /// The property holding it. Declared `type: date` by the class or by `universal.yml`.
+    pub property: String,
+    /// Days ahead of today the window reaches. `0` is owed on the day itself.
+    ///
+    /// A date already past is inside every window: it lapsed, and it stays owed until a commit
+    /// moves it.
+    pub within: u32,
 }
 
 /// One [`CoverageConfig::except`] table, or a list of them.

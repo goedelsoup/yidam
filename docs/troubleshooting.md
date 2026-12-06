@@ -420,7 +420,7 @@ A misspelled key once read as absent, so the feature it meant to set stayed off.
 Now every command that reads the file fails, and `config` names the line and the expected keys:
 
 ```console
-  fail  config                         .yidam/config.toml line 5, column 1: unknown field `questons_after`, expected one of `questions_after`, `phases_after`, `index_after`, `superseded_after`, `asks_after`, `template_after`, `coverage`, `declined`
+  fail  config                         .yidam/config.toml line 5, column 1: unknown field `questons_after`, expected one of `questions_after`, `phases_after`, `index_after`, `superseded_after`, `asks_after`, `template_after`, `coverage`, `dates`, `declined`
 ```
 
 Fix the spelling, or remove a key this release no longer reads.

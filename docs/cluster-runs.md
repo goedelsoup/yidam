@@ -101,7 +101,7 @@ The push form is in [streamflow-on-push](../yidam/cluster/overlays/streamflow-on
 `admit` clones the branch and asks three questions.
 
 - **Is a clock due?** `due`'s clocks, exactly as `yidam due` reads them. `Undeclared` is not
-  owed.
+  owed. The `template` and `dates` clocks are left out, because no run discharges either.
 - **Is a step stale?** `yidam run --dry-run`'s answer, over the manifest at the tip. `due` has
   no clock for a receipt that no longer matches, so admission asks here.
 - **How many proposals are open?** The count of `propose/*` branches on the remote, against

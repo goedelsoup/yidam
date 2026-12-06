@@ -152,7 +152,7 @@ corpus has drifted, and however a contribution reads.
 
 | Command | What it answers |
 |---|---|
-| `due` | What is due? Eight clocks read together — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases. `--strict` exits nonzero on a due clock |
+| `due` | What is due? Nine clocks read together — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries. `--strict` exits nonzero on a due clock |
 | `cycle` | Where is this repository in its loop, and what is the next act? Owed, in flight, blocked, next — composed from `due`, `phases`, `lint` and `graph-check`. `--strict` exits nonzero on owed or blocked |
 | `hook <event>` | The loop's Claude Code hooks. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
 | `kuten` * | What is this corpus's practice aimed at? Writes the declaration into `AGENTS.md`. `kuten check` reads the history against it; `kuten adopt <name>` declares one |
@@ -169,7 +169,7 @@ a session runs none of them, or one.
 
 | Half | What it reads |
 |---|---|
-| **owed** | `due`'s eight clocks, through `due`'s own reader |
+| **owed** | `due`'s nine clocks, through `due`'s own reader |
 | **in flight** | the unsettled inquiry refs `yidam phases` lists — `active`, never a settled phase or a standing position |
 | **blocked** | what `lint`'s baseline ratchet and `graph-check` would fail on **today** |
 | **next** | one act per half, each carrying the finding, clock or declaration behind it |
@@ -356,6 +356,7 @@ corpus said about itself, never a number in the binary. The reasoning is
 | `asks` | How long an open question to another corpus has stood against a pin that corpus has since moved from | `[due] asks_after` | days, from the re-pin |
 | `coverage` | Members of a declared universe that no instance carries | `[[due.coverage]]` | members |
 | `template` | Releases the origin has cut past the one this pin installs | `[due] template_after` | releases |
+| `dates` | Dates a node carries that fall inside a declared window | `[[due.dates]]` | days ahead |
 
 The catalog clock reads the interval [where it already lived](configuration.md#catalog-ttl_days)
 rather than restating it under `[due]`. A source's TTL is a statement about the source. Two places
@@ -401,6 +402,20 @@ game — Cargo.toml `package`: file changed (no parser for .toml), in 1 commit s
 
 The `superseded` clock compares a symbol pin's move the same way.
 
+**A date a node carries is read against a window** (RFC-0090). A renewal or a filing date is a
+property, not an age the repository keeps. [`[[due.dates]]`](configuration.md#duedates) names a
+class, a `date` property and `within`, a count of days. A node is owed when its date is on or
+before today plus `within`. That is what `query 'obligation[renews<=DATE]'` answers, with the
+date computed for you. A date already past stays owed, and is listed first. The line names the
+node, the date and how far off it is:
+
+```
+obligation/lease.yml — `renews` 2026-02-14, lapsed 15 day(s) ago
+obligation/domain.yml — `renews` 2026-03-15, in 14 day(s)
+```
+
+The clock reads this repository's nodes only. A dependency's dates are for its own `due`.
+
 A clock with no interval reports what it measured and is never due. Its remedy is the key that
 would set it. That is the state of every repository that has not opted in. It is the design, not a
 degraded mode.
@@ -411,14 +426,15 @@ one. The clock reads `declined`, still prints what it measured, and prints the d
 behind it. The record is required, so a decline is something a corpus wrote down and can be
 asked about.
 
-Four of the eight count days and four do not, which is deliberate. How long a question has gone
+Five of the nine count days and four do not, which is deliberate. How long a question has gone
 unanswered is a fact about the repository, so its clock is `HEAD`. A corpus that has not committed
 has not ignored anything. A source's TTL and a phase's time in flight are facts about the world. So are a source's new version and a re-pin of a corpus you asked.
+So is a date a node carries.
 The world does not stop moving because nobody committed.
 
 ### What discharges a clock
 
-`due` reports; it does not act. Only one of the eight clocks is discharged by something
+`due` reports; it does not act. Only one of the nine clocks is discharged by something
 [`propose`](#propose-is-deliberately-small) can draft:
 
 | Clock | What discharges it |
@@ -431,6 +447,7 @@ The world does not stop moving because nobody committed.
 | `asks` | A person reading the far side at its new pin, then marking the ask `answered` (with `answered_at:`) or moving its `pin:` to the new commit |
 | `coverage` | A person adding an instance for each missing member, or narrowing the universe that lists it |
 | `template` | A person reading the release notes since the pin, then running `mise run yidam-vendor-update` |
+| `dates` | A person seeing to what the date names, then a commit that moves the date, removes it or ends the instance |
 
 Each clock names its own remedy in the report. The distinction is visible where it matters, not
 only here.

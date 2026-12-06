@@ -233,7 +233,7 @@ yidam cycle — /tmp/incidents
 
 owed
   questions  2 of 2 open question(s) past 1 commit(s), longest 2 (.yidam/corpus/remediation/load-shed.yml)
-  (5 clock(s) have no interval declared and can never come due — `yidam due`)
+  (6 clock(s) have no interval declared and can never come due — `yidam due`)
 
 in flight
   nothing in flight
