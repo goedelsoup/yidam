@@ -1,6 +1,7 @@
 # RFC-0089 — An edge declares it never loops
 
-- **Status:** Draft
+- **Status:** Implemented
+- **Surface:** `check edge-cycle`
 - **Track:** I72
 - **Relates to:**
   - #2302, which this answers, and its epic #2313 (uses outside research).

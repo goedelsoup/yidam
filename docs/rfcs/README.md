@@ -118,7 +118,7 @@ re-deriving it.
 | [0086](0086-a-role-is-read-against-many-subjects.md) | I69 | A role is read against many subjects and collated (`intersect collate`) | Draft |
 | [0087](0087-a-formula-reads-its-parameters-from-its-norm.md) | I70 | A formula reads its parameters from its norm, and precedence annotates a quantity as it annotates a verdict | Draft |
 | [0088](0088-a-reader-records-a-doubt.md) | I71 | A reader records a doubt against a node (the MCP `doubt` tool) | Implemented |
-| [0089](0089-an-edge-declares-it-never-loops.md) | I72 | An edge declares it never loops | Draft |
+| [0089](0089-an-edge-declares-it-never-loops.md) | I72 | An edge declares it never loops | Implemented |
 
 ## Reading order
 
