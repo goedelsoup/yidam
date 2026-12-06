@@ -224,6 +224,7 @@ fn refuse_names<'a>(file: &Path, names: impl IntoIterator<Item = &'a str>) -> an
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct IndexConfig {
+    /// Accepted so a file that sets it still loads; nothing reads it (#2329, #2333).
     #[serde(default = "default_true")]
     pub merge_imported_index: bool,
 }
