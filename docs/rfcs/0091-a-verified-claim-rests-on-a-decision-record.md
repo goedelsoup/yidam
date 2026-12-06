@@ -171,4 +171,4 @@ is a warning and attaches no age, so `escalate_after` never raises one of its fi
   corpus is found resting claims on a record nobody ruled, a marker is the repair.
 - **Should `claims` serve the ground?** The MCP `claims` tool returns `sources: []` for a claim
   this check now passes on a record alone. Serving the record there is an added output field
-  and a contract bump, and it is left to its own issue.
+  and a contract bump. #2387 holds the question.
