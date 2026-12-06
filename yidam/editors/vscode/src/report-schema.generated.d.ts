@@ -253,7 +253,7 @@ export interface YidamReportEnvelope {
      */
     record?: string | null;
     /**
-     * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
+     * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `catalog`, a pinned read whose file changed, as `<pin> — <path> changed in N commits since <rev>`; on `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
      */
     subjects?: string[];
     /**
@@ -1963,7 +1963,7 @@ export interface YidamReportEnvelope {
      */
     record?: string | null;
     /**
-     * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
+     * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `catalog`, a pinned read whose file changed, as `<pin> — <path> changed in N commits since <rev>`; on `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it. Every subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
      */
     subjects?: string[];
     /**
