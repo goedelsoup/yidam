@@ -63,15 +63,23 @@ fn journey_smoke_the_first_corpus_the_readme_prints_passes_its_gate() {
         );
         for rel in ["README.md", "docs/quickstart.md"] {
             let text = std::fs::read_to_string(common::repo_root().join(rel)).unwrap();
-            // The quickstart shows the line as a comment under the command that prints it.
+            // Looked for under the command that prints it and nowhere else: the quickstart
+            // shows the same `lint` line again thirty lines on, over another corpus, and a
+            // search of the whole page would be answered by that one. The quickstart writes
+            // the lines as comments directly below the command. The README writes them eight
+            // lines below, after the fence closes and a sentence leads in, so the window is
+            // ten.
             let shown = text
                 .lines()
+                .skip_while(|l| !l.trim().starts_with("yidam graph-check && yidam lint"))
+                .skip(1)
+                .take(10)
                 .any(|l| l.trim().trim_start_matches("# ") == lines[0].trim());
             j.expect(
                 shown,
                 &format!(
                     "{rel} shows what `yidam {command}` prints over a bare `init`, as a line \
-                     of its own: {:?}",
+                     of its own under the command: {:?}",
                     lines[0]
                 ),
             );
