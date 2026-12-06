@@ -150,7 +150,8 @@ The LSP reports `edge-cycle` as a diagnostic, as it reports every lint check.
 ### 5. Not in v1
 
 - **The warehouse export.** `contract.json` and the TextQL pages carry no `acyclic`. A loop
-  changes nothing about how a link table joins.
+  changes nothing about how a link table joins. It does change whether a recursive query over
+  one terminates, and #2381 asks whether the export should say so.
 - **A loop across relationships.** A loop that goes out by `requires` and back by `part-of` is
   not reported. Each declaration bounds its own relationship.
 - **A topological order.** Nothing lists the order a loop-free relationship implies. A
