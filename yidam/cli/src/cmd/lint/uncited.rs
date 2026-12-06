@@ -48,6 +48,9 @@ fn mentioned(texts: &[(String, String)], name: impl Fn(&str) -> Vec<usize>) -> V
         if !text.contains(AT) {
             continue;
         }
+        // A finding record naming a decision is the gate or a reader talking about the file,
+        // not the file citing the record (#2360). Offsets are kept.
+        let text = &*crate::findings::mask(text);
         let blocks: Vec<(usize, usize)> = yidam_core::markers::scan_markers(text)
             .regen
             .iter()
@@ -644,6 +647,50 @@ mod tests {
 
     fn prose(name: &str, line: &str) -> Node {
         node(name, &format!("class: concept\ndescription: |\n  {line}\n"))
+    }
+
+    /// A finding record is not the node's prose (#2360): a URL in its `detail` is not a
+    /// source the node read.
+    #[test]
+    fn a_url_in_a_finding_record_is_not_a_source_the_node_read() {
+        use crate::findings::fixture::{carrying, LOADED};
+        let bare = "class: concept\ndescription: |\n  The rate rose.\n";
+        let carried = carrying(bare, LOADED);
+        assert!(
+            carried.lines().any(|l| !urls_in(l).is_empty()),
+            "the fixture holds a URL the reader would find"
+        );
+        let c = source_unregistered(&[census()], &[node("x", &carried)]);
+        assert!(c.violations.is_empty(), "{:?}", c.violations);
+    }
+
+    /// Nor does a record cite a decision, by a link or by its bare path: it is the gate or
+    /// a reader talking about the file.
+    #[test]
+    fn a_decision_named_in_a_finding_record_is_not_cited_by_the_node() {
+        use crate::findings::fixture::carrying;
+        let bare = "class: concept\ndescription: |\n  The rate rose.\n";
+        let decisions = vec![
+            decision("alpha", "decision: a\n"),
+            decision("beta", "decision: b\n"),
+        ];
+        let run = |t: &str| -> Vec<String> {
+            let rel = ".yidam/corpus/concept/x.yml";
+            let c = decision_uncited(
+                &decisions,
+                &[node("x", t)],
+                &links_in(rel, t),
+                &texts(&[(rel, t)]),
+            );
+            uncited(&c).into_iter().map(str::to_string).collect()
+        };
+        assert!(run(bare).iter().any(|d| d.ends_with("alpha.yml")));
+        for detail in [
+            "see [the record](../../decisions/alpha.yml)",
+            "this contradicts .yidam/decisions/alpha.yml",
+        ] {
+            assert_eq!(run(&carrying(bare, detail)), run(bare), "{detail}");
+        }
     }
 
     #[test]

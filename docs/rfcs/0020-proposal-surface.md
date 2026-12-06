@@ -134,7 +134,7 @@ people what good looks like, and that has to be said here.
 
 **(c) `orphan-in` is the only check that carries an age.** `Violation::age` is `None` for every
 finding except those `orphan_in_dated` decorates
-([`orphan_in_dated`](../../yidam/cli/src/cmd/lint/mod.rs#L1072-L1098),
+([`orphan_in_dated`](../../yidam/cli/src/cmd/lint/mod.rs#L1074-L1100),
 [`Violation::age`](../../yidam/cli/src/cmd/lint/model.rs#L56)). "Past its residence threshold" is
 therefore well-defined for exactly one check today. That is not a problem to fix here — it is a
 bound on how much of the corpus `propose` can speak about, and the command should say so rather
@@ -154,9 +154,9 @@ catalog's own bookkeeping against the corpus's citations. None of them looks ups
 **And the built machinery for this exact case deliberately does not retag.** E3 shipped it one
 epic ago for dependency citations: `citations::moved` compares two surveys and emits a
 `Movement` whose payload is a *question* —
-`/// Phrased as a question, deliberately. The answer is a person's.` ([`Movement`](../../yidam/cli/src/cmd/lint/citations.rs#L853-L865)).
+`/// Phrased as a question, deliberately. The answer is a person's.` ([`Movement`](../../yidam/cli/src/cmd/lint/citations.rs#L891-L903)).
 The renderer is explicit about the temptation it is refusing
-([`render_movements`](../../yidam/cli/src/cmd/lint/citations.rs#L975-L981)):
+([`render_movements`](../../yidam/cli/src/cmd/lint/citations.rs#L1013-L1019)):
 
 ```text
 3 question(s) opened by this update — nothing was changed, and no claim was re-tagged:
@@ -177,7 +177,7 @@ and #271's expiry both collapse into the same act.
 #### 3. A question whose answer already landed — deciding that is the resolution event
 
 `claims::is_open_question` finds open questions (renamed by RFC-0037 to
-[`has_open_claim`](../../yidam/cli/src/claims.rs#L1874)). Nothing finds answers, and
+[`has_open_claim`](../../yidam/cli/src/claims.rs#L1903)). Nothing finds answers, and
 nothing could: an open question in this corpus is a paragraph of prose tagged `[open]`, and
 deciding that some later paragraph answers it is a judgment about content.
 

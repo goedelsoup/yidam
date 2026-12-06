@@ -1099,6 +1099,18 @@ pub(crate) fn mask_links(text: &str) -> String {
     mask_around_links(text, true)
 }
 
+/// [`mask_links`], and the node's finding records blanked with it (#2360).
+///
+/// **What every node-scoped claim reading scans.** A link's `claim_tag` is the edge's claim; a
+/// record's `detail` is the gate's sentence about the node, or a reader's doubt about it, and
+/// an evidence tag written in one is nobody's claim at all. Both sit in the node's bytes, and a
+/// byte scan cannot tell either from the node's prose, so both are blanked before it runs.
+/// The record still counts as the one open question it is: [`has_open_claim`] and
+/// [`open_claims`] read that from the parsed block, not from here.
+pub(crate) fn mask_links_and_records(text: &str) -> String {
+    mask_links(&crate::findings::mask(text))
+}
+
 /// The complement of [`mask_links`]: blank everything *outside* the top-level `links:` block.
 ///
 /// Same offsets, opposite survivor. A reader looking for where an *edge* finding belongs wants
@@ -1750,7 +1762,7 @@ pub fn claims_in_node(text: &str, fields: &[String]) -> Vec<ServedClaim> {
     // The links block is masked out of the prose pass and not out of the structural one: a
     // link's `claim_tag` is the *edge's* claim and [`edge_claims`] serves it, while a class
     // that declared a claim-typed property is entitled to have it read wherever it wrote it.
-    let masked = mask_links(text);
+    let masked = mask_links_and_records(text);
     let structural = structural_claims(text, fields);
     let mut prose = prose_claims(&masked);
 
@@ -1781,8 +1793,25 @@ pub fn claims_in_node(text: &str, fields: &[String]) -> Vec<ServedClaim> {
 /// corpora this feature exists for.
 pub fn count_in_node(text: &str, fields: &[String]) -> ClaimCounts {
     // See [`claims_in_node`]: the edges' tags are the edges', and [`count_in_edges`] is the
-    // tally that owns them.
-    let mut counts = count_in_source(&mask_links(text));
+    // tally that owns them. A finding record's words are not the node's either.
+    count_in_masked_node(&mask_links_and_records(text), text, fields)
+}
+
+/// [`count_in_node`] with the finding records left in: what a scanner that did not skip the
+/// `yidam:` block would count.
+///
+/// **For `doubt`'s measurement and nothing else** (RFC-0088 §4). `doubt` refuses words that
+/// would move a count, by measuring the node before and after. Since #2360 no scanner reads the
+/// block, so measured with [`count_in_node`] nothing would ever move and the refusal would be
+/// dead code that still looked like a guard. Measured with this, it holds whether or not every
+/// scanner goes on skipping the block.
+pub(crate) fn count_in_node_reading_records(text: &str, fields: &[String]) -> ClaimCounts {
+    count_in_masked_node(&mask_links(text), text, fields)
+}
+
+/// The tally of a node whose prose pass reads `masked` and whose structural pass reads `text`.
+fn count_in_masked_node(masked: &str, text: &str, fields: &[String]) -> ClaimCounts {
+    let mut counts = count_in_source(masked);
     let structural = count_structural(text, fields);
     let bracketed = count_bracketed_structural(text, fields);
     counts.add(structural);
@@ -1878,13 +1907,13 @@ pub fn has_open_claim(label: &str, text: &str, fields: &[String]) -> bool {
     is_question_node(label)
         // Masked, for the same reason the counter is: a node explaining what `[open]` means
         // is not thereby an open question.
-        || count_tag(&crate::markdown::mask_fenced(&mask_links(text)), OPEN) > 0
+        || count_tag(&crate::markdown::mask_fenced(&mask_links_and_records(text)), OPEN) > 0
         // The terminal form in prose (RFC-0061). A terminal claim is still an open claim, and
         // the bare-token arm above cannot see a bracket that carries a detail. Without this, an
         // author who marked their only `[open]` unanswerable would take the node off every
         // surface instead of moving it to the unanswerable heading. No corpus wrote the form
         // before the RFC, so no existing membership moves.
-        || terminal_forms(&crate::markdown::mask_fenced(&mask_links(text))) > 0
+        || terminal_forms(&crate::markdown::mask_fenced(&mask_links_and_records(text))) > 0
         || count_structural(text, fields).open > 0
         // A question `yidam propose` carried here. RFC-0020 put it where this predicate
         // looks, deliberately, and moving it out of the prose must not move it out of view:

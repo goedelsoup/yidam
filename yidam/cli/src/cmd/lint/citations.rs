@@ -265,7 +265,13 @@ pub fn findings(cite: &ExternalCitation, deps: &BTreeMap<String, Installed>) -> 
             ),
             // A package that is not installed, or a node it does not hold, is reported by
             // `unresolved` and is not drift — there is no text to have moved.
-            Some(span) => match deps.get(package).and_then(|dep| dep.text(target)) {
+            // The far node's prose, without its finding records: a span quotes what the node
+            // says, and a record's `detail` is a sentence about the node (#2360).
+            Some(span) => match deps
+                .get(package)
+                .and_then(|dep| dep.text(target))
+                .map(|text| crate::findings::mask(&text).into_owned())
+            {
                 // Whitespace between words is normalized on both sides and nothing else is.
                 // A YAML folded scalar (`>-`) is the natural way to write a span and it
                 // rewraps the text on read, so comparing raw bytes would fail every citation
@@ -662,6 +668,36 @@ mod tests {
         assert_eq!(found[0].severity, Severity::Error);
     }
 
+    /// A span the far node's prose no longer holds has drifted, and a finding record on that
+    /// node repeating the words does not hold it (#2360): the record is the producer's gate,
+    /// or a reader, talking about the node.
+    #[test]
+    fn a_span_only_a_finding_record_holds_has_drifted() {
+        let foreign =
+            crate::findings::fixture::carrying(FOREIGN, "it is sustained by a reservoir release");
+        let dir = fixture("", &foreign, Some(MANIFEST));
+        let deps = installed(dir.path()).unwrap();
+        let cite = ExternalCitation {
+            package: Some("upstream".into()),
+            node: Some("concept/base-flow".into()),
+            commit: Some("8d35441".into()),
+            span: Some("sustained by a reservoir release".into()),
+            tag: None,
+        };
+        let found = findings(&cite, &deps);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].check, SPAN_DRIFT.id);
+
+        let held = ExternalCitation {
+            span: Some("sustained by groundwater discharge".into()),
+            ..cite
+        };
+        assert!(
+            findings(&held, &deps).is_empty(),
+            "the node's own words hold"
+        );
+    }
+
     /// The four checks and the predicate cannot disagree, because there is one of them.
     ///
     /// A citation wrong in two independent ways: the pin has moved *and* the span is gone.
@@ -839,7 +875,9 @@ pub fn survey(root: &Path) -> anyhow::Result<Vec<Standing>> {
             target: target.to_string(),
             resolved: text.is_some(),
             span_present: match (&text, cite.span.as_deref()) {
-                (Some(text), Some(span)) => flatten(text).contains(&flatten(span)),
+                (Some(text), Some(span)) => {
+                    flatten(&crate::findings::mask(text)).contains(&flatten(span))
+                }
                 _ => false,
             },
             standings,
@@ -1043,6 +1081,21 @@ mod survey_tests {
 
     const VERIFIED: &str = "class: concept\nlabel: Base flow\ndescription: Sustained by \
                             groundwater discharge.\nproperties:\n  claim_tag: verified\n";
+
+    /// The survey's `span_present` is the same question as span drift, asked of the same
+    /// text: the far node's prose, without its finding records (#2360).
+    #[test]
+    fn a_survey_does_not_find_a_span_in_a_finding_record() {
+        let moved = "class: concept\nlabel: Base flow\ndescription: Sustained by a \
+                     reservoir release.\nproperties:\n  claim_tag: verified\n";
+        let carried =
+            crate::findings::fixture::carrying(moved, "the node used to say groundwater discharge");
+        let dir = fixture(&carried);
+        let survey = survey(dir.path()).unwrap();
+        assert_eq!(survey.len(), 1);
+        assert!(survey[0].resolved);
+        assert!(!survey[0].span_present);
+    }
 
     /// The survey reads the *producer's current* standing, not the one the citation recorded.
     /// If this returns empty the whole of #267 reports nothing and looks healthy.

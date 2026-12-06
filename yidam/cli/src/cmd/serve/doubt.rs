@@ -13,11 +13,11 @@
 //! [`READER_DOUBT`], which is what says whose words they are. It adds no node, no edge and no
 //! claim, and re-tags nothing.
 //!
-//! That last sentence is enforced and not promised. A node's whole text is read by the gate's
-//! scanners, the `yidam:` block included, so a reader who writes an evidence tag, a markdown
-//! link or a URL into a doubt would have written a claim, a citation or a source into the node.
-//! [`record`] measures the node with those same scanners before and after, and refuses words
-//! that move any count.
+//! That last sentence is enforced and not promised. The gate's whole-text scanners skip the
+//! `yidam:` block (#2360), and that is the first guard: a tag, a link or a URL in a doubt is
+//! not read as the node's. [`record`] is the second. It measures the node as a scanner that
+//! did not skip the block would, before and after, and refuses words that move any count, so
+//! the promise does not rest on every scanner going on skipping it.
 //!
 //! # Why this does not go through `propose::write::write`
 //!
@@ -153,10 +153,10 @@ fn blob(root: &Path, rev: &str, path: &str) -> Result<Option<String>> {
     Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
-/// What the gate's whole-text scanners count in a node: claims, prose links, and URLs.
+/// What a whole-text scanner that read the `yidam:` block would count: claims, links, URLs.
 ///
-/// The three readers of a node's text that do not stop at the `yidam:` block. A record that
-/// moves any of them has been read as the node's own claim, citation or source.
+/// None of the gate's does since #2360. This measures with the `_reading_records` forms, so
+/// the refusal holds if one starts to: a record that moves a count would be read as the node's.
 #[derive(Debug, PartialEq, Eq)]
 struct Reading {
     claims: crate::claims::ClaimCounts,
@@ -165,9 +165,9 @@ struct Reading {
 }
 
 fn reading(text: &str, fields: &[String]) -> Reading {
-    let lines = crate::prose_link::prose_lines(text);
+    let lines = crate::prose_link::prose_lines_reading_records(text);
     Reading {
-        claims: crate::claims::count_in_node(text, fields),
+        claims: crate::claims::count_in_node_reading_records(text, fields),
         links: lines
             .iter()
             .map(|(_, l)| crate::prose_link::line_links(l).len())
@@ -501,8 +501,8 @@ mod tests {
         assert_eq!(git_out(root, &["branch", "--list", "propose/*"]), "");
     }
 
-    /// What the tool may not assert: a claim, a citation, a source. Each is measured with the
-    /// gate's own scanner, and each refusal says how to carry the same thing as text.
+    /// What the tool may not assert: a claim, a citation, a source. Each is measured as the
+    /// gate's scanner counts it, and each refusal says how to carry the same thing as text.
     #[test]
     fn words_the_gate_would_read_as_the_nodes_own_are_refused() {
         let dir = repo();
@@ -530,6 +530,26 @@ mod tests {
         )
         .unwrap();
         assert!(r.written.is_some());
+    }
+
+    /// The two lines of defence, each seen on its own (#2360). The gate's scanners skip the
+    /// block, so the words would move nothing the node asserts; the measurement reads the
+    /// block anyway, so the refusal above holds without leaning on that.
+    #[test]
+    fn the_scanners_skip_the_words_and_the_measurement_does_not() {
+        let carried = crate::findings::fixture::carrying(NODE, crate::findings::fixture::LOADED);
+        assert_eq!(
+            crate::claims::count_in_node(&carried, &fields()),
+            crate::claims::count_in_node(NODE, &fields())
+        );
+        assert_eq!(
+            crate::prose_link::prose_links(PATH, Path::new("/repo"), &carried).len(),
+            crate::prose_link::prose_links(PATH, Path::new("/repo"), NODE).len()
+        );
+        let (before, after) = (reading(NODE, &fields()), reading(&carried, &fields()));
+        assert_ne!(before.claims, after.claims);
+        assert!(after.links > before.links);
+        assert!(after.urls > before.urls);
     }
 
     #[test]

@@ -105,6 +105,10 @@ fn declared_standing(tag: &str) -> Option<&'static str> {
 /// by that neighbour.
 pub(crate) fn governing(text: &str, span: &str, fields: &[String]) -> Option<&'static str> {
     let needle = flatten(span);
+    // The cited node's prose, without its finding records: a span is the node's words, and a
+    // `detail` is a sentence about them (#2360). Offsets are kept, so a place is still one in
+    // `text`.
+    let text = &*crate::findings::mask(text);
     let places = places_of(text, &needle);
     let mut found: Option<&'static str> = None;
     for claim in crate::claims::claims_in_node(text, fields) {
@@ -253,7 +257,7 @@ pub fn findings(
         );
         return out;
     };
-    if !flatten(text).contains(&flatten(span)) {
+    if !flatten(&crate::findings::mask(text)).contains(&flatten(span)) {
         report(
             SPAN_DRIFT,
             Severity::Error,

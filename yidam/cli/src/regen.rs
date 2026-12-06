@@ -144,15 +144,15 @@ pub fn reads_regen(rel: &str) -> bool {
 /// one line, because a line-shaped block in a YAML scalar would be a second document inside it,
 /// and nobody has written one. A block form that does appear is left alone, as text.
 pub fn block_commands(text: &str, inline_only: bool) -> Vec<String> {
-    let masked = crate::markdown::mask_code(text);
     if inline_only {
-        return yidam_core::markers::scan_markers(&masked)
+        return yidam_core::markers::scan_markers(&node_prose_mask(text))
             .regen
             .into_iter()
             .filter(|span| span.inline)
             .map(|span| span.command)
             .collect();
     }
+    let masked = crate::markdown::mask_code(text);
     yidam_core::markers::parse_markers(&masked)
         .into_iter()
         .filter_map(|marker| match marker {
@@ -195,10 +195,19 @@ pub fn strip_markers(text: &str) -> std::borrow::Cow<'_, str> {
 
 const CLOSE: &str = "<!-- /REGEN -->";
 
+/// What a node file's block readers scan: code masked, and the finding records with it.
+///
+/// A record's `detail` may quote a block the node holds, or a reader's words may hold one
+/// (#2360). It is not a block the node wrote: stripping its tags would change the words a
+/// record carries, and `regen` would write a value into them. Offsets are the file's.
+fn node_prose_mask(text: &str) -> String {
+    crate::markdown::mask_code(&crate::findings::mask(text))
+}
+
 /// The inline REGEN blocks a node file holds: masked first, so a block shown in a code span is
 /// not one, and closed, so an unclosed one is left for `malformed-regen-block`.
 fn inline_spans(text: &str) -> Vec<yidam_core::markers::RegenSpan> {
-    yidam_core::markers::scan_markers(&crate::markdown::mask_code(text))
+    yidam_core::markers::scan_markers(&node_prose_mask(text))
         .regen
         .into_iter()
         .filter(|span| span.inline && text[span.close..].starts_with(CLOSE))

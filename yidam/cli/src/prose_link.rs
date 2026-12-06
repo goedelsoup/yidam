@@ -173,7 +173,21 @@ pub(crate) fn line_links(line: &str) -> Vec<LineLink> {
 /// [`prose_links`] reads these lines, and so does `source-unregistered` (#1068). One reading
 /// of "what is an example" is what keeps a URL in a shell command from being a finding there
 /// when a link in the same command is not one here.
+///
+/// **A finding record is not prose** (#2360). The top-level `yidam:` block is blanked first, by
+/// [`crate::findings::mask`]: a link in a record's `detail` cited a catalog entry and broke
+/// when its target moved, a URL in one was an unregistered source, and `rename` rewrote a path
+/// inside one. Its lines are still returned, blank, so every line keeps its number.
 pub(crate) fn prose_lines(text: &str) -> Vec<(usize, String)> {
+    prose_lines_reading_records(&crate::findings::mask(text))
+}
+
+/// [`prose_lines`] with the finding records left in: what a reader that did not skip the
+/// `yidam:` block would take as prose.
+///
+/// **For `doubt`'s measurement and nothing else**, for the reason
+/// [`crate::claims::count_in_node_reading_records`] gives.
+pub(crate) fn prose_lines_reading_records(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut fence: Option<String> = None;
     for (i, raw) in text.lines().enumerate() {

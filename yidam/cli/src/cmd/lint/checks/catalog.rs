@@ -1727,6 +1727,53 @@ mod tests {
         )
     }
 
+    /// A finding record is not the node's prose (#2360). A `[verified]` in its `detail` is
+    /// not a claim the node owes a source for, and a catalog link in it sources nothing and
+    /// cites no entry.
+    #[test]
+    fn a_finding_record_neither_owes_a_source_nor_is_one() {
+        use crate::findings::fixture::{carrying, LOADED};
+        let unsourced = |t: &str| -> usize {
+            verified_unsourced(
+                &[corpus_node("a", t)],
+                &[catalog_source("nwis", true)],
+                &claim_fields(),
+                &catalog_dir(),
+                &no_quotations(),
+            )
+            .violations
+            .len()
+        };
+        let quiet = "class: c\ndescription: |\n  A statement. [inference]\n";
+        assert_eq!(unsourced(quiet), 0);
+        assert_eq!(
+            unsourced(&carrying(quiet, LOADED)),
+            0,
+            "the tag is not a claim"
+        );
+
+        let owing = "class: c\ndescription: |\n  A statement. [verified]\n";
+        assert_eq!(unsourced(owing), 1);
+        assert_eq!(
+            unsourced(&carrying(owing, LOADED)),
+            1,
+            "the link is no source"
+        );
+
+        let cites = |t: &str| {
+            format!(
+                "{:?}",
+                citations(
+                    &[catalog_source("nwis", true)],
+                    &[corpus_node("a", t)],
+                    &catalog_dir(),
+                    &no_quotations()
+                )
+            )
+        };
+        assert_eq!(cites(&carrying(owing, LOADED)), cites(owing));
+    }
+
     /// The reported case. A catalog entry whose slug collides with a connector crate — the
     /// conventions recommend naming connectors after what they fetch — and a node that
     /// mentions the crate in prose and links nothing. It failed a build at Error severity on

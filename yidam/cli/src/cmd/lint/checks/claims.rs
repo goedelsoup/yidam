@@ -19,7 +19,10 @@ use super::*;
 /// `&[Node]` is asked, and answers several of them silently.
 pub struct ProseView<'a> {
     pub rel: &'a str,
-    pub text: &'a str,
+    /// The file's prose with its finding records blanked ([`crate::findings::mask`], #2360):
+    /// a tag in a record's `detail` is not one the file wrote, malformed or not. Offsets and
+    /// line numbers are the file's.
+    pub text: std::borrow::Cow<'a, str>,
 }
 
 /// Every file whose prose may carry an evidence tag: the corpus's instances, then its classes.
@@ -35,11 +38,11 @@ pub fn prose_views<'a>(nodes: &'a [Node], classes: &'a [Class]) -> Vec<ProseView
         .iter()
         .map(|n| ProseView {
             rel: &n.rel,
-            text: n.prose(),
+            text: crate::findings::mask(n.prose()),
         })
         .chain(classes.iter().map(|c| ProseView {
             rel: &c.rel,
-            text: &c.text,
+            text: crate::findings::mask(&c.text),
         }))
         .collect()
 }
@@ -130,7 +133,7 @@ pub fn claim_tag_malformed(prose: &[ProseView<'_>]) -> Check {
         // same reason the counter masks.
         // Spans, not just lines, because the suppression below has to ask the counter about the
         // *same tag* over the text the counter reads — and the two mask differently.
-        for tag in crate::claims::detail_tags(&crate::markdown::mask_code(n.text)) {
+        for tag in crate::claims::detail_tags(&crate::markdown::mask_code(&n.text)) {
             let (line, found) = (tag.line, format!("[{}]", tag.inner));
             let inner = reported_inner(&found);
             // The terminal form written wrongly (RFC-0061) is reported by its own pass below,
@@ -148,7 +151,7 @@ pub fn claim_tag_malformed(prose: &[ProseView<'_>]) -> Check {
             // The refusals stay reported, and they are the two this cannot fix: a citation
             // folded into the bracket (move it to `references:`) and two standings in one
             // bracket (RFC-0031's, not a qualifier's).
-            if crate::claims::is_scoped_claim(n.text, tag.start, tag.end) {
+            if crate::claims::is_scoped_claim(&n.text, tag.start, tag.end) {
                 continue;
             }
             // One finding, two pieces of advice. Telling the author of a detail that narrows
@@ -172,7 +175,7 @@ pub fn claim_tag_malformed(prose: &[ProseView<'_>]) -> Check {
         // Over the text the counter reads, not the code-masked text above (RFC-0061): a
         // backticked `[open — unanswerable: no filing exists]` is counted as owed, so it is
         // named, and one the sentence only reports is counted as nothing, so it is not.
-        for (tag, misuse) in crate::claims::unanswerable_misuses(n.text) {
+        for (tag, misuse) in crate::claims::unanswerable_misuses(&n.text) {
             let found = format!("[{}]", tag.inner);
             let message = match misuse {
                 crate::claims::UnanswerableMisuse::UnknownReason => format!(

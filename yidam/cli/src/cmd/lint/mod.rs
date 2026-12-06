@@ -29,6 +29,8 @@ pub(crate) mod model;
 pub(crate) mod pins;
 pub(crate) mod prose_commits;
 pub(crate) mod quotations;
+#[cfg(test)]
+mod records_are_not_prose;
 pub(crate) mod refusals;
 pub(crate) mod scope;
 pub(crate) mod skills;

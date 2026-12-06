@@ -85,7 +85,7 @@ where it stops:
 ([`mod.rs:145`](../../yidam/cli/src/cmd/gather/mod.rs#L145)). The question needs a count of
 links, and gather's translator refuses one:
 *"counts links, and a correspondence maps properties only"*
-([`mod.rs:441`](../../yidam/cli/src/cmd/gather/mod.rs#L441)). Its
+([`mod.rs:442`](../../yidam/cli/src/cmd/gather/mod.rs#L442)). Its
 [`Correspondence`](../../yidam/cli/src/cmd/gather/mod.rs#L169) maps a class to one class, so
 `ridgeline-2026`'s two kinds of paper cannot both be asked. And a gather lands citations of
 values. It runs no rule, so it gives no verdict and no quantity.
@@ -551,7 +551,7 @@ peer that does not is `unaligned`, the outcome a missing class has today.
 
 **What does not change for a gather.** An anchor stays refused, because a peer did not
 compute the embedding it would rank by. A live path dependency stays refused
-([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L707)), because a gather lands
+([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L708)), because a gather lands
 citations and a citation needs a commit. The six outcomes, the quoted span, the disagreement
 node and what is landed are RFC-0026 §8's. RFC-0026 §8 is amended in Phase 3 to say what a
 peer's maps may hold.

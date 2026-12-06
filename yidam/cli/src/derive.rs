@@ -23,7 +23,7 @@
 //! # A paragraph is a blank-line block of one string
 //!
 //! Every string the node holds except its `refuses:`, `not_refusals:`, `withholds:` and `cites:`
-//! entries, split on a blank line.
+//! entries and its `yidam:` finding records (#2360), split on a blank line.
 //! That is the split corpus A and `allen-county-ohio` already make, and the one RFC-0045's
 //! measurement used: 0 of 1,552 citations cross one. `refuses:` is excluded because a refusal's
 //! own declaration quotes it, and a span found only there would be found in the declaration
@@ -80,7 +80,16 @@ pub const REACHES: [(&str, &str); 3] = [
 // ── a node's prose, as paragraphs ─────────────────────────────────────────────
 
 /// Keys whose strings are not this node's prose. See the module note.
-const NOT_PROSE: [&str; 4] = ["refuses", "not_refusals", "withholds", "cites"];
+///
+/// The last is the finding records' (#2360). A record's `detail` is a sentence about the node,
+/// and a `refuses:`, `withholds:` or `cites:` span that only a `detail` holds has drifted.
+const NOT_PROSE: [&str; 5] = [
+    "refuses",
+    "not_refusals",
+    "withholds",
+    "cites",
+    crate::findings::CONTAINER,
+];
 
 /// One string the node holds, whole and split into its blank-line paragraphs.
 pub(crate) struct Field {

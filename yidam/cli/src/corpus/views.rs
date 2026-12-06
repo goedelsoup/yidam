@@ -68,8 +68,10 @@ pub(crate) fn render_corpus_index(link_prefix: &str, corpus: &Corpus) -> String 
     for node in corpus.nodes() {
         let (path, text) = (&node.path, &node.text);
         // Masked, like every other node-scoped reading: a link that wrote `claim_tag:
-        // "[open]"` is visible to the byte scan and is the edge's claim, not the node's.
-        let claims = crate::claims::count_in_source(&crate::claims::mask_links(text)).cell();
+        // "[open]"` is visible to the byte scan and is the edge's claim, not the node's, and
+        // a tag in a finding record's `detail` is nobody's (#2360).
+        let claims =
+            crate::claims::count_in_source(&crate::claims::mask_links_and_records(text)).cell();
         let edges = if with_edges {
             format!(" {} |", crate::claims::count_in_edges(text).cell())
         } else {
@@ -315,6 +317,24 @@ pub(crate) mod tests {
         let rendered = render_corpus_index("", &Corpus::open(tmp.path()));
         assert!(rendered.contains("(person/alpha.yml)"), "{rendered}");
         assert!(!rendered.contains('\\'), "{rendered}");
+    }
+
+    /// A finding record on a node is not a claim the node makes (#2360): the `Claims` cell
+    /// counts the node's own tags and none quoted in a record's `detail`.
+    #[test]
+    fn the_claims_cell_counts_no_tag_a_finding_record_holds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join(".yidam").join("corpus").join("concept");
+        std::fs::create_dir_all(&dir).unwrap();
+        let bare =
+            "class: concept\nlabel: Canyon\ndescription: |\n  It measures flow. [inference]\n";
+        let carried = crate::findings::fixture::carrying(bare, crate::findings::fixture::LOADED);
+        std::fs::write(dir.join("canyon.yml"), &carried).unwrap();
+
+        let rendered = render_corpus_index("", &Corpus::open(tmp.path()));
+        let own = crate::claims::count_in_source(bare).cell();
+        assert_ne!(own, crate::claims::count_in_source(&carried).cell());
+        assert!(rendered.contains(&format!("| {own} |")), "{rendered}");
     }
 
     /// The whole table, byte for byte, where no edge carries a tag and so no `Edges` column
