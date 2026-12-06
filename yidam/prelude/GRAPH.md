@@ -118,6 +118,7 @@ against it:
 | `edge-target-not-a-string` | an edge `target:` that is a number, a boolean, a list or a mapping, which names no class | yes |
 | `edge-cardinality-exceeded` | an instance reaching multiple nodes through a `one` or `zero-or-one` edge | yes |
 | `edge-cardinality-unmet` | an instance reaching no node through a `one` or `one-or-more` edge | no |
+| `edge-cycle` | nodes reaching one another through an edge declared `acyclic: true` | yes |
 
 A standing in an undeclared property is counted by nothing. `claim-property-undeclared` never
 gates, because the repair is sometimes to rename the property rather than declare it.

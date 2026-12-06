@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "edge-cycle",
+      "node": ".yidam/corpus/unit/algebra.yml",
+      "severity": "error"
+    }
+  ]
+}

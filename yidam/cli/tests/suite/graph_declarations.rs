@@ -58,7 +58,7 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
     );
     text = text.replace(
         "    target: concept\n    direction: out\n",
-        "    target: concept\n    direction: out\n    cardinality: one\n",
+        "    target: concept\n    direction: out\n    cardinality: one\n    acyclic: true\n",
     );
     text.push_str(
         "metrics:\n  - name: peak_discharge\n    aggregate: max\n    over: discharge\n    \
@@ -80,6 +80,7 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
         "{g:#}"
     );
     assert_eq!(g["edges"][0]["cardinality"], "one", "{g:#}");
+    assert_eq!(g["edges"][0]["acyclic"], true, "{g:#}");
 
     let golden: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(basic().join("expected/graph.json")).unwrap(),
@@ -108,6 +109,7 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
         "classes[].metrics[].description",
         "classes[].metrics[].unit",
         "classes[].edges[].cardinality",
+        "classes[].edges[].acyclic",
     ] {
         assert!(emitted.contains(witness), "never emitted `{witness}`");
     }

@@ -82,6 +82,9 @@ class OntologyEdge:
     #: edge does not say (RFC-0072). Read and published; whether the word is one of the four
     #: is ``lint``'s.
     cardinality: str = ""
+    #: Whether following this relationship is declared never to come back to the node it
+    #: left (RFC-0089). ``True`` only when the edge writes ``acyclic: true``.
+    acyclic: bool = False
 
 
 @dataclass
@@ -251,6 +254,7 @@ def parse_class(name: str, content: str) -> OntologyClass:
                 direction=_str(e.get("direction")),
                 description=_str(e.get("description")),
                 cardinality=_str(e.get("cardinality")),
+                acyclic=e.get("acyclic") is True,
             )
             for e in _mappings(doc.get("edges"))
         ],
@@ -410,6 +414,8 @@ def compile_class_schema(cls: OntologyClass) -> dict[str, Any]:
                 "direction": e.direction,
                 # Only when declared, so a class written before RFC-0072 compiles unchanged.
                 **({"cardinality": e.cardinality} if e.cardinality else {}),
+                # The same for a declared loop-free relationship (RFC-0089 §2).
+                **({"acyclic": True} if e.acyclic else {}),
             }
             for e in cls.edges
         ]

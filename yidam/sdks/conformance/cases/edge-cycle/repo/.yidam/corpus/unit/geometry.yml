@@ -1,0 +1,6 @@
+class: unit
+label: Geometry
+description: A unit that requires algebra, which closes the loop.
+links:
+  - target: ../unit/algebra.yml
+    relationship: requires

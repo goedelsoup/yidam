@@ -405,6 +405,20 @@ pub struct ClassEdge {
     /// for `edge-cardinality-invalid` to report. [`Class::edge_groups`] judges it.
     #[serde(default)]
     pub cardinality: Option<yidam_core::yaml::Value>,
+    /// `acyclic:` as written (RFC-0089). Kept raw for the reason `cardinality` is: only a
+    /// boolean `true` declares the relationship loop-free, and [`ClassEdge::declares_acyclic`]
+    /// is the one place that says so.
+    #[serde(default)]
+    pub acyclic: Option<yidam_core::yaml::Value>,
+}
+
+impl ClassEdge {
+    /// Whether this entry declares its relationship loop-free: `acyclic: true` and nothing
+    /// else. `false`, absence and a value that is not a boolean are unchecked, as the SDKs
+    /// read them (RFC-0089 §1).
+    pub fn declares_acyclic(&self) -> bool {
+        matches!(self.acyclic, Some(yidam_core::yaml::Value::Bool(true)))
+    }
 }
 /// One class's edge declarations, which is all the source-class derivation reads.
 ///

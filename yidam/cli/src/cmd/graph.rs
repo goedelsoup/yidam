@@ -130,6 +130,11 @@ pub struct OntEdge {
     /// a class that declares no bound serialises exactly as it did before the key existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cardinality: Option<String>,
+    /// `true` when the edge declares `acyclic: true`, absent otherwise (RFC-0089 §4). Never
+    /// `false`: `false`, absence and a value that is not a boolean all declare nothing, and a
+    /// class declaring nothing serialises as it did before the key existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acyclic: Option<bool>,
     /// What history says of this declaration's writer, absent where it cannot say (RFC-0078
     /// §5). Omitted, never null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -475,6 +480,7 @@ fn graph_data_with(read: &Corpus, reviews: &crate::cmd::review::Reviews) -> Grap
                             .and_then(yidam_core::yaml::Value::as_str)
                             .filter(|s| !s.is_empty())
                             .map(str::to_string),
+                        acyclic: e.declares_acyclic().then_some(true),
                         review: review
                             .and_then(|r| {
                                 r.edge(&e.relationship, &e.target, e.direction.as_deref())

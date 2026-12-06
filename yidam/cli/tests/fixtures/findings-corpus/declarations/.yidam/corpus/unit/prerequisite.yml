@@ -1,0 +1,6 @@
+class: unit
+label: Prerequisite
+description: The other half of the loop, requiring the unit that requires it.
+links:
+  - target: ../unit/edge-cycle.yml
+    relationship: requires

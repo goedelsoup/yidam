@@ -319,20 +319,25 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// `sadhana/root/AGENTS.md`**, the route file: the paragraph naming the opening and closing
 /// `cycle` commands, with the hooks as what automates them. All five moved by the same 16. The
 /// template route is untouched.
+///
+/// **Raised by 16 on *Before you write or revise a node* and *Before you change a class*, on
+/// both routes, when an edge could be declared acyclic (#2302, RFC-0089).** The delta is **16
+/// words in `GRAPH.md`**: the `edge-cycle` row of the class-contract table. All four moved by
+/// the same 16.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_414),
+    ("AGENTS.md", "Before you write or revise a node", 7_430),
     ("AGENTS.md", "Before you run a phase", 4_710),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_757,
     ),
-    ("AGENTS.md", "Before you change a class", 5_637),
+    ("AGENTS.md", "Before you change a class", 5_653),
     ("AGENTS.md", "Before you retrieve", 3_099),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_407,
+        8_423,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_703),
     (
@@ -340,7 +345,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_750,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_630),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_646),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_092),
 ];
 
@@ -655,7 +660,11 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// RFC-0079 Phase 6).** The delta is **1 word in `directories.md`**: *one layer* became
 /// *layers*, and *or here* names the host as a layer's corpus. 21,810 + 1 is this figure
 /// exactly.
-const BOOTSTRAP_CEILING: usize = 21_811;
+///
+/// **Raised to 21,827 when an edge could be declared acyclic (#2302, RFC-0089).** The delta is
+/// **16 words in `GRAPH.md`**: the `edge-cycle` row of the class-contract table. 21,811 + 16 is
+/// this figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_827;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

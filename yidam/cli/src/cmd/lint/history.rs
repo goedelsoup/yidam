@@ -1131,6 +1131,7 @@ mod tests {
                     target: "concept".to_string(),
                     direction: direction.map(str::to_string),
                     cardinality: None,
+                    acyclic: None,
                     description: String::new(),
                 }],
             ),

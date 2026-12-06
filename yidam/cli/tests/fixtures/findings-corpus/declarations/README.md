@@ -14,6 +14,7 @@ A deliberately broken lint positive-case fixture for `yidam/cli/tests/suite/find
 | `.yidam/corpus/concept/edge-target-class.yml` | `edge-target-class` |
 | `.yidam/corpus/report/edge-cardinality-exceeded.yml` | `edge-cardinality-exceeded` |
 | `.yidam/corpus/report/edge-cardinality-unmet.yml` | `edge-cardinality-unmet` |
+| `.yidam/corpus/unit/edge-cycle.yml` | `edge-cycle` |
 | `.yidam/corpus/tenure/interval-overlap.yml` | `interval-overlap` |
 | `.yidam/corpus/office/interval-gap.yml` | `interval-gap` |
 | `.yidam/corpus/concept/claim-tag-malformed.yml` | `claim-tag-malformed` |
