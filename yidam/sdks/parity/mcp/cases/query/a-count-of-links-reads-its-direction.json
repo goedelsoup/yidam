@@ -1,0 +1,15 @@
+{
+  "tool": "query",
+  "capability": "ontology",
+  "why": "A degree predicate (#2298, RFC-0084): `#rel` counts the distinct nodes a node links to over `rel`, and `#^rel` the distinct nodes that link to it. `relates-to` is authored twice in this corpus, from `embedding-space` and from `retrieval`, toward `retrieval` and `knowledge-graph`, so counting it backwards answers `knowledge-graph` and `retrieval`. A server that ignores the `^` answers `embedding-space` in place of `knowledge-graph`, and one that counts in both directions answers three. The predicate rides on `steps.0.predicates` as it was written, with no field of its own.",
+  "call": { "query": "concept[#^relates-to>=1]" },
+  "expect": {
+    "equals": { "scope": "local", "matched": 2, "rejected": null, "absence": null },
+    "count": { "results": 2, "steps": 1 },
+    "equalsAt": {
+      "results.0.node": "concept/knowledge-graph.yml",
+      "results.1.node": "concept/retrieval.yml",
+      "steps.0.predicates.0": "#^relates-to>=1"
+    }
+  }
+}

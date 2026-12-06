@@ -114,47 +114,37 @@ paragraph beside it is the half a person has to read.
 
 ## The question a folder cannot answer
 
-Ask what a finding rests on, and then ask where those documents came from.
+Ask which findings rest on one document. The question is about every finding at once, so it
+is asked of the class, not of a finding found by its words:
 
 ```console
-$ yidam query 'finding~"consent order was not described" -supported-by-> document' --select label
-2 result(s)
-  Annual report, Item 3 — Legal Proceedings  ()
-  Inspection file — records-request response  ()
-  anchored on finding/undisclosed-consent-order.yml (5.03) — keyword search, not similarity (no_index); run `yidam embed && yidam index-build` to build one
-2 step(s), 2 edge(s) walked, 6 of 12 node(s) read, ~28 token(s)
-
-$ yidam query 'finding~"consent order was not described" -supported-by-> document -obtained-from-> entity' --select label
-2 result(s)
-  Ostreza Freight Holdings  ()
-  State Transport Board  ()
-  anchored on finding/undisclosed-consent-order.yml (5.03) — keyword search, not similarity (no_index); run `yidam embed && yidam index-build` to build one
-3 step(s), 4 edge(s) walked, 8 of 12 node(s) read, ~18 token(s)
+$ yidam query 'finding[#supported-by=1]' --select label
+1 result(s)
+  Maintenance was deferred at two terminals  ()
+1 step(s), 0 edge(s) walked, 4 of 12 node(s) read, ~13 token(s)
 ```
 
-Two documents, two entities. The finding is corroborated in the sense that matters: the
-company's own account and the regulator's disagree, and the disagreement is the finding.
+`#supported-by` counts the distinct documents a finding rests on. One finding has exactly one.
+Two others rest on two or more. The fourth rests on none: it is the `[open]` finding about who
+owns the terminal site, and `#supported-by=0` is the query that names it.
 
-Now the same two questions of the other one:
+Then ask where that one document came from:
 
 ```console
-$ yidam query 'finding~"Maintenance was deferred" -supported-by-> document' --select label
-1 result(s)
-  Internal maintenance memo  ()
-  anchored on finding/deferred-maintenance.yml (3.65) — keyword search, not similarity (no_index); run `yidam embed && yidam index-build` to build one
-2 step(s), 1 edge(s) walked, 5 of 12 node(s) read, ~9 token(s)
-
-$ yidam query 'finding~"Maintenance was deferred" -supported-by-> document -obtained-from-> entity' --select label
+$ yidam query 'finding[#supported-by=1] -supported-by-> document -obtained-from-> entity' --select label
 1 result(s)
   Ostreza Freight Holdings  ()
-  anchored on finding/deferred-maintenance.yml (3.65) — keyword search, not similarity (no_index); run `yidam embed && yidam index-build` to build one
 3 step(s), 2 edge(s) walked, 6 of 12 node(s) read, ~9 token(s)
 ```
 
 **One document, and it came from the subject of the finding.** That is the pre-publication
-conversation, and it is two facts rather than one — a finding with a single source, and that
-source being the party the finding is about. Neither is visible in a folder, and the second is
-not visible even in a list of documents unless somebody remembers where each came from.
+conversation, and it is two facts rather than one. The first is a finding with a single source,
+and the count answers it for the whole corpus in one query. The second is that the source is
+the party the finding is about. The query names the entity; seeing that it is the finding's own
+subject still takes a reader, because no query joins `obtained-from` to `about`.
+
+Neither fact is visible in a folder. The second is not visible even in a list of documents,
+unless somebody remembers where each one came from.
 
 The count is the real one, not the page: `--limit` bounds the projection and never the
 traversal.

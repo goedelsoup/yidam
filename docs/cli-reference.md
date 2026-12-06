@@ -702,6 +702,26 @@ yidam query 'question[closed?]'
 `prop?` and `prop>?D` are one character apart and mean different things. The first tests for
 absence and takes no operand. The second is a comparison an absent property also satisfies.
 
+#### Counting links
+
+A predicate that starts with `#` counts links, not a property ([RFC-0084](rfcs/0084-a-step-counts-its-links.md)).
+`#rel` counts the distinct nodes a node links to over `rel`. `#^rel` counts the distinct nodes
+that link to it.
+
+```sh
+# every finding that rests on exactly one document
+yidam query 'finding[#supported-by=1]'
+
+# every document two or more findings rest on
+yidam query 'document[#^supported-by>=2]'
+```
+
+Two links to one node count once, which is how an edge's `cardinality:` counts. A node with no
+such link counts zero. A count takes `=`, `!=`, `<`, `<=`, `>` and `>=` against a whole
+number. It is checked as the hop it counts, so a relationship the class may not author is
+`unlicensed-hop`. `retrieve --where` refuses a count, because it filters nodes without their
+links.
+
 | Flag | Applies to | Effect |
 |---|---|---|
 | `--select` | `query`, `estimate` | Fields to project: `node`, `class`, `label`, `description`, `body`, `properties.<name>` |

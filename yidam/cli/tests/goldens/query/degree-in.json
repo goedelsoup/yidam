@@ -1,0 +1,57 @@
+{
+  "format_version": "1",
+  "yidam": {
+    "version": "<VERSION>",
+    "commit": "<COMMIT>",
+    "features": [
+      "<FEATURES>"
+    ]
+  },
+  "root": "<ROOT>",
+  "kind": "query",
+  "query": "concept[#^exhibits>=1]",
+  "scope": "local",
+  "steps": [
+    {
+      "class": "concept",
+      "anchor": null,
+      "predicates": [
+        "#^exhibits>=1"
+      ],
+      "classes": [
+        "concept"
+      ],
+      "hop": null
+    }
+  ],
+  "rejected": null,
+  "anchor": null,
+  "absence": null,
+  "at": null,
+  "diagnostics": [],
+  "results": [
+    {
+      "class": "concept",
+      "label": "Hydropeaking",
+      "node": "concept/hydropeaking.yml",
+      "origin": null
+    },
+    {
+      "class": "concept",
+      "label": "Instream flow right",
+      "node": "concept/instream-flow-right.yml",
+      "origin": null
+    }
+  ],
+  "matched": 2,
+  "returned": 2,
+  "cost": {
+    "steps": 1,
+    "edges_walked": 0,
+    "nodes_read": 4,
+    "chars": 169,
+    "tokens": 42,
+    "corpus_nodes": 8
+  },
+  "unschematised": false
+}

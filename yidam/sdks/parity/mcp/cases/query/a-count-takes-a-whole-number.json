@@ -1,0 +1,11 @@
+{
+  "tool": "query",
+  "capability": "ontology",
+  "why": "Every node has a count of links, so a degree predicate has no absent case to test and no text to search: `~`, `?` and the or-absent affix are refused, and so is an operand that is not a whole number. The refusal is `parse`, before anything runs, because a count compared against `one` is not a question that could be answered empty — it is not a question.",
+  "call": { "query": "concept[#relates-to=one]" },
+  "expect": {
+    "equals": { "matched": 0, "returned": 0, "absence": null },
+    "count": { "results": 0 },
+    "equalsAt": { "rejected.code": "parse" }
+  }
+}

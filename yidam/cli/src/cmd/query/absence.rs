@@ -331,7 +331,8 @@ fn is_are(classes: &[String]) -> &'static str {
 /// corpus with nine hundred distinct values has answered the question by the third.
 fn values_seen(graph: &Graph, classes: &[String], step: &super::lang::Step) -> String {
     const SHOW: usize = 3;
-    let Some(pred) = step.filter.first() else {
+    // A degree predicate names a relationship, which no instance writes as a property.
+    let Some(pred) = step.filter.iter().find(|p| p.degree.is_none()) else {
         return String::new();
     };
     let mut seen: BTreeSet<String> = BTreeSet::new();
