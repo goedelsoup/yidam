@@ -915,7 +915,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.50.0",
+{"contract": "0.51.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

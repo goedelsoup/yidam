@@ -2554,6 +2554,11 @@ const UNREACHED: &[(&str, &str)] = &[
          `classes[].edges[].cardinality` (RFC-0071 §5)",
     ),
     (
+        "classes[].edges[].acyclic",
+        "`graph` emits it only for an edge that declares `acyclic: true` — see \
+         `classes[].edges[].cardinality` (RFC-0089 §4)",
+    ),
+    (
         "classes[].aliases",
         "`graph` emits it only for a class that declares `aliases:` — see \
          `classes[].edges[].cardinality` (RFC-0076)",
