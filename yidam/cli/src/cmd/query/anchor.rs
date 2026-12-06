@@ -11,8 +11,9 @@
 //! right for retrieval — an agent asking what is known about X should be told when the answer
 //! lives in a corpus this repository merely cites. A query reports `"scope": "local"` and must
 //! not enter through a dependency's node, so both paths here restrict to nodes this
-//! repository owns. The vector path gets it for free (`embed` walks the local corpus only) and
-//! asserts it anyway, because "for free" is a property of another file.
+//! repository owns. The vector path has to: a local index holds the rows of installed
+//! dependencies beside this corpus's own (#2333), and each says so in `origin`, which the
+//! residual refuses before `k` is counted.
 //!
 //! **The anchor is class-qualified.** Enforced by [`super::lang`], for the reason RFC-0018
 //! gives: a hop's verdict depends on the source class's `edge_policy`, so a bare anchor could
@@ -243,7 +244,13 @@ fn search_index(
     // The ownership test is applied during the search rather than after truncation: `k` must
     // count nodes the step could actually match, or a `k` of 1 against a corpus whose nearest
     // row is of another class resolves to nothing and looks like a miss.
-    let residual = |hit: &crate::retrieval::Hit| candidates.contains_key(hit.path.as_str());
+    //
+    // `origin` first, and on its own account. A dependency's row sits under `.yidam/tonpa/`
+    // and so matches no candidate today, but that is a fact about how `embed` spells a path;
+    // the row saying whose it is is the fact this rule is about (#2333).
+    let residual = |hit: &crate::retrieval::Hit| {
+        hit.origin.is_none() && candidates.contains_key(hit.path.as_str())
+    };
     let searched = search(&crate::retrieval::Filter::nodes_of(classes), &residual)?;
 
     let hits = match searched {
@@ -530,6 +537,7 @@ mod tests {
             truncated: false,
             corpus: None,
             properties: None,
+            origin: None,
         }
     }
 

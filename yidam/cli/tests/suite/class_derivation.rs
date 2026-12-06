@@ -20,12 +20,16 @@ use crate::common;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// One record as `yidam embed` wrote it. Only the two fields under test.
+/// One record as `yidam embed` wrote it. Only the two fields under test, and whose corpus the
+/// path is read against.
 #[derive(serde::Deserialize)]
 struct Record {
     path: String,
     class: String,
     kind: String,
+    /// The package a dependency's record names (#2333); absent on this corpus's own.
+    #[serde(default)]
+    origin: Option<String>,
 }
 
 fn records(root: &Path) -> Vec<Record> {
@@ -60,11 +64,20 @@ fn records(root: &Path) -> Vec<Record> {
 ///
 /// The class is the first directory under `.yidam/corpus/`, however deep the file sits (#1958):
 /// `.yidam/corpus/gage/sub/outlet.yml` is a `gage`, not a `sub`.
-fn top_directory_of(path: &str) -> String {
+///
+/// A dependency's record is held to the same rule against the dependency's corpus (#2333):
+/// `.yidam/tonpa/<pkg>/corpus/gage/outlet.yml` is a `gage` too. Its keyword row derives the
+/// class from that directory, and the two arms fuse on the node, so a record stamped otherwise
+/// would be one node answering as two classes.
+fn top_directory_of(path: &str, origin: Option<&str>) -> String {
     let path = path.replace('\\', "/");
+    let corpus = match origin {
+        Some(package) => format!(".yidam/tonpa/{package}/corpus/"),
+        None => ".yidam/corpus/".to_string(),
+    };
     let under = path
-        .strip_prefix(".yidam/corpus/")
-        .unwrap_or_else(|| panic!("{path} is not under .yidam/corpus/"));
+        .strip_prefix(&corpus)
+        .unwrap_or_else(|| panic!("{path} is not under {corpus}"));
     let (class, _) = under
         .split_once('/')
         .unwrap_or_else(|| panic!("{path} is not inside a class directory"));
@@ -107,7 +120,7 @@ fn every_embedded_node_carries_the_class_its_path_derives() {
             }
             assert_eq!(
                 r.class,
-                top_directory_of(&r.path),
+                top_directory_of(&r.path, r.origin.as_deref()),
                 "{name}: the record for {} was stamped `{}`, which is not the first directory \
                  under the corpus. An anchored step narrows a remote search on the recorded value and \
                  resolves the node from the path — a disagreement drops the node.",

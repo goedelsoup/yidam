@@ -655,7 +655,7 @@ takes the `*` rules above.
   on is always visible, and `bench` can vary k as part of the budget.
 - **The anchor is local.** `keyword_ranking` chains `state.dep_nodes` after `state.nodes`,
   ".chain(state.dep_nodes.iter())"
-  ([`tools.rs:1109`](../../yidam/cli/src/cmd/serve/tools.rs#L1109)) — correct for
+  ([`tools.rs:1153`](../../yidam/cli/src/cmd/serve/tools.rs#L1153)) — correct for
   retrieval, where an agent should be told the answer lives in a corpus this repository cites.
   A query labelled `"scope": "local"` must not silently enter through a dependency's node, so
   the query's anchor restricts to local nodes on both paths.
@@ -689,7 +689,7 @@ so `query` and `serve` cannot come to disagree about why retrieval is degraded.
 > [`retrieval/vector.rs`](../../yidam/cli/src/retrieval/vector.rs); `vector::retrieve` became
 > `vector::search` and returns *scores* rather than a response, so both branches of the
 > `degraded` shape are now built in one ungated place, where `body` writes
-> "reason.is_some()" ([`tools.rs:1041`](../../yidam/cli/src/cmd/serve/tools.rs#L1041))
+> "reason.is_some()" ([`tools.rs:1085`](../../yidam/cli/src/cmd/serve/tools.rs#L1085))
 > — which is the half of the
 > problem this section identified and did not propose fixing.
 

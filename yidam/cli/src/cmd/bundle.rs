@@ -349,6 +349,7 @@ mod tests {
         );
         let index = IndexData {
             arrow_ipc: b"stub".to_vec(),
+            tonpa_ipc: None,
             meta_raw: b"{}".to_vec(),
             meta: serde_json::json!({}),
             source: crate::index_source::IndexSource::Local,
@@ -370,6 +371,7 @@ mod tests {
     fn bundle_omits_embed_config_when_absent() {
         let index = IndexData {
             arrow_ipc: b"stub".to_vec(),
+            tonpa_ipc: None,
             meta_raw: b"{}".to_vec(),
             meta: serde_json::json!({}),
             source: crate::index_source::IndexSource::Local,

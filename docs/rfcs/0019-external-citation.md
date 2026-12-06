@@ -56,7 +56,7 @@ available. A `.yiz` bundle is a **tarball**, not a repository — `manifest.yml`
 resolve against and no object store to ask.
 
 What exists is one string. `manifest.yml` carries `commit`, and that field is
-`head_commit_short(root)` ([`head_commit_short`](../../yidam/cli/src/model.rs#L573)) — `git
+`head_commit_short(root)` ([`head_commit_short`](../../yidam/cli/src/model.rs#L582)) — `git
 rev-parse --short`, whose **length git chooses from the producing repository's object count**.
 Bundling the eight-node example produces `commit: "8d35441"`. The same commit, bundled from a
 larger repository, is spelled with more characters.
@@ -73,7 +73,7 @@ different pair.
 locked, because hashing a working tree that changes under you records nothing"
 ([`deps.rs:9-12`](../../yidam/cli/src/deps.rs#L9-L12)). It is also the **only** form that
 supports a development loop, and `resolved()` deliberately lets it win over an unpacked
-directory of the same name ([`fetched.retain`](../../yidam/cli/src/deps.rs#L834-L838)).
+directory of the same name ([`fetched.retain`](../../yidam/cli/src/deps.rs#L852-L856)).
 
 A citation form that requires a pin therefore either excludes the dependency form people
 actually develop against, or admits an unpinnable citation. This RFC admits it, and makes the

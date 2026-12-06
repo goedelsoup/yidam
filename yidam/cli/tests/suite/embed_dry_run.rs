@@ -17,7 +17,11 @@
 
 use crate::common;
 
-/// The population a dry run reports is the population a real run writes.
+/// The population a dry run reports is the population a real run writes for this corpus.
+///
+/// A dry run previews a push, and a push carries this corpus's rows only (#2333). So the
+/// dependencies' records a real run writes are counted apart: the dry run names how many there
+/// are, and leaves them out of the footprint it measures.
 ///
 /// Compared against the real command's own output rather than against a re-derived list: the
 /// walk, the parse-failure skips and the empty-source skips are all in the code under test,
@@ -31,6 +35,7 @@ fn a_dry_run_counts_what_a_real_run_writes() {
     );
 
     let mut checked = 0usize;
+    let mut dependencies = 0usize;
     for name in &examples {
         let example = common::Example::materialize(name);
         let (dry, err, code) = example.run(&["embed", "--dry-run"]);
@@ -48,15 +53,40 @@ fn a_dry_run_counts_what_a_real_run_writes() {
 
         let (_out, err, code) = example.run(&["embed"]);
         assert_eq!(code, 0, "`yidam embed` failed in {name}:\n{err}");
-        let (written_nodes, written_sources) = written(&example.path());
+        let (written_nodes, written_sources, written_dependency) = written(&example.path());
         assert_eq!(
             (nodes, sources),
             (written_nodes, written_sources),
             "the dry run and the real run disagree about {name}"
         );
+        assert_eq!(
+            dependency_nodes(&dry),
+            written_dependency,
+            "the dry run and the real run disagree about {name}'s dependencies:\n{dry}"
+        );
+        dependencies += written_dependency;
         checked += 1;
     }
     assert!(checked > 0);
+    // The split above is vacuous over examples with no dependency. Two of them declare one.
+    assert!(
+        dependencies > 0,
+        "no example wrote a dependency's record, so the split was never exercised"
+    );
+}
+
+/// `N node(s) from M dependenc…` → `N`, and zero where the report has no such line.
+fn dependency_nodes(report: &str) -> usize {
+    report
+        .lines()
+        .find(|l| l.contains("node(s) from") && l.contains("dependenc"))
+        .map(|l| {
+            l.split_whitespace()
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("no count in: {l}"))
+        })
+        .unwrap_or(0)
 }
 
 /// Both ceilings are named with their own figures, and neither is reported as breached.
@@ -108,11 +138,13 @@ fn counts(report: &str, name: &str) -> (usize, usize) {
 }
 
 /// The records `yidam embed` wrote, split the way the report splits them: `_catalog/` holds
-/// the sources and every sibling directory is a class.
-fn written(root: &std::path::Path) -> (usize, usize) {
+/// the sources and every sibling directory is a class. A record naming an `origin` is a
+/// dependency's, and is the third count.
+fn written(root: &std::path::Path) -> (usize, usize, usize) {
     let dir = root.join(".yidam/embeddings");
     let mut nodes = 0usize;
     let mut sources = 0usize;
+    let mut dependency = 0usize;
     let mut stack = vec![dir];
     while let Some(d) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&d) else {
@@ -126,11 +158,12 @@ fn written(root: &std::path::Path) -> (usize, usize) {
                 let text = std::fs::read_to_string(&p).unwrap();
                 let rec: serde_json::Value = serde_json::from_str(&text).unwrap();
                 match rec["kind"].as_str() {
+                    _ if rec["origin"].is_string() => dependency += 1,
                     Some("source") => sources += 1,
                     _ => nodes += 1,
                 }
             }
         }
     }
-    (nodes, sources)
+    (nodes, sources, dependency)
 }

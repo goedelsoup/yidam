@@ -16,6 +16,8 @@ use std::path::Path;
 #[derive(serde::Deserialize)]
 struct Record {
     path: String,
+    #[serde(default)]
+    origin: Option<String>,
 }
 
 /// Every record under `.yidam/embeddings/`, by the `path` it names.
@@ -71,6 +73,27 @@ fn nodes(root: &Path) -> BTreeSet<String> {
         .collect()
 }
 
+/// The path each of `property`'s nodes is recorded under. `journalism` declares it as a path
+/// dependency, and `Example::materialize` lays it out beside the example, so its corpus is read
+/// from the sibling and named as an installed copy would be.
+fn dependency_nodes(root: &Path) -> BTreeSet<String> {
+    let sibling = root.parent().unwrap().join("property");
+    let found = nodes(&sibling);
+    assert!(!found.is_empty(), "the `property` example has no nodes");
+    found
+        .into_iter()
+        .map(|p| p.replacen(".yidam/corpus/", ".yidam/tonpa/property/corpus/", 1))
+        .collect()
+}
+
+/// Every record under `.yidam/embeddings/_tonpa/`, parsed.
+fn dependency_records(root: &Path) -> Vec<Record> {
+    files_under(root, ".yidam/embeddings/_tonpa", "json")
+        .into_iter()
+        .map(|rel| serde_json::from_str(&std::fs::read_to_string(root.join(rel)).unwrap()).unwrap())
+        .collect()
+}
+
 fn embed(example: &common::Example, args: &[&str]) -> String {
     let mut all = vec!["embed"];
     all.extend_from_slice(args);
@@ -112,6 +135,7 @@ fn a_deleted_renamed_or_moved_node_leaves_no_record_behind() {
 
     let mut expected = nodes(&root);
     expected.extend(files_under(&root, ".yidam/catalog", "md"));
+    expected.extend(dependency_nodes(&root));
     assert_eq!(
         recorded(&root),
         expected,
@@ -138,7 +162,9 @@ fn no_catalog_removes_the_catalog_records_an_earlier_run_wrote() {
 
     embed(&example, &["--no-catalog"]);
     assert!(!root.join(".yidam/embeddings/_catalog").exists());
-    assert_eq!(recorded(&root), nodes(&root));
+    let mut expected = nodes(&root);
+    expected.extend(dependency_nodes(&root));
+    assert_eq!(recorded(&root), expected);
 }
 
 /// A dry run writes nothing, and removes nothing either.
@@ -152,4 +178,96 @@ fn a_dry_run_removes_nothing() {
 
     embed(&example, &["--dry-run"]);
     assert_eq!(recorded(&root), before);
+}
+
+/// An installed dependency's nodes are embedded too, each under its package and named as the
+/// keyword arm names it (#2333). Before this `embed` read `.yidam/corpus/` alone, so a corpus
+/// that built an index searched less of what it had installed than one that never did.
+#[test]
+fn a_dependencys_nodes_are_recorded_under_their_package() {
+    let example = common::Example::materialize("journalism");
+    let root = example.path();
+    let out = embed(&example, &[]);
+
+    let records = dependency_records(&root);
+    let expected = dependency_nodes(&root);
+    assert_eq!(
+        records
+            .iter()
+            .map(|r| r.path.clone())
+            .collect::<BTreeSet<_>>(),
+        expected,
+        "one record per node of the dependency, at the path its keyword row reports"
+    );
+    assert!(
+        records
+            .iter()
+            .all(|r| r.origin.as_deref() == Some("property")),
+        "every dependency record names its package"
+    );
+    for path in &expected {
+        let stem = path
+            .strip_prefix(".yidam/tonpa/property/corpus/")
+            .and_then(|p| p.strip_suffix(".yml"))
+            .unwrap();
+        let file = root.join(format!(
+            ".yidam/embeddings/_tonpa/property/corpus/{stem}.json"
+        ));
+        assert!(file.is_file(), "{} is missing", file.display());
+    }
+    assert!(
+        out.contains(&format!(
+            "{} node(s) from 1 dependency: property",
+            expected.len()
+        )),
+        "the run should say what it read from the dependency:\n{out}"
+    );
+
+    // A local record carries no `origin` key at all, so a record written before this change
+    // and one written after it are the same bytes.
+    let local =
+        std::fs::read_to_string(root.join(".yidam/embeddings/document/maintenance-memo.json"))
+            .unwrap();
+    let local: serde_json::Value = serde_json::from_str(&local).unwrap();
+    assert!(local.get("origin").is_none(), "{local}");
+}
+
+/// `merge_imported_index = false` is the switch. It writes no dependency record and removes
+/// the ones an earlier run wrote, as `--no-catalog` does for the catalog's.
+#[test]
+fn merge_imported_index_off_removes_the_dependency_records_an_earlier_run_wrote() {
+    let example = common::Example::materialize("journalism");
+    let root = example.path();
+    embed(&example, &[]);
+    assert!(root.join(".yidam/embeddings/_tonpa/property").is_dir());
+
+    let manifest = root.join(".yidam/tonpa.toml");
+    let declared = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(
+        &manifest,
+        format!("{declared}\n[index]\nmerge_imported_index = false\n"),
+    )
+    .unwrap();
+
+    let out = embed(&example, &[]);
+    assert!(!root.join(".yidam/embeddings/_tonpa").exists());
+    let mut expected = nodes(&root);
+    expected.extend(files_under(&root, ".yidam/catalog", "md"));
+    assert_eq!(recorded(&root), expected);
+    assert!(!out.contains("dependency"), "{out}");
+}
+
+/// A dependency this repository no longer declares leaves no record behind, by the rule that
+/// removes a deleted node's.
+#[test]
+fn a_dependency_no_longer_declared_leaves_no_record_behind() {
+    let example = common::Example::materialize("journalism");
+    let root = example.path();
+    embed(&example, &[]);
+    assert!(!dependency_records(&root).is_empty());
+
+    std::fs::write(root.join(".yidam/tonpa.toml"), "").unwrap();
+    embed(&example, &[]);
+    assert!(!root.join(".yidam/embeddings/_tonpa").exists());
+    assert!(recorded(&root).iter().all(|p| !p.contains("tonpa")));
 }
