@@ -241,6 +241,10 @@ impl Server {
     ) -> Option<(String, usize, usize)> {
         let id = self.node_id(uri)?;
         let text = self.text_of(uri);
+        // A record's words are not the node's edges (#2374). The tool writes a `detail` on one
+        // line behind its key, which this never read; a block scalar written by hand can put
+        // `target:` at the head of a line.
+        let text = crate::findings::mask(&text);
         let line_text = text.lines().nth(line)?;
         let (start, end, value) = rename::target_on(line_text)?;
         if character < start || character > end {
@@ -541,9 +545,15 @@ impl Server {
                     continue;
                 }
                 let path = corpus.join(&n.node);
+                // Through the mask: a record above `links:` whose `detail` names the path
+                // was the first line holding it, and the reference landed on the record (#2374).
                 let line = std::fs::read_to_string(&path)
                     .ok()
-                    .and_then(|t| t.lines().position(|x| x.contains(&l.target)))
+                    .and_then(|t| {
+                        crate::findings::mask(&t)
+                            .lines()
+                            .position(|x| x.contains(&l.target))
+                    })
                     .map(|i| i + 1)
                     .unwrap_or(1);
                 out.push(json!({"uri": path_to_uri(&path), "range": line_range(line)}));
@@ -1602,6 +1612,106 @@ mod tests {
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0]["uri"], uri(&root, "concept/a.yml"));
         assert_eq!(refs[0]["range"]["start"]["line"], 4);
+    }
+
+    /// A record's words are not an edge (#2374). `findings::write` puts a new block at the end
+    /// of the file, so a record sits above `links:` once somebody appends links below it.
+    #[test]
+    fn references_lands_on_the_edge_and_not_on_a_record_naming_it() {
+        use crate::findings::fixture::{carrying, LOADED};
+        let (_t, root) = fixture();
+        let a = root.join(".yidam/corpus/concept/a.yml");
+        let carried = carrying(
+            "class: concept\nlabel: A\ndescription: The first.\n",
+            &format!("{LOADED} and ../concept/b.yml is the edge in doubt"),
+        );
+        let record_lines = carried.lines().count();
+        let detail = carried
+            .lines()
+            .position(|l| l.contains("../concept/b.yml"))
+            .unwrap();
+        std::fs::write(
+            &a,
+            format!(
+                "{carried}links:\n  - target: ../concept/b.yml\n    relationship: relates-to\n"
+            ),
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(root.join(".yidam/corpus/concept/b.yml")).unwrap();
+        let out = exchange(
+            &root,
+            vec![
+                open(&root, "concept/b.yml", &text),
+                json!({
+                    "jsonrpc": "2.0", "id": 4, "method": "textDocument/references",
+                    "params": {
+                        "textDocument": {"uri": uri(&root, "concept/b.yml")},
+                        "position": {"line": 0, "character": 0},
+                        "context": {"includeDeclaration": false},
+                    },
+                }),
+            ],
+        );
+        let refs = out.iter().find(|m| m["id"] == 4).unwrap()["result"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(refs.len(), 1);
+        assert_ne!(refs[0]["range"]["start"]["line"], detail);
+        assert_eq!(refs[0]["range"]["start"]["line"], record_lines + 1);
+    }
+
+    /// No line of a record is a `target:` under the cursor: not one the tool wrote, where the
+    /// words sit behind `detail:`, and not a block scalar written by hand, where they can
+    /// open a line (#2374).
+    #[test]
+    fn a_record_line_is_not_a_target_under_the_cursor() {
+        use crate::findings::fixture::{carrying, LOADED};
+        let (_t, root) = fixture();
+        let node = std::fs::read_to_string(root.join(".yidam/corpus/concept/a.yml")).unwrap();
+        let written = carrying(&node, &format!("{LOADED} target: ../concept/b.yml"));
+        let by_hand = format!(
+            "{node}yidam:\n  findings:\n    - id: 4f2a1c9d0e11\n      check: reader-doubt\n      detail: |\n        the edge in doubt is\n        target: ../concept/b.yml\n      standing: open\n"
+        );
+        for text in [written, by_hand] {
+            let from = node.lines().count();
+            let mut messages = vec![open(&root, "concept/a.yml", &text)];
+            for (n, line) in text.lines().enumerate().skip(from) {
+                messages.push(json!({
+                    "jsonrpc": "2.0", "id": 100 + n, "method": "textDocument/definition",
+                    "params": {
+                        "textDocument": {"uri": uri(&root, "concept/a.yml")},
+                        "position": {"line": n, "character": line.len().saturating_sub(4)},
+                    },
+                }));
+            }
+            let out = exchange(&root, messages);
+            for n in from..text.lines().count() {
+                assert_eq!(
+                    out.iter().find(|m| m["id"] == 100 + n).unwrap()["result"],
+                    Value::Null,
+                    "line {n} of:\n{text}"
+                );
+            }
+            // The node's own edge, above the block, still resolves.
+            let out = exchange(
+                &root,
+                vec![
+                    open(&root, "concept/a.yml", &text),
+                    json!({
+                        "jsonrpc": "2.0", "id": 2, "method": "textDocument/definition",
+                        "params": {
+                            "textDocument": {"uri": uri(&root, "concept/a.yml")},
+                            "position": {"line": 4, "character": 20},
+                        },
+                    }),
+                ],
+            );
+            assert_eq!(
+                out.iter().find(|m| m["id"] == 2).unwrap()["result"]["uri"],
+                uri(&root, "concept/b.yml")
+            );
+        }
     }
 
     /// F2 on a corpus node offers its stem; F2 anywhere else offers nothing.

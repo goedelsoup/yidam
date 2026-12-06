@@ -4,7 +4,8 @@
 //! record's `detail` as something the node said. The fixture is one node, bare and carrying
 //! one record; a test passes when the reader makes the same of both. The readers whose
 //! helpers are private are tested beside them, with the same fixture: `uncited.rs`,
-//! `prose_commits.rs`, `checks/catalog.rs`, `gather`, `regen.rs`, `migrate_references.rs`.
+//! `prose_commits.rs`, `checks/catalog.rs`, `gather`, `regen.rs`, `migrate_references.rs`, and
+//! since #2374 `cmd/diff.rs`, `cmd/lsp.rs` and `cmd/rename.rs`.
 
 use super::checks;
 use super::testkit::node;

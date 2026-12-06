@@ -341,6 +341,9 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
             true => moved_rel.clone(),
             false => slash(path.strip_prefix(root).unwrap_or(&path)),
         };
+        // A record's words are not an edge (#2374): a `detail` written by hand as a block
+        // scalar can open a line with `target:`, and the edit rewrote what the record said.
+        let text = crate::findings::mask(&text);
         for (i, line) in text.lines().enumerate() {
             let Some((_, _, value)) = target_on(line) else {
                 continue;
@@ -620,6 +623,9 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
     for path in walk_corpus_instances(corpus) {
         let rel = slash(path.strip_prefix(root).unwrap_or(&path));
         let text = std::fs::read_to_string(&path).unwrap_or_default();
+        // Masked for the reason the node planner's read is (#2374). The mention scan below
+        // reads the record on purpose: its words name the old file and are shown, not edited.
+        let text = crate::findings::mask(&text);
         for (i, line) in text.lines().enumerate() {
             let Some((key, value)) = CATALOG_KEYS
                 .iter()
@@ -1608,6 +1614,77 @@ mod tests {
             target_on("  - target: ../concept/a.yml").map(|v| v.2),
             Some("../concept/a.yml".to_string())
         );
+    }
+
+    /// A record written by hand, its `detail` a block scalar that opens a line with `key:`.
+    /// The tool writes a `detail` on one line behind its own key, where no key is read.
+    fn by_hand(node: &str, key: &str, value: &str) -> String {
+        format!(
+            "{node}yidam:\n  findings:\n    - id: 4f2a1c9d0e11\n      check: reader-doubt\n      detail: |\n        the edge in doubt is\n        {key}: {value}\n      standing: open\n"
+        )
+    }
+
+    /// A record's words are not an edge a rename rewrites (#2374), beside the readers of
+    /// #2360 in `cmd/lint/records_are_not_prose.rs`. Each node's own edge still moves.
+    #[test]
+    fn a_node_rename_leaves_a_records_words_as_they_were() {
+        use crate::findings::fixture::{carrying, LOADED};
+        let (_t, root, corpus) = corpus();
+        write(
+            &corpus.join("concept/old.yml"),
+            "class: concept\nlabel: Old\n",
+        );
+        let node = "class: concept\nlinks:\n  - target: ../concept/old.yml\n    relationship: r\n";
+        let written = carrying(node, &format!("{LOADED} target: ../concept/old.yml"));
+        let hand = by_hand(node, "target", "../concept/old.yml");
+        write(&corpus.join("concept/b.yml"), &written);
+        write(&corpus.join("gauge/g.yml"), &hand);
+
+        let mut r = plan(&root, &corpus, "concept/old", "concept/new");
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        assert_eq!(r.edits.len(), 2, "{:?}", r.edits);
+        assert!(r.edits.iter().all(|e| e.line == 3), "{:?}", r.edits);
+        apply(&root, &mut r).unwrap();
+
+        let moved = |t: &str| t.replacen("../concept/old.yml", "../concept/new.yml", 1);
+        assert_eq!(read(&corpus.join("concept/b.yml")), moved(&written));
+        assert_eq!(read(&corpus.join("gauge/g.yml")), moved(&hand));
+    }
+
+    /// The same for a catalog entry's three keys. The record's line is still shown among the
+    /// mentions nobody rewrote, because it names the old file: that scan reads the block on
+    /// purpose, and a person decides what the record should say now.
+    #[test]
+    fn a_catalog_rename_shows_a_records_words_and_does_not_edit_them() {
+        use crate::findings::fixture::carrying;
+        let (_t, root, corpus) = corpus();
+        catalog(&root, "old.md", "---\nobtained: true\n---\n# Old\n");
+        let node = "class: concept\nlinks:\n  - target: ../concept/a.yml\n    relationship: r\n    source: ../../catalog/old.md\n";
+        let written = carrying(
+            node,
+            "the node rests on [the entry](../../catalog/old.md) and I doubt it",
+        );
+        let hand = by_hand(node, "source", "old");
+        write(&corpus.join("concept/a.yml"), &written);
+        write(&corpus.join("gauge/g.yml"), &hand);
+
+        let mut r = plan(&root, &corpus, "catalog/old", "new");
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        assert_eq!(r.edits.len(), 2, "{:?}", r.edits);
+        assert!(r.edits.iter().all(|e| e.line == 5), "{:?}", r.edits);
+        let shown: Vec<(&str, &str)> = r
+            .unhandled
+            .iter()
+            .map(|u| (u.file.as_str(), u.text.as_str()))
+            .collect();
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        assert_eq!(shown[0].0, ".yidam/corpus/concept/a.yml");
+        assert!(shown[0].1.starts_with("detail: "), "{shown:?}");
+        apply(&root, &mut r).unwrap();
+
+        let moved = |t: &str| t.replacen("../../catalog/old.md", "../../catalog/new.md", 1);
+        assert_eq!(read(&corpus.join("concept/a.yml")), moved(&written));
+        assert_eq!(read(&corpus.join("gauge/g.yml")), moved(&hand));
     }
 
     fn catalog(root: &Path, name: &str, text: &str) {

@@ -296,8 +296,18 @@ fn edge_line(sigil: char, source: &str, link: &CorpusLink, tag: &str) -> String 
     format!("{sigil} edge  {source} →[{rel}]→ {dst:<40}  [{tag}]")
 }
 
+/// Claim-tagged lines that appeared or disappeared between two revisions of one node.
+///
+/// Each side is read through [`crate::findings::mask`] (#2374). A record's `detail` is the
+/// gate's sentence about the node or a reader's doubt about it, and lint's own sentences name
+/// tags: `local-citation-tag-drift` says "at [verified] and this corpus holds that span at
+/// [open]". Unmasked, the commit `propose` drafts to record that finding read as a claim the
+/// node had changed, and the commit closing it as a second one.
+///
+/// Masked and not routed through [`crate::claims::count_in_node`]: that returns how many
+/// claims a node holds at each standing, and this number is how many tagged lines differ. A
+/// claim reworded at the same standing moves this and leaves those totals where they were.
 fn count_claim_changes(old: &str, new: &str) -> usize {
-    // Count claim-tagged lines that appeared or disappeared
     fn extract(text: &str) -> HashSet<&str> {
         text.lines()
             .map(|l| l.trim())
@@ -306,8 +316,9 @@ fn count_claim_changes(old: &str, new: &str) -> usize {
             })
             .collect()
     }
-    let old_claims = extract(old);
-    let new_claims = extract(new);
+    let (old, new) = (crate::findings::mask(old), crate::findings::mask(new));
+    let old_claims = extract(&old);
+    let new_claims = extract(&new);
     old_claims.symmetric_difference(&new_claims).count()
 }
 
@@ -365,5 +376,40 @@ mod args_tests {
     fn a_diff_with_no_range_is_refused() {
         let e = try_parse(&["--format", "json"]).unwrap_err();
         assert_eq!(e.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    }
+}
+
+/// A finding record is not a claim the node made (#2374), beside the readers of #2360 in
+/// `cmd/lint/records_are_not_prose.rs`.
+#[cfg(test)]
+mod record_tests {
+    use super::count_claim_changes;
+    use crate::findings::fixture::{carrying, LOADED};
+
+    const NODE: &str = "class: concept\nlabel: Canyon\ndescription: |\n  It measures flow. [inference]\nlinks:\n  - target: ../concept.ont.yml\n    relationship: instance-of\n";
+
+    /// The sentence `local-citation-tag-drift` writes, which `propose` records as it stands.
+    const GATE: &str = "cites `observation/example` at [verified] and this corpus holds that span at [open] — the citation is a claim about a node in the same tree";
+
+    #[test]
+    fn opening_or_closing_a_record_changes_no_claim() {
+        for detail in [LOADED, GATE] {
+            let carried = carrying(NODE, detail);
+            assert_eq!(count_claim_changes(NODE, &carried), 0, "{detail:?}");
+            assert_eq!(count_claim_changes(&carried, NODE), 0, "{detail:?}");
+        }
+    }
+
+    /// The node's own claim is counted as it was with a record beside it, on either side: a
+    /// retagged line is one line gone and one line come.
+    #[test]
+    fn a_claim_changed_beside_a_record_counts_as_it_did() {
+        let retagged = NODE.replace("[inference]", "[verified]");
+        assert_eq!(count_claim_changes(NODE, &retagged), 2);
+        assert_eq!(
+            count_claim_changes(&carrying(NODE, LOADED), &carrying(&retagged, LOADED)),
+            2
+        );
+        assert_eq!(count_claim_changes(NODE, &carrying(&retagged, LOADED)), 2);
     }
 }
