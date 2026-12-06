@@ -1,0 +1,699 @@
+# RFC-0086 — A role is read against many subjects and collated (`intersect collate`)
+
+- **Status:** Draft
+- **Commands:** `intersect collate`
+- **Surface:** `path docs/walkthroughs/one-role-over-many-corpora.md`
+- **Track:** I69
+- **Relates to:**
+  - RFC-0079 (the role, the binding's three maps, the reduct and the law. This RFC evaluates
+    them once per subject and adds nothing to any of them)
+  - RFC-0026 §8 (`gather`, which asks many peers one question through a correspondence. §9
+    puts that correspondence and the binding's maps on one type)
+  - RFC-0084 (the degree predicate, `#rel`, which the worked example's question is written
+    with)
+  - RFC-0085 (the other follow-up to RFC-0079. It reads one binding at two revisions, and
+    this one reads one role over many subjects. Neither needs the other)
+  - RFC-0018 (the query language a `selects` and a gather's `query` are written in)
+  - RFC-0001 (the report contract `intersect collate --format json` emits on)
+- **Versioning layers touched:**
+  - **CLI.** One subcommand, `intersect collate`, beside `check` and `run` (§1, §8).
+    `intersect check` also reads a collation file (§7). `gather` reads a wider spelling of a
+    peer's maps (§9). `intersect run` does not change.
+  - **Reports.** One new report schema, the `intersect collate` report (§8). The `intersect`
+    report and the `gather` report are unchanged.
+  - **Directories.** No new directory. `.yidam/intersections/` gains a second shape of file
+    (§1, Migration).
+  - **The gather spec.** `[peers.<name>]` accepts class sets, properties per class pair and
+    `relationships`. Every spec written today is read as it was (§9).
+  - **Bundle format, lock, prelude, MCP contract, SDKs, parity functions, class schema.**
+    None.
+  - **The bump.** Minor for the CLI in each phase. A derived repository owes nothing on
+    upgrade (Migration).
+- **Parent epic:** #2116 — this RFC answers #2126, and specifies #2351 through #2355, one
+  per phase
+- **Downstream reference case:** a scratch set built in the suite, one template corpus and
+  three corpora that fill its role in three vocabularies (Roadmap, Phase 5). Whether a set
+  belongs under `examples/` is open question 4. No external consumer has asked for this. The
+  request is #2126.
+
+## Summary
+
+RFC-0079 reads one corpus's rules against one other corpus. This RFC reads one role against
+many. The role is a **template**. Each corpus that fills it takes a **seat**, and each seat
+has its own maps. `intersect collate <name>` evaluates the role's norms once per seat and
+prints one table, with a row per norm and a column per seat.
+
+A collation is defined as its seats' evaluations placed side by side. No evaluation holds two
+subjects. No rule learns which seat it is reading. A column says exactly what `intersect run`
+would say of that seat alone.
+
+A seat whose maps leave a term unbound shows that as a gap in its own column, and the run
+goes on. A seat that cannot be read has its column withheld by name, the other columns are
+still printed, and the run exits non-zero.
+
+`gather` and `intersect` come to share one type for the maps and one translator. A gather
+spec written today is read as it is. A peer's maps may also name relationships, which lifts
+gather's limit of one step.
+
+## Problem
+
+### One question, ten corpora
+
+A programme office keeps a corpus, `review-standards`. Ten venues each keep a corpus of their
+own submissions. The office wants one number per venue: how many papers have fewer than three
+reviewers.
+
+Each venue says it differently. Three of the ten:
+
+| Venue corpus | A paper is | A reviewer is | The link is written |
+|---|---|---|---|
+| `harbor-2026` | `submission` | `pc-member` | `reviewed-by`, from the paper |
+| `ridgeline-2026` | `main-track-paper`, `position-paper` | `referee` | `reviews`, from the referee |
+| `tidewater-2026` | `submission` | not kept | not kept |
+
+Three routes exist today, and each stops short.
+
+**Ten bindings.** The office can write ten files under `.yidam/intersections/`, each with one
+venue as the subject, and run `intersect run` ten times. It gets ten reports. Nothing joins
+them. A venue whose run stopped on a load error is a report that is not there, and a reader
+collating by hand has to notice the absence. A binding's `[[layers]]` does not help: it is
+the opposite shape, several rule corpora over one subject.
+
+**`gather`.** It is the command built to ask many peers one thing, and its doc comment says
+where it stops:
+*"No hop and no anchor"*
+([`mod.rs:145`](../../yidam/cli/src/cmd/gather/mod.rs#L145)). The question needs a count of
+links, and gather's translator refuses one:
+*"counts links, and a correspondence maps properties only"*
+([`mod.rs:441`](../../yidam/cli/src/cmd/gather/mod.rs#L441)). Its
+[`Correspondence`](../../yidam/cli/src/cmd/gather/mod.rs#L169) maps a class to one class, so
+`ridgeline-2026`'s two kinds of paper cannot both be asked. And a gather lands citations of
+values. It runs no rule, so it gives no verdict and no quantity.
+
+**`query --across`.** It matches classes by spelling. No two of the three venues spell a
+paper the same way, and the two that do spell it `submission` did not agree to.
+
+`intersect` already has what the question needs. Its
+[`translate`](../../yidam/cli/src/cmd/intersect.rs#L1180) binds a count through a layer's
+relationships:
+*"A degree predicate names a relationship, so it is bound the way a hop is"*
+([`intersect.rs:1235`](../../yidam/cli/src/cmd/intersect.rs#L1235)). So
+`paper[#reviewed_by<3]` is a `selects` a role can carry today. What is missing is a way to
+ask it of ten subjects in one run and get one table back.
+
+### What RFC-0079 left for this
+
+RFC-0079 reads one subject, and says so:
+*"The reduct is built from one subject, and no evaluation holds two subjects."*
+([`RFC-0079:858-859`](0079-rules-read-another-corpus-through-a-role.md#L858-L859)) It left
+gather alone and named where the two would meet:
+*"Converging the two is the template shape in the roadmap, not this RFC."*
+([`RFC-0079:860-861`](0079-rules-read-another-corpus-through-a-role.md#L860-L861)) Its
+roadmap describes this shape in one clause:
+*"One role read against several subjects and collated"*
+([`RFC-0079:971`](0079-rules-read-another-corpus-through-a-role.md#L971)).
+
+#2126 lists four questions as not decided. Each is settled here.
+
+| Question in #2126 | Decision | Where |
+|---|---|---|
+| Is `gather` rewritten over the binding, or converted at the edge | Converted at the edge. One type and one translator in code. Every gather spec stays valid as written. | §9 |
+| Is a seat that fails to bind a gap, or a run failure | Both exist, and they differ. An unbound term is a gap in that seat's column. A seat that cannot be read is a failure that withholds that column only. | §5 |
+| How are seats listed, and may one be pinned and another local | In a `[[seats]]` list in a collation file. Any form may fill a seat, and forms may be mixed. Each seat reports its own pin. | §1, §3 |
+| Do rows carry a seat key, and what does that do to the law | Every cell, gap and failure carries `seat`. The law is RFC-0079's, once per seat, plus two clauses about the seats themselves. | §7, §8 |
+
+## Proposal
+
+Four words are used below. A **template** is a role and the corpus that holds it. A **seat**
+is one subject, with a name and its own maps. A **collation** is a template and its seats, in
+one file. A **cell** is what one norm says of one seat.
+
+The running example is the office's. Its corpus holds the role `submission`:
+
+```toml
+description = "A submission to a reviewed venue, and who reviewed it."
+
+[norms]
+class = "standard"
+selects = "selects"
+judges = "judges"
+measures = "measures"
+
+[classes.paper]
+description = "Something submitted for review."
+
+[classes.paper.properties]
+decision = { type = "string", description = "What the venue decided." }
+
+[classes.reviewer]
+description = "Whoever wrote a review of a paper."
+
+[relationships.reviewed_by]
+from = "paper"
+to = "reviewer"
+description = "The reviewer reviewed the paper."
+```
+
+It carries two norms. `standard/under-reviewed` has a `selects` and no rule. Its `selects` is
+`paper[#reviewed_by<3]`, so the nodes it applies to are the answer to the office's question.
+`standard/decision-recorded` selects every `paper`, and its `judges` module says a paper with
+a `decision` is `satisfied`.
+
+### 1. The collation file
+
+A collation is a file the host authors, `.yidam/intersections/<name>.toml`, beside its
+bindings. `[subject]` and `[[layers]]` make a binding. `[template]` and `[[seats]]` make a
+collation. A file with both is refused.
+
+```toml
+# .yidam/intersections/reviewing.toml, in review-standards
+
+[template]
+corpus = "."
+role = "submission"
+
+[[seats]]
+name = "harbor"
+corpus = "harbor-2026"
+
+[seats.classes]
+paper = ["submission"]
+reviewer = ["pc-member"]
+
+[seats.properties.paper.submission]
+decision = "outcome"
+
+[seats.relationships.reviewed_by]
+relationship = "reviewed-by"
+direction = "same"
+
+[[seats]]
+name = "ridgeline"
+corpus = "ridgeline-2026"
+
+[seats.classes]
+paper = ["main-track-paper", "position-paper"]
+reviewer = ["referee"]
+
+[seats.properties.paper.main-track-paper]
+decision = "verdict"
+
+# The role writes `reviewed_by` from the paper. This venue writes `reviews` from the referee.
+[seats.relationships.reviewed_by]
+relationship = "reviews"
+direction = "reversed"
+
+[[seats]]
+name = "tidewater"
+corpus = "tidewater-2026"
+
+# This venue keeps no reviewers. Only `paper` is bound, and the report says what that costs.
+[seats.classes]
+paper = ["submission"]
+
+[seats.properties.paper.submission]
+decision = "status"
+```
+
+`[template]` names one corpus and one role in it. `corpus` is `"."` for the host or the name
+of a dependency, as it is in a binding.
+
+Each `[[seats]]` entry has:
+
+- `corpus`, which is `"."` or the name of a dependency.
+- `name`, which is the key the seat has in every report. It defaults to `corpus`. A name is
+  unique in the file.
+- `classes`, `properties` and `relationships`, the seat's maps (§2).
+
+Seats are evaluated and reported in the order the file lists them.
+
+`intersect run` refuses a collation file and names `intersect collate`. `intersect collate`
+refuses a binding and names `intersect run`. Each command has one shape of file and one
+report.
+
+### 2. A seat's maps
+
+A seat's three maps are a layer's three maps (RFC-0079 §3), with nothing added and nothing
+removed. In the code they are the fields of
+[`LayerDecl`](../../yidam/cli/src/cmd/intersect.rs#L230):
+
+- `classes` gives each role class a set of the seat's classes.
+- `properties` gives a role property its name in the seat, per pair of role class and seat
+  class.
+- `relationships` gives a role relationship its name in the seat, and a `direction` of `same`
+  or `reversed`.
+
+In a binding, the maps sit under the layer, because a binding has one subject and may have
+several rule corpora. In a collation they sit under the seat, because a collation has one
+role and many subjects. The maps go on the side that varies.
+
+The host writes them. RFC-0079's rule for a binding holds for a collation:
+*"It is never inferred."*
+([`RFC-0079:337-338`](0079-rules-read-another-corpus-through-a-role.md#L337-L338)) The
+office, not the venue, says that a `position-paper` counts as a paper. Open question 1 asks
+whether a venue should be able to say it for itself.
+
+### 3. What may fill a seat
+
+Any form RFC-0079 lets fill a subject may fill a seat: the host's own corpus, a pinned
+dependency, or a live path dependency. One collation may mix them. A seat's entry in the
+report carries its own `pin`, with RFC-0079's three spellings: the locked revision, `unpinned`
+or `local`. A reader can tell from the report which columns can be had again.
+
+Three things are refused when the file is loaded, each with a message that names the seat:
+
+- A seat whose corpus is the template's corpus. RFC-0079 refuses the same for a layer and its
+  subject:
+  *"are read against another corpus"*
+  ([`intersect.rs:1801`](../../yidam/cli/src/cmd/intersect.rs#L1801)).
+- Two seats with one name.
+- A seat with no `classes` at all, which could be asked nothing.
+
+Two seats may name one corpus, under two names. A corpus with two programmes can fill the
+role twice, through two sets of maps. §7 uses this in a test.
+
+### 4. One evaluation per seat
+
+A collation over `k` seats is `k` RFC-0079 evaluations. Each is the evaluation `intersect run`
+would make of a binding whose subject is that seat's corpus and whose one layer is the
+template with that seat's maps. It goes through the function `run` uses,
+[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L1760), or through what that
+function is split into.
+
+Everything about one evaluation is RFC-0079's and is not restated here: how a `selects` is
+translated, how the reduct is built, what a `judges` module and a `measures` script are
+handed, and the three variations `run` applies before it reports a row.
+
+Three things follow from the definition.
+
+- **No evaluation holds two subjects.** RFC-0079's sentence stays true. The seats meet in the
+  report, as cells.
+- **No rule sees a seat.** A seat's name and its corpus's name are not in the reduct. A rule
+  cannot branch on which venue it is reading.
+- **No number is computed across seats.** There is no total row, no mean and no rank. A
+  `measures` script's summary is about one seat. A reader who adds a row up does so knowing
+  what §6 says about the columns.
+
+RFC-0079's `[[precedence]]` orders verdicts between layers. A collation has one template, so
+it has none.
+
+The cost is `k` times one run's. A venue is read once, whatever the number of norms.
+
+### 5. Gaps, and a seat that cannot be read
+
+Two different things can go wrong with a seat, and the report keeps them apart.
+
+**The maps do not cover the role.** `tidewater` binds `paper` and nothing else. That is a
+true statement about `tidewater-2026`, which keeps no reviewers. RFC-0079's five gap kinds
+apply to a seat exactly as they apply to a layer, and each gap names its seat:
+
+- `reviewer` and `reviewed_by` are each an `unbound-term` for `tidewater`.
+- `standard/under-reviewed` names `reviewed_by`, so for `tidewater` it is an
+  `unaligned-norm`. It is not evaluated there.
+- `ridgeline` binds `decision` for one of its two paper classes, so `paper.decision` is an
+  `unbound-term` for `position-paper`, and `standard/decision-recorded` is `partial` there.
+
+None of these fails the run. A gap is the report working.
+
+**The seat cannot be read.** This is a different event. It covers:
+
+- a mistake in the seat's maps, such as a class the seat's corpus does not declare;
+- a dependency that is not installed, or is not the copy the lock names;
+- a corpus whose own schema does not load.
+
+Each is a failure that names the seat. Every cell of that seat is withheld. The other seats
+are evaluated and reported as if the failed seat were not listed, and §7 holds the binary to
+that. The run exits non-zero, for the reason RFC-0079 gives for a rule failure:
+*"because the report is then incomplete"*
+([`RFC-0079:739-740`](0079-rules-read-another-corpus-through-a-role.md#L739-L740)).
+
+The seat still has its column. `gather` set this rule for peers, and it is the right one
+here:
+*"Every peer has an outcome, and absence is one of them."*
+([`RFC-0026:974`](0026-orchestrator-layer.md#L974)) A table of nine venues, from a file that
+lists ten, would read as a survey of nine. RFC-0026 names that failure:
+*"A gather that silently asked fewer peers than it names would read as a consensus it does
+not have."*
+([`RFC-0026:980-981`](0026-orchestrator-layer.md#L980-L981))
+
+A mistake in the template is not a seat's failure. A role that does not load, or a rule that
+does not compile, stops the run before any seat is read, as it stops `intersect run`.
+
+A rule that fails on one seat's reduct, or breaks the law there, withholds that one cell. The
+failure names the seat and the norm.
+
+### 6. The table
+
+The table has a row per norm and a column per seat. A cell is in one of four states:
+
+| State | Meaning | What the cell holds |
+|---|---|---|
+| evaluated | The norm ran for this seat. Its `alignment` is `aligned` or `partial`. | counts, and the names they count |
+| not asked | The norm is `unaligned` for this seat. | nothing but the alignment |
+| rule withheld | The norm's rule failed for this seat. | nothing. A failure names it. |
+| seat withheld | The seat could not be read. | nothing. A failure names it. |
+
+**A cell that was not asked is never a zero.** `tidewater` has no papers with fewer than
+three reviewers on record, because it has no reviewers on record. A `0` in that cell would
+say the venue reviews well. The cell says `unaligned`, and a gap says why.
+
+An evaluated cell holds four counts where they apply: nodes the norm applies to, and nodes
+`satisfied`, `violated` and `undetermined`. It holds the `measures` script's summary values
+where the norm has one. It also holds the names: the ids the norm applies to, and a verdict
+or a quantity per node, as `intersect run` reports them. A count with no names beside it
+cannot be checked.
+
+For the example, with four of the ten seats shown and `summit` not installed:
+
+| Norm | `harbor` | `ridgeline` | `tidewater` | `summit` |
+|---|---|---|---|---|
+| `standard/under-reviewed` | applies to 2 | applies to 1 | not asked | withheld |
+| `standard/decision-recorded` | 61 of 61 satisfied | 88 of 88 satisfied, partial | 40 of 40 satisfied | withheld |
+
+**What the table does not say.** It does not say two columns measure the same thing.
+`ridgeline` counted two classes as papers and `harbor` one. Each venue's `decision` holds its
+own words. The maps say what each seat counted, and they are in a file the host commits. The
+law in §7 is about names. It says nothing about values, as RFC-0079's says nothing.
+
+### 7. The law for a collation
+
+Write `evaluate(S, B)` as RFC-0079 §8 does. Write `column(n)` for every cell, gap and failure
+of a collation whose seat is `n`.
+
+```text
+A collation is a template T and seats (n1, S1, B1) … (nk, Sk, Bk).
+
+Per seat. For every i, and every g that RFC-0079's law lets rename and reorder Si:
+
+    replacing (ni, Si, Bi) with (ni, g·Si, g·Bi) turns column(ni) into g·column(ni)
+    and changes no other column.
+
+    The unbound-nodes clause holds for each Si in the same way.
+
+Independence. For every i:
+
+    column(ni) = evaluate(Si, Bi), with ni written on each row
+
+    whatever the other seats are, whether they could be read, and in whatever
+    order the file lists them.
+
+Seat names. Replacing ni with a name no other seat has changes the key on
+column(ni), and nothing else in the report.
+```
+
+**Why it holds.** §4 defines a collation as its seats' evaluations. If the binary does what
+§4 says, the first clause is RFC-0079's law applied `k` times, and the other two are the
+definition read back.
+
+**What can still break it.** An implementation can share something between seats that the
+definition does not. A node is named `class/name`, and two venues that number their papers
+will both have a `submission/0001`. A cache, a token map or a row index keyed by that id, and
+not by seat and id, would let one seat's answer reach another's. A seat name passed into a
+reduct would let a rule read it.
+
+**What the suite plants.** Each case has a control, so a test that cannot fail is noticed.
+
+1. **Shared ids.** Two seats whose corpora hold the same node ids and different links. Each
+   column must equal what the seat gives when it is the only seat. The control gives the two
+   seats the same links and requires the columns to agree.
+2. **One corpus, two names.** One corpus listed twice, under two names, with one set of maps.
+   The two columns must be equal but for the key.
+3. **A seat that cannot be read.** A collation of three seats is run with and without a
+   fourth that is not installed. The three columns must be identical in both reports. The
+   run with the fourth must exit non-zero and name it.
+4. **Order.** The same file with its seats reversed. Every column must be identical, and only
+   their order may differ.
+
+**`check` reads a collation.** `intersect check <name>` checks each seat's maps against the
+role and against that seat's schema, the checks a layer's maps get. It applies RFC-0079's
+three variations per seat, since a norm that holds the law on one venue's nodes has not been
+shown to hold it on another's. With no argument it covers every collation under
+`.yidam/intersections/`, as it covers every binding.
+
+### 8. The report, and the exit status
+
+`intersect collate reviewing --format json`, with the example cut to three norm cells. The
+envelope RFC-0001 gives every report is omitted, and hashes are cut short.
+
+```json
+{
+  "collation": "reviewing",
+  "template": {
+    "corpus": ".",
+    "role": "submission",
+    "pin": "local",
+    "files": [
+      { "path": ".yidam/roles/submission/role.toml", "sha256": "5d0c…" },
+      { "path": ".yidam/corpus/standard/under-reviewed.yml", "sha256": "a91e…" }
+    ]
+  },
+  "seats": [
+    { "seat": "harbor", "corpus": "harbor-2026", "pin": "4be19a0c…", "status": "read" },
+    { "seat": "ridgeline", "corpus": "ridgeline-2026", "pin": "unpinned", "status": "read" },
+    { "seat": "tidewater", "corpus": "tidewater-2026", "pin": "c27f03d1…", "status": "read" },
+    { "seat": "summit", "corpus": "summit-2026", "status": "failed" }
+  ],
+  "norms": [
+    {
+      "norm": "standard/under-reviewed",
+      "cells": [
+        {
+          "seat": "harbor",
+          "alignment": "aligned",
+          "counts": { "applies": 2 },
+          "applies_to": ["submission/0417", "submission/0533"]
+        },
+        {
+          "seat": "ridgeline",
+          "alignment": "aligned",
+          "counts": { "applies": 1 },
+          "applies_to": ["position-paper/0012"]
+        },
+        { "seat": "tidewater", "alignment": "unaligned" },
+        { "seat": "summit", "withheld": "seat" }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "seat": "tidewater", "kind": "unbound-term",
+      "term": "reviewed_by", "norms": ["standard/under-reviewed"]
+    },
+    {
+      "seat": "tidewater", "kind": "unaligned-norm",
+      "term": "reviewed_by", "norms": ["standard/under-reviewed"]
+    }
+  ],
+  "failures": [
+    {
+      "seat": "summit", "code": "seat-not-read",
+      "message": "the dependency `summit-2026` is not installed"
+    }
+  ]
+}
+```
+
+**Every row carries `seat`.** A cell, a gap and a failure each name their seat. It is not
+optional, because an id does not say where it is from: `submission/0417` is a node of
+`harbor-2026` here and could be a node of `tidewater-2026` as well. `seat` and an id together
+name one node. Neither does alone.
+
+**A cell is `intersect run`'s norm row.** It has that row's fields
+([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1335)), with `seat` where that row has
+`layer`, and `counts` added. A gap is RFC-0079's gap
+([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1411)) with `seat` where that one has `layer`.
+A tool that reads one report can read the other's rows.
+
+**Every norm has a cell for every seat.** A cell that was withheld says which of the two
+reasons applies, `seat` or `rule`.
+
+**What the report records about its inputs.** `template.files` lists the role's files with
+their hashes, once, since every seat was read through the same ones. Each seat carries its
+own `pin`. A seat that could not be read may have none.
+
+**Exit status.** `intersect collate` exits non-zero when the collation file or the template
+does not load, when any seat could not be read, and when any rule failed. A gap does not
+change the exit status. A `violated` verdict does not either, as it does not for `run`.
+
+The text format prints the table of §6, then the gaps and the failures by seat.
+
+### 9. `gather` reads the same maps
+
+A gather is the same shape with a different yield. It asks many peers one question through a
+map per peer. It lands citations of what they said, where a collation reports verdicts. The
+maps and the translation are the part the two share, and today they are written twice.
+
+**One type, one translator.** The three maps become one type in the code, used by a binding's
+layer, a collation's seat and a gather's peer. One function translates a query through it.
+`intersect`'s translator is the wider of the two, so it is the one kept.
+
+**A gather spec is converted when it is read.** No file changes. A spec's `[peers.<name>]`
+table is read into the shared type by two rules:
+
+| Written today | Read as |
+|---|---|
+| `classes = { gage = "station" }` | the set of one class, `gage = ["station"]` |
+| `properties = { peak = "max_flow" }` | that property, for every pair of classes `classes` gives |
+
+A gather that parses today parses to the same translation, and its report and its landed
+nodes do not change. Phase 2 is that change alone, and the existing goldens are its test.
+
+**A peer's maps may then say more.** From Phase 3 a `[peers.<name>]` table may also be
+written the way a seat's maps are:
+
+- a class may be given a list, so one local class is asked of several of the peer's;
+- `properties` may be nested per pair of classes, where a property has two names in one peer;
+- `relationships` may be given, with a `direction`.
+
+With a relationship bound, a gather's `query` may hop over it, and may count it with `#rel`.
+The refusal quoted in the Problem section goes, for a peer that binds the relationship. A
+peer that does not is `unaligned`, the outcome a missing class has today.
+
+**What does not change for a gather.** An anchor stays refused, because a peer did not
+compute the embedding it would rank by. A live path dependency stays refused
+([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L707)), because a gather lands
+citations and a citation needs a commit. The six outcomes, the quoted span, the disagreement
+node and what is landed are RFC-0026 §8's. RFC-0026 §8 is amended in Phase 3 to say what a
+peer's maps may hold.
+
+**A gather is not turned into a collation.** A gather yields what a peer wrote, cited to its
+bytes. A collation yields what a rule said. A corpus may want either of the same peers.
+
+### 10. It writes nothing
+
+`intersect collate` reads and reports. It has no `--land`, and it is not a cluster step. Both
+exist for `intersect run`, and both need a record whose shape a collation would change: one
+commit that depends on `k` pins. Phase 6 and open question 3 carry that.
+
+## What this does not touch
+
+- **The role, the norm and its three rule forms.** RFC-0079's, unchanged. A role does not
+  know whether it is read by a binding or by a collation.
+- **The reduct and the law for one subject.** Unchanged. §7 adds clauses about seats and
+  removes none.
+- **`intersect run`.** Unchanged, with its report, its landed record and its cluster step.
+- **A binding file.** Unchanged. No binding is rewritten as a collation.
+- **A gather's yield.** What a gather cites and lands is unchanged. Only what a peer's maps
+  may say is wider.
+- **Property values.** No value is mapped between seats. Open question 5.
+- **No merged graph.** Each evaluation reads one corpus. The seats meet as cells.
+- **`lint`.** No check is added. Evaluating a norm stays an act the host chooses by name.
+
+## Migration & compatibility
+
+Additive. A repository with no collation file has nothing for the command to read. A gather
+spec is read as it was, and no derived repository rewrites a file.
+
+One thing is worth knowing before the first use. A collation file sits in
+`.yidam/intersections/`, where a binary from before Phase 4 expects only bindings. That
+binary's `intersect check`, run with no argument, stops on the file as one it cannot parse. A
+repository that adds a collation needs a binary that reads one, which is the binary its own
+pin names once it upgrades. Alternatives says why the file is not given its own directory.
+
+## Alternatives considered
+
+- **Rewrite `gather` over the binding.** A gather spec would become a collation file with a
+  `yield`. One command would be left. It is rejected because every derived repository with a
+  gather would rewrite a file for no change in what it gets, and because the two yields are
+  different acts. Citing a peer's bytes needs a pin. Running a rule against a peer does not.
+- **Leave `gather` alone.** Two types and two translators would stay, and gather would keep
+  refusing the count this RFC's own example asks. RFC-0079 kept the question open for this
+  RFC to close, and the cost of closing it is one conversion at the edge.
+- **Fail the whole run when one seat cannot be read.** It is the simplest rule. With ten
+  seats it means one venue's stale pin hides nine good columns, and the reader learns nothing
+  until someone else fixes a repository the office does not own.
+- **Report a seat that cannot be read as a gap.** The exit status would stay zero. A gap is a
+  statement about a corpus that was read. A seat that was not read supports no statement, and
+  a table that looks complete with a column missing is the failure §5 quotes RFC-0026 on.
+- **A `--seat` flag on `intersect run`, repeated.** The command would be reused. Its report
+  has one subject at the top level, and its landed record and cluster step are built on that.
+  Each would need a second shape behind one name.
+- **`[[seats]]` inside a binding file.** A binding would have layers and seats at once. That
+  is a grid of rule corpora by subjects, with precedence inside each column. It may be worth
+  having, and it is open question 2. It is not needed to answer #2126.
+- **A directory of its own, `.yidam/collations/`.** An older binary would then ignore the
+  file and not stop on it. A new directory under `.yidam/` is a new entry in the layout every
+  derived repository is told about. A collation and a binding are read by one command family
+  and checked by one `intersect check`, so they are kept in one place.
+- **Ten bindings and a script.** This is the Problem section. It works when every run
+  succeeds and nobody needs to know which ones did not.
+- **A total column.** A sum across seats reads as one number about one population. §6 says
+  why the columns may not be one population. A reader can add them up, and the report does
+  not do it for them.
+- **Let a rule see its seat.** "This venue is exempt" is a real rule. It is also a rule about
+  one subject by name, which is what a role exists to prevent. An exempt venue is left out of
+  the file, or its norm is left unbound for it, and the report says so.
+
+## Falsifier
+
+This RFC is wrong if either of two things is found.
+
+The first is a seat column that differs from that seat's own `intersect run`. The check is
+the planted cases of §7. If two seats that share ids give a column that neither gives alone,
+then a collation is not its seats' evaluations, and the summary's claim is false.
+
+The second is the reference case. Phase 5 builds three venue corpora in three vocabularies
+and a walkthrough of the table. If the office's question is not answered better by that table
+than by three `intersect run` reports side by side, the collation adds a file format and no
+reading, and a script over the JSON was all that was needed.
+
+A weaker result would count against the first version's scope without sinking the design: if
+the first real collation needs a venue's `decision` values put on one scale before any cell
+means anything, then value crosswalks (open question 5) are the feature, and this RFC shipped
+the table before the thing that makes its columns comparable.
+
+## Roadmap
+
+Each phase is one change with its own tests. Phases 1 to 5 are the first version.
+
+| Phase | Issue | What lands |
+|---|---|---|
+| 1 | #2126 | This RFC, as a Draft. |
+| 2 | #2351 | One type for the three maps and one translator, used by `intersect` and `gather`. A gather spec is converted when read. No behaviour changes, and the existing goldens hold. |
+| 3 | #2352 | A peer's maps may hold class sets, properties per class pair and `relationships`, so a gather may hop and count. RFC-0026 §8 is amended. |
+| 4 | #2353 | The collation file, `intersect collate`, its report, seat failures, the exit status, `intersect check` over a collation, and the four planted cases. The RFC moves to Accepted. |
+| 5 | #2354 | The reference case: three venue corpora asserted in the suite, and the walkthrough. The RFC moves to Implemented. |
+| 6 | #2355 | Landing a collation, and a collation as a cluster step. |
+
+The status follows the two header lines, as RFC-0079's did. This RFC is a Draft while nothing
+its header declares exists. Phases 2 and 3 build nothing the header declares, so it stays a
+Draft through them. Phase 4 builds the one declared command, and a Draft may declare nothing
+that exists, so the status moves to Accepted there. Phase 5 lands the walkthrough, the one
+declared entry then unbuilt, and the status moves to Implemented with the first version.
+
+Phases 3 and 4 both depend on Phase 2 and not on each other.
+
+## Open questions
+
+1. **May a corpus ship its own maps to a template?** #2126 says each filler binds its own
+   vocabulary. The epic settled that a host authors its bindings, and §2 follows the epic:
+   the office writes all ten sets of maps. That puts the knowledge of what a `position-paper`
+   is in the office's file, where the venue cannot correct it. A venue could ship a file that
+   says how it fills a named role, and a collation could take a seat's maps from it. That is
+   an authored map, not an inferred one, so it may not contradict the epic. It does make a
+   dependency's file an input to the host's evaluation, which no binding does today. The
+   first version does not read one.
+2. **Should one file hold several layers and several seats?** That is a grid of rule corpora
+   by subjects. Each cell of it is defined already, as one RFC-0079 evaluation. What is not
+   defined is what `[[precedence]]` means across a row. No request needs it yet.
+3. **How is a collation landed, and how does it run on a cluster?** A landed record names the
+   pins it was read at. A collation's record would name `k`, and `intersect run --land`
+   refuses unless every seat is pinned. Whether one unpinned seat refuses the whole landing,
+   or lands the other columns, is the question of §5 asked again where the answer is
+   committed. A cluster could evaluate seats in parallel, one pod per seat, and §7's
+   independence clause is what would make that safe. Phase 6 decides both.
+4. **Does the reference case belong under `examples/`?** Three more example corpora are three
+   more corpora every gate walks. Phase 5 builds them in the suite as scratch repositories
+   unless the walkthrough turns out to need them on disk.
+5. **Should values be crosswalked?** This is RFC-0079's open question 3, and a collation makes
+   it sharper. One subject's `decision` values need only make sense to the rule. Ten
+   subjects' values sit side by side in one row and invite comparison. The first version
+   maps names and no values, and §6 says so in the report's own terms.
+6. **Should a cell that is `partial` count separately?** `ridgeline`'s second row counts 88
+   papers because `position-paper` has no `decision` bound, and the cell says `partial`. A
+   reader who skims the counts can miss that. The first version prints the alignment in the
+   cell and lists what was unasked. Whether the text format should refuse to print a count
+   for a partial cell without its denominator is left to Phase 4.
+7. **Should `intersect collate` be able to fail on a `violated` cell?** This is RFC-0079's
+   open question 1. The position is the same: not by default, and by the same config key if
+   one is added.
