@@ -527,7 +527,7 @@ the phase shipped as two routes and one page. Three things it settled by being b
   person's command and carries none of the tier. The `[serve] act = true` declaration, the
   startup refusal on a checkout with no author, and the frozen `capability-not-supported` shape
   all live behind `handle`, so the editor speaks the protocol to a child for exactly one call and
-  reads the answer off stdout. [`a_one_shot_connection_answers_both_ids_and_exits_at_eof`](../../yidam/cli/tests/suite/mcp_act_tier.rs#L948)
+  reads the answer off stdout. [`a_one_shot_connection_answers_both_ids_and_exits_at_eof`](../../yidam/cli/tests/suite/mcp_act_tier.rs#L1015)
   pins, on the CLI side, that a three-line frame followed by EOF is a conversation the server
   finishes.
 - **It did not need Phase 2.** `propose`'s whole input schema is `{ dry_run }`, described there as
@@ -744,7 +744,7 @@ does not propose to move it.
   palette rather than the editor's theme API.
 - ~~**The design system's React components have never been hydrated.**~~ **Answered 2026-09-06:
   they survive.** No `client:*` directive appeared on any quality page —
-  [`astro.config.mjs:312-313`](../../yidam/web/docs/astro.config.mjs#L312-L313): *"this is a
+  [`astro.config.mjs:313-314`](../../yidam/web/docs/astro.config.mjs#L313-L314): *"this is a
   build-time renderer: React produces HTML and none of it is shipped to a reader."* This surface
   is now the first consumer to ship them to a browser, and the spike was run rather than
   reasoned about: `mise run edit-dev` against the reports golden corpus, driven with headless

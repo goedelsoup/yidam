@@ -423,6 +423,57 @@ pub fn open_proposal(head: &str, e: &Eligible, text: &str) -> Option<Proposal> {
     })
 }
 
+/// The `open:` proposal recording what a reader said about a node, or `None` when the node
+/// already holds this record or has no YAML to hold one (RFC-0088).
+///
+/// The same record [`open_proposal`] writes, with one difference that is the whole of the
+/// tool: `words` came from the caller and not from a check. So the body says whose they are,
+/// and the check is [`crate::findings::READER_DOUBT`], which no lint run reports and
+/// `propose` never retires. Carriage holds as it does for a finding — the words are the
+/// record's `detail` and the body's first paragraph, unaltered.
+///
+/// It lives here, beside the drafter it mirrors, because the subject and the wrapped body
+/// are this module's and a second copy of either would drift.
+pub fn doubt_proposal(head: &str, node: &str, words: &str, text: &str) -> Option<Proposal> {
+    let check = crate::findings::READER_DOUBT;
+    let f = crate::findings::Finding::open(check, words, head);
+    let content = crate::findings::add(text, &f)?;
+    let subject = doubt_subject(node, words);
+    let body = format!(
+        "{}\n\nRecorded against `{node}` as finding `{}`, under the node's `yidam:` key. These \
+         are a reader's words, carried as they were given through the MCP `doubt` tool, and \
+         the commit composes nothing. They say what a reader asked of this node at `{head}`. \
+         They are not a claim the corpus makes and they establish nothing: no claim was \
+         re-tagged, and nothing else in the node was touched. No tool closes this record. A \
+         person answers it, with a `close:` commit that removes it.",
+        words.trim(),
+        f.id
+    );
+    Some(Proposal {
+        verb: Verb::Open,
+        subject,
+        body,
+        check: check.to_string(),
+        node: node.to_string(),
+        detail: words.trim().to_string(),
+        changes: vec![Change::Write {
+            path: node.to_string(),
+            content,
+        }],
+    })
+}
+
+/// The subject a doubt's commit carries after `open: `, which is a function of the node and
+/// the words alone — so the tool can say it for a doubt that is already recorded.
+pub fn doubt_subject(node: &str, words: &str) -> String {
+    let lead = "a reader asks: ";
+    format!(
+        "{} — {lead}{}",
+        stem(node),
+        subject_tail(words, stem(node).chars().count() + 9 + lead.chars().count())
+    )
+}
+
 /// The `withdraw:` proposal for an uncited node past the corpus's declared threshold.
 ///
 /// It removes the node and edits nothing else. A catalog entry does not list what cites it
@@ -561,6 +612,44 @@ mod tests {
                         It is only as meaningful as the record beneath it. [inference]\nproperties:\n  \
                         claim_tag: verified\nlinks:\n  - target: ../concept.ont.yml\n    \
                         relationship: instance-of\n";
+
+    /// RFC-0088: a reader's words reach the commit as they were given, and the record says
+    /// whose they are by its check name.
+    #[test]
+    fn a_doubt_carries_the_readers_words_and_names_them_as_a_readers() {
+        let words = "The record is thirty years, but the statistic needs fifty.";
+        let node = ".yidam/corpus/concept/low-flow.yml";
+        let p = doubt_proposal("abc1234", node, words, NODE).expect("the node takes a record");
+
+        assert_eq!(p.verb, Verb::Open);
+        assert_eq!(p.check, crate::findings::READER_DOUBT);
+        assert!(p.carries(), "the body holds the words verbatim");
+        assert!(
+            p.subject.starts_with("low-flow — a reader asks: "),
+            "{}",
+            p.subject
+        );
+        assert!(
+            format!("open: {}", p.subject).chars().count() <= 72,
+            "{}",
+            p.subject
+        );
+        let Change::Write { path, content } = &p.changes[0] else {
+            panic!("a doubt writes")
+        };
+        assert_eq!(path, node);
+        let found = crate::findings::parse(content);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].detail, words);
+        assert_eq!(found[0].standing, "open");
+        assert_eq!(
+            crate::claims::count_in_node(content, &[]),
+            crate::claims::count_in_node(NODE, &[]),
+            "a doubt is not a claim the corpus makes"
+        );
+        // Asked twice, it is one record: the id is the check and the words.
+        assert!(doubt_proposal("def5678", node, words, content).is_none());
+    }
 
     #[test]
     fn only_gating_findings_are_eligible() {

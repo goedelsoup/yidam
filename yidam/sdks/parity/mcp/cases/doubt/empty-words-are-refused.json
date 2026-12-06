@@ -1,0 +1,14 @@
+{
+  "tool": "doubt",
+  "corpus": "corpus-acting",
+  "capability": "act",
+  "why": "`detail` is present and holds only spaces. The schema is satisfied and the tool still has nothing to carry: a record with no words tells the reviewer that somebody doubted something and not what. It is refused rather than recorded with a placeholder, because a placeholder would be the server's words under a check that says they are a reader's.",
+  "call": {
+    "id": "concept/operating-rule",
+    "detail": "   ",
+    "dry_run": true
+  },
+  "expect": {
+    "refused": "doubt-refused"
+  }
+}

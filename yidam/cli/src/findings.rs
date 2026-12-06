@@ -68,6 +68,15 @@ use sha2::{Digest, Sha256};
 /// The container key. See the module note on why it is namespaced.
 pub const CONTAINER: &str = "yidam";
 
+/// The check name on a record a reader asked for, through the MCP `doubt` tool (RFC-0088).
+///
+/// **Not a lint check, and so never a live finding.** Every other record here was opened by
+/// `propose` from a finding `lint` reported, and `propose` retires it when `lint` stops
+/// reporting it. A reader's question has no check behind it to stop firing, so that rule
+/// would close every one of them on the next run. `propose` skips this name; a person closes
+/// a doubt, with a `close:` commit that removes the record.
+pub const READER_DOUBT: &str = "reader-doubt";
+
 /// One finding this tool carried into the corpus.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Finding {

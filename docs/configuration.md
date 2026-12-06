@@ -237,7 +237,7 @@ max_open_proposals = 1
 `max_open_proposals` is the cap `cluster admit` reads. A run that would propose while that
 many `propose/*` branches stand open on the remote is not admitted. Absent means no cap.
 Every local writer of a `propose/*` branch reads it too: `propose`, `run`, `import`, `gather`
-and `dispatch`. At the cap, none opens a new branch. Re-proposing onto a branch that already
+and `dispatch`. The MCP `doubt` tool reads it as well. At the cap, none opens a new branch. Re-proposing onto a branch that already
 exists is still allowed. This
 is the throughput judgement RFC-0026 §3 leaves to the corpus. It never decides what a run may
 author.
@@ -792,12 +792,18 @@ export will render its subjects under it too (#2290).
 Whether a server started against this corpus may write to it.
 
 An MCP server is read-only unless this key says otherwise ([RFC-0029](rfcs/0029-write-tier.md)).
-With it, `serve --mcp` serves two more tools. `propose` drafts the epistemic commits this corpus's
-own findings license onto a `propose/<head>` branch. `cycle` reports where the repository is in
+With it, `serve --mcp` serves three more tools. `propose` drafts the epistemic commits this corpus's
+own findings license onto a `propose/<head>` branch. `doubt` records a reader's question against
+one node. It is one `open:` commit on a `propose/doubt/<head>` branch
+([RFC-0088](rfcs/0088-a-reader-records-a-doubt.md)). `cycle` reports where the repository is in
 its loop.
 
-Without it, both are absent from `tools/list`. A call to either is refused
+Without it, all three are absent from `tools/list`. A call to any of them is refused
 `capability-not-supported`.
+
+**Declaring the tier declares all of it.** `propose` writes only what this corpus's own findings
+say. `doubt` writes words a caller sent, bounded and unmerged, and no key serves one without the
+other.
 
 **This is the one capability a server declares that is permission rather than ability.** That is
 why it is a key here, and not something a server works out.
@@ -828,7 +834,7 @@ What a failed condition does depends on the value:
 | Value | Where a condition fails |
 |---|---|
 | `true` | **The server refuses to start.** Serving the read tools and declaring `act: false` would be a silent downgrade, and whoever wrote `true` would read a running server as the answer to their question |
-| `"when-identity"` | **The server starts with the read tools only.** It declares `act: false`, prints which condition failed, and appends that sentence to every refusal of `propose` or `cycle`. The downgrade is stated, never silent |
+| `"when-identity"` | **The server starts with the read tools only.** It declares `act: false`, prints which condition failed, and appends that sentence to every refusal of an `act` tool. The downgrade is stated, never silent |
 
 The scaffold writes `act = "when-identity"`, by the owner's decision on
 [#1438](https://github.com/goedelsoup/yidam/issues/1438). A fresh clone with no `user.name` still

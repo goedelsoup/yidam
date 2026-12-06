@@ -30,6 +30,17 @@
 > this section actually protects — a person reading the branch, nothing merging itself — stands
 > in full and is restated by RFC-0029 §3.
 
+> **Amended 2026-12-06, by [RFC-0088](0088-a-reader-records-a-doubt.md) (#2304).** The carriage
+> rule below says a commit body must contain *the finding's* `detail` verbatim. The MCP `doubt`
+> tool carries a second thing under the same rule: **a reader's words about one node, as they
+> were given.** The tool still composes nothing. It quotes, and `Proposal::carries` checks the
+> quote as it checks a finding's. The licence sentence further down, *"a finding gates, or a
+> declaration invites the question"*, is read for this case by the repository owner: a corpus
+> that serves the `act` tier has invited a reader's question. No finding gates one. The record
+> is a finding record on the doubted node, with the check name `reader-doubt`, and `propose`
+> never drafts a `close` for it. The three acts of `yidam propose` are unchanged, and so is
+> everything this RFC forbids a tool: no new node, no edge, no retag.
+
 ## Summary
 
 Every gate this repository ships names a task and hands it to a human who may never come

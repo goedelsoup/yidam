@@ -282,11 +282,14 @@ fn plan(
         let mut text = read(root, &node);
         // Records, by id. A question whose prose an author rewrote is still closable, which
         // is the failure the marker could not survive.
+        //
+        // A reader's doubt is not a lint finding and is never in `live`, so without the first
+        // clause this arm would retire every one of them on the next run (RFC-0088 §3).
         loop {
-            let Some(f) = crate::findings::parse(&text)
-                .into_iter()
-                .find(|f| !live.contains(&(f.check.clone(), node.clone())))
-            else {
+            let Some(f) = crate::findings::parse(&text).into_iter().find(|f| {
+                f.check != crate::findings::READER_DOUBT
+                    && !live.contains(&(f.check.clone(), node.clone()))
+            }) else {
                 break;
             };
             let Some(p) = draft::close_record_proposal(&node, &text, &f) else {

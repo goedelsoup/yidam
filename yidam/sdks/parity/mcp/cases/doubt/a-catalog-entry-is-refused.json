@@ -1,0 +1,14 @@
+{
+  "tool": "doubt",
+  "corpus": "corpus-acting",
+  "capability": "act",
+  "why": "The catalog entry exists, and `propose` does write a record under one. `doubt` does not: it takes an id as `get_node` takes it, and that names an instance node of this corpus. A catalog entry describes a source the corpus does not author, and a question about a source is a different thing from a question about a claim. A server that accepted this path has widened the tool past what the contract says it may record against.",
+  "call": {
+    "id": ".yidam/catalog/operating-record.md",
+    "detail": "The record is older than the entry says.",
+    "dry_run": true
+  },
+  "expect": {
+    "refused": "doubt-refused"
+  }
+}

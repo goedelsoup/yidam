@@ -220,7 +220,7 @@ fn an_agent_reads_a_clock_discharges_it_and_reads_the_receipt() {
     let root = repo.path();
     let mut client = McpClient::spawn(root);
 
-    // The tier is declared, and both its tools are listed.
+    // The tier is declared, and its tools are listed.
     let capabilities = client.capabilities();
     assert_eq!(capabilities["act"], true, "{capabilities}");
     let listed = client.listed();
@@ -338,6 +338,60 @@ fn the_commit_a_tool_wrote_records_both_the_tool_and_the_person() {
     );
 }
 
+/// The same split on the tier's other write, and the reason it matters more there.
+///
+/// `doubt` carries words a caller supplied (RFC-0088). The author field is what tells a
+/// reviewer reading `git log` that a tool wrote the commit from a reader's words, and
+/// `doubt@yidam` is not `propose@yidam` because the two are licensed differently: one drafts
+/// from the corpus's own findings and the other from what somebody said about a node.
+#[test]
+fn a_doubt_is_authored_by_the_tool_and_committed_by_the_person() {
+    let repo = stage_streamflow();
+    let root = repo.path();
+    let head = git_out(root, &["rev-parse", "HEAD"]);
+    let mut client = McpClient::spawn(root);
+    let words = "The definition reads as if every gage were unregulated.";
+    let doubted = client.tool_json(
+        "doubt",
+        json!({ "id": "concept/low-flow", "detail": words }),
+    );
+    let branch = doubted["branch"].as_str().unwrap().to_string();
+    assert!(
+        branch.starts_with("propose/doubt/"),
+        "a doubt has its own namespace under `propose/`, so `propose`'s branch at this HEAD \
+         is never the one it lands on: {branch}"
+    );
+
+    let author = git_out(root, &["log", "-1", "--format=%ae", &branch]);
+    let committer = git_out(root, &["log", "-1", "--format=%ce", &branch]);
+    assert_eq!(
+        author.trim(),
+        "doubt@yidam",
+        "the tool wrote it, and says so"
+    );
+    assert_eq!(
+        committer.trim(),
+        "t@t.co",
+        "and a person's server ran it, under the identity the `act` gate requires"
+    );
+
+    let subject = git_out(root, &["log", "-1", "--format=%s", &branch]);
+    assert!(
+        subject.starts_with("open: "),
+        "a doubt opens a question and asserts nothing: {subject}"
+    );
+    assert_eq!(
+        git_out(root, &["rev-parse", "HEAD"]).trim(),
+        head.trim(),
+        "the baseline moved"
+    );
+    assert_eq!(
+        git_out(root, &["status", "--porcelain"]).trim(),
+        "",
+        "the checkout was touched"
+    );
+}
+
 /// What the reload does and does not change, pinned — because today it changes nothing.
 ///
 /// # The finding this test exists to carry
@@ -441,6 +495,19 @@ fn an_agent_triggered_write_puts_no_epistemic_commit_outside_propose() {
     // A second call, because the first left a branch behind and the interesting question is
     // what a server does when asked again — it must not write a second time onto anything.
     let _ = client.call("propose", json!({}));
+    // The tier's other write (RFC-0088). Its commit is an `open:` too, so it is held to the
+    // same sentence: on a `propose/*` ref and nowhere else.
+    let doubted = client.tool_json(
+        "doubt",
+        json!({
+            "id": "concept/low-flow",
+            "detail": "The definition reads as if every gage were unregulated.",
+        }),
+    );
+    assert!(
+        doubted["written"].is_object(),
+        "the doubt wrote nothing, so the invariant below was not asserted over it: {doubted}"
+    );
     let after = commits_by_ref(root);
 
     assert!(
@@ -576,7 +643,7 @@ fn a_corpus_that_did_not_ask_refuses_the_act_tools() {
     assert_eq!(capabilities["act"], false, "{capabilities}");
 
     let listed = client.listed();
-    for name in ["propose", "cycle"] {
+    for name in ["propose", "doubt", "cycle"] {
         assert!(
             !listed.contains(&name.to_string()),
             "`{name}` is listed on a server that declares `act: false`: {listed:?}"
@@ -757,7 +824,7 @@ fn a_conditional_act_follows_the_identity_and_says_why_it_is_withheld() {
     let mut without = McpClient::spawn_from(command, root);
     assert_eq!(without.capabilities()["act"], false);
     let listed = without.listed();
-    for name in ["propose", "cycle"] {
+    for name in ["propose", "doubt", "cycle"] {
         assert!(!listed.contains(&name.to_string()), "{listed:?}");
         let result = without.call(name, json!({}));
         let text = result["content"][0]["text"].as_str().unwrap();

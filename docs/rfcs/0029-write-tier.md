@@ -62,6 +62,15 @@
 > checkout that could not write, and refused one that could. **Clause 1 is whether a git
 > committer identity resolves.** The earlier notes above say "author" as they were written.
 
+> **Amended 2026-12-06, the tier's second write (#2304).** The tier held one tool that writes,
+> `propose`, and one that reports, `cycle`. [RFC-0088](0088-a-reader-records-a-doubt.md) adds a
+> second write, **`doubt`**: one `open:` commit holding a reader's words about one node. It is
+> served and withheld with the tier, under the same four clauses, and it reloads the snapshot
+> as §2.6 requires. Its branch is `propose/doubt/<head>`, which joins the namespaces Decision A
+> lists as taken. Decision A's sentence "`propose` takes `dry_run` and nothing else" stands: the
+> reader's words are an argument of the other tool, and they never reach `propose/<head>`.
+> Where this RFC says "the write tools" or "a write", read both.
+
 ## Summary
 
 RFC-0005 froze thirteen MCP tool names and every one of them reads. #474 states the consequence:
@@ -295,7 +304,7 @@ the name, or have the second write refuse. The second is chosen, for four reason
   proposed from one it owes, and `cluster admit` fetches `propose/*` for the same reason.
 - **The namespace below it is taken.** `propose/gather/`, `propose/import/` and
   `propose/elector/` belong to other writers. A subject in the name needs a rule that keeps it
-  clear of all three.
+  clear of all three. *(Since 2026-12-06 `propose/doubt/` is a fourth, under RFC-0088.)*
 - **The name is not where authorship lives.** The decision at the head of this section puts the
   person on the commit, as committer. The first author is on the branch's commits already.
 

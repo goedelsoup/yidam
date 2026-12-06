@@ -117,6 +117,7 @@ re-deriving it.
 | [0085](0085-a-change-is-read-at-two-revisions.md) | I68 | A change is read through a role at two revisions (`intersect diff`) | Draft |
 | [0086](0086-a-role-is-read-against-many-subjects.md) | I69 | A role is read against many subjects and collated (`intersect collate`) | Draft |
 | [0087](0087-a-formula-reads-its-parameters-from-its-norm.md) | I70 | A formula reads its parameters from its norm, and precedence annotates a quantity as it annotates a verdict | Draft |
+| [0088](0088-a-reader-records-a-doubt.md) | I71 | A reader records a doubt against a node (the MCP `doubt` tool) | Implemented |
 
 ## Reading order
 

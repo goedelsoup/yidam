@@ -269,6 +269,36 @@ fn a_question_a_person_wrote_is_never_closed() {
     );
 }
 
+/// A reader's doubt (RFC-0088) is a record under the same key as this command's own, and it
+/// is not this command's to retire: no lint check reports it, so "the finding is gone" is
+/// true of every one of them from the moment it is written.
+#[test]
+fn a_readers_doubt_is_never_closed_by_propose() {
+    let dir = repo();
+    let root = dir.path();
+    let p = ".yidam/corpus/concept/cited.yml";
+    let head = write::head(root).unwrap().1;
+    let doubt = draft::doubt_proposal(&head, p, "Which gage points at this?", &read(root, p))
+        .expect("the node takes a record");
+    let Change::Write { content, .. } = &doubt.changes[0] else {
+        panic!("a doubt writes")
+    };
+    std::fs::write(root.join(p), content).unwrap();
+    commit(root, &format!("open: {}", doubt.subject));
+
+    let (proposals, _) = plan_at(root, None);
+    assert!(
+        proposals.iter().all(|x| x.verb != Verb::Close),
+        "{:?}",
+        subjects(&proposals)
+    );
+    assert_eq!(
+        crate::findings::parse(&read(root, p)).len(),
+        1,
+        "and the record is still on the node"
+    );
+}
+
 /// Absent the declaration, no withdrawal is ever drafted — which is every corpus by default.
 #[test]
 fn no_declaration_means_no_withdrawal() {
