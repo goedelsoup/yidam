@@ -67,6 +67,11 @@ export interface OntologyEdge {
    * say (RFC-0072). Read and published; whether the word is one of the four is `lint`'s.
    */
   cardinality: string
+  /**
+   * Whether following this relationship is declared never to come back to the node it left
+   * (RFC-0089). `true` only when the edge writes `acyclic: true`; anything else is `false`.
+   */
+  acyclic: boolean
 }
 
 /**
@@ -179,6 +184,7 @@ export function parseClass(name: string, content: string): OntologyClass {
       direction: str(e.direction),
       description: str(e.description),
       cardinality: str(e.cardinality),
+      acyclic: e.acyclic === true,
     })),
     // A metric is a mapping with a non-empty `name`; every other key reads as absent when
     // missing or of the wrong shape, and nothing is validated (RFC-0071).
@@ -384,6 +390,8 @@ export function compileClassSchema(cls: OntologyClass): Record<string, unknown> 
       direction: e.direction,
       // Only when declared, so a class written before RFC-0072 compiles unchanged.
       ...(e.cardinality !== '' ? { cardinality: e.cardinality } : {}),
+      // The same for a declared loop-free relationship (RFC-0089 §2).
+      ...(e.acyclic ? { acyclic: true } : {}),
     }))
   }
   // An annotation like the edges (RFC-0071): a metric asks a question of the instances

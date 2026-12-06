@@ -120,3 +120,23 @@ def test_an_edge_cardinality_is_a_string_or_absent() -> None:
         "    target: memo\n",
     )
     assert [e.cardinality for e in cls.edges] == ["one", "", ""]
+
+
+def test_an_edge_is_acyclic_only_when_it_says_true() -> None:
+    """``acyclic`` is declared only by ``true``: ``false``, a string and absence are not."""
+    cls = parse_class(
+        "unit",
+        "edges:\n"
+        "  - relationship: requires\n"
+        "    target: unit\n"
+        "    acyclic: true\n"
+        "  - relationship: part-of\n"
+        "    target: course\n"
+        "    acyclic: false\n"
+        "  - relationship: amends\n"
+        "    target: unit\n"
+        "    acyclic: 'true'\n"
+        "  - relationship: notes\n"
+        "    target: memo\n",
+    )
+    assert [e.acyclic for e in cls.edges] == [True, False, False, False]
