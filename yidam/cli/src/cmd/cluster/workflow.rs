@@ -71,7 +71,16 @@ const GIT_SSH: &str =
 pub(super) fn run(o: &Overrides) -> Result<()> {
     let root = resolve_root(None)?;
     require_yidam_repo(&root)?;
-    print!("{}", generate(&root, o)?);
+    let s = resolve(&root, o)?;
+    print!("{}", generate(&s)?);
+    // Said on stderr too, so an operator who never reads the YAML still learns that a
+    // binding's record will not land from this workflow (#2326).
+    for k in &s.skipped {
+        eprintln!(
+            "warning: intersect/{} is not a step: {}. {}.",
+            k.name, k.why, k.instead
+        );
+    }
     Ok(())
 }
 
@@ -95,9 +104,9 @@ struct Settings {
     /// The `intersect/<name>` steps among `steps` whose binding has a dependency seat, so
     /// their pod may fetch a bundle the vault lacks by its lock url (#2286).
     fetching: BTreeSet<String>,
-    /// Each binding that is not a step, with why: a seat no pod can install. Its record lands
-    /// from a checkout, with `intersect run <name> --land`, and the header says so.
-    landed_by_hand: Vec<String>,
+    /// Each binding that is not a step: a seat no pod can install. The header names it, and
+    /// `run` warns on stderr (#2326).
+    skipped: Vec<super::intersect::Skipped>,
     names: Names,
     /// Every pod's bounds: `[cluster.pod]` over the compiled-in sizes.
     pod: Bounds,
@@ -325,7 +334,7 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
     let gathers = gathers(root);
     let intersections = super::intersect::intersections(root)?;
     let mut fetching = BTreeSet::new();
-    let mut landed_by_hand = Vec::new();
+    let mut skipped = Vec::new();
     let mut runnable = Vec::new();
     for name in &intersections {
         match super::intersect::on_a_cluster(root, name)? {
@@ -335,16 +344,26 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
                 }
                 runnable.push(name.clone());
             }
-            super::intersect::OnACluster::Cannot(why) => {
-                landed_by_hand.push(format!("{name}: {why}"));
+            super::intersect::OnACluster::Cannot(k) => {
+                skipped.push(k);
             }
         }
     }
     let intersections = runnable;
     if plan.is_empty() && gathers.is_empty() && intersections.is_empty() {
+        // A binding that is not a step is the likeliest surprise here, so each says why.
+        let why: String = skipped
+            .iter()
+            .map(|k| {
+                format!(
+                    "\n  intersect/{} is not a step: {}. {}.",
+                    k.name, k.why, k.instead
+                )
+            })
+            .collect();
         bail!(
             "{MANIFEST} declares no capabilities, .yidam/gathers/ holds no gather and \
-             .yidam/intersections/ no binding a pod can land, so there is no workflow to write"
+             .yidam/intersections/ no binding a pod can land, so there is no workflow to write{why}"
         );
     }
     super::builtin::refuse_shadowing(&plan)?;
@@ -432,7 +451,7 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
             .collect(),
         gathers,
         fetching,
-        landed_by_hand,
+        skipped,
         pod,
         step_pods,
         cleanup: Cleanup::builtin().over(&cfg.cluster.cleanup),
@@ -490,19 +509,18 @@ impl Settings {
     }
 }
 
-/// The manifest for the corpus at `root`, as text.
+/// The manifest `settings` describe, as text.
 ///
 /// The one-shot `Workflow` alone, or one document for each trigger asked for: the
 /// `CronWorkflow` for `--cron`, the `EventSource` and `Sensor` for `--on-push`. Both triggers
 /// submit the same admitted workflow, and its mutex keeps their runs apart.
-pub(super) fn generate(root: &Path, o: &Overrides) -> Result<String> {
-    let s = resolve(root, o)?;
+fn generate(s: &Settings) -> Result<String> {
     let mut docs = Vec::new();
     if let Some(schedule) = &s.cron {
         let mut y =
             String::from("apiVersion: argoproj.io/v1alpha1\nkind: CronWorkflow\nmetadata:\n");
         let _ = writeln!(y, "  name: yidam-{}", s.slug);
-        metadata(&mut y, &s);
+        metadata(&mut y, s);
         y.push_str("spec:\n");
         // The list form: Argo 3.6 reads `schedule` and `schedules` both, and 4.x refuses the
         // singular outright (#1237).
@@ -513,7 +531,7 @@ pub(super) fn generate(root: &Path, o: &Overrides) -> Result<String> {
         );
         y.push_str("  concurrencyPolicy: Forbid\n");
         y.push_str("  workflowSpec:\n");
-        y.push_str(&indent(&spec(&s), 4));
+        y.push_str(&indent(&spec(s), 4));
         docs.push(y);
     }
     if let Some(source) = s.on_push {
@@ -525,13 +543,13 @@ pub(super) fn generate(root: &Path, o: &Overrides) -> Result<String> {
             branch: &s.branch,
             events_account: &s.names.events_account,
             webhook_secret: &s.names.webhook_secret,
-            workflow: &workflow(&s),
+            workflow: &workflow(s),
         })?);
     }
     if docs.is_empty() {
-        docs.push(workflow(&s));
+        docs.push(workflow(s));
     }
-    Ok(header(&s) + &docs.join("---\n"))
+    Ok(header(s) + &docs.join("---\n"))
 }
 
 /// One run as a `Workflow`, named by `generateName` so each submission is a new object.
@@ -612,10 +630,11 @@ fn header(s: &Settings) -> String {
              # bundle by its lock url when the vault does not hold it.\n",
         );
     }
-    for why in &s.landed_by_hand {
+    for k in &s.skipped {
         let _ = writeln!(
             h,
-            "# not a step: intersect/{why}. Land it from a checkout with `intersect run --land`."
+            "# not a step: intersect/{}: {}. {}.",
+            k.name, k.why, k.instead
         );
     }
     if !s.gathers.is_empty() {
@@ -1354,7 +1373,7 @@ mod tests {
             steps: vec!["a".into(), "b".into()],
             gathers: vec![],
             fetching: BTreeSet::new(),
-            landed_by_hand: vec![],
+            skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),
@@ -1419,7 +1438,7 @@ mod tests {
             steps: vec!["a".into()],
             gathers: vec!["g".into()],
             fetching: BTreeSet::new(),
-            landed_by_hand: vec![],
+            skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),
@@ -1550,7 +1569,7 @@ mod tests {
             steps: vec!["a".into()],
             gathers: vec![],
             fetching: BTreeSet::new(),
-            landed_by_hand: vec![],
+            skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),
@@ -1596,7 +1615,7 @@ mod tests {
             steps: vec!["a".into()],
             gathers: vec!["units".into()],
             fetching: BTreeSet::new(),
-            landed_by_hand: vec![],
+            skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),
@@ -1720,7 +1739,7 @@ mod tests {
             steps: vec!["catalog-fetch".into(), "a".into()],
             gathers: vec!["units".into()],
             fetching: BTreeSet::new(),
-            landed_by_hand: vec![],
+            skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::from([("a".into(), Bounds::builtin())]),
@@ -1898,7 +1917,7 @@ mod tests {
             // Empty, so the fixture writes one template per call site: a fetching
             // intersection is a second world-reaching `step` template, as `catalog-fetch` is.
             fetching: BTreeSet::new(),
-            landed_by_hand: vec![],
+            skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::from([("b".into(), wide)]),
@@ -2297,7 +2316,7 @@ mod tests {
             steps: vec!["a".into()],
             gathers: vec![],
             fetching: BTreeSet::new(),
-            landed_by_hand: vec![],
+            skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
             step_pods: BTreeMap::new(),

@@ -46,9 +46,18 @@ but the gather's own nodes and receipts.
 Each binding in `.yidam/intersections/` adds one more step, `intersect/<name>`, after the last
 capability. It builds the binding's record at the pin, as `yidam intersect run <name> --land`
 would, and the lander lands it on the branch. The pod installs each dependency the binding
-reads. It takes the bundle from the vault, or from its lock url when the vault lacks it. A binding over a path
-dependency, live or pinned, is not a step, since no pod can install it. The workflow's header
-names it, and you land its record from a checkout with `--land`. The lander refuses an intersection commit
+reads. It takes the bundle from the vault, or from its lock url when the vault lacks it.
+
+A binding over a path dependency is never a step. A live path has no pin, so `--land` refuses
+it in a checkout too. A pinned path is built from a checkout of the path. Every pod starts
+from a clone of your remote alone. `cluster workflow` names each such binding in its header and
+warns on stderr, with what to do instead. A pinned path's record lands from a checkout with
+`--land`. A live path's lands nowhere until you pin it. To land either from a cluster run,
+depend on a fetched bundle instead ([RFC-0079, third
+amendment](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--path-dependencies-stay-off-a-cluster-2026-12-06)).
+`examples/cloud-inventory` is such a binding on purpose.
+
+The lander refuses an intersection commit
 that is not one `compute:` commit by `yidam intersect` writing that record alone. It refuses
 to re-parent one over a move that touched what the record rests on.
 

@@ -1046,7 +1046,8 @@ What it asks of this RFC's pods is below.
 - **`cluster step intersect/<name>`** clones the pin and installs each dependency seat from its
   lock, as `cluster ask` installs a peer: from the vault when `has` answers yes, otherwise from
   the lock `url`, checked against the lock's sha256 and then put in the vault. A pinned path
-  dependency has no bundle, so the pod refuses it. The pod then runs what `--land` runs, with
+  dependency has no bundle, so the pod refuses it, and `cluster workflow` makes no step of a
+  binding over a path dependency (RFC-0079's third amendment). The pod then runs what `--land` runs, with
   the same refusals, and writes the record through §7.1's detached writer. A pin that already
   holds those bytes builds nothing.
 - **`cluster land`** takes a step record named `intersect/<name>` as an intersection. The commit

@@ -41,6 +41,8 @@
   - **Landing from a cluster run (the second amendment).** `cluster step` accepts
     `intersect/<name>`, and `cluster land` lands what it builds. `cluster workflow` adds one
     step per binding. The record, the report and `derive check` do not change.
+  - **Path dependencies stay off a cluster (the third amendment).** `cluster workflow` warns on
+    stderr for each binding it does not make a step. Nothing else changes.
   - **The bump.** Minor for the CLI in each phase. A derived repository owes nothing on
     upgrade (Migration).
 - **Parent epic:** #2116 — this RFC is #2117, and specifies #2118 through #2124, one per phase
@@ -1231,7 +1233,8 @@ is decision 6's `null`.
 **What this does not decide.**
 
 - **A pinned path dependency on a cluster.** It would need the dependency's repository in
-  the pod. A host that wants cluster landing depends on a fetched bundle instead.
+  the pod. The [third amendment](#amendment--path-dependencies-stay-off-a-cluster-2026-12-06)
+  decides it: a host that wants cluster landing depends on a fetched bundle instead.
 - **The record beside other receipts.** Each step lands its own commit, so a record never
   shares one with a capability's receipt.
 
@@ -1240,3 +1243,50 @@ is decision 6's `null`.
 that writes anything but the record. The cluster suite lands a record from a pod, runs
 `--land` in a checkout of the branch and finds nothing to commit, and forges a commit for
 each row of decision 3's table.
+
+## Amendment — path dependencies stay off a cluster (2026-12-06)
+
+The second amendment left a binding over a path dependency out of a cluster run, and left
+open whether it should stay out (#2326). This amendment keeps it out. It changes no record,
+no step and no refusal. It decides what a host depends on when it wants cluster landing, and
+how a skipped binding is said.
+
+**1. A path dependency is never a cluster step, live or pinned.** A live path is a working
+tree, and a working tree is not a pin. `--land` refuses it in a checkout. A pod would have to
+pin it at dispatch, and its record would then name a pin `--land` never could, which breaks
+the second amendment's falsifier. A pinned path is materialised from a checkout of the path at
+`rev`. Every cluster task starts from a clone of the host's remote alone, `cluster pin`
+included, so no task has that checkout.
+
+**2. A host that wants cluster landing depends on a fetched bundle.** `yidam tonpa add <url>`
+or `org/repo` locks one. The pod installs it from the vault or its lock url, as the second
+amendment's decision 2 says.
+
+**3. The skip is said twice.** The workflow's header names each skipped binding, and
+`cluster workflow` prints the same line on stderr. Each says why and what to do instead:
+
+| the seat | what to do instead |
+|---|---|
+| a live path dependency | pin it, so `--land` lands the record from a checkout, or depend on a fetched bundle |
+| a pinned path dependency | land the record from a checkout with `--land`, or depend on a fetched bundle |
+| a dependency the lock does not name | run `yidam tonpa install` |
+
+When a skipped binding was the only work, `cluster workflow` refuses to write an empty
+workflow, and the refusal carries the same lines.
+
+**4. `examples/cloud-inventory` stays a live path.** Its `controls` binding reads
+`fleet-controls` where it sits, which keeps the walkthrough re-runnable. It is the worked
+example of the skip, and the cluster suite holds its header line and its warning.
+
+**Alternatives considered.**
+
+- **A second remote the pod may read.** Each path dependency would need its own read
+  credential and egress rule, for a seat a fetched bundle already serves.
+- **Seeding the vault from a checkout.** A pinned path is locked by a digest of its
+  materialised tree, so a host-side command could put that tree in the vault under the digest.
+  That is a new command, and a run whose host forgot to run it fails in the pod.
+- **Pinning a live path at dispatch.** Decision 1 rejects it: the record would differ from
+  `--land`'s.
+
+**Falsifier.** This amendment is wrong if a host needs a record over a path dependency to land
+from a cluster run, and a fetched bundle of that dependency cannot give it.
