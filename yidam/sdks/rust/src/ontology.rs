@@ -386,8 +386,7 @@ pub fn parse_class(name: &str, content: &str) -> Result<OntologyClass, ClassPars
                     direction: str_of(e, "direction"),
                     description: str_of(e, "description"),
                     cardinality: str_of(e, "cardinality"),
-                    acyclic: e.get("acyclic").and_then(crate::yaml::Value::as_bool)
-                        == Some(true),
+                    acyclic: e.get("acyclic").and_then(crate::yaml::Value::as_bool) == Some(true),
                 })
                 .collect()
         })
