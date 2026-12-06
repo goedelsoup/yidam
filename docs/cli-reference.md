@@ -1282,6 +1282,9 @@ sha and the bundle's digest. Everything downstream reads the pin, never the remo
 and its record carries `{sha, class, verb, receipt, bundle}`. The command has no `--remote` and
 no `--branch`. That is the point of it, and a test holds it.
 Its `--image` is the reference the pod started from. The receipt records it only when it pins a digest.
+Named `intersect/<binding>`, it builds that binding's landed record instead, with the refusals
+of `intersect run --land`. It installs each dependency the binding reads from the vault, or from
+its lock url. The lander lands that record on the branch and nothing else (RFC-0026 §8.2).
 
 **`land`** reads a step record and verifies the bundle. It reads the class off the commit, not
 off the record. Then it pushes the commit to `main` or to `propose/<input>`, with

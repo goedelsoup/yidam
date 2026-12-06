@@ -20,13 +20,14 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
-use super::{evaluate_binding, print_run, Basis, FileRow, Gap, NormRow, RunReport};
-use crate::cmd::operational::{Who, Writer};
+use super::{evaluate_binding, print_run, Basis, FileRow, Gap, NormRow, RunReport, Seats};
+use crate::cmd::operational::{Commit, Who, Writer};
 use crate::derive::{Package, PackageFile};
 use crate::report::Format;
 
-/// Who a landed record is authored by: the command, not the person at the keyboard.
-const WHO: Who<'static> = ("yidam intersect", "intersect@yidam");
+/// Who a landed record is authored by: the command, not the person at the keyboard. The
+/// cluster lander holds a pod's record to it (#2286).
+pub(crate) const WHO: Who<'static> = ("yidam intersect", "intersect@yidam");
 
 /// The pointers a `[[derive.records]]` mapping reads a landed record through. The read-back
 /// uses them, and so does the mapping this command prints.
@@ -66,7 +67,7 @@ struct Row<'a> {
 }
 
 /// Where a binding's record is kept.
-fn record_path(name: &str) -> String {
+pub(crate) fn record_path(name: &str) -> String {
     format!(".yidam/runs/intersect/{name}/record.json")
 }
 
@@ -110,23 +111,35 @@ fn require_pinned_seat(root: &Path, seat: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The record names files by what `HEAD` holds, so each must be what `HEAD` holds.
-fn require_committed(
-    root: &Path,
-    binding: &str,
-    local_subject: bool,
-    local_roles: &[String],
-) -> Result<()> {
+/// Every path a record's rows rest on in this repository, as `git status` and `ls-tree` take
+/// them: the binding, the dependency declaration and its lock, each local role, and the
+/// corpus when any seat is local.
+///
+/// `--land` refuses while any of them differs from `HEAD`, and the cluster lander moves a
+/// pod's record onto a tip that moved only when none of them did between the two (#2286).
+pub(crate) fn held_paths(binding: &str, seats: &Seats) -> Vec<String> {
     let mut paths = vec![
         binding.to_string(),
         ".yidam/tonpa.toml".to_string(),
         ".yidam/tonpa/tonpa.lock".to_string(),
     ];
-    paths.extend(local_roles.iter().cloned());
-    if local_subject || !local_roles.is_empty() {
+    let local_roles: Vec<String> = seats
+        .layers
+        .iter()
+        .filter(|(corpus, _)| corpus == ".")
+        .map(|(_, role)| format!(".yidam/roles/{role}"))
+        .collect();
+    let local = seats.subject == "." || !local_roles.is_empty();
+    paths.extend(local_roles);
+    if local {
         paths.push(".yidam/corpus".to_string());
     }
-    let dirty = crate::cmd::operational::dirty(root, &paths)?;
+    paths
+}
+
+/// The record names files by what `HEAD` holds, so each must be what `HEAD` holds.
+fn require_committed(root: &Path, held: &[String]) -> Result<()> {
+    let dirty = crate::cmd::operational::dirty(root, held)?;
     if dirty.is_empty() {
         return Ok(());
     }
@@ -271,14 +284,43 @@ fn mapped(root: &Path, path: &str) -> Result<bool> {
     }))
 }
 
-fn commit(root: &Path, report: &RunReport, path: &str, text: String) -> Result<Landed> {
-    let file = root.join(path);
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+/// A record built, read back and ready to commit: what [`prepare`] hands a writer.
+pub(crate) struct Prepared {
+    pub report: RunReport,
+    /// The record, from the repository's root.
+    pub path: String,
+    pub text: String,
+    pub subject: String,
+    pub body: String,
+}
+
+/// Commit `p`'s record through `writer`: the working tree on a laptop, a detached index in a
+/// cluster pod (#2286). `None` when the record already held these bytes.
+pub(crate) fn commit_with(
+    root: &Path,
+    writer: &mut Writer,
+    p: &Prepared,
+) -> Result<Option<Commit>> {
+    if matches!(writer, Writer::WorkingTree) {
+        let file = root.join(&p.path);
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
     }
-    let name = &report.intersection;
+    writer.commit(
+        root,
+        WHO,
+        &p.subject,
+        &p.body,
+        &[(p.path.clone(), p.text.clone())],
+    )
+}
+
+/// The commit's subject and body: how many rows, and every seat at its pin.
+fn message(report: &RunReport) -> (String, String) {
     let subject = format!(
-        "compute: intersect {name} — {} row(s) landed",
+        "compute: intersect {} — {} row(s) landed",
+        report.intersection,
         report.norms.len()
     );
     let mut body = vec![format!(
@@ -291,13 +333,7 @@ fn commit(root: &Path, report: &RunReport, path: &str, text: String) -> Result<L
             layer.corpus, layer.role, layer.pin
         )
     }));
-    let body = body.join("\n");
-    let commit =
-        Writer::WorkingTree.commit(root, WHO, &subject, &body, &[(path.to_string(), text)])?;
-    Ok(Landed {
-        path: path.to_string(),
-        commit: commit.map(|c| c.sha),
-    })
+    (subject, body.join("\n"))
 }
 
 fn print_landed(report: &RunReport, mapped: bool) {
@@ -327,18 +363,19 @@ fn print_landed(report: &RunReport, mapped: bool) {
     }
 }
 
-/// `yidam intersect run <name> --land`.
-pub(super) fn run(root: &Path, name: &str, format: Format) -> Result<()> {
+/// Evaluate `name` and build its record, refusing everything `--land` refuses: a seat that
+/// is not pinned, a held file that differs from `HEAD`, a run with a row missing, and bytes
+/// `derive check` would not read back. Writes nothing.
+///
+/// A cluster pod calls this in a clone at the pin it was dispatched at, so "local at `HEAD`"
+/// is that commit there (#2286).
+pub(crate) fn prepare(root: &Path, name: &str) -> Result<Prepared> {
     crate::projection::refuse_if_projection(root, "intersect run --land")?;
     // The name becomes a directory under `.yidam/runs/intersect/`, so it is one plain segment.
-    let mut parts = Path::new(name).components();
-    if !matches!(
-        (parts.next(), parts.next()),
-        (Some(std::path::Component::Normal(_)), None)
-    ) {
+    if !one_segment(name) {
         bail!("`{name}` is not a binding's name: --land takes one name, with no `/` in it");
     }
-    let (mut report, basis) = evaluate_binding(root, name)?;
+    let (report, basis) = evaluate_binding(root, name)?;
 
     let local_subject = report.subject.corpus == ".";
     if !local_subject {
@@ -346,23 +383,55 @@ pub(super) fn run(root: &Path, name: &str, format: Format) -> Result<()> {
     }
     // The host as a layer is local, as the host as the subject is: what it read is held to
     // `HEAD` below, not to a pin.
-    let mut local_roles = Vec::new();
     for layer in &report.layers {
-        match layer.corpus.as_str() {
-            "." => local_roles.push(format!(".yidam/roles/{}", layer.role)),
-            corpus => require_pinned_seat(root, "layer", corpus)?,
+        if layer.corpus != "." {
+            require_pinned_seat(root, "layer", &layer.corpus)?;
         }
     }
-    require_committed(root, &basis.binding.path, local_subject, &local_roles)?;
+    let seats = Seats {
+        subject: report.subject.corpus.clone(),
+        layers: report
+            .layers
+            .iter()
+            .map(|l| (l.corpus.clone(), l.role.clone()))
+            .collect(),
+    };
+    require_committed(root, &held_paths(&basis.binding.path, &seats))?;
     require_whole(&report)?;
 
     let path = record_path(name);
     let text = build(root, &report, &basis)?;
     read_back(root, &path, &text)?;
-    // Read before the commit, so a config that does not load stops the landing whole.
-    let mapped = mapped(root, &path)?;
-    report.landed = Some(commit(root, &report, &path, text)?);
+    let (subject, body) = message(&report);
+    Ok(Prepared {
+        report,
+        path,
+        text,
+        subject,
+        body,
+    })
+}
 
+/// Whether `name` is one plain path segment, as a binding's record directory must be.
+pub(crate) fn one_segment(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!(
+        (parts.next(), parts.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    )
+}
+
+/// `yidam intersect run <name> --land`.
+pub(super) fn run(root: &Path, name: &str, format: Format) -> Result<()> {
+    let prepared = prepare(root, name)?;
+    // Read before the commit, so a config that does not load stops the landing whole.
+    let mapped = mapped(root, &prepared.path)?;
+    let commit = commit_with(root, &mut Writer::WorkingTree, &prepared)?;
+    let mut report = prepared.report;
+    report.landed = Some(Landed {
+        path: prepared.path,
+        commit: commit.map(|c| c.sha),
+    });
     crate::report::finish(root, format, report, |r| print_landed(r, mapped))
 }
 

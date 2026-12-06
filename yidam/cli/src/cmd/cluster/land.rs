@@ -40,7 +40,7 @@ use super::{
     bundle, clone_branch_as, deliver, pin, read_step_output, Landed, RemoteArgs, StepOutput,
     VaultArgs, CONTRACT_VERSION,
 };
-use crate::capabilities::{Capability, MANIFEST};
+use crate::capabilities::MANIFEST;
 use crate::cmd::propose::write::{branch_for, commit_tree, git, short_of, TempIndex};
 use crate::cmd::run::exec::Scratch;
 use crate::cmd::run::{AUTHOR_EMAIL, AUTHOR_NAME};
@@ -190,6 +190,9 @@ pub(super) fn land_in(
     if let Some(name) = claim.step.strip_prefix("gather/") {
         return land_gather(root, scratch, claim, name, sha, remote, push, store);
     }
+    if let Some(name) = claim.step.strip_prefix(super::intersect::PREFIX) {
+        return land_intersect(root, scratch, claim, name, sha, remote, push, store);
+    }
 
     // ── what the commit says about itself, which is what decides ──────────────
     let subject = git(root, None, &["log", "-1", "--format=%s", sha], None)?;
@@ -244,7 +247,13 @@ pub(super) fn land_in(
         let wanted_parent = tip.clone().unwrap_or_else(|| claim.input.clone());
         let candidate_parent = git(root, None, &["rev-parse", &format!("{candidate}^")], None)?;
         if candidate_parent != wanted_parent {
-            match reparent(root, &candidate, &wanted_parent, cap, &claim.step)? {
+            let reads = |path: &str| {
+                path == MANIFEST
+                    || path == ".yidam/config.toml"
+                    || cap.reads.iter().any(|g| crate::kuten::glob_covers(g, path))
+            };
+            let who = (AUTHOR_NAME, AUTHOR_EMAIL);
+            match reparent(root, &candidate, &wanted_parent, &reads, who, &claim.step)? {
                 Some(moved) => candidate = moved,
                 // The tip already holds this result: an earlier attempt landed it and this
                 // record was handed to the lander twice, or the same proposal was made on two
@@ -468,6 +477,176 @@ fn land_gather(
     })
 }
 
+/// Land an intersection's record on the branch, as `intersect run --land` would have (#2286).
+///
+/// The pod built one commit on the pin; what the lander holds it to is what `--land` writes,
+/// read off the commit and never off the record:
+///
+/// - exactly one commit, whose parent is the pin;
+/// - a `compute:` subject, authored by `yidam intersect`;
+/// - one path added or changed, and that path is this binding's record.
+///
+/// It goes to the branch, since `compute:` is operational. When the branch moved since the
+/// pin, the commit is rebuilt on the tip only if nothing the record rests on moved with it —
+/// the binding as the pin holds it says what that is, by [`held_paths`]. A record whose
+/// inputs moved would be stale the moment it landed, so nothing lands and the next run
+/// builds it again.
+///
+/// [`held_paths`]: crate::cmd::intersect::land::held_paths
+#[allow(clippy::too_many_arguments)]
+fn land_intersect(
+    root: &Path,
+    scratch: &Path,
+    claim: &StepOutput,
+    name: &str,
+    sha: &str,
+    remote: &RemoteArgs,
+    push: &PushAuth,
+    store: &dyn Store,
+) -> Result<Landed> {
+    use crate::cmd::intersect::land::{held_paths, one_segment, record_path, WHO};
+    let refuse = |why: String| -> Result<Landed> {
+        bail!("{why}\n  An intersection lands its record and nothing else; nothing was landed.")
+    };
+    if !one_segment(name) {
+        return refuse(format!("`{}` is not an intersection step", claim.step));
+    }
+    let record = record_path(name);
+    if claim.receipt != record {
+        return refuse(format!(
+            "the step record names {} and `{}` keeps its record at {record}",
+            claim.receipt, claim.step
+        ));
+    }
+    let parents = git(root, None, &["rev-list", "--parents", "-n", "1", sha], None)?;
+    let parents: Vec<&str> = parents.split_whitespace().skip(1).collect();
+    if parents != [claim.input.as_str()] {
+        return refuse(format!(
+            "the commit's parents are {} and the step record says it ran against {}; an \
+             intersection is one commit on its pin",
+            match parents.is_empty() {
+                true => "none".to_string(),
+                false => parents.join(", "),
+            },
+            claim.input
+        ));
+    }
+    let subject = git(root, None, &["log", "-1", "--format=%s", sha], None)?;
+    let event = yidam_core::git::classify_commit(sha, &subject);
+    if event.verb != "compute" || claim.class != "operational" {
+        let class = format!("{:?}", event.kind).to_lowercase();
+        return refuse(format!(
+            "the commit is `{}:` ({class}) — its subject is `{subject}` — and the step record \
+             says `{}`; an intersection's record is a `compute:` commit",
+            event.verb, claim.class
+        ));
+    }
+    let author = git(root, None, &["log", "-1", "--format=%an <%ae>", sha], None)?;
+    if author != format!("{} <{}>", WHO.0, WHO.1) {
+        return refuse(format!(
+            "the commit is authored by {author}, and a landed record is authored by `{}`",
+            WHO.0
+        ));
+    }
+    let changed = git(
+        root,
+        None,
+        &["diff-tree", "-r", "--name-status", &claim.input, sha],
+        None,
+    )?;
+    let changed: Vec<&str> = changed.lines().filter(|l| !l.is_empty()).collect();
+    let only_the_record = matches!(
+        changed.as_slice(),
+        [line] if line.split_once('\t').is_some_and(|(status, path)| {
+            matches!(status, "A" | "M") && path == record
+        })
+    );
+    if !only_the_record {
+        return refuse(format!(
+            "the commit writes {}, and `{}` writes {record} alone",
+            match changed.is_empty() {
+                true => "nothing".to_string(),
+                false => changed
+                    .iter()
+                    .map(|l| format!("`{}`", l.replace('\t', " ")))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            },
+            claim.step
+        ));
+    }
+
+    // What the record rests on, as the binding at the pin names it.
+    let binding = crate::cmd::intersect::binding_file(name);
+    let text = git(
+        root,
+        None,
+        &["show", &format!("{}:{binding}", claim.input)],
+        None,
+    )
+    .with_context(|| format!("reading {binding} at the pin {}", claim.input))?;
+    let seats = crate::cmd::intersect::Seats::of(&binding, &text)?;
+    let held = held_paths(&binding, &seats);
+    let reads = |path: &str| {
+        held.iter().any(|h| {
+            path == h
+                || path
+                    .strip_prefix(h.as_str())
+                    .is_some_and(|r| r.starts_with('/'))
+        })
+    };
+
+    let target = remote.branch.clone();
+    let mut candidate = sha.to_string();
+    let mut reparented = false;
+    let mut attempts = 0;
+    let landed = loop {
+        attempts += 1;
+        let tip = remote_tip(root, &target, push)?;
+        let wanted_parent = tip.clone().unwrap_or_else(|| claim.input.clone());
+        let candidate_parent = git(root, None, &["rev-parse", &format!("{candidate}^")], None)?;
+        if candidate_parent != wanted_parent {
+            match reparent(root, &candidate, &wanted_parent, &reads, WHO, &claim.step)? {
+                Some(moved) => candidate = moved,
+                // The tip already holds these bytes: another landing of this record got there.
+                None => break None,
+            }
+            reparented = true;
+        }
+        let out = push
+            .git(root)
+            .args(["push", "-q", "origin"])
+            .arg(format!("{candidate}:refs/heads/{target}"))
+            .arg(format!(
+                "--force-with-lease=refs/heads/{target}:{}",
+                tip.as_deref().unwrap_or("")
+            ))
+            .output()?;
+        if out.status.success() {
+            break Some(candidate.clone());
+        }
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if attempts < ATTEMPTS && lost_the_race(&stderr) {
+            continue;
+        }
+        bail!(
+            "the lander could not write refs/heads/{target} on {}:\n{stderr}",
+            remote.remote
+        );
+    };
+    let next = next_pin(root, &remote.branch, push, store, scratch)?;
+    Ok(Landed {
+        format_version: CONTRACT_VERSION,
+        step: claim.step.clone(),
+        landed,
+        target: Some(target),
+        class: "operational".to_string(),
+        reparented,
+        attempts,
+        next,
+    })
+}
+
 /// The remote's tip of `refs/heads/<name>`, fetched so its objects are here, or `None`.
 fn remote_tip(root: &Path, name: &str, push: &PushAuth) -> Result<Option<String>> {
     let out = push
@@ -504,17 +683,20 @@ fn remote_tip(root: &Path, name: &str, push: &PushAuth) -> Result<Option<String>
 /// Not a merge and not a rebase: the commit's changed paths are applied as blobs onto the new
 /// parent's tree, with the same message and the same author, which is what the step would
 /// have produced had it been pinned there — **provided its inputs are the same there**. That
-/// proviso is checked first, over the declaration's `reads` plus the manifest and config,
-/// which are the three things the receipt's input state is a digest of.
+/// proviso is checked first, over every path `reads` admits: for a capability, the
+/// declaration's `reads` plus the manifest and config, which are the three things the
+/// receipt's input state is a digest of; for an intersection, what its record rests on.
+/// `who` authors the rebuilt commit.
 pub(super) fn reparent(
     root: &Path,
     sha: &str,
     new_parent: &str,
-    cap: &Capability,
+    reads: &dyn Fn(&str) -> bool,
+    who: crate::cmd::operational::Who,
     step: &str,
 ) -> Result<Option<String>> {
     let old_parent = git(root, None, &["rev-parse", &format!("{sha}^")], None)?;
-    if read_set(root, &old_parent, cap)? != read_set(root, new_parent, cap)? {
+    if read_set(root, &old_parent, reads)? != read_set(root, new_parent, reads)? {
         bail!(
             "refs moved under `{step}`: {} → {} touched what it reads, so its result does not \
              hold there.\n  \
@@ -586,28 +768,22 @@ pub(super) fn reparent(
         return Ok(None);
     }
     let message = git(root, None, &["log", "-1", "--format=%B", sha], None)?;
-    commit_tree(
-        root,
-        &tree,
-        new_parent,
-        &message,
-        (AUTHOR_NAME, AUTHOR_EMAIL),
-    )
-    .map(Some)
+    commit_tree(root, &tree, new_parent, &message, who).map(Some)
 }
 
-/// Every `(path, blob)` at `commit` that the step's input state is computed over.
-fn read_set(root: &Path, commit: &str, cap: &Capability) -> Result<BTreeSet<(String, String)>> {
+/// Every `(path, blob)` at `commit` that `reads` admits: what the step's result is a function of.
+fn read_set(
+    root: &Path,
+    commit: &str,
+    reads: &dyn Fn(&str) -> bool,
+) -> Result<BTreeSet<(String, String)>> {
     let listing = git(root, None, &["ls-tree", "-r", "--full-tree", commit], None)?;
     Ok(listing
         .lines()
         .filter_map(|l| {
             let (meta, path) = l.split_once('\t')?;
             let blob = meta.split(' ').nth(2)?;
-            let read = path == MANIFEST
-                || path == ".yidam/config.toml"
-                || cap.reads.iter().any(|g| crate::kuten::glob_covers(g, path));
-            read.then(|| (path.to_string(), blob.to_string()))
+            reads(path).then(|| (path.to_string(), blob.to_string()))
         })
         .collect())
 }

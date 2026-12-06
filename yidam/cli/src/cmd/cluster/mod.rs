@@ -59,6 +59,7 @@ mod bundle;
 mod egress;
 pub mod gather;
 pub mod github_app;
+pub mod intersect;
 pub mod land;
 pub mod on_push;
 pub mod pin;
@@ -185,7 +186,8 @@ pub enum ClusterCommand {
     /// runs in holds no credential for one: what it emits is a sha, and a sha is not a
     /// permission.
     Step {
-        /// The capability to invoke, as `.yidam/capabilities.toml` names it
+        /// The capability to invoke, as `.yidam/capabilities.toml` names it, or
+        /// `intersect/<binding>` to build that binding's landed record
         name: String,
         /// The vault digest of the bundle to run against — a `pin` or a `land` wrote it
         #[arg(long, value_name = "DIGEST")]
