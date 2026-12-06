@@ -252,40 +252,51 @@ the corpus at the pin.
 
 Deliberately narrow: **readable and searchable, never an edge target.**
 
-**Keyword retrieval spans dependencies.** `serve --mcp`'s `retrieve` returns foreign nodes
-alongside local ones whenever it is answering from keyword search — which is every call in
-the default build, and every call in any build over a corpus with no index. Each result
-carries an `origin` field: the package name for a foreign node, and `null` for a local one.
-`null` rather than absent, so a client testing the key never has to distinguish "this node
-is local" from "this server is old and never said."
+**Retrieval spans dependencies, on both arms.** `serve --mcp`'s `retrieve` and
+`yidam retrieve` return a dependency's nodes alongside local ones. Each result carries an
+`origin` field: the package name for a dependency's node, and `null` for a local one. `null`
+rather than absent, so a client testing the key never has to distinguish "this node is local"
+from "this server is old and never said."
 
-**Vector retrieval does not.** `yidam embed` reads `.yidam/corpus/` and `.yidam/catalog/`
-and nothing else, so an index holds this repository's own nodes, and a vector result carries
-no `origin` at all. On a composed corpus, `degraded: true` is therefore the **more complete**
-search — the one arm that sees the whole of what is installed.
+Keyword search reads every installed dependency's nodes as it reads this corpus's.
+`yidam embed` writes one record for each of them under `.yidam/embeddings/_tonpa/<pkg>/`, and
+`yidam index-build` writes their rows to `.yidam/index/tonpa.arrow`, beside `corpus.arrow`.
+The text of each is composed under the dependency's own `ontology.yml` and class
+declarations. Its keyword row is read under the same ones. Where both arms find a node they fuse
+into one result.
 
-It carries an `id`, and this page said otherwise for three contract versions. That was fixed
-in #425. The vector arm resolves each row through the same `find_node` `get_node` uses. What
-it does not carry is `origin`. That is the claim that still holds.
+The index learns of a dependency at the next `yidam embed && yidam index-build`. One installed
+since the last build answers on the keyword arm alone until then. One removed stops answering
+at once. A row is searched only while its package is installed, whatever the index still holds.
+`yidam status` and `yidam doctor` do not yet report a dependency's rows as behind (#2349).
 
-That is a gap, not a rule. Everything else in this section is an argued boundary — a
-foreign node may be read and never cited — and that boundary holds under either retrieval
-path. Nothing in it implies search should get *narrower* when an index is present.
+**`[index] merge_imported_index = false` keeps the index to this corpus.**
+[It is set in `tonpa.toml`](configuration.md#yidamtonpatoml). `embed` then writes
+no dependency records and removes the ones it wrote before. `retrieve` stops ranking the
+rows an index already holds, without waiting for a rebuild. Keyword search still spans the
+dependencies.
 
-The history is plain enough: both arms shipped together, and dependency-spanning was added
-to only one of them, by the change that made an installed bundle readable at all. That
-change's own opening line was that `tonpa` fetched a corpus and *nothing* read it — "not
-`serve --mcp`, not `graph`, not `neighbors`, not the index". It repaired the first of those
-and left the last. So until the embedding step learns about `.yidam/tonpa/`, a
-dependency-aware agent should know which arm it is talking to. The handshake's
-`retrieve.vector` says, before the first query.
+**What is published is this corpus's alone.** `yidam bundle`, `yidam index-push` and
+`yidam export --format sqlite` read `corpus.arrow` and never `tonpa.arrow`. A bundle does not
+redistribute a dependency's text, and a remote index holds none of its rows. So a corpus with
+`[index.remote]` declared ranks its own rows by meaning, and no dependency's.
+`yidam vault push --index` stores the index directory whole, dependency rows included. A
+vault restores this repository's own build to another checkout of it, and is not a release.
+
+**A `where` is asked of each corpus in that corpus's own terms.** A predicate over a property
+is checked against the dependency's ontology for the dependency's rows. A dependency that
+does not declare the property contributes no row, on either arm.
 
 **A shared vector index is a different reach, and it is not this one.** Several corpora may
 push to one remote index, and `retrieve`'s `corpora` argument searches across them (#835).
 That is not dependency spanning. A corpus sharing an index is not installed here. Its rows
 carry a `corpus` field and an identifier, and `get_node` can fetch neither. Two reaches, two
-sets of fields. The gap above is unchanged: the embedding step still does not read
-`.yidam/tonpa/`.
+sets of fields.
+
+**An anchored `query --across` is still refused.** `class~"text"` enters a query by
+similarity. The anchor is resolved once, against this repository's nodes. `--across`
+runs the query once for each corpus, so the two do not compose yet (#2348). Enter at the
+class and filter with a predicate, or drop `--across`.
 
 **Foreign ids are qualified.** A dependency's node is `pkg::class/name`, and `get_node`
 accepts that form. An id a client is shown and cannot then fetch is a worse affordance than
@@ -302,11 +313,8 @@ every corpus metric in every derived repository meaningless.
 
 > **Both halves are in the same build.** `serve --mcp` used to need `--features index`
 > while `tonpa` was in the light default set, so the binary that could fetch a dependency
-> was not the binary that could read one. It is now — and note which way round that landed:
-> keyword retrieval is the arm that spans dependencies, and semantic retrieval answers over the
-> local index only. The default build carries both, so a corpus **with** an index trades that
-> reach for semantic ranking, and one without keeps it.
-> [mcp-server.md](mcp-server.md) says what an agent should do with `origin`.
+> was not the binary that could read one. It is now, and both retrieval arms read what it
+> fetched. [mcp-server.md](mcp-server.md) says what an agent should do with `origin`.
 
 > **Worked example.** `examples/journalism/` declares `examples/property/` as a path
 > dependency and asks its pre-publication question across both — see
@@ -346,12 +354,10 @@ fetch already worked.
 Guidance for an agent; see also
 [`prelude/guidelines/agent-conduct.md`](../yidam/prelude/guidelines/agent-conduct.md).
 
-**Check `origin` on every retrieval result — and know when there is none to check.** A
-result with a non-null `origin` is not this corpus's claim: it was settled by another
-sangha, under another ontology, and this repository's constitution never governed it. A
-result with no `origin` key at all is a vector result, which means the search never looked
-outside this corpus; absent is not the same as `null`, and treating it as such is how a
-foreign node would get read as a local one. `get_node` answers with `origin` either way.
+**Check `origin` on every retrieval result.** A result with a non-null `origin` is not this
+corpus's claim: it was settled by another sangha, under another ontology, and this
+repository's constitution never governed it. The key is on every result, from either arm,
+and `get_node` answers with it too.
 
 **You may reason from a foreign node. You may not cite it as though it were local.** Put
 what you took from it in a local node, in this corpus's own terms, tagged at this corpus's

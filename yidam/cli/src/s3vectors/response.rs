@@ -263,6 +263,9 @@ pub fn decode_query(corpora: &Corpora, body: &Value) -> Result<Page, String> {
             // Never carried: the push writes no `properties` metadata, by decision — see
             // `index_push::to_vectors`. A `where` against this backend is refused upstream.
             properties: None,
+            // Nor this: the push sends this corpus's rows and never a dependency's, so no row
+            // in the bucket belongs to a package installed here (#2333).
+            origin: None,
         });
     }
 
@@ -601,6 +604,7 @@ mod tests {
             truncated: false,
             corpus: None,
             properties: None,
+            origin: None,
         }
     }
 

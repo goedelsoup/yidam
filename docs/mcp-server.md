@@ -44,9 +44,9 @@ Inside a yidam checkout, `mise install && mise run yidam-build` provisions the t
 installs a `--features full` binary into `.local/bin`.
 
 > Worth knowing what the fallback is, because it is not a stub. Keyword retrieval spans
-> installed dependencies, labels each result with its `origin`, and qualifies foreign ids —
-> which the vector path does not do. See §4. It is lexical rather than semantic, and that is
-> the whole of the difference.
+> installed dependencies, labels each result with its `origin`, and qualifies foreign ids,
+> as the vector path does. See §4. It is lexical rather than semantic, and that is the whole
+> of the difference.
 
 ---
 
@@ -892,7 +892,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.48.0",
+{"contract": "0.49.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
@@ -984,19 +984,20 @@ message beside it.
 
 `yidam index-status` says whether an index exists and how stale it is.
 
-**`origin`, on a degraded result and on every `get_node`.** Once a dependency is installed with
-`tonpa`, the keyword path spans it. Results carry `id` and `origin`: the package name for a
+**`origin`, on every result and on every `get_node`.** Once a dependency is installed with
+`tonpa`, `retrieve` spans it. Results carry `id` and `origin`: the package name for a
 foreign node, `null` for a local one. It is `null` rather than absent. A client testing the key
 never has to distinguish "local" from "an older server that never said." A foreign id is qualified
 as `pkg::class/name`, and `get_node` accepts that form and answers with `origin` either way.
 
-**The vector path does not span dependencies.** `yidam embed` gathers text from `.yidam/corpus/`
-and `.yidam/catalog/` and nowhere else. So the index `index-build` writes holds this repository's
-own nodes. An indexed `retrieve` returns local results carrying no `origin`. Note that absent is
-not `null` here. A key that is missing means the search never looked outside this corpus. That is
-a different fact from a node being local. On a composed corpus, `degraded: true` is currently the
-*more* complete search. [sharing-derivations.md](sharing-derivations.md) has the history and why
-this is a gap rather than a boundary.
+**Both arms span dependencies.** `yidam embed` and `yidam index-build` put each installed
+dependency's nodes in the local index, in `.yidam/index/tonpa.arrow`. An indexed `retrieve`
+ranks them with this corpus's and fuses each with its keyword row. A dependency installed
+since the last build answers on the keyword arm alone until the index is rebuilt. A remote
+index holds no dependency rows, because `index-push` sends this corpus's alone.
+`[index] merge_imported_index = false` in `tonpa.toml` keeps the local index to this corpus.
+[sharing-derivations.md](sharing-derivations.md#what-changes-once-a-dependency-is-installed)
+has the detail.
 
 **`id` is on both arms, and used not to be.** This paragraph read "carrying neither `id` nor
 `origin`" and stated the two absences as one fact. They are not one fact. A local node has an id
@@ -1004,8 +1005,10 @@ under either arm, and the vector path simply did not emit it. So `retrieve` foun
 `get_node` could not be handed them. That was on the arm a corpus gets *for having built an
 index*. The degraded keyword path was the followable one. Fixed in #425. The vector arm resolves
 each row through the same `find_node` that `get_node` resolves with. An id it hands back is
-therefore an id that fetches, by construction. It is `null` rather than absent for a row that
-resolves to no node. That is a catalog source, or an index built before a file moved.
+therefore an id that fetches, by construction. A dependency's row is resolved against that
+package's nodes, never by path against this corpus's. A local node of the same name cannot
+answer for it. An id is `null` rather than absent for a row that resolves to no node. That is
+a catalog source, or an index built before a file moved.
 
 **An agent reading a foreign node is reading someone else's claim.** It is evidence to consult,
 not a commitment this repository has made — and it may never be an edge target. `neighbors`

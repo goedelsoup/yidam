@@ -263,6 +263,7 @@ mod tests {
             passage: 0,
             vector: vec![0.5, -0.5],
             properties: None,
+            origin: None,
         }
     }
 

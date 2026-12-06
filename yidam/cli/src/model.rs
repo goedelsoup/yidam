@@ -90,6 +90,11 @@ pub struct RoleFile {
 pub struct IndexData {
     /// Raw Arrow IPC bytes — written verbatim to `index/corpus.arrow` in the bundle.
     pub arrow_ipc: Vec<u8>,
+    /// The bytes of `index/tonpa.arrow`, the rows of installed dependencies, when
+    /// `index-build` wrote one (#2333). Decoded by [`dependency_rows`] and by nothing that
+    /// publishes: a bundle, a push and an export carry [`Self::arrow_ipc`], this corpus's
+    /// rows, and never these.
+    pub tonpa_ipc: Option<Vec<u8>>,
     /// Raw `meta.json` bytes — written verbatim to `index/meta.json` in the bundle.
     pub meta_raw: Vec<u8>,
     /// Parsed metadata — used to extract field values (e.g. `model_name`).
@@ -516,6 +521,9 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
     let meta_path = index_dir.join("meta.json");
     let index = if arrow_path.exists() && meta_path.exists() {
         let arrow_ipc = std::fs::read(&arrow_path)?;
+        // Absent from an index built before #2333, and from one whose corpus has no
+        // dependency to index. Either way there are no such rows, which is what `None` says.
+        let tonpa_ipc = std::fs::read(index_dir.join("tonpa.arrow")).ok();
         let meta_raw = std::fs::read(&meta_path)?;
         let meta = serde_json::from_slice(&meta_raw).unwrap_or(serde_json::Value::Null);
         let embed_config_path = index_dir.join(EMBED_CONFIG_FILENAME);
@@ -555,6 +563,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
         match embed_config {
             Ok(embed_config) => Some(IndexData {
                 arrow_ipc,
+                tonpa_ipc,
                 meta_raw,
                 meta,
                 embed_config,
@@ -678,18 +687,44 @@ pub struct VectorRow {
     /// `--where` against a column-less index is a rejection at the call rather than a
     /// failure at load.
     pub properties: Option<String>,
+    /// The installed dependency this row's node belongs to (#2333), and `None` for every
+    /// row of `corpus.arrow`: that file holds this corpus's rows and has no such column.
+    pub origin: Option<String>,
 }
 
 /// Decode the Arrow IPC index into rows — shared by the MCP server's
 /// `retrieve` and the sqlite export, so vectors are read one way everywhere.
+///
+/// **This corpus's rows, and only those.** Every caller that publishes an index reads it
+/// through here — `index-push`, the sqlite export — and a dependency's rows are not this
+/// corpus's to publish. They are in a second file and [`dependency_rows`] reads them.
 #[cfg(any(feature = "vector-read", feature = "export-sqlite"))]
 pub fn index_rows(index: &IndexData) -> Result<Vec<VectorRow>> {
+    decode_rows(&index.arrow_ipc, "index/corpus.arrow")
+}
+
+/// The rows of installed dependencies, decoded from `index/tonpa.arrow` (#2333). Empty when
+/// the index holds no such file.
+///
+/// Every row carries [`VectorRow::origin`]. Whether a row is *used* is the caller's
+/// question — the dependency may have been uninstalled since the index was built, and
+/// `tonpa.toml` may have turned `merge_imported_index` off — and `retrieval::load` is the
+/// one caller, so it is asked once.
+#[cfg(feature = "vector-read")]
+pub fn dependency_rows(index: &IndexData) -> Result<Vec<VectorRow>> {
+    match &index.tonpa_ipc {
+        Some(bytes) => decode_rows(bytes, "index/tonpa.arrow"),
+        None => Ok(Vec::new()),
+    }
+}
+
+#[cfg(any(feature = "vector-read", feature = "export-sqlite"))]
+fn decode_rows(ipc: &[u8], file: &str) -> Result<Vec<VectorRow>> {
     use anyhow::Context;
     use arrow_array::cast::AsArray;
 
-    let reader =
-        arrow_ipc::reader::FileReader::try_new(std::io::Cursor::new(&index.arrow_ipc), None)
-            .context("reading index/corpus.arrow")?;
+    let reader = arrow_ipc::reader::FileReader::try_new(std::io::Cursor::new(ipc), None)
+        .with_context(|| format!("reading {file}"))?;
     let mut rows = Vec::new();
     for batch in reader {
         let batch = batch?;
@@ -712,6 +747,10 @@ pub fn index_rows(index: &IndexData) -> Result<Vec<VectorRow>> {
         let properties: Option<&arrow_array::StringArray> = batch
             .column_by_name("properties")
             .and_then(|c| c.as_any().downcast_ref());
+        // Optional, by name: `tonpa.arrow` has it and `corpus.arrow` does not.
+        let origins: Option<&arrow_array::StringArray> = batch
+            .column_by_name("origin")
+            .and_then(|c| c.as_any().downcast_ref());
         let vectors = batch
             .column_by_name("vector")
             .map(|c| c.as_fixed_size_list())
@@ -730,6 +769,9 @@ pub fn index_rows(index: &IndexData) -> Result<Vec<VectorRow>> {
                 properties: properties
                     .filter(|p| arrow_array::Array::is_valid(*p, i))
                     .map(|p| p.value(i).to_string()),
+                origin: origins
+                    .filter(|o| arrow_array::Array::is_valid(*o, i))
+                    .map(|o| o.value(i).to_string()),
             });
         }
     }

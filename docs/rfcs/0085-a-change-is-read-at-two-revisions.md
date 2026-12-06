@@ -161,7 +161,7 @@ says why a dependency is harder:
 *"whatever bundle is unpacked now, and a bundle carries no history"*
 ([`at.rs:399-400`](../../yidam/cli/src/cmd/query/at.rs#L399-L400)). So in Phases 2 to 5 a
 dependency seat is served by the installed copy, and only when
-[`verify_installed`](../../yidam/cli/src/deps.rs#L632) says it is the copy that state's lock
+[`verify_installed`](../../yidam/cli/src/deps.rs#L650) says it is the copy that state's lock
 pins. A dependency seat whose pin differs between `base` and `head` is refused by name. The
 message says that a moved dependency seat is Phase 6.
 

@@ -779,7 +779,7 @@ fn retrieve_answer(
         // `properties` column, applied before the `k` cut so that `k` still counts rows the
         // caller asked for (#1029).
         let filter = match &bound {
-            Some(bound) => crate::retrieval::Filter::classes(bound.classes()),
+            Some(bound) => crate::retrieval::Filter::classes(&bound.classes()),
             None => crate::retrieval::Filter::class(class_filter),
         };
         // How many rows the class half admitted and how many the predicate did — the
@@ -815,14 +815,22 @@ fn retrieve_answer(
                     usize::MAX,
                     &filter,
                     |hit| match &bound {
-                        Some(bound) => {
-                            evaluated.set(evaluated.get() + 1);
-                            let holds = bound.admits_row(&hit.class, hit.properties.as_deref());
-                            if holds {
-                                admitted.set(admitted.get() + 1);
+                        // A dependency's row is asked of the dependency's ontology, and a
+                        // row its own corpus never narrowed to was not asked at all (#2333).
+                        Some(bound) => match bound.admits_row(
+                            hit.origin.as_deref(),
+                            &hit.class,
+                            hit.properties.as_deref(),
+                        ) {
+                            Some(holds) => {
+                                evaluated.set(evaluated.get() + 1);
+                                if holds {
+                                    admitted.set(admitted.get() + 1);
+                                }
+                                holds
                             }
-                            holds
-                        }
+                            None => false,
+                        },
                         None => true,
                     },
                 )?)
@@ -842,8 +850,9 @@ fn retrieve_answer(
                     ));
                 }
                 // This corpus and the ones named, which is the only place a search can reach
-                // past the repository it was asked in (#835). A local index holds one corpus
-                // by construction, so the arm above cannot span whatever it was asked — and
+                // a corpus that is not on this disk (#835). A local index holds this corpus
+                // and the dependencies installed under it (#2333) and nothing a caller could
+                // name with `across`, so the arm above cannot span whatever it was asked — and
                 // reports `local`, exactly as `query --across` does against a repository with
                 // no dependencies installed.
                 let corpora = remote.corpora(&across);
@@ -968,6 +977,13 @@ fn vector_result(state: &ServerState, r: &crate::retrieval::Hit) -> Value {
         // tolerates this exact path form — the tolerance #425 notes was doing the work by
         // accident, now load-bearing on purpose and asserted below.
         //
+        // **A dependency's row is never resolved through `find_node`** (#2333). Its path
+        // ends in `corpus/<class>/<name>.yml` like a local one, and the fallback in that
+        // function would hand back this repository's node of the same `class/name` — the
+        // wrong corpus's node, under an id that says so of nothing. `hit_node` asks the
+        // dependency's own nodes, by package, and the id is `pkg::class/name`: the id the
+        // keyword arm gives the same node, and one `get_node` returns.
+        //
         // **A row from another corpus is named by the grammar, not by this resolver** (#835).
         // `find_node` knows one repository, which is the right answer for a local row and no
         // answer at all for a row that came out of a shared vector index: there is no file
@@ -978,15 +994,19 @@ fn vector_result(state: &ServerState, r: &crate::retrieval::Hit) -> Value {
         // for: a client can see which rows are followable without parsing anything.
         "id": match &r.corpus {
             Some(corpus) => foreign_reference(corpus, &r.path),
-            None => find_node(state, &r.path).map(|n| n.qualified_id()),
+            None => hit_node(state, r).map(|n| n.qualified_id()),
         },
         "path": r.path,
+        // The installed dependency this row's node belongs to, null for this repository's
+        // own — the key the keyword arm has always carried, with the same meaning, now that
+        // a local index holds a dependency's rows (#2333). Present on every row of both arms,
+        // so "whose claim is this" is one test whichever arm answered.
+        "origin": r.origin,
         // Which corpus in a shared vector index this row came from, null for this one.
         //
-        // Not `origin`, which this tool's keyword arm already uses for an installed
-        // dependency: those nodes were read off this disk and `get_node` returns them. A
-        // corpus sharing an index is not installed, and one word for both would say a row is
-        // fetchable when it is not.
+        // Not `origin`, which names an installed dependency: those nodes were read off this
+        // disk and `get_node` returns them. A corpus sharing an index is not installed, and
+        // one word for both would say a row is fetchable when it is not.
         "corpus": r.corpus,
         "class": r.class,
         "label": r.label,
@@ -1005,6 +1025,30 @@ fn vector_result(state: &ServerState, r: &crate::retrieval::Hit) -> Value {
         // from "a server too old to say".
         "truncated": r.truncated,
     })
+}
+
+/// The node a row of the local index is a passage of, or `None` when it resolves to none — a
+/// catalog source, a file that moved since the build, a dependency since removed.
+///
+/// **Whose row it is decides which nodes are asked.** A row carrying `origin` is looked up
+/// among that package's nodes and nowhere else, by the id its path spells under the
+/// dependency's corpus root; a row without one is this repository's and resolves as
+/// `get_node` resolves. One function, because `vector_result` names a row's `id` with it and
+/// `fused_results` keys a row by it, and two that agreed today are how a dependency's row
+/// would come to fuse with a local node tomorrow.
+#[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
+fn hit_node<'a>(state: &'a ServerState, hit: &crate::retrieval::Hit) -> Option<&'a super::Node> {
+    let Some(pkg) = hit.origin.as_deref() else {
+        return find_node(state, &hit.path);
+    };
+    let id = hit
+        .path
+        .strip_prefix(&format!(".yidam/tonpa/{pkg}/corpus/"))?
+        .strip_suffix(".yml")?;
+    state
+        .dep_nodes
+        .iter()
+        .find(|n| n.origin.as_deref() == Some(pkg) && n.id == id)
 }
 
 /// A row from another corpus, named in the grammar RFC-0032 specifies.
@@ -1223,14 +1267,16 @@ fn keyword_retrieve(
 ///
 /// `hits` is the vector arm uncut — every admitted row, one per node — and the keyword arm is
 /// read uncut here, so neither ordering is truncated before the other can vote. A vector row
-/// and a keyword node are one candidate when the row's path resolves to that node, which is
-/// the resolution `vector_result` names its `id` by. A row resolving to nothing keeps its path
-/// as its key and can only be ranked by the vector arm.
+/// and a keyword node are one candidate when the row resolves to that node, which is the
+/// resolution `vector_result` names its `id` by ([`hit_node`]) — so a dependency's row and
+/// the same dependency's keyword node meet under `pkg::class/name`, and never under a local
+/// node that happens to share the `class/name`. A row resolving to nothing keeps its path as
+/// its key and can only be ranked by the vector arm.
 ///
 /// Each row renders as its own arm renders it, with the fused score in `score`: a row the
-/// index returned is the passage that scored, and a node only the keyword arm found — an
-/// installed dependency's, say, which no local index holds — is the keyword row, `origin`
-/// and all.
+/// index returned is the passage that scored, and a node only the keyword arm found — one
+/// added since the index was built, say, or a dependency's while `merge_imported_index` is
+/// off — is the keyword row. Both carry `origin`.
 ///
 /// Ungated for the reason `vector_result` is: the light build is the one a pull request
 /// compiles, and this is where the fused answer's shape is decided.
@@ -1250,7 +1296,7 @@ fn fused_results(
     let vector_order: Vec<String> = hits
         .iter()
         .map(|h| {
-            let key = find_node(state, &h.path)
+            let key = hit_node(state, h)
                 .map(|n| n.qualified_id())
                 .unwrap_or_else(|| h.path.clone());
             by_key_hit.entry(key.clone()).or_insert(h);
@@ -2096,6 +2142,7 @@ mod tests {
             truncated: false,
             corpus: corpus.map(str::to_string),
             properties: None,
+            origin: None,
         }
     }
 
@@ -2382,11 +2429,12 @@ mod tests {
         let score = rows[0]["score"].as_f64().unwrap() as f32;
         assert!((score - expected).abs() < 1e-6, "{rows:#?}");
         assert_eq!(rows[0]["text"], "some text", "{rows:#?}");
-        assert!(rows[0].get("origin").is_none(), "{rows:#?}");
+        // Null and not absent: the key both arms carry, saying this node is the corpus's own.
+        assert_eq!(rows[0]["origin"], Value::Null, "{rows:#?}");
     }
 
-    /// A node only the keyword arm can see — an installed dependency's, which no local index
-    /// holds — joins the fused answer as the keyword row, saying whose it is.
+    /// A node only the keyword arm can see — an installed dependency's, in an index built
+    /// without its rows — joins the fused answer as the keyword row, saying whose it is.
     #[test]
     fn a_keyword_only_node_joins_the_fused_answer_as_its_own_row() {
         let mut state = test_state();
@@ -2415,6 +2463,121 @@ mod tests {
             "The 7Q10 statistic: lowest seven-day mean flow expected once a decade."
         );
         assert_eq!(dep["corpus"], Value::Null, "{rows:#?}");
+    }
+
+    /// A dependency's row, as a local index holds it: under `.yidam/tonpa/`, naming its
+    /// package.
+    fn dep_hit(pkg: &str, id: &str, score: f32) -> crate::retrieval::Hit {
+        crate::retrieval::Hit {
+            score,
+            origin: Some(pkg.to_string()),
+            ..hit(&format!(".yidam/tonpa/{pkg}/corpus/{id}.yml"), None)
+        }
+    }
+
+    /// The row #2333 is about: a dependency's node, ranked by the index, comes back saying
+    /// whose it is and under the id `get_node` returns it by.
+    ///
+    /// The fixture's dependency and the repository each hold a node of one `class/name`.
+    /// That pair is the hazard. A renderer that resolved the dependency's row the way it
+    /// resolves a local one would find this repository's node at the end of the path and
+    /// name the wrong corpus's.
+    #[test]
+    fn a_dependency_row_is_named_by_its_package_and_never_by_a_local_namesake() {
+        let mut state = test_state();
+        let theirs = state.dep_nodes.first().expect("a dependency node");
+        let pkg = theirs.origin.clone().expect("it names its package");
+        let theirs = theirs.id.clone();
+        assert!(
+            state.nodes.iter().any(|n| n.id == theirs),
+            "the fixture no longer holds a local node sharing the dependency's id"
+        );
+
+        let row = vector_result(&state, &dep_hit(&pkg, &theirs, 0.5));
+        assert_eq!(row["origin"], pkg.as_str(), "{row:#?}");
+        assert_eq!(row["id"], format!("{pkg}::{theirs}"), "{row:#?}");
+        assert_eq!(row["corpus"], Value::Null, "installed, not a shared index");
+        assert_eq!(
+            row["path"],
+            format!(".yidam/tonpa/{pkg}/corpus/{theirs}.yml"),
+            "the path the keyword arm reports for the same node"
+        );
+
+        // And the id is a handle: `get_node` returns the dependency's node for it.
+        let id = row["id"].as_str().unwrap().to_string();
+        let fetched = call_ok(&mut state, "get_node", serde_json::json!({ "id": id }));
+        assert_eq!(fetched["origin"], pkg.as_str(), "{fetched:#?}");
+
+        // The local namesake is still its own row, under its own id.
+        let local = vector_result(&state, &node_hit(&theirs, 0.5));
+        assert_eq!(local["origin"], Value::Null);
+        assert_eq!(local["id"], theirs.as_str());
+    }
+
+    /// A dependency since uninstalled, or one whose node is gone: the row keeps saying whose
+    /// it was and carries no id, because there is no node to fetch.
+    #[test]
+    fn a_dependency_row_resolving_to_no_node_carries_no_id() {
+        let state = test_state();
+        let row = vector_result(&state, &dep_hit("never-installed", "concept/x", 0.5));
+        assert_eq!(row["origin"], "never-installed");
+        assert_eq!(row["id"], Value::Null, "{row:#?}");
+    }
+
+    /// Both arms found the dependency's node, and it is one row of the answer, not two.
+    ///
+    /// They meet under `pkg::class/name`. The local node of the same `class/name` is a
+    /// different candidate and stays one — fusing the two would add a dependency's vector
+    /// rank to this repository's node, and hand back the wrong corpus's text for it.
+    #[test]
+    fn a_dependency_row_fuses_with_its_own_keyword_row_and_not_a_namesakes() {
+        let mut state = test_state();
+        state.nodes = exact_token_nodes();
+        let mut dep = node(
+            "concept/c-design-flow",
+            "Design flow (upstream)",
+            "Upstream's account of the 7Q10 statistic and the decade it is expected over.",
+        );
+        dep.origin = Some("hydrology".to_string());
+        state.dep_nodes = vec![dep];
+        let hits = vec![
+            node_hit("concept/a-drought", 0.9),
+            dep_hit("hydrology", "concept/c-design-flow", 0.8),
+            node_hit("concept/c-design-flow", 0.1),
+        ];
+
+        let rows = fused_results(&state, "7q10", 10, None, None, &hits);
+        let named = |id: &str| -> Vec<&Value> { rows.iter().filter(|r| r["id"] == id).collect() };
+        let theirs = named("hydrology::concept/c-design-flow");
+        let ours = named("concept/c-design-flow");
+        assert_eq!(
+            theirs.len(),
+            1,
+            "the dependency's node is one row: {rows:#?}"
+        );
+        assert_eq!(ours.len(), 1, "and the namesake is another: {rows:#?}");
+        assert_eq!(
+            rows.len(),
+            3,
+            "three nodes were found, by either arm: {rows:#?}"
+        );
+        assert_eq!(theirs[0]["origin"], "hydrology");
+        assert_eq!(ours[0]["origin"], Value::Null);
+
+        // Both arms voted for each, and each vote went to the right one: the dependency's
+        // row is second in the vector arm and the namesake third, and the sum says so.
+        let rrf = |rank: f32| 1.0 / (crate::retrieval::RRF_K + rank);
+        let score = |row: &Value| row["score"].as_f64().unwrap() as f32;
+        assert!(score(theirs[0]) > rrf(1.0), "one arm alone: {rows:#?}");
+        assert!(score(ours[0]) > rrf(1.0), "one arm alone: {rows:#?}");
+        let keyword = score(ours[0]) - rrf(3.0);
+        let theirs_keyword = score(theirs[0]) - rrf(2.0);
+        assert!(
+            (keyword + theirs_keyword - rrf(1.0) - rrf(2.0)).abs() < 1e-6,
+            "the keyword arm ranked the two first and second, in some order: {rows:#?}"
+        );
+        // Rendered as the index's row — the passage that scored — not as the keyword row.
+        assert_eq!(theirs[0]["text"], "some text", "{rows:#?}");
     }
 
     /// Without an index, and with one whose model could not load, the answer is the keyword
@@ -2695,6 +2858,7 @@ mod tests {
             truncated,
             corpus: None,
             properties: None,
+            origin: None,
         };
 
         let whole = vector_result(&state, &row(false));

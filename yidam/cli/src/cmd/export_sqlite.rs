@@ -254,6 +254,7 @@ mod tests {
             roles: Vec::new(),
             index: Some(IndexData {
                 arrow_ipc: ipc,
+                tonpa_ipc: None,
                 meta_raw: b"{}".to_vec(),
                 meta: serde_json::json!({"indexed_commit": "abc1234"}),
                 source: crate::index_source::IndexSource::Local,
