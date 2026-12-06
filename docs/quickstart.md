@@ -25,9 +25,8 @@ or `brew install goedelsoup/tap/yidam`, or `cargo binstall yidam`. If you alread
 mise use -g "github:goedelsoup/yidam[version_prefix=cli/v]@latest"
 ```
 
-All four fetch the same prebuilt binary; see [installation](installation.md) for what
-`version_prefix` is doing there, and [the README](../README.md#getting-started) for the
-source build.
+All four fetch the same prebuilt binary. [Installation](installation.md) says what
+`version_prefix` is doing there, and has the build from source.
 
 ```sh
 yidam --version
@@ -45,6 +44,20 @@ yidam doctor
 
 `doctor` is the one command that answers "is this setup sound" without needing a repository
 to be sound about. Run it now, and again the moment anything behaves strangely.
+
+A corpus is one command from here. In an empty directory:
+
+```sh
+git init -q my-domain && cd my-domain
+yidam init
+yidam graph-check && yidam lint
+# Checked 2 instances across 2 classes — all clean.
+# lint: 0 finding(s), no errors
+```
+
+`init` writes two classes, a node of each, and one source. Every value is a placeholder.
+That is a real corpus, and the gate has just passed over it. It has no pin, no inherited
+model and no scaffold. Step 4 makes the repository that has all three.
 
 ---
 
