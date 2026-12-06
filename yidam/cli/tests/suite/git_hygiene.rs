@@ -494,3 +494,70 @@ fn an_exported_yidam_root_does_not_reach_the_binary() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+// ── 4. rename detection ───────────────────────────────────────────────────────
+
+/// **A node moved with `git mv` disappeared from `yidam diff`, and the command exited 0
+/// (#2337).**
+///
+/// Git's rename detection is on by default, so a moved file arrives as one `R100` line
+/// carrying both paths, and no arm read it. The report then showed an edge moving to a node
+/// it never said appeared. `diff.renames = copies` is set here because a user's config can
+/// turn copy detection on too, which sends `C` lines down the same hole.
+///
+/// The modified node is the control, as in the `core.quotepath` test above: without it an
+/// empty report and a report missing the move look alike.
+#[test]
+fn a_moved_node_is_reported_under_both_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    corpus(
+        root,
+        "genesis: seed",
+        &[
+            ("host.yml", "class: concept\nname: host\nlinks:\n- target: concept/old-net\n  relationship: attached-to\n"),
+            ("old-net.yml", "class: concept\nname: old-net\n"),
+        ],
+    );
+    git(root, &["config", "diff.renames", "copies"]);
+    git(
+        root,
+        &[
+            "mv",
+            ".yidam/corpus/concept/old-net.yml",
+            ".yidam/corpus/concept/new-net.yml",
+        ],
+    );
+    std::fs::write(
+        root.join(".yidam/corpus/concept/host.yml"),
+        "class: concept\nname: host\nlinks:\n- target: concept/new-net\n  relationship: attached-to\n",
+    )
+    .unwrap();
+    git(root, &["add", "-A"]);
+    git(
+        root,
+        &[
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            "revise: move old-net",
+        ],
+    );
+
+    let (out, code) = run(root, &["diff", "HEAD~1..HEAD"], &[]);
+
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("~ node  corpus/concept/host.yml"),
+        "the control node is missing, so this test proves nothing about the move:\n{out}"
+    );
+    assert!(
+        out.contains("- node  corpus/concept/old-net.yml"),
+        "the node's old path is not reported as removed:\n{out}"
+    );
+    assert!(
+        out.contains("+ node  corpus/concept/new-net.yml"),
+        "the node's new path is not reported as added:\n{out}"
+    );
+}
