@@ -167,9 +167,12 @@ fn files_on_disk(root: &Path) -> Vec<String> {
 }
 
 /// Path → blob id for every file under the directory in the genesis commit.
+///
+/// Named from the root, as `on_disk` is, so no `--full-tree`: with it a root below the top of
+/// its repository sealed nothing and every article read as added (#2338).
 fn sealed_blobs(root: &Path, genesis: &str) -> BTreeMap<String, String> {
     Git::new(root)
-        .args(["ls-tree", "-r", "--full-tree"])
+        .args(["ls-tree", "-r"])
         .rev(genesis)
         .paths([DIR])
         .lines()

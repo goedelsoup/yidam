@@ -253,7 +253,7 @@ fn record(
     let (before, after) = (reading(&text, fields), reading(content, fields));
     if before.claims != after.claims {
         bail!(
-            "the words carry an evidence tag, and recorded in the node it would be counted as \
+            "the words carry an evidence tag, and recorded in the node it would be read as \
              one of the node's own claims. A doubt asserts nothing. Say it without the tag."
         );
     }

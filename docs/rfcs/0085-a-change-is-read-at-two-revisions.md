@@ -145,7 +145,7 @@ seat moved, the report says so and attributes no transition to any one of them (
 question 4).
 
 **A local seat is read by tree.** The host's own corpus at a commit is built as `query --at`
-builds it, by [`at_with`](../../yidam/cli/src/cmd/query/at.rs#L347), from blobs. The binding,
+builds it, by [`at_with`](../../yidam/cli/src/cmd/query/at.rs#L353), from blobs. The binding,
 the lock and the host's roles are read from the same tree. The listing is taken under the
 host's own prefix in the repository. RFC-0070 states the rule for a tree that is not the
 working tree:
@@ -157,9 +157,9 @@ commit (#2338). Phase 2 depends on that being fixed.
 **A dependency seat is held still in the first version.** The code that builds a past graph
 says why a dependency is harder:
 *"A dependency's state at a past commit is not reconstructible from here"*
-([`at.rs:398`](../../yidam/cli/src/cmd/query/at.rs#L398)), because the host has
+([`at.rs:404`](../../yidam/cli/src/cmd/query/at.rs#L404)), because the host has
 *"whatever bundle is unpacked now, and a bundle carries no history"*
-([`at.rs:399-400`](../../yidam/cli/src/cmd/query/at.rs#L399-L400)). So in Phases 2 to 5 a
+([`at.rs:405-406`](../../yidam/cli/src/cmd/query/at.rs#L405-L406)). So in Phases 2 to 5 a
 dependency seat is served by the installed copy, and only when
 [`verify_installed`](../../yidam/cli/src/deps.rs#L650) says it is the copy that state's lock
 pins. A dependency seat whose pin differs between `base` and `head` is refused by name. The

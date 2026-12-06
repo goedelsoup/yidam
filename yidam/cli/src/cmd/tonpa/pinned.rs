@@ -113,9 +113,12 @@ pub type RoleTrees = std::collections::BTreeMap<String, Vec<(String, Vec<u8>)>>;
 /// one, and a pin that silently differs from the commit it names is the defect this exists
 /// to remove. Blobs only — a symlink (mode `120000`) is a path, not content, and a submodule
 /// has no blob here to read.
+///
+/// No `--full-tree`: the sibling's root may sit below its repository's top, and `prefix` is
+/// named from the root, so git reads it from there and names each path from there (#2338).
 fn read_tree_at(sibling: &Path, sha: &str, prefix: &str) -> Result<Vec<(String, Vec<u8>)>> {
     let listing = Git::new(sibling)
-        .args(["ls-tree", "-r", "-z", "--full-tree"])
+        .args(["ls-tree", "-r", "-z"])
         .rev(sha)
         .paths([prefix])
         .output()?;

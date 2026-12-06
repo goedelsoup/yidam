@@ -57,8 +57,13 @@ pub fn diff_corpus(
     // pathspec goes behind `--`. Both separators are the runner's, so neither can be
     // forgotten here. `core.quotepath=false` is the runner's too — without it a node named
     // `café.yml` reached the parser below escaped, matched no prefix, and was dropped.
+    //
+    // `--no-renames` because git pairs a moved file into one `R<score>` line carrying two
+    // paths, which no arm below reads, and a moved node vanished from the report (#2337).
+    // Path is a node's identity, so a move is a removal and an addition. It also overrides a
+    // `diff.renames = copies` in the user's config, which would send `C<score>` lines.
     let diff_text = crate::git::Git::new(&root)
-        .args(["diff", "--name-status"])
+        .args(["diff", "--name-status", "--no-renames"])
         .rev(&git_range)
         .paths([".yidam/corpus/"])
         .run()?;
@@ -120,7 +125,8 @@ pub fn diff_corpus(
                     edge_lines.push(edge_line('-', &label, &link, "removed"));
                 }
             }
-            "M" => {
+            // A type change (`T`, a file become a symlink) is still that node, changed.
+            "M" | "T" => {
                 let old_yaml = git_show(&root, &before_ref, path).unwrap_or_default();
                 let new_yaml = git_show(&root, &after_ref, path).unwrap_or_default();
                 let old_inst = parse_inst(&old_yaml);
@@ -167,7 +173,11 @@ pub fn diff_corpus(
                     }
                 }
             }
-            _ => {}
+            // A letter with no arm is a change this report would leave out while saying it
+            // had listed them all, which is what `R` did before `--no-renames` (#2337).
+            other => anyhow::bail!(
+                "git diff reported status `{other}` for {display}, which yidam diff cannot read"
+            ),
         }
     }
 

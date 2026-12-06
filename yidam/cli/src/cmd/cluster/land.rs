@@ -772,12 +772,16 @@ pub(super) fn reparent(
 }
 
 /// Every `(path, blob)` at `commit` that `reads` admits: what the step's result is a function of.
+///
+/// Paths are named from the root, which is how `reads` names them, so no `--full-tree`. With
+/// it a root below the top of its repository admitted nothing on either side, and the two
+/// empty sets let any re-parent through (#2338).
 fn read_set(
     root: &Path,
     commit: &str,
     reads: &dyn Fn(&str) -> bool,
 ) -> Result<BTreeSet<(String, String)>> {
-    let listing = git(root, None, &["ls-tree", "-r", "--full-tree", commit], None)?;
+    let listing = git(root, None, &["ls-tree", "-r", commit], None)?;
     Ok(listing
         .lines()
         .filter_map(|l| {
