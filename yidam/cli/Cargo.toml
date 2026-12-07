@@ -238,7 +238,7 @@ arrow-ipc = { version = "60", optional = true }
 
 # ── optional: `export-sqlite` — `export --format sqlite`. `bundled` compiles
 #    SQLite from C source. ──────────────────────────────────────────────────
-rusqlite = { version = "0.40", features = ["bundled"], optional = true }
+rusqlite = { version = "0.43", features = ["bundled"], optional = true }
 sqlite-vec = { version = "0.1.9", optional = true }
 
 # ── optional: `export-graph` — `export --format rdf`. Pure Rust. ───────────
