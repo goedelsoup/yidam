@@ -56,7 +56,7 @@ jobs:
           # The suite reads this repository's own git in places (`release_script`, the
           # coverage matrix's example list), as `ci (cli)` does.
           fetch-depth: 0
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - name: Ensure rustfmt and clippy for the pinned toolchain
