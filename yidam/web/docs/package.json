@@ -16,15 +16,15 @@
     "@astrojs/markdown-remark": "^7.3.10",
     "@astrojs/react": "^7.1.9",
     "@astrojs/starlight": "^0.43.2",
-    "astro": "^7.4.13",
+    "astro": "^7.4.14",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@types/node": "^26.6.11",
-    "oxlint": "^1.95",
+    "oxlint": "^1.96",
     "typescript": "^6.0.3"
   }
 }
