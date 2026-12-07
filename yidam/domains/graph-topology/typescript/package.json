@@ -6,7 +6,7 @@
   "exports": { ".": "./src/index.ts" },
   "scripts": { "test": "vitest run" },
   "devDependencies": {
-    "vitest": "^5.1.1",
+    "vitest": "^5.1.2",
     "smol-toml": "^1.9.1"
   }
 }
