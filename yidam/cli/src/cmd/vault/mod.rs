@@ -8,7 +8,9 @@
 //! `list`, `get`, `push`, `pull` and `status` read `.yidam/config.toml`, so they require one.
 //! `put`, `path` and `verify` work entirely against the machine-wide cache, which belongs to
 //! no repository — demanding one would be friction with nothing behind it, and would make the
-//! cache harder to inspect exactly when something has gone wrong with it.
+//! cache harder to inspect exactly when something has gone wrong with it. A `verify` narrowed
+//! by a catalog entry or a filter reads the catalog, so that form needs one (#2399); one
+//! narrowed by digests alone still does not.
 //!
 //! # Routing happens once, before anything opens a store
 //!
@@ -88,7 +90,10 @@ pub enum VaultCommand {
         sha256: String,
     },
     /// Re-hash every cached artifact and report anything that is not what it claims
-    Verify,
+    Verify {
+        #[command(flatten)]
+        select: SelectArgs,
+    },
     /// Upload what the corpus names and the vault lacks
     Push {
         /// Show what would be sent — including the exact string that would be signed — and
@@ -184,7 +189,7 @@ pub fn run(sub: VaultCommand, at: Option<&Path>) -> Result<()> {
         VaultCommand::Put { path } => put(&path),
         VaultCommand::Get { sha256, out } => get(at, &sha256, out.as_deref()),
         VaultCommand::Path { sha256 } => path_of(&sha256),
-        VaultCommand::Verify => verify(),
+        VaultCommand::Verify { select } => verify(at, &select),
         VaultCommand::Push {
             dry_run,
             artifact,
