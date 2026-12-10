@@ -19,7 +19,7 @@ use std::path::Path;
 use serde_json::Value;
 use tempfile::TempDir;
 use yidam::policy::{input, Decision, Policies};
-use yidam::vault::{derived_may_push, may_push, ContentHash, Derived, Disposition, Named};
+use yidam::vault::{derived_may_push, may_push, ContentHash, Derived, Disposition, Named, Role};
 
 fn named(rel: &str, redistributable: Option<bool>) -> Named {
     Named {
@@ -30,6 +30,7 @@ fn named(rel: &str, redistributable: Option<bool>) -> Named {
         redistributable,
         bytes: None,
         media_type: None,
+        role: Role::Artifact,
     }
 }
 
