@@ -61,24 +61,29 @@ yidam/sdks/
 
 ## Modules
 
-Each SDK exports the same ten modules.
+Each SDK exports the same eleven modules.
 
 | Module | What it holds |
 |---|---|
 | `alias` | `Alias`, `AliasKind`; the other names a node or class declares, each as written (RFC-0076) |
 | `corpus` | `CorpusInstance`, `CorpusLink`, `ExternalCitation`, `Refusal`, `NotRefusal`, `Withheld`; `parse_instance` and the JSON form |
 | `embed` | `EmbedFields`; the text a node is embedded as, and its split into passages |
+| `findings` | `CONTAINER`; `mask_findings`, a node's text with its finding records blanked, every index kept (#2378) |
 | `git` | `CommitKind`, `CommitEvent`; commit classification and the verb vocabulary |
 | `graph` | `GraphEdge`; reachability and citation over a list of edges |
-| `markers` | `Marker`, `MalformedBlock`, `Fault`, `RegenSpan`, `Scan`; marker parsing and `update_regen` |
+| `markers` | `Marker`, `MalformedBlock`, `Fault`, `RegenSpan`, `Scan`; marker parsing, `update_regen`, and `update_node_regen` for a node file |
 | `ontology` | `OntologyClass`, `OntologyProperty`, `OntologyEdge`, `OntologyMetric`, `ClassParseError`; `parse_class`, `source_classes`, `compile_class_schema` |
 | `prose` | `ALWAYS`; what a node says, given the keys its class declared |
 | `step` | `StepContract`, `MissingName`, the six contract names; `read_step_contract` over a caller's lookup |
 | `uri` | `Kind`, `Reference`; the reference grammar of RFC-0032 |
 
-The TypeScript `exports` map lists these ten as `@yidam/core/<module>`, and `.` re-exports
+The TypeScript `exports` map lists these eleven as `@yidam/core/<module>`, and `.` re-exports
 all of them. The Rust crate declares them as `pub mod` in `src/lib.rs`, and the Python
 package imports them in `yidam_core/__init__.py`.
+
+The Rust crate also declares `frontmatter` (where a header's fences are) and `markdown` (the code
+mask), because the CLI reads through them and must not hold a second copy. The other two SDKs keep
+private copies, graded through `mask_findings` and `update_node_regen`.
 
 ---
 
@@ -283,6 +288,8 @@ and that directory disagree. Signatures are in Rust form.
 | `is_recognized_verb` | `(verb: &str) -> bool`. Whether a leading commit verb is in the closed vocabulary, the operational and epistemic sets together. |
 | `parse_markers` | `(text: &str) -> Vec<Marker>`. Every TEMPLATE marker and every REGEN block, in document order. A REGEN block may stand on its own lines or sit inside one. `scan_markers` is this plus the extent of each well-formed block and the list of malformed ones. |
 | `update_regen` | `(text: &str, command: &str, new_content: &str) -> String`. Replace the body of every REGEN block whose command is exactly `command`. It is defined over `scan_markers`' extents, so the writer and the reader cannot disagree about where a block is. All other text is unchanged. It is idempotent. Empty content clears the body. |
+| `mask_findings` | `(text: &str) -> Cow<str>`. The text with its top-level `yidam:` block — the finding records `propose` and `doubt` write — blanked to spaces, line endings kept, in a node or in a catalog entry's frontmatter. A whole-text reader of a node reads this, because a record's `detail` is not something the node says (#2378). Each index unit of the block becomes one space, so an index into the result is one into the text: a byte in Rust, a code point in Python, a UTF-16 unit in TypeScript. |
+| `update_node_regen` | `(text: &str, command: &str, new_content: &str) -> String`. `update_regen` for a node file. Only inline blocks whose close tag is on their line are written, read through `mask_findings` and the code mask, so a block a record quotes, one shown in a code span and a line-shaped one are left as text. A value holding a newline writes nothing. |
 | `find_reachable` | `(edges: &[GraphEdge], node_path: &str) -> Vec<String>`. All nodes reachable from `node_path` along directed edges, breadth first. The start node is not included. Sorted by code point. |
 | `find_citations` | `(edges: &[GraphEdge], node_path: &str) -> Vec<String>`. All nodes with a directed edge pointing to `node_path`, sorted by code point and deduplicated. |
 | `compile_class_schema` | `(class: &OntologyClass) -> Value`. Compile a parsed class definition into the JSON Schema its instances validate against. An empty `required` is omitted. |
@@ -407,6 +414,12 @@ pub struct Scan { pub markers, pub malformed, pub regen }
 pub fn scan_markers(text: &str) -> Scan
 pub fn parse_markers(text: &str) -> Vec<Marker>
 pub fn update_regen(text: &str, command: &str, new_content: &str) -> String
+pub fn node_regen_spans(text: &str) -> Vec<RegenSpan>
+pub fn update_node_regen(text: &str, command: &str, new_content: &str) -> String
+
+// yidam_core::findings — a node's finding records, kept out of its prose
+pub const CONTAINER: &str = "yidam"
+pub fn mask_findings(text: &str) -> Cow<'_, str>
 
 // yidam_core::ontology
 pub struct OntologyClass { pub name, pub label, pub description, pub properties, pub edges,
@@ -521,6 +534,12 @@ export interface Scan { markers, malformed, regen }
 export function scanMarkers(text: string): Scan
 export function parseMarkers(text: string): Marker[]
 export function updateRegen(text: string, command: string, newContent: string): string
+export function nodeRegenSpans(text: string): RegenSpan[]
+export function updateNodeRegen(text: string, command: string, newContent: string): string
+
+// @yidam/core/findings — a node's finding records, kept out of its prose
+export const FINDINGS_CONTAINER = 'yidam'
+export function maskFindings(text: string): string
 
 // @yidam/core/ontology
 export interface OntologyClass { name, label, description, properties, edges, metrics }
@@ -609,6 +628,8 @@ def find_citations(edges: list[GraphEdge], node_path: str) -> list[str]: ...
 def scan_markers(text: str) -> Scan: ...
 def parse_markers(text: str) -> list[Marker]: ...
 def update_regen(text: str, command: str, new_content: str) -> str: ...
+def node_regen_spans(text: str) -> list[RegenSpan]: ...
+def update_node_regen(text: str, command: str, new_content: str) -> str: ...
 # Also TemplateMarker, RegenMarker, Fault, MalformedBlock, RegenSpan and Scan.
 
 # yidam_core.ontology

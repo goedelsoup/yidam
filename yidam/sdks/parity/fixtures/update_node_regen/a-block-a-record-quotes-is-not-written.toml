@@ -1,0 +1,32 @@
+function = "update_node_regen"
+description = "The case #2378 measured: the node's own block takes the value and the record's `detail`, which quotes the same command, keeps its words"
+
+[input]
+command = "yidam signal flow"
+new_content = "0.9"
+content = """
+class: gauge
+label: Flow
+description: 'flow is <!-- REGEN: yidam signal flow -->0.75<!-- /REGEN --> cfs'
+yidam:
+  findings:
+    - id: 4f2a1c9d0e11
+      check: reader-doubt
+      opened_at: 4f2a1c9
+      detail: 'the value <!-- REGEN: yidam signal flow -->0.75<!-- /REGEN --> is stale'
+      standing: open
+"""
+
+[expected]
+content = """
+class: gauge
+label: Flow
+description: 'flow is <!-- REGEN: yidam signal flow -->0.9<!-- /REGEN --> cfs'
+yidam:
+  findings:
+    - id: 4f2a1c9d0e11
+      check: reader-doubt
+      opened_at: 4f2a1c9
+      detail: 'the value <!-- REGEN: yidam signal flow -->0.75<!-- /REGEN --> is stale'
+      standing: open
+"""

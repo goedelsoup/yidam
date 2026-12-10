@@ -1,0 +1,18 @@
+function = "update_node_regen"
+description = "Every inline block with the command is written, two on one line included"
+
+[input]
+command = "a"
+new_content = "2"
+content = """
+class: c
+description: '<!-- REGEN: a -->1<!-- /REGEN --> and <!-- REGEN: a -->1<!-- /REGEN -->'
+label: <!-- REGEN: a -->1<!-- /REGEN -->
+"""
+
+[expected]
+content = """
+class: c
+description: '<!-- REGEN: a -->2<!-- /REGEN --> and <!-- REGEN: a -->2<!-- /REGEN -->'
+label: <!-- REGEN: a -->2<!-- /REGEN -->
+"""

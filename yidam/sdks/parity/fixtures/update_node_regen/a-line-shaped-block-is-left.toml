@@ -1,0 +1,22 @@
+function = "update_node_regen"
+description = "A block whose tags sit on their own lines is not inline, and writing into it would end the YAML scalar it sits in"
+
+[input]
+command = "a"
+new_content = "2"
+content = """
+class: c
+description: |
+  <!-- REGEN: a -->
+  1
+  <!-- /REGEN -->
+"""
+
+[expected]
+content = """
+class: c
+description: |
+  <!-- REGEN: a -->
+  1
+  <!-- /REGEN -->
+"""

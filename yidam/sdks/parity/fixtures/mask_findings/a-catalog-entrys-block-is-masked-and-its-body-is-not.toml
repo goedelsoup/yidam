@@ -1,0 +1,36 @@
+function = "mask_findings"
+description = "A catalog entry carries the block in its frontmatter; the closing fence and the prose below it are the entry's, whatever the prose says at column zero"
+
+[input]
+content = """
+---
+name: usgs-nwis
+type: api
+yidam:
+  findings:
+    - id: abc
+      detail: 'see https://example.org'
+---
+
+What the source holds. [verified]
+
+yidam:
+  is the key a record sits under.
+"""
+
+[expected]
+content = """
+---
+name: usgs-nwis
+type: api
+     \u0020
+          \u0020
+            \u0020
+                                      \u0020
+---
+
+What the source holds. [verified]
+
+yidam:
+  is the key a record sits under.
+"""

@@ -1,0 +1,18 @@
+function = "update_node_regen"
+description = "A record written in flow form on one line is masked like any other"
+
+[input]
+command = "a"
+new_content = "2"
+content = """
+class: c
+description: <!-- REGEN: a -->1<!-- /REGEN -->
+yidam: {findings: [{id: abc, detail: 'see <!-- REGEN: a -->1<!-- /REGEN -->'}]}
+"""
+
+[expected]
+content = """
+class: c
+description: <!-- REGEN: a -->2<!-- /REGEN -->
+yidam: {findings: [{id: abc, detail: 'see <!-- REGEN: a -->1<!-- /REGEN -->'}]}
+"""

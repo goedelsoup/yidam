@@ -1,0 +1,16 @@
+function = "update_node_regen"
+description = "An empty value leaves the tags touching, and still inline"
+
+[input]
+command = "a"
+new_content = ""
+content = """
+class: c
+description: x <!-- REGEN: a -->1<!-- /REGEN --> y
+"""
+
+[expected]
+content = """
+class: c
+description: x <!-- REGEN: a --><!-- /REGEN --> y
+"""

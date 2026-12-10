@@ -1,0 +1,28 @@
+function = "mask_findings"
+description = "Blank lines before the opening fence do not hide the header"
+
+[input]
+content = """
+
+
+---
+name: a
+yidam:
+  findings: []
+---
+yidam:
+  body
+"""
+
+[expected]
+content = """
+
+
+---
+name: a
+     \u0020
+             \u0020
+---
+yidam:
+  body
+"""

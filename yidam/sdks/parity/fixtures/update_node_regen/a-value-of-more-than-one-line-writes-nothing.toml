@@ -1,0 +1,16 @@
+function = "update_node_regen"
+description = "A value holding a newline would end the scalar, so nothing is written, the inline block included"
+
+[input]
+command = "a"
+new_content = "2\n3"
+content = """
+class: c
+description: <!-- REGEN: a -->1<!-- /REGEN -->
+"""
+
+[expected]
+content = """
+class: c
+description: <!-- REGEN: a -->1<!-- /REGEN -->
+"""

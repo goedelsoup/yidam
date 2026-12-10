@@ -12,6 +12,8 @@ is a build error — `mise run parity` enforces it before running any SDK tests.
 | `classify_commit` | Classify a commit message as `Epistemic` or `Operational` by its verb |
 | `parse_markers` | Parse `REGEN` and `TEMPLATE` markers from file content, and report blocks that took lines which were not theirs |
 | `update_regen` | Replace the content inside a named `REGEN` section, preserving the marker |
+| `mask_findings` | Blank a document's top-level `yidam:` block — its finding records — to spaces, keeping every index and line ending, so a whole-text reader does not read a record's `detail` as the node's words |
+| `update_node_regen` | `update_regen` for a node file: only closed inline blocks, read through `mask_findings` and the code mask; a value of more than one line writes nothing |
 | `find_reachable` | Return all nodes reachable from a given node following directed edges (BFS); result sorted by code point |
 | `find_citations` | Return all nodes that have a directed edge pointing to a given node; result sorted by code point |
 | `is_recognized_verb` | Whether a leading commit verb is in the closed vocabulary |
@@ -32,6 +34,15 @@ version and updating ALL THREE SDK implementations in the same PR.
 table held ten, and `VERSIONING.md` used to say "the six". A number written beside a list is
 a second copy of the list's length with nothing keeping it honest, so the numbers are gone
 and the rows are what a reader counts.
+
+**`mask_findings` and `update_node_regen` are here because a record is not prose** (#2378). A
+REGEN block quoted in a finding record's `detail` was a block to all three `scan_markers`, and
+`update_regen` wrote a value into the record — whose id is a hash of those words. The CLI had masked
+the record since #2366 and the SDKs had nothing to mask with. `parse_markers` and `update_regen`
+keep their contracts; a caller holding a node's text masks it or writes with `update_node_regen`.
+A masked character becomes one space per *index unit*, which is a byte in Rust, a code point in
+Python and a UTF-16 unit in TypeScript, so each SDK's indices stay its own. The fixtures therefore
+keep the blanked region ASCII, and say so where text outside it is not.
 
 **`compose_embed_text` is here because two assemblers over one corpus are two vector spaces.**
 Which string a node is embedded as is a judgement — a label, the prose the class declared, the

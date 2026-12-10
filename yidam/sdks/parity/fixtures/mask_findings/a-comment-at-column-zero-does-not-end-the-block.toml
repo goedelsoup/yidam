@@ -1,0 +1,28 @@
+function = "mask_findings"
+description = "A comment at column zero does not end a YAML block, so it does not end this one, and the comment is blanked with it"
+
+[input]
+content = """
+class: c
+yidam:
+  findings:
+    - id: abc
+# a note at column zero
+      detail: '[verified]'
+
+links:
+  - target: ../c.ont.yml
+"""
+
+[expected]
+content = """
+class: c
+     \u0020
+          \u0020
+            \u0020
+                      \u0020
+                         \u0020
+
+links:
+  - target: ../c.ont.yml
+"""

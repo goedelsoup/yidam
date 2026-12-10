@@ -1,0 +1,16 @@
+function = "update_node_regen"
+description = "A block shown in a code span is one the node mentions, not one it holds"
+
+[input]
+command = "a"
+new_content = "2"
+content = """
+class: c
+description: 'write `<!-- REGEN: a -->1<!-- /REGEN -->` and <!-- REGEN: a -->1<!-- /REGEN -->'
+"""
+
+[expected]
+content = """
+class: c
+description: 'write `<!-- REGEN: a -->1<!-- /REGEN -->` and <!-- REGEN: a -->2<!-- /REGEN -->'
+"""

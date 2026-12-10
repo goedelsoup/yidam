@@ -4,7 +4,18 @@ from pathlib import Path
 
 import pytest
 
-from yidam_core import alias, corpus, embed, git, graph, markers, ontology, step, uri
+from yidam_core import (
+    alias,
+    corpus,
+    embed,
+    findings,
+    git,
+    graph,
+    markers,
+    ontology,
+    step,
+    uri,
+)
 
 FIXTURES_DIR = Path(__file__).parent.parent.parent.parent / "parity" / "fixtures"
 
@@ -120,6 +131,23 @@ def test_parity_update_regen():
         inp = fx["input"]
         result = markers.update_regen(inp["content"], inp["command"], inp["new_content"])
         assert result == fx["expected"]["content"]
+
+
+def test_parity_mask_findings():
+    fixtures = load_fixtures("mask_findings")
+    assert fixtures, "no mask_findings fixtures"
+    for fx in fixtures:
+        result = findings.mask_findings(fx["input"]["content"])
+        assert result == fx["expected"]["content"], fx["description"]
+
+
+def test_parity_update_node_regen():
+    fixtures = load_fixtures("update_node_regen")
+    assert fixtures, "no update_node_regen fixtures"
+    for fx in fixtures:
+        inp = fx["input"]
+        result = markers.update_node_regen(inp["content"], inp["command"], inp["new_content"])
+        assert result == fx["expected"]["content"], fx["description"]
 
 
 def test_parity_compile_class_schema():

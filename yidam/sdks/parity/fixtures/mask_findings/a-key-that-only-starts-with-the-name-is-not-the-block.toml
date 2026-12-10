@@ -1,0 +1,16 @@
+function = "mask_findings"
+description = "`yidamic:` is another key"
+
+[input]
+content = """
+class: c
+yidamic:
+  findings: x
+"""
+
+[expected]
+content = """
+class: c
+yidamic:
+  findings: x
+"""

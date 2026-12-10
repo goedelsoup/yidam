@@ -1,0 +1,16 @@
+function = "mask_findings"
+description = "A block a hand wrote on one line has no header line of its own, and is a block"
+
+[input]
+content = """
+class: c
+yidam: {findings: [{id: abc, detail: 'it is [verified]'}]}
+label: C
+"""
+
+[expected]
+content = """
+class: c
+                                                         \u0020
+label: C
+"""

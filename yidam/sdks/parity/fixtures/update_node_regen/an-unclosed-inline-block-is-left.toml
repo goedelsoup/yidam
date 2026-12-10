@@ -1,0 +1,18 @@
+function = "update_node_regen"
+description = "A block whose close tag never comes is left for a reader to report"
+
+[input]
+command = "a"
+new_content = "2"
+content = """
+class: c
+description: x <!-- REGEN: a -->1 y
+label: z
+"""
+
+[expected]
+content = """
+class: c
+description: x <!-- REGEN: a -->1 y
+label: z
+"""

@@ -51,30 +51,13 @@ struct Document {
     text: String,
 }
 
-/// The line of a fence, as `parse::split_frontmatter` in the CLI reads it: `---`, with a
-/// trailing `\r` or blanks tolerated. Repeated here because this crate cannot see the CLI.
-fn is_fence(line: &str) -> bool {
-    line.trim_end() == "---"
-}
-
-/// The YAML between a Markdown file's fences, if it opens a header and closes it.
+/// The YAML between a Markdown file's fences, if it opens a header and closes it — by the
+/// parser's own rule, [`crate::frontmatter::split_frontmatter`].
 fn frontmatter(text: &str) -> Option<&str> {
-    let text = text.trim_start();
-    let first = text.find('\n')?;
-    if !is_fence(&text[..first]) {
-        return None;
-    }
-    let start = first + 1;
-    let mut at = start;
-    while at < text.len() {
-        let newline = text[at..].find('\n').map(|i| at + i);
-        let end = newline.unwrap_or(text.len());
-        if is_fence(&text[at..end]) {
-            return Some(&text[start..at]);
-        }
-        at = end + 1;
-    }
-    None
+    crate::frontmatter::split_frontmatter(text.trim_start())
+        .ok()
+        .flatten()
+        .map(|split| split.yaml)
 }
 
 /// The `input.content` of a parity fixture, if it has one.

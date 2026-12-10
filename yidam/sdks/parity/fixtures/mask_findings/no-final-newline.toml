@@ -1,0 +1,14 @@
+function = "mask_findings"
+description = "A block that ends the text without a newline is blanked to its end"
+
+[input]
+content = """
+class: c
+yidam:
+  findings: []"""
+
+[expected]
+content = """
+class: c
+     \u0020
+             \u0020"""

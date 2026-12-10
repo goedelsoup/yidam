@@ -1,0 +1,16 @@
+function = "update_node_regen"
+description = "An inline block on a node's prose takes the value and the sentence around it is untouched"
+
+[input]
+command = "yidam count district"
+new_content = "44"
+content = """
+class: c
+description: Ohio has <!-- REGEN: yidam count district -->43<!-- /REGEN --> districts.
+"""
+
+[expected]
+content = """
+class: c
+description: Ohio has <!-- REGEN: yidam count district -->44<!-- /REGEN --> districts.
+"""

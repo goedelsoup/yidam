@@ -1,0 +1,24 @@
+function = "mask_findings"
+description = "Blanked, not removed: one space per character of the block and every newline kept, so a line number or an index in the masked text is one in the file"
+
+[input]
+content = """
+class: c
+yidam:
+  findings:
+
+    - id: abc
+      detail: '[verified]'
+label: C
+"""
+
+[expected]
+content = """
+class: c
+     \u0020
+          \u0020
+
+            \u0020
+                         \u0020
+label: C
+"""

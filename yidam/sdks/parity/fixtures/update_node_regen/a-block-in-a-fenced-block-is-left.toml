@@ -1,0 +1,24 @@
+function = "update_node_regen"
+description = "A block inside a fenced block in a node's prose is shown, not held"
+
+[input]
+command = "a"
+new_content = "2"
+content = """
+class: c
+description: |
+  ```
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ```
+  <!-- REGEN: a -->1<!-- /REGEN -->
+"""
+
+[expected]
+content = """
+class: c
+description: |
+  ```
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ```
+  <!-- REGEN: a -->2<!-- /REGEN -->
+"""

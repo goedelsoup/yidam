@@ -1,3 +1,5 @@
+import { maskFindings } from './findings.ts'
+import { maskCode } from './markdown.ts'
 import { linesWithOffsets, trim, trimEnd, trimStart } from './text.ts'
 
 export interface TemplateMarker {
@@ -304,6 +306,9 @@ function standsAlone(text: string, span: RegenSpan): boolean {
  * `yidam status` claim a `yidam status-quo` block (#1058). And **every** block with the
  * command is rewritten, where the old search rewrote the first and left a second copy of the
  * same figure stale with nothing to report it.
+ *
+ * **Not for a node file**, whose finding records may quote a block: use `updateNodeRegen`
+ * there (#2378).
  */
 export function updateRegen(text: string, command: string, newContent: string): string {
   const spans = scanMarkers(text).regen.filter((s) => s.command === command)
@@ -318,5 +323,42 @@ export function updateRegen(text: string, command: string, newContent: string): 
     out += body
     cursor = span.close
   }
+  return out + text.slice(cursor)
+}
+
+/**
+ * The inline REGEN blocks a node file holds: records and code masked first, so a block quoted
+ * in either is not one, and closed, so an unclosed one is left for a reader to report.
+ *
+ * What `updateNodeRegen` writes into. Indices are the text's own, because both masks keep
+ * them.
+ */
+export function nodeRegenSpans(text: string): RegenSpan[] {
+  const masked = maskCode(maskFindings(text))
+  return scanMarkers(masked).regen.filter(
+    (span) => span.inline && text.startsWith(REGEN_CLOSE, span.close),
+  )
+}
+
+/**
+ * `updateRegen` for a node file: the blocks a node's readers read, and no others.
+ *
+ * `updateRegen` rewrites every block with the command, in any form. In a node file that
+ * reaches three blocks the node does not hold (#2378): one quoted in a finding record's
+ * `detail` under the top-level `yidam:` key, whose id is a hash of those words; one shown in a
+ * code span; and a line-shaped one, whose multi-line body would end the YAML scalar it sits
+ * in. So here: the scan reads through `maskFindings` and the code mask, only closed inline
+ * blocks are written, and a value of more than one line writes nothing.
+ */
+export function updateNodeRegen(text: string, command: string, newContent: string): string {
+  if (newContent.includes('\n')) return text
+  let out = ''
+  let cursor = 0
+  for (const span of nodeRegenSpans(text)) {
+    if (span.command !== command) continue
+    out += text.slice(cursor, span.body) + newContent
+    cursor = span.close
+  }
+  if (cursor === 0) return text
   return out + text.slice(cursor)
 }
