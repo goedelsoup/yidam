@@ -133,6 +133,23 @@ pub(crate) struct SelectArgs {
 }
 
 impl SelectArgs {
+    /// The digests these arguments name, when they name nothing else: every target a sha256
+    /// and no filter. Such a selection needs no catalog, so `verify` can answer it without a
+    /// repository. `None` when any target is a name or any filter is set.
+    pub(super) fn digests_only(&self) -> Result<Option<Vec<ContentHash>>> {
+        if self.media_type.is_some() || self.readings || self.no_readings {
+            return Ok(None);
+        }
+        let mut out = Vec::new();
+        for t in &self.targets {
+            match Target::parse(Path::new(""), t)? {
+                Target::Hash(h) => out.push(h),
+                Target::Entry { .. } => return Ok(None),
+            }
+        }
+        Ok(Some(out))
+    }
+
     /// Whether any of these flags or targets was given.
     pub(super) fn is_given(&self) -> bool {
         *self != Self::default()

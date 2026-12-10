@@ -7,13 +7,24 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
 
-use super::{cache, Log};
-use crate::vault::{Cache, ContentHash, Verdict};
+use super::{cache, Log, SelectArgs};
+use crate::paths::{require_yidam_repo, resolve_root};
+use crate::vault::{self, Cache, ContentHash, Verdict};
 
-pub(super) fn verify() -> Result<()> {
+/// With no selection, the whole cache, and no repository is read. With one, only the cached
+/// artifacts it chooses (#2399): digests alone are checked against the cache, and anything
+/// else is resolved against the catalog, which needs a repository.
+pub(super) fn verify(at: Option<&Path>, select: &SelectArgs) -> Result<()> {
     let cache = cache()?;
-    let plan = plan_verify(&cache)?;
-    if plan.entries.is_empty() && plan.misplaced.is_empty() && plan.misnamed.is_empty() {
+    let plan = match wanted(at, select, &cache)? {
+        None => plan_verify(&cache)?,
+        Some(wanted) => plan_verify_selected(&cache, &wanted)?,
+    };
+    if plan.selected.is_none()
+        && plan.entries.is_empty()
+        && plan.misplaced.is_empty()
+        && plan.misnamed.is_empty()
+    {
         println!("{}", verify_nothing(&cache));
         return Ok(());
     }
@@ -25,6 +36,36 @@ pub(super) fn verify() -> Result<()> {
     }
     print!("{}", verify_summary(&plan, &outcome));
     outcome.verdict()
+}
+
+/// The digests a selection asks `verify` about, or `None` for the whole cache.
+///
+/// A digest typed as a target must be cached: there is nothing else for `verify` to look in,
+/// and a typo must not pass as a check of nothing. An artifact chosen through the catalog may
+/// simply not be fetched yet, and is counted rather than refused.
+fn wanted(
+    at: Option<&Path>,
+    select: &SelectArgs,
+    cache: &Cache,
+) -> Result<Option<Vec<ContentHash>>> {
+    if !select.is_given() {
+        return Ok(None);
+    }
+    if let Some(digests) = select.digests_only()? {
+        if let Some(absent) = digests.iter().find(|h| !cache.contains(h)) {
+            bail!(
+                "the cache holds no {absent}, so there is nothing to verify.\n  \
+                 `yidam vault get {absent}` fetches it from a vault that holds it."
+            );
+        }
+        return Ok(Some(digests));
+    }
+    let root = resolve_root(at)?;
+    require_yidam_repo(&root)?;
+    let chosen = select
+        .selection(&root, None)?
+        .apply(vault::named_artifacts(&root))?;
+    Ok(Some(chosen.into_iter().map(|a| a.hash).collect()))
 }
 
 // ── verify: list, then re-hash, then say (#1643) ─────────────────────────────
@@ -46,6 +87,9 @@ struct VerifyPlan<'a> {
     /// Every file whose name parses as a digest without being exactly one, such as one with a
     /// trailing space (#1928): not an artifact either, and named the same way.
     misnamed: Vec<PathBuf>,
+    /// With a selection, how many distinct artifacts it chose; `None` for the whole cache.
+    /// Those the cache lacks are this less `entries`.
+    selected: Option<usize>,
 }
 
 /// List the cache. Reads no artifact's bytes.
@@ -55,6 +99,24 @@ fn plan_verify(cache: &Cache) -> Result<VerifyPlan<'_>> {
         entries: cache.entries()?,
         misplaced: cache.misplaced()?,
         misnamed: cache.misnamed()?,
+        selected: None,
+    })
+}
+
+/// List the cached artifacts among `wanted`, in the cache's order. A misplaced or misnamed
+/// file is no artifact anybody selected, so a narrowed run leaves those to the whole one.
+fn plan_verify_selected<'a>(cache: &'a Cache, wanted: &[ContentHash]) -> Result<VerifyPlan<'a>> {
+    let wanted: std::collections::BTreeSet<&ContentHash> = wanted.iter().collect();
+    Ok(VerifyPlan {
+        cache,
+        entries: cache
+            .entries()?
+            .into_iter()
+            .filter(|h| wanted.contains(h))
+            .collect(),
+        misplaced: Vec::new(),
+        misnamed: Vec::new(),
+        selected: Some(wanted.len()),
     })
 }
 
@@ -162,6 +224,16 @@ fn verify_summary(plan: &VerifyPlan<'_>, outcome: &VerifyOutcome) -> String {
         if n == 1 { "" } else { "s" },
         plan.cache.root().display()
     );
+    if let Some(uncached) = plan
+        .selected
+        .map(|s| s.saturating_sub(n))
+        .filter(|u| *u > 0)
+    {
+        let _ = writeln!(
+            out,
+            "{uncached} selected not cached (`yidam vault pull` fetches them)"
+        );
+    }
     let corrupt = outcome.corrupt();
     if corrupt.is_empty() {
         // Over no artifacts there is nothing to call intact.
@@ -290,6 +362,34 @@ mod tests {
         assert_eq!(plan_verify(&cache).unwrap().entries, [x, y, z]);
     }
 
+    /// A narrowed plan keeps the cache's order, leaves the misplaced and misnamed files to a
+    /// whole run, and counts what it chose that the cache lacks (#2399).
+    #[test]
+    fn a_selected_verify_plan_lists_only_what_was_chosen_and_counts_what_is_not_cached() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache = Cache::at(tmp.path().join("cache"));
+        let [x, _y, z] = three_cached(&cache, tmp.path());
+        let uncached = ContentHash::of_bytes(b"never fetched");
+
+        let plan =
+            plan_verify_selected(&cache, &[z.clone(), uncached, x.clone(), z.clone()]).unwrap();
+        assert_eq!(plan.entries, [x, z]);
+        assert_eq!(
+            plan.selected,
+            Some(3),
+            "a digest chosen twice is one artifact"
+        );
+        assert!(plan.misplaced.is_empty() && plan.misnamed.is_empty());
+
+        let outcome = run_verify(&plan);
+        let said = verify_summary(&plan, &outcome);
+        assert!(
+            said.contains("1 selected not cached (`yidam vault pull` fetches them)"),
+            "{said}"
+        );
+        assert!(said.contains("All intact."), "{said}");
+    }
+
     #[test]
     fn a_verify_check_says_what_each_artifact_is_in_the_order_it_meets_them() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -361,6 +461,7 @@ mod tests {
             entries: vec![x.clone()],
             misplaced: vec![],
             misnamed: vec![],
+            selected: None,
         };
         let intact = VerifyOutcome {
             steps: vec![VerifyStep::Intact(x.clone())],
@@ -378,6 +479,7 @@ mod tests {
             entries: vec![x.clone(), y.clone(), z.clone()],
             misplaced: vec![],
             misnamed: vec![],
+            selected: None,
         };
         let vanished = VerifyOutcome {
             steps: vec![
@@ -403,6 +505,7 @@ mod tests {
             entries: vec![w.clone(), x.clone(), y.clone()],
             misplaced: vec![],
             misnamed: vec![],
+            selected: None,
         };
         let outcome = VerifyOutcome {
             steps: vec![

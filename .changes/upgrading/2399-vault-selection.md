@@ -1,6 +1,6 @@
-### `vault pull`, `status`, `materialize` and `push` take a selection
+### `vault pull`, `status`, `materialize`, `push` and `verify` take a selection
 
-**Each catalog form of these four commands now takes targets and filters (#2399).**
+**Each catalog form of these five commands now takes targets and filters (#2399).**
 A target is a sha256, or a catalog entry named by its slug or path.
 `--media-type` keeps one type, or `type/*` for every subtype.
 `--readings` keeps only readings, and `--no-readings` keeps only the bytes the records name.
@@ -13,3 +13,4 @@ A script that relied on the silent case must check the entry exists first.
 
 `push --artifact` and `materialize --entry` stay, each read as one more target.
 A selection beside `--index`, `--embeddings` or `--bundle` is refused.
+`vault verify` given digests alone still needs no repository.

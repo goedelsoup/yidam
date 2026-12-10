@@ -1465,7 +1465,7 @@ knowledge claim, only the time to re-fetch.
 | `vault put <path>` * | Hash a file into the local cache; prints the content address on stdout |
 | `vault get <sha256>` * | From the cache, else from the vault. `--out` also writes a named copy |
 | `vault path <sha256>` | Where the artifact sits locally, or exit nonzero — so `… \|\| fetch` works |
-| `vault verify` | Re-hash every cached artifact; exits nonzero if any is not what it claims |
+| `vault verify` | Re-hash every cached artifact; exits nonzero if any is not what it claims. A [selection](#selecting-artifacts) narrows |
 | `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; a [selection](#selecting-artifacts) and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote |
 | `vault pull` * | Fetch what the corpus names and the cache lacks; a [selection](#selecting-artifacts) and `--vault` narrow; `--verify` re-hashes each cached artifact first and replaces a damaged one; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
 | `vault status` | Where each named artifact goes and where it is, grouped by store. A [selection](#selecting-artifacts) narrows. `--remote` asks each vault — one HEAD per record, never a bucket listing |
@@ -2034,7 +2034,7 @@ exits non-zero. `pull --verify` fetches a fresh copy from the vault the corpus r
 
 ### Selecting artifacts
 
-`vault push`, `pull`, `status` and `materialize` act on everything the catalog names.
+`vault push`, `pull`, `status`, `materialize` and `verify` act on everything they cover.
 Each takes a selection to act on less.
 
 ```bash
@@ -2052,6 +2052,9 @@ Three flags filter what the targets chose, or everything when there are none.
 
 **A selection that matches nothing is refused.** A target no entry carries exits nonzero and names
 itself. So does a filter that leaves nothing. A typo is never a successful run over nothing.
+
+`verify` checks only the cache. Given digests alone, it needs no repository, and each must be cached.
+A slug or a filter reads the catalog, so that form needs one. It counts what is not fetched yet.
 
 `push --artifact` and `materialize --entry` are each one more target. A selection names catalog
 artifacts, so it is refused beside `--index`, `--embeddings` or `--bundle`.

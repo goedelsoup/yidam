@@ -174,6 +174,68 @@ fn verify_passes_on_an_intact_cache_and_reports_the_count() {
     assert!(r.ok().said().contains("2 artifacts"), "{}", r.said());
 }
 
+/// `verify <sha256>` re-hashes that artifact alone, and needs no repository: the cache is all
+/// it reads. A digest the cache does not hold is refused, so a typo is not a check of nothing
+/// (#2399).
+#[test]
+fn verify_of_a_digest_checks_that_artifact_alone_outside_a_repository() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cache = tmp.path().join("cache");
+    let mut digests = Vec::new();
+    for (name, body) in [("a", &b"kept whole"[..]), ("b", b"about to rot")] {
+        let src = write(&tmp.path().join(name), body);
+        let r = run(tmp.path(), &cache, &["vault", "put", src.to_str().unwrap()]);
+        digests.push(r.ok().stdout.trim().to_string());
+    }
+    let rotted = PathBuf::from(
+        run(tmp.path(), &cache, &["vault", "path", &digests[1]])
+            .ok()
+            .stdout
+            .trim(),
+    );
+    std::fs::write(&rotted, b"rotted").unwrap();
+
+    let said = run(tmp.path(), &cache, &["vault", "verify", &digests[0]])
+        .ok()
+        .said();
+    assert!(said.contains("1 artifact at"), "{said}");
+    assert!(
+        said.contains("All intact."),
+        "the rotted one is not asked about: {said}"
+    );
+
+    let absent = "0".repeat(64);
+    let said = run(tmp.path(), &cache, &["vault", "verify", &absent])
+        .failed()
+        .said();
+    assert!(said.contains("the cache holds no"), "{said}");
+}
+
+/// A catalog entry is resolved through the catalog, so that form needs a repository; in one,
+/// it re-hashes that entry's cached artifacts and counts the ones not fetched yet.
+#[test]
+fn verify_of_an_entry_reads_the_catalog_and_counts_what_is_not_cached() {
+    let outside = tempfile::tempdir().unwrap();
+    let cache = outside.path().join("cache");
+    run(outside.path(), &cache, &["vault", "verify", "paper"]).failed();
+
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+    let held = cached(tmp.path(), &cache, b"a paper this machine has");
+    entry(tmp.path(), "paper", &held, "");
+    entry(tmp.path(), "unfetched", &"1".repeat(64), "");
+
+    let said = run(tmp.path(), &cache, &["vault", "verify", "paper"])
+        .ok()
+        .said();
+    assert!(said.contains("1 artifact at"), "{said}");
+    let said = run(tmp.path(), &cache, &["vault", "verify", "unfetched"])
+        .ok()
+        .said();
+    assert!(said.contains("0 artifacts at"), "{said}");
+    assert!(said.contains("1 selected not cached"), "{said}");
+}
+
 /// The case the whole design exists to make detectable. It must **exit nonzero** — a report
 /// that names the corruption and returns 0 is a gate that does not gate.
 #[test]
