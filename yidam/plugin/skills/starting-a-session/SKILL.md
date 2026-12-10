@@ -30,7 +30,9 @@ Three things to read correctly, because each is easy to read as the opposite:
   findings are inherited debt the repository agreed to, and they are not here.
 - **`next` is ranked by the server, not by a declaration.** A corpus declares which *kinds* of
   phase it runs, never an order between them. Treat the list as an argument you may disagree
-  with, and say so if you do.
+  with, and say so if you do. That holds while a person reads along. Working the loop
+  unattended, `running-a-round` takes the first `tool` item as given, because a round that
+  picks its own order is one nobody can compare with the last.
 
 `practice` carries what the corpus declared its work is aimed at. A corpus that declared nothing
 says so there — that is a supported state, not a gap to fill in.

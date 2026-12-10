@@ -329,6 +329,7 @@ fn type_word(ty: Type) -> &'static str {
         Type::Path => "path",
         Type::Secs => "secs",
         Type::Flag => "flag",
+        Type::Count => "count",
     }
 }
 

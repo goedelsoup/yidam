@@ -244,7 +244,18 @@ pub fn store(root: &Path, round: &Round) -> Result<PathBuf> {
     let dir = root.join(LOOP_DIR);
     std::fs::create_dir_all(p.parent().unwrap_or(&dir))
         .with_context(|| format!("creating {}", rel(root, &dir)))?;
-    let ignore = dir.join(".gitignore");
+    ignore_loop_dir(root)?;
+    let tmp = p.with_extension(format!("json.{}.tmp", std::process::id()));
+    let mut text = serde_json::to_string_pretty(round)?;
+    text.push('\n');
+    std::fs::write(&tmp, text).with_context(|| format!("writing {}", rel(root, &tmp)))?;
+    std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", rel(root, &p)))?;
+    Ok(p)
+}
+
+/// Write the loop directory's `.gitignore` of `*`, once. The directory must exist.
+pub(crate) fn ignore_loop_dir(root: &Path) -> Result<()> {
+    let ignore = root.join(LOOP_DIR).join(".gitignore");
     if !ignore.exists() {
         std::fs::write(
             &ignore,
@@ -252,12 +263,7 @@ pub fn store(root: &Path, round: &Round) -> Result<PathBuf> {
         )
         .with_context(|| format!("writing {}", rel(root, &ignore)))?;
     }
-    let tmp = p.with_extension(format!("json.{}.tmp", std::process::id()));
-    let mut text = serde_json::to_string_pretty(round)?;
-    text.push('\n');
-    std::fs::write(&tmp, text).with_context(|| format!("writing {}", rel(root, &tmp)))?;
-    std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", rel(root, &p)))?;
-    Ok(p)
+    Ok(())
 }
 
 /// The marker a stop hook leaves while it reads (#2217): `<branch>.started`, beside the record.
@@ -276,13 +282,7 @@ pub fn mark_started(root: &Path, branch: Option<&str>) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
-    let ignore = root.join(LOOP_DIR).join(".gitignore");
-    if !ignore.exists() {
-        let _ = std::fs::write(
-            &ignore,
-            "# Round records from `yidam cycle --record`: local loop state, never committed.\n*\n",
-        );
-    }
+    let _ = ignore_loop_dir(root);
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

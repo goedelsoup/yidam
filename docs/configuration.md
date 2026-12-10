@@ -1354,6 +1354,8 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 | `YIDAM_FETCH_TOTAL_SECS` | secs | `300` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when it is not complete within this long. Validated as `YIDAM_FETCH_IDLE_SECS` is |
 | `YIDAM_GITHUB_URL` | string | `https://github.com` | unset | `tonpa add`, `install`, `update` | The host an `org/repo` dependency resolves against: its latest release is read from the redirect at `<host>/org/repo/releases/latest/download/bundle.yiz`. Set it for a GitHub Enterprise host |
 | `YIDAM_VAULT_CACHE` | path | `$XDG_CACHE_HOME/yidam/vault` | unset | every vault command, `catalog`, `source` | Where vault artifacts are cached on this machine. It wins outright; a step sees it only through `pass_env` |
+| `YIDAM_BUDGET_ROUNDS` | count | — | unset | `hook session-start`, `cycle --record` | How many rounds an unattended run of the loop may take. Read once, when the session opens. Told in the brief, not enforced |
+| `YIDAM_BUDGET_MINUTES` | count | — | unset | `hook session-start`, `cycle --record` | How many minutes an unattended run of the loop may take. Read as `YIDAM_BUDGET_ROUNDS` is |
 | `YIDAM_CONTACT` | string | — | unset | `catalog fetch`, `source` | Appended to the fetcher's user agent as `(+<contact>)`. A pack declaring `contact = "required"` is refused without it |
 | `XDG_CACHE_HOME` | path | `$HOME/.cache` | unset | the vault cache | The base of the vault cache when `YIDAM_VAULT_CACHE` is unset |
 | `HOME` | path | — | unset | the vault cache; a step's process | The last fallback for the vault cache. Handed to every step and elector |
