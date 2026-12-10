@@ -165,6 +165,10 @@ connector, or a PDF reader has a real file with a real name. It refuses to write
 refuses, arriving through `git add -A` instead. It also refuses a cached artifact whose bytes no
 longer match its digest. It names that copy. `yidam vault pull --verify` then fetches a fresh one.
 
+`yidam vault pull pearl-2009` fetches one entry, and `yidam vault materialize pearl-2009` opens it.
+Every catalog form of `push`, `pull`, `status` and `materialize` takes such a target.
+[Selecting artifacts](cli-reference.md#selecting-artifacts) lists the forms and the filters.
+
 `yidam vault gc` reports cached artifacts no committed file names, and deletes nothing until
 `--yes`. Read the list first: the cache is shared by every yidam repository on this machine, so
 an artifact another one names looks exactly like an orphan from here. Usually that costs a

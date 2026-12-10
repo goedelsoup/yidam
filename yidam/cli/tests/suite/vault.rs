@@ -938,6 +938,47 @@ fn pull_fetches_what_the_corpus_names_and_the_cache_lacks() {
     run(tmp.path(), &cache, &["vault", "path", &digest]).ok();
 }
 
+/// One entry can be pulled without the corpus (#2399): the others stay uncached.
+#[test]
+fn pull_of_one_entry_fetches_that_entry_and_nothing_else() {
+    let vault = tempfile::tempdir().unwrap();
+    let wanted = seed_vault(vault.path(), b"the paper asked for");
+    let other = seed_vault(vault.path(), b"a paper nobody asked for");
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    entry(tmp.path(), "wanted", &wanted, "");
+    entry(tmp.path(), "other", &other, "");
+
+    run(tmp.path(), &cache, &["vault", "pull", "wanted"]).ok();
+    run(tmp.path(), &cache, &["vault", "path", &wanted]).ok();
+    run(tmp.path(), &cache, &["vault", "path", &other]).failed();
+
+    let said = run(tmp.path(), &cache, &["vault", "status", "other"])
+        .ok()
+        .said();
+    assert!(said.contains(&other[..8]), "{said}");
+    assert!(
+        !said.contains(&wanted[..8]),
+        "status is narrowed too: {said}"
+    );
+}
+
+/// A selection names catalog artifacts; `--index` sends what this repository computed. Asked
+/// together, they are refused rather than one silently ignored.
+#[test]
+fn a_selection_beside_a_derived_artifact_is_refused() {
+    let vault = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    for args in [
+        &["vault", "pull", "paper", "--index"][..],
+        &["vault", "push", "--artifact", "paper", "--bundle"][..],
+    ] {
+        let said = run(tmp.path(), &cache, args).failed().said();
+        assert!(said.contains("Run the two separately"), "{args:?}: {said}");
+    }
+}
+
 /// A committed `file:vault` names a store inside the repository, so a copy of the
 /// repository pulls from the copy's own store (#2148). The original is emptied first: a
 /// pull that still read it would pass here on the original's path and fail anywhere else.
@@ -3581,7 +3622,7 @@ fn materialize_prints_each_placed_path_on_stdout_and_the_counts_on_stderr() {
 }
 
 /// `--entry` places one entry's artifacts and leaves the others alone. One that names no entry
-/// places nothing and still succeeds, saying it placed nothing.
+/// is refused and places nothing (#2399): before, it succeeded having placed nothing.
 #[test]
 fn materialize_entry_places_only_the_entry_named() {
     let (_store, tmp, cache) = materializing();
@@ -3608,12 +3649,37 @@ fn materialize_entry_places_only_the_entry_named() {
         &cache,
         &["vault", "materialize", "--entry", "absent"],
     );
-    r.ok();
-    assert_eq!(r.stdout, "");
-    assert_eq!(
-        r.stderr,
-        "\n0 materialized; 0 not cached (`yidam vault pull` fetches them)\n"
+    let said = r.failed().said();
+    assert!(said.contains("no catalog entry is \"absent\""), "{said}");
+}
+
+/// A positional target and a filter narrow `materialize` as they narrow every other form: the
+/// target chooses its entry, and `--no-readings` leaves out the text read from it.
+#[test]
+fn materialize_takes_a_target_and_a_filter() {
+    let (_store, tmp, cache) = materializing();
+    let paper = cached(tmp.path(), &cache, b"%PDF-1.4 a paper with a reading");
+    let text = cached(tmp.path(), &cache, b"the paper's text");
+    let other = cached(tmp.path(), &cache, b"a,b\n1,2\n");
+    entry(
+        tmp.path(),
+        "rubin-1974",
+        &paper,
+        &format!(
+            "    media_type: application/pdf\n    text:\n      sha256: {text}\n      \
+             extractor: pdftotext\n"
+        ),
     );
+    entry(tmp.path(), "data", &other, "    media_type: text/csv\n");
+
+    let r = run(
+        tmp.path(),
+        &cache,
+        &["vault", "materialize", "rubin-1974", "--no-readings"],
+    );
+    r.ok();
+    assert_eq!(r.stdout, ".yidam/vault/rubin-1974/rubin-1974.pdf\n");
+    assert!(!tmp.path().join(".yidam/vault/data").exists());
 }
 
 /// Two PDFs of one entry each get the first eight characters of their digest, and a second run

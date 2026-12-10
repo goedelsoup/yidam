@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    cache, configured, fetch_into, group, plan, scope, Aside, Log, Routed, Selection, Stores,
+    cache, configured, fetch_into, group, plan, scope, Aside, Log, Routed, SelectArgs, Stores,
     Transport, KEPT_LOCAL,
 };
 use crate::paths::{require_yidam_repo, resolve_root};
@@ -303,7 +303,12 @@ fn pull_summary(plan: &PullPlan<'_>, outcome: &PullOutcome, only: Option<&str>) 
     )
 }
 
-pub(super) fn pull(at: Option<&Path>, only: Option<&str>, verify: bool) -> Result<()> {
+pub(super) fn pull(
+    at: Option<&Path>,
+    select: &SelectArgs,
+    only: Option<&str>,
+    verify: bool,
+) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
     let vaults = configured(&root)?;
@@ -311,7 +316,8 @@ pub(super) fn pull(at: Option<&Path>, only: Option<&str>, verify: bool) -> Resul
         bail!("this repository declares no vault — `yidam vault list` shows the shape.");
     }
     let cache = cache()?;
-    let planned = plan(&root, &vaults, &Selection::all(), only)?;
+    let select = select.selection(&root, None)?;
+    let planned = plan(&root, &vaults, &select, only)?;
     if planned.is_empty() {
         println!("Nothing to pull.");
         return Ok(());
@@ -338,7 +344,7 @@ mod tests {
     use super::*;
 
     use super::super::tests::{files_under, h8, named, quiet, two_vaults, Fake};
-    use super::super::{Dest, NO_ROUTE};
+    use super::super::{Dest, Selection, NO_ROUTE};
 
     // ── pull through a fake transport (#1643) ────────────────────────────────
 

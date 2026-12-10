@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::{
-    cache, configured, group, heading, plan, scope, verdict_key, Aside, Log, Routed, Selection,
+    cache, configured, group, heading, plan, scope, verdict_key, Aside, Log, Routed, SelectArgs,
     Stores, Transport,
 };
 use crate::paths::{require_yidam_repo, resolve_root};
@@ -308,6 +308,7 @@ fn push_summary(
 pub(super) fn push(
     at: Option<&Path>,
     dry_run: bool,
+    select: &SelectArgs,
     artifact: Option<&str>,
     only: Option<&str>,
 ) -> Result<()> {
@@ -319,7 +320,7 @@ pub(super) fn push(
     }
     let cache = cache()?;
     let private = vault::read_private_paths(&root)?;
-    let select = Selection::parse(&root, artifact)?;
+    let select = select.selection(&root, artifact)?;
     let planned = plan(&root, &vaults, &select, only)?;
     if planned.is_empty() {
         println!("Nothing to push.");

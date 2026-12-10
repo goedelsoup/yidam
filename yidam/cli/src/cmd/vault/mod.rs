@@ -61,7 +61,7 @@ use path::path_of;
 use pull::pull;
 use push::push;
 use put::put;
-use select::Selection;
+use select::{SelectArgs, Selection};
 use status::status;
 use verify::verify;
 
@@ -95,11 +95,12 @@ pub enum VaultCommand {
         /// send nothing
         #[arg(long)]
         dry_run: bool,
-        /// Restrict to one artifact or entry: a content address, a catalog entry's path or
-        /// slug, or a directory under `.yidam/catalog/`. It must still be named by a catalog
+        /// One more target, as a positional one is read. It must still be named by a catalog
         /// entry: `--artifact` narrows what is pushed, it never bypasses the guard.
         #[arg(long)]
         artifact: Option<String>,
+        #[command(flatten)]
+        select: SelectArgs,
         /// Restrict to one vault. Narrows what is sent; never re-routes an artifact into a
         /// store its record did not send it to.
         #[arg(long)]
@@ -122,6 +123,8 @@ pub enum VaultCommand {
     },
     /// Fetch what the corpus names and the cache lacks
     Pull {
+        #[command(flatten)]
+        select: SelectArgs,
         /// Restrict to one vault — useful where one store is reachable and another is not
         #[arg(long)]
         vault: Option<String>,
@@ -150,9 +153,11 @@ pub enum VaultCommand {
     },
     /// Put cached artifacts in the working tree under names a person can use
     Materialize {
-        /// Restrict to one catalog entry, by slug
+        /// One more target, as a positional one is read
         #[arg(long)]
         entry: Option<String>,
+        #[command(flatten)]
+        select: SelectArgs,
     },
     /// What the corpus names, where each artifact goes, and where it is
     ///
@@ -166,6 +171,8 @@ pub enum VaultCommand {
         /// Restrict to one vault
         #[arg(long)]
         vault: Option<String>,
+        #[command(flatten)]
+        select: SelectArgs,
     },
 }
 
@@ -181,6 +188,7 @@ pub fn run(sub: VaultCommand, at: Option<&Path>) -> Result<()> {
         VaultCommand::Push {
             dry_run,
             artifact,
+            select,
             vault,
             index,
             embeddings,
@@ -192,17 +200,22 @@ pub fn run(sub: VaultCommand, at: Option<&Path>) -> Result<()> {
                  nothing there — the catalog entry already names the artifact.\n  \
                  Use it with `--index`, `--embeddings` or `--bundle`."
             ),
-            picked if picked.is_empty() => push(at, dry_run, artifact.as_deref(), vault.as_deref()),
+            picked if picked.is_empty() => {
+                push(at, dry_run, &select, artifact.as_deref(), vault.as_deref())
+            }
+            _ if select.is_given() || artifact.is_some() => bail!("{SELECTS_THE_CATALOG}"),
             picked => push_derived(at, &picked, dry_run, commit, vault.as_deref()),
         },
         VaultCommand::Pull {
+            select,
             vault,
             index,
             embeddings,
             bundle,
             verify,
         } => match chosen(index, embeddings, bundle) {
-            picked if picked.is_empty() => pull(at, vault.as_deref(), verify),
+            picked if picked.is_empty() => pull(at, &select, vault.as_deref(), verify),
+            _ if select.is_given() => bail!("{SELECTS_THE_CATALOG}"),
             _ if verify => bail!(
                 "`--verify` re-hashes the catalog artifacts a pull would skip. A derived pull \
                  already re-hashes its cached copy before unpacking it, so use `--verify` \
@@ -211,10 +224,22 @@ pub fn run(sub: VaultCommand, at: Option<&Path>) -> Result<()> {
             picked => pull_derived(at, &picked, vault.as_deref()),
         },
         VaultCommand::Gc { yes, damaged } => gc(at, yes, damaged),
-        VaultCommand::Materialize { entry } => materialize(at, entry.as_deref()),
-        VaultCommand::Status { remote, vault } => status(at, remote, vault.as_deref()),
+        VaultCommand::Materialize { entry, select } => materialize(at, &select, entry.as_deref()),
+        VaultCommand::Status {
+            remote,
+            vault,
+            select,
+        } => status(at, remote, &select, vault.as_deref()),
     }
 }
+
+/// Why a selection and a derived artifact are not asked for together. A target names what the
+/// catalog records; the index, its embeddings and the bundle are what this repository computed,
+/// and no catalog entry names them.
+const SELECTS_THE_CATALOG: &str = "a selection narrows the artifacts the catalog names, and \
+     `--index`, `--embeddings` and `--bundle` are what this repository computed — no catalog \
+     entry names them.\n  \
+     Run the two separately.";
 
 /// Where one artifact goes, resolved.
 enum Dest {
@@ -780,6 +805,7 @@ mod tests {
             redistributable: Some(true),
             bytes: None,
             media_type: None,
+            role: vault::Role::Artifact,
         };
         let dest = match vault {
             Some("none") => Dest::Local,
@@ -951,12 +977,38 @@ mod args_tests {
         let a = vault_args(&["status", "--remote", "--vault", "papers"]).unwrap();
         assert!(a.root.as_deref().is_none());
         match a.sub {
-            VaultCommand::Status { remote, vault } => {
+            VaultCommand::Status {
+                remote,
+                vault,
+                select,
+            } => {
                 assert!(remote);
                 assert_eq!(vault.as_deref(), Some("papers"));
+                assert!(!select.is_given());
             }
             other => panic!("status parsed as {other:?}"),
         }
+        // A selection is positional targets and three flags, the same on every form that
+        // takes one (#2399).
+        match vault_args(&[
+            "pull",
+            "papers",
+            "pearl-2009",
+            "--media-type",
+            "application/pdf",
+            "--no-readings",
+        ])
+        .unwrap()
+        .sub
+        {
+            VaultCommand::Pull { select, .. } => {
+                assert_eq!(select.targets, ["papers", "pearl-2009"]);
+                assert_eq!(select.media_type.as_deref(), Some("application/pdf"));
+                assert!(select.no_readings && !select.readings);
+            }
+            other => panic!("pull parsed as {other:?}"),
+        }
+        assert!(vault_args(&["status", "--readings", "--no-readings"]).is_err());
         match vault_args(&["get", "abc", "--out", "copy.pdf"])
             .unwrap()
             .sub
