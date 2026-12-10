@@ -62,6 +62,17 @@ pub struct Named {
     /// address is right for storage and useless for opening, and this is what supplies the
     /// extension a person's PDF reader needs.
     pub media_type: Option<String>,
+    /// Whether these are the bytes the record names or a reading of them (#2399).
+    pub role: Role,
+}
+
+/// What an artifact is to the entry that names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// The bytes the record was fetched as.
+    Artifact,
+    /// Text read from those bytes (#1172, #1318), stored and licensed as they are.
+    Reading,
 }
 
 /// Whether an artifact may be uploaded, and if not, why.
@@ -287,6 +298,7 @@ pub fn named_artifacts(root: &Path) -> Vec<Named> {
                 redistributable: a.redistributable,
                 bytes: a.bytes,
                 media_type: a.media_type.clone(),
+                role: Role::Artifact,
             });
             // A reading (#1172, #1318) is bytes this entry names, and they go where the bytes
             // they were read from go: the same vault, and pushed only if those may be, since
@@ -309,6 +321,7 @@ pub fn named_artifacts(root: &Path) -> Vec<Named> {
                     redistributable: a.redistributable,
                     bytes: None,
                     media_type: Some(media_type).filter(|m| !m.is_empty()),
+                    role: Role::Reading,
                 });
             }
         }
@@ -331,6 +344,7 @@ mod tests {
             redistributable,
             bytes: None,
             media_type: None,
+            role: Role::Artifact,
         }
     }
 

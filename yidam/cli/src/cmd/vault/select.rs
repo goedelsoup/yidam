@@ -3,10 +3,11 @@
 //! A **selection** is a list of targets, each a way a person names something in the vault:
 //!
 //! - a content address — 64 hex characters — names the artifacts carrying that digest;
-//! - anything else names catalog entries, by path. `.yidam/catalog/papers/pearl-2009.md`,
-//!   `papers/pearl-2009.md` and `papers/pearl-2009` are one entry; `papers` or `papers/` is
-//!   every entry beneath that directory; and a bare `pearl-2009` that is neither an entry nor
-//!   a directory at the top of the catalog is the entry with that file stem, wherever it sits.
+//! - anything else names one catalog entry. `pearl-2009`, `pearl-2009.md` and
+//!   `.yidam/catalog/pearl-2009.md` are the same entry.
+//!
+//! The catalog is flat — [`crate::walk::walk_md_files`] reads its top level and nothing
+//! beneath — so an entry's slug is its whole name, and no two entries share one.
 //!
 //! # Every target must name something
 //!
@@ -16,18 +17,20 @@
 //! dropped — a typo in one of three targets would otherwise run the command over the other two
 //! and report success.
 //!
-//! # A stem is a name only while it is unique
+//! # Filters narrow what the targets chose
 //!
-//! Catalog entries may sit in subdirectories, so two entries can share a stem. A bare stem
-//! that two entries carry is refused with both paths, because guessing between them would
-//! move or fetch bytes nobody asked for.
+//! `--media-type` and `--readings` / `--no-readings` keep only some of the artifacts the
+//! targets chose — or, with no targets, some of everything. A selection that asked for
+//! something and admits nothing is refused too, for the reason a target is: a run over zero
+//! artifacts reads exactly like a run with nothing left to do.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{bail, Result};
+use clap::Args;
 
-use crate::vault::{self, ContentHash};
+use crate::vault::{self, ContentHash, Role};
 
 /// The catalog's location relative to the repository root, as [`vault::Named::rel`] spells it.
 const CATALOG_PREFIX: &str = ".yidam/catalog/";
@@ -37,7 +40,7 @@ const CATALOG_PREFIX: &str = ".yidam/catalog/";
 pub(super) enum Target {
     /// Every artifact carrying this digest.
     Hash(ContentHash),
-    /// Catalog entries, by path or stem: the text as typed, and its catalog-relative key.
+    /// One catalog entry: the text as typed, and the slug it reduces to.
     Entry { typed: String, key: String },
 }
 
@@ -51,42 +54,105 @@ impl Target {
         }
         let key = entry_key(root, t);
         if key.is_empty() {
-            bail!(
-                "{typed:?} names no catalog entry: give a sha256, an entry's path or slug, or a \
-                 directory under `{CATALOG_PREFIX}`."
-            );
+            bail!("{typed:?} names no catalog entry: give a sha256, or an entry's slug or path.");
         }
         Ok(Self::Entry {
             typed: t.to_string(),
             key,
         })
     }
+}
 
-    /// The entries (by `rel`) a name admits, settled against everything the catalog records.
-    ///
-    /// An exact entry or a directory wins over a stem: `papers` is the directory when there is
-    /// one, and only a name that is neither falls back to matching stems.
-    /// The second value says the match was by stem, where more than one is an ambiguity
-    /// rather than a directory.
-    fn entries<'a>(key: &str, rels: &BTreeSet<&'a str>) -> (Vec<&'a str>, bool) {
-        let under = format!("{key}/");
-        let by_path: Vec<&str> = rels
-            .iter()
-            .copied()
-            .filter(|rel| {
-                let k = rel_key(rel);
-                k == key || k.starts_with(&under)
-            })
-            .collect();
-        if !by_path.is_empty() || key.contains('/') {
-            return (by_path, false);
+/// Which of an entry's artifacts a selection keeps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Readings {
+    /// The bytes and their readings alike.
+    #[default]
+    Both,
+    /// Only readings.
+    Only,
+    /// Only the bytes the records name.
+    Without,
+}
+
+/// A `--media-type` as typed: an exact type, or `type/*` for every subtype.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MediaType(String);
+
+impl MediaType {
+    fn parse(typed: &str) -> Result<Self> {
+        let t = essence(typed);
+        match t.split_once('/') {
+            Some((top, sub)) if !top.is_empty() && !sub.is_empty() && top != "*" => Ok(Self(t)),
+            _ => bail!(
+                "`--media-type {typed}` is not a media type: give `type/subtype`, such as \
+                 `application/pdf`, or `type/*`, such as `text/*`."
+            ),
         }
-        let by_stem = rels
-            .iter()
-            .copied()
-            .filter(|rel| rel_key(rel).rsplit('/').next() == Some(key))
-            .collect();
-        (by_stem, true)
+    }
+
+    /// Whether an artifact recording `recorded` is of this type. One that records none is of
+    /// no type, and no pattern admits it.
+    fn admits(&self, recorded: Option<&str>) -> bool {
+        let Some(recorded) = recorded.map(essence) else {
+            return false;
+        };
+        match self.0.strip_suffix("/*") {
+            Some(top) => recorded.split_once('/').is_some_and(|(t, _)| t == top),
+            None => recorded == self.0,
+        }
+    }
+}
+
+/// A media type without its parameters, in lowercase: `Text/Plain; charset=utf-8` is
+/// `text/plain`.
+fn essence(m: &str) -> String {
+    m.split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+}
+
+/// The selection flags every catalog form of `push`, `pull`, `status` and `materialize` takes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Args)]
+pub(crate) struct SelectArgs {
+    /// What to act on: a content address, or a catalog entry's slug or path. Several are a
+    /// union; none is everything the catalog names.
+    #[arg(value_name = "TARGET")]
+    pub(crate) targets: Vec<String>,
+    /// Keep only artifacts of this media type, or `type/*` for every subtype
+    #[arg(long, value_name = "TYPE")]
+    pub(crate) media_type: Option<String>,
+    /// Keep only the readings of what the catalog names
+    #[arg(long, conflicts_with = "no_readings")]
+    pub(crate) readings: bool,
+    /// Keep only the bytes the catalog names, without their readings
+    #[arg(long)]
+    pub(crate) no_readings: bool,
+}
+
+impl SelectArgs {
+    /// Whether any of these flags or targets was given.
+    pub(super) fn is_given(&self) -> bool {
+        *self != Self::default()
+    }
+
+    /// The selection these arguments ask for, with `alias` — `push --artifact`'s or
+    /// `materialize --entry`'s value — read as one more target.
+    pub(super) fn selection(&self, root: &Path, alias: Option<&str>) -> Result<Selection> {
+        let mut s = Selection::parse(root, self.targets.iter().map(String::as_str).chain(alias))?;
+        s.media_type = self
+            .media_type
+            .as_deref()
+            .map(MediaType::parse)
+            .transpose()?;
+        s.readings = match (self.readings, self.no_readings) {
+            (true, _) => Readings::Only,
+            (_, true) => Readings::Without,
+            _ => Readings::Both,
+        };
+        Ok(s)
     }
 }
 
@@ -94,6 +160,8 @@ impl Target {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Selection {
     targets: Vec<Target>,
+    media_type: Option<MediaType>,
+    readings: Readings,
 }
 
 impl Selection {
@@ -108,7 +176,39 @@ impl Selection {
             .into_iter()
             .map(|t| Target::parse(root, t))
             .collect::<Result<_>>()?;
-        Ok(Self { targets })
+        Ok(Self {
+            targets,
+            ..Self::default()
+        })
+    }
+
+    /// Whether an artifact passes the filters. Targets are settled separately, in [`apply`].
+    ///
+    /// [`apply`]: Self::apply
+    fn filters_admit(&self, a: &vault::Named) -> bool {
+        let role = match self.readings {
+            Readings::Both => true,
+            Readings::Only => a.role == Role::Reading,
+            Readings::Without => a.role == Role::Artifact,
+        };
+        role && self
+            .media_type
+            .as_ref()
+            .is_none_or(|m| m.admits(a.media_type.as_deref()))
+    }
+
+    /// The filters, said the way they were typed, for a refusal.
+    fn describe_filters(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(m) = &self.media_type {
+            parts.push(format!("`--media-type {}`", m.0));
+        }
+        match self.readings {
+            Readings::Both => {}
+            Readings::Only => parts.push("`--readings`".to_string()),
+            Readings::Without => parts.push("`--no-readings`".to_string()),
+        }
+        parts.join(" and ")
     }
 
     /// Keep what the selection admits, in the order given, or say which target named nothing.
@@ -117,6 +217,33 @@ impl Selection {
     /// because targets are a union: `papers pearl-2009` is both, not the second within the
     /// first.
     pub(super) fn apply(&self, named: Vec<vault::Named>) -> Result<Vec<vault::Named>> {
+        if *self == Self::all() {
+            return Ok(named);
+        }
+        let chosen = self.targeted(named)?;
+        let chosen_count = chosen.len();
+        let kept: Vec<vault::Named> = chosen
+            .into_iter()
+            .filter(|a| self.filters_admit(a))
+            .collect();
+        if kept.is_empty() {
+            let of = if self.targets.is_empty() {
+                "the catalog names".to_string()
+            } else {
+                "the targets chose".to_string()
+            };
+            bail!(
+                "{} admits none of the {chosen_count} artifact{} {of}.\n  \
+                 A selection that admits nothing is refused rather than run over nothing.",
+                self.describe_filters(),
+                if chosen_count == 1 { "" } else { "s" },
+            );
+        }
+        Ok(kept)
+    }
+
+    /// What the targets choose, before any filter; everything when there are none.
+    fn targeted(&self, named: Vec<vault::Named>) -> Result<Vec<vault::Named>> {
         if self.targets.is_empty() {
             return Ok(named);
         }
@@ -138,26 +265,13 @@ impl Selection {
                     hashes.insert(hash.clone());
                 }
                 Target::Entry { typed, key } => {
-                    let (found, stem_only) = Target::entries(key, &rels);
-                    match found.as_slice() {
-                        [] => bail!(
-                            "no catalog entry is {typed:?}, and no directory under \
-                             `{CATALOG_PREFIX}` is either — or none it names records an \
-                             artifact.\n  \
-                             A target is an entry's path or slug, a directory, or a sha256."
-                        ),
-                        [_, _, ..] if stem_only => bail!(
-                            "{typed:?} is the stem of {} catalog entries: {}.\n  \
-                             Name the one you mean by its path.",
-                            found.len(),
-                            found
-                                .iter()
-                                .map(|r| format!("`{r}`"))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                        _ => entries.extend(found.iter().map(|r| (*r).to_string())),
-                    }
+                    let Some(rel) = rels.iter().find(|r| rel_key(r) == *key) else {
+                        bail!(
+                            "no catalog entry is {typed:?}, or none that records an artifact.\n  \
+                             A target is an entry's slug or path, or a sha256."
+                        );
+                    };
+                    entries.insert((*rel).to_string());
                 }
             }
         }
@@ -168,8 +282,8 @@ impl Selection {
     }
 }
 
-/// A typed name, reduced to the catalog-relative key [`rel_key`] gives an entry: forward
-/// slashes, no `./`, no root or catalog prefix, no `.md`, no trailing slash.
+/// A typed name, reduced to the slug [`rel_key`] gives an entry: forward slashes, no `./`,
+/// no root or catalog prefix, no `.md`, no trailing slash.
 fn entry_key(root: &Path, typed: &str) -> String {
     let p = Path::new(typed);
     let rel = p.strip_prefix(root).unwrap_or(p);
@@ -204,24 +318,37 @@ mod tests {
             redistributable: None,
             bytes: None,
             media_type: None,
+            role: Role::Artifact,
         }
     }
 
-    /// A catalog with a top-level entry, a directory of two, and a stem two entries share.
+    fn typed(mut a: vault::Named, media_type: &str) -> vault::Named {
+        a.media_type = Some(media_type.to_string());
+        a
+    }
+
+    fn reading(entry: &str, body: &str) -> vault::Named {
+        vault::Named {
+            role: Role::Reading,
+            ..typed(named(entry, body), "text/plain; charset=utf-8")
+        }
+    }
+
+    /// Three entries: two PDFs, one of them with a reading, a CSV, and one artifact that
+    /// records no media type.
     fn corpus() -> Vec<vault::Named> {
         vec![
-            named("pearl-2009", "pearl"),
-            named("papers/rubin-1974", "rubin"),
-            named("papers/rubin-1974", "rubin-reading"),
-            named("papers/holland-1986", "holland"),
-            named("papers/survey", "survey-a"),
-            named("talks/survey", "survey-b"),
+            typed(named("pearl-2009", "pearl"), "application/pdf"),
+            typed(named("rubin-1974", "rubin"), "application/pdf"),
+            reading("rubin-1974", "rubin-reading"),
+            typed(named("holland-1986", "holland"), "text/csv"),
+            named("survey", "survey"),
         ]
     }
 
-    fn picked(typed: &[&str]) -> Result<Vec<String>> {
-        let root = Path::new("/repo");
-        let sel = Selection::parse(root, typed.iter().copied())?;
+    /// What `args` keeps of [`corpus`], as `slug:digest-prefix`, in the corpus's order.
+    fn kept(args: SelectArgs) -> Result<Vec<String>> {
+        let sel = args.selection(Path::new("/repo"), None)?;
         Ok(sel
             .apply(corpus())?
             .into_iter()
@@ -229,114 +356,183 @@ mod tests {
             .collect())
     }
 
-    fn entries(typed: &[&str]) -> BTreeSet<String> {
-        picked(typed)
-            .unwrap()
-            .into_iter()
-            .map(|s| s.split(':').next().unwrap_or_default().to_string())
-            .collect()
+    fn targets(typed: &[&str]) -> SelectArgs {
+        SelectArgs {
+            targets: typed.iter().map(|t| (*t).to_string()).collect(),
+            ..SelectArgs::default()
+        }
     }
 
-    fn set(xs: &[&str]) -> BTreeSet<String> {
-        xs.iter().map(|s| (*s).to_string()).collect()
+    fn short(entry: &str, body: &str) -> String {
+        format!(
+            "{entry}:{}",
+            &ContentHash::of_bytes(body.as_bytes()).as_str()[..6]
+        )
     }
 
     #[test]
     fn an_empty_selection_is_everything() {
-        assert_eq!(picked(&[]).unwrap().len(), corpus().len());
-    }
-
-    #[test]
-    fn every_spelling_of_one_entry_is_that_entry() {
-        for typed in [
-            "papers/rubin-1974",
-            "papers/rubin-1974.md",
-            ".yidam/catalog/papers/rubin-1974.md",
-            "./.yidam/catalog/papers/rubin-1974.md",
-            "/repo/.yidam/catalog/papers/rubin-1974.md",
-            "rubin-1974",
-        ] {
-            assert_eq!(entries(&[typed]), set(&["papers/rubin-1974"]), "{typed}");
-        }
+        assert_eq!(kept(SelectArgs::default()).unwrap().len(), corpus().len());
     }
 
     /// An entry names every artifact it records — its bytes and their reading alike.
     #[test]
-    fn an_entry_keeps_all_its_artifacts() {
-        assert_eq!(picked(&["papers/rubin-1974"]).unwrap().len(), 2);
-    }
-
-    #[test]
-    fn a_directory_is_every_entry_beneath_it() {
-        let want = set(&["papers/rubin-1974", "papers/holland-1986", "papers/survey"]);
-        assert_eq!(entries(&["papers"]), want);
-        assert_eq!(entries(&["papers/"]), want);
-        assert_eq!(entries(&[".yidam/catalog/papers"]), want);
-    }
-
-    /// `papers/rubin` is not a prefix of `papers/rubin-1974`'s directory: a directory match is
-    /// on whole path segments.
-    #[test]
-    fn a_directory_matches_whole_segments() {
-        let err = picked(&["papers/rubin"]).unwrap_err().to_string();
-        assert!(
-            err.contains("no catalog entry is \"papers/rubin\""),
-            "{err}"
-        );
+    fn every_spelling_of_one_entry_is_that_entry_with_all_its_artifacts() {
+        let want = [
+            short("rubin-1974", "rubin"),
+            short("rubin-1974", "rubin-reading"),
+        ];
+        for typed in [
+            "rubin-1974",
+            "rubin-1974.md",
+            ".yidam/catalog/rubin-1974.md",
+            "./.yidam/catalog/rubin-1974.md",
+            "/repo/.yidam/catalog/rubin-1974.md",
+        ] {
+            assert_eq!(kept(targets(&[typed])).unwrap(), want, "{typed}");
+        }
     }
 
     #[test]
     fn a_digest_names_only_the_artifact_carrying_it() {
         let h = ContentHash::of_bytes(b"rubin-reading");
-        let got = picked(&[h.as_str()]).unwrap();
-        assert_eq!(got, vec![format!("papers/rubin-1974:{}", &h.as_str()[..6])]);
-    }
-
-    #[test]
-    fn targets_are_a_union() {
-        let h = ContentHash::of_bytes(b"holland");
         assert_eq!(
-            entries(&["pearl-2009", h.as_str()]),
-            set(&["pearl-2009", "papers/holland-1986"])
+            kept(targets(&[h.as_str()])).unwrap(),
+            [short("rubin-1974", "rubin-reading")]
         );
     }
 
     #[test]
-    fn a_shared_stem_is_refused_with_both_paths() {
-        let err = picked(&["survey"]).unwrap_err().to_string();
-        assert!(err.contains("stem of 2 catalog entries"), "{err}");
-        assert!(err.contains("`.yidam/catalog/papers/survey.md`"), "{err}");
-        assert!(err.contains("`.yidam/catalog/talks/survey.md`"), "{err}");
-        assert_eq!(entries(&["talks/survey"]), set(&["talks/survey"]));
+    fn targets_are_a_union_in_the_corpus_s_order() {
+        let h = ContentHash::of_bytes(b"holland");
+        assert_eq!(
+            kept(targets(&[h.as_str(), "pearl-2009"])).unwrap(),
+            [
+                short("pearl-2009", "pearl"),
+                short("holland-1986", "holland")
+            ]
+        );
+    }
+
+    /// The catalog is flat, so a name with a directory in it is no entry. It is refused like
+    /// any other name that matches nothing, not read as a prefix.
+    #[test]
+    fn a_name_with_a_directory_in_it_names_nothing() {
+        let err = kept(targets(&["papers/rubin-1974"]))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("no catalog entry is \"papers/rubin-1974\""),
+            "{err}"
+        );
     }
 
     /// One target that names nothing refuses the whole selection, so a typo is never a quiet
     /// run over the targets that were spelled right.
     #[test]
     fn a_target_that_names_nothing_refuses_the_selection() {
-        let err = picked(&["pearl-2009", "pear-2009"])
+        let err = kept(targets(&["pearl-2009", "pear-2009"]))
             .unwrap_err()
             .to_string();
         assert!(err.contains("\"pear-2009\""), "{err}");
 
         let unrecorded = ContentHash::of_bytes(b"nobody recorded this");
-        let err = picked(&[unrecorded.as_str()]).unwrap_err().to_string();
+        let err = kept(targets(&[unrecorded.as_str()]))
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("no catalog entry names"), "{err}");
     }
 
     #[test]
     fn an_uppercase_digest_is_refused_with_its_lowercase_spelling() {
         let h = ContentHash::of_bytes(b"pearl");
-        let err = picked(&[&h.as_str().to_ascii_uppercase()])
-            .unwrap_err()
-            .to_string();
+        let upper = h.as_str().to_ascii_uppercase();
+        let err = kept(targets(&[&upper])).unwrap_err().to_string();
         assert!(err.contains(h.as_str()), "{err}");
     }
 
     #[test]
     fn a_target_with_nothing_in_it_is_refused() {
         for typed in ["", "/", ".yidam/catalog/", "./"] {
-            assert!(picked(&[typed]).is_err(), "{typed:?}");
+            assert!(kept(targets(&[typed])).is_err(), "{typed:?}");
         }
+    }
+
+    #[test]
+    fn a_media_type_filter_keeps_that_type_and_reads_only_the_essence() {
+        let pdfs = SelectArgs {
+            media_type: Some("Application/PDF".to_string()),
+            ..SelectArgs::default()
+        };
+        assert_eq!(
+            kept(pdfs).unwrap(),
+            [short("pearl-2009", "pearl"), short("rubin-1974", "rubin")]
+        );
+        // `text/*` is every text subtype, the reading's parameters ignored. An artifact that
+        // records no type is of none, and no pattern admits it.
+        let text = SelectArgs {
+            media_type: Some("text/*".to_string()),
+            ..SelectArgs::default()
+        };
+        assert_eq!(
+            kept(text).unwrap(),
+            [
+                short("rubin-1974", "rubin-reading"),
+                short("holland-1986", "holland")
+            ]
+        );
+    }
+
+    #[test]
+    fn readings_and_no_readings_split_an_entry_by_role() {
+        let only = SelectArgs {
+            readings: true,
+            ..targets(&["rubin-1974"])
+        };
+        assert_eq!(kept(only).unwrap(), [short("rubin-1974", "rubin-reading")]);
+        let without = SelectArgs {
+            no_readings: true,
+            ..targets(&["rubin-1974"])
+        };
+        assert_eq!(kept(without).unwrap(), [short("rubin-1974", "rubin")]);
+    }
+
+    /// Targets that each matched, narrowed by a filter to nothing, are refused: a run over
+    /// zero artifacts would read as a run with nothing left to do.
+    #[test]
+    fn a_filter_that_leaves_nothing_is_refused_naming_itself() {
+        let args = SelectArgs {
+            readings: true,
+            ..targets(&["pearl-2009"])
+        };
+        let err = kept(args).unwrap_err().to_string();
+        assert!(
+            err.contains("`--readings` admits none of the 1 artifact the targets chose"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_media_type_that_is_not_one_is_refused() {
+        for bad in ["pdf", "/pdf", "application/", "*/*"] {
+            let args = SelectArgs {
+                media_type: Some(bad.to_string()),
+                ..SelectArgs::default()
+            };
+            let err = kept(args).unwrap_err().to_string();
+            assert!(err.contains("is not a media type"), "{bad}: {err}");
+        }
+    }
+
+    /// `--artifact` and `--entry` are one more target, read the way a positional one is.
+    #[test]
+    fn an_alias_is_one_more_target() {
+        let args = targets(&["pearl-2009"]);
+        let sel = args
+            .selection(Path::new("/repo"), Some("holland-1986"))
+            .unwrap();
+        assert_eq!(sel.apply(corpus()).unwrap().len(), 2);
+        assert!(!SelectArgs::default().is_given());
+        assert!(args.is_given());
     }
 }

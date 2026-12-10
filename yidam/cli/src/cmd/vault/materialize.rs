@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use super::{cache, Disk, Log};
+use super::{cache, Disk, Log, SelectArgs};
 use crate::paths::{require_yidam_repo, resolve_root};
 use crate::vault::{self, Cache, ContentHash, Verdict};
 
@@ -47,13 +47,23 @@ fn extension_for(media_type: Option<&str>) -> &'static str {
 /// **Nothing is written until `.yidam/vault/` is known to be ignored.** A licensed PDF landing
 /// in a tracked path is precisely the leak the push guard exists to prevent, arriving through
 /// the back door of `git add -A` — which this repository's own bootstrap prescribes.
-pub(super) fn materialize(at: Option<&Path>, entry: Option<&str>) -> Result<()> {
+///
+/// **A selection that admits nothing is refused** (#2399), as it is in every other command that
+/// takes one. Before, `--entry` naming no entry was an empty plan and a successful run.
+pub(super) fn materialize(
+    at: Option<&Path>,
+    select: &SelectArgs,
+    entry: Option<&str>,
+) -> Result<()> {
     let root = resolve_root(at)?;
     require_yidam_repo(&root)?;
+    let selected = select
+        .selection(&root, entry)?
+        .apply(vault::named_artifacts(&root))?;
     let cache = cache()?;
     ensure_ignored(&root, &materialized_root(&root))?;
 
-    let plan = plan_materialize(&root, &vault::named_artifacts(&root), &cache, entry)?;
+    let plan = plan_materialize(&root, &selected, &cache)?;
     let outcome = place_materialize(&plan, &Disk, &mut render_materialize_step);
     // A write that fails ends the command where it happened, with the paths already placed
     // said and no count under them.
@@ -175,18 +185,11 @@ struct Placement {
     shown: PathBuf,
 }
 
-/// Decide, for every artifact `named` lists whose entry `entry` admits, whether the cache holds
-/// it intact and what file it becomes. Re-hashes each cached copy; writes nothing.
+/// Decide, for every artifact `named` lists — already narrowed by the selection — whether the
+/// cache holds it intact and what file it becomes. Re-hashes each cached copy; writes nothing.
 ///
-/// An entry is admitted by its file stem, the same slug its directory is named for; with no
-/// `entry`, every one is. A cached copy that cannot be read is the error, before anything is
-/// written.
-fn plan_materialize(
-    root: &Path,
-    named: &[vault::Named],
-    cache: &Cache,
-    entry: Option<&str>,
-) -> Result<MaterializePlan> {
+/// A cached copy that cannot be read is the error, before anything is written.
+fn plan_materialize(root: &Path, named: &[vault::Named], cache: &Cache) -> Result<MaterializePlan> {
     let dest_root = materialized_root(root);
     let mut items = Vec::new();
     for a in named {
@@ -195,9 +198,6 @@ fn plan_materialize(
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        if entry.is_some_and(|e| e != slug) {
-            continue;
-        }
         let found = match cache
             .verify(&a.hash)
             .with_context(|| format!("re-hashing the cached copy of {}", a.hash))?
@@ -539,6 +539,7 @@ mod tests {
     use super::*;
 
     use super::super::tests::filed;
+    use super::super::Selection;
 
     // ── the ignore guard (#1915) ─────────────────────────────────────────────
 
@@ -583,6 +584,7 @@ mod tests {
             redistributable: None,
             bytes: None,
             media_type: media_type.map(str::to_string),
+            role: vault::Role::Artifact,
         }
     }
 
@@ -599,7 +601,7 @@ mod tests {
     }
 
     #[test]
-    fn a_materialize_plan_admits_only_the_entry_named_and_writes_nothing() {
+    fn a_materialize_plan_places_only_the_entry_selected_and_writes_nothing() {
         let tmp = tempfile::TempDir::new().unwrap();
         let cache = Cache::at(tmp.path().join("cache"));
         let root = tmp.path().join("repo");
@@ -609,7 +611,11 @@ mod tests {
         filed(&cache, tmp.path(), "another");
         let named = [paper.clone(), other];
 
-        let plan = plan_materialize(&root, &named, &cache, Some("paper")).unwrap();
+        let chosen = Selection::parse(&root, ["paper"])
+            .unwrap()
+            .apply(named.to_vec())
+            .unwrap();
+        let plan = plan_materialize(&root, &chosen, &cache).unwrap();
         assert_eq!(
             plan.items,
             vec![MaterializeItem::Place(Placement {
@@ -620,19 +626,19 @@ mod tests {
             })]
         );
         assert_eq!(
-            names_placed(&plan_materialize(&root, &named, &cache, None).unwrap()),
+            names_placed(&plan_materialize(&root, &named, &cache).unwrap()),
             [
                 ".yidam/vault/paper/paper.pdf",
                 ".yidam/vault/other/other.csv"
             ]
         );
-        // An entry no artifact belongs to admits nothing, and that is a plan, not an error.
-        assert_eq!(
-            plan_materialize(&root, &named, &cache, Some("absent"))
-                .unwrap()
-                .items,
-            []
-        );
+        // An entry no artifact belongs to is refused before anything is planned (#2399).
+        let err = Selection::parse(&root, ["absent"])
+            .unwrap()
+            .apply(named.to_vec())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("\"absent\""), "{err}");
         assert!(!root.exists(), "a plan writes nothing");
     }
 
@@ -650,7 +656,6 @@ mod tests {
             &root,
             &[lacking.clone(), held, also_lacking.clone()],
             &cache,
-            None,
         )
         .unwrap();
         assert_eq!(plan.items[0], MaterializeItem::Uncached(lacking.hash));
@@ -684,7 +689,7 @@ mod tests {
             unfetched.clone(),
         ];
 
-        let plan = plan_materialize(&root, &named, &cache, None).unwrap();
+        let plan = plan_materialize(&root, &named, &cache).unwrap();
         assert_eq!(
             names_placed(&plan),
             [
@@ -706,7 +711,7 @@ mod tests {
         );
 
         // Without the uncached sibling the lone PDF keeps the clean name.
-        let plan = plan_materialize(&root, &named[..4], &cache, None).unwrap();
+        let plan = plan_materialize(&root, &named[..4], &cache).unwrap();
         assert_eq!(
             names_placed(&plan)[3],
             ".yidam/vault/rubin-1976/rubin-1976.pdf"
@@ -727,7 +732,7 @@ mod tests {
         filed(&cache, tmp.path(), "a,b\n");
         std::fs::write(cache.path_of(&paper.hash), "not the paper").unwrap();
 
-        let plan = plan_materialize(&root, &[paper.clone(), data], &cache, None).unwrap();
+        let plan = plan_materialize(&root, &[paper.clone(), data], &cache).unwrap();
         assert_eq!(
             plan.items[0],
             MaterializeItem::Damaged {

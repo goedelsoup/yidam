@@ -1466,11 +1466,11 @@ knowledge claim, only the time to re-fetch.
 | `vault get <sha256>` * | From the cache, else from the vault. `--out` also writes a named copy |
 | `vault path <sha256>` | Where the artifact sits locally, or exit nonzero — so `… \|\| fetch` works |
 | `vault verify` | Re-hash every cached artifact; exits nonzero if any is not what it claims |
-| `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; `--artifact` and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote |
-| `vault pull` * | Fetch what the corpus names and the cache lacks; `--vault` narrows; `--verify` re-hashes each cached artifact first and replaces a damaged one; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
-| `vault status` | Where each named artifact goes and where it is, grouped by store. `--remote` asks each vault — one HEAD per record, never a bucket listing |
+| `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; a [selection](#selecting-artifacts) and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote |
+| `vault pull` * | Fetch what the corpus names and the cache lacks; a [selection](#selecting-artifacts) and `--vault` narrow; `--verify` re-hashes each cached artifact first and replaces a damaged one; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
+| `vault status` | Where each named artifact goes and where it is, grouped by store. A [selection](#selecting-artifacts) narrows. `--remote` asks each vault — one HEAD per record, never a bucket listing |
 | `vault gc` | Report cached artifacts no committed file names; `--yes` deletes them; `--damaged` re-hashes the whole cache and acts only on copies whose bytes do not match their digest |
-| `vault materialize` | Hardlink cached artifacts into `.yidam/vault/<slug>/` under names a person can open; `--entry` narrows |
+| `vault materialize` | Hardlink cached artifacts into `.yidam/vault/<slug>/` under names a person can open; a [selection](#selecting-artifacts) narrows |
 | `vault-status` * | Writes the `<!-- REGEN: yidam vault-status -->` block in README.md. Committed files only — never the cache, never the network. `yidam vault status`, a hyphen apart, is the read-only report; `yidam regen` runs this one with the rest |
 | `catalog-fetch [entry]` * | Follow a catalog entry's declared address, cache the bytes under their digest, record them in `artifacts:`, and commit it as `refresh:`. `--location` narrows to one address; `--bind name=value` fills a `url_template` slot; `--archive` adds the Wayback capture nearest the retrieved date of each identifier whose pack allows it, and `--archive=url` of each url location too; `--dry-run` resolves and writes nothing. Exits nonzero if a publisher refused a location |
 | `catalog-extract [entry]` * | Take each reading an artifact lacks — a PDF's text, a [source pack](#source-packs)'s `extract`, or a zip member its location lists under `members:` — file it in the cache, record it under the artifact in `readings:`, and commit it as `extract:`. `--dry-run` reports and reads nothing |
@@ -2032,6 +2032,30 @@ is not placed. A file an earlier run placed for it is removed. The run names the
 exits non-zero. `pull --verify` fetches a fresh copy from the vault the corpus routes it to.
 `gc --damaged --yes` deletes one no vault holds.
 
+### Selecting artifacts
+
+`vault push`, `pull`, `status` and `materialize` act on everything the catalog names.
+Each takes a selection to act on less.
+
+```bash
+yidam vault pull pearl-2009                      # one entry: its bytes and their readings
+yidam vault materialize pearl-2009 --no-readings # just the PDF
+yidam vault status --media-type 'text/*'         # every text artifact
+```
+
+A **target** is a sha256 or a catalog entry. An entry is named by its slug or its path.
+Several targets are a union. The catalog is flat, so a slug names exactly one entry.
+
+Three flags filter what the targets chose, or everything when there are none.
+`--media-type` keeps one type, or `type/*` for every subtype.
+`--readings` keeps only readings, and `--no-readings` keeps only the bytes the records name.
+
+**A selection that matches nothing is refused.** A target no entry carries exits nonzero and names
+itself. So does a filter that leaves nothing. A typo is never a successful run over nothing.
+
+`push --artifact` and `materialize --entry` are each one more target. A selection names catalog
+artifacts, so it is refused beside `--index`, `--embeddings` or `--bundle`.
+
 ### What `push` refuses
 
 **`vault push` is the first egress channel `yidam` itself opens.** An artifact must clear two
@@ -2051,9 +2075,8 @@ repository computed. What they say is unchanged. A repository may state its own 
 
 Refusals are grouped by the store they were headed for, each under that store's own `audience`.
 The reader learns what they were about to publish to, and with several vaults, which boundary
-held. `--artifact` and `--vault` narrow what is sent and never bypass either check. `--artifact`
-takes a digest, an entry's path or slug, or a catalog directory. One the corpus does not record
-is refused, because it carries no `redistributable` and no path to check.
+held. A selection and `--vault` narrow what is sent and never bypass either check. A digest the
+corpus does not record is refused, because it carries no `redistributable` and no path to check.
 
 `yidam doctor` warns when two vaults resolve to the same credentials. That is legal, since one
 account can own two buckets. It is also what a half-finished isolation setup looks like. The two
