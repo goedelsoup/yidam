@@ -7,7 +7,8 @@
 //!
 //! - **`session-start`** prints `cycle --brief` — the delta since the last round included —
 //!   and records the round. Claude Code adds a SessionStart hook's stdout to the session's
-//!   context, on a fresh start and after a compaction alike.
+//!   context, on a fresh start and after a compaction alike. It also opens the session's
+//!   ledger, which carries the budget the runner set (#2406); after a compaction it keeps it.
 //! - **`stop`** records the round the turn ended on and, when anything moved since the last
 //!   one, says what as a `systemMessage`. It answers *did that turn help* without the agent
 //!   asking.
@@ -34,6 +35,7 @@ use std::io::{IsTerminal as _, Read as _};
 use std::path::Path;
 
 use super::cycle::round::{self, Round, SinceLast};
+use super::cycle::session;
 use super::cycle::{read_cycle, render_brief, BRIEF_BUDGET};
 
 /// Which hook is firing.
@@ -57,7 +59,13 @@ pub fn hook(root: Option<&Path>, event: HookEvent) -> anyhow::Result<()> {
     };
     let today = crate::dates::today_days();
     let out = match event {
-        HookEvent::SessionStart => session_start(&root, today),
+        HookEvent::SessionStart => session_start(
+            &root,
+            &input,
+            &crate::env::Env::process(),
+            today,
+            session::now_secs(),
+        ),
         HookEvent::Stop => stop(&root, &input, today),
     };
     if let Some(out) = out {
@@ -91,9 +99,20 @@ fn read_round(root: &Path, today: i64) -> Option<(super::cycle::CycleReport, Rou
     Some((report, now))
 }
 
-/// The brief, and the round recorded. `None` outside a corpus.
-pub(crate) fn session_start(root: &Path, today: i64) -> Option<String> {
+/// The brief, the round recorded and the session's ledger opened. `None` outside a corpus.
+///
+/// Claude Code's `source` says whether the session goes on: after a `compact` or a `resume`
+/// the ledger is kept, so the brief says what the run has spent as well as what it may.
+pub(crate) fn session_start(
+    root: &Path,
+    input: &serde_json::Value,
+    env: &crate::env::Env,
+    today: i64,
+    now_secs: u64,
+) -> Option<String> {
     let (mut report, now) = read_round(root, today)?;
+    let source = input.get("source").and_then(serde_json::Value::as_str);
+    let ledger = session::begin(root, env, now_secs, source);
     match round::load(root, now.branch.as_deref()) {
         Ok(Some(last)) => report.since_last = Some(SinceLast::between(&last, &now)),
         Ok(None) => report.since_last_unread = Some(round::no_record(now.branch.as_deref())),
@@ -101,7 +120,12 @@ pub(crate) fn session_start(root: &Path, today: i64) -> Option<String> {
     }
     // A record that cannot be written costs the next stop its comparison, not this brief.
     let _ = round::store(root, &now);
-    Some(render_brief(&report, &now, BRIEF_BUDGET))
+    Some(render_brief(
+        &report,
+        &now,
+        BRIEF_BUDGET,
+        &ledger.brief_lines(now_secs),
+    ))
 }
 
 /// The `systemMessage` for what moved this turn, and the round recorded. `None` when nothing

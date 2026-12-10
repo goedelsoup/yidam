@@ -49,6 +49,8 @@ pub enum Type {
     Secs,
     /// `1` or `true`, `0` or `false`. Nothing else, and presence alone is not true.
     Flag,
+    /// A positive whole number of something other than seconds.
+    Count,
 }
 
 /// What an empty value means.
@@ -116,6 +118,10 @@ pub const GITHUB_URL: Var = with_default(
 );
 /// Where vault artifacts are cached on this machine.
 pub const VAULT_CACHE: Var = var("YIDAM_VAULT_CACHE", Kind::Input, Type::Path);
+/// How many rounds an unattended run of the loop may take (#2406).
+pub const BUDGET_ROUNDS: Var = var("YIDAM_BUDGET_ROUNDS", Kind::Input, Type::Count);
+/// How many minutes an unattended run of the loop may take (#2406).
+pub const BUDGET_MINUTES: Var = var("YIDAM_BUDGET_MINUTES", Kind::Input, Type::Count);
 
 // --- Credentials ---
 
@@ -214,6 +220,8 @@ pub const REGISTRY: &[&Var] = &[
     &FETCH_TOTAL_SECS,
     &GITHUB_URL,
     &VAULT_CACHE,
+    &BUDGET_ROUNDS,
+    &BUDGET_MINUTES,
     &AWS_ACCESS_KEY_ID,
     &AWS_SECRET_ACCESS_KEY,
     &AWS_SESSION_TOKEN,
@@ -335,6 +343,21 @@ impl Env {
         }
     }
 
+    /// A positive whole number.
+    pub fn count(&self, var: &Var) -> Result<Option<u32>> {
+        let Some(text) = self.string(var)? else {
+            return Ok(None);
+        };
+        match text.parse::<u32>() {
+            Ok(n) if n > 0 => Ok(Some(n)),
+            _ => bail!(
+                "{} is {text:?}; set it to a positive whole number (at most {})",
+                var.name,
+                u32::MAX
+            ),
+        }
+    }
+
     /// A boolean: `1` or `true`, `0` or `false`. Anything else is an error.
     pub fn flag(&self, var: &Var) -> Result<Option<bool>> {
         match self.string(var)?.as_deref() {
@@ -378,6 +401,7 @@ mod tests {
             assert_eq!(env.path(&T), None, "{blank:?}");
             assert_eq!(env.secs(&T).unwrap(), None, "{blank:?}");
             assert_eq!(env.flag(&T).unwrap(), None, "{blank:?}");
+            assert_eq!(env.count(&T).unwrap(), None, "{blank:?}");
             assert_eq!(env.named("T"), None, "{blank:?}");
             // The raw reader is the one that still sees it.
             assert!(env.raw(&T).is_some(), "{blank:?}");
@@ -385,6 +409,16 @@ mod tests {
         let unset = Env::default();
         assert_eq!(unset.string(&T).unwrap(), None);
         assert_eq!(unset.raw(&T), None);
+    }
+
+    #[test]
+    fn a_count_is_a_positive_whole_number_and_nothing_else() {
+        assert_eq!(one(" 5 ").count(&T).unwrap(), Some(5));
+        for bad in ["0", "-1", "1.5", "five", "30m"] {
+            let err = one(bad).count(&T).unwrap_err().to_string();
+            assert!(err.contains("T is"), "{bad:?}: {err}");
+            assert!(err.contains("positive whole number"), "{bad:?}: {err}");
+        }
     }
 
     #[test]

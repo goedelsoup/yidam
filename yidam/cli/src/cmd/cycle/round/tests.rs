@@ -371,7 +371,7 @@ fn the_brief_fits_its_budget_and_says_what_it_cut() {
             ..SINCE
         };
         let (r, now) = round(root, opts);
-        render_brief(&r, &now, budget)
+        render_brief(&r, &now, budget, &[])
     };
 
     for budget in [120, 250, 500] {

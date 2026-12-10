@@ -29,6 +29,14 @@ fn repo() -> tempfile::TempDir {
     tmp
 }
 
+/// 2027-01-15, in unix seconds: the ledger's clock, passed rather than read.
+const T0: u64 = 1_800_000_000;
+
+/// A fresh session start, run by hand, with no budget set.
+fn start(root: &Path) -> Option<String> {
+    session_start(root, &Value::Null, &crate::env::Env::default(), today(), T0)
+}
+
 fn record(root: &Path) -> Round {
     round::load(root, Some("main")).unwrap().unwrap()
 }
@@ -43,10 +51,10 @@ fn message(out: &str) -> String {
 #[test]
 fn outside_a_corpus_both_hooks_are_silent() {
     let tmp = tempfile::TempDir::new().unwrap();
-    assert_eq!(session_start(tmp.path(), today()), None);
+    assert_eq!(start(tmp.path()), None);
     assert_eq!(stop(tmp.path(), &Value::Null, today()), None);
     init(tmp.path());
-    assert_eq!(session_start(tmp.path(), today()), None);
+    assert_eq!(start(tmp.path()), None);
     assert_eq!(stop(tmp.path(), &Value::Null, today()), None);
     assert!(!tmp.path().join(round::LOOP_DIR).exists());
 }
@@ -57,14 +65,14 @@ fn outside_a_corpus_both_hooks_are_silent() {
 fn session_start_prints_the_brief_and_records_the_round() {
     let tmp = repo();
     let root = tmp.path();
-    let out = session_start(root, today()).unwrap();
+    let out = start(root).unwrap();
     assert!(out.starts_with("yidam cycle --brief"), "{out}");
     assert!(out.contains("no round is recorded"), "{out}");
     assert!(record(root).fingerprint.is_some());
 
     // The second session is told what moved, not that nothing is recorded.
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
-    let out = session_start(root, today()).unwrap();
+    let out = start(root).unwrap();
     assert!(!out.contains("no round is recorded"), "{out}");
     assert!(out.contains("stray.yml"), "{out}");
 }
@@ -75,7 +83,7 @@ fn session_start_prints_the_brief_and_records_the_round() {
 fn a_stop_says_what_moved_and_then_nothing() {
     let tmp = repo();
     let root = tmp.path();
-    session_start(root, today()).unwrap();
+    start(root).unwrap();
 
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
     let out = stop(root, &json!({"stop_hook_active": false}), today()).unwrap();
@@ -95,7 +103,7 @@ fn a_stop_says_what_moved_and_then_nothing() {
 fn a_matching_fingerprint_reads_nothing() {
     let tmp = repo();
     let root = tmp.path();
-    session_start(root, today()).unwrap();
+    start(root).unwrap();
     let mut lie = record(root);
     lie.findings.clear();
     lie.due.push("invented".to_string());
@@ -115,7 +123,7 @@ fn a_matching_fingerprint_reads_nothing() {
 fn a_stop_already_continuing_does_nothing() {
     let tmp = repo();
     let root = tmp.path();
-    session_start(root, today()).unwrap();
+    start(root).unwrap();
     let before = record(root);
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
     assert_eq!(
@@ -154,7 +162,7 @@ fn a_finished_stop_clears_the_started_marker() {
 fn a_long_delta_is_cut() {
     let tmp = repo();
     let root = tmp.path();
-    session_start(root, today()).unwrap();
+    start(root).unwrap();
     for i in 0..(STOP_LINES + 3) {
         node(
             root,
@@ -205,6 +213,37 @@ fn the_fingerprint_moves_with_what_a_round_reads() {
 
     // A round's own record is not something it reads.
     let before_store = fp();
-    session_start(root, today()).unwrap();
+    start(root).unwrap();
     assert_eq!(fp(), before_store, "the loop's own record");
+}
+
+/// #2406: the brief says what the run may spend, and after a compaction what it has spent.
+#[test]
+fn the_brief_carries_the_budget_and_a_compaction_keeps_the_count() {
+    let tmp = repo();
+    let root = tmp.path();
+    let env = crate::env::Env::of(&[("YIDAM_BUDGET_ROUNDS", "3"), ("YIDAM_BUDGET_MINUTES", "20")]);
+    let fresh = json!({ "source": "startup" });
+    let out = session_start(root, &fresh, &env, today(), T0).unwrap();
+    assert!(out.contains("budget: 3 round(s) and 20 minute(s)"), "{out}");
+    assert!(!out.contains("used so far"), "{out}");
+
+    session::count_round(root, &env, T0 + 60).unwrap();
+    let compact = json!({ "source": "compact" });
+    let out = session_start(root, &compact, &env, today(), T0 + 300).unwrap();
+    assert!(
+        out.contains("used so far: 1 round(s), 5 minute(s)"),
+        "{out}"
+    );
+
+    // A recorded ledger does not move the fingerprint, so a quiet stop stays quiet.
+    assert_eq!(stop(root, &Value::Null, today()), None);
+}
+
+/// With no budget set the brief says so, rather than saying nothing about one.
+#[test]
+fn the_brief_says_when_no_budget_is_set() {
+    let tmp = repo();
+    let out = start(tmp.path()).unwrap();
+    assert!(out.contains("budget: none set"), "{out}");
 }

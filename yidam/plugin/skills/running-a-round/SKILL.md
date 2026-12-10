@@ -15,11 +15,24 @@ Call `cycle`. If the session opened with a brief from `yidam hook session-start`
 the same report cut short, plus what moved since the last round; call `cycle` anyway for the
 full `next` list.
 
+## Budget
+
+The brief says what this run may spend: a number of rounds, a number of minutes, both, or that
+none was set. Read it before the first round. Do not start a round you cannot act on, verify
+and record inside what is left; a round cut off halfway leaves the gate unchecked. Without a
+budget, rounds and time are uncapped, and you still say what you used. The Record step's last
+line is the count: the round's number and the minutes spent, each against its cap.
+
 ## Choose
 
 Take the **first** `next` item whose `kind` is `tool`. Not the easiest and not the one you
 would have ranked first: the order is the server's argument, and a round that picks its own
 order is a round nobody can compare with the last.
+
+Starting a session, `next` is an argument you may disagree with, because a person is there to
+hear the disagreement. Working the loop unattended, nobody is: a round that reordered the list
+would leave the next round, and the person reading the hand-back, nothing to compare it with.
+So here the order binds.
 
 An item with no `kind` is a `person` act. So is one whose `kind` is `person`. Neither is yours
 to take, however clear the remedy looks — deciding a question is answered is a resolution
@@ -58,8 +71,10 @@ commit, never mixed with an epistemic one.
 
 ## Hand back
 
-Stop when the first `next` item is a `person` act, or `next` is empty. Report:
+Stop when the first `next` item is a `person` act, or `next` is empty. Stop, too, when the
+budget the brief names is spent. Report:
 
+- the rounds and minutes used, against the budget when there was one;
 - each act taken, and the round delta it left;
 - each `person` act still waiting, with the finding or clock behind it, worded as a request;
 - anything a verify step undid.

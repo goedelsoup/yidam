@@ -227,6 +227,14 @@ failure, it prints nothing.
 **A quiet turn costs one `git status`.** The round records a fingerprint of the checkout. A stop
 that matches it reads nothing else.
 
+**A run can be given a budget.** The runner sets `YIDAM_BUDGET_ROUNDS`, `YIDAM_BUDGET_MINUTES`, or
+both. `session-start` reads them once and opens a ledger in `.yidam/loop/`. The brief says what
+the run may spend. After a compaction, it also says what the run has spent.
+
+Each `cycle --record` counts one round. Its last line reads like `session: round 3 of 5 · 14 of
+30 minute(s)`. Once a cap is reached, the line says to hand back. Nothing enforces the budget.
+The skill makes it binding, and the runner's own timeout stays the hard limit.
+
 ### A kuten declares what the work is for
 
 A repository declares what it is *about* — in its ontology, its classes, its central question.

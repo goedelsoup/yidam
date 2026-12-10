@@ -8,5 +8,9 @@ when = "Stop when the first `next` item is a `person` act, or `next` is empty."
 ends = "handed-back"
 
 [[stop]]
+when = "Stop, too, when the budget the brief names is spent."
+ends = "handed-back"
+
+[[stop]]
 when = "Undo it, say what happened, and stop"
 ends = "undone"

@@ -71,6 +71,7 @@ use crate::cmd::run::{plan_and_write, Freshness};
 use crate::paths::require_yidam_repo;
 
 pub mod round;
+pub mod session;
 
 use round::{Finding, Round, SinceLast};
 
@@ -754,10 +755,33 @@ pub fn cycle(
     let mut report = read_cycle(&root, strict, crate::dates::today_days())?;
     let now = with_round(&root, &mut report, rounds)?;
     let passed = report.passed;
+    // A recorded round is counted against the session's budget (#2406). Told in text only:
+    // the JSON report is the report, and the session is this checkout's, not the corpus's.
+    let secs = session::now_secs();
+    let ledger = if rounds.record {
+        Some(session::count_round(
+            &root,
+            &crate::env::Env::process(),
+            secs,
+        )?)
+    } else {
+        session::load(&root)
+    };
 
     crate::report::gate(&root, format, report, passed, |r| match rounds.brief {
-        Some(budget) => println!("{}", render_brief(r, &now, budget)),
-        None => println!("{}", render(r, &root)),
+        Some(budget) => {
+            let lines = ledger
+                .as_ref()
+                .map(|l| l.brief_lines(secs))
+                .unwrap_or_default();
+            println!("{}", render_brief(r, &now, budget, &lines));
+        }
+        None => {
+            println!("{}", render(r, &root));
+            if let Some(l) = ledger.as_ref().filter(|_| rounds.record) {
+                println!("\n{}", l.round_line(secs));
+            }
+        }
     })
 }
 
@@ -903,18 +927,28 @@ pub(crate) fn render(report: &CycleReport, root: &Path) -> String {
 /// are added in that order while they fit, and the brief says how many it left out and where
 /// they are. The header and the closing line are kept whatever the budget, because a brief
 /// that does not say what it is will be read as the whole report.
-pub(crate) fn render_brief(report: &CycleReport, now: &Round, budget: usize) -> String {
+pub(crate) fn render_brief(
+    report: &CycleReport,
+    now: &Round,
+    budget: usize,
+    session: &[String],
+) -> String {
     /// Items shown per half before the rest is counted, so one long half cannot spend the
     /// whole budget.
     const PER_HALF: usize = 5;
 
-    let header = format!(
+    // What the run may spend rides in the header, so no cut can drop it (#2406).
+    let mut header = format!(
         "yidam cycle --brief — {} at {}",
         now.branch
             .as_deref()
             .map_or_else(|| "detached HEAD".to_string(), |b| format!("branch {b}")),
         now.short_head()
     );
+    for line in session {
+        header.push('\n');
+        header.push_str(line);
+    }
     let footer = "Being owed is not being broken. `yidam cycle` is the full report.";
 
     let mut body: Vec<String> = Vec::new();
