@@ -7,7 +7,9 @@ use std::path::Path;
 
 use anyhow::{bail, Result};
 
-use super::{cache, configured, group, heading, plan, scope, Log, Routed, Stores, Transport};
+use super::{
+    cache, configured, group, heading, plan, scope, Log, Routed, Selection, Stores, Transport,
+};
 use crate::paths::{require_yidam_repo, resolve_root};
 use crate::vault::{self, Cache, ContentHash, Vaults, Verdict};
 
@@ -19,7 +21,7 @@ pub(super) fn status(at: Option<&Path>, remote: bool, only: Option<&str>) -> Res
     if remote && vaults.is_empty() {
         bail!("`--remote` needs a vault, and this repository declares none.");
     }
-    let planned = plan(&root, &vaults, None, only)?;
+    let planned = plan(&root, &vaults, &Selection::all(), only)?;
     if planned.is_empty() {
         println!("{}", status_nothing(only));
         return Ok(());

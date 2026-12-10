@@ -2051,8 +2051,9 @@ repository computed. What they say is unchanged. A repository may state its own 
 
 Refusals are grouped by the store they were headed for, each under that store's own `audience`.
 The reader learns what they were about to publish to, and with several vaults, which boundary
-held. `--artifact` and `--vault` narrow what is sent and never bypass either check. A digest the
-corpus does not record is refused, because it carries no `redistributable` and no path to check.
+held. `--artifact` and `--vault` narrow what is sent and never bypass either check. `--artifact`
+takes a digest, an entry's path or slug, or a catalog directory. One the corpus does not record
+is refused, because it carries no `redistributable` and no path to check.
 
 `yidam doctor` warns when two vaults resolve to the same credentials. That is legal, since one
 account can own two buckets. It is also what a half-finished isolation setup looks like. The two

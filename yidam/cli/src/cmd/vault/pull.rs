@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    cache, configured, fetch_into, group, plan, scope, Aside, Log, Routed, Stores, Transport,
-    KEPT_LOCAL,
+    cache, configured, fetch_into, group, plan, scope, Aside, Log, Routed, Selection, Stores,
+    Transport, KEPT_LOCAL,
 };
 use crate::paths::{require_yidam_repo, resolve_root};
 use crate::vault::{self, Cache, ContentHash, Vaults, Verdict};
@@ -311,7 +311,7 @@ pub(super) fn pull(at: Option<&Path>, only: Option<&str>, verify: bool) -> Resul
         bail!("this repository declares no vault — `yidam vault list` shows the shape.");
     }
     let cache = cache()?;
-    let planned = plan(&root, &vaults, None, only)?;
+    let planned = plan(&root, &vaults, &Selection::all(), only)?;
     if planned.is_empty() {
         println!("Nothing to pull.");
         return Ok(());
@@ -816,7 +816,7 @@ mod tests {
         let cache = Cache::at(tmp.path().join("cache"));
         let v = two_vaults();
 
-        let planned = plan(&root, &v, None, Some("default")).unwrap();
+        let planned = plan(&root, &v, &Selection::all(), Some("default")).unwrap();
         assert!(planned.is_empty());
         let pulled = plan_pull(&v, planned);
         assert_eq!(
@@ -828,9 +828,11 @@ mod tests {
         assert!(outcome.steps.is_empty() && outcome.stopped.is_none());
         assert!(fake.calls().is_empty(), "{:?}", fake.calls());
 
-        let routed = plan(&root, &v, None, Some("sources")).unwrap();
+        let routed = plan(&root, &v, &Selection::all(), Some("sources")).unwrap();
         assert_eq!(plan_pull(&v, routed).total, 1);
-        let err = plan(&root, &v, None, Some("archive")).err().unwrap();
+        let err = plan(&root, &v, &Selection::all(), Some("archive"))
+            .err()
+            .unwrap();
         assert!(
             err.to_string().starts_with(
                 "`--vault archive` names no declared vault (declared: `default`, `sources`)."

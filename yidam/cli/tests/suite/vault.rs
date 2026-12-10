@@ -699,6 +699,42 @@ fn artifact_cannot_push_something_the_corpus_does_not_record() {
     assert!(!vault.path().join("sha256").exists(), "nothing may be sent");
 }
 
+/// `--artifact` takes an entry as well as a digest (#2399), and sends that entry's bytes and
+/// nobody else's. A name that matches no entry is refused, so a typo never pushes nothing
+/// and calls it a success.
+#[test]
+fn artifact_names_an_entry_by_slug_and_refuses_a_typo() {
+    let vault = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&vault_config(vault.path())));
+    let cache = tmp.path().join("cache");
+    let wanted = cached(tmp.path(), &cache, b"the paper asked for");
+    let other = cached(tmp.path(), &cache, b"a paper nobody asked for");
+    entry(tmp.path(), "wanted", &wanted, "    redistributable: true\n");
+    entry(tmp.path(), "other", &other, "    redistributable: true\n");
+
+    let said = run(
+        tmp.path(),
+        &cache,
+        &["vault", "push", "--artifact", "wnated"],
+    )
+    .failed()
+    .said();
+    assert!(said.contains("\"wnated\""), "{said}");
+    assert!(!vault.path().join("sha256").exists(), "nothing may be sent");
+
+    let said = run(
+        tmp.path(),
+        &cache,
+        &["vault", "push", "--artifact", "wanted"],
+    )
+    .ok()
+    .said();
+    assert!(said.contains("1 sent"), "{said}");
+    let at = |d: &str| vault.path().join("sha256").join(&d[..2]).join(d);
+    assert!(at(&wanted).exists(), "the entry asked for is sent");
+    assert!(!at(&other).exists(), "no other entry is");
+}
+
 /// `vault: none` is a route to the local cache. It is refused as a route rather than as a
 /// licensing problem, because those need different things from the reader.
 #[test]
