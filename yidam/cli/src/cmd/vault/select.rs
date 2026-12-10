@@ -173,7 +173,7 @@ impl Selection {
 fn entry_key(root: &Path, typed: &str) -> String {
     let p = Path::new(typed);
     let rel = p.strip_prefix(root).unwrap_or(p);
-    let mut s = rel.to_string_lossy().replace('\\', "/");
+    let mut s = crate::paths::slash(rel);
     while let Some(rest) = s.strip_prefix("./") {
         s = rest.to_string();
     }
@@ -186,7 +186,7 @@ fn entry_key(root: &Path, typed: &str) -> String {
 
 /// An entry's `rel`, as [`entry_key`] reduces a typed name.
 fn rel_key(rel: &str) -> String {
-    let s = rel.replace('\\', "/");
+    let s = crate::paths::slash_str(rel);
     let s = s.strip_prefix(CATALOG_PREFIX).unwrap_or(&s);
     s.strip_suffix(".md").unwrap_or(s).to_string()
 }
