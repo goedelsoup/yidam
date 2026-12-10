@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::{cache, configured, plan, Dest, Log, Opened, Routed, Stores, Transport};
+use super::{cache, configured, plan, Dest, Log, Opened, Routed, Selection, Stores, Transport};
 use crate::paths::{require_yidam_repo, resolve_root};
 use crate::vault::{self, Vaults};
 
@@ -24,7 +24,7 @@ pub(super) fn list(at: Option<&Path>) -> Result<()> {
 
     // What actually routes where, rather than what each vault claims. The two differ wherever
     // a record names a vault itself, and the claim alone would not show that.
-    let routed = plan(&root, &vaults, None, None).unwrap_or_default();
+    let routed = plan(&root, &vaults, &Selection::all(), None).unwrap_or_default();
     let plan = plan_list(&vaults, &routed);
     open_list(&plan, &Stores, &mut render_list_step);
     println!("{}", list_cache_line(cache.root()));

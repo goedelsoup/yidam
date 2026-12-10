@@ -48,6 +48,7 @@ mod path;
 mod pull;
 mod push;
 mod put;
+mod select;
 mod status;
 mod verify;
 
@@ -60,6 +61,7 @@ use path::path_of;
 use pull::pull;
 use push::push;
 use put::put;
+use select::Selection;
 use status::status;
 use verify::verify;
 
@@ -93,7 +95,8 @@ pub enum VaultCommand {
         /// send nothing
         #[arg(long)]
         dry_run: bool,
-        /// Restrict to one artifact, by content address. It must still be named by a catalog
+        /// Restrict to one artifact or entry: a content address, a catalog entry's path or
+        /// slug, or a directory under `.yidam/catalog/`. It must still be named by a catalog
         /// entry: `--artifact` narrows what is pushed, it never bypasses the guard.
         #[arg(long)]
         artifact: Option<String>,
@@ -239,10 +242,11 @@ struct Routed {
 
 /// The artifacts the corpus names, each paired with where it goes.
 ///
-/// **`--artifact` narrows and never widens.** A digest the catalog does not name is refused
-/// rather than pushed from the cache: an artifact with no record has no `redistributable`, no
-/// path to check against `.yidam/private-paths`, and therefore nothing for the guard to read.
-/// Allowing it would be a hole in the guard that looked like a convenience flag.
+/// **A selection narrows and never widens** (#2399). A target the catalog does not name is
+/// refused rather than pushed from the cache: an artifact with no record has no
+/// `redistributable`, no path to check against `.yidam/private-paths`, and therefore nothing
+/// for the guard to read. Allowing it would be a hole in the guard that looked like a
+/// convenience flag. [`Selection`] says which targets a command takes.
 ///
 /// **`--vault` narrows too, and by *destination* rather than by name.** The filter is applied
 /// after routing, so a flag can only ever remove artifacts from the plan. There is no code
@@ -250,25 +254,12 @@ struct Routed {
 fn plan(
     root: &Path,
     vaults: &Vaults,
-    artifact: Option<&str>,
+    select: &Selection,
     only: Option<&str>,
 ) -> Result<Vec<Routed>> {
     require_declared(vaults, only)?;
 
-    let mut all = vault::named_artifacts(root);
-    if let Some(want) = artifact {
-        let hash = ContentHash::parse(want)?;
-        all.retain(|a| a.hash == hash);
-        if all.is_empty() {
-            bail!(
-                "no catalog entry names {hash}.\n  \
-                 `--artifact` narrows what is pushed; it does not push something the corpus \
-                 has not recorded. An artifact with no record carries no `redistributable` \
-                 and no path to check for privacy, so there would be nothing for the guard \
-                 to read."
-            );
-        }
-    }
+    let all = select.apply(vault::named_artifacts(root))?;
 
     let mut out = Vec::new();
     for a in all {
