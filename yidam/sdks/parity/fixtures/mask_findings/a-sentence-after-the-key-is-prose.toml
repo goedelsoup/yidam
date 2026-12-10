@@ -1,0 +1,18 @@
+function = "mask_findings"
+description = "`yidam: a tool for…` at column zero of a page is a sentence, and the indented line under it is its own"
+
+[input]
+content = """
+# A page
+
+yidam: a sentence at column zero.
+  Its continuation.
+"""
+
+[expected]
+content = """
+# A page
+
+yidam: a sentence at column zero.
+  Its continuation.
+"""

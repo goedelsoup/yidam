@@ -13,7 +13,8 @@ import {
 } from '../src/embed.ts'
 import { classifyCommit, isRecognizedVerb } from '../src/git.ts'
 import { findReachable, findCitations, type GraphEdge } from '../src/graph.ts'
-import { scanMarkers, updateRegen } from '../src/markers.ts'
+import { maskFindings } from '../src/findings.ts'
+import { scanMarkers, updateNodeRegen, updateRegen } from '../src/markers.ts'
 import { parseClass, compileClassSchema, ClassParseError } from '../src/ontology.ts'
 import {
   parseReference,
@@ -146,6 +147,37 @@ describe('parity: update_regen', () => {
     const exp = fx['expected'] as Record<string, string>
     it(fx['description'] as string, () => {
       const result = updateRegen(inp['content'], inp['command'], inp['new_content'])
+      expect(result).toBe(exp['content'])
+    })
+  }
+})
+
+// ── mask_findings ─────────────────────────────────────────────────────────────
+
+describe('parity: mask_findings', () => {
+  const fixtures = loadFixtures('mask_findings')
+  it('has fixtures', () => expect(fixtures.length).toBeGreaterThan(0))
+
+  for (const fx of fixtures) {
+    const inp = fx['input'] as Record<string, string>
+    const exp = fx['expected'] as Record<string, string>
+    it(fx['description'] as string, () => {
+      expect(maskFindings(inp['content'])).toBe(exp['content'])
+    })
+  }
+})
+
+// ── update_node_regen ─────────────────────────────────────────────────────────
+
+describe('parity: update_node_regen', () => {
+  const fixtures = loadFixtures('update_node_regen')
+  it('has fixtures', () => expect(fixtures.length).toBeGreaterThan(0))
+
+  for (const fx of fixtures) {
+    const inp = fx['input'] as Record<string, string>
+    const exp = fx['expected'] as Record<string, string>
+    it(fx['description'] as string, () => {
+      const result = updateNodeRegen(inp['content'], inp['command'], inp['new_content'])
       expect(result).toBe(exp['content'])
     })
   }

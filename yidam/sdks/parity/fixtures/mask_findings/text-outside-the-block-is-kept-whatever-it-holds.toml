@@ -1,0 +1,22 @@
+function = "mask_findings"
+description = "Characters outside ASCII outside the block are untouched. Inside it each becomes one index unit of space, which is a byte, a code point or a UTF-16 unit by language, so no fixture puts one there"
+
+[input]
+content = """
+class: c
+label: Débit — flow
+yidam:
+  findings:
+    - id: abc
+note: ¶18 ✓
+"""
+
+[expected]
+content = """
+class: c
+label: Débit — flow
+     \u0020
+          \u0020
+            \u0020
+note: ¶18 ✓
+"""

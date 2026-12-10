@@ -1,0 +1,24 @@
+function = "mask_findings"
+description = "A CRLF file keeps its `\\r` on every blanked line, so the fence below the block still follows a line ending of its own kind"
+
+[input]
+content = """
+---\r
+name: a\r
+yidam:\r
+  findings:\r
+    - id: abc\r
+---\r
+Body.\r
+"""
+
+[expected]
+content = """
+---\r
+name: a\r
+      \r
+           \r
+             \r
+---\r
+Body.\r
+"""

@@ -206,12 +206,10 @@ fn node_prose_mask(text: &str) -> String {
 
 /// The inline REGEN blocks a node file holds: masked first, so a block shown in a code span is
 /// not one, and closed, so an unclosed one is left for `malformed-regen-block`.
+///
+/// `yidam_core`'s since #2378, which is where [`update_inline_regen`] writes from too.
 fn inline_spans(text: &str) -> Vec<yidam_core::markers::RegenSpan> {
-    yidam_core::markers::scan_markers(&node_prose_mask(text))
-        .regen
-        .into_iter()
-        .filter(|span| span.inline && text[span.close..].starts_with(CLOSE))
-        .collect()
+    yidam_core::markers::node_regen_spans(text)
 }
 
 /// Whether `path`, as a generator was handed it, is a node file — [`is_node_file`] over the
@@ -226,29 +224,15 @@ fn is_node_path(path: &Path) -> bool {
 /// [`update_regen`] over the blocks a node file's readers read, and no others.
 ///
 /// `update_regen` scans the raw text and rewrites every block with the command, in any form.
-/// In a node file that would reach a block shown in a code span, and a line-shaped block whose
-/// multi-line body ends the YAML scalar it sits in — the two that [`block_commands`] and
-/// [`strip_markers`] deliberately leave as text. So here: inline blocks only, masked first, and
-/// a value of more than one line writes nothing.
+/// In a node file that would reach a block shown in a code span, a block quoted in a finding
+/// record, and a line-shaped block whose multi-line body ends the YAML scalar it sits in — the
+/// ones that [`block_commands`] and [`strip_markers`] deliberately leave as text. So here:
+/// inline blocks only, masked first, and a value of more than one line writes nothing.
+///
+/// `yidam_core::markers::update_node_regen` since #2378, so an SDK caller writing a node file
+/// writes exactly what this tool does.
 pub fn update_inline_regen(text: &str, command: &str, new_content: &str) -> String {
-    if new_content.contains('\n') {
-        return text.to_string();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut cursor = 0;
-    for span in inline_spans(text)
-        .into_iter()
-        .filter(|span| span.command == command)
-    {
-        out.push_str(&text[cursor..span.body]);
-        out.push_str(new_content);
-        cursor = span.close;
-    }
-    if cursor == 0 {
-        return text.to_string();
-    }
-    out.push_str(&text[cursor..]);
-    out
+    yidam_core::markers::update_node_regen(text, command, new_content)
 }
 
 /// Check mode, and what it found.

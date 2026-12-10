@@ -1,0 +1,20 @@
+function = "mask_findings"
+description = "The key followed by a comment opens a block, as the key alone does"
+
+[input]
+content = """
+class: c
+yidam:  # records
+  findings:
+    - id: abc
+label: C
+"""
+
+[expected]
+content = """
+class: c
+                \u0020
+          \u0020
+            \u0020
+label: C
+"""

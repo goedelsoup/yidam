@@ -1,0 +1,16 @@
+function = "update_node_regen"
+description = "The command matches exactly"
+
+[input]
+command = "yidam status"
+new_content = "2"
+content = """
+class: c
+description: <!-- REGEN: yidam status-quo -->1<!-- /REGEN -->
+"""
+
+[expected]
+content = """
+class: c
+description: <!-- REGEN: yidam status-quo -->1<!-- /REGEN -->
+"""

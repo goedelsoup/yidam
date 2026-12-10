@@ -1,0 +1,24 @@
+function = "mask_findings"
+description = "The block need not be last: a key after it at column zero is the node's"
+
+[input]
+content = """
+class: c
+yidam:
+  findings:
+    - id: abc
+      detail: 'x'
+links:
+  - target: ../c.ont.yml
+"""
+
+[expected]
+content = """
+class: c
+     \u0020
+          \u0020
+            \u0020
+                \u0020
+links:
+  - target: ../c.ont.yml
+"""

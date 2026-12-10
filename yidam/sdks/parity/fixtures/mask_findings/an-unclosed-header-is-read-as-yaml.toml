@@ -1,0 +1,20 @@
+function = "mask_findings"
+description = "A header that never closes gives a parser nothing, and its records are still not prose: the whole text is read as the YAML"
+
+[input]
+content = """
+---
+name: a
+yidam:
+  findings:
+    - detail: '[verified]'
+"""
+
+[expected]
+content = """
+---
+name: a
+     \u0020
+          \u0020
+                         \u0020
+"""

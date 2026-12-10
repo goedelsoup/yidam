@@ -1,0 +1,20 @@
+function = "mask_findings"
+description = "Only a top-level `yidam:` holds records; one nested in another mapping is the node's"
+
+[input]
+content = """
+class: c
+properties:
+  yidam:
+    findings: x
+label: C
+"""
+
+[expected]
+content = """
+class: c
+properties:
+  yidam:
+    findings: x
+label: C
+"""

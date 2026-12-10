@@ -1,0 +1,16 @@
+function = "mask_findings"
+description = "A node that carries no records is its own text, the key named in prose included"
+
+[input]
+content = """
+class: c
+description: |
+  See .yidam/corpus/c/x.yml and the yidam: key.
+"""
+
+[expected]
+content = """
+class: c
+description: |
+  See .yidam/corpus/c/x.yml and the yidam: key.
+"""

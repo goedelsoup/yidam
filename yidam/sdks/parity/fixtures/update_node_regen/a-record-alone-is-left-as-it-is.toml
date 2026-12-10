@@ -1,0 +1,30 @@
+function = "update_node_regen"
+description = "A node whose only block with the command is in a record is unchanged"
+
+[input]
+command = "yidam signal flow"
+new_content = "0.9"
+content = """
+class: gauge
+label: Flow
+yidam:
+  findings:
+    - id: 4f2a1c9d0e11
+      check: reader-doubt
+      opened_at: 4f2a1c9
+      detail: 'the value <!-- REGEN: yidam signal flow -->0.75<!-- /REGEN --> is stale'
+      standing: open
+"""
+
+[expected]
+content = """
+class: gauge
+label: Flow
+yidam:
+  findings:
+    - id: 4f2a1c9d0e11
+      check: reader-doubt
+      opened_at: 4f2a1c9
+      detail: 'the value <!-- REGEN: yidam signal flow -->0.75<!-- /REGEN --> is stale'
+      standing: open
+"""

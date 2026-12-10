@@ -3,8 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from ._markdown import mask_code
 from ._text import WHITE_SPACE as _WS
 from ._text import lines_with_offsets as _lines_with_offsets
+from .findings import mask_findings
 
 
 @dataclass
@@ -123,6 +125,10 @@ def scan_markers(text: str) -> Scan:
 
     One pass, two outputs. :func:`parse_markers` is this without the second, and keeps its
     signature: the marker sequence is a frozen parity contract and does not change here.
+
+    It reads every character it is given. A node file's finding records are not the node's
+    words, so a node's text goes through :func:`yidam_core.findings.mask_findings` first, or is
+    read with :func:`node_regen_spans` (#2378).
     """
     markers: list[Marker] = []
     malformed: list[MalformedBlock] = []
@@ -323,6 +329,9 @@ def update_regen(text: str, command: str, new_content: str) -> str:
     ``yidam status`` claim a ``yidam status-quo`` block (#1058). And **every** block with the
     command is rewritten, where the old search rewrote the first and left a second copy of
     the same figure stale with nothing to report it.
+
+    **Not for a node file**, whose finding records may quote a block: use
+    :func:`update_node_regen` there (#2378).
     """
     spans = [s for s in scan_markers(text).regen if s.command == command]
     if not spans:
@@ -337,5 +346,46 @@ def update_regen(text: str, command: str, new_content: str) -> str:
         out.append(text[cursor:span.body])
         out.append(body)
         cursor = span.close
+    out.append(text[cursor:])
+    return "".join(out)
+
+
+def node_regen_spans(text: str) -> list[RegenSpan]:
+    """The inline REGEN blocks a node file holds: records and code masked first, so a block
+    quoted in either is not one, and closed, so an unclosed one is left for a reader to report.
+
+    What :func:`update_node_regen` writes into. Indices are the text's own, because both masks
+    keep them."""
+    masked = mask_code(mask_findings(text))
+    return [
+        span
+        for span in scan_markers(masked).regen
+        if span.inline and text.startswith(_REGEN_CLOSE, span.close)
+    ]
+
+
+def update_node_regen(text: str, command: str, new_content: str) -> str:
+    """:func:`update_regen` for a node file: the blocks a node's readers read, and no others.
+
+    ``update_regen`` rewrites every block with the command, in any form. In a node file that
+    reaches three blocks the node does not hold (#2378): one quoted in a finding record's
+    ``detail`` under the top-level ``yidam:`` key, whose id is a hash of those words; one shown
+    in a code span; and a line-shaped one, whose multi-line body would end the YAML scalar it
+    sits in. So here: the scan reads through :func:`yidam_core.findings.mask_findings` and the
+    code mask, only closed inline blocks are written, and a value of more than one line writes
+    nothing.
+    """
+    if "\n" in new_content:
+        return text
+    out: list[str] = []
+    cursor = 0
+    for span in node_regen_spans(text):
+        if span.command != command:
+            continue
+        out.append(text[cursor : span.body])
+        out.append(new_content)
+        cursor = span.close
+    if cursor == 0:
+        return text
     out.append(text[cursor:])
     return "".join(out)

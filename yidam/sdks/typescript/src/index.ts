@@ -1,6 +1,7 @@
 export * from './alias.ts'
 export * from './corpus.ts'
 export * from './embed.ts'
+export * from './findings.ts'
 export * from './git.ts'
 export * from './graph.ts'
 export * from './markers.ts'

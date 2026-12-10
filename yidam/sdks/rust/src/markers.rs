@@ -151,6 +151,10 @@ fn opens_a_marker(line: &str) -> bool {
 /// signature: the marker sequence is a frozen parity contract and does not change here. What
 /// changes is that a block reading past its own end is now something a caller can be told
 /// about instead of something they infer from markers that are missing.
+///
+/// It reads every byte it is given. A node file's finding records are not the node's words,
+/// so a node's text goes through [`crate::findings::mask_findings`] first, or is read with
+/// [`node_regen_spans`] (#2378).
 pub fn scan_markers(text: &str) -> Scan {
     let lines: Vec<(usize, &str)> = lines_with_offsets(text);
     let mut markers = Vec::new();
@@ -379,6 +383,9 @@ fn stands_alone(text: &str, span: &RegenSpan) -> bool {
 /// `yidam status` claim a `yidam status-quo` block (#1058). And **every** block with the
 /// command is rewritten, where the old search rewrote the first and left a second copy of
 /// the same figure stale with nothing to report it.
+///
+/// **Not for a node file**, whose finding records may quote a block: use
+/// [`update_node_regen`] there (#2378).
 pub fn update_regen(text: &str, command: &str, new_content: &str) -> String {
     let spans = scan_markers(text).regen;
     let mut matched = false;
@@ -398,6 +405,54 @@ pub fn update_regen(text: &str, command: &str, new_content: &str) -> String {
     }
     out.push_str(&text[cursor..]);
     out
+}
+
+/// [`update_regen`] for a node file: the blocks a node's readers read, and no others.
+///
+/// `update_regen` scans the raw text and rewrites every block with the command, in any form.
+/// In a node file that reaches three blocks the node does not hold (#2378):
+///
+/// - a block quoted in a finding record's `detail`, under the top-level `yidam:` key. Writing
+///   into it changes the record's words, and the record's id is a hash of them;
+/// - a block shown in a code span, which the node mentions rather than holds;
+/// - a line-shaped block, whose multi-line body would end the YAML scalar it sits in.
+///
+/// So here: the scan reads the text through [`crate::findings::mask_findings`] and
+/// [`crate::markdown::mask_code`], only inline blocks whose close tag is in the text are
+/// written, and a value of more than one line writes nothing. Offsets are the file's, because
+/// both masks keep them, so the value is written into the text as given.
+pub fn update_node_regen(text: &str, command: &str, new_content: &str) -> String {
+    if new_content.contains('\n') {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for span in node_regen_spans(text)
+        .into_iter()
+        .filter(|span| span.command == command)
+    {
+        out.push_str(&text[cursor..span.body]);
+        out.push_str(new_content);
+        cursor = span.close;
+    }
+    if cursor == 0 {
+        return text.to_string();
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
+/// The inline REGEN blocks a node file holds: records and code masked first, so a block quoted
+/// in either is not one, and closed, so an unclosed one is left for a reader to report.
+///
+/// What [`update_node_regen`] writes into, and what a node file's readers read.
+pub fn node_regen_spans(text: &str) -> Vec<RegenSpan> {
+    let masked = crate::markdown::mask_code(&crate::findings::mask_findings(text));
+    scan_markers(&masked)
+        .regen
+        .into_iter()
+        .filter(|span| span.inline && text[span.close..].starts_with(REGEN_CLOSE))
+        .collect()
 }
 
 #[cfg(test)]

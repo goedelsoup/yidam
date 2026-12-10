@@ -282,20 +282,6 @@ fn block_lines(yaml: &str) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
-/// Whether `line` opens a top-level `yidam:` block, in any form a hand may have written it.
-///
-/// Wider than [`block_lines`]' test on purpose. That one finds the block this tool wrote, and
-/// this tool writes the header alone on its line. [`mask`] has to find the block a reader must
-/// not take for prose, and `yidam: {findings: [{detail: …}]}` is one with no such line. What
-/// follows the key has to be nothing, a comment or a flow mapping: `yidam: a tool for…` at
-/// column zero of a Markdown page is a sentence, and the indented lines under it are its own.
-fn opens_block(line: &str) -> bool {
-    line.strip_prefix(CONTAINER)
-        .and_then(|rest| rest.strip_prefix(':'))
-        .map(str::trim)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['{', '#']))
-}
-
 /// `text` with its top-level `yidam:` block blanked to spaces, every byte offset kept.
 ///
 /// **What a whole-text reader of a node reads instead of the node's bytes** (#2360). A record's
@@ -309,52 +295,10 @@ fn opens_block(line: &str) -> bool {
 /// for the same reason: a line number or a byte span found in the masked text is one in the
 /// file. Borrowed when the document holds no block, which is nearly every document.
 ///
-/// The block is found as text and not by parsing, so a file whose YAML is broken somewhere
-/// else still has its records kept out of its prose. A header with no closing fence gives
-/// [`region`] nothing; the whole text is then read as the YAML, because a block that
-/// [`parse`] cannot reach is still not prose. A comment at column zero does not end the
-/// block, as it does not in YAML.
+/// The implementation is `yidam_core::findings::mask_findings` since #2378, so the SDKs'
+/// callers mask by the same rule this tool reads by; the tests below grade it.
 pub(crate) fn mask(text: &str) -> std::borrow::Cow<'_, str> {
-    use std::borrow::Cow;
-    let at_line_start = |i: usize| i == 0 || text.as_bytes()[i - 1] == b'\n';
-    let keyed = |i: usize| text[i + CONTAINER.len()..].starts_with(':');
-    if !text
-        .match_indices(CONTAINER)
-        .any(|(i, _)| at_line_start(i) && keyed(i))
-    {
-        return Cow::Borrowed(text);
-    }
-    let (from, to) = region(text).map_or((0, text.len()), |r| (r.start, r.end));
-    let mut out: Option<String> = None;
-    let (mut at, mut inside) = (from, false);
-    for raw in text[from..to].split_inclusive('\n') {
-        // A CRLF file keeps its `\r`: blanked, a line would end ` \n` and the fence below a
-        // catalog entry's block would no longer follow a line ending of its own kind.
-        let line = raw.trim_end_matches(['\r', '\n']);
-        let nl = &raw[line.len()..];
-        let top_level = !line.trim().is_empty() && !line.starts_with([' ', '\t', '#']);
-        if inside && top_level {
-            inside = false;
-        }
-        if !inside && opens_block(line) {
-            inside = true;
-        }
-        if inside {
-            let out = out.get_or_insert_with(|| text[..at].to_string());
-            crate::markdown::blank_into(line, out);
-            out.push_str(nl);
-        } else if let Some(out) = out.as_mut() {
-            out.push_str(raw);
-        }
-        at += raw.len();
-    }
-    match out {
-        Some(mut out) => {
-            out.push_str(&text[to..]);
-            Cow::Owned(out)
-        }
-        None => Cow::Borrowed(text),
-    }
+    yidam_core::findings::mask_findings(text)
 }
 
 /// Write `findings` onto `text`, replacing any block already there.

@@ -1,4 +1,4 @@
-use yidam_core::{alias, corpus, embed, git, graph, markers, ontology, step, uri};
+use yidam_core::{alias, corpus, embed, findings, git, graph, markers, ontology, step, uri};
 
 fn fixture_dir(function: &str) -> std::path::PathBuf {
     // CARGO_MANIFEST_DIR = yidam/sdks/rust/
@@ -267,6 +267,47 @@ fn parity_update_regen() {
             input["new_content"].as_str().unwrap(),
         );
         assert_eq!(result, fx["expected"]["content"].as_str().unwrap());
+    }
+}
+
+// ── mask_findings ─────────────────────────────────────────────────────────────
+
+#[test]
+fn parity_mask_findings() {
+    let fixtures = load_fixtures("mask_findings");
+    assert!(!fixtures.is_empty(), "no mask_findings fixtures found");
+
+    for fx in &fixtures {
+        let result = findings::mask_findings(fx["input"]["content"].as_str().unwrap());
+        assert_eq!(
+            result,
+            fx["expected"]["content"].as_str().unwrap(),
+            "{}",
+            fx["description"]
+        );
+    }
+}
+
+// ── update_node_regen ─────────────────────────────────────────────────────────
+
+#[test]
+fn parity_update_node_regen() {
+    let fixtures = load_fixtures("update_node_regen");
+    assert!(!fixtures.is_empty(), "no update_node_regen fixtures found");
+
+    for fx in &fixtures {
+        let input = &fx["input"];
+        let result = markers::update_node_regen(
+            input["content"].as_str().unwrap(),
+            input["command"].as_str().unwrap(),
+            input["new_content"].as_str().unwrap(),
+        );
+        assert_eq!(
+            result,
+            fx["expected"]["content"].as_str().unwrap(),
+            "{}",
+            fx["description"]
+        );
     }
 }
 
