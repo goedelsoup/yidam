@@ -17,6 +17,7 @@ records. Each is optional, and each is easier to add once you have something to 
 
 **If you want the skeleton without typing it,** run `yidam init` in a git repository. It
 writes this same shape with placeholders, and every placeholder says what to replace it with.
+It also writes an `AGENTS.md` for an agent working here, unless the project has one.
 This page is then the explanation of what it produced: the keys, and why each one is there.
 Read it either way — the command saves the typing, not the understanding.
 

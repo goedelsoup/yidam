@@ -72,7 +72,8 @@ pub(super) fn check_regen(root: &std::path::Path) -> Answer {
 ///
 /// A `warn` and not a `fail`: the whole-file list still works, and it is what every
 /// derivation had until this landed. No `AGENTS.md` skips rather than passes, for the reason
-/// [`check_kuten_read`] gives: there is nothing to carry the block.
+/// [`check_kuten_read`] gives: there is nothing to carry the block. Nothing vendored and no
+/// task layer skips too — the `AGENTS.md` `yidam init` writes has no routes to carry (#2280).
 pub(super) fn check_routes(root: &Path) -> Answer {
     let Ok(text) = std::fs::read_to_string(root.join("AGENTS.md")) else {
         return Answer::skipped("no `AGENTS.md`, so there is no reading list to route");
@@ -83,8 +84,15 @@ pub(super) fn check_routes(root: &Path) -> Answer {
     }
     let remedy = if root.join(super::super::routes::VENDORED).exists() {
         "yidam migrate routes, committed as a `migrate:` commit"
-    } else {
+    } else if root.join(TASK_LAYER).exists() {
         "mise run yidam-vendor-update, then yidam migrate routes"
+    } else {
+        // Nothing vendored and no task to vendor with: a repository `yidam init` wrote, whose
+        // `AGENTS.md` names the published prelude instead. A remedy naming a task it does not
+        // have sends the reader nowhere (#2280).
+        return Answer::skipped(
+            "nothing is vendored here, so there are no routes for `AGENTS.md` to carry",
+        );
     };
     Answer::offers(
         HELD,
@@ -535,6 +543,18 @@ mod tests {
     use super::*;
     use crate::git::fixture::git;
     use tempfile::TempDir;
+
+    /// The tree `yidam init` leaves: an `AGENTS.md`, no vendored routes and no task layer.
+    /// Warning there would name `mise run yidam-vendor-update`, which it cannot run (#2280).
+    #[test]
+    fn routes_skips_an_agents_file_with_nothing_vendored() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("AGENTS.md"), "# Agents\n").unwrap();
+        assert_eq!(check_routes(tmp.path()).verdict, Verdict::Skipped);
+        std::fs::write(tmp.path().join(TASK_LAYER), "").unwrap();
+        let a = check_routes(tmp.path());
+        assert_eq!(a.verdict, Verdict::Warn, "{}", a.detail);
+    }
 
     fn no_tasks(_: &str) -> Option<String> {
         None

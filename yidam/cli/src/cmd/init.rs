@@ -21,6 +21,10 @@
 //! it — `docs/first-corpus-by-hand.md` §"Then grow it with the dialogue" is the order to do
 //! the two in.
 //!
+//! **It does not vendor the prelude.** It writes an `AGENTS.md` naming the gate, the commit
+//! vocabulary and where the prelude is published, and only where the project has no
+//! `AGENTS.md` of its own (#2280). Every instruction in it is a command the binary answers.
+//!
 //! **It does not commit.** The first commit's subject is a `genesis:` naming the domain, and
 //! only the person knows the domain. `export` and `bundle` read it later.
 
@@ -249,6 +253,73 @@ is the whole citation mechanism — nothing else has to be configured.
     }
 }
 
+/// Where the full prelude is read from by a repository that vendored none of it.
+///
+/// A repository `init` wrote has no `.yidam/.vendor/prelude/`, so a path into it is a
+/// pointer at nothing (#2280). The template repository is public and its prelude is the
+/// document every vendored copy is a copy of.
+pub const PRELUDE_URL: &str = "https://github.com/goedelsoup/yidam/tree/main/yidam/prelude";
+
+/// *The class contract* in the public prelude, for the same reason as [`PRELUDE_URL`].
+pub const CLASS_CONTRACT_URL: &str =
+    "https://github.com/goedelsoup/yidam/blob/main/yidam/prelude/GRAPH.md#the-class-contract";
+
+/// The agent file `init` writes beside the corpus — #2280.
+///
+/// The corpus passes the gates without it, and an agent session opened on it has no working
+/// contract: nothing says which gate to run, or that a commit subject is checked against a
+/// closed vocabulary. `AGENTS.md` because it is the name harnesses other than Claude Code
+/// read, and the `routes` and `kuten` doctor rows look for it there.
+///
+/// **It names commands, not paths.** Nothing here was vendored, so every instruction is one
+/// the binary answers by itself — `yidam vocabulary` reads the certified verb lists, not
+/// GRAPH.md — and the one pointer outside the repository is a public URL.
+///
+/// Kept out of [`corpus_files`]: that list is the corpus, and this is written only when the
+/// project has no `AGENTS.md` of its own.
+pub fn agents_file() -> Written {
+    Written {
+        rel: AGENTS.to_string(),
+        body: format!(
+            "\
+# Working in this repository
+
+{}",
+            agents_block()
+        ),
+    }
+}
+
+/// Where the agent file goes, repository-relative.
+pub const AGENTS: &str = "AGENTS.md";
+
+/// The part of [`agents_file`] a project with its own `AGENTS.md` is asked to paste in.
+fn agents_block() -> String {
+    format!(
+        "\
+## Working on this corpus
+
+`.yidam/corpus/` holds typed nodes: one `<class>.ont.yml` per kind, and one
+`<class>/<slug>.yml` per node. `.yidam/catalog/` holds the sources they cite.
+Every claim carries a standing — `[verified]`, `[inference]` or `[open]` — and
+an unsettled claim stays `[open]` rather than being guessed at.
+
+Before every commit, run the gate and fix what it reports:
+
+    yidam graph-check && yidam lint
+
+Every commit subject starts with a verb from a closed vocabulary. Epistemic
+verbs (`establish`, `revise`, `assess`, ...) change what the corpus claims;
+operational verbs change how it is maintained. `yidam vocabulary` lists them,
+and `yidam vocabulary --check \"<subject>\"` checks a subject before you commit.
+
+`yidam doctor` says what this repository has not set up yet. The full
+prelude — the class contract, the commit vocabulary with its reasons — is at
+{PRELUDE_URL}.
+"
+    )
+}
+
 /// Every file `init` writes, for a given class list. Pure, so the tree can be asserted on
 /// without one being created — and so `tests/suite/init_corpus.rs` can build it and run the gates.
 pub fn corpus_files(classes: &[String]) -> Vec<Written> {
@@ -346,7 +417,7 @@ fn require_somewhere_to_write(root: &Path) -> Result<()> {
     if crate::paths::is_template_root(root) {
         bail!(
             "{} is the yidam template — not somewhere to write a corpus\n  \
-             `init` writes five placeholder files under `.yidam/`, and in the template that \
+             `init` writes placeholder files under `.yidam/`, and in the template that \
              leaves a checkout that is neither a clean template nor a corpus anyone meant to \
              make. Derive a corpus and work in the clone:\n      {}\n  \
              The template's own gates are the cargo tests under yidam/cli.",
@@ -374,12 +445,20 @@ fn require_somewhere_to_write(root: &Path) -> Result<()> {
 /// Write the corpus into `root`. Split from [`init`] so the refusals and the tree can be
 /// asked of a fixture, which is the discovery [`init`] adds and the only part that needs a
 /// real shell to be standing anywhere.
+///
+/// `AGENTS.md` is written only where the project has none (#2280). The `.yidam/` refusal
+/// protects the corpus; nothing else protects a root file somebody already wrote, and theirs
+/// is the one their agents read.
 fn init_into(root: &Path, named: &[String]) -> Result<Vec<PathBuf>> {
     let classes = resolve_classes(named)?;
     require_somewhere_to_write(root)?;
 
+    let mut files = corpus_files(&classes);
+    if !root.join(AGENTS).exists() {
+        files.push(agents_file());
+    }
     let mut written = Vec::new();
-    for file in corpus_files(&classes) {
+    for file in files {
         let path = root.join(&file.rel);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -400,6 +479,15 @@ pub fn init(classes: &[String]) -> Result<()> {
         println!("  {}", rel.display());
     }
     println!();
+    if !written.iter().any(|rel| rel == Path::new(AGENTS)) {
+        println!("{AGENTS} exists, so it was left alone. Add this section to it, so an");
+        println!("agent working here knows the gate and the commit vocabulary:");
+        println!();
+        for line in agents_block().lines() {
+            println!("    {line}");
+        }
+        println!();
+    }
     println!("Next steps:");
     println!("  1. Open the .ont.yml files and say what your kinds actually are.");
     println!("     That is the whole of the work and the one part no tool performs.");
@@ -652,6 +740,47 @@ mod tests {
                 rel.display()
             );
         }
+    }
+
+    /// The project's own `AGENTS.md` is the one its agents read, so `init` leaves it as it
+    /// was and does not report it written — #2280.
+    #[test]
+    fn an_existing_agents_file_is_left_alone() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        std::fs::write(tmp.path().join(AGENTS), "# Ours\n").unwrap();
+        let written = init_into(tmp.path(), &[]).unwrap();
+        assert!(!written.iter().any(|r| r == Path::new(AGENTS)));
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join(AGENTS)).unwrap(),
+            "# Ours\n"
+        );
+    }
+
+    #[test]
+    fn an_absent_agents_file_is_written() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        let written = init_into(tmp.path(), &[]).unwrap();
+        assert!(written.iter().any(|r| r == Path::new(AGENTS)));
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join(AGENTS)).unwrap(),
+            agents_file().body
+        );
+    }
+
+    /// The prose carries the URL as text, and the constant is what doctor reads; this is
+    /// the one place the two are compared.
+    #[test]
+    fn the_agents_file_points_at_the_published_prelude() {
+        let body = agents_file().body;
+        assert!(body.contains(PRELUDE_URL), "{body}");
+        assert!(
+            !body.contains(".vendor"),
+            "an `init`ed repository vendors nothing, so the agent file may not point into \
+             `.yidam/.vendor/`"
+        );
+        assert!(CLASS_CONTRACT_URL.starts_with(PRELUDE_URL.replace("/tree/", "/blob/").as_str()));
     }
 
     /// A class description asserting a purpose is `class-asserts-purpose`, and the

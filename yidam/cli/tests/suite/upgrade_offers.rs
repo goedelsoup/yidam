@@ -110,6 +110,9 @@ fn a_declined_offer_reads_declined_and_names_its_record() {
     let tmp = fixture();
     let root = tmp.path();
     write(root, "AGENTS.md", "# Agents\n");
+    // A derived repository's task layer: without one `routes` skips and there is no offer to
+    // decline (#2280).
+    write(root, "mise.yidam.toml", "[tasks.yidam-vendor-update]\n");
     write(
         root,
         ".yidam/config.toml",

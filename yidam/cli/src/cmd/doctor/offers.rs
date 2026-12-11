@@ -236,7 +236,7 @@ mod tests {
             (Check::SCAFFOLD, check_scaffold(scaffold.path())),
             (Check::CI, check_ci(bare.path())),
             (Check::CI, check_ci(ci_without_gate.path())),
-            (Check::CONTRACT, contract_answer(&contract)),
+            (Check::CONTRACT, contract_answer(&contract, true)),
         ];
         for (check, a) in cases {
             assert_eq!(a.verdict, Verdict::Warn, "{check}: {}", a.detail);

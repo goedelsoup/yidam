@@ -74,16 +74,29 @@ pub(super) fn check_corpus(root: &Path) -> Answer {
 /// `doctor` in CI.
 pub(super) fn check_contract(root: &Path) -> Answer {
     let corpus = crate::corpus::Corpus::open(root);
-    contract_answer(corpus.classes())
+    let vendored = root.join(".yidam/.vendor/prelude/GRAPH.md").is_file();
+    contract_answer(corpus.classes(), vendored)
 }
 
 /// [`check_contract`] over classes already read, so the reading can be tested without a disk.
 ///
 /// A class that did not parse reads as one with no properties and no edges, so it adds to
 /// neither question and cannot make either one warn. `corpus` is the line that fails on it.
-pub(super) fn contract_answer(classes: &[crate::corpus::Class]) -> Answer {
+///
+/// `vendored` says whether the prelude is in the repository to point at. A repository
+/// `yidam init` wrote has none, and a remedy naming a path it lacks sends the reader nowhere
+/// (#2280), so there it names the published copy.
+pub(super) fn contract_answer(classes: &[crate::corpus::Class], vendored: bool) -> Answer {
     use crate::corpus::EdgePolicy;
-    const WHERE: &str = "see `The class contract` in .yidam/.vendor/prelude/GRAPH.md";
+    let published = format!(
+        "see `The class contract` at {}",
+        crate::cmd::init::CLASS_CONTRACT_URL
+    );
+    let place = if vendored {
+        "see `The class contract` in .yidam/.vendor/prelude/GRAPH.md"
+    } else {
+        published.as_str()
+    };
 
     if classes.is_empty() {
         return Answer::ok("no classes yet");
@@ -113,7 +126,7 @@ pub(super) fn contract_answer(classes: &[crate::corpus::Class]) -> Answer {
                     "no property says `required:` ({p} declared) — `missing-property` can warn \
                      here and never gate"
                 ),
-                format!("write `required:` on each property; {WHERE}"),
+                format!("write `required:` on each property; {place}"),
             )
         });
     }
@@ -127,7 +140,7 @@ pub(super) fn contract_answer(classes: &[crate::corpus::Class]) -> Answer {
                     "no class says `edge_policy:` ({e} with edges) — `unlicensed-edge` can warn \
                      here and never gate"
                 ),
-                format!("write `edge_policy:` on each class; {WHERE}"),
+                format!("write `edge_policy:` on each class; {place}"),
             )
         });
     }
@@ -313,12 +326,25 @@ mod tests {
             class("metric", &format!("{}{EDGE}", property(""))),
             class("place", "properties: []\n"),
         ];
-        let a = contract_answer(&classes);
+        let a = contract_answer(&classes, true);
         assert_eq!(a.verdict, Verdict::Warn);
         assert!(a.detail.contains("`required:`"), "{}", a.detail);
         assert!(a.detail.contains("`edge_policy:`"), "{}", a.detail);
         let remedy = a.remedy.unwrap();
         assert!(remedy.contains("GRAPH.md"), "{remedy}");
+    }
+
+    /// A repository `yidam init` wrote vendors no prelude, so the remedy names the published
+    /// copy and no path the repository lacks — #2280.
+    #[test]
+    fn without_a_vendored_prelude_the_remedy_names_the_published_one() {
+        let classes = [class("metric", &format!("{}{EDGE}", property("")))];
+        let remedy = contract_answer(&classes, false).remedy.unwrap();
+        assert!(
+            remedy.contains(crate::cmd::init::CLASS_CONTRACT_URL),
+            "{remedy}"
+        );
+        assert!(!remedy.contains(".vendor"), "{remedy}");
     }
 
     /// ohio-education-funding before its `0870a3fd`: `characteristic` on every class and no
@@ -330,7 +356,7 @@ mod tests {
             "metric",
             &format!("{}{EDGE}edge_policy: characteristic\n", property("")),
         )];
-        let a = contract_answer(&edges_answered);
+        let a = contract_answer(&edges_answered, true);
         assert_eq!(a.verdict, Verdict::Warn);
         assert!(a.detail.contains("`missing-property`"), "{}", a.detail);
         assert!(!a.detail.contains("`unlicensed-edge`"), "{}", a.detail);
@@ -339,7 +365,7 @@ mod tests {
             "metric",
             &format!("{}{EDGE}", property("    required: true\n")),
         )];
-        let a = contract_answer(&required_answered);
+        let a = contract_answer(&required_answered, true);
         assert_eq!(a.verdict, Verdict::Warn);
         assert!(a.detail.contains("`unlicensed-edge`"), "{}", a.detail);
         assert!(!a.detail.contains("`missing-property`"), "{}", a.detail);
@@ -358,7 +384,7 @@ mod tests {
                 property("    required: false\n")
             ),
         )];
-        let a = contract_answer(&classes);
+        let a = contract_answer(&classes, true);
         assert_eq!(a.verdict, Verdict::Ok, "{}", a.detail);
         assert!(a.remedy.is_none());
         assert!(!classes[0].properties[0].required());
@@ -378,16 +404,16 @@ mod tests {
                 &format!("{}{EDGE}edge_policy: exhaustive\n", property("")),
             ),
         ];
-        assert_eq!(contract_answer(&classes).verdict, Verdict::Ok);
+        assert_eq!(contract_answer(&classes, true).verdict, Verdict::Ok);
     }
 
     /// A question with no subject is not unanswered. No property means nothing to require,
     /// and no edge means `unlicensed-edge` has nothing to read a policy for.
     #[test]
     fn a_question_with_no_subject_is_not_asked() {
-        assert_eq!(contract_answer(&[]).verdict, Verdict::Ok);
+        assert_eq!(contract_answer(&[], true).verdict, Verdict::Ok);
         let bare = [class("place", "description: A place.\n")];
-        assert_eq!(contract_answer(&bare).verdict, Verdict::Ok);
+        assert_eq!(contract_answer(&bare, true).verdict, Verdict::Ok);
     }
 
     /// Adopted and declined at once: adopted wins, and the contradiction is noted.
@@ -401,7 +427,7 @@ mod tests {
             ),
         )];
         let (_d, declines) = declining(&["0003-x"], &[("contract-required", "0003-x")], None);
-        let a = contract_answer(&contract).settle(&declines);
+        let a = contract_answer(&contract, true).settle(&declines);
         assert_eq!(a.verdict, Verdict::Ok, "{}", a.detail);
         assert!(
             a.detail
@@ -414,7 +440,7 @@ mod tests {
     /// An undecided offer is dated, against the pin when there is one.
     #[test]
     fn an_open_offer_is_dated() {
-        let a = contract_answer(&[class("metric", &property(""))]);
+        let a = contract_answer(&[class("metric", &property(""))], true);
         assert!(
             a.detail.ends_with("offered since cli/v0.17.0"),
             "{}",

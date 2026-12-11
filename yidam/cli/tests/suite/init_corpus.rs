@@ -352,3 +352,111 @@ fn the_next_steps_name_commands_the_binary_has() {
         );
     }
 }
+
+/// `AGENTS.md` is what an agent opened in this repository reads first, and nothing was
+/// vendored here — so every command it names has to be one the binary has (#2280). Scanned
+/// the way the next-steps block is.
+#[test]
+fn the_agents_file_names_commands_the_binary_has() {
+    let d = initialised(&[]);
+    let text = std::fs::read_to_string(d.path().join("AGENTS.md"))
+        .expect("`init` wrote no AGENTS.md into a repository that had none");
+
+    let commands = common::commands_from_help();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let named: Vec<String> = words
+        .windows(2)
+        .filter(|w| w[0] == "yidam" || w[0] == "`yidam")
+        .map(|w| w[1].trim_end_matches(['&', ';', '`', '.', ',']).to_string())
+        .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
+        .collect();
+    for name in &named {
+        assert!(
+            commands.contains(name),
+            "AGENTS.md tells the agent to run `yidam {name}`, which `--help-all` does not \
+             list:\n{text}"
+        );
+    }
+    for expected in ["graph-check", "lint", "vocabulary", "doctor"] {
+        assert!(
+            named.iter().any(|n| n == expected),
+            "AGENTS.md no longer names `yidam {expected}`. Found {named:?} in:\n{text}"
+        );
+    }
+}
+
+/// A project's own `AGENTS.md` is the one its agents already read. `init` leaves it as it
+/// was and prints the section to add, rather than writing over it (#2280).
+#[test]
+fn an_existing_agents_file_is_left_alone_and_the_section_printed() {
+    let d = empty_repo();
+    let ours = "# Our agents\n\nDo the thing.\n";
+    std::fs::write(d.path().join("AGENTS.md"), ours).unwrap();
+    let r = run(d.path(), &["init"]);
+    assert_eq!(r.code, 0, "stderr: {}", r.stderr);
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("AGENTS.md")).unwrap(),
+        ours,
+        "`init` changed the project's own AGENTS.md"
+    );
+    assert!(
+        r.stdout.contains("yidam graph-check && yidam lint")
+            && r.stdout.contains("yidam vocabulary"),
+        "`init` left AGENTS.md alone and did not print the section to add:\n{}",
+        r.stdout
+    );
+}
+
+/// Every `doctor` remedy in a repository `init` wrote names something that is there (#2280).
+///
+/// The repository vendored nothing and has no `mise.toml`, so a remedy pointing into
+/// `.yidam/.vendor/` or at a `mise run` task sends the reader nowhere. A path-shaped token is
+/// one with a `/` or a file extension this repository uses, and a URL is not one.
+#[test]
+fn no_doctor_remedy_names_a_path_the_repository_lacks() {
+    let d = initialised(&[]);
+    common::git::git(d.path(), &["add", "-A"]);
+    common::git::git_at(
+        d.path(),
+        &["commit", "-qm", "genesis: the example domain"],
+        common::git::FIXTURE_DATE,
+    );
+
+    let r = run(d.path(), &["doctor", "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&r.stdout)
+        .unwrap_or_else(|e| panic!("doctor --format json: {e}\n{}", r.stdout));
+    let checks = report["checks"].as_array().expect("checks");
+    assert!(!checks.is_empty());
+
+    let mut absent = Vec::new();
+    for check in checks {
+        let Some(remedy) = check["remedy"].as_str() else {
+            continue;
+        };
+        let id = check["id"].as_str().unwrap_or_default();
+        if remedy.contains("mise run") {
+            absent.push(format!(
+                "{id}: `{remedy}` names a mise task; there is no mise.toml"
+            ));
+        }
+        for token in remedy.split_whitespace() {
+            let token = token.trim_matches(|c: char| "`'\"(),;:".contains(c));
+            let token = token.trim_end_matches('.');
+            if token.contains("://") || token.starts_with('<') {
+                continue;
+            }
+            let path_shaped = token.contains('/')
+                || [".md", ".yml", ".yaml", ".toml"]
+                    .iter()
+                    .any(|ext| token.ends_with(ext));
+            if path_shaped && !d.path().join(token).exists() {
+                absent.push(format!("{id}: `{remedy}` names `{token}`, which is absent"));
+            }
+        }
+    }
+    assert!(
+        absent.is_empty(),
+        "doctor remedies in an `init`ed repository name what it does not have:\n  {}",
+        absent.join("\n  ")
+    );
+}
