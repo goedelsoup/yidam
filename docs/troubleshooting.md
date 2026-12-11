@@ -117,8 +117,8 @@ the reading a CI job wants.
 
 ```
 Error: not a yidam repository: /tmp/streamflow is not inside a git repository
-  yidam locates a repository with `git rev-parse --show-toplevel` and found none here. Run
-  this from inside a derived repository.
+  yidam locates a repository with `git rev-parse --show-toplevel` and found none here. To
+  start a corpus here, run: git init, then yidam init.
 ```
 
 Inside a git repository that yidam never bootstrapped, the second line reads differently:
