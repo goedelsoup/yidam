@@ -1022,3 +1022,53 @@ fn the_build_writes_llms_txt_from_the_sidebar() {
          navigation: `{call}`"
     );
 }
+
+// ── the root page (#2273) ────────────────────────────────────────────────────
+
+/// The site's root is a page that routes all three kinds of reader, and not a redirect.
+///
+/// Until #2273, `/yidam/` redirected to `what-yidam-is`, a concept page that opens with an
+/// epigraph. A reader who came to try yidam with an agent or by hand found no route on the
+/// first screen, only the sidebar. `docs/index.md` is the page Starlight serves at the root. It
+/// shows the gate once, in a transcript the walkthrough gate re-runs, and then sends each kind
+/// of reader on.
+///
+/// The redirect is checked as well as the page. Astro writes a `redirects` entry for `/` over
+/// the root page, so the page could be present and unread.
+#[test]
+fn the_site_root_is_a_page_with_three_routes() {
+    let page = read("docs/index.md");
+
+    let routes = [
+        ("with an agent", "quickstart.md"),
+        ("by hand", "first-corpus-by-hand.md"),
+        ("reading only", "what-yidam-is.md"),
+    ];
+    let missing: Vec<String> = routes
+        .iter()
+        .filter(|(_, target)| !page.contains(&format!("]({target}")))
+        .map(|(route, target)| format!("  {route}: no link to {target}"))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "docs/index.md is the site's root page and routes every reader who lands there. It \
+         is missing:\n{}",
+        missing.join("\n")
+    );
+
+    // The transcript is the walkthrough gate's, which reads a page's corpus from its
+    // `examples/<name>/` link and re-runs every ```console block. A ```text block, or no link,
+    // would be an illustration nothing re-runs.
+    assert!(
+        page.contains("](../examples/") && page.contains("\n```console\n"),
+        "docs/index.md should record its transcript in a ```console block and link the \
+         `../examples/<name>/` corpus it ran in, so `walkthrough_transcripts` re-runs it"
+    );
+
+    let config = read("yidam/web/docs/astro.config.mjs");
+    assert!(
+        !config.contains("redirects:"),
+        "astro.config.mjs declares `redirects:` again. A redirect for `/` replaces \
+         docs/index.md at the site root, so the root page would be built and never served"
+    );
+}

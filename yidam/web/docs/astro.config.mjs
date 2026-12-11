@@ -14,11 +14,13 @@ const TITLE = 'yidam';
 const DESCRIPTION = 'A git-native knowledge graph system for structured domain research.';
 
 const sidebar = [
-  // The site's root redirects to `what-yidam-is`, so it leads here: a reader who
-  // typed the bare URL is already on the first page of this group.
+  // The site's root is a page of its own (#2273): one transcript of the gate, then three routes
+  // into this group. It is `docs/index.md`, listed by `link` rather than `slug` because a slug
+  // of `index` would be published at `/index/`, and `sidebarSlugs` counts the link as the page.
   {
     label: 'Start here',
     items: [
+      { label: 'Overview', link: '/' },
       { slug: 'what-yidam-is', label: 'What yidam is' },
       { slug: 'quickstart', label: 'Quickstart' },
       { slug: 'installation', label: 'Installation' },
@@ -272,6 +274,8 @@ const sidebar = [
 function sidebarSlugs(items, found = new Set()) {
   for (const item of items) {
     if (item.slug) found.add(item.slug);
+    // The root page is reached by a link, and Starlight serves the page whose id is `index` there.
+    if (item.link === '/') found.add('index');
     if (item.items) sidebarSlugs(item.items, found);
   }
   return found;
@@ -302,14 +306,6 @@ if (unlisted.length > 0 || stale.length > 0) {
 export default defineConfig({
   site: SITE,
   base: BASE,
-  // Redirect the bare root to the first doc page. `base` is spelled out in the
-  // destination because Astro applies it to the key and not to the value: the
-  // generated page lands at /yidam/ and a bare '/what-yidam-is' would send every
-  // arrival at the site's front door to goedelsoup.github.io/what-yidam-is, which
-  // is a different site's 404.
-  redirects: {
-    '/': `${BASE}/what-yidam-is/`,
-  },
   integrations: [
     // The quality routes (#467) render the design system's own React components — the first
     // consumer `yidam/design/components/` has ever had. No `client:*` directive appears on

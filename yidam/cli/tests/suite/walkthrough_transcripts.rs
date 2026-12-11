@@ -17,6 +17,12 @@
 //! corpus comes from the page's own `../../examples/<name>/` link, and the commands come from
 //! parsing the fences. A fourth walkthrough is covered the day it is written.
 //!
+//! One page outside `docs/walkthroughs/` is held too: the site's root page, [`LANDING`]
+//! (#2273). Its one transcript is the first thing a reader of the site is shown, so it
+//! is held like every other transcript. Being on the front page earns it no exemption. It
+//! reaches its corpus as `../examples/<name>/`, one level up, and [`corpus_of`] reads the link
+//! relative to wherever the page sits.
+//!
 //! Both directions of the hole are closed, because only one of them is the obvious one:
 //!
 //! - a page that names an example — **every** ```console fence must be a runnable transcript,
@@ -63,6 +69,9 @@ use std::path::Path;
 use common::{examples, repo_root, tracked_under, Example};
 
 const PAGES: &str = "docs/walkthroughs/";
+
+/// The site's root page, which records one transcript and is not a walkthrough.
+const LANDING: &str = "docs/index.md";
 
 /// The marker that makes a `sh` fence executable rather than illustrative.
 ///
@@ -182,10 +191,21 @@ fn render(ts: &[Transcript]) -> String {
 /// `../../examples/<name>/` is how a page under `docs/walkthroughs/` reaches one, and the
 /// name has to be an example this repository actually ships — the three seed-set walkthroughs
 /// mention `samudaya/examples/<name>/`, which is a directory of markdown and not a corpus.
-fn corpus_of(page: &str, known: &[String]) -> Option<String> {
+///
+/// The `../` count comes from where `rel` sits, so [`LANDING`]'s `../examples/<name>/` is read
+/// the same way. A link written for another depth does not resolve from this page, and is
+/// not this page's corpus.
+fn corpus_of(rel: &str, page: &str, known: &[String]) -> Option<String> {
+    let up = "../".repeat(rel.matches('/').count());
     let mut found: Vec<String> = Vec::new();
     for name in known {
-        if page.contains(&format!("../../examples/{name}/")) {
+        // Not merely contained: `../../examples/x/` contains `../examples/x/`, and a match
+        // that follows a `/` is a longer climb than this page's.
+        let needle = format!("{up}examples/{name}/");
+        if page
+            .match_indices(&needle)
+            .any(|(at, _)| !page[..at].ends_with('/'))
+        {
             found.push(name.clone());
         }
     }
@@ -396,10 +416,12 @@ fn output_of(ex: &Example, command: &str, env: &[(String, String)]) -> String {
 // ── the checks ────────────────────────────────────────────────────────────────
 
 fn pages() -> Vec<String> {
-    let found: Vec<String> = tracked_under(&repo_root(), PAGES)
+    let mut found: Vec<String> = tracked_under(&repo_root(), PAGES)
         .into_iter()
         .filter(|p| p.ends_with(".md"))
         .collect();
+    // Tracked, like the rest. An untracked root page is not published, and is not checked.
+    found.extend(tracked_under(&repo_root(), LANDING));
     assert!(
         !found.is_empty(),
         "no walkthrough pages under {PAGES} — every check in this file would pass while \
@@ -451,7 +473,7 @@ fn a_walkthrough_with_no_corpus_records_no_transcript() {
     let known = examples();
     for rel in pages() {
         let page = std::fs::read_to_string(root.join(&rel)).unwrap();
-        if corpus_of(&page, &known).is_some() {
+        if corpus_of(&rel, &page, &known).is_some() {
             continue;
         }
         let blocks = fences(&page)
@@ -460,7 +482,7 @@ fn a_walkthrough_with_no_corpus_records_no_transcript() {
             .count();
         assert_eq!(
             blocks, 0,
-            "{rel} carries {blocks} ```console block(s) and links no `../../examples/<name>/` \
+            "{rel} carries {blocks} ```console block(s) and links no `examples/<name>/` \
              corpus, so nothing can re-run them. Either link the corpus the transcript came \
              from, or render it as ```text — which says it is an illustration rather than a \
              run"
@@ -491,7 +513,7 @@ fn every_walkthrough_transcript_is_still_the_output() {
     for rel in pages() {
         let path = root.join(&rel);
         let page = std::fs::read_to_string(&path).unwrap();
-        let Some(corpus) = corpus_of(&page, &known) else {
+        let Some(corpus) = corpus_of(&rel, &page, &known) else {
             continue;
         };
 
