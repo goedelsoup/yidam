@@ -860,6 +860,20 @@ pub fn resolved(root: &Path) -> anyhow::Result<Vec<ResolvedDependency>> {
     Ok(out)
 }
 
+/// Each package `tonpa.lock` names, with the `sha256` it pins, first entry per name (#2349).
+///
+/// What `embed` stamps on a fetched dependency's records and `index-status` compares the
+/// index's copy of against. The archive hash for a bundle and [`corpus_digest`] for a pinned
+/// path: either moves exactly when what is installed does, so no file is read to compare.
+pub fn locked_digests(root: &Path) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+    let lock = load_lock(&crate::paths::tonpa_lock_path(root))?;
+    let mut out = std::collections::BTreeMap::new();
+    for package in lock.packages {
+        out.entry(package.name).or_insert(package.sha256);
+    }
+    Ok(out)
+}
+
 /// Every package `tonpa.lock` names whose copy is on disk, under the lock's spelling, once
 /// per name (#1995).
 ///

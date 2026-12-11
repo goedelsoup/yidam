@@ -96,14 +96,35 @@ pub(super) fn check_index(root: &Path) -> Answer {
             );
         }
     }
+    // This corpus's files and its dependencies' rows in one warning, so fixing one does not
+    // reveal the other a run later (#2349).
+    let mut behind = Vec::new();
     if data.stale_nodes > 0 {
+        behind.push(format!(
+            "{} corpus file(s) have changed since",
+            data.stale_nodes
+        ));
+    }
+    if !data.stale_dependencies.is_empty() {
+        let named: Vec<String> = data
+            .stale_dependencies
+            .iter()
+            .map(|d| d.describe())
+            .collect();
+        behind.push(format!("dependency rows are stale: {}", named.join(", ")));
+    }
+    if !behind.is_empty() {
+        let remedy = match data.stale_dependencies.is_empty() {
+            true => BUILD,
+            false => "yidam embed && yidam index-build (needs the `index` feature)",
+        };
         return Answer::warn(
             format!(
-                "built {}, and {} corpus file(s) have changed since{shared}",
+                "built {}, and {}{shared}",
                 data.built.clone().unwrap_or_default(),
-                data.stale_nodes
+                behind.join("; ")
             ),
-            Some(BUILD),
+            Some(remedy),
         );
     }
     Answer::ok(format!(
@@ -446,6 +467,32 @@ mod tests {
             answer.detail
         );
         assert!(answer.remedy.unwrap().contains("index-build"));
+    }
+
+    /// A dependency installed after the build is named, with `embed` in the remedy (#2349).
+    #[test]
+    fn a_dependency_the_index_does_not_hold_is_named() {
+        let tmp = TempDir::new().unwrap();
+        crate::deps::test_lock::lock(tmp.path(), &["hydro"]);
+        let copy = crate::paths::tonpa_dir(tmp.path()).join("hydro");
+        std::fs::create_dir_all(copy.join("corpus")).unwrap();
+        std::fs::write(copy.join("manifest.yml"), "domain: hydro\n").unwrap();
+        let index = yidam_index_dir(tmp.path());
+        std::fs::create_dir_all(&index).unwrap();
+        std::fs::write(
+            index.join("meta.json"),
+            r#"{"generated_at": 1, "model_name": "m", "node_count": 1}"#,
+        )
+        .unwrap();
+        std::fs::write(index.join(crate::cmd::status::TONPA_SIDECAR), "{}").unwrap();
+        let answer = check_index(tmp.path());
+        assert_eq!(answer.verdict, Verdict::Warn);
+        assert!(
+            answer.detail.contains("hydro (installed, not indexed)"),
+            "{}",
+            answer.detail
+        );
+        assert!(answer.remedy.unwrap().contains("yidam embed"));
     }
 
     /// A contract this binary refuses is not reported Ok (RFC-0060 §2.5).

@@ -509,7 +509,7 @@ That is their purpose, and it is why every one carries a `*`.
 | `open-questions` * | Unresolved questions, newest first |
 | `corpus-index` * | Every corpus node by class, with label and link count |
 | `catalog-audit` * | Which catalog sources the corpus cites, and which it does not |
-| `index-status` * | Whether the vector index is present, and how stale against the corpus |
+| `index-status` * | Whether the vector index is present, and how stale against the corpus and its installed dependencies |
 | `agents-index` * | The domain agents in `.yidam/agents/` *(no flags)* |
 | `skills-index` * | The domain skills in `.yidam/skills/`, each with its `status:` *(no flags)* |
 | `crates-index` * | The domain-computer crates in `crates/`, each with the capability that runs it *(no flags)* |

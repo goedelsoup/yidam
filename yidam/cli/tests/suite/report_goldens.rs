@@ -2564,6 +2564,12 @@ const UNREACHED: &[(&str, &str)] = &[
          `classes[].edges[].cardinality` (RFC-0076)",
     ),
     (
+        "stale_dependencies[]",
+        "`index-status` names a dependency only when one is installed, and this fixture \
+         installs none. `upgrade_offers.rs` installs one the index does not hold and holds \
+         every emitted path to this schema (#2349)",
+    ),
+    (
         "nodes[].aliases",
         "`graph` emits it only for a node that declares an alias — see \
          `classes[].edges[].cardinality` (RFC-0076)",

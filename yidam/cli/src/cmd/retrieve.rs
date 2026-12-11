@@ -69,10 +69,20 @@ pub fn retrieve(root: Option<&std::path::Path>, query: &str, opts: Options) -> R
     // and shown as the passages indexed before the edit. `doctor` and `index-status` already
     // measure it; the command that serves the results did not. Set on the CLI's report and not
     // on the MCP tool's payload, so the contract is untouched: `null` where no index answered.
-    let stale = stale_nodes_served(&root, &payload);
+    let status = served_index_status(&root, &payload);
+    let stale = status.as_ref().map(|s| s.stale_nodes);
     payload["stale_nodes"] = serde_json::json!(stale);
     if let Some(n) = stale.filter(|n| *n > 0) {
         eprintln!("{}", stale_notice(n));
+    }
+    // A dependency's rows are said stale only where one was shown (#2349): the notice is about
+    // the passages in front of the reader, and a dependency nothing matched has none there.
+    let shown = status
+        .as_ref()
+        .map(|s| stale_dependencies_shown(&s.stale_dependencies, &payload));
+    payload["stale_dependencies"] = serde_json::json!(shown);
+    for name in shown.iter().flatten() {
+        eprintln!("{}", stale_dependency_notice(name));
     }
 
     // **Emitted, then failed.** A rejection is an answer and not a crash, so it is rendered
@@ -96,18 +106,46 @@ pub fn retrieve(root: Option<&std::path::Path>, query: &str, opts: Options) -> R
 /// How many corpus files have changed since the index that answered was built — `None` when no
 /// index answered (a keyword answer, a rejection), because a count of zero would claim a
 /// freshness nothing measured.
-fn stale_nodes_served(root: &std::path::Path, payload: &serde_json::Value) -> Option<usize> {
+fn served_index_status(
+    root: &std::path::Path,
+    payload: &serde_json::Value,
+) -> Option<crate::cmd::status::IndexStatusReport> {
     if payload["degraded"] != serde_json::Value::Bool(false) || payload["rejected"].is_object() {
         return None;
     }
     let status = crate::cmd::status::index_status_data(root);
-    status.meta_present.then_some(status.stale_nodes)
+    status.meta_present.then_some(status)
+}
+
+/// The stale dependencies, by name, that a returned row belongs to.
+fn stale_dependencies_shown(
+    stale: &[crate::cmd::status::StaleDependency],
+    payload: &serde_json::Value,
+) -> Vec<String> {
+    let origins: std::collections::BTreeSet<&str> = payload["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row["origin"].as_str())
+        .collect();
+    stale
+        .iter()
+        .filter(|d| origins.contains(d.name.as_str()))
+        .map(|d| d.name.clone())
+        .collect()
 }
 
 fn stale_notice(n: usize) -> String {
     format!(
         "index is stale: {n} corpus file(s) changed since it was built, so passage text may \
          differ from the node; run `yidam index-build`"
+    )
+}
+
+fn stale_dependency_notice(name: &str) -> String {
+    format!(
+        "index is stale for {name}: its rows were not built from the installed copy, so \
+         passage text may differ from the node; run `yidam embed && yidam index-build`"
     )
 }
 
@@ -142,6 +180,14 @@ fn render(
     }
     if let Some(n) = payload["stale_nodes"].as_u64().filter(|n| *n > 0) {
         let _ = writeln!(out, "  {}", stale_notice(n as usize));
+    }
+    for name in payload["stale_dependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| n.as_str())
+    {
+        let _ = writeln!(out, "  {}", stale_dependency_notice(name));
     }
     if let Some(rejected) = payload["rejected"].as_object() {
         let _ = writeln!(
@@ -438,5 +484,37 @@ mod tests {
             p["stale_nodes"] = fresh;
             assert!(!render("x", None, &p, &aliases(&[])).contains("stale"));
         }
+    }
+
+    /// A stale dependency is named when one of its rows was shown, and not otherwise (#2349).
+    #[test]
+    fn a_stale_dependency_is_named_only_when_its_row_is_shown() {
+        use crate::cmd::status::StaleDependency;
+        let stale = [
+            StaleDependency {
+                name: "hydro".into(),
+                reason: "behind",
+            },
+            StaleDependency {
+                name: "absent".into(),
+                reason: "behind",
+            },
+        ];
+        let mut payload = json!({"scope": "local", "degraded": false, "degraded_reason": null,
+                                 "rejected": null, "absence": null, "results": [
+            {"id": "hydro::gauge/a", "path": "p", "corpus": null, "class": "gauge",
+             "label": "A", "text": "", "score": 0.5, "truncated": false, "origin": "hydro"},
+            {"id": "gauge/b", "path": "p", "corpus": null, "class": "gauge",
+             "label": "B", "text": "", "score": 0.4, "truncated": false, "origin": null},
+        ]});
+        let shown = stale_dependencies_shown(&stale, &payload);
+        assert_eq!(shown, ["hydro"]);
+        payload["stale_dependencies"] = json!(shown);
+        let out = render("x", None, &payload, &aliases(&[]));
+        assert!(out.contains("index is stale for hydro:"), "{out}");
+        assert!(!out.contains("absent"), "{out}");
+
+        payload["stale_dependencies"] = json!([]);
+        assert!(!render("x", None, &payload, &aliases(&[])).contains("stale"));
     }
 }
