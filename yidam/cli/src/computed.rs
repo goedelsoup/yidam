@@ -89,6 +89,7 @@ pub(crate) const RESERVED: &[&str] = &[
     "signals",
     "properties",
     "origin",
+    "origin_pin",
     // A remote vector's metadata, and the column an index writes beside them.
     crate::s3vectors::META_KEY_CORPUS,
     crate::s3vectors::META_KEY_TEXT_TRUNCATED,

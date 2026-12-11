@@ -1,6 +1,7 @@
 //! RFC-0066 end to end: a declined `doctor` offer, and a lint baseline whose `expire_after` is
 //! argued — or not — by the decision record it names. Also a set `[lint] escalate_after`,
-//! which `lint` names (#1584). Each emits fields the basic fixture's goldens cannot reach
+//! which `lint` names (#1584), and an index that does not hold an installed dependency, which
+//! `index-status` names (#2349). Each emits fields the basic fixture's goldens cannot reach
 //! without moving every runner graded against them, so this file stages each arm and holds
 //! every emitted path to the committed report schema.
 
@@ -306,4 +307,37 @@ fn a_malformed_config_names_no_escalate_after() {
         assert!(stderr.contains("config.toml"), "{stderr}");
         assert!(!stdout.contains("escalate_after"), "{stdout}");
     }
+}
+
+/// A dependency installed after the build is named by `index-status`, with why (#2349). The
+/// basic fixture installs nothing, so its golden emits an empty list and reaches no item.
+#[test]
+fn a_dependency_the_index_does_not_hold_is_named_by_index_status() {
+    let tmp = fixture();
+    let root = tmp.path();
+    write(
+        root,
+        ".yidam/tonpa.toml",
+        "[dependencies.sib]\npath = \"sib\"\n",
+    );
+    write(root, "sib/.yidam/corpus/gauge/a.yml", "id: a\n");
+    write(
+        root,
+        ".yidam/index/meta.json",
+        r#"{"generated_at": 1, "model_name": "m", "node_count": 0}"#,
+    );
+    write(root, ".yidam/index/tonpa.json", "{}");
+
+    let doc = json(root, &["index-status"]);
+    assert_eq!(
+        doc["stale_dependencies"],
+        serde_json::json!([{"name": "sib", "reason": "not_indexed"}]),
+        "{doc}"
+    );
+    declared(
+        &doc,
+        "index-status",
+        "stale_dependencies",
+        &["stale_dependencies[].name", "stale_dependencies[].reason"],
+    );
 }

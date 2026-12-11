@@ -846,6 +846,19 @@ export interface YidamReportEnvelope {
    */
   stale_nodes?: number;
   /**
+   * `index-status` only. Installed dependencies whose rows the index does not hold as installed, sorted by name (#2349). Apart from `stale_nodes`, which counts this corpus's own files. Empty when `merge_imported_index` is off. NOT required: a CLI released before this field emits a report without it, and its output must still validate.
+   */
+  stale_dependencies?: {
+    /**
+     * The dependency's name in `tonpa.toml` and `tonpa.lock`, the `origin` its rows carry.
+     */
+    name: string;
+    /**
+     * `behind`: its rows were built from other content than is installed. `not_indexed`: installed, and no row of it in the index. `uninstalled`: rows in the index, and nothing installed. `unrecorded`: the index was built before `index/tonpa.json` and cannot say.
+     */
+    reason: "behind" | "not_indexed" | "uninstalled" | "unrecorded";
+  }[];
+  /**
    * `sangha` only. Whether this repository runs collective governance, keyed on registered electors rather than on the directory: the template ships `sangha/` with a placeholder table, so a directory test would report every derived repository as collective from its genesis commit.
    */
   collective?: boolean;

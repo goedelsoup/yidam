@@ -127,6 +127,16 @@ pub struct EmbedRecord {
     /// `index-push` and the sqlite export ship whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// The digest `tonpa.lock` held for [`Self::origin`] when this record was composed: the
+    /// entry's `sha256`, which moves exactly when the installed content does (#2349).
+    ///
+    /// Stamped here and not at `index-build`, because the text is read here. A build after
+    /// `tonpa update` and before `embed` would otherwise vouch for the new pin over the old
+    /// text. `index-build` carries it into `index/tonpa.json`, and `index-status` compares
+    /// that with the lock. Absent for this corpus's own records and for a live path
+    /// dependency, which has no pin and is measured by mtime instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_pin: Option<String>,
 }
 
 /// The values [`EmbedRecord::properties`] carries for one node: every property its class
@@ -438,6 +448,8 @@ struct DependencyCorpus {
     prose_fields: crate::prose::ProseFields,
     retrievable: crate::retrievable::Retrievable,
     universal: crate::universal::Universal,
+    /// `tonpa.lock`'s digest for it, `None` for a live path dependency (#2349).
+    pin: Option<String>,
 }
 
 /// Every dependency [`crate::deps::resolved`] can read, loaded. Empty when `tonpa.toml`
@@ -451,9 +463,14 @@ fn dependency_corpora(root: &Path) -> Result<Vec<DependencyCorpus>> {
         return Ok(Vec::new());
     }
     let overlay = crate::corpus::Overlay::default();
+    let digests = crate::deps::locked_digests(root)?;
     Ok(crate::deps::resolved(root)?
         .into_iter()
         .map(|dep| {
+            let pin = match dep.kind {
+                crate::deps::DependencyKind::Fetched => digests.get(&dep.name).cloned(),
+                crate::deps::DependencyKind::Path => None,
+            };
             let dir = dep.corpus_dir;
             let owner = dir.parent().unwrap_or(&dir).to_path_buf();
             DependencyCorpus {
@@ -470,6 +487,7 @@ fn dependency_corpora(root: &Path) -> Result<Vec<DependencyCorpus>> {
                 ),
                 name: dep.name,
                 dir,
+                pin,
             }
         })
         .collect())
@@ -540,6 +558,7 @@ fn node_record(
         signals: Default::default(),
         properties: ordered_properties(inst, class, declared.classes, declared.universal),
         origin: None,
+        origin_pin: None,
     }
 }
 
@@ -766,6 +785,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
                     crate::paths::slash(under)
                 ),
                 origin: Some(dep.name.clone()),
+                origin_pin: dep.pin.clone(),
                 ..node_record(&node.inst, &class, &declared, &commit)
             };
             if !opts.dry_run {
@@ -824,6 +844,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
             // A catalog entry is not a corpus node and declares no properties.
             properties: Default::default(),
             origin: None,
+            origin_pin: None,
         };
         if opts.dry_run {
             footprints.observe(&corpus, &commit, &record);
@@ -1207,6 +1228,36 @@ mod tests {
         assert_eq!(out.get("scale"), Some(&serde_json::json!(24000)));
     }
 
+    /// A fetched dependency is stamped with its lock entry's digest, and a live path one with
+    /// nothing (#2349).
+    #[test]
+    fn a_fetched_dependency_carries_its_locked_digest_and_a_path_one_none() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        crate::deps::test_lock::lock(root, &["hydro"]);
+        let copy = crate::paths::tonpa_dir(root).join("hydro");
+        std::fs::create_dir_all(copy.join("corpus")).unwrap();
+        std::fs::write(copy.join("manifest.yml"), "domain: hydro\n").unwrap();
+        std::fs::create_dir_all(crate::paths::yidam_corpus_dir(&root.join("sib"))).unwrap();
+        std::fs::write(
+            crate::paths::tonpa_config_path(root),
+            "[dependencies.sib]\npath = \"sib\"\n",
+        )
+        .unwrap();
+        let pins: Vec<(String, Option<String>)> = dependency_corpora(root)
+            .unwrap()
+            .into_iter()
+            .map(|d| (d.name, d.pin))
+            .collect();
+        assert_eq!(
+            pins,
+            [
+                ("hydro".to_string(), Some("00".to_string())),
+                ("sib".to_string(), None)
+            ]
+        );
+    }
+
     /// [`crate::computed::RESERVED`] is a hand-written list and `EmbedRecord` is the struct it
     /// is about. The list is held to the struct by serializing one and reading its keys back,
     /// so a field added there fails here rather than becoming a signal name a corpus may take.
@@ -1226,6 +1277,7 @@ mod tests {
             signals: BTreeMap::from([("travels_as".to_string(), Value::Bool(true))]),
             properties: BTreeMap::from([("began".to_string(), Value::from("1893"))]),
             origin: Some("pkg".into()),
+            origin_pin: Some("0123".into()),
         };
         let json = serde_json::to_value(&record).unwrap();
         for key in json.as_object().unwrap().keys() {

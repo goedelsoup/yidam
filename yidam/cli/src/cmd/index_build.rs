@@ -70,6 +70,29 @@ struct EmbedRecord {
     /// this corpus's own nodes and its catalog sources, and decides the file a row goes in.
     #[serde(default)]
     origin: Option<String>,
+    /// `tonpa.lock`'s digest for `origin` when `embed` composed the record (#2349), carried into
+    /// [`crate::cmd::status::TONPA_SIDECAR`].
+    #[serde(default)]
+    origin_pin: Option<String>,
+}
+
+/// What [`crate::cmd::status::TONPA_SIDECAR`] records: each origin among `foreign`, with every
+/// pin its records carried and how many nodes it contributed. Taken before passages, so
+/// `nodes` counts nodes.
+fn indexed_dependencies(
+    foreign: &[EmbedRecord],
+) -> std::collections::BTreeMap<String, crate::cmd::status::IndexedDependency> {
+    let mut out: std::collections::BTreeMap<String, crate::cmd::status::IndexedDependency> =
+        std::collections::BTreeMap::new();
+    for r in foreign {
+        let Some(origin) = &r.origin else { continue };
+        let entry = out.entry(origin.clone()).or_default();
+        entry.nodes += 1;
+        if let Some(pin) = &r.origin_pin {
+            entry.pins.insert(pin.clone());
+        }
+    }
+    out
 }
 
 /// One row per passage (RFC-0060 §2.2): each record's text split by
@@ -158,6 +181,7 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
     let row_count = records.len();
     println!("Loaded {node_count} embedding record(s), {row_count} passage(s).");
     let foreign_nodes = foreign.len();
+    let indexed = indexed_dependencies(&foreign);
     let foreign = into_passages(foreign);
     if !foreign.is_empty() {
         let packages: std::collections::BTreeSet<&str> =
@@ -247,6 +271,11 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
         std::fs::write(index_dir.join(TONPA_ARROW), bytes)?;
         println!("  dependency rows → {TONPA_ARROW}: {} bytes", bytes.len());
     }
+    // Every build, `{}` included, so a missing file means an index from before it (#2349).
+    std::fs::write(
+        index_dir.join(crate::cmd::status::TONPA_SIDECAR),
+        serde_json::to_string_pretty(&indexed)?,
+    )?;
 
     let commit = head_commit_short(&root);
     let generated_at = std::time::SystemTime::now()
@@ -423,6 +452,7 @@ mod tests {
             properties: properties.map(|p| serde_json::from_str(p).unwrap()),
             passage: 0,
             origin: None,
+            origin_pin: None,
         }
     }
 
@@ -599,6 +629,29 @@ mod tests {
             schema.field_with_name("vector").unwrap().data_type(),
             &DataType::FixedSizeList(Arc::new(Field::new("item", DataType::Float32, true)), 2)
         );
+    }
+
+    /// The sidecar names each dependency once, with the pins its records carried and its node
+    /// count; a record with no pin adds none (#2349).
+    #[test]
+    fn the_sidecar_groups_records_by_origin_with_their_pins() {
+        let pinned = |i, package: &str, pin: &str| EmbedRecord {
+            origin_pin: Some(pin.to_string()),
+            ..foreign(i, package)
+        };
+        let records = [
+            pinned(0, "hydro", "aa"),
+            pinned(1, "hydro", "aa"),
+            foreign(2, "sibling"),
+            record(3, None),
+        ];
+        let got = indexed_dependencies(&records);
+        assert_eq!(got.keys().collect::<Vec<_>>(), ["hydro", "sibling"]);
+        assert_eq!(got["hydro"].nodes, 2);
+        assert_eq!(got["hydro"].pins.iter().collect::<Vec<_>>(), ["aa"]);
+        assert_eq!(got["sibling"].nodes, 1);
+        assert!(got["sibling"].pins.is_empty());
+        assert!(indexed_dependencies(&[record(0, None)]).is_empty());
     }
 
     /// A dependency's node, as `embed` records it: under `.yidam/tonpa/`, naming its package.

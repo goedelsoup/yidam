@@ -286,6 +286,54 @@ pub struct IndexStatusReport {
     /// Corpus files modified since the build. This is the freshness verdict. For the main
     /// worktree's index, the files that differ from the commit it was built at.
     pub stale_nodes: usize,
+    /// Installed dependencies whose rows the index does not hold as installed, by name
+    /// (#2349). Apart from `stale_nodes`, which counts this corpus's files.
+    pub stale_dependencies: Vec<StaleDependency>,
+}
+
+/// The file beside `tonpa.arrow` that says which dependencies its rows came from, and at what
+/// pin (#2349). Written by every `index-build`, as `{}` when no dependency contributed a row,
+/// so its absence means an index built before it existed.
+///
+/// A sidecar and not a key in `meta.json`, because `bundle` ships `meta.json` verbatim and a
+/// dependency is not this corpus's to describe to the readers of its bundle.
+pub(crate) const TONPA_SIDECAR: &str = "tonpa.json";
+
+/// One dependency's entry in [`TONPA_SIDECAR`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct IndexedDependency {
+    /// Every `origin_pin` its records carried, which is one in the ordinary case. More than one
+    /// when `embed` kept an older record of a node it could not read; none when the records
+    /// predate the stamp, or the dependency is a live path, which has no pin.
+    #[serde(default)]
+    pub pins: std::collections::BTreeSet<String>,
+    /// Nodes it contributed, before passages.
+    #[serde(default)]
+    pub nodes: usize,
+}
+
+/// A dependency whose rows the index does not hold as installed (#2349).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct StaleDependency {
+    /// The name `tonpa.toml` and `tonpa.lock` give it, the `origin` its rows carry.
+    pub name: String,
+    /// `behind`: indexed from other content than is installed. `not_indexed`: installed, and
+    /// no row of it in the index. `uninstalled`: rows in the index, and nothing installed.
+    /// `unrecorded`: the index predates [`TONPA_SIDECAR`] and cannot say.
+    pub reason: &'static str,
+}
+
+impl StaleDependency {
+    /// The reason as a reader is told it.
+    pub(crate) fn describe(&self) -> String {
+        let why = match self.reason {
+            "behind" => "behind what is installed",
+            "not_indexed" => "installed, not indexed",
+            "uninstalled" => "indexed, no longer installed",
+            _ => "indexed before dependency pins were recorded",
+        };
+        format!("{} ({why})", self.name)
+    }
 }
 
 pub(crate) fn index_status_data(root: &Path) -> IndexStatusReport {
@@ -314,6 +362,7 @@ pub(crate) fn index_status_from(
         node_count: None,
         row_count: None,
         stale_nodes: 0,
+        stale_dependencies: Vec::new(),
     };
     if !index_dir.exists() {
         return absent;
@@ -341,7 +390,76 @@ pub(crate) fn index_status_from(
                 .unwrap_or(0),
         ),
         stale_nodes: stale_corpus_files(root, source, &meta, generated_at),
+        stale_dependencies: stale_dependencies(root, &index_dir, generated_at),
     }
+}
+
+/// Installed dependencies the index at `index_dir` does not hold as installed (#2349).
+///
+/// [`stale_corpus_files`] looks under `.yidam/corpus` and nowhere else, so before this an index
+/// was reported current after `tonpa update`, and `retrieve` served a dependency's old text
+/// with no notice. What is installed is `deps::resolved` and `tonpa.lock`; what the index
+/// holds is [`TONPA_SIDECAR`]. A fetched dependency, pinned paths among them, compares the
+/// lock's digest with the pins its rows carried, which reads no file. A live path dependency
+/// has no pin, so any file under its corpus written after the build counts, the mtime rule
+/// this corpus's own files fall back to.
+///
+/// Empty when `merge_imported_index` is off: `retrieve` then reads no dependency row. Empty,
+/// too, when `tonpa.toml` or `tonpa.lock` does not load. That is `doctor`'s finding, and a
+/// status that failed on it would hide the rest of the report.
+fn stale_dependencies(root: &Path, index_dir: &Path, generated_at: u64) -> Vec<StaleDependency> {
+    if !crate::deps::merges_imported_index(root).unwrap_or(false) {
+        return Vec::new();
+    }
+    let (Ok(installed), Ok(digests)) = (
+        crate::deps::resolved(root),
+        crate::deps::locked_digests(root),
+    ) else {
+        return Vec::new();
+    };
+    let recorded: Option<std::collections::BTreeMap<String, IndexedDependency>> =
+        std::fs::read_to_string(index_dir.join(TONPA_SIDECAR))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok());
+    let stale = |name: &str, reason| StaleDependency {
+        name: name.to_string(),
+        reason,
+    };
+    let Some(recorded) = recorded else {
+        // Built before the sidecar. With no `tonpa.arrow` it holds no dependency row, so every
+        // installed one is unindexed; with one, it cannot say whose rows they are.
+        let reason = match index_dir.join("tonpa.arrow").exists() {
+            true => "unrecorded",
+            false => "not_indexed",
+        };
+        return installed.iter().map(|d| stale(&d.name, reason)).collect();
+    };
+    let mut out: Vec<StaleDependency> = Vec::new();
+    for dep in &installed {
+        let Some(indexed) = recorded.get(&dep.name) else {
+            out.push(stale(&dep.name, "not_indexed"));
+            continue;
+        };
+        let behind = match dep.kind {
+            crate::deps::DependencyKind::Fetched => {
+                let want = digests.get(&dep.name);
+                indexed.pins.len() != 1 || indexed.pins.iter().next() != want
+            }
+            crate::deps::DependencyKind::Path => {
+                count_stale_corpus_files(&dep.corpus_dir, generated_at) > 0
+            }
+        };
+        if behind {
+            out.push(stale(&dep.name, "behind"));
+        }
+    }
+    for name in recorded.keys() {
+        if !installed.iter().any(|d| &d.name == name) {
+            out.push(stale(name, "uninstalled"));
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
 }
 
 /// The prose, rendered *from* the report, so the two cannot say different things.
@@ -365,13 +483,26 @@ pub(crate) fn render_index_status(r: &IndexStatusReport, now: u64) -> String {
 }
 
 fn render_index_body(r: &IndexStatusReport, date_str: &str, age_str: &str) -> String {
-    if r.stale_nodes > 0 {
-        let stale = r.stale_nodes;
-        format!(
-            "Vector index: built {date_str} ({age_str})\n\
-             Stale nodes:  {stale} corpus instance(s) added or modified since last build\n\
-             Action:       run `yidam index-build` to refresh"
-        )
+    if r.stale_nodes > 0 || !r.stale_dependencies.is_empty() {
+        let mut lines = vec![format!("Vector index: built {date_str} ({age_str})")];
+        if r.stale_nodes > 0 {
+            let stale = r.stale_nodes;
+            lines.push(format!(
+                "Stale nodes:  {stale} corpus instance(s) added or modified since last build"
+            ));
+        }
+        // A dependency's text reaches the index through `embed`, so its remedy names both.
+        let action = match r.stale_dependencies.is_empty() {
+            true => "run `yidam index-build` to refresh",
+            false => {
+                let named: Vec<String> =
+                    r.stale_dependencies.iter().map(|d| d.describe()).collect();
+                lines.push(format!("Dependencies: {}", named.join(", ")));
+                "run `yidam embed && yidam index-build` to refresh"
+            }
+        };
+        lines.push(format!("Action:       {action}"));
+        lines.join("\n")
     } else {
         format!(
             "Vector index: built {date_str} ({age_str}), up-to-date\n\
@@ -556,6 +687,167 @@ impl IndexStatusArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every row of #2349's table: what is installed against what the index recorded.
+    mod dependency_staleness {
+        use super::*;
+        use std::collections::BTreeMap;
+
+        const BUILT: u64 = 1_800_000_000;
+
+        /// A root with `hydro` fetched (locked at `00`) and `sib` a live path dependency, both
+        /// installed, and an index directory with no sidecar yet.
+        fn installed(tmp: &Path) -> std::path::PathBuf {
+            crate::deps::test_lock::lock(tmp, &["hydro"]);
+            let hydro = crate::paths::tonpa_dir(tmp).join("hydro");
+            std::fs::create_dir_all(hydro.join("corpus")).unwrap();
+            std::fs::write(hydro.join("manifest.yml"), "domain: hydro\n").unwrap();
+            let sib = yidam_corpus_dir(&tmp.join("sib")).join("gauge");
+            std::fs::create_dir_all(&sib).unwrap();
+            std::fs::write(sib.join("a.yml"), "id: a\n").unwrap();
+            stamp(&sib.join("a.yml"), BUILT - 100);
+            std::fs::write(
+                crate::paths::tonpa_config_path(tmp),
+                "[dependencies.sib]\npath = \"sib\"\n",
+            )
+            .unwrap();
+            let index = yidam_index_dir(tmp);
+            std::fs::create_dir_all(&index).unwrap();
+            index
+        }
+
+        fn stamp(path: &Path, secs: u64) {
+            let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(t)
+                .unwrap();
+        }
+
+        fn record(index: &Path, entries: &[(&str, &[&str])]) {
+            let map: BTreeMap<String, IndexedDependency> = entries
+                .iter()
+                .map(|(name, pins)| {
+                    (
+                        name.to_string(),
+                        IndexedDependency {
+                            pins: pins.iter().map(|p| p.to_string()).collect(),
+                            nodes: 1,
+                        },
+                    )
+                })
+                .collect();
+            std::fs::write(
+                index.join(TONPA_SIDECAR),
+                serde_json::to_string(&map).unwrap(),
+            )
+            .unwrap();
+        }
+
+        fn found(tmp: &Path, index: &Path) -> Vec<(String, &'static str)> {
+            stale_dependencies(tmp, index, BUILT)
+                .into_iter()
+                .map(|d| (d.name, d.reason))
+                .collect()
+        }
+
+        fn pair(name: &str, reason: &'static str) -> (String, &'static str) {
+            (name.to_string(), reason)
+        }
+
+        #[test]
+        fn an_index_recorded_at_the_installed_pins_is_current() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let index = installed(tmp.path());
+            record(&index, &[("hydro", &["00"]), ("sib", &[])]);
+            assert_eq!(found(tmp.path(), &index), []);
+        }
+
+        #[test]
+        fn a_fetched_dependency_locked_at_another_digest_is_behind() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let index = installed(tmp.path());
+            record(&index, &[("hydro", &["ff"]), ("sib", &[])]);
+            assert_eq!(found(tmp.path(), &index), [pair("hydro", "behind")]);
+            // Records from before the stamp carry no pin, and cannot vouch for one.
+            record(&index, &[("hydro", &[]), ("sib", &[])]);
+            assert_eq!(found(tmp.path(), &index), [pair("hydro", "behind")]);
+        }
+
+        #[test]
+        fn a_path_dependency_edited_after_the_build_is_behind() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let index = installed(tmp.path());
+            record(&index, &[("hydro", &["00"]), ("sib", &[])]);
+            let node = yidam_corpus_dir(&tmp.path().join("sib")).join("gauge/a.yml");
+            stamp(&node, BUILT + 100);
+            assert_eq!(found(tmp.path(), &index), [pair("sib", "behind")]);
+        }
+
+        #[test]
+        fn installed_after_the_build_is_not_indexed_and_removed_is_uninstalled() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let index = installed(tmp.path());
+            record(&index, &[("hydro", &["00"]), ("gone", &["11"])]);
+            assert_eq!(
+                found(tmp.path(), &index),
+                [pair("gone", "uninstalled"), pair("sib", "not_indexed")]
+            );
+        }
+
+        #[test]
+        fn an_index_from_before_the_sidecar_says_what_it_can() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let index = installed(tmp.path());
+            assert_eq!(
+                found(tmp.path(), &index),
+                [pair("hydro", "not_indexed"), pair("sib", "not_indexed")]
+            );
+            std::fs::write(index.join("tonpa.arrow"), b"").unwrap();
+            assert_eq!(
+                found(tmp.path(), &index),
+                [pair("hydro", "unrecorded"), pair("sib", "unrecorded")]
+            );
+        }
+
+        #[test]
+        fn nothing_is_reported_while_retrieval_ignores_dependencies() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let index = installed(tmp.path());
+            std::fs::write(
+                crate::paths::tonpa_config_path(tmp.path()),
+                "[dependencies.sib]\npath = \"sib\"\n\n[index]\nmerge_imported_index = false\n",
+            )
+            .unwrap();
+            assert_eq!(found(tmp.path(), &index), []);
+        }
+
+        #[test]
+        fn status_and_its_prose_name_a_stale_dependency() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let index = installed(tmp.path());
+            record(&index, &[("hydro", &["ff"]), ("sib", &[])]);
+            std::fs::write(
+                index.join("meta.json"),
+                format!(r#"{{"generated_at": {BUILT}, "model_name": "m"}}"#),
+            )
+            .unwrap();
+            let data = index_status_data(tmp.path());
+            assert_eq!(data.stale_dependencies.len(), 1);
+            let prose = render_index_status(&data, BUILT + 60);
+            assert!(
+                prose.contains("Dependencies: hydro (behind what is installed)"),
+                "{prose}"
+            );
+            assert!(
+                prose.contains("yidam embed && yidam index-build"),
+                "{prose}"
+            );
+            assert!(!prose.contains("up-to-date"), "{prose}");
+        }
+    }
 
     mod local_index_staleness {
         use super::*;

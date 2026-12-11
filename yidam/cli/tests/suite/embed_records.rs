@@ -18,6 +18,8 @@ struct Record {
     path: String,
     #[serde(default)]
     origin: Option<String>,
+    #[serde(default)]
+    origin_pin: Option<String>,
 }
 
 /// Every record under `.yidam/embeddings/`, by the `path` it names.
@@ -205,6 +207,11 @@ fn a_dependencys_nodes_are_recorded_under_their_package() {
             .all(|r| r.origin.as_deref() == Some("property")),
         "every dependency record names its package"
     );
+    // A live path dependency has no lock entry to pin it, and is measured by mtime (#2349).
+    assert!(
+        records.iter().all(|r| r.origin_pin.is_none()),
+        "a live path dependency's records carry no pin"
+    );
     for path in &expected {
         let stem = path
             .strip_prefix(".yidam/tonpa/property/corpus/")
@@ -230,6 +237,7 @@ fn a_dependencys_nodes_are_recorded_under_their_package() {
             .unwrap();
     let local: serde_json::Value = serde_json::from_str(&local).unwrap();
     assert!(local.get("origin").is_none(), "{local}");
+    assert!(local.get("origin_pin").is_none(), "{local}");
 }
 
 /// `merge_imported_index = false` is the switch. It writes no dependency record and removes

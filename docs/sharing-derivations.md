@@ -268,7 +268,12 @@ into one result.
 The index learns of a dependency at the next `yidam embed && yidam index-build`. One installed
 since the last build answers on the keyword arm alone until then. One removed stops answering
 at once. A row is searched only while its package is installed, whatever the index still holds.
-`yidam status` and `yidam doctor` do not yet report a dependency's rows as behind (#2349).
+`yidam index-status`, `yidam status` and `yidam doctor` name each dependency the index does not
+hold as installed (#2349). `embed` stamps a fetched dependency's records with its digest in
+`tonpa.lock`. `index-build` records them in `.yidam/index/tonpa.json`. A digest that differs from
+the lock's is behind. A live path dependency has no digest. It is behind when a file under its
+corpus was written after the build. `yidam retrieve` adds a stale notice for each such dependency
+whose row it shows.
 
 **`[index] merge_imported_index = false` keeps the index to this corpus.**
 [It is set in `tonpa.toml`](configuration.md#yidamtonpatoml). `embed` then writes
