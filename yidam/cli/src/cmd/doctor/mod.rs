@@ -445,19 +445,20 @@ fn check_repository(root: &Path) -> Answer {
     // It was `yidam overlay .`, which refuses in an ordinary project and, in a checkout of
     // the template, is the destructive case of #1880. `init` only adds `.yidam/` files and
     // refuses where one exists, so it is safe in both places a git repository with no
-    // `.yidam/` can be.
+    // `.yidam/` can be. #2270: outside git it named no command at all; it now names `git init`
+    // then `init`, from the function the refusal prints.
     let (detail, remedy) = if in_git {
         (
             format!("{} is a git repository with no .yidam/", root.display()),
-            crate::paths::INIT_COMMAND,
+            crate::paths::INIT_COMMAND.to_string(),
         )
     } else {
         (
             format!("{} is not inside a git repository", root.display()),
-            "run this from inside a derived repository",
+            crate::paths::outside_git_remedy(),
         )
     };
-    Answer::fail(detail, Some(remedy))
+    Answer::fail(detail, Some(&remedy))
 }
 
 /// Does `.yidam/` hold anything a bootstrap actually writes — a class definition or a

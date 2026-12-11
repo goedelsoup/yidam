@@ -194,6 +194,13 @@ pub fn is_unbootstrapped_clone(root: &Path) -> bool {
 /// cannot give a reader different next steps for the same state (#1884).
 pub const INIT_COMMAND: &str = "yidam init";
 
+/// The next step from a directory that is not inside any git repository: make it one, then
+/// write a corpus. Built from [`INIT_COMMAND`] and shared the same way, so the refusal and
+/// `doctor`'s row name the same two commands in the same order (#2270).
+pub fn outside_git_remedy() -> String {
+    format!("git init, then {INIT_COMMAND}")
+}
+
 /// What makes a directory the template, rather than something the template produced.
 ///
 /// `clone` copies the directory it is run from, and nothing asked whether that directory was
@@ -315,8 +322,9 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
     anyhow::bail!(
         "not a yidam repository: {} is not inside a git repository\n  \
          yidam locates a repository with `git rev-parse --show-toplevel` and found none \
-         here. Run this from inside a derived repository.",
-        root.display()
+         here. To start a corpus here, run: {}.",
+        root.display(),
+        outside_git_remedy()
     )
 }
 
@@ -905,9 +913,14 @@ mod template_refusal_tests {
     }
 
     #[test]
-    fn outside_git_and_without_markers_the_message_is_unchanged() {
+    fn outside_git_the_refusal_names_git_init_then_init() {
         let tmp = TempDir::new().unwrap();
-        assert!(refusal(tmp.path()).contains("is not inside a git repository"));
+        let err = refusal(tmp.path());
+        assert!(err.contains("is not inside a git repository"), "{err}");
+        assert!(err.contains(&outside_git_remedy()), "{err}");
+        let git_init = err.find("git init").expect("names `git init`");
+        let init = err.find(INIT_COMMAND).expect("names INIT_COMMAND");
+        assert!(git_init < init, "`git init` must come first: {err}");
     }
 
     #[test]

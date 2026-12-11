@@ -328,6 +328,47 @@ fn doctor_gives_a_git_repository_with_no_corpus_the_remedy_the_gates_give() {
     assert_eq!(row["remedy"], "yidam init", "{row}");
 }
 
+/// #2270: the same pair, one state earlier. Outside any git repository the gates and
+/// `doctor` both said to run from "a derived repository" — a term the reader has not met —
+/// and named no command. Both now name `git init`, then `yidam init`, from one function in
+/// `paths.rs`; this reads the gate, the text row and the JSON row side by side.
+#[test]
+fn doctor_gives_a_directory_outside_git_the_remedy_the_gates_give() {
+    const REMEDY: &str = "git init, then yidam init";
+    let d = bare();
+
+    let gate = run(d.path(), &["lint"]);
+    assert_ne!(gate.code, 0, "lint passed outside a git repository");
+    assert!(
+        gate.stderr.contains("is not inside a git repository"),
+        "{}",
+        gate.stderr
+    );
+    assert!(
+        gate.stderr.contains(REMEDY),
+        "the refusal must name `git init` then `yidam init`: {}",
+        gate.stderr
+    );
+
+    let text = run(d.path(), &["doctor"]);
+    assert_ne!(text.code, 0, "doctor passed: {}", text.stdout);
+    assert!(
+        text.stdout.contains(&format!("→ {REMEDY}")),
+        "the repository row must give the remedy the gates give: {}",
+        text.stdout
+    );
+
+    let json = run(d.path(), &["doctor", "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&json.stdout)
+        .unwrap_or_else(|e| panic!("doctor --json is not JSON ({e}): {}", json.stdout));
+    let row = report["checks"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|c| c["id"] == "repository"))
+        .unwrap_or_else(|| panic!("no repository row: {}", json.stdout));
+    assert_eq!(row["verdict"], "fail", "{row}");
+    assert_eq!(row["remedy"], REMEDY, "{row}");
+}
+
 /// `--version` must answer, and must name the build — not just the crate version.
 ///
 /// Every correctness story here rests on the binary matching the pin in `.yidam.toml`, and
