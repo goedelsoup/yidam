@@ -862,7 +862,7 @@ pub(crate) fn fetch_in(
     let root = root.to_path_buf();
     let catalog = yidam_catalog_dir(&root);
     let entries = select(&catalog, opts.entry.as_deref())?;
-    let vaults = crate::vault::resolve(&crate::config::load_yidam_config(&root)?.vault, &root)?;
+    let vaults = crate::vault::resolve(&crate::config::Config::at(&root).strict()?.vault, &root)?;
     let cache = Cache::resolve(env)?;
     let contact = transport::contact(env).map_err(anyhow::Error::msg)?;
     let packs = Enabled::load(&root)?;

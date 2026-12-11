@@ -163,13 +163,11 @@ pub(super) fn contract_answer(classes: &[crate::corpus::Class], vendored: bool) 
 /// Silent where no TTL applies, which is every corpus that has not asked. A `doctor` line
 /// saying "0 expired" on a repository that never declared a TTL would read as a clean bill of
 /// health on a question nobody put.
-pub(super) fn check_catalog(root: &Path, today: i64) -> Answer {
+pub(super) fn check_catalog(root: &Path, config: &crate::config::Config, today: i64) -> Answer {
     let dir = crate::paths::yidam_catalog_dir(root);
     let sources =
         crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
-    let default_ttl = crate::config::load_yidam_config(root)
-        .map(|c| c.catalog.ttl_days)
-        .unwrap_or_default();
+    let default_ttl = config.lenient().catalog.ttl_days;
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
     let ages = crate::cmd::lint::ttl::ages(
         &sources,

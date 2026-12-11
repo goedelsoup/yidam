@@ -997,7 +997,8 @@ pub fn editor_settings_for(root: &Path) -> Value {
 /// A config that does not parse reads as the default here; the writing path of
 /// `yidam schema` loads it strictly and fails on it.
 fn repository_owns(root: &Path) -> bool {
-    crate::config::load_yidam_config(root)
+    crate::config::Config::at(root)
+        .strict()
         .is_ok_and(|c| c.schema.owner == crate::config::SchemaOwner::Repository)
 }
 
@@ -1338,7 +1339,7 @@ pub fn schema(root: Option<&std::path::Path>, print_settings: bool, force: bool)
     crate::paths::require_yidam_repo(&root)?;
 
     // Loaded strictly here, so an `owner` that is neither value fails the run and names both.
-    let owns = crate::config::load_yidam_config(&root)?.schema.owner
+    let owns = crate::config::Config::at(&root).strict()?.schema.owner
         == crate::config::SchemaOwner::Repository;
 
     // A declared owner is the one fact the marker refusal could not know, so no flag

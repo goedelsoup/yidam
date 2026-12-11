@@ -76,7 +76,8 @@ fn fetch(root: Option<&Path>, from: Option<&Path>, model: Option<String>) -> Res
     use crate::embedding::{self, Runtime, DEFAULT_MODEL};
 
     let root = crate::paths::resolve_root(root)?;
-    let cfg = crate::config::load_yidam_config(&root)?;
+    let config = crate::config::Config::at(&root);
+    let cfg = config.strict()?;
     let name = model
         .or_else(|| cfg.index.model.clone())
         .unwrap_or_else(|| DEFAULT_MODEL.to_string());

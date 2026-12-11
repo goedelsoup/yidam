@@ -190,7 +190,8 @@ fn read_remote_config(root: Option<&Path>) -> Result<EmbedConfig> {
         "`--remote` reads `[index.remote]` from `.yidam/config.toml`, and this is not a \
          repository",
     )?;
-    let config = crate::config::load_yidam_config(root)?;
+    let config = crate::config::Config::at(root);
+    let config = config.strict()?;
     let declared = config.index.remote.as_ref().context(
         "this corpus declares no `[index.remote]`, so there is no remote index to verify",
     )?;

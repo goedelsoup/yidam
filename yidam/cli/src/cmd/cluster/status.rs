@@ -191,7 +191,8 @@ pub(super) struct Refs {
 pub(super) fn run(o: &Overrides, format: Format) -> Result<()> {
     let root = resolve_root(None)?;
     require_yidam_repo(&root)?;
-    let cfg = crate::config::load_yidam_config(&root)?;
+    let config = crate::config::Config::at(&root);
+    let cfg = config.strict()?;
     let corpus = o
         .corpus
         .clone()

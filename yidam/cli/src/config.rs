@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -1213,14 +1213,106 @@ impl TryFrom<RawAct> for Act {
     }
 }
 
-pub fn load_yidam_config(root: &Path) -> Result<YidamConfig> {
-    let path = root.join(".yidam").join("config.toml");
-    if !path.exists() {
-        return Ok(YidamConfig::default());
+/// A corpus's configuration, resolved once per invocation (#2251).
+///
+/// Every reader of `.yidam/config.toml` goes through here, so this is the one place a value's
+/// precedence is decided. Today that is the file, then the type's default. A layer added
+/// later (an environment override of a key, a user-global file, `--config`) is added in
+/// [`Self::resolve`] and nowhere else, so the rule #2236 states (flag > env > file > default)
+/// stays something one function can be read for.
+///
+/// **Lazy.** [`Self::at`] reads nothing. The file is read and parsed the first time a value is
+/// asked for, and kept. A command that reads config on only some of its paths therefore still
+/// runs on the others when the file does not parse, as it did when each path read the file
+/// itself.
+///
+/// **Strict or lenient, per reader, from one parse.** [`Self::strict`] fails on a file that
+/// does not parse, naming it, with the error each reader used to build for itself, cause
+/// chain and all. [`Self::lenient`] reads such a file as the defaults: `doctor`'s checks, whose
+/// own `config` check is where the parse error is reported, and the few readers whose comments
+/// say why another reader reports it.
+///
+/// Commands build one at their entry and pass it to their own helpers. A helper shared across
+/// commands that only has a root builds its own, and `tests/gates/config_reads.rs` names each
+/// such place, so a new re-read is a decision on that list rather than a line nobody sees.
+pub struct Config {
+    root: std::path::PathBuf,
+    file: std::sync::OnceLock<std::result::Result<YidamConfig, LoadError>>,
+    default: std::sync::OnceLock<YidamConfig>,
+}
+
+/// Why the file did not load, kept so that every strict read fails with the same error.
+#[derive(Clone)]
+enum LoadError {
+    Read {
+        path: std::path::PathBuf,
+        kind: std::io::ErrorKind,
+        message: String,
+    },
+    Parse {
+        path: std::path::PathBuf,
+        error: toml::de::Error,
+    },
+}
+
+impl LoadError {
+    /// The error as the per-call reader built it: the cause, under `reading <path>` or
+    /// `parsing <path>`. `main` prints `{:?}`, cause chain included, so the chain is rebuilt
+    /// rather than flattened into one message.
+    fn to_anyhow(&self) -> anyhow::Error {
+        match self {
+            Self::Read {
+                path,
+                kind,
+                message,
+            } => anyhow::Error::new(std::io::Error::new(*kind, message.clone()))
+                .context(format!("reading {}", path.display())),
+            Self::Parse { path, error } => {
+                anyhow::Error::new(error.clone()).context(format!("parsing {}", path.display()))
+            }
+        }
     }
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+impl Config {
+    /// The configuration of the corpus at `root`. Reads nothing until a value is asked for.
+    pub fn at(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            file: std::sync::OnceLock::new(),
+            default: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The resolved configuration, or the reason the file did not load.
+    pub fn strict(&self) -> Result<&YidamConfig> {
+        self.file
+            .get_or_init(|| Self::resolve(&self.root))
+            .as_ref()
+            .map_err(LoadError::to_anyhow)
+    }
+
+    /// The resolved configuration, or the defaults when the file did not load.
+    pub fn lenient(&self) -> &YidamConfig {
+        match self.strict() {
+            Ok(config) => config,
+            Err(_) => self.default.get_or_init(YidamConfig::default),
+        }
+    }
+
+    /// The one place precedence is decided: today, the file over the defaults.
+    fn resolve(root: &Path) -> std::result::Result<YidamConfig, LoadError> {
+        let path = root.join(".yidam").join("config.toml");
+        if !path.exists() {
+            return Ok(YidamConfig::default());
+        }
+        let text = std::fs::read_to_string(&path).map_err(|e| LoadError::Read {
+            path: path.clone(),
+            kind: e.kind(),
+            message: e.to_string(),
+        })?;
+        toml::from_str(&text).map_err(|error| LoadError::Parse { path, error })
+    }
 }
 
 #[cfg(test)]
@@ -1515,6 +1607,92 @@ mod tests {
                 "the schema accepts {typo:?}, which the deserializer refuses"
             );
         }
+    }
+
+    /// A root with `.yidam/config.toml` holding `body`.
+    fn corpus_with_config(body: &str) -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join(".yidam")).unwrap();
+        std::fs::write(tmp.path().join(".yidam/config.toml"), body).unwrap();
+        tmp
+    }
+
+    /// `Config::at` reads nothing: a file that does not parse fails no command that never
+    /// asks for a value, which is what a path that never read config could count on before
+    /// every reader shared one (#2251).
+    #[test]
+    fn a_config_that_is_never_asked_reads_nothing() {
+        let tmp = corpus_with_config("[due\nquestions_after = 3");
+        let config = Config::at(tmp.path());
+        drop(config);
+        let config = Config::at(tmp.path());
+        assert!(config.file.get().is_none(), "Config::at parsed the file");
+        assert!(config.strict().is_err());
+        assert!(config.file.get().is_some());
+    }
+
+    /// One parse per `Config`: a value asked for twice is the first answer, even if the file
+    /// changed in between. A command sees one configuration from start to finish.
+    #[test]
+    fn a_config_is_parsed_once() {
+        let tmp = corpus_with_config("[due]\nquestions_after = 3\n");
+        let config = Config::at(tmp.path());
+        assert_eq!(config.strict().unwrap().due.questions_after, Some(3));
+        std::fs::write(
+            tmp.path().join(".yidam/config.toml"),
+            "[due]\nquestions_after = 9\n",
+        )
+        .unwrap();
+        assert_eq!(config.strict().unwrap().due.questions_after, Some(3));
+        assert_eq!(
+            Config::at(tmp.path()).strict().unwrap().due.questions_after,
+            Some(9),
+            "a new Config reads the file as it is now"
+        );
+    }
+
+    /// Every strict read of a file that does not parse fails with the error a fresh read
+    /// built: same message, same cause chain, as `main` prints it with `{:?}`. The second read
+    /// is not a flattened copy of the first.
+    #[test]
+    fn a_strict_read_fails_the_same_way_every_time() {
+        let body = "[due]\nquestions_afer = 3\n";
+        let tmp = corpus_with_config(body);
+        let path = tmp.path().join(".yidam/config.toml");
+        let fresh = anyhow::Error::new(toml::from_str::<YidamConfig>(body).unwrap_err())
+            .context(format!("parsing {}", path.display()));
+        let config = Config::at(tmp.path());
+        let first = format!("{:?}", config.strict().unwrap_err());
+        let second = format!("{:?}", config.strict().unwrap_err());
+        assert_eq!(first, format!("{fresh:?}"));
+        assert_eq!(first, second);
+        assert!(
+            first.contains("Caused by"),
+            "the cause chain was flattened: {first}"
+        );
+        assert_eq!(config.strict().unwrap_err().chain().count(), 2);
+    }
+
+    /// A lenient read of a file that does not parse is the defaults; of one that does, the
+    /// file. Both come from the one parse a strict read would have used.
+    #[test]
+    fn a_lenient_read_degrades_to_the_defaults() {
+        let broken = corpus_with_config("not toml at all [");
+        let config = Config::at(broken.path());
+        assert!(config.lenient().due.questions_after.is_none());
+        assert!(
+            config.strict().is_err(),
+            "lenient hid the error from a strict reader"
+        );
+
+        let fine = corpus_with_config("[due]\nquestions_after = 4\n");
+        assert_eq!(
+            Config::at(fine.path()).lenient().due.questions_after,
+            Some(4)
+        );
+
+        let none = tempfile::tempdir().unwrap();
+        assert!(Config::at(none.path()).strict().unwrap().vault.is_empty());
     }
 
     #[test]

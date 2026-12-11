@@ -7,7 +7,7 @@ use arrow_ipc::writer::FileWriter;
 use arrow_schema::{DataType, Field, Schema};
 use std::sync::Arc;
 
-use crate::config::load_yidam_config;
+use crate::config::Config;
 use crate::embed_config::{EmbedConfig, EMBED_CONFIG_FILENAME};
 use crate::git::head_commit_short;
 use crate::paths::{resolve_root, yidam_embeddings_dir, yidam_index_dir};
@@ -145,7 +145,8 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
     }
 
     // Model resolution: CLI arg → .yidam/config.toml → default
-    let cfg = load_yidam_config(&root)?;
+    let config = Config::at(&root);
+    let cfg = config.strict()?;
     let model_name = model_arg
         .or_else(|| cfg.index.model.clone())
         .unwrap_or_else(|| DEFAULT_MODEL.to_string());

@@ -664,15 +664,16 @@ fn next_acts(
 /// and a report whose own tests depend on the day they run is the failure `lint::today_iso`
 /// describes.
 pub(crate) fn read_cycle(root: &Path, strict: bool, today: i64) -> Result<CycleReport> {
-    let cfg = crate::config::load_yidam_config(root)?;
+    let config = crate::config::Config::at(root);
+    let cfg = config.strict()?;
     // `lint`'s own refusal, before the blocked half runs its checks (#2007). Beside a
     // `tonpa.toml` or `tonpa.lock` that does not load they report every citation into a
     // dependency as introduced, and a round would record findings the corpus does not have.
-    crate::cmd::lint::refuse_unloadable(root)?;
+    crate::cmd::lint::refuse_unloadable(root, &config)?;
     let phases = crate::cmd::phases::collect_phases(root).unwrap_or_default();
     let owed = crate::cmd::due::read_clocks_with_phases(
         root,
-        &cfg,
+        cfg,
         today,
         &crate::env::Env::process(),
         &phases,

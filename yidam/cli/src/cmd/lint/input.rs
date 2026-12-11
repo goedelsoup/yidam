@@ -47,7 +47,7 @@ pub(crate) struct Input<'a> {
 
     defined: OnceLock<HashSet<String>>,
     universal: OnceLock<crate::universal::Universal>,
-    config: OnceLock<crate::config::YidamConfig>,
+    config: crate::config::Config,
     policy_overrides: OnceLock<Vec<(String, String)>>,
     deps: OnceLock<std::collections::BTreeMap<String, citations::Installed>>,
     cites: OnceLock<Vec<Vec<String>>>,
@@ -120,7 +120,7 @@ impl<'a> Input<'a> {
             authorship,
             defined: OnceLock::new(),
             universal: OnceLock::new(),
-            config: OnceLock::new(),
+            config: crate::config::Config::at(root),
             policy_overrides: OnceLock::new(),
             deps: OnceLock::new(),
             cites: OnceLock::new(),
@@ -232,8 +232,7 @@ impl<'a> Input<'a> {
     /// ([`super::refuse_unloadable`]), so the defaults are read here only by the language
     /// server, which is the caller the degrade is for.
     pub(crate) fn config(&self) -> &crate::config::YidamConfig {
-        self.config
-            .get_or_init(|| crate::config::load_yidam_config(self.root).unwrap_or_default())
+        self.config.lenient()
     }
 
     /// Commits a dated finding may hold before it escalates — absent, and escalating nothing,

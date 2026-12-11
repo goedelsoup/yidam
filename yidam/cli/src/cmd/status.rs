@@ -159,7 +159,7 @@ pub fn status(root: Option<&std::path::Path>, format: crate::report::Format) -> 
         &crate::cmd::lint::ttl::committed_dates(&root, &catalog),
         // Strictly (#2318): the projection mode below reads the same file and stops on it, so
         // a warning here would only print above the error.
-        crate::config::load_yidam_config(&root)?.catalog.ttl_days,
+        crate::config::Config::at(&root).strict()?.catalog.ttl_days,
         crate::cmd::export::unix_to_iso(crate::dates::today_days() as u64 * 86_400)
             .split('T')
             .next()

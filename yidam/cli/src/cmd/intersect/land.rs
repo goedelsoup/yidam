@@ -274,7 +274,8 @@ fn read_back(root: &Path, path: &str, text: &str) -> Result<()> {
 
 /// Whether a declared `[[derive.records]]` mapping holds this record to its packages.
 fn mapped(root: &Path, path: &str) -> Result<bool> {
-    let derive = crate::config::load_yidam_config(root)?.derive;
+    let config = crate::config::Config::at(root);
+    let derive = &config.strict()?.derive;
     Ok(derive.records.iter().any(|m| {
         m.package.is_some()
             && m.paths

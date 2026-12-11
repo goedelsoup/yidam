@@ -97,7 +97,7 @@ impl TryFrom<RawCorpusConfig> for CorpusMode {
 /// The mode `.yidam/config.toml` declares. A config that does not parse is an error here, as
 /// it is for every other reader of that file.
 pub fn mode(root: &Path) -> Result<CorpusMode> {
-    Ok(crate::config::load_yidam_config(root)?.corpus)
+    Ok(crate::config::Config::at(root).strict()?.corpus.clone())
 }
 
 /// The mode a config file's text declares, read from its `[corpus]` table alone.

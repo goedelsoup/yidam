@@ -142,7 +142,8 @@ pub(super) struct Settings {
 }
 
 fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
-    let cfg = crate::config::load_yidam_config(root)?;
+    let config = crate::config::Config::at(root);
+    let cfg = config.strict()?;
     let pick = |flag: &[String], set: &[String]| match flag.is_empty() {
         true => set.to_vec(),
         false => flag.to_vec(),

@@ -520,10 +520,11 @@ impl Retrieval {
 #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
 pub(crate) fn load(
     root: &std::path::Path,
+    config: &crate::config::Config,
     model: &DomainModel,
     env: &crate::env::Env,
 ) -> Result<(Retrieval, Option<String>)> {
-    if let Some(state) = remote_state(root, model, env)? {
+    if let Some(state) = remote_state(root, config, model, env)? {
         // `None`, not a guess. The commit a remote index was built at is on the records
         // themselves and reading it would cost a round trip at startup, on a path that may
         // never search. The MCP contract's `stale` is a tri-state for exactly this: the
@@ -536,19 +537,20 @@ pub(crate) fn load(
             .and_then(indexed_commit);
         return Ok((Retrieval::Remote(Box::new(state)), local));
     }
-    load_local(root, model, env)
+    load_local(root, config, model, env)
 }
 
 /// Build the remote state, or `None` when this corpus declares no remote index.
 #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
 fn remote_state(
     root: &std::path::Path,
+    config: &crate::config::Config,
     model: &DomainModel,
     env: &crate::env::Env,
 ) -> Result<Option<remote::RemoteState>> {
     use anyhow::Context;
 
-    let config = crate::config::load_yidam_config(root)?;
+    let config = config.strict()?;
     let Some(declared) = config.index.remote.as_ref() else {
         return Ok(None);
     };
@@ -599,15 +601,17 @@ fn remote_state(
 #[cfg(all(feature = "vector-read", not(feature = "s3-vectors")))]
 pub(crate) fn load(
     root: &std::path::Path,
+    config: &crate::config::Config,
     model: &DomainModel,
     env: &crate::env::Env,
 ) -> Result<(Retrieval, Option<String>)> {
-    load_local(root, model, env)
+    load_local(root, config, model, env)
 }
 
 #[cfg(feature = "vector-read")]
 fn load_local(
     root: &std::path::Path,
+    config: &crate::config::Config,
     model: &DomainModel,
     env: &crate::env::Env,
 ) -> Result<(Retrieval, Option<String>)> {
@@ -618,7 +622,7 @@ fn load_local(
     // reads the same file in the default build. One typo fails the whole file, and the
     // default cache is an index the corpus may not have named: the caller rejects the anchor
     // and names the file, rather than ranking out of the wrong one.
-    let config = crate::config::load_yidam_config(root)?;
+    let config = config.strict()?;
     let runtime = crate::embedding::Runtime::for_query(root, &config.index, env);
 
     match &model.index {
@@ -688,6 +692,7 @@ fn admitted_dependency_rows(
 #[cfg(not(feature = "vector-read"))]
 pub(crate) fn load(
     _root: &std::path::Path,
+    _config: &crate::config::Config,
     model: &DomainModel,
     _env: &crate::env::Env,
 ) -> Result<(Retrieval, Option<String>)> {

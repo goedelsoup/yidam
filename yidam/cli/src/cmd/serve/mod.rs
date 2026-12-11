@@ -351,8 +351,12 @@ impl ServerState {
     /// then answered from the collapsed one. `require_yidam_repo` admits the empty corpus on
     /// purpose — its test is `.yidam/`, not corpus content — so nothing here refuses a
     /// repository that has simply not been written into yet.
+    ///
+    /// Reads `.yidam/config.toml` afresh, through one [`crate::config::Config`] for the whole
+    /// load. [`Self::reload`] comes back through here, so a reload sees the file as it is now.
     pub(crate) fn load(root: &Path) -> Result<Self> {
         crate::paths::require_yidam_repo(root)?;
+        let config = crate::config::Config::at(root);
 
         // Before the corpus, because a server told to write into a repository it cannot
         // author in must fail at the command rather than at the first call — §5's shape for
@@ -361,11 +365,11 @@ impl ServerState {
         let ActDecision {
             act,
             withheld: act_withheld,
-        } = act_declared(root, None, false)?;
+        } = act_declared(root, &config, None, false)?;
         // Beside `act` and before the corpus, for `act_declared`'s own reason: a server told to
         // record into a path it cannot write must fail at the command rather than at the first
         // call.
-        let record = record::Record::open(root)?;
+        let record = record::Record::open(root, &config)?;
 
         let model = load_domain_model(root)?;
 
@@ -394,7 +398,7 @@ impl ServerState {
             .collect();
 
         let (retrieval, indexed_commit) =
-            crate::retrieval::load(root, &model, &crate::env::Env::process())?;
+            crate::retrieval::load(root, &config, &model, &crate::env::Env::process())?;
         let index_source = retrieval.index_source(&model);
         let index_dir = model.index.as_ref().map(|i| i.dir.clone());
 
@@ -419,10 +423,12 @@ impl ServerState {
         // silently resolves to nothing answers a question about one corpus fewer without
         // saying so.
         let corpus_aliases = crate::s3vectors::Aliases::resolve(
-            &crate::config::load_yidam_config(root)?
+            &config
+                .strict()?
                 .index
                 .remote
-                .map(|r| r.corpora)
+                .as_ref()
+                .map(|r| r.corpora.clone())
                 .unwrap_or_default(),
         )?;
         let graph = crate::cmd::query::Graph::load(root);
@@ -439,9 +445,7 @@ impl ServerState {
         };
         let dependencies = dependencies(root, &dep_nodes)?;
         let packs = crate::sources::load(root)?;
-        let offline_sources = crate::config::load_yidam_config(root)?
-            .serve
-            .offline_sources;
+        let offline_sources = config.strict()?.serve.offline_sources;
         Ok(Self {
             root: root.to_path_buf(),
             act,
@@ -515,9 +519,14 @@ impl ServerState {
 /// clause 3 — a verified subject is half of a remote author, and the remote write path (the
 /// server drafts, the lander pushes) that makes the other half is #429 — but it changes what the refusal says is missing,
 /// so an operator who configured `--oauth` is told what is left rather than what they did.
-pub(crate) fn act_declared(root: &Path, bind: Option<&str>, oauth: bool) -> Result<ActDecision> {
+pub(crate) fn act_declared(
+    root: &Path,
+    config: &crate::config::Config,
+    bind: Option<&str>,
+    oauth: bool,
+) -> Result<ActDecision> {
     use crate::config::Act;
-    let config = crate::config::load_yidam_config(root)?;
+    let config = config.strict()?;
     let asked = config.serve.act;
     if asked == Act::Off {
         return Ok(ActDecision::default());
@@ -890,7 +899,8 @@ fn banner(state: &ServerState) {
 pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()> {
     let root = resolve_root(root)?;
     // Before the corpus, for `act_declared`'s reason: a refusal belongs at the command.
-    let profile = profile::declared(&root, profile.name, profile.public_base)?;
+    let config = crate::config::Config::at(&root);
+    let profile = profile::declared(&root, &config, profile.name, profile.public_base)?;
     let mut state = ServerState::load(&root)?;
     adopt_profile(&mut state, profile);
     banner(&state);
@@ -956,8 +966,9 @@ pub fn serve_mcp_http(
     // the caller is, so it cannot supply the author §2.2 requires for a write.
     // The profile before `act`: a corpus declaring `act = true` under a read-only profile is
     // refused for the profile's reason, which is the one that names both settings.
-    let profile = profile::declared(&root, profile.name, profile.public_base)?;
-    let act = act_declared(&root, Some(bind), auth.oauth().is_some())?;
+    let config = crate::config::Config::at(&root);
+    let profile = profile::declared(&root, &config, profile.name, profile.public_base)?;
+    let act = act_declared(&root, &config, Some(bind), auth.oauth().is_some())?;
     let identity = unpacked
         .as_ref()
         .map(|u| (u.commit.clone(), u.domain.clone()));
@@ -1866,25 +1877,57 @@ mod tests {
 
         asking("false");
         assert_eq!(
-            act_declared(root, Some("0.0.0.0"), false).unwrap(),
+            act_declared(
+                root,
+                &crate::config::Config::at(root),
+                Some("0.0.0.0"),
+                false
+            )
+            .unwrap(),
             ActDecision::default()
         );
 
         asking("true");
-        assert_eq!(act_declared(root, None, false).unwrap(), granted);
         assert_eq!(
-            act_declared(root, Some("127.0.0.1"), false).unwrap(),
+            act_declared(root, &crate::config::Config::at(root), None, false).unwrap(),
             granted
         );
-        let refused = act_declared(root, Some("0.0.0.0"), false)
-            .unwrap_err()
-            .to_string();
+        assert_eq!(
+            act_declared(
+                root,
+                &crate::config::Config::at(root),
+                Some("127.0.0.1"),
+                false
+            )
+            .unwrap(),
+            granted
+        );
+        let refused = act_declared(
+            root,
+            &crate::config::Config::at(root),
+            Some("0.0.0.0"),
+            false,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(refused.contains("`--bind 0.0.0.0`"), "{refused}");
 
         asking("\"when-identity\"");
-        assert_eq!(act_declared(root, None, false).unwrap(), granted);
-        assert_eq!(act_declared(root, Some("::1"), false).unwrap(), granted);
-        let withheld = act_declared(root, Some("0.0.0.0"), false).unwrap();
+        assert_eq!(
+            act_declared(root, &crate::config::Config::at(root), None, false).unwrap(),
+            granted
+        );
+        assert_eq!(
+            act_declared(root, &crate::config::Config::at(root), Some("::1"), false).unwrap(),
+            granted
+        );
+        let withheld = act_declared(
+            root,
+            &crate::config::Config::at(root),
+            Some("0.0.0.0"),
+            false,
+        )
+        .unwrap();
         assert!(!withheld.act);
         let why = withheld.withheld.unwrap();
         assert!(
@@ -1895,9 +1938,14 @@ mod tests {
         // #427: `--oauth` lifts nothing off loopback, and each refusal names what is missing
         // rather than what the operator already did.
         let refusal = |oauth: bool| {
-            act_declared(root, Some("0.0.0.0"), oauth)
-                .unwrap_err()
-                .to_string()
+            act_declared(
+                root,
+                &crate::config::Config::at(root),
+                Some("0.0.0.0"),
+                oauth,
+            )
+            .unwrap_err()
+            .to_string()
         };
         asking("true");
         let no_oauth = refusal(false);
@@ -1919,7 +1967,13 @@ mod tests {
         );
         // Loopback is loopback, with or without a verified subject.
         assert_eq!(
-            act_declared(root, Some("127.0.0.1"), true).unwrap(),
+            act_declared(
+                root,
+                &crate::config::Config::at(root),
+                Some("127.0.0.1"),
+                true
+            )
+            .unwrap(),
             granted
         );
     }

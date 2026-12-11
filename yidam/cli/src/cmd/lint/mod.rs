@@ -1191,7 +1191,7 @@ fn carried_line(d: &baseline::Diff) -> Option<String> {
 /// as whatever the checks find without that file. `lint` gates on the result, `propose` drafts
 /// commits from it and `cycle` lists it as blocked (#2007). The language server does not call
 /// this: it is the caller the degrade is for.
-pub(crate) fn refuse_unloadable(root: &Path) -> Result<()> {
+pub(crate) fn refuse_unloadable(root: &Path, config: &crate::config::Config) -> Result<()> {
     // The manifest degrades to the built-ins. A gate reading that would re-scan every region
     // the file declares and report the flood as a corpus that got worse, rather than as a
     // file with a typo in it.
@@ -1206,7 +1206,7 @@ pub(crate) fn refuse_unloadable(root: &Path) -> Result<()> {
     // `.yidam/config.toml` last (#2318). Every table refuses a key it does not know, so one
     // typo fails the whole file, and the checks would run on the defaults: a misspelled key
     // beside `escalate_after` would pass a gate that ignored `escalate_after`.
-    crate::config::load_yidam_config(root)?;
+    config.strict()?;
     Ok(())
 }
 
@@ -1215,7 +1215,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     // Same reason as `graph_check`: `lint` reported "0 finding(s), no errors" from an empty
     // directory that was not a repository at all.
     crate::paths::require_yidam_repo(&root)?;
-    refuse_unloadable(&root)?;
+    refuse_unloadable(&root, &crate::config::Config::at(&root))?;
     let all = run_checks(&root, &opts);
 
     // JSON short-circuits the prose path entirely rather than interleaving with it: the
@@ -1511,13 +1511,16 @@ mod tests {
     #[test]
     fn a_config_that_does_not_load_is_refused_before_the_checks() {
         let tmp = clean_repo();
-        assert!(refuse_unloadable(tmp.path()).is_ok());
+        assert!(refuse_unloadable(tmp.path(), &crate::config::Config::at(tmp.path())).is_ok());
         crate::git::fixture::write(
             tmp.path(),
             ".yidam/config.toml",
             "[lint]\nescalate_afterr = 3\n",
         );
-        let err = format!("{:#}", refuse_unloadable(tmp.path()).unwrap_err());
+        let err = format!(
+            "{:#}",
+            refuse_unloadable(tmp.path(), &crate::config::Config::at(tmp.path())).unwrap_err()
+        );
         assert!(
             err.contains("config.toml") && err.contains("escalate_afterr"),
             "{err}"
@@ -1527,7 +1530,7 @@ mod tests {
             ".yidam/config.toml",
             "[lint]\nescalate_after = 3\n",
         );
-        assert!(refuse_unloadable(tmp.path()).is_ok());
+        assert!(refuse_unloadable(tmp.path(), &crate::config::Config::at(tmp.path())).is_ok());
     }
 
     /// A minimal well-formed corpus: two nodes pointing at each other.

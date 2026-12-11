@@ -155,7 +155,8 @@ pub(crate) fn require_room(root: &Path, branch: &str) -> Result<()> {
     if branch_exists(root, branch) {
         return Ok(());
     }
-    let Some(cap) = crate::config::load_yidam_config(root)?
+    let Some(cap) = crate::config::Config::at(root)
+        .strict()?
         .cluster
         .max_open_proposals
     else {
@@ -186,7 +187,8 @@ pub(crate) fn require_room(root: &Path, branch: &str) -> Result<()> {
 /// theirs now, and is left where it stands. Called only for a head this write created; a
 /// replaced head did not change the count.
 pub(crate) fn settle_room(root: &Path, branch: &str, tip: &str) -> Result<()> {
-    let Some(cap) = crate::config::load_yidam_config(root)?
+    let Some(cap) = crate::config::Config::at(root)
+        .strict()?
         .cluster
         .max_open_proposals
     else {

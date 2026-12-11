@@ -532,6 +532,9 @@ struct Subject {
     running: Option<PathBuf>,
     path_var: Option<std::ffi::OsString>,
     today: i64,
+    /// `.yidam/config.toml`, read once for every check that consults it and leniently by
+    /// each: the `config` check is the one that reports a file that does not parse.
+    config: crate::config::Config,
     /// `[doctor.declined]`, applied to each check that carries offers.
     declines: Declines,
     /// The environment the settings `env` reports are read from.
@@ -628,7 +631,7 @@ const ROSTER: &[Question] = &[
         id: Check::ENV,
         text: "Which settings come from the environment here, and from where?",
         asked: Asked::OfARepository,
-        answer: |s| check_env(&s.root, s.root_from, &s.env),
+        answer: |s| check_env(&s.root, &s.config, s.root_from, &s.env),
     },
     Question {
         id: Check::MODE,
@@ -712,7 +715,7 @@ const ROSTER: &[Question] = &[
         id: Check::CATALOG,
         text: "Have any source records aged out?",
         asked: Asked::OfARepository,
-        answer: |s| check_catalog(&s.root, s.today),
+        answer: |s| check_catalog(&s.root, &s.config, s.today),
     },
     Question {
         id: Check::CORPORA,
@@ -736,13 +739,13 @@ const ROSTER: &[Question] = &[
         id: Check::VAULT,
         text: "Can this repository reach its vaults?",
         asked: Asked::OfARepository,
-        answer: |s| check_vault(&s.root),
+        answer: |s| check_vault(&s.root, &s.config),
     },
     Question {
         id: Check::REMOTE_INDEX,
         text: "Is the declared remote vector index usable from here?",
         asked: Asked::OfARepository,
-        answer: |s| check_remote_index(&s.root),
+        answer: |s| check_remote_index(&s.config),
     },
     Question {
         id: Check::POLICY,
@@ -802,12 +805,14 @@ fn diagnose(
     today: i64,
     only: &[&str],
 ) -> Vec<Check> {
+    let config = crate::config::Config::at(root);
     let subject = Subject {
         root: root.to_path_buf(),
         running: running.map(Path::to_path_buf),
         path_var: path_var.map(std::ffi::OsStr::to_os_string),
         today,
-        declines: Declines::read(root),
+        declines: Declines::read(root, &config),
+        config,
         env: crate::env::Env::process(),
         root_from: "the working directory",
     };
@@ -989,6 +994,7 @@ pub fn doctor(
         (None, None) => "the working directory",
     };
     let root = crate::paths::resolve_root_in(root, &env)?;
+    let config = crate::config::Config::at(&root);
     let subject = Subject {
         root: root.clone(),
         running: std::env::current_exe().ok(),
@@ -996,7 +1002,8 @@ pub fn doctor(
             .raw(&crate::env::PATH)
             .map(std::ffi::OsStr::to_os_string),
         today: crate::dates::today_days(),
-        declines: Declines::read(&root),
+        declines: Declines::read(&root, &config),
+        config,
         env,
         root_from,
     };
@@ -1004,7 +1011,7 @@ pub fn doctor(
     // Under `--only` no selected check owns an unknown key, so only a full run judges one:
     // `yidam-vendor-update`'s `--only contract --strict` must not fail on a typo elsewhere.
     let unknown = if only.is_empty() {
-        Declines::read(&root).unknown()
+        subject.declines.unknown()
     } else {
         vec![]
     };
@@ -1101,6 +1108,7 @@ mod tests {
             running: None,
             path_var: None,
             today: 20_000,
+            config: crate::config::Config::at(Path::new("/r")),
             declines: Declines::default(),
             env: crate::env::Env::default(),
             root_from: "the working directory",
@@ -1311,6 +1319,7 @@ mod tests {
             running: None,
             path_var: None,
             today: 20_000,
+            config: crate::config::Config::at(Path::new("/r")),
             declines: Declines::default(),
             env: crate::env::Env::default(),
             root_from: "the working directory",

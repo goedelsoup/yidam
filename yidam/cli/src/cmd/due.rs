@@ -1405,10 +1405,11 @@ pub fn due(
 ) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     require_yidam_repo(&root)?;
-    let cfg = crate::config::load_yidam_config(&root)?;
+    let config = crate::config::Config::at(&root);
+    let cfg = config.strict()?;
     let clocks = read_clocks(
         &root,
-        &cfg,
+        cfg,
         crate::dates::today_days(),
         &crate::env::Env::process(),
     )?;

@@ -29,6 +29,7 @@ mod ci_reporting;
 mod class_schemas;
 mod cluster_image;
 mod command_layer_imports;
+mod config_reads;
 mod coverage_reporting;
 mod degraded_reason_freeze;
 mod deny_policy;

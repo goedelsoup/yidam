@@ -518,7 +518,7 @@ fn corpus_ids(root: &Path) -> Result<Vec<String>> {
 /// `yidam record`: read the consumption record and say what it holds. Never gates.
 pub fn record(root: Option<&Path>, format: Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let declared = crate::config::load_yidam_config(&root)?.serve.record;
+    let declared = crate::config::Config::at(&root).strict()?.serve.record;
     let path = root.join(PATH);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => Some(text),

@@ -23,7 +23,7 @@
 
 use anyhow::{bail, Context, Result};
 
-use crate::config::load_yidam_config;
+use crate::config::Config;
 use crate::model::{index_rows, load_domain_model};
 use crate::s3vectors::{
     ops::{self, MirrorPlan, Session},
@@ -36,7 +36,8 @@ use crate::vault::creds;
 pub fn index_push(root: Option<&std::path::Path>, dry_run: bool, create: bool) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
 
-    let cfg = load_yidam_config(&root)?;
+    let config = Config::at(&root);
+    let cfg = config.strict()?;
     let declared = cfg.index.remote.as_ref().ok_or_else(|| {
         anyhow::anyhow!(
             "this corpus declares no remote index.\n  \

@@ -345,8 +345,8 @@ fn enumerate(items: &[String], noun: &str) -> String {
 /// declaration and say whether it is malformed — the same argument `config.rs` makes for
 /// parsing the section in every build. A binary that silently ignored a section the corpus
 /// committed would be the worse answer.
-pub(super) fn check_remote_index(root: &Path) -> Answer {
-    let config = crate::config::load_yidam_config(root).unwrap_or_default();
+pub(super) fn check_remote_index(config: &crate::config::Config) -> Answer {
+    let config = config.lenient();
     let Some(declared) = config.index.remote.as_ref() else {
         return Answer::ok("no remote index declared");
     };
