@@ -71,7 +71,10 @@ const REPORTS: Record<string, Ran> = {
       { node: 'corpus/concept/second.yml', status: 'added', label: 'Second concept', claims_changed: 0 },
       { node: 'corpus/observation/example.yml', status: 'modified', label: 'Example observation', claims_changed: 2 },
     ],
-    edges: [{ status: 'added', from: 'Second concept', relationship: 'relates-to', to: '../observation/missing.yml' }],
+    edges: [
+      { status: 'added', from: 'Second concept', relationship: 'relates-to', to: '../observation/missing.yml', claims_changed: 0 },
+      { status: 'modified', from: 'Example observation', relationship: 'depends-on', to: '../concept/second.yml', claims_changed: 1 },
+    ],
   }),
   // A failed gate: exit 1, its report on stdout, and the same verdict as a sentence on stderr.
   'graph-check': report(
@@ -208,9 +211,10 @@ test('the command opens the pane and every section draws, on every surface', asy
     expect(texts).toContain('since this branch left main · working copy vs f1d67712f529dd66b220298f374bbe1f7ae9861c: 1 file +12 -1 · yidam 0.27.0')
     expect(texts).toContain('Commits · 3 (3 epistemic, 0 operational)')
     expect(texts).toContain('  fd49797d revise: the example observation')
-    expect(texts).toContain('Knowledge · 2 nodes, 1 edge')
+    expect(texts).toContain('Knowledge · 2 nodes, 2 edges')
     expect(texts).toContain('  modified corpus/observation/example.yml "Example observation" (2 claims changed)')
     expect(texts).toContain('  added Second concept -relates-to-> ../observation/missing.yml')
+    expect(texts).toContain('  modified Example observation -depends-on-> ../concept/second.yml (1 claim changed)')
     expect(texts).toContain('Gates · what CI will say')
     expect(texts).toContain('  regen --check passed')
     expect(texts).toContain('Advisory · questions, never a gate')
@@ -271,7 +275,7 @@ test('outside a corpus the git-only sections draw and the rest carry the refusal
   const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text)
   expect(texts).toContain('no .yidam/ here: only the reports that read plain git history answer')
   expect(texts).toContain('Commits · 3 (3 epistemic, 0 operational)')
-  expect(texts).toContain('Knowledge · 2 nodes, 1 edge')
+  expect(texts).toContain('Knowledge · 2 nodes, 2 edges')
   expect(texts.filter(text => text === `  yidam declined: not a yidam repository: ${ROOT} has no .yidam/ directory`)).toHaveLength(3)
   expect(texts).toContain("Gates · a corpus's CI runs these; this folder is not one")
   expect(texts).not.toContain('Gates · what CI will say')
@@ -306,7 +310,7 @@ test('a binary out of step with the module says so, section by section', async (
   expect(texts).toContain('  not read: this yidam predates `score --format json`; update the binary (yidam)')
   expect(texts).toContain('  not read: this yidam has no `check-diff` command; update the binary (yidam)')
   // One stale report takes no other with it.
-  expect(texts).toContain('Knowledge · 2 nodes, 1 edge')
+  expect(texts).toContain('Knowledge · 2 nodes, 2 edges')
   await ui.unmount()
 })
 

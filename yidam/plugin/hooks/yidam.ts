@@ -36,7 +36,7 @@ type Command = {
  */
 export const COMMANDS = {
   log: { argv: ['log'], range: 'required', reads: ['total', 'epistemic', 'operational', 'entries[].short', 'entries[].kind', 'entries[].verb', 'entries[].subject'] },
-  diff: { argv: ['diff'], range: 'required', reads: ['nodes[].node', 'nodes[].status', 'nodes[].label', 'nodes[].claims_changed', 'edges[].status', 'edges[].from', 'edges[].relationship', 'edges[].to'] },
+  diff: { argv: ['diff'], range: 'required', reads: ['nodes[].node', 'nodes[].status', 'nodes[].label', 'nodes[].claims_changed', 'edges[].status', 'edges[].from', 'edges[].relationship', 'edges[].to', 'edges[].claims_changed'] },
   graph: { argv: ['graph-check'], range: 'none', reads: ['passed', 'corpus_empty', 'nodes_with_issues[].node', 'nodes_with_issues[].issues', 'classes_with_issues[].node', 'classes_with_issues[].issues'] },
   lint: { argv: ['lint', '--commits', '--range'], range: 'required', reads: ['gate.passed', 'gate.new_violations', 'gate.baselined_violations', 'checks[].id', 'checks[].title', 'checks[].violations[].node', 'checks[].violations[].detail', 'checks[].violations[].severity', 'checks[].violations[].in_baseline'] },
   regen: { argv: ['regen', '--check'], range: 'none', reads: ['passed', 'stale[].file', 'stale[].generator', 'unclaimed[].file', 'unclaimed[].generator'] },

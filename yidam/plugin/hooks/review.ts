@@ -129,7 +129,7 @@ function readDelta(report: Report): DeltaData {
       .map(one => ({ node: str(one['node']), status: str(one['status']), label: str(one['label']), claimsChanged: num(one['claims_changed']) })),
     edges: list(report['edges'])
       .slice(0, KEEP)
-      .map(one => ({ status: str(one['status']), from: str(one['from']), relationship: str(one['relationship']), to: str(one['to']) })),
+      .map(one => ({ status: str(one['status']), from: str(one['from']), relationship: str(one['relationship']), to: str(one['to']), claimsChanged: num(one['claims_changed']) })),
   }
 }
 
@@ -374,7 +374,10 @@ export function reviewRows(review: Review): Row[] {
       const claims = node.claimsChanged > 0 ? ` (${count(node.claimsChanged, 'claim')} changed)` : ''
       push(`  ${node.status} ${node.node}${node.label !== '' ? ` "${node.label}"` : ''}${claims}`)
     }
-    for (const edge of said.edges) push(`  ${edge.status} ${edge.from} -${edge.relationship}-> ${edge.to}`)
+    for (const edge of said.edges) {
+      const claims = edge.claimsChanged > 0 ? ` (${count(edge.claimsChanged, 'claim')} changed)` : ''
+      push(`  ${edge.status} ${edge.from} -${edge.relationship}-> ${edge.to}${claims}`)
+    }
   } else {
     push('Knowledge', 'head')
     rows.push(unread(delta))
