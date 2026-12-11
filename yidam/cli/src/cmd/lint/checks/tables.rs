@@ -48,11 +48,18 @@ pub const MALFORMED_REGEN_BLOCK: CheckSpec = CheckSpec {
 /// syntax with a deliberately unbalanced example is indistinguishable from a damaged file.
 /// Gating on a check that cannot tell those apart is how `--warn-only` gets typed, which turns
 /// every check off at once. Every markdown file in this repository passes it as written.
+///
+/// A file's finding records are masked first (#2411). A record's `detail` may quote a REGEN
+/// tag, and a hand that wraps a long `detail` can leave the open tag on a line of its own: that
+/// is the record's words, not a block the node or the catalog entry holds, and reading it as
+/// one reported the rest of the file as its body. The mask keeps line numbers, so a block the
+/// file does hold is still reported at its own line.
 pub fn malformed_regen_block(files: &[(String, String)]) -> Check {
     use yidam_core::markers::Fault;
     let mut violations = Vec::new();
     for (rel, text) in files {
-        for b in yidam_core::markers::scan_markers(text).malformed {
+        let text = crate::findings::mask(text);
+        for b in yidam_core::markers::scan_markers(&text).malformed {
             let what = match b.fault {
                 Fault::OpenArrowMissing => {
                     "its opening comment never closes: no line after it ends in `-->`, so \
@@ -231,6 +238,41 @@ mod tests {
         ]);
         assert_eq!(c.violations.len(), 1);
         assert_eq!(c.violations[0].node, "bad.md");
+    }
+
+    /// #2411: a record whose `detail` was wrapped so a quoted open tag stands on its own line.
+    const WRAPPED_RECORD: &str = "yidam:\n  findings:\n    - id: 4f2a1c9d0e11\n      check: reader-doubt\n      detail: 'the figure under\n        <!-- REGEN: yidam signal flow -->\n        is stale'\n      standing: open\n";
+
+    /// In a node, the record is the gate's or a reader's words, not a block the node holds.
+    #[test]
+    fn a_tag_quoted_in_a_nodes_finding_record_is_not_a_block() {
+        let text = format!("class: concept\nlabel: Example\n{WRAPPED_RECORD}");
+        let c = malformed_regen_block(&[(".yidam/corpus/concept/example.yml".into(), text)]);
+        assert!(c.passed(), "{:#?}", c.violations);
+    }
+
+    /// In a catalog entry the record sits in the frontmatter, and reading it as a block took
+    /// the closing fence and the whole body with it.
+    #[test]
+    fn a_tag_quoted_in_a_catalog_entrys_finding_record_is_not_a_block() {
+        let text = format!(
+            "---\nname: Example source\ntype: paper\n{WRAPPED_RECORD}---\n\nThe entry's body.\n"
+        );
+        let c = malformed_regen_block(&[(".yidam/catalog/example-source.md".into(), text)]);
+        assert!(c.passed(), "{:#?}", c.violations);
+    }
+
+    /// The mask hides the record and nothing else: a broken block the node holds is still
+    /// reported, at its own line in the file.
+    #[test]
+    fn a_broken_block_beside_a_record_is_still_reported_at_its_line() {
+        let text = format!(
+            "class: concept\n{WRAPPED_RECORD}description: |\n  <!-- REGEN: yidam status -->\n  12 nodes\n"
+        );
+        let c = malformed_regen_block(&[(".yidam/corpus/concept/example.yml".into(), text)]);
+        assert_eq!(c.violations.len(), 1, "{:#?}", c.violations);
+        let d = &c.violations[0].detail;
+        assert!(d.contains("line 11") && d.contains("yidam status"), "{d}");
     }
 
     #[test]
