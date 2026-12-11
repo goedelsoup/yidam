@@ -20,7 +20,7 @@ is standing in, so neither does anything useful in the person's own project. Do 
 them here.
 
 `yidam init` is the one that runs anywhere. It writes a class file per `--class`, one example
-node in each, and a catalog entry — the shape below, with every placeholder saying what to
+node in each, a catalog entry, and an `AGENTS.md` where the project has none — the shape below, with every placeholder saying what to
 replace it with — and the tree it leaves passes `graph-check` and `lint` as written. It reads
 no template, creates no repository, and does not commit.
 
@@ -115,7 +115,8 @@ become answerable against a real corpus rather than against your memory of one.
 
 ## Growing it from here
 
-What `yidam init` wrote is a corpus, not a finished one. The full route is the bootstrap dialogue — ten
+What `yidam init` wrote is a corpus, not a finished one. Its `AGENTS.md` names the gate and the
+commit vocabulary, and it is the contract an agent here works from until the repository is derived. The full route is the bootstrap dialogue — ten
 steps whose substance is an ontology argument, run by an agent against a repository derived
 from the yidam template. `BOOTSTRAP.md` there is the prompt, and it does not travel with this
 plugin: it is written for an empty repository, and loading it into one that already has nodes

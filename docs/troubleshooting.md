@@ -354,7 +354,9 @@ cannot gate.
 
 Write `required:` on each property, `true` or `false`. Write `edge_policy:` on each class with
 edges, `exhaustive` or `characteristic`. `false` and `characteristic` gate nothing, but they
-answer the question. See *The class contract* in `.yidam/.vendor/prelude/GRAPH.md`.
+answer the question. See *The class contract* in `.yidam/.vendor/prelude/GRAPH.md`. A repository
+`yidam init` wrote has no vendored prelude, so there the remedy links the
+[published copy](https://github.com/goedelsoup/yidam/blob/main/yidam/prelude/GRAPH.md#the-class-contract).
 
 ## The pin is old, or the prelude is stale
 
