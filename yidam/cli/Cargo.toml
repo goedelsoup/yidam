@@ -657,6 +657,10 @@ toml = "1.1"
 quick-xml = "0.42"
 tempfile = "3"
 jsonschema = { version = "0.64.0", default-features = false }
+# Derives the JSON Schema of `.yidam/config.toml` (#2251) under `cfg(test)` only. The schema is
+# a committed file, `sadhana/config.schema.json`, that a golden test regenerates; nothing the
+# binary does needs it, so the release build carries no copy of the crate.
+schemars = "1.2"
 
 # ── cargo-binstall ────────────────────────────────────────────────────────────
 #

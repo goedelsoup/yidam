@@ -97,6 +97,7 @@ pub const LOCAL_ONLY: &str = "none";
 /// nothing to the `file://` backend and are carried so a config written for S3 is not
 /// rejected by a build that cannot reach one. An unknown *key*, though, is refused: a
 /// misspelled `endpiont` that parses silently is a vault pointing somewhere nobody intended.
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct VaultConfig {

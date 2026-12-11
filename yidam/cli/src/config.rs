@@ -9,6 +9,7 @@ use std::path::Path;
 /// absent, so `[due] questons_after` left the feature off without a word. `doctor --only
 /// config` warned for one release before this, and now names the line that fails.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct YidamConfig {
     /// Read only by `index-build`, which the light default binary does not carry. The
@@ -83,6 +84,7 @@ pub struct YidamConfig {
 /// what `clone` leaves a derived repository on, and `default` is the vault name whose
 /// credentials the ambient `AWS_*` variables are honoured for.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClusterConfig {
     /// The git remote the lander writes and the pin reads. An SSH or HTTPS URL; what
@@ -134,6 +136,7 @@ pub struct ClusterConfig {
 
 /// The lander's push credential (#1233).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, clap::ValueEnum)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum GitAuth {
     /// An SSH deploy key, which has no expiry.
@@ -148,6 +151,7 @@ pub enum GitAuth {
 /// No installation id: the lander asks GitHub for the installation on the remote's
 /// repository, so this table holds nothing that changes when the App is reinstalled.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClusterGithubAppConfig {
     /// The App's id, from its settings page. Not a secret: it is in every JWT the App signs.
@@ -164,6 +168,7 @@ pub struct ClusterGithubAppConfig {
 /// fall back to: a constant name here is one write key for every corpus in the namespace,
 /// which is the one-credential invariant (#460 decision 7) undone by a `kubectl` habit.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClusterNamesConfig {
     /// The service account the pods and the executor run as.
@@ -197,6 +202,7 @@ pub struct ClusterNamesConfig {
 /// and keeps the corpus's CPU request. A quantity is Kubernetes's own spelling (`"250m"`,
 /// `"2Gi"`), checked when the manifest is generated rather than when the cluster refuses it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClusterPodConfig {
     /// The CPU the scheduler reserves for the pod.
@@ -264,6 +270,7 @@ fn is_quantity(s: &str) -> bool {
 
 /// `[cluster.cleanup]`: when Argo deletes a finished run's pods and the workflow itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClusterCleanupConfig {
     /// Argo's `podGC.strategy`: `OnPodSuccess`, `OnPodCompletion`, `OnWorkflowSuccess` or
@@ -307,6 +314,7 @@ impl ClusterCleanupConfig {
 /// What each pod may reach is the generator's (`cmd/cluster/egress.rs`); this says only where
 /// those things are on this cluster's network.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClusterEgressConfig {
     /// Where Argo's executor sidecar reaches the Kubernetes API from inside every pod: the
@@ -410,6 +418,7 @@ fn default_vault() -> String {
 /// light binary would then refuse a key it merely cannot act on. The fields it does not read
 /// carry `allow(dead_code)` instead.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct IndexConfig {
     #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
@@ -457,6 +466,7 @@ pub struct IndexConfig {
 
 /// What this corpus has decided about its own gate.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct LintConfig {
     /// Corpus-touching commits a dated finding may hold before it escalates to an error.
@@ -485,6 +495,7 @@ pub struct LintConfig {
 /// not already assert. Drafting a *deletion* asserts that the node should go, and no finding
 /// says that — so it is licensed only by a corpus that says so here, about itself.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ProposeConfig {
     /// Corpus-touching commits an uncited node may hold before `propose` drafts its
@@ -516,6 +527,7 @@ pub struct ProposeConfig {
 /// the corpus decided about itself, which is where `escalate_after` and
 /// `withdraw_uncited_after` already live.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CatalogConfig {
     /// Days a catalog entry may stand before it is worth looking at again, when the entry
@@ -547,6 +559,7 @@ pub struct CatalogConfig {
 ///
 /// The `[doctor]` section (RFC-0066 §2).
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DoctorConfig {
     /// Offers this repository decided against, each mapped to the decision record that says
@@ -566,6 +579,7 @@ pub struct DoctorConfig {
 
 /// Who writes `.yidam/schemas/` (RFC-0066 §4).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum SchemaOwner {
     /// `yidam schema` writes the generic schemas. The default.
@@ -577,6 +591,7 @@ pub enum SchemaOwner {
 
 /// The `[schema]` section.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SchemaConfig {
     /// ```toml
@@ -592,6 +607,7 @@ pub struct SchemaConfig {
 /// nobody has yet decided the meaning of, and inventing one in the binary would be the
 /// failure [`LintConfig::escalate_after`] describes at greater length.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DueConfig {
     /// Corpus-touching commits an open question may stand before it is due a look.
@@ -745,6 +761,7 @@ pub struct DueConfig {
 /// cannot measure rather than refused at load, so one bad table does not take the other clocks
 /// down with the config.
 #[derive(Debug, Default, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CoverageConfig {
     /// The catalog entry whose newest artifact enumerates the universe, by file stem or
@@ -814,6 +831,7 @@ pub struct CoverageConfig {
 /// only the corpus can settle is left to the clock, which reports the table as one it cannot
 /// measure: a class this corpus does not define, or a property not declared `type: date`.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DatesConfig {
     /// The class whose instances carry the date — the directory under `.yidam/corpus/`.
@@ -829,6 +847,7 @@ pub struct DatesConfig {
 
 /// One [`CoverageConfig::except`] table, or a list of them.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum CoverageExcept {
     One(CoverageExceptConfig),
@@ -847,6 +866,7 @@ impl CoverageExcept {
 
 /// An instance [`CoverageConfig::orphans`] leaves out: one whose `field` matches `matches`.
 #[derive(Debug, Default, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CoverageExceptConfig {
     /// A property name, or `label`.
@@ -857,6 +877,7 @@ pub struct CoverageExceptConfig {
 
 /// The edge a [`CoverageConfig::scope`] requires.
 #[derive(Debug, Default, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CoverageScopeConfig {
     /// The `relationship:` of the `links:` entry, compared after trimming.
@@ -880,6 +901,7 @@ pub struct CoverageScopeConfig {
 /// Absent means the repository has **one** register and the corpus vocabulary governs every
 /// commit, which is what every repository did before this key existed.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ObjectConfig {
     /// Globs naming the artifact register, relative to the repository root.
@@ -919,6 +941,7 @@ pub struct ObjectConfig {
 /// Unknown keys are refused (RFC-0063 §3.5): a CLI that read a later key as nothing would check
 /// nothing under it and pass.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DeriveConfig {
     /// Globs naming the artifacts `derive check` reads, relative to the repository root.
@@ -950,6 +973,7 @@ pub struct DeriveConfig {
 /// span = "0/span"
 /// ```
 #[derive(Debug, Default, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DeriveRecords {
     /// A pinned path dependency whose export holds the records; they cite its corpus at the pin.
@@ -994,6 +1018,7 @@ pub struct DeriveRecords {
 /// not exist** — the name appears in RFC-0026 and RFC-0028 prose and nothing reads it — so the
 /// choice was this key or a flag.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ServeConfig {
     /// Whether a server started against this corpus may declare the `act` capability.
@@ -1073,6 +1098,7 @@ pub struct ServeConfig {
 
 /// `[serve.oauth]` — [`ServeConfig::oauth`].
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ServeOAuth {
     /// Each verified subject (`sub`) this corpus will let commit, and the committer it commits
@@ -1122,9 +1148,27 @@ impl TryFrom<String> for Committer {
     }
 }
 
+/// By hand, because the derive would offer any string: this is the shape `try_from` accepts,
+/// a non-empty name, then an email with an `@` in angle brackets.
+#[cfg(test)]
+impl schemars::JsonSchema for Committer {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Committer".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "description": "An author as git prints one: `Name <email>`.",
+            "pattern": "^\\s*[^<>\\n]*[^<>\\s][^<>\\n]*<[^<>\\n]*@[^<>\\n]*>\\s*$"
+        })
+    }
+}
+
 /// `[serve] act`: whether a server may declare the write tier, and what it does where it may
 /// not — [`ServeConfig::act`].
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(try_from = "RawAct")]
 pub enum Act {
     /// `false`, or absent: the read tools only, and no clause is asked.
@@ -1139,10 +1183,19 @@ pub enum Act {
 
 /// What `act` may be spelled as in TOML: the boolean it always was, or the one word.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
 enum RawAct {
     Flag(bool),
+    // The one word, and not any string: the schema says what `try_from` accepts, so an editor
+    // marks `act = "yes"` where the binary would refuse it.
+    #[cfg_attr(test, schemars(schema_with = "when_identity_schema"))]
     Word(String),
+}
+
+#[cfg(test)]
+fn when_identity_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({ "const": "when-identity" })
 }
 
 impl TryFrom<RawAct> for Act {
@@ -1265,6 +1318,40 @@ mod tests {
     /// `sadhana/config.toml`, the scaffold a derived repository gets, deserializes into
     /// [`YidamConfig`] once every offered line is uncommented.
     ///
+    /// `sadhana/config.toml` as a corpus that took every offer would write it: each commented
+    /// section header and each commented `key = value` line uncommented, the prose dropped.
+    fn taken_up(text: &str) -> String {
+        text.lines()
+            .filter_map(|line| {
+                let bare = line
+                    .strip_prefix('#')
+                    .map(str::trim_start)
+                    .unwrap_or(line)
+                    .trim();
+                let header = bare.starts_with('[') && bare.ends_with(']') && !bare.contains(' ');
+                let assignment = bare.split_once('=').is_some_and(|(k, _)| {
+                    let k = k.trim();
+                    !k.is_empty()
+                        && k.chars().all(|c| {
+                            c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-'
+                        })
+                });
+                (header || assignment).then(|| bare.to_string())
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The scaffolded template, read from the repository.
+    fn scaffolded() -> (std::path::PathBuf, String) {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("sadhana/config.toml");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        (path, text)
+    }
+
     /// The file ships with every key commented out, because an interval compiled into a
     /// scaffold is one corpus's judgement arriving in another that never agreed to it. That
     /// is the right delivered state and it is also why nothing checks the file: a comment
@@ -1278,11 +1365,7 @@ mod tests {
     /// parsing into nothing.
     #[test]
     fn the_scaffolded_config_deserializes() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("sadhana/config.toml");
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        let (path, text) = scaffolded();
 
         // As delivered: one live key, `[serve] act = "when-identity"`, and nothing else, so a
         // derived repository's config parses to what an absent file gives it but for that.
@@ -1313,26 +1396,7 @@ mod tests {
         );
 
         // And as taken up.
-        let live: String = text
-            .lines()
-            .filter_map(|line| {
-                let bare = line
-                    .strip_prefix('#')
-                    .map(str::trim_start)
-                    .unwrap_or(line)
-                    .trim();
-                let header = bare.starts_with('[') && bare.ends_with(']') && !bare.contains(' ');
-                let assignment = bare.split_once('=').is_some_and(|(k, _)| {
-                    let k = k.trim();
-                    !k.is_empty()
-                        && k.chars().all(|c| {
-                            c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-'
-                        })
-                });
-                (header || assignment).then(|| bare.to_string())
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let live = taken_up(&text);
 
         let config: YidamConfig = toml::from_str(&live).unwrap_or_else(|e| {
             panic!(
@@ -1366,6 +1430,91 @@ mod tests {
              hyphen in it is how that reads, and a parse that drops it would pass every \
              other assertion here"
         );
+    }
+
+    /// The committed JSON Schema of this file, which `#:schema` on the template's first line
+    /// points an editor at (#2251).
+    fn committed_schema_path() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("sadhana/config.schema.json")
+    }
+
+    /// The schema as the types derive it. Draft-07 rather than schemars' default 2020-12,
+    /// because that is the draft TOML language servers validate against.
+    fn derived_schema() -> serde_json::Value {
+        let generator = schemars::generate::SchemaSettings::draft07().into_generator();
+        let mut schema = generator.into_root_schema_for::<YidamConfig>();
+        schema.insert("title".into(), serde_json::json!(".yidam/config.toml"));
+        schema.insert(
+            "description".into(),
+            serde_json::json!(
+                "What a yidam corpus has decided about itself. Generated from the yidam \
+                 binary's own config types; do not edit by hand."
+            ),
+        );
+        schema.to_value()
+    }
+
+    /// `sadhana/config.schema.json` is what the config types derive, so an editor completes
+    /// and checks exactly the keys the binary reads. A new field, a renamed one, or a changed
+    /// type fails here until the file is regenerated with `UPDATE_GOLDENS=1`.
+    #[test]
+    fn the_committed_config_schema_is_current() {
+        let actual = serde_json::to_string_pretty(&derived_schema()).unwrap() + "\n";
+        crate::golden::assert(&committed_schema_path(), &actual);
+    }
+
+    /// The schema and the deserializer agree on the template, delivered and taken up, and on
+    /// a typo: the schema refuses an unknown key, as `deny_unknown_fields` does. Without this
+    /// the two could drift apart while each still matched its own golden.
+    #[test]
+    fn the_scaffolded_config_validates_against_its_schema() {
+        let schema = derived_schema();
+        let validator = jsonschema::validator_for(&schema).expect("the derived schema compiles");
+        let as_json = |toml_text: &str| -> serde_json::Value {
+            let value: toml::Value = toml::from_str(toml_text).expect("parses as TOML");
+            serde_json::to_value(value).expect("TOML converts to JSON")
+        };
+        let (path, text) = scaffolded();
+        assert!(
+            text.lines().next() == Some("#:schema ./config.schema.json"),
+            "{} does not open with the `#:schema` directive that points an editor at its \
+             schema",
+            path.display()
+        );
+        for (what, toml_text) in [
+            ("as delivered", text.clone()),
+            ("taken up", taken_up(&text)),
+        ] {
+            let errors: Vec<String> = validator
+                .iter_errors(&as_json(&toml_text))
+                .map(|e| format!("{}: {e}", e.instance_path()))
+                .collect();
+            assert!(
+                errors.is_empty(),
+                "{} {what} fails its own schema:\n{}",
+                path.display(),
+                errors.join("\n")
+            );
+        }
+        for typo in [
+            "[due]\nquestions_afer = 3",
+            "[serve]\nact = \"yes\"",
+            "[serve.oauth.authors]\nsub = \"no brackets\"",
+            "[serve.oauth.authors]\nsub = \"Name <no-at-sign>\"",
+            "[corpus]\nmode = \"generated\"",
+            "colour = 1",
+        ] {
+            assert!(
+                toml::from_str::<YidamConfig>(typo).is_err(),
+                "the deserializer accepts {typo:?}"
+            );
+            assert!(
+                !validator.is_valid(&as_json(typo)),
+                "the schema accepts {typo:?}, which the deserializer refuses"
+            );
+        }
     }
 
     #[test]

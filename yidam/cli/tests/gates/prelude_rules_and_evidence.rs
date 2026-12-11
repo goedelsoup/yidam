@@ -675,7 +675,11 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// RFC-0091).** The delta is **5 words in `agent-conduct.md`**: *and names no decision record*,
 /// in the `verified-unsourced` rule, the same 5 the node route moved by. 21,827 + 5 is this
 /// figure exactly. The argument is in `agent-conduct.evidence.md` and charged to [`PAIR_FLOOR`].
-const BOOTSTRAP_CEILING: usize = 21_832;
+///
+/// **Raised to 21,836 when the config template shipped its JSON Schema (#2251).** The delta is
+/// **4 words in `bootstrap.md`**: the `config.schema.json` install line, and *the config* naming
+/// which of the two templates asks for no substitution. 21,832 + 4 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_836;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

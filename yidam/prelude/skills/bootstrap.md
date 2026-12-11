@@ -390,14 +390,15 @@ web/README.md
 .yidam/skills/README.md
 ```
 
-One file installs under `.yidam/` rather than mirroring a directory:
+Two files install under `.yidam/` rather than mirroring a directory:
 
 ```
 sadhana/config.toml               → .yidam/config.toml   (yidam keeps no copy)
+sadhana/config.schema.json        → .yidam/config.schema.json
 ```
 
-**Copy it unedited.** Alone among the templates it asks for no substitution: every key in it
-is commented out, and that is the delivered state. It ships so a corpus's clocks, gates and
+**Copy both unedited.** Alone among the templates the config asks for no substitution: every
+key in it is commented out, and that is the delivered state. It ships so a corpus's clocks, gates and
 stores are a list this repository has left unset, not keys nobody here has met.
 
 **Create on first use, not now:** `agents/`, `packages/`, and `docs/`. Their sadhana

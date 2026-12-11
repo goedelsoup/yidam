@@ -93,6 +93,12 @@ arriving in another that never agreed to it. What the file gives you is the list
 clock unset is then a choice you looked at, rather than a key you never met. Uncomment what
 you mean; an empty section says what no section says.
 
+Bootstrap also copies `.yidam/config.schema.json`, a JSON Schema derived from the binary's own
+config types. The scaffold's first line, `#:schema ./config.schema.json`, points a TOML
+language server at it, such as Taplo or Even Better TOML. The editor then completes keys and
+marks an unknown one before any command runs. A repository made before the schema shipped can
+copy it from `sadhana/config.schema.json` and add the same first line.
+
 ```toml
 [lint]
 escalate_after = 100

@@ -492,6 +492,13 @@ pub const MAPPING: &[Install] = &[
     // tells readers the `due` intervals come from it, `index.yml` hard-errors when it holds
     // no `[vault.*]`, and nothing put one in a derived repository (#916).
     row("sadhana/config.toml", Some(".yidam/config.toml")),
+    // Its JSON Schema, beside it, so the `#:schema ./config.schema.json` directive on the
+    // template's first line resolves in a derived repository and an editor completes and
+    // checks the keys offline (#2251).
+    row(
+        "sadhana/config.schema.json",
+        Some(".yidam/config.schema.json"),
+    ),
     row("sadhana/catalog", Some(".yidam/catalog")),
     row("sadhana/corpus", Some(".yidam/corpus")),
     row("sadhana/skills", Some(".yidam/skills")),
