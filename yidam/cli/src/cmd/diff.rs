@@ -1,7 +1,8 @@
 use anyhow::Result;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
+use crate::claims::ServedClaim;
 use crate::parse::{CorpusInstance, CorpusLink};
 
 #[derive(serde::Serialize)]
@@ -17,11 +18,15 @@ struct NodeChange {
 
 #[derive(serde::Serialize)]
 struct EdgeChange {
-    /// `added` | `removed`.
+    /// `added` | `removed` | `modified`. An edge is `modified` when its target and
+    /// relationship held and its `claim_tag` did not (#2414).
     status: &'static str,
     from: String,
     relationship: String,
     to: String,
+    /// The edge's claims added, removed or retagged: its `claim_tag`, read by
+    /// [`crate::claims::edge_claims`]. Zero for an added or removed edge, as for a node.
+    claims_changed: usize,
 }
 
 #[derive(serde::Serialize)]
@@ -31,9 +36,15 @@ struct DiffReport {
     edges: Vec<EdgeChange>,
 }
 
-fn edge_change(status: &'static str, source: &str, link: &CorpusLink) -> EdgeChange {
+fn edge_change(
+    status: &'static str,
+    source: &str,
+    link: &CorpusLink,
+    claims_changed: usize,
+) -> EdgeChange {
     EdgeChange {
         status,
+        claims_changed,
         from: source.to_string(),
         relationship: link
             .relationship
@@ -106,7 +117,7 @@ pub fn diff_corpus(
                     claims_changed: 0,
                 });
                 for link in inst.links.unwrap_or_default() {
-                    edges.push(edge_change("added", &label, &link));
+                    edges.push(edge_change("added", &label, &link, 0));
                     edge_lines.push(edge_line('+', &label, &link, "added"));
                 }
             }
@@ -122,7 +133,7 @@ pub fn diff_corpus(
                     claims_changed: 0,
                 });
                 for link in inst.links.unwrap_or_default() {
-                    edges.push(edge_change("removed", &label, &link));
+                    edges.push(edge_change("removed", &label, &link, 0));
                     edge_lines.push(edge_line('-', &label, &link, "removed"));
                 }
             }
@@ -138,13 +149,7 @@ pub fn diff_corpus(
                 let new_fields = claim_fields_at(&root, &after_ref, &new_inst, path);
                 let claim_delta =
                     count_claim_changes(&old_yaml, &old_fields, &new_yaml, &new_fields);
-                let note = if claim_delta == 0 {
-                    "modified".to_string()
-                } else if claim_delta == 1 {
-                    "modified — 1 claim changed".to_string()
-                } else {
-                    format!("modified — {claim_delta} claims changed")
-                };
+                let note = modified_note(claim_delta);
                 node_lines.push(format!("~ node  {display:<55} [{note}]"));
                 nodes.push(NodeChange {
                     node: display.to_string(),
@@ -164,7 +169,7 @@ pub fn diff_corpus(
 
                 for link in &new_links_vec {
                     if !old_links.contains(&link_key(link)) {
-                        edges.push(edge_change("added", &label, link));
+                        edges.push(edge_change("added", &label, link, 0));
                         edge_lines.push(edge_line('+', &label, link, "added"));
                     }
                 }
@@ -172,8 +177,22 @@ pub fn diff_corpus(
                 let old_inst2 = parse_inst(&old_yaml);
                 for link in old_inst2.links.unwrap_or_default() {
                     if !new_link_keys.contains(&link_key(&link)) {
-                        edges.push(edge_change("removed", &label, &link));
+                        edges.push(edge_change("removed", &label, &link, 0));
                         edge_lines.push(edge_line('-', &label, &link, "removed"));
+                    }
+                }
+                // An edge on both sides whose `claim_tag` moved (#2414). Its key is unchanged,
+                // so neither loop above reports it, and the node's count masks `links:`.
+                let retagged = edge_claim_changes(&old_yaml, &new_yaml);
+                let mut reported: HashSet<String> = HashSet::new();
+                for link in &new_links_vec {
+                    let key = link_key(link);
+                    let Some(&changed) = retagged.get(&key) else {
+                        continue;
+                    };
+                    if old_links.contains(&key) && reported.insert(key) {
+                        edges.push(edge_change("modified", &label, link, changed));
+                        edge_lines.push(edge_line('~', &label, link, &modified_note(changed)));
                     }
                 }
             }
@@ -277,11 +296,22 @@ fn inst_label(inst: &CorpusInstance, path: &Path) -> String {
 }
 
 fn link_key(link: &CorpusLink) -> String {
-    format!(
-        "{}|{}",
-        link.target.as_deref().unwrap_or(""),
-        link.relationship.as_deref().unwrap_or("")
-    )
+    edge_key(link.target.as_deref(), link.relationship.as_deref())
+}
+
+/// What identifies an edge within its node: target and relationship. One spelling for the links
+/// [`link_key`] reads and the claims [`edge_claim_changes`] reads, so the two cannot key apart.
+fn edge_key(target: Option<&str>, relationship: Option<&str>) -> String {
+    format!("{}|{}", target.unwrap_or(""), relationship.unwrap_or(""))
+}
+
+/// The bracketed note on a modified node or edge.
+fn modified_note(claims_changed: usize) -> String {
+    match claims_changed {
+        0 => "modified".to_string(),
+        1 => "modified — 1 claim changed".to_string(),
+        n => format!("modified — {n} claims changed"),
+    }
 }
 
 fn target_display(target: &str) -> &str {
@@ -339,31 +369,60 @@ fn count_claim_changes(
     new: &str,
     new_fields: &[String],
 ) -> usize {
-    use crate::claims::{ClaimScope, ServedClaim};
-    use std::collections::BTreeMap;
+    use crate::claims::ClaimScope;
 
-    type Key = (ClaimScope, Option<String>, String);
-    type Tag = (&'static str, Option<String>, Option<&'static str>);
+    let key = |c: &ServedClaim| (c.scope, c.property.clone(), c.text.clone());
+    let old: BTreeMap<(ClaimScope, Option<String>, String), Vec<Tag>> =
+        tags_by(crate::claims::claims_in_node(old, old_fields), key);
+    let new = tags_by(crate::claims::claims_in_node(new, new_fields), key);
+    paired_changes(old, new).values().sum()
+}
 
-    fn by_text(claims: Vec<ServedClaim>) -> BTreeMap<Key, Vec<Tag>> {
-        let mut out: BTreeMap<Key, Vec<Tag>> = BTreeMap::new();
-        for c in claims {
-            out.entry((c.scope, c.property, c.text)).or_default().push((
-                c.standing,
-                c.qualifier,
-                c.unanswerable,
-            ));
-        }
-        out
+/// How many claims each edge on both sides added, removed or retagged (#2414), keyed as
+/// [`link_key`] keys a link. Only edges with a change are present.
+///
+/// An edge's claim is its `claim_tag`, read by [`crate::claims::edge_claims`]: the population
+/// `status` counts beside the node's, and the one [`count_claim_changes`] masks out. A tag
+/// written where there was none, or removed, is one change, as a claim added or removed is in
+/// a node.
+fn edge_claim_changes(old: &str, new: &str) -> BTreeMap<String, usize> {
+    let key = |c: &ServedClaim| edge_key(c.target.as_deref(), c.relationship.as_deref());
+    let old = tags_by(crate::claims::edge_claims(old), key);
+    let new = tags_by(crate::claims::edge_claims(new), key);
+    paired_changes(old, new)
+        .into_iter()
+        .filter(|&(_, n)| n > 0)
+        .collect()
+}
+
+/// What two revisions of one claim are compared by: standing, qualifier and unanswerable reason.
+type Tag = (&'static str, Option<String>, Option<&'static str>);
+
+/// Each claim's tag, grouped by what pairs a claim across revisions.
+fn tags_by<K: Ord>(
+    claims: Vec<ServedClaim>,
+    key: impl Fn(&ServedClaim) -> K,
+) -> BTreeMap<K, Vec<Tag>> {
+    let mut out: BTreeMap<K, Vec<Tag>> = BTreeMap::new();
+    for c in claims {
+        out.entry(key(&c))
+            .or_default()
+            .push((c.standing, c.qualifier, c.unanswerable));
     }
+    out
+}
 
-    let old = by_text(crate::claims::claims_in_node(old, old_fields));
-    let mut new = by_text(crate::claims::claims_in_node(new, new_fields));
-    let mut changed = 0;
+/// Per key, how many claims changed between `old` and `new`.
+///
+/// The tags both sides hold are the claims that did not change; of the rest, a pair of one gone
+/// and one come is a retag and counts once, and the remainder are claims added or removed.
+fn paired_changes<K: Ord>(
+    old: BTreeMap<K, Vec<Tag>>,
+    mut new: BTreeMap<K, Vec<Tag>>,
+) -> BTreeMap<K, usize> {
+    let mut out = BTreeMap::new();
     for (key, before) in old {
         let after = new.remove(&key).unwrap_or_default();
-        // The tags both sides hold are the claims that did not change; of the rest, a pair of
-        // one gone and one come is a retag and counts once.
         let mut unmatched = after.clone();
         let mut kept = 0;
         for tag in &before {
@@ -372,9 +431,10 @@ fn count_claim_changes(
                 kept += 1;
             }
         }
-        changed += before.len().max(after.len()) - kept;
+        out.insert(key, before.len().max(after.len()) - kept);
     }
-    changed + new.values().map(Vec::len).sum::<usize>()
+    out.extend(new.into_iter().map(|(key, after)| (key, after.len())));
+    out
 }
 
 /// `yidam diff`'s arguments (#1629).
@@ -562,5 +622,63 @@ mod claim_tests {
             count_claim_changes(&at("open"), &fields, &at("open"), &fields),
             0
         );
+    }
+}
+
+/// An edge's `claim_tag` is the edge's claim, and a change to it is reported on the edge (#2414).
+#[cfg(test)]
+mod edge_claim_tests {
+    use super::edge_claim_changes;
+
+    const KEY: &str = "../concept/tailwater.yml|depends-on";
+
+    /// A node with one link, carrying `tag` as its `claim_tag` line when there is one.
+    fn node(tag: Option<&str>) -> String {
+        let tag = tag.map_or(String::new(), |t| format!("    claim_tag: \"{t}\"\n"));
+        format!(
+            "class: concept\nlabel: Backwater\ndescription: A reach. [verified]\nlinks:\n  - target: ../concept/tailwater.yml\n    relationship: depends-on\n{tag}"
+        )
+    }
+
+    #[test]
+    fn a_retagged_edge_is_one_change() {
+        let changes = edge_claim_changes(&node(Some("[open]")), &node(Some("[verified]")));
+        assert_eq!(changes.get(KEY), Some(&1));
+        assert_eq!(changes.len(), 1);
+    }
+
+    #[test]
+    fn a_scoped_tag_on_an_edge_is_one_change() {
+        let changes = edge_claim_changes(
+            &node(Some("[open]")),
+            &node(Some("[open — unanswerable: superseded]")),
+        );
+        assert_eq!(changes.get(KEY), Some(&1));
+    }
+
+    #[test]
+    fn a_tag_written_or_removed_on_an_edge_is_one_change() {
+        assert_eq!(
+            edge_claim_changes(&node(None), &node(Some("[open]"))).get(KEY),
+            Some(&1)
+        );
+        assert_eq!(
+            edge_claim_changes(&node(Some("[open]")), &node(None)).get(KEY),
+            Some(&1)
+        );
+    }
+
+    #[test]
+    fn an_edge_whose_tag_held_is_absent() {
+        assert!(edge_claim_changes(&node(Some("[open]")), &node(Some("[open]"))).is_empty());
+        assert!(edge_claim_changes(&node(None), &node(None)).is_empty());
+    }
+
+    /// The node's own prose claim is the node's, and moves no edge.
+    #[test]
+    fn a_node_claim_retagged_moves_no_edge() {
+        let from = node(Some("[open]"));
+        let to = from.replace("A reach. [verified]", "A reach. [inference]");
+        assert!(edge_claim_changes(&from, &to).is_empty());
     }
 }

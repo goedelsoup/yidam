@@ -26,7 +26,7 @@ export type CommitsData = {
 
 export type NodeChange = { node: string; status: string; label: string; claimsChanged: number }
 
-export type EdgeChange = { status: string; from: string; relationship: string; to: string }
+export type EdgeChange = { status: string; from: string; relationship: string; to: string; claimsChanged: number }
 
 export type DeltaData = { nodes: NodeChange[]; edges: EdgeChange[] }
 

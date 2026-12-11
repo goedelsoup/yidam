@@ -62,6 +62,7 @@ const UNDECLARED: &[(&str, &str)] = &[
     ("diff", "edges[].from"),
     ("diff", "edges[].relationship"),
     ("diff", "edges[].to"),
+    ("diff", "edges[].claims_changed"),
 ];
 
 fn read(rel: &str) -> String {
