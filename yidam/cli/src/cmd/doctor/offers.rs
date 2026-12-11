@@ -136,10 +136,8 @@ pub(super) struct Declines {
 }
 
 impl Declines {
-    pub(super) fn read(root: &Path) -> Self {
-        let declined = crate::config::load_yidam_config(root)
-            .map(|c| c.doctor.declined)
-            .unwrap_or_default();
+    pub(super) fn read(root: &Path, config: &crate::config::Config) -> Self {
+        let declined = config.lenient().doctor.declined.clone();
         let pin = std::fs::read_to_string(root.join(crate::provenance::MANIFEST))
             .ok()
             .and_then(|t| ManifestPin::parse(&t).release)
@@ -364,7 +362,7 @@ mod tests {
             "[yidam]\nrelease = \"cli/v0.31.0+abc\"\n",
         )
         .unwrap();
-        let d = Declines::read(tmp.path());
+        let d = Declines::read(tmp.path(), &crate::config::Config::at(tmp.path()));
         assert_eq!(
             d.declined.get("ci").map(String::as_str),
             Some("0002-ci-elsewhere")

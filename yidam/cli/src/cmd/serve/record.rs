@@ -136,8 +136,8 @@ impl Record {
     /// for `act_declared`'s reason: a server told to record and unable to must fail at the
     /// command rather than at the first call, and loading ten thousand nodes first would be the
     /// same refusal, later and more expensively.
-    pub(crate) fn open(root: &Path) -> Result<Option<Self>> {
-        if !crate::config::load_yidam_config(root)?.serve.record {
+    pub(crate) fn open(root: &Path, config: &crate::config::Config) -> Result<Option<Self>> {
+        if !config.strict()?.serve.record {
             return Ok(None);
         }
         let path = root.join(PATH);

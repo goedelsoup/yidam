@@ -21,8 +21,8 @@ use super::*;
 /// exported nothing for it, and it is quietly running on the account meant for public output.
 /// The two are indistinguishable from here, so this reports the shape and lets the reader
 /// decide, which is the only honest thing available.
-pub(super) fn check_vault(root: &Path) -> Answer {
-    let config = crate::config::load_yidam_config(root).unwrap_or_default();
+pub(super) fn check_vault(root: &Path, config: &crate::config::Config) -> Answer {
+    let config = config.lenient();
     let vaults =
         match crate::vault::resolve(&config.vault, root) {
             Err(e) => return Answer::fail(

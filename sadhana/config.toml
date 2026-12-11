@@ -1,3 +1,4 @@
+#:schema ./config.schema.json
 # What this corpus has decided about itself.
 #
 # Every key here is absent by default, and absent is an answer rather than a gap. A number

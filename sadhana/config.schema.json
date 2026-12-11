@@ -1,0 +1,1091 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Act": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "const": "when-identity"
+        }
+      ],
+      "description": "`[serve] act`: whether a server may declare the write tier, and what it does where it may\nnot — [`ServeConfig::act`]."
+    },
+    "CatalogConfig": {
+      "additionalProperties": false,
+      "description": "What this corpus has decided about how its sources age.\n\nNot `.yidam.toml`. That file is the *template provenance pin* — `origin`, `commit`,\n`template`, `committed` — and records which yidam governs a corpus. This one records what\nthe corpus decided about itself, which is where `escalate_after` and\n`withdraw_uncited_after` already live.",
+      "properties": {
+        "ttl_days": {
+          "description": "Days a catalog entry may stand before it is worth looking at again, when the entry\ndoes not declare its own.\n\nA default rather than the mechanism: the per-entry `ttl_days:` is the primary form,\nbecause a gauge record and a statute do not age at the same rate. This exists for the\ncommon case of a corpus whose sources mostly do age alike, so that adopting a TTL is\none line rather than one line per entry.\n\nAbsent means **no entry expires unless it says so itself**, which is every corpus\nuntil someone turns it on. The reasoning is [`LintConfig::escalate_after`]'s and is\nnot repeated.\n\n```toml\n[catalog]\nttl_days = 180\n```",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ClusterCleanupConfig": {
+      "additionalProperties": false,
+      "description": "`[cluster.cleanup]`: when Argo deletes a finished run's pods and the workflow itself.",
+      "properties": {
+        "pod_gc": {
+          "default": null,
+          "description": "Argo's `podGC.strategy`: `OnPodSuccess`, `OnPodCompletion`, `OnWorkflowSuccess` or\n`OnWorkflowCompletion`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seconds_after_failure": {
+          "default": null,
+          "description": "How long a workflow that failed is kept, in seconds — longer, for whoever reads its logs.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "seconds_after_success": {
+          "default": null,
+          "description": "How long a workflow that succeeded is kept, in seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ClusterConfig": {
+      "additionalProperties": false,
+      "description": "The `[cluster]` section: the execution plane a run is generated for.\n\nNo default for `remote` or `image`, because a value compiled into the binary would be one\ncorpus's answer imposed on every other — `config.rs:52`'s argument, which is the same one\nthat leaves `max_open_proposals` unset until a corpus sets it. `branch` and `vault` have\ndefaults because they name conventions this repository already holds elsewhere: `main` is\nwhat `clone` leaves a derived repository on, and `default` is the vault name whose\ncredentials the ambient `AWS_*` variables are honoured for.",
+      "properties": {
+        "branch": {
+          "default": "main",
+          "description": "The branch a run advances. Operational commits land here; epistemic ones land on\n`propose/<input>` and this branch does not move.",
+          "type": "string"
+        },
+        "cleanup": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ClusterCleanupConfig"
+            }
+          ],
+          "description": "How long a finished run's pods and workflow stay on the cluster (#1231)."
+        },
+        "egress": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ClusterEgressConfig"
+            }
+          ],
+          "description": "What a pod may reach, as `yidam cluster network-policy` writes it (#1232). A\nNetworkPolicy matches addresses, not hostnames, so each is a list of CIDRs."
+        },
+        "git_auth": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/GitAuth"
+            }
+          ],
+          "description": "How `land` authenticates its push (#1233). `deploy-key`, the default, is an SSH key in\nthe `git_write` secret. `github-app` is a GitHub App's private key there instead, from\nwhich the lander mints an installation token that expires in an hour."
+        },
+        "github_app": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ClusterGithubAppConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The App `git_auth = \"github-app\"` mints from. Refused under any other `git_auth`."
+        },
+        "image": {
+          "default": null,
+          "description": "The container image every pod runs — a build of this CLI with `git` and `sh` beside it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_open_proposals": {
+          "default": null,
+          "description": "How many `propose/*` branches may stand open before admission refuses to submit a\nworkflow (#460 decision 8). Unset means the cap is undeclared, and `admit` says so.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "names": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ClusterNamesConfig"
+            }
+          ],
+          "description": "The Kubernetes objects the manifest names. Each defaults to one derived from this\ncorpus, so two corpora in one namespace share no credential (#1228)."
+        },
+        "namespace": {
+          "default": null,
+          "description": "The Kubernetes namespace the generated manifest names. Unset leaves it to `kubectl`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pod": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ClusterPodConfig"
+            }
+          ],
+          "description": "What every pod requests, may use and may run for, unless its capability says otherwise\nin `.yidam/capabilities.toml` (#1231). Unset keys take the compiled-in sizes in\n`cmd/cluster/workflow.rs`, so a namespace with a `ResourceQuota` admits every pod."
+        },
+        "remote": {
+          "default": null,
+          "description": "The git remote the lander writes and the pin reads. An SSH or HTTPS URL; what\ncredential each pod holds for it is the manifest's concern, never this file's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vault": {
+          "default": "default",
+          "description": "Which `[vault.<name>]` carries bundles between pods.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ClusterEgressConfig": {
+      "additionalProperties": false,
+      "description": "`[cluster.egress]`: the addresses a generated NetworkPolicy lets a pod reach (#1232).\n\nThe hostnames a pod needs, given as CIDRs, because a NetworkPolicy cannot name a host.\nWhat each pod may reach is the generator's (`cmd/cluster/egress.rs`); this says only where\nthose things are on this cluster's network.",
+      "properties": {
+        "executor": {
+          "default": [],
+          "description": "Where Argo's executor sidecar reaches the Kubernetes API from inside every pod: the\nAPI server's endpoint addresses, after DNAT, not the `kubernetes` service's cluster IP.\nRequired, since without it no pod can report its output.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "remote": {
+          "default": [],
+          "description": "Where the git remote is. Optional: unset, the pods that hold a git credential reach\neverywhere, and the pods that need the internet can reach the remote too.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sts": {
+          "default": [],
+          "description": "Where STS is, for an `s3://` vault whose pods assume a role by web identity (#1234):\nthe regional STS interface endpoint's addresses. Optional, since keys need no STS, and\nrefused for a `file://` vault, like `vault`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "vault": {
+          "default": [],
+          "description": "Where an `s3://` vault's endpoint is. Required for one, refused for a `file://` vault,\nwhich is a volume and reaches no network.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ClusterGithubAppConfig": {
+      "additionalProperties": false,
+      "description": "`[cluster.github_app]`: the GitHub App whose private key is in the `git_write` secret.\n\nNo installation id: the lander asks GitHub for the installation on the remote's\nrepository, so this table holds nothing that changes when the App is reinstalled.",
+      "properties": {
+        "api_url": {
+          "default": null,
+          "description": "GitHub's REST API. Unset is github.com's; GitHub Enterprise Server's is\n`https://<host>/api/v3`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "app_id": {
+          "description": "The App's id, from its settings page. Not a secret: it is in every JWT the App signs.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "app_id"
+      ],
+      "type": "object"
+    },
+    "ClusterNamesConfig": {
+      "additionalProperties": false,
+      "description": "`[cluster.names]`: an override for each object a generated workflow refers to by name.\n\nUnset is the per-corpus default, `yidam-<corpus>-<role>`. There is no shared default to\nfall back to: a constant name here is one write key for every corpus in the namespace,\nwhich is the one-credential invariant (#460 decision 7) undone by a `kubectl` habit.",
+      "properties": {
+        "events_account": {
+          "default": null,
+          "description": "The service account the `--on-push` Sensor creates workflows as.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "git_read": {
+          "default": null,
+          "description": "The secret `pin` and `admit` mount to read the remote.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "git_write": {
+          "default": null,
+          "description": "The secret `land` mounts to move a ref: the only credential that can.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "service_account": {
+          "default": null,
+          "description": "The service account the pods and the executor run as.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vault_claim": {
+          "default": null,
+          "description": "The `PersistentVolumeClaim` a `file://` vault is mounted from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vault_secret": {
+          "default": null,
+          "description": "The secret every pod reads vault credentials from, for an `s3://` vault.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "webhook_secret": {
+          "default": null,
+          "description": "The secret an `--on-push` EventSource checks each push against: GitHub's webhook\nsecret, or a generic webhook's bearer token.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ClusterPodConfig": {
+      "additionalProperties": false,
+      "description": "`[cluster.pod]`, and the same keys under `[capability.<name>.cluster]`: one pod's bounds.\n\nEach key is optional at both levels. A capability's key wins over `[cluster.pod]`'s, which\nwins over the compiled-in size, key by key — so a calculator that needs more memory says so\nand keeps the corpus's CPU request. A quantity is Kubernetes's own spelling (`\"250m\"`,\n`\"2Gi\"`), checked when the manifest is generated rather than when the cluster refuses it.",
+      "properties": {
+        "cpu_limit": {
+          "default": null,
+          "description": "The CPU the pod is throttled at.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cpu_request": {
+          "default": null,
+          "description": "The CPU the scheduler reserves for the pod.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deadline_seconds": {
+          "default": null,
+          "description": "How long the pod may run before Argo fails it. A hung calculator is stopped here,\nrather than holding the corpus's only run slot until someone deletes it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_limit": {
+          "default": null,
+          "description": "The memory the pod is killed at.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memory_request": {
+          "default": null,
+          "description": "The memory the scheduler reserves for the pod.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Committer": {
+      "description": "An author as git prints one: `Name <email>`.",
+      "pattern": "^\\s*[^<>\\n]*[^<>\\s][^<>\\n]*<[^<>\\n]*@[^<>\\n]*>\\s*$",
+      "type": "string"
+    },
+    "CorpusMode": {
+      "additionalProperties": false,
+      "description": "Whether a corpus was written by people or projected by a program.",
+      "properties": {
+        "generated_by": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "default": null,
+          "enum": [
+            "authored",
+            "projection"
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "CoverageConfig": {
+      "additionalProperties": false,
+      "description": "One `[[due.coverage]]` table: a list somebody else keeps, and the class meant to cover it\n(#1491).\n\nA bill with no node, no catalog entry and no question was invisible to every other clock:\neach measures something already in the repository. This names the thing that is not.\n\n**Exactly one of [`Self::select`] and [`Self::column`]**, and which one says how the\nartifact is read — JSON or TOML, or CSV. Both, or neither, is reported by `due` as a universe it\ncannot measure rather than refused at load, so one bad table does not take the other clocks\ndown with the config.",
+      "properties": {
+        "class": {
+          "description": "The class whose instances should cover the universe — the directory under\n`.yidam/corpus/`.",
+          "type": "string"
+        },
+        "column": {
+          "default": null,
+          "description": "For a CSV artifact: the header of the column holding the identifiers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "except": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CoverageExcept"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Instances [`Self::orphans`] leaves out, because they are kept on purpose after their\nkey was removed. One table, or a list of them; an instance matching any is no orphan.\n\nyidam has no retired standing: the corpus says what \"retired\" means for it here, in\nthe declaration that needs to know. Each instance left out is counted in the report."
+        },
+        "matches": {
+          "default": null,
+          "description": "A regular expression a selected identifier must match to be a member (#1495).\n\nFor a published list that mixes what this corpus covers with what it does not: an\nassembly's legislation list holds bills and joint resolutions beside concurrent and\nsimple resolutions. Without it the corpus points the clock at a list its own fetcher\nfiltered, and the clock then measures the fetcher, not the list.\n\nMatched against the identifier as the artifact gives it, trimmed, before the comparison\nkey is taken, so `^(HB|SB)\\b` reads `HB 1` as written. Members it excludes are counted\nin the report, so a pattern that excludes too much is visible rather than a quietly\nsmaller universe.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "orphans": {
+          "default": false,
+          "description": "Also report the reverse direction: an instance of the class whose property names no\nmember (RFC-0051 §6, #1526). A registry that drops a key leaves the node that carried\nit, and nothing else notices. It respects [`Self::scope`] and [`Self::matches`].",
+          "type": "boolean"
+        },
+        "property": {
+          "description": "The property on those instances that carries the identifier.\n\nCompared with the listed identifier ignoring case and everything that is not a letter\nor a digit, so `SB 214`, `S.B. 214` and `sb214` are one member.",
+          "type": "string"
+        },
+        "resource": {
+          "default": null,
+          "description": "Which of the entry's resources, when its records name more than one — compared with an\nartifact record's `resource:` after trimming. Absent reads the newest record whatever\nit names.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CoverageScopeConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An edge the covering instance must carry, for a class whose identifiers repeat across\nperiods (#1495).\n\nBill numbers restart every assembly, so a class-wide match counts the 136th's `HB 1` as\ncovering the 137th's. With a scope, only an instance holding this relationship to this\ntarget covers a member, and one table per period works without a synthetic globally\nunique property."
+        },
+        "select": {
+          "default": null,
+          "description": "For a JSON or TOML artifact: where the identifiers are, as a path — `$`, `.key`,\n`['key']`, `[n]` and `[*]`. A string or a number there is a member. The bytes are TOML\nwhen the name they were read under ends in `.toml` (RFC-0051 §6).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "The catalog entry whose newest artifact enumerates the universe, by file stem or\n`name:`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "class",
+        "property"
+      ],
+      "type": "object"
+    },
+    "CoverageExcept": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/CoverageExceptConfig"
+        },
+        {
+          "items": {
+            "$ref": "#/definitions/CoverageExceptConfig"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One [`CoverageConfig::except`] table, or a list of them."
+    },
+    "CoverageExceptConfig": {
+      "additionalProperties": false,
+      "description": "An instance [`CoverageConfig::orphans`] leaves out: one whose `field` matches `matches`.",
+      "properties": {
+        "field": {
+          "description": "A property name, or `label`.",
+          "type": "string"
+        },
+        "matches": {
+          "description": "A regular expression, matched against each value of `field`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "matches"
+      ],
+      "type": "object"
+    },
+    "CoverageScopeConfig": {
+      "additionalProperties": false,
+      "description": "The edge a [`CoverageConfig::scope`] requires.",
+      "properties": {
+        "relationship": {
+          "description": "The `relationship:` of the `links:` entry, compared after trimming.",
+          "type": "string"
+        },
+        "target": {
+          "description": "The node the edge must reach, as a path under `.yidam/corpus/`:\n`general-assembly/136th-general-assembly.yml`. Compared with each link's target as\nthat link resolves from its own node, so a node may write it relatively.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "relationship",
+        "target"
+      ],
+      "type": "object"
+    },
+    "DatesConfig": {
+      "additionalProperties": false,
+      "description": "One `[[due.dates]]` table: a date a class's instances carry, and how far ahead of it this\ncorpus wants to be told (RFC-0090, #2297).\n\nAll three keys are required, so a table missing one is refused when the config loads. What\nonly the corpus can settle is left to the clock, which reports the table as one it cannot\nmeasure: a class this corpus does not define, or a property not declared `type: date`.",
+      "properties": {
+        "class": {
+          "description": "The class whose instances carry the date — the directory under `.yidam/corpus/`.",
+          "type": "string"
+        },
+        "property": {
+          "description": "The property holding it. Declared `type: date` by the class or by `universal.yml`.",
+          "type": "string"
+        },
+        "within": {
+          "description": "Days ahead of today the window reaches. `0` is owed on the day itself.\n\nA date already past is inside every window: it lapsed, and it stays owed until a commit\nmoves it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "class",
+        "property",
+        "within"
+      ],
+      "type": "object"
+    },
+    "DeriveConfig": {
+      "additionalProperties": false,
+      "description": "Where this repository keeps the arguments it derives from its corpus (RFC-0045).\n\nA derived repository writes its memos, dossiers and findings where its own practice puts them\n— `dossier/`, `briefs/`, `analysis/` in the three that built a gate for this — and no\ndirectory is compiled in for the same reason `[object]` has none: where an argument lives is a\nfact about a repository and not about the practice.\n\nAbsent means `derive check` has nothing to read, reports nothing, and passes. That is every\nrepository before this key existed.\n\nUnknown keys are refused (RFC-0063 §3.5): a CLI that read a later key as nothing would check\nnothing under it and pass.",
+      "properties": {
+        "paths": {
+          "default": [],
+          "description": "Globs naming the artifacts `derive check` reads, relative to the repository root.\n\nThe `[object] paths` grammar without its `!` exception: `**` spans any number of\nsegments, `*` any run within one, and a glob claims everything beneath what it names. Under them, a `.yml` or `.yaml` file\nis an artifact, and so is a `.md` file that opens with YAML frontmatter; a `.md` without\nfrontmatter is prose beside the artifacts and is skipped.\n\n```toml\n[derive]\npaths = [\"dossier/**\"]\n```",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "records": {
+          "description": "JSON span records read through declared pointers (RFC-0063 §3), each one a citation.",
+          "items": {
+            "$ref": "#/definitions/DeriveRecords"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "DeriveRecords": {
+      "additionalProperties": false,
+      "description": "One `[[derive.records]]` mapping: where the JSON files are, which values in them are span\nrecords, and where in each record its node, span, governing quote and tier sit.\n\n```toml\n[[derive.records]]\nexport = \"traffic-design\"\nrecords = [\"/models/*/formulation\"]\nnode = \"0/node\"\nspan = \"0/span\"\n```",
+      "properties": {
+        "export": {
+          "description": "A pinned path dependency whose export holds the records; they cite its corpus at the pin.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "governing": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node": {
+          "description": "Relative pointers from a record to its parts. `node` and `span` default to `0/node` and\n`0/span`; `governing` to `span`; `tier` is read only when given.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "package": {
+          "description": "A relative pointer from a record to the package it rests on, or to a list of them\n(RFC-0079, the landed record). A mapping that gives it holds each record to the files\nand pins the package names, takes `paths`, and takes none of the four pointers above.\n\n```toml\n[[derive.records]]\npaths = [\".yidam/runs/intersect/**\"]\nrecords = [\"/rows/*\"]\npackage = \"0/rests_on\"\n```",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paths": {
+          "description": "Globs over this repository's own JSON files, in the `paths` grammar; they cite this\nrepository's corpus. Exactly one of `export` and `paths` is given.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "records": {
+          "description": "RFC 6901 pointers to the records, with `*` matching every member of an array or object.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "span": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "records"
+      ],
+      "type": "object"
+    },
+    "DoctorConfig": {
+      "additionalProperties": false,
+      "description": "When this corpus considers each of its clocks due.\n\nRead by `yidam due`, and by nothing else. The keys here are the intervals the clocks it\nreads had none of; the fourth interval it reads is [`CatalogConfig::ttl_days`] and is\ndeliberately **not** repeated here. A source's TTL is a statement about the source and\nbelongs where a source is configured — restating it under `[due]` would create two places\nto change it and one of them would be wrong.\n\nThe `[doctor]` section (RFC-0066 §2).",
+      "properties": {
+        "declined": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Offers this repository decided against, each mapped to the decision record that says\nwhy. Keyed by **offer id**, not check id: one check can carry offers from two\nreleases, and a decline of the check would silence the later one unexamined.\n\nThe rule is `[due.declined]`'s. A record that does not resolve is not honoured, and the\noffer warns again. A key naming no offer is reported, and `--strict` fails on it.\n\n```toml\n[doctor.declined]\nscaffold-hooks = \"no-claude-hooks\"\n```",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "DueConfig": {
+      "additionalProperties": false,
+      "description": "Every key absent is the default, and it means `yidam due` reports what it measured and\ncalls nothing due. That is not a degraded mode: a clock with no interval is a number\nnobody has yet decided the meaning of, and inventing one in the binary would be the\nfailure [`LintConfig::escalate_after`] describes at greater length.",
+      "properties": {
+        "asks_after": {
+          "description": "Days an open ask may stand against a pin its corpus has since moved from before it is\ndue a re-read (#1467).\n\n**Days, counted from the commit that moved the pin** in `.yidam/tonpa/tonpa.lock`. That\ncommit is when this repository started reading the far side's new text, so it is when\nan answer could first have been seen. `0` makes every such ask due on the re-pin.\n\n```toml\n[due]\nasks_after = 7\n```",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "coverage": {
+          "description": "The external, listable sets this corpus means to cover, each read against the class\nwhose instances should cover it (#1491).\n\n**The declaration is the interval.** Every other clock is an age against a number; this\none is a gap against a list, and a corpus that names a universe has said it wants every\nmember of it. A member with no instance is owed from the day it appears. No universe\ndeclared leaves the clock undeclared, as an absent `*_after` does.\n\n```toml\n[[due.coverage]]\nsource = \"lis-136-legislation-list\"\nselect = \"$.items[*].number\"\nclass = \"bill\"\nproperty = \"number\"\n```",
+          "items": {
+            "$ref": "#/definitions/CoverageConfig"
+          },
+          "type": "array"
+        },
+        "dates": {
+          "description": "The dates this corpus watches, each a class, a `date` property on it and how many days\nahead to look (RFC-0090, #2297).\n\n**The declaration is the interval, as [`Self::coverage`]'s is.** A renewal or a filing\ndate is a property like any other until something compares it with today, and this is\nthe one place that does. A node whose date is on or before today plus `within` is owed\nfrom the day the window reaches it. No table leaves the clock undeclared.\n\n```toml\n[[due.dates]]\nclass = \"obligation\"\nproperty = \"renews\"\nwithin = 90\n```",
+          "items": {
+            "$ref": "#/definitions/DatesConfig"
+          },
+          "type": "array"
+        },
+        "declined": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Clocks this corpus decided it does not want, each naming the record that argues it.\n\n**Unset and declined are different states, and only one of them was a choice.** A\ncorpus with no `index_after` and a corpus that examined a vector index and did not\nchoose it report identically without this key, and the only remedy `due` offers the\nsecond is to declare an interval for work nobody intends — a clock that is\npermanently due, which is a clock a reader learns to skip.\n\nThe key is the clock's `id` — `index`, `catalog`, `questions`, `phases`, `superseded`,\n`asks`, `coverage`, `template`, `dates` — and the value is a decision record in `.yidam/decisions/`, by its `id:` or its file stem.\n**The record is required**, and that is the whole of what makes this a declaration\nrather than a mute button: a decline naming a record this repository does not hold\nis not honoured, and `due` says so. It is `.yidam/lint-baseline.yml`'s property —\nan accepted finding and an unnoticed one are different objects, and a decline that\nno longer has anything behind it goes red rather than quiet.\n\n```toml\n[due.declined]\nindex = \"due-clocks\"\n```",
+          "type": "object"
+        },
+        "index_after": {
+          "description": "Corpus files that may change after the index was built before a rebuild is due.\n\n`1` means any change at all makes it due, which is what a repository that keeps\nsemantic search sharp will want. A larger number is a corpus saying it is content for\nretrieval to lag its own edits by that much.\n\n```toml\n[due]\nindex_after = 25\n```\n\n**Declarable in every build, and acted on by one.** `index-build` is behind the `index`\nfeature and the released binary does not carry it, so a corpus that declares this and\ninstalls the default build cannot discharge the clock. `due` says so on the row rather\nthan reporting it as owed — see [`crate::cmd::due::State::Unbuildable`] — because the\nalternative is what #1061 found: a permanently red clock, and two repositories that\nsilenced it rather than repaired anything. The key is still read in every build, for\n[`IndexConfig::remote`]'s reason: this is a corpus's declaration about itself, it lives\nin a committed file, and a build that cannot act on one should read it and say so.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phases_after": {
+          "description": "Days a bounded inquiry ref may be in flight before it is due a look.\n\n**Days, and this is the second clock that counts them.** A phase is work somebody is\ndoing in the world, and it does not stop having been open for four months because\nnobody committed to the corpus. That is the same argument\n[`crate::cmd::lint::ttl`] makes for a source's TTL, applied to the other quantity\nhere that is not a fact about the repository.\n\n```toml\n[due]\nphases_after = 60\n```",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "questions_after": {
+          "description": "Corpus-touching commits an open question may stand before it is due a look.\n\nCommits, not days, and the reasoning is `history::Age`'s: how long a question has gone\nunanswered is a fact about the repository, and the repository's clock is `HEAD`. A\ncorpus that has not committed has not ignored anything.\n\n```toml\n[due]\nquestions_after = 100\n```",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "superseded_after": {
+          "description": "Days a node may go on citing a source from before its latest version before it is due\na re-read (#1200).\n\n**Days, counted from the commit that recorded the version**, for the TTL's reason: a\nsource changed in the world, and a node resting on the old bytes does not rest on them\nany less for nobody having committed. `0` makes every such node due the day the version\narrives, which is what a corpus that means to re-read on every change will want.\n\n```toml\n[due]\nsuperseded_after = 14\n```",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "template_after": {
+          "description": "Releases the template's origin may cut past this repository's pin before a re-vendor\nis due (#1511).\n\n**Releases, not days or commits.** A release is the unit a derived repository adopts:\na fortnight with none costs nothing, and a single one can change the closed commit\nvocabulary. Counted by version against `.yidam.toml`'s `release`, from one\n`git ls-remote` of its `origin` — the one clock that reads the network. `0` makes any\nrelease past the pin due.\n\n```toml\n[due]\ntemplate_after = 2\n```",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "GitAuth": {
+      "description": "The lander's push credential (#1233).",
+      "oneOf": [
+        {
+          "const": "deploy-key",
+          "description": "An SSH deploy key, which has no expiry.",
+          "type": "string"
+        },
+        {
+          "const": "github-app",
+          "description": "A GitHub App installation token, minted in the lander pod, which expires in an hour.",
+          "type": "string"
+        }
+      ]
+    },
+    "IndexConfig": {
+      "additionalProperties": false,
+      "description": "The `[index]` section.\n\nStrict like every table here, so no field may sit behind `#[cfg(feature = ...)]`: the\nlight binary would then refuse a key it merely cannot act on. The fields it does not read\ncarry `allow(dead_code)` instead.",
+      "properties": {
+        "batch_size": {
+          "description": "Records `index-build` hands the model per call, and so how often it reports progress.\n\nAbsent is one: each record embedded alone, as a query is (#1428). Anything larger\n**moves the vectors**: the default model quantizes its activations with one scale per\nbatch, so a record's vector depends on what it was batched with and drifts from the\nspace queries are embedded in. It was also slower and larger when measured. See\n`embedding::DEFAULT_BATCH_SIZE`. `threads` and `session_options` move none.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cache_dir": {
+          "description": "Where the embedding model is cached, relative to the corpus root (#1516).\n\nAbsent is `$FASTEMBED_CACHE_DIR` when set, and otherwise `.fastembed_cache` under the\nroot — not under the working directory, which is where fastembed alone would put it. Read\nby `index-build`, by every search, and by `yidam model fetch`, which seeds it from a\ndirectory for a machine that cannot download. See `embedding::cache_dir`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remote": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RemoteIndexConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The vector index this corpus publishes to and can be queried out of (RFC-0033).\n\n**Not feature-gated, and for the reason the `[lint]` note above gives about its own\nfield**: the section is a corpus's declaration about itself, it lives in a committed\nfile, and a build that cannot act on it should still be able to read it and say so.\n`doctor` reports a configured remote index in every build; only querying one needs\n`vector-read`."
+        },
+        "session_options": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "ONNX Runtime session configuration entries for `index-build`, passed through unread.\n\nFor the settings with no key of their own here. #1427's was\n`mlas.disable_kleidiai = \"1\"`, for a build that stalled in KleidiAI's SME kernels.",
+          "type": "object"
+        },
+        "threads": {
+          "description": "ONNX Runtime intra-op threads for `index-build` (#1427).\n\nAbsent is fastembed's choice: one per logical core. `0` hands the choice to ONNX\nRuntime itself, which is what Python `onnxruntime` does by default.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LintConfig": {
+      "additionalProperties": false,
+      "description": "What this corpus has decided about its own gate.",
+      "properties": {
+        "escalate_after": {
+          "description": "Corpus-touching commits a dated finding may hold before it escalates to an error.\n\nAbsent means no finding ever escalates, and that is the right default rather than a\ntimid one. The number is a judgement about how fast *this* corpus is meant to\nconsume what it collects — a breadth sweep landing twelve nodes it will link over\nthe next eighty commits is healthy in one repository and over-collection in another\n— so a value compiled into the binary would be one corpus's answer imposed on every\nother, arriving as a build failure in a repository that never agreed to it.\n\nDeclared here so the argument for the number lives in the repository that has to\nlive with it:\n\n```toml\n[lint]\nescalate_after = 100\n```",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ObjectConfig": {
+      "additionalProperties": false,
+      "description": "Where the artifact this corpus is about lives, in this repository.\n\n**The paths are here and not in the kuten, and that is settled** — RFC-0028 §4, Erratum 5.\nA kuten is an upstream-authored profile vendored unchanged, `inquiry` is one profile\nserving six repositories with six object shapes, and the only thing a corpus writes about\nit is `{kuten, revision}`. There is no channel by which a corpus supplies paths to a\nprofile, and paths are a fact about a repository rather than about a practice. The kuten\ndeclares the *direction* of the arrow; this declares where the arrow points. It is the\n`clocks` precedent: the kuten proposes values and never holds live ones.\n\nAbsent means the repository has **one** register and the corpus vocabulary governs every\ncommit, which is what every repository did before this key existed.",
+      "properties": {
+        "paths": {
+          "default": [],
+          "description": "Globs naming the artifact register, relative to the repository root.\n\n`**` spans any number of path segments and `*` any run within one. A glob also claims\neverything beneath what it names, so `\"web\"` and `\"web/**\"` say the same thing.\n\nRead by `lint --commits`, which declines to report a commit touching **only** these\npaths against the corpus vocabulary. `feat:` on the artifact is not a corpus-vocabulary\nviolation; measured across the population, 40 off-vocabulary commits in one derived\nrepository and 75 in another touch no corpus file at all.\n\nA commit touching both registers is governed by the corpus register, and a commit\nlisting no paths — the authored merge — is too.\n\nA glob written `!pattern` gives what it covers back to the corpus, in any order and\nwith nothing beneath it claimable again (#2078): see [`crate::kuten::Registers`].\n\n```toml\n[object]\npaths = [\"web/**\", \"!web/src/feeds\", \"crates/**\", \"package.json\"]\n```",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ProposeConfig": {
+      "additionalProperties": false,
+      "description": "What this corpus has licensed `yidam propose` to draft.\n\nEmpty by default, and the default is the design rather than caution. `propose` drafts a\nquestion from any finding, because recording a question asserts nothing the finding did\nnot already assert. Drafting a *deletion* asserts that the node should go, and no finding\nsays that — so it is licensed only by a corpus that says so here, about itself.",
+      "properties": {
+        "withdraw_uncited_after": {
+          "description": "Corpus-touching commits an uncited node may hold before `propose` drafts its\nwithdrawal.\n\nAbsent means no withdrawal is ever drafted, which is every corpus until someone turns\nit on. The reasoning is [`LintConfig::escalate_after`]'s and is not repeated: a number\ncompiled into the binary would be one repository's judgement arriving as a proposed\ndeletion in another that never agreed to it.\n\n```toml\n[propose]\nwithdraw_uncited_after = 400\n```\n\n**Not `escalate_after` under another name.** That declares when a finding becomes a\nbuild failure, which is a statement about the gate. This declares when an uncited node\nstops being a sweep in progress and becomes over-collection, which is a statement\nabout the corpus. A repository may reasonably hold the first and not the second, and\nmost will: failing the build asks a person to look, and deleting the node decides what\nthey would have concluded.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RemoteIndexConfig": {
+      "additionalProperties": false,
+      "description": "What a repository declares about the vector index it publishes to.\n\n```toml\n[index.remote]\nkind   = \"s3-vectors\"\nbucket = \"yidam-corpora\"\nindex  = \"yidam-main\"\nregion = \"us-east-1\"\n```\n\nNever a credential, for the reason `vault::config` gives at length: `.yidam/config.toml` is\ncommitted, and this repository has already found an untracked `.env` that its own prescribed\n`git add -A` would have staged.\n\n`deny_unknown_fields`, so `regoin = \"us-east-1\"` is refused rather than silently leaving the\nregion unset.",
+      "properties": {
+        "bucket": {
+          "description": "The vector bucket's name.",
+          "type": "string"
+        },
+        "corpora": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The other corpora sharing this index, by a name this repository chose for each.\n\n```toml\n[index.remote.corpora]\nohio-budget = \"3f2a9c4d1b70\"\n```\n\n**A nickname, and RFC-0032 §4.5 is where that word is argued.** The value is the\ncorpus's identity — the twelve-character genesis hash its keys are written under — and\nthe key is what a person types instead. The nickname is chosen by *this* repository, so\nit is unique within this file and means nothing outside it, which is exactly what §4.5\nsays a declared name is. Nothing here verifies that the hash names the corpus the name\nclaims; nothing can, from this side.\n\nDeclaring one is never required: a query may name a corpus by its hash directly. This\nis so that asking a question does not require reading one.",
+          "type": "object"
+        },
+        "endpoint": {
+          "default": null,
+          "description": "An explicit endpoint, for a PrivateLink or dual-stack address. Absent means the\nregional public endpoint.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "The vector index's name, within that bucket.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Must be [`KIND`].",
+          "type": "string"
+        },
+        "region": {
+          "description": "The signing region, which also derives the endpoint.\n\n**Required, with no default** — unlike `vault::VaultConfig::region`, which defaults to\n`us-east-1` because a MinIO on a laptop has no meaningful region to declare. There is\nno S3 Vectors emulator and no S3-Vectors-compatible store: the region is always a real\nAWS region, it selects the endpoint as well as the scope, and defaulting it would point\na misconfigured repository at a bucket in Virginia it does not own.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "bucket",
+        "index",
+        "region"
+      ],
+      "type": "object"
+    },
+    "SchemaConfig": {
+      "additionalProperties": false,
+      "description": "The `[schema]` section.",
+      "properties": {
+        "owner": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SchemaOwner"
+            }
+          ],
+          "description": "```toml\n[schema]\nowner = \"repository\"\n```"
+        }
+      },
+      "type": "object"
+    },
+    "SchemaOwner": {
+      "description": "Who writes `.yidam/schemas/` (RFC-0066 §4).",
+      "oneOf": [
+        {
+          "const": "yidam",
+          "description": "`yidam schema` writes the generic schemas. The default.",
+          "type": "string"
+        },
+        {
+          "const": "repository",
+          "description": "The repository writes its own, and `yidam schema` leaves the directory alone.",
+          "type": "string"
+        }
+      ]
+    },
+    "ServeConfig": {
+      "additionalProperties": false,
+      "description": "What this repository permits a server it starts to do — RFC-0029.\n\n# Why a repository's own file and not a flag\n\nRFC-0029 §2.1 decides that an `act` declaration is **configuration, never inference**: a\nserver that satisfies every condition for writing and was not told to write declares\nfalse. A flag would put the declaration in the argv of whatever launcher happened to spawn\nthe process — an agent's client config, a desktop app's manifest, a shell alias — so the\nanswer to *may this corpus be written to by a tool* would be a property of who started the\nserver rather than of the corpus. This file is committed, and the repository is the thing\nthat has to live with what a tool wrote into it.\n\nRFC-0029's open question offered `.yidam/capabilities.toml` as a third option. **It does\nnot exist** — the name appears in RFC-0026 and RFC-0028 prose and nothing reads it — so the\nchoice was this key or a flag.",
+      "properties": {
+        "act": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Act"
+            }
+          ],
+          "description": "Whether a server started against this corpus may declare the `act` capability.\n\n**`false` is the default and a server that satisfies every other condition still\ndeclares false without this key.** That is §2.1's rule and it is the whole difference\nbetween the write tier and every read tier: a read tier's absence says the server\n*cannot*, and is therefore discovered; this says the deployment *will not*, and a\npolicy that a server can discover about itself is not a policy.\n\nDeclaring it true is not sufficient either. RFC-0029 §2.2's clause 1 requires that a\ngit committer identity resolve in the corpus being served — the one value an act\ntool's commit takes from the checkout — and clause 3 requires every listening\nsocket to be loopback. Both are checked at startup, and both fail the server rather\nthan quietly downgrading it: a server that was told to write and serves reads instead\nis a deployment that believes something false about itself.\n\n**`\"when-identity\"` is the conditional form, and what a new scaffold writes** (#1444,\nRFC-0029's 2026-11-05 amendment). It declares `act` where clause 1 and clause 3 hold,\nand where either does not it **withholds** the tier — serving the read tools, saying\nwhich clause failed at connect time and in every act tool's refusal — rather than\nrefusing the server. `true` keeps the refusal: it is the form for an operator who wants\na server that cannot write to be no server at all.\n\n```toml\n[serve]\nact = true            # or \"when-identity\"; false and absent are the same\n```"
+        },
+        "oauth": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ServeOAuth"
+            }
+          ],
+          "description": "`[serve.oauth]`: what this corpus says about the people an OAuth subject names (#427).\n\nOnly the corpus half. The identity provider a deployment trusts — its issuer, its keys,\nthe canonical URI tokens must be issued for — is the deployer's, and arrives through\n`serve --http --oauth <file>`, because a pinned bundle carries this file and not the\ndeployment it is served from."
+        },
+        "offline_sources": {
+          "default": false,
+          "description": "Whether a server started against this corpus answers `search_sources` and\n`resolve_source` from its source packs' recorded fixtures, and asks no publisher (#1319).\n\n**For a server whose environment has no network**, which RFC-0048 §8 says returns the\nfixtures rather than an error. Declared and not inferred, on `act`'s precedent: a server\nthat guessed it was offline from one failed request would answer the next caller from a\nfile while the publisher was up. Every answer says which it gave, in `answered`.\n\nScoped to the source tools by its name. It does not stop a remote index from being read.\n\n```toml\n[serve]\noffline_sources = true\n```",
+          "type": "boolean"
+        },
+        "record": {
+          "default": false,
+          "description": "Whether a server started against this corpus appends a line per `tools/call` to\n`.yidam/record/calls.jsonl` — [`crate::cmd::serve::record`].\n\n**`false` is the default, on the precedent `[due]` and `ttl_days` set**: the corpus\ndeclares, nothing is compiled in. A number or a policy compiled into the binary would be\none repository's judgement arriving in another that never agreed to it, and that argument\nis sharper here than for `escalate_after`, because over `--http` the thing being recorded\nis traffic from callers this server cannot authenticate.\n\n**Not `act` under another name.** `act` declares what the server may write *into the\ngraph*, and carries an identity gate because the history it writes is the knowledge\ngraph. This declares that the server keeps an operational record of what it was asked —\nRFC-0026's permitted side, closest to `index:` in the commit vocabulary's own table — and\nneeds no author, because nothing it writes is testimony.\n\n```toml\n[serve]\nrecord = true\n```",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ServeOAuth": {
+      "additionalProperties": false,
+      "description": "`[serve.oauth]` — [`ServeConfig::oauth`].",
+      "properties": {
+        "authors": {
+          "additionalProperties": {
+            "$ref": "#/definitions/Committer"
+          },
+          "description": "Each verified subject (`sub`) this corpus will let commit, and the committer it commits\nas. **Configured, never derived**: an `email` claim is whatever the identity provider\nwas told, and a committer read off a token would be a history written by whoever\ncontrols the provider's profile page (RFC-0029 §2.2).\n\n```toml\n[serve.oauth.authors]\n\"00u1a2b3c4\" = \"Ada Lovelace <ada@example.org>\"\n```",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "VaultConfig": {
+      "additionalProperties": false,
+      "description": "One store a repository can put bytes in.\n\nDeserialized permissively at the leaves — `region`, `endpoint` and `path_style` mean\nnothing to the `file://` backend and are carried so a config written for S3 is not\nrejected by a build that cannot reach one. An unknown *key*, though, is refused: a\nmisspelled `endpiont` that parses silently is a vault pointing somewhere nobody intended.",
+      "properties": {
+        "audience": {
+          "default": null,
+          "description": "Who can read this store, in prose. Required; see the module header.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endpoint": {
+          "default": null,
+          "description": "A non-AWS endpoint — MinIO, Ceph, R2. Absent means AWS.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "holds": {
+          "default": null,
+          "description": "The artifact kinds this store takes. Optional for a lone vault, required once there\nare two — a vault among several that claims nothing is the silent catch-all an\nisolation boundary exists to prevent.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "path_style": {
+          "default": null,
+          "description": "Path-style addressing. Defaults to true when `endpoint` is set.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "region": {
+          "default": null,
+          "description": "SigV4 signing scope. Unused by `file://`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "Where the store is — `file:///…`, `file:dir` inside the repository, or\n`s3://bucket/prefix`. [`resolve`] makes a `file:dir` url absolute.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "What a yidam corpus has decided about itself. Generated from the yidam binary's own config types; do not edit by hand.",
+  "properties": {
+    "catalog": {
+      "$ref": "#/definitions/CatalogConfig"
+    },
+    "cluster": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/ClusterConfig"
+        }
+      ],
+      "description": "Where this corpus's runs execute when they do not execute here (RFC-0026 §7).\n\nEverything in it is about **whether and where** a run happens — the remote, the\nimage, the branch, the cap on open proposals. Nothing in it is about what a run may\nauthor, and `deny_unknown_fields` is what makes an attempt to add such a key a parse\nerror rather than a line somebody reads as effective. §3's distinction, kept where it\ncan be checked: *policy decides whether a run happens; it does not decide what a run\nmay say.*"
+    },
+    "corpus": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/CorpusMode"
+        }
+      ],
+      "description": "Whether this corpus is authored or projected by a program (RFC-0064 §1). Absent is\nauthored, which is every corpus before the table existed."
+    },
+    "derive": {
+      "$ref": "#/definitions/DeriveConfig"
+    },
+    "doctor": {
+      "$ref": "#/definitions/DoctorConfig"
+    },
+    "due": {
+      "$ref": "#/definitions/DueConfig"
+    },
+    "index": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/IndexConfig"
+        }
+      ],
+      "description": "Read only by `index-build`, which the light default binary does not carry. The\nfield is still parsed there so a config naming a model is not rejected by a binary\nthat simply cannot act on it."
+    },
+    "lint": {
+      "$ref": "#/definitions/LintConfig"
+    },
+    "object": {
+      "$ref": "#/definitions/ObjectConfig"
+    },
+    "propose": {
+      "$ref": "#/definitions/ProposeConfig"
+    },
+    "public_base": {
+      "default": null,
+      "description": "The absolute URL this corpus is published under, if it is (RFC-0027 §5, RFC-0032 §4.2).\n\nA node's locator is `<public_base>/node/<class>/<name>`. Top-level rather than under\n`[serve]` because it is a fact about the corpus and not about one server: the profile\n`serve --mcp --profile openai` renders every `url` from it and refuses to start\nwithout one, and `export --format rdf` is its second reader once it renders locators\n(#2290). `--public-base` overrides it for one run, which is what a tunnel or a\nloopback test wants.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema": {
+      "$ref": "#/definitions/SchemaConfig"
+    },
+    "serve": {
+      "$ref": "#/definitions/ServeConfig"
+    },
+    "vault": {
+      "additionalProperties": {
+        "$ref": "#/definitions/VaultConfig"
+      },
+      "description": "The stores this corpus keeps artifacts in, by name.\n\nPlural before it needs to be, and the reasoning is\n[`crate::vault::resolve`]'s: `[vault]` and `[vault.default]` are different config\nshapes, this file is committed, and a corpus that wrote the singular form is one a\nlater release breaks. Exactly one entry is honoured today and a second is refused\nrather than resolved to the first.\n\nNever a credential. Those come from the environment, because this file is committed\nand a repository has already been found carrying an untracked `.env` that its own\nprescribed `git add -A` would have staged.",
+      "type": "object"
+    }
+  },
+  "title": ".yidam/config.toml",
+  "type": "object"
+}

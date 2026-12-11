@@ -328,7 +328,8 @@ fn is_object_name(name: &str) -> bool {
 }
 
 fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
-    let cfg = crate::config::load_yidam_config(root)?;
+    let config = crate::config::Config::at(root);
+    let cfg = config.strict()?;
     let m = Manifest::load(root)?;
     let plan = m.plan(None)?;
     let gathers = gathers(root);

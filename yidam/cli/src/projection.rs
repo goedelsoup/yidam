@@ -22,6 +22,7 @@ use std::path::Path;
 pub const CORPUS_TOML: &str = ".yidam/corpus/corpus.toml";
 
 /// Whether a corpus was written by people or projected by a program.
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "RawCorpusConfig")]
 pub enum CorpusMode {
@@ -53,10 +54,12 @@ impl CorpusMode {
 /// The `[corpus]` table as written. `deny_unknown_fields` for RFC-0063 §3.5's reason: a
 /// mistyped key is otherwise read as absent, and an absent `mode` is a projection read as
 /// authored without a word.
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawCorpusConfig {
     #[serde(default)]
+    #[cfg_attr(test, schemars(extend("enum" = ["authored", "projection"])))]
     mode: Option<String>,
     #[serde(default)]
     generated_by: Option<String>,
@@ -94,7 +97,7 @@ impl TryFrom<RawCorpusConfig> for CorpusMode {
 /// The mode `.yidam/config.toml` declares. A config that does not parse is an error here, as
 /// it is for every other reader of that file.
 pub fn mode(root: &Path) -> Result<CorpusMode> {
-    Ok(crate::config::load_yidam_config(root)?.corpus)
+    Ok(crate::config::Config::at(root).strict()?.corpus.clone())
 }
 
 /// The mode a config file's text declares, read from its `[corpus]` table alone.

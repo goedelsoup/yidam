@@ -47,8 +47,9 @@ struct Payload {
 fn check(root: Option<&std::path::Path>, format: Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     crate::paths::require_yidam_repo(&root)?;
-    let derive = crate::config::load_yidam_config(&root)?.derive;
-    let globs = derive.paths;
+    let config = crate::config::Config::at(&root);
+    let derive = &config.strict()?.derive;
+    let globs = derive.paths.clone();
     let mut derivations = if globs.is_empty() {
         Vec::new()
     } else {

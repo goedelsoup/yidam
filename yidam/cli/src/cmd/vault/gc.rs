@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Result};
 
 use super::{cache, human_size, Disk, Log};
-use crate::config::load_yidam_config;
+use crate::config::Config;
 use crate::paths::{require_yidam_repo, resolve_root};
 use crate::vault::{self, Cache, ContentHash};
 
@@ -68,7 +68,7 @@ pub(super) fn gc(at: Option<&Path>, yes: bool, damaged: bool) -> Result<()> {
     if damaged {
         return gc_damaged(&root, yes);
     }
-    let stores = store_dirs(&load_yidam_config(&root)?.vault, &root);
+    let stores = store_dirs(&Config::at(&root).strict()?.vault, &root);
     let cache = cache()?;
     let plan = plan_gc(&cache, &live_set(&root)?, &stores, &Disk)?;
     print!("{}", gc_listing(&plan, yes));

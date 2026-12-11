@@ -66,13 +66,14 @@ const NOTICE: &str = "yidam:notice/";
 /// [`withheld_act`].
 pub(crate) fn declared(
     root: &Path,
+    config: &crate::config::Config,
     name: Option<ProfileName>,
     flag_base: Option<&str>,
 ) -> Result<Option<Profile>> {
     let Some(name) = name else {
         return Ok(None);
     };
-    let config = crate::config::load_yidam_config(root)?;
+    let config = config.strict()?;
     let path = root.join(".yidam/config.toml");
     if config.serve.act == crate::config::Act::On {
         anyhow::bail!(

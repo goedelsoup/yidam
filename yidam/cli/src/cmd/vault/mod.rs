@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Result};
 use clap::Subcommand;
 
-use crate::config::load_yidam_config;
+use crate::config::Config;
 use crate::vault::{self, Cache, ContentHash, Route, Vaults};
 
 mod derived;
@@ -484,8 +484,7 @@ fn cache() -> Result<Cache> {
 /// Empty is the common case and is not an error: it is every corpus until somebody configures
 /// a store.
 fn configured(root: &Path) -> Result<Vaults> {
-    let config = load_yidam_config(root)?;
-    vault::resolve(&config.vault, root)
+    vault::resolve(&Config::at(root).strict()?.vault, root)
 }
 
 /// Whether a vault's store could be opened.
@@ -539,7 +538,8 @@ pub fn vault_status(root: Option<&std::path::Path>, direct: bool) -> Result<()> 
 fn render_vault_status(root: &Path) -> Result<String> {
     // Read strictly (#2318). This writes the README, and the defaults declare no vault, so a
     // typo anywhere in the file would write "no vault configured" over one that is.
-    let config = load_yidam_config(root)?;
+    let config = Config::at(root);
+    let config = config.strict()?;
     // The vault section's own resolution is read leniently. A malformed vault is reported by
     // `doctor` and by `vault list`; taking the README block down over it would replace a
     // specific diagnosis with a missing section.

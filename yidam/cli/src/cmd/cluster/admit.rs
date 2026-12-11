@@ -43,7 +43,8 @@ pub(super) fn run(remote: &RemoteArgs, out: Option<&Path>, format: Format) -> Re
 
 /// Decide admission for the clone at `root`, whose `origin` is the remote.
 pub(super) fn admit_in(root: &Path) -> Result<Admission> {
-    let cfg = crate::config::load_yidam_config(root)?;
+    let config = crate::config::Config::at(root);
+    let cfg = config.strict()?;
     let today = crate::dates::today_days();
 
     // The template clock is not a reason to run. Its remedy is a re-vendor, which no run
@@ -56,7 +57,7 @@ pub(super) fn admit_in(root: &Path) -> Result<Admission> {
     // so admitting on it would admit on every tick from the window's first day to the commit.
     let owed: Vec<String> = crate::cmd::due::read_clocks_with(
         root,
-        &cfg,
+        cfg,
         today,
         &crate::env::Env::process(),
         |_, _| None,

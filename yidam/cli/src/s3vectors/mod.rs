@@ -192,6 +192,7 @@ const MAX_NAME_LEN: usize = 63;
 ///
 /// `deny_unknown_fields`, so `regoin = "us-east-1"` is refused rather than silently leaving the
 /// region unset.
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RemoteIndexConfig {

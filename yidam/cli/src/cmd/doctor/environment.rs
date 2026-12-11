@@ -10,7 +10,13 @@ use crate::env::{Env, Var};
 ///
 /// A value that does not read is a `fail` naming the variable, because every command that
 /// reads it fails the same way. A vault cache with nowhere to go is a `warn`, as in `vault`.
-pub(super) fn check_env(root: &Path, root_from: &str, env: &Env) -> Answer {
+pub(super) fn check_env(
+    root: &Path,
+    config: &crate::config::Config,
+    root_from: &str,
+    env: &Env,
+) -> Answer {
+    let config = config.lenient();
     let mut settings = vec![format!("root from {root_from}")];
     let mut warning: Option<String> = None;
 
@@ -33,7 +39,6 @@ pub(super) fn check_env(root: &Path, root_from: &str, env: &Env) -> Answer {
 
     #[cfg(feature = "vector-read")]
     {
-        let config = crate::config::load_yidam_config(root).unwrap_or_default();
         let dir = crate::embedding::cache_dir(root, &config.index, env);
         let from = match (
             &config.index.cache_dir,
@@ -72,7 +77,6 @@ pub(super) fn check_env(root: &Path, root_from: &str, env: &Env) -> Answer {
 
     // Vault credentials, by the variable each comes from. A vault whose credentials do not
     // resolve is `vault`'s finding, and is not repeated here.
-    let config = crate::config::load_yidam_config(root).unwrap_or_default();
     if let Ok(vaults) = crate::vault::resolve(&config.vault, root) {
         for (name, cfg) in vaults.iter() {
             if !cfg.url.trim().starts_with("s3://") {
@@ -123,7 +127,12 @@ mod tests {
     fn each_setting_names_its_source() {
         let tmp = repo();
         let env = Env::of(&[("HOME", "/home/you")]);
-        let a = check_env(tmp.path(), "the working directory", &env);
+        let a = check_env(
+            tmp.path(),
+            &crate::config::Config::at(tmp.path()),
+            "the working directory",
+            &env,
+        );
         assert_eq!(a.verdict, Verdict::Ok, "{}", a.detail);
         assert!(
             a.detail.starts_with("root from the working directory; "),
@@ -160,7 +169,12 @@ mod tests {
             ("YIDAM_FETCH_IDLE_SECS", "45"),
             ("FASTEMBED_CACHE_DIR", "/models"),
         ]);
-        let a = check_env(tmp.path(), "YIDAM_ROOT", &env);
+        let a = check_env(
+            tmp.path(),
+            &crate::config::Config::at(tmp.path()),
+            "YIDAM_ROOT",
+            &env,
+        );
         assert!(a.detail.contains("root from YIDAM_ROOT"), "{}", a.detail);
         assert!(
             a.detail
@@ -188,7 +202,12 @@ mod tests {
     fn a_value_that_does_not_read_fails_naming_the_variable() {
         let tmp = repo();
         let env = Env::of(&[("HOME", "/home/you"), ("YIDAM_FETCH_TOTAL_SECS", "soon")]);
-        let a = check_env(tmp.path(), "the working directory", &env);
+        let a = check_env(
+            tmp.path(),
+            &crate::config::Config::at(tmp.path()),
+            "the working directory",
+            &env,
+        );
         assert_eq!(a.verdict, Verdict::Fail);
         assert!(
             a.detail.starts_with("YIDAM_FETCH_TOTAL_SECS is"),
@@ -200,7 +219,12 @@ mod tests {
     #[test]
     fn no_cache_directory_warns() {
         let tmp = repo();
-        let a = check_env(tmp.path(), "the working directory", &Env::default());
+        let a = check_env(
+            tmp.path(),
+            &crate::config::Config::at(tmp.path()),
+            "the working directory",
+            &Env::default(),
+        );
         assert_eq!(a.verdict, Verdict::Warn, "{}", a.detail);
         assert!(a.detail.contains("YIDAM_VAULT_CACHE"), "{}", a.detail);
     }
@@ -220,7 +244,12 @@ mod tests {
             ("YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID", "AKIAEXAMPLEKEYID"),
             ("YIDAM_VAULT_DEFAULT_SECRET_ACCESS_KEY", "s3cr3t-value"),
         ]);
-        let a = check_env(tmp.path(), "the working directory", &env);
+        let a = check_env(
+            tmp.path(),
+            &crate::config::Config::at(tmp.path()),
+            "the working directory",
+            &env,
+        );
         assert!(
             a.detail
                 .contains("vault `default` credentials from YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID"),

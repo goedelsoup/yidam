@@ -218,9 +218,11 @@ impl Registers {
     /// this is read from many places in one run, and `lint`, `propose` and `cycle` refuse that
     /// file up front (`refuse_unloadable`), so it is not this read's to report.
     pub fn of_repo(root: &Path) -> Self {
-        let paths = crate::config::load_yidam_config(root)
-            .map(|c| c.object.paths)
-            .unwrap_or_default();
+        let paths = crate::config::Config::at(root)
+            .lenient()
+            .object
+            .paths
+            .clone();
         Self::of_globs(paths)
     }
 

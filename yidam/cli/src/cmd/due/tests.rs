@@ -51,26 +51,24 @@ fn today() -> i64 {
 }
 
 fn clocks(root: &Path) -> Vec<Clock> {
-    let cfg = crate::config::load_yidam_config(root).unwrap();
-    read_clocks_with(root, &cfg, today(), &crate::env::Env::process(), |_, _| {
-        None
-    })
-    .unwrap()
+    let loaded = crate::config::Config::at(root);
+    let cfg = loaded.strict().unwrap();
+    read_clocks_with(root, cfg, today(), &crate::env::Env::process(), |_, _| None).unwrap()
 }
 
 /// The one line the clocks stop on, beside a `tonpa.toml` that does not load.
 fn stopped(root: &Path) -> String {
-    let cfg = crate::config::load_yidam_config(root).unwrap();
-    let err = read_clocks_with(root, &cfg, today(), &crate::env::Env::process(), |_, _| {
-        None
-    })
-    .expect_err("no clock is read beside a tonpa.toml that does not load");
+    let loaded = crate::config::Config::at(root);
+    let cfg = loaded.strict().unwrap();
+    let err = read_clocks_with(root, cfg, today(), &crate::env::Env::process(), |_, _| None)
+        .expect_err("no clock is read beside a tonpa.toml that does not load");
     format!("{err:#}")
 }
 
 /// `[catalog] ttl_days`, as the caller of [`read_clocks_with`] hands it over.
 fn ttl(root: &Path) -> Option<u32> {
-    crate::config::load_yidam_config(root)
+    crate::config::Config::at(root)
+        .strict()
         .unwrap()
         .catalog
         .ttl_days
@@ -1188,8 +1186,10 @@ fn a_decline_naming_no_clock_is_reported_rather_than_ignored() {
     decision(root, "due-clocks", "declined");
     config(root, "[due.declined]\nindices = \"due-clocks\"\n");
 
-    let cfg = crate::config::load_yidam_config(root).unwrap();
-    let all = read_clocks(root, &cfg, today(), &crate::env::Env::process()).unwrap();
+    let loaded = crate::config::Config::at(root);
+
+    let cfg = loaded.strict().unwrap();
+    let all = read_clocks(root, cfg, today(), &crate::env::Env::process()).unwrap();
     let unknown = unknown_declines(&cfg.due, &all);
     assert_eq!(unknown, vec!["indices".to_string()]);
 
@@ -1771,7 +1771,8 @@ fn a_coverage_table_parses_and_refuses_a_typo() {
         root,
         "[[due.coverage]]\nsource = \"lis\"\nselect = \"$.items[*].number\"\nclass = \"bill\"\nproperty = \"number\"\n",
     );
-    let cfg = crate::config::load_yidam_config(root).unwrap();
+    let loaded = crate::config::Config::at(root);
+    let cfg = loaded.strict().unwrap();
     assert_eq!(cfg.due.coverage.len(), 1);
     assert_eq!(cfg.due.coverage[0].class, "bill");
 
@@ -1779,7 +1780,7 @@ fn a_coverage_table_parses_and_refuses_a_typo() {
         root,
         "[[due.coverage]]\nsource = \"lis\"\nselct = \"$.items\"\nclass = \"bill\"\nproperty = \"number\"\n",
     );
-    assert!(crate::config::load_yidam_config(root).is_err());
+    assert!(crate::config::Config::at(root).strict().is_err());
 }
 
 // ── narrowing a universe (#1495) ──────────────────────────────────────────────
@@ -1971,7 +1972,8 @@ fn matches_and_scope_parse_and_a_scope_typo_is_refused() {
         root,
         &format!("{table}scope = {{ relationship = \"introduced-in\", target = \"general-assembly/136th.yml\" }}\n"),
     );
-    let cfg = crate::config::load_yidam_config(root).unwrap();
+    let loaded = crate::config::Config::at(root);
+    let cfg = loaded.strict().unwrap();
     let u = &cfg.due.coverage[0];
     assert_eq!(u.matches.as_deref(), Some(r"^(HB|SB)\b"));
     let scope = u.scope.as_ref().unwrap();
@@ -1982,7 +1984,7 @@ fn matches_and_scope_parse_and_a_scope_typo_is_refused() {
         root,
         &format!("{table}scope = {{ relation = \"introduced-in\", target = \"x.yml\" }}\n"),
     );
-    assert!(crate::config::load_yidam_config(root).is_err());
+    assert!(crate::config::Config::at(root).strict().is_err());
 }
 
 // ── orphans and except (RFC-0051 §6, #1526) ──────────────────────────────────
@@ -2125,7 +2127,8 @@ fn except_reads_one_table_or_a_list() {
                 "[[due.coverage]]\nsource = \"s\"\nselect = \"$\"\nclass = \"c\"\nproperty = \"p\"\norphans = true\n{table}"
             ),
         );
-        let cfg = crate::config::load_yidam_config(root).unwrap();
+        let loaded = crate::config::Config::at(root);
+        let cfg = loaded.strict().unwrap();
         let u = &cfg.due.coverage[0];
         assert!(u.orphans);
         assert!(!u.except.as_ref().unwrap().tables().is_empty());
@@ -2718,10 +2721,11 @@ c999\trefs/tags/cli/v0.26
         )
         .unwrap();
         config(root, "[due]\ntemplate_after = 2\n");
-        let cfg = crate::config::load_yidam_config(root).unwrap();
+        let loaded = crate::config::Config::at(root);
+        let cfg = loaded.strict().unwrap();
         let all = read_clocks_with(
             root,
-            &cfg,
+            cfg,
             today(),
             &crate::env::Env::process(),
             |_, origin| {
@@ -2785,8 +2789,9 @@ c999\trefs/tags/cli/v0.26
         let root = tmp.path();
         decision(root, "offline", "this corpus is air-gapped");
         config(root, "[due.declined]\ntemplate = \"offline\"\n");
-        let cfg = crate::config::load_yidam_config(root).unwrap();
-        let all = read_clocks_with(root, &cfg, today(), &crate::env::Env::process(), |_, _| {
+        let loaded = crate::config::Config::at(root);
+        let cfg = loaded.strict().unwrap();
+        let all = read_clocks_with(root, cfg, today(), &crate::env::Env::process(), |_, _| {
             panic!("a declined clock read the origin")
         })
         .unwrap();
@@ -3308,7 +3313,8 @@ mod dates_clock {
         assert_eq!(c.state, State::Declined, "{c:?}");
         assert_eq!(c.remedy, None);
         assert!(
-            unknown_declines(&crate::config::load_yidam_config(root).unwrap().due, &all).is_empty()
+            unknown_declines(&crate::config::Config::at(root).strict().unwrap().due, &all)
+                .is_empty()
         );
     }
 
@@ -3327,7 +3333,7 @@ mod dates_clock {
         ] {
             config(root, body);
             assert!(
-                crate::config::load_yidam_config(root).is_err(),
+                crate::config::Config::at(root).strict().is_err(),
                 "this loaded:\n{body}"
             );
         }
