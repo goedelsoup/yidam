@@ -10,7 +10,8 @@ struct NodeChange {
     /// `added` | `removed` | `modified`.
     status: &'static str,
     label: String,
-    /// Claims whose tag changed. Zero for an added or removed node.
+    /// Claims added, removed or retagged, paired by their text (#2379). A reworded claim
+    /// counts twice. Zero for an added or removed node.
     claims_changed: usize,
 }
 
@@ -133,7 +134,10 @@ pub fn diff_corpus(
                 let new_inst = parse_inst(&new_yaml);
                 let label = inst_label(&new_inst, path);
 
-                let claim_delta = count_claim_changes(&old_yaml, &new_yaml);
+                let old_fields = claim_fields_at(&root, &before_ref, &old_inst, path);
+                let new_fields = claim_fields_at(&root, &after_ref, &new_inst, path);
+                let claim_delta =
+                    count_claim_changes(&old_yaml, &old_fields, &new_yaml, &new_fields);
                 let note = if claim_delta == 0 {
                     "modified".to_string()
                 } else if claim_delta == 1 {
@@ -296,30 +300,81 @@ fn edge_line(sigil: char, source: &str, link: &CorpusLink, tag: &str) -> String 
     format!("{sigil} edge  {source} →[{rel}]→ {dst:<40}  [{tag}]")
 }
 
-/// Claim-tagged lines that appeared or disappeared between two revisions of one node.
+/// The claim fields the node's class declared at `git_ref`, read from that revision's
+/// `<class>.ont.yml`.
 ///
-/// Each side is read through [`crate::findings::mask`] (#2374). A record's `detail` is the
-/// gate's sentence about the node or a reader's doubt about it, and lint's own sentences name
-/// tags: `local-citation-tag-drift` says "at [verified] and this corpus holds that span at
-/// [open]". Unmasked, the commit `propose` drafts to record that finding read as a claim the
-/// node had changed, and the commit closing it as a second one.
+/// The class is the node's declared `class:`, then its directory, as `lint history` resolves
+/// it (`read_open`). Each side reads its own revision's ontology, so a class that declared a
+/// `type: claim` property between the two refs is read as each side declared it. A class file
+/// that is absent at that ref declares nothing, the degrade [`parse_inst`] already documents.
+fn claim_fields_at(root: &Path, git_ref: &str, inst: &CorpusInstance, path: &Path) -> Vec<String> {
+    let class = inst
+        .class
+        .clone()
+        .unwrap_or_else(|| crate::paths::class_of_path(path));
+    let rel = format!(".yidam/corpus/{class}.ont.yml");
+    let Some(text) = git_show(root, git_ref, Path::new(&rel)) else {
+        return Vec::new();
+    };
+    let parsed = crate::corpus::Class::parse(rel, text);
+    crate::claims::ClaimFields::from_classes([&parsed])
+        .for_class(&class)
+        .to_vec()
+}
+
+/// How many claims were added, removed or retagged between two revisions of one node (#2379).
 ///
-/// Masked and not routed through [`crate::claims::count_in_node`]: that returns how many
-/// claims a node holds at each standing, and this number is how many tagged lines differ. A
-/// claim reworded at the same standing moves this and leaves those totals where they were.
-fn count_claim_changes(old: &str, new: &str) -> usize {
-    fn extract(text: &str) -> HashSet<&str> {
-        text.lines()
-            .map(|l| l.trim())
-            .filter(|l| {
-                l.contains("[verified]") || l.contains("[inference]") || l.contains("[open]")
-            })
-            .collect()
+/// Both sides are read by [`crate::claims::claims_in_node`], the reader `status`, `claims` and
+/// the agent surface share. It masks the `links:` block, whose `claim_tag`s are the edges'
+/// claims, and the `yidam:` block, whose finding records name tags in the gate's sentences
+/// (#2374). It also reads scoped tags, and it does not count a tag that is named rather than
+/// made or one inside a fenced block.
+///
+/// Claims are paired by where they sit and their text; what is compared is the tag: standing,
+/// qualifier and unanswerable reason. A retag is one change. A claim reworded is one claim gone
+/// and one come, so it is two: the text is the claim's identity, and nothing else pairs them.
+fn count_claim_changes(
+    old: &str,
+    old_fields: &[String],
+    new: &str,
+    new_fields: &[String],
+) -> usize {
+    use crate::claims::{ClaimScope, ServedClaim};
+    use std::collections::BTreeMap;
+
+    type Key = (ClaimScope, Option<String>, String);
+    type Tag = (&'static str, Option<String>, Option<&'static str>);
+
+    fn by_text(claims: Vec<ServedClaim>) -> BTreeMap<Key, Vec<Tag>> {
+        let mut out: BTreeMap<Key, Vec<Tag>> = BTreeMap::new();
+        for c in claims {
+            out.entry((c.scope, c.property, c.text)).or_default().push((
+                c.standing,
+                c.qualifier,
+                c.unanswerable,
+            ));
+        }
+        out
     }
-    let (old, new) = (crate::findings::mask(old), crate::findings::mask(new));
-    let old_claims = extract(&old);
-    let new_claims = extract(&new);
-    old_claims.symmetric_difference(&new_claims).count()
+
+    let old = by_text(crate::claims::claims_in_node(old, old_fields));
+    let mut new = by_text(crate::claims::claims_in_node(new, new_fields));
+    let mut changed = 0;
+    for (key, before) in old {
+        let after = new.remove(&key).unwrap_or_default();
+        // The tags both sides hold are the claims that did not change; of the rest, a pair of
+        // one gone and one come is a retag and counts once.
+        let mut unmatched = after.clone();
+        let mut kept = 0;
+        for tag in &before {
+            if let Some(i) = unmatched.iter().position(|t| t == tag) {
+                unmatched.swap_remove(i);
+                kept += 1;
+            }
+        }
+        changed += before.len().max(after.len()) - kept;
+    }
+    changed + new.values().map(Vec::len).sum::<usize>()
 }
 
 /// `yidam diff`'s arguments (#1629).
@@ -391,25 +446,121 @@ mod record_tests {
     /// The sentence `local-citation-tag-drift` writes, which `propose` records as it stands.
     const GATE: &str = "cites `observation/example` at [verified] and this corpus holds that span at [open] — the citation is a claim about a node in the same tree";
 
+    fn changes(old: &str, new: &str) -> usize {
+        count_claim_changes(old, &[], new, &[])
+    }
+
     #[test]
     fn opening_or_closing_a_record_changes_no_claim() {
         for detail in [LOADED, GATE] {
             let carried = carrying(NODE, detail);
-            assert_eq!(count_claim_changes(NODE, &carried), 0, "{detail:?}");
-            assert_eq!(count_claim_changes(&carried, NODE), 0, "{detail:?}");
+            assert_eq!(changes(NODE, &carried), 0, "{detail:?}");
+            assert_eq!(changes(&carried, NODE), 0, "{detail:?}");
         }
     }
 
-    /// The node's own claim is counted as it was with a record beside it, on either side: a
-    /// retagged line is one line gone and one line come.
+    /// The node's own claim is counted as it was with a record beside it, on either side.
     #[test]
     fn a_claim_changed_beside_a_record_counts_as_it_did() {
         let retagged = NODE.replace("[inference]", "[verified]");
-        assert_eq!(count_claim_changes(NODE, &retagged), 2);
+        assert_eq!(changes(NODE, &retagged), 1);
         assert_eq!(
-            count_claim_changes(&carrying(NODE, LOADED), &carrying(&retagged, LOADED)),
-            2
+            changes(&carrying(NODE, LOADED), &carrying(&retagged, LOADED)),
+            1
         );
-        assert_eq!(count_claim_changes(NODE, &carrying(&retagged, LOADED)), 2);
+        assert_eq!(changes(NODE, &carrying(&retagged, LOADED)), 1);
+    }
+}
+
+/// `claims_changed` counts the claims the shared reader serves, paired by text (#2379).
+#[cfg(test)]
+mod claim_tests {
+    use super::count_claim_changes;
+
+    /// A node whose description holds `prose`, with one link.
+    fn node(prose: &str) -> String {
+        format!(
+            "class: concept\nlabel: Canyon\ndescription: |\n  {prose}\nlinks:\n  - target: ../concept.ont.yml\n    relationship: instance-of\n"
+        )
+    }
+
+    fn changes(old: &str, new: &str) -> usize {
+        count_claim_changes(old, &[], new, &[])
+    }
+
+    const BASE: &str = "It measures flow. [inference]";
+
+    #[test]
+    fn a_retag_is_one_change() {
+        let from = node(BASE);
+        let to = node("It measures flow. [verified]");
+        assert_eq!(changes(&from, &to), 1);
+        assert_eq!(changes(&to, &from), 1);
+    }
+
+    #[test]
+    fn a_scoped_tag_gained_or_changed_is_one_change() {
+        let open = node("Flow is gauged. [open]");
+        let superseded = node("Flow is gauged. [open — unanswerable: superseded]");
+        assert_eq!(changes(&open, &superseded), 1);
+
+        let bare = node("Flow is gauged. [verified]");
+        let cited = node("Flow is gauged. [verified — Pearl 2009]");
+        assert_eq!(changes(&bare, &cited), 1);
+    }
+
+    #[test]
+    fn an_edge_claim_tag_is_not_the_nodes_claim() {
+        let plain = node(BASE);
+        let tagged = format!("{plain}    claim_tag: \"[open]\"\n");
+        assert_eq!(changes(&plain, &tagged), 0);
+    }
+
+    #[test]
+    fn a_named_tag_or_one_in_a_fence_is_no_claim() {
+        let plain = node(BASE);
+        for prose in [
+            "It measures flow. [inference] This claim is not `[verified]`.",
+            "It measures flow. [inference]\n  ```\n  Flow is gauged. [open]\n  ```",
+        ] {
+            assert_eq!(changes(&plain, &node(prose)), 0, "{prose:?}");
+        }
+    }
+
+    #[test]
+    fn a_claim_added_or_removed_is_one_change() {
+        let one = node(BASE);
+        let two = node("It measures flow. [inference] It reports daily. [verified]");
+        assert_eq!(changes(&one, &two), 1);
+        assert_eq!(changes(&two, &one), 1);
+    }
+
+    #[test]
+    fn a_sentence_written_twice_is_two_claims() {
+        let one = node(BASE);
+        let twice = node("It measures flow. [inference] It measures flow. [inference]");
+        assert_eq!(changes(&one, &twice), 1);
+    }
+
+    #[test]
+    fn a_reworded_claim_is_one_gone_and_one_come() {
+        let from = node(BASE);
+        let to = node("It gauges flow. [inference]");
+        assert_eq!(changes(&from, &to), 2);
+    }
+
+    #[test]
+    fn a_declared_claim_property_retagged_is_one_change() {
+        let fields = ["claim_tag".to_string()];
+        let at =
+            |tag: &str| format!("class: lead\nlabel: A lead\nproperties:\n  claim_tag: {tag}\n");
+        assert_eq!(
+            count_claim_changes(&at("open"), &fields, &at("verified"), &fields),
+            1
+        );
+        assert_eq!(
+            count_claim_changes(&at("open"), &fields, &at("open"), &fields),
+            0
+        );
     }
 }

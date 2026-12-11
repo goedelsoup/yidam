@@ -1165,7 +1165,7 @@ fn mask_around_links(text: &str, blank_inside: bool) -> String {
 // The invariant is asserted rather than assumed — see `served_claims_match_the_count`.
 
 /// Where a served claim was found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ClaimScope {
     /// A tagged statement in the node's prose or in a property value.
