@@ -419,10 +419,18 @@ fn an_agents_md_with_no_routes_block_is_reported_with_the_migration() {
 }
 
 /// Before a re-vendor there are no routes to migrate to, and the remedy says to fetch them first.
+///
+/// The task layer is written because the remedy names its task: a repository without one is
+/// what `yidam init` leaves, and there `routes` skips rather than naming a task it lacks (#2280).
 #[test]
 fn a_routes_warning_before_a_revendor_names_the_revendor_first() {
     let tmp = fixture();
     std::fs::write(tmp.path().join("AGENTS.md"), "# Agents\n").unwrap();
+    std::fs::write(
+        tmp.path().join("mise.yidam.toml"),
+        "[tasks.yidam-vendor-update]\n",
+    )
+    .unwrap();
     let r = run(tmp.path(), &["doctor", "--format", "json"]);
     let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("doctor emits JSON");
     let c = check(&v, "routes");
