@@ -123,6 +123,12 @@ It gives you the MCP server and nothing else. If you want to *run* `yidam` — `
 `propose` — you want one of the channels above as well. [Connecting an
 agent](mcp-server.md#claude-desktop-as-a-bundle) has the rest.
 
+## Claude Code, as a plugin
+
+The Claude Code plugin registers the MCP server and adds the skills. It carries no binary, so
+it needs `yidam` installed from one of the channels above. The two install lines are in
+[Connecting an agent](mcp-server.md#claude-code-as-a-plugin).
+
 ## From source
 
 ```sh
