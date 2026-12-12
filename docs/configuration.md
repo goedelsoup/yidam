@@ -1312,11 +1312,17 @@ it once, on the node whose path sorts first. A node that links to itself is a se
 symmetric relationship, written at both ends, loops by design and does not declare it. `false`
 and absent check nothing. See RFC-0089.
 
+**`acyclic: <group>` walks several relationships as one order.** `requires` and `builds-on`
+may both mean "taken first". When both write `acyclic: prerequisite`, a loop through the two is
+one `edge-cycle` finding, and it names both. A group name is kebab-case. `true` is a group of
+one, so two relationships that each say `true` are still walked apart. A relationship and its
+inverse loop by construction, so never put the two in one group. See the amendment to RFC-0089.
+
 **Both are read back as written.** `yidam graph --format json` gives each class a `metrics`
 list and each edge its `cardinality`. A metric is listed when it has a name, valid or not. It
 carries the `unit` of the property its `over` names, except on a `count`. The MCP tool
-`licensed_edges` gives each edge its `cardinality` too. Both carry `acyclic: true` where it is
-declared. A class that declares neither reads as
+`licensed_edges` gives each edge its `cardinality` too. Both carry `acyclic` where it is
+declared: `true`, or the group's name. A class that declares neither reads as
 before: the keys are omitted, not empty.
 
 **Each declaration reads its `review` from git history.** `licensed_edges` edges carry it. So do
