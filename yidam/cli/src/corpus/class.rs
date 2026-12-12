@@ -405,19 +405,43 @@ pub struct ClassEdge {
     /// for `edge-cardinality-invalid` to report. [`Class::edge_groups`] judges it.
     #[serde(default)]
     pub cardinality: Option<yidam_core::yaml::Value>,
-    /// `acyclic:` as written (RFC-0089). Kept raw for the reason `cardinality` is: only a
-    /// boolean `true` declares the relationship loop-free, and [`ClassEdge::declares_acyclic`]
-    /// is the one place that says so.
+    /// `acyclic:` as written (RFC-0089). Kept raw for the reason `cardinality` is: a boolean
+    /// `true` and a group name both declare the relationship loop-free, a strictly typed field
+    /// would refuse one of them or a malformed value with the whole header, and
+    /// [`ClassEdge::acyclic_declared`] is the one place that reads it.
     #[serde(default)]
     pub acyclic: Option<yidam_core::yaml::Value>,
 }
 
+/// How one edge entry declares its relationship loop-free (RFC-0089, amended by #2382).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Acyclic<'a> {
+    /// `acyclic: true`: the relationship is walked alone, as a group of one.
+    Alone,
+    /// `acyclic: <group>`: walked as one order with every relationship naming the same group.
+    Group(&'a str),
+}
+
 impl ClassEdge {
-    /// Whether this entry declares its relationship loop-free: `acyclic: true` and nothing
-    /// else. `false`, absence and a value that is not a boolean are unchecked, as the SDKs
-    /// read them (RFC-0089 §1).
+    /// How this entry declares its relationship loop-free, or `None` when it does not:
+    /// `true` is [`Acyclic::Alone`], and a string [`yidam_core::ontology::is_acyclic_group`]
+    /// accepts is [`Acyclic::Group`]. `false`, absence and every other value are unchecked, as
+    /// the SDKs read them (RFC-0089 §1).
+    pub fn acyclic_declared(&self) -> Option<Acyclic<'_>> {
+        match &self.acyclic {
+            Some(yidam_core::yaml::Value::Bool(true)) => Some(Acyclic::Alone),
+            Some(yidam_core::yaml::Value::String(s))
+                if yidam_core::ontology::is_acyclic_group(s) =>
+            {
+                Some(Acyclic::Group(s))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether this entry declares its relationship loop-free, by `true` or by a group.
     pub fn declares_acyclic(&self) -> bool {
-        matches!(self.acyclic, Some(yidam_core::yaml::Value::Bool(true)))
+        self.acyclic_declared().is_some()
     }
 }
 /// One class's edge declarations, which is all the source-class derivation reads.

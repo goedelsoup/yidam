@@ -538,15 +538,25 @@ pub fn corpus_ontology_schema() -> Value {
                                             group that disagrees. Absent bounds nothing."
                         },
                         "acyclic": {
-                            "type": "boolean",
+                            "oneOf": [
+                                { "type": "boolean" },
+                                {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                                    "not": { "enum": ["true", "false"] }
+                                }
+                            ],
                             "description": "`true` declares that following this relationship \
                                             never comes back to the node it left (RFC-0089). \
                                             `edge-cycle` reports, once each, every set of \
                                             nodes that reach one another by it. One entry \
                                             declaring it covers the whole relationship in \
-                                            that direction. `false` or absent checks nothing; \
-                                            a symmetric relationship, written at both ends, \
-                                            does not declare it."
+                                            that direction. A kebab-case group name in place \
+                                            of `true` walks every relationship naming that \
+                                            group as one order, so a loop through two of \
+                                            them is reported too (#2382). `false` or absent \
+                                            checks nothing; a symmetric relationship, written \
+                                            at both ends, does not declare it."
                         },
                         "description": non_empty_string()
                     },

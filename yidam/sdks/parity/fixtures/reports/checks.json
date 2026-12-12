@@ -101,7 +101,7 @@
   },
   {
     "id": "edge-cycle",
-    "rationale": "A class that declares `acyclic: true` on a relationship has said that following it never comes back: a prerequisite nobody can start, an amendment with no current wording or a part that contains itself is what a loop means there. The links walked are those written by an instance whose class declares the relationship `out` acyclic, or reaching one whose class declares it `in` acyclic. Each set of nodes that reach one another is reported once, on the node whose path sorts first, naming every node and one loop; a node linking to itself is a set of one (RFC-0089)."
+    "rationale": "A class that declares `acyclic: true` on a relationship has said that following it never comes back: a prerequisite nobody can start, an amendment with no current wording or a part that contains itself is what a loop means there. The links walked are those written by an instance whose class declares the relationship `out` acyclic, or reaching one whose class declares it `in` acyclic. Relationships that name one acyclic group, as `acyclic: <group>`, are walked together as one order. Each set of nodes that reach one another is reported once, on the node whose path sorts first, naming every node, every relationship and one loop; a node linking to itself is a set of one (RFC-0089)."
   },
   {
     "id": "interval-overlap",
