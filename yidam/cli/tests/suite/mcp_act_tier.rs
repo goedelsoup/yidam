@@ -65,7 +65,7 @@ fn copy_dir(from: &Path, to: &Path) {
 /// `retrieved:`/`ttl_days:` pair on its one catalog entry that puts the source past its TTL,
 /// because the shipped entry is not expired and a demonstration of discharging a clock needs a
 /// clock that is due. Neither is a change to the example on disk.
-fn stage_streamflow() -> tempfile::TempDir {
+pub(crate) fn stage_streamflow() -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     copy_dir(&repo_root().join("examples/streamflow"), root);

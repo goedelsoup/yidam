@@ -1178,3 +1178,94 @@ fn an_unreachable_key_set_refuses_to_start() {
         "the refusal must name the key set:\n{err}"
     );
 }
+
+/// The write tier over HTTP: a loopback server on a corpus that declares `act` lists
+/// `propose`, and a `tools/call propose` writes the branch its answer names (#2204).
+///
+/// The tool code is shared with stdio, where `mcp_act_tier.rs` drives it. What is not shared
+/// is the part this holds: the capability block computed from the bind address, and the
+/// per-request dispatch. Without it, the only HTTP tests of `act` are its refusals, and a change
+/// that broke the write here, or dropped the tool from this transport's `tools/list`, would
+/// fail nothing.
+///
+/// The corpus is `mcp_act_tier.rs`'s staged streamflow, with `[serve] act = true` and a catalog
+/// entry past its TTL, so `propose` has something to draft. Its committer is the identity that
+/// staging configured in the checkout.
+#[test]
+fn a_loopback_server_that_declares_act_proposes_and_the_branch_it_names_exists() {
+    let repo = crate::mcp_act_tier::stage_streamflow();
+    let root = repo.path();
+    let checkout_email = common::git::out(root, &["config", "user.email"]);
+    let server = start(root, &[]);
+
+    let (status, body) = rpc(
+        &server.addr,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}),
+    );
+    assert_eq!(status, 200, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        v["result"]["capabilities"]["yidam"]["act"], true,
+        "a loopback bind on a corpus that declares `act` withheld the tier: {v}\n{}",
+        server.banner
+    );
+
+    let (status, body) = rpc(
+        &server.addr,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
+    );
+    assert_eq!(status, 200, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    let names: Vec<&str> = v["result"]["tools"]
+        .as_array()
+        .expect("a tool array")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"propose"),
+        "`propose` missing from the HTTP tools/list: {names:?}"
+    );
+
+    let (status, body) = rpc(
+        &server.addr,
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call",
+               "params":{"name":"propose","arguments":{}}}),
+    );
+    assert_eq!(status, 200, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert!(v.get("error").is_none(), "propose: {v}");
+    let text = v["result"]["content"][0]["text"].as_str().expect("text");
+    assert_ne!(
+        v["result"]["isError"].as_bool(),
+        Some(true),
+        "propose errored: {text}"
+    );
+    let proposed: Value = serde_json::from_str(text).expect("the answer is JSON");
+    let branch = proposed["branch"]
+        .as_str()
+        .unwrap_or_else(|| panic!("the answer names no branch: {proposed}"));
+    assert!(
+        branch.starts_with("propose/"),
+        "the write landed outside `propose/*`: {branch}"
+    );
+
+    assert!(
+        common::git::succeeded(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{branch}")
+            ]
+        ),
+        "the answer names {branch}, and the corpus repository has no such ref"
+    );
+    let committer = common::git::out(root, &["log", "-1", "--format=%ce", branch]);
+    assert_eq!(
+        committer.trim(),
+        checkout_email.trim(),
+        "the commit on {branch} is not committed by the checkout's identity"
+    );
+}
