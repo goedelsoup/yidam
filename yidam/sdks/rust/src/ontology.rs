@@ -257,14 +257,21 @@ pub struct OntologyEdge {
 }
 
 /// Whether `acyclic:` written as this string names an acyclic group (RFC-0089, amended by
-/// #2382): a slug, as [`crate::uri::is_slug`] reads one, other than `true` and `false`.
+/// #2382): a slug, as [`crate::uri::is_slug`] reads one, other than a word some YAML reader
+/// takes for a boolean.
 ///
 /// A quoted `"true"` is a boolean written as a string, a slip rather than a group, so it reads
-/// as absent as it always has. So does an empty string or one with a space or a capital: the
-/// editor schema underlines each where it is written.
+/// as absent as it always has. So do `y`, `n`, `yes`, `no`, `on` and `off`: YAML 1.1, which
+/// the Python SDK's reader speaks, reads them as booleans, so `acyclic: no` would otherwise
+/// declare a group here and nothing there. An empty string, or one with a space or a capital,
+/// reads as absent too: the editor schema underlines each where it is written.
 pub fn is_acyclic_group(s: &str) -> bool {
-    crate::uri::is_slug(s) && s != "true" && s != "false"
+    crate::uri::is_slug(s) && !NOT_GROUP_NAMES.contains(&s)
 }
+
+/// The slugs `acyclic:` never reads as a group name: the words a YAML reader may take for a
+/// boolean (#2382).
+const NOT_GROUP_NAMES: [&str; 8] = ["true", "false", "y", "n", "yes", "no", "on", "off"];
 
 /// Classes the ontology says nothing points at.
 ///
@@ -930,5 +937,25 @@ mod parse_class_tests {
         for s in ["", "true", "false", "Order", "an order", "-order"] {
             assert!(!is_acyclic_group(s), "{s:?}");
         }
+    }
+
+    /// A word YAML 1.1 reads as a boolean is no group name: `acyclic: no` must not declare a
+    /// group where the Python reader sees `false` (#2382).
+    #[test]
+    fn a_yaml_boolean_word_names_no_acyclic_group() {
+        for s in ["y", "n", "yes", "no", "on", "off"] {
+            assert!(!is_acyclic_group(s), "{s:?}");
+        }
+        let class = parse_class(
+            "unit",
+            "edges:\n  - relationship: requires\n    target: unit\n    acyclic: no\n  \
+             - relationship: amends\n    target: unit\n    acyclic: off\n  \
+             - relationship: cites\n    target: unit\n    acyclic: yes\n",
+        )
+        .unwrap();
+        assert!(class
+            .edges
+            .iter()
+            .all(|e| !e.acyclic && e.acyclic_group.is_empty()));
     }
 }

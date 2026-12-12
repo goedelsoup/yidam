@@ -94,13 +94,20 @@ class OntologyEdge:
     acyclic_group: str = ""
 
 
+#: The slugs ``acyclic:`` never reads as a group name: the words a YAML reader may take for a
+#: boolean (#2382).
+_NOT_GROUP_NAMES = frozenset({"true", "false", "y", "n", "yes", "no", "on", "off"})
+
+
 def is_acyclic_group(s: str) -> bool:
     """Whether ``acyclic:`` written as this string names an acyclic group (#2382).
 
-    A slug, as :func:`yidam_core.uri.is_slug` reads one, other than ``true`` and ``false``: a
-    quoted ``"true"`` is a boolean written as a string, and reads as absent as it always has.
+    A slug, as :func:`yidam_core.uri.is_slug` reads one, other than a word some YAML reader
+    takes for a boolean. A quoted ``"true"`` reads as absent as it always has, and so do
+    ``y``, ``n``, ``yes``, ``no``, ``on`` and ``off``, which this reader takes for booleans
+    and the Rust and TypeScript readers take for strings.
     """
-    return is_slug(s) and s not in ("true", "false")
+    return is_slug(s) and s not in _NOT_GROUP_NAMES
 
 
 def _acyclic_group(value: Any) -> str:

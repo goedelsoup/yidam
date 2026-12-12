@@ -633,6 +633,18 @@ mod tests {
         }
     }
 
+    /// A word YAML 1.1 reads as a boolean names no group: `acyclic: no` on both
+    /// relationships declares nothing, so their loop is not walked (#2382).
+    #[test]
+    fn a_yaml_boolean_word_names_no_group() {
+        for value in ["no", "off", "yes", "on", "y", "n"] {
+            assert!(
+                found(&across_two(), &two_orders(value, value)).is_empty(),
+                "{value}"
+            );
+        }
+    }
+
     /// Two groups sharing a relationship are one order: `requires` is in both, so a loop by
     /// `builds-on` and `amends` through it is walked as one.
     #[test]

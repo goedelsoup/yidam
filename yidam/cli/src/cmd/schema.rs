@@ -543,7 +543,7 @@ pub fn corpus_ontology_schema() -> Value {
                                 {
                                     "type": "string",
                                     "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-                                    "not": { "enum": ["true", "false"] }
+                                    "not": { "enum": ["true", "false", "y", "n", "yes", "no", "on", "off"] }
                                 }
                             ],
                             "description": "`true` declares that following this relationship \

@@ -1,5 +1,5 @@
 function = "compile_class_schema"
-description = "An edge that names an acyclic group with a slug carries the name as its `acyclic` on its `x-yidam-edges` entry, beside one that says `true`. An empty string, a quoted `\"false\"` and a phrase that is not a slug name no group and publish no key (RFC-0089, amended by #2382)"
+description = "An edge that names an acyclic group with a slug carries the name as its `acyclic` on its `x-yidam-edges` entry, beside one that says `true`. An empty string, a quoted `\"false\"`, an unquoted `no` (a YAML 1.1 boolean) and a phrase that is not a slug name no group and publish no key (RFC-0089, amended by #2382)"
 
 [input]
 name = "unit"
@@ -29,6 +29,10 @@ edges:
     target: memo
     direction: out
     acyclic: Prerequisite Order
+  - relationship: supersedes
+    target: unit
+    direction: out
+    acyclic: no
 """
 
 [expected]
@@ -48,7 +52,8 @@ schema = """
     { "relationship": "part-of", "target": "course", "direction": "out", "acyclic": true },
     { "relationship": "amends", "target": "unit", "direction": "out" },
     { "relationship": "cites", "target": "source", "direction": "out" },
-    { "relationship": "notes", "target": "memo", "direction": "out" }
+    { "relationship": "notes", "target": "memo", "direction": "out" },
+    { "relationship": "supersedes", "target": "unit", "direction": "out" }
   ]
 }
 """

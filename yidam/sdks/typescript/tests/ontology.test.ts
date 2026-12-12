@@ -182,4 +182,31 @@ describe('parseClass metrics and cardinality', () => {
       expect(isAcyclicGroup(s)).toBe(false)
     }
   })
+
+  it('reads no YAML boolean word as an acyclic group (#2382)', () => {
+    for (const s of ['y', 'n', 'yes', 'no', 'on', 'off']) {
+      expect(isAcyclicGroup(s)).toBe(false)
+    }
+    const cls = parseClass(
+      'unit',
+      [
+        'edges:',
+        '  - relationship: requires',
+        '    target: unit',
+        '    acyclic: no',
+        '  - relationship: amends',
+        '    target: unit',
+        '    acyclic: off',
+        '  - relationship: cites',
+        '    target: unit',
+        '    acyclic: yes',
+        '',
+      ].join('\n'),
+    )
+    expect(cls.edges.map((e) => [e.acyclic, e.acyclic_group])).toEqual([
+      [false, ''],
+      [false, ''],
+      [false, ''],
+    ])
+  })
 })

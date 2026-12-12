@@ -221,8 +221,9 @@ edges:
 
 **2. What a group name is.** A group name is a kebab-case slug, as `is_slug` in each SDK reads
 one: lowercase letters and digits joined by single hyphens. `true` and `false` written as
-strings are not group names. They read as absent, as a quoted `"true"` always has. An empty
-string is not a slug, so it reads as absent too. So does a phrase with a space or a capital.
+strings are not group names. They read as absent, as a quoted `"true"` always has. Nor are `y`,
+`n`, `yes`, `no`, `on` and `off`, which YAML 1.1 reads as booleans, so `acyclic: no` declares
+nothing in every SDK. An empty string is not a slug, so it reads as absent too. So does a phrase with a space or a capital.
 The editor schema states the same rule, so it underlines such a value where it is written.
 
 **3. What is walked together.** Every relationship that names one group is walked as one

@@ -174,3 +174,23 @@ def test_an_edge_names_an_acyclic_group_with_a_slug() -> None:
     assert is_acyclic_group("prerequisite-order")
     for s in ["", "true", "false", "Order", "an order", "-order"]:
         assert not is_acyclic_group(s), s
+
+
+def test_a_yaml_boolean_word_names_no_acyclic_group() -> None:
+    """``acyclic: no`` must not declare a group where another reader sees ``false`` (#2382)."""
+    for s in ["y", "n", "yes", "no", "on", "off"]:
+        assert not is_acyclic_group(s), s
+    cls = parse_class(
+        "unit",
+        "edges:\n"
+        "  - relationship: requires\n"
+        "    target: unit\n"
+        "    acyclic: 'no'\n"
+        "  - relationship: amends\n"
+        "    target: unit\n"
+        "    acyclic: 'off'\n"
+        "  - relationship: cites\n"
+        "    target: unit\n"
+        "    acyclic: 'yes'\n",
+    )
+    assert [(e.acyclic, e.acyclic_group) for e in cls.edges] == [(False, "")] * 3

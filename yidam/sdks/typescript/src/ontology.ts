@@ -83,12 +83,19 @@ export interface OntologyEdge {
 }
 
 /**
+ * The slugs `acyclic:` never reads as a group name: the words a YAML reader may take for a
+ * boolean (#2382).
+ */
+const NOT_GROUP_NAMES = new Set(['true', 'false', 'y', 'n', 'yes', 'no', 'on', 'off'])
+
+/**
  * Whether `acyclic:` written as this string names an acyclic group (#2382): a slug, as
- * `isSlug` reads one, other than `true` and `false`. A quoted `"true"` is a boolean written as
- * a string, and reads as absent as it always has.
+ * `isSlug` reads one, other than a word some YAML reader takes for a boolean. A quoted
+ * `"true"` reads as absent as it always has, and so do `y`, `n`, `yes`, `no`, `on` and `off`,
+ * which YAML 1.1 (the Python SDK's reader) takes for booleans.
  */
 export function isAcyclicGroup(s: string): boolean {
-  return isSlug(s) && s !== 'true' && s !== 'false'
+  return isSlug(s) && !NOT_GROUP_NAMES.has(s)
 }
 
 const acyclicGroup = (v: unknown): string =>
