@@ -66,7 +66,7 @@ pub(crate) struct ServerState {
     ///
     /// **Configuration, never inference.** Read from `[serve] act` in the corpus's own
     /// `.yidam/config.toml`; a server that could write and was not told to declares false.
-    /// See [`act_declared`] for the three clauses that must hold before a `true` here is
+    /// See [`act_declared`] for the four clauses of RFC-0029 that must hold before a `true` here is
     /// honoured, and for what a server does when one does not.
     pub act: bool,
     /// Why `act` is false on a server whose corpus asked for it conditionally, or `None` —
@@ -1259,7 +1259,8 @@ pub struct ServeArgs {
     /// Serve MCP over HTTP instead of stdio — the remote agent surface (#423).
     ///
     /// Every platform that reaches a corpus by URL needs this; none of them can spawn a
-    /// subprocess on someone else's machine. Read-only and one corpus. With no token it
+    /// subprocess on someone else's machine. It serves the tiers the server declares; `act`
+    /// needs RFC-0029's conditions, loopback bind among them. One corpus. With no token it
     /// authenticates nobody; set YIDAM_SERVE_TOKEN or `--token-file` to require one.
     #[cfg(feature = "serve-http")]
     #[arg(long, requires = "mcp")]

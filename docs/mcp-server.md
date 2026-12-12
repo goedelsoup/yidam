@@ -264,7 +264,9 @@ many words.
 **It is the same server.** The same code the stdio transport calls produces the tools, the
 capability block, and the `absence` and `degraded` fields. Only the framing differs.
 
-**Read-only, one corpus, and by default it authenticates nobody.** The defaults reflect that:
+**One corpus, the tiers the server declares, and by default it authenticates nobody.** The `act`
+tier needs [more than a declaration](#two-tools-that-write-and-one-that-does-not-behind-a-declaration):
+a loopback bind is among the conditions. The defaults reflect that:
 
 | | |
 |---|---|
