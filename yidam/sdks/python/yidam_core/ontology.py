@@ -18,6 +18,8 @@ from typing import Any
 
 import yaml
 
+from .uri import is_slug
+
 #: The types an ``items:`` may name, and a record field may have (RFC-0050). ``list`` is
 #: out because no corpus nests one; ``quotation`` because it already takes a list of itself.
 LIST_ITEM_TYPES = ("string", "text", "ref", "date", "number", "claim")
@@ -83,8 +85,33 @@ class OntologyEdge:
     #: is ``lint``'s.
     cardinality: str = ""
     #: Whether following this relationship is declared never to come back to the node it
-    #: left (RFC-0089). ``True`` only when the edge writes ``acyclic: true``.
+    #: left (RFC-0089). ``True`` when the edge writes ``acyclic: true`` or names an acyclic
+    #: group.
     acyclic: bool = False
+    #: The acyclic group the edge names, as ``acyclic: <group>`` writes it, or empty when it
+    #: writes ``true`` or declares nothing (RFC-0089, amended by #2382). Every relationship
+    #: naming one group is walked as one order; ``true`` is a group of one.
+    acyclic_group: str = ""
+
+
+#: The slugs ``acyclic:`` never reads as a group name: the words a YAML reader may take for a
+#: boolean (#2382).
+_NOT_GROUP_NAMES = frozenset({"true", "false", "y", "n", "yes", "no", "on", "off"})
+
+
+def is_acyclic_group(s: str) -> bool:
+    """Whether ``acyclic:`` written as this string names an acyclic group (#2382).
+
+    A slug, as :func:`yidam_core.uri.is_slug` reads one, other than a word some YAML reader
+    takes for a boolean. A quoted ``"true"`` reads as absent as it always has, and so do
+    ``y``, ``n``, ``yes``, ``no``, ``on`` and ``off``, which this reader takes for booleans
+    and the Rust and TypeScript readers take for strings.
+    """
+    return is_slug(s) and s not in _NOT_GROUP_NAMES
+
+
+def _acyclic_group(value: Any) -> str:
+    return value if isinstance(value, str) and is_acyclic_group(value) else ""
 
 
 @dataclass
@@ -254,7 +281,8 @@ def parse_class(name: str, content: str) -> OntologyClass:
                 direction=_str(e.get("direction")),
                 description=_str(e.get("description")),
                 cardinality=_str(e.get("cardinality")),
-                acyclic=e.get("acyclic") is True,
+                acyclic=e.get("acyclic") is True or _acyclic_group(e.get("acyclic")) != "",
+                acyclic_group=_acyclic_group(e.get("acyclic")),
             )
             for e in _mappings(doc.get("edges"))
         ],
@@ -414,8 +442,13 @@ def compile_class_schema(cls: OntologyClass) -> dict[str, Any]:
                 "direction": e.direction,
                 # Only when declared, so a class written before RFC-0072 compiles unchanged.
                 **({"cardinality": e.cardinality} if e.cardinality else {}),
-                # The same for a declared loop-free relationship (RFC-0089 §2).
-                **({"acyclic": True} if e.acyclic else {}),
+                # The same for a declared loop-free relationship (RFC-0089 §2): the group it
+                # names, or ``true`` when it names none (#2382).
+                **(
+                    {"acyclic": e.acyclic_group}
+                    if e.acyclic_group
+                    else ({"acyclic": True} if e.acyclic else {})
+                ),
             }
             for e in cls.edges
         ]

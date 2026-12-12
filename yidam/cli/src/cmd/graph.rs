@@ -27,7 +27,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::cmd::review::Review;
-use crate::corpus::{normalize, resolve_target, Corpus, Omission};
+use crate::corpus::{normalize, resolve_target, Acyclic, Corpus, Omission};
 
 /// One declared property, as this report serialises it.
 ///
@@ -130,11 +130,12 @@ pub struct OntEdge {
     /// a class that declares no bound serialises exactly as it did before the key existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cardinality: Option<String>,
-    /// `true` when the edge declares `acyclic: true`, absent otherwise (RFC-0089 §4). Never
-    /// `false`: `false`, absence and a value that is not a boolean all declare nothing, and a
-    /// class declaring nothing serialises as it did before the key existed.
+    /// `true` when the edge declares `acyclic: true`, the group's name when it declares
+    /// `acyclic: <group>`, and absent otherwise (RFC-0089 §4, amended by #2382). Never
+    /// `false`: `false`, absence and any other value all declare nothing, and a class
+    /// declaring nothing serialises as it did before the key existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub acyclic: Option<bool>,
+    pub acyclic: Option<serde_json::Value>,
     /// What history says of this declaration's writer, absent where it cannot say (RFC-0078
     /// §5). Omitted, never null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -480,7 +481,10 @@ fn graph_data_with(read: &Corpus, reviews: &crate::cmd::review::Reviews) -> Grap
                             .and_then(yidam_core::yaml::Value::as_str)
                             .filter(|s| !s.is_empty())
                             .map(str::to_string),
-                        acyclic: e.declares_acyclic().then_some(true),
+                        acyclic: e.acyclic_declared().map(|a| match a {
+                            Acyclic::Alone => serde_json::json!(true),
+                            Acyclic::Group(g) => serde_json::json!(g),
+                        }),
                         review: review
                             .and_then(|r| {
                                 r.edge(&e.relationship, &e.target, e.direction.as_deref())

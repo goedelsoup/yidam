@@ -1,0 +1,16 @@
+{
+  "tool": "licensed_edges",
+  "capability": "ontology",
+  "why": "An edge that names an acyclic group carries the name as its `acyclic`, where an edge declaring `acyclic: true` carries `true` (RFC-0089 §4, amended by #2382). `enables` names `concept-order`, so an agent learns which relationships `edge-cycle` walks as one order before it writes a link that closes a loop through two of them. `supersedes` still carries `true`, and `relates-to` declares nothing and carries no key. The field was a boolean before contract 0.52.0, so a client that read it as one meets a string here.",
+  "call": { "class": "concept" },
+  "expect": {
+    "fields": ["class", "declares_edges", "edges", "note"],
+    "equalsAt": {
+      "edges.0.relationship": "enables",
+      "edges.0.acyclic": "concept-order",
+      "edges.2.relationship": "supersedes",
+      "edges.2.acyclic": true
+    },
+    "absentAt": ["edges.1.acyclic"]
+  }
+}

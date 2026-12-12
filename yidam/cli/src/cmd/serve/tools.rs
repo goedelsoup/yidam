@@ -1884,9 +1884,12 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
             if !e.cardinality.is_empty() {
                 edge["cardinality"] = json!(e.cardinality);
             }
-            // `true` only when the edge declares `acyclic: true`, and absent otherwise, never
-            // `false`, so an edge that declares nothing answers as it did before (RFC-0089 §4).
-            if e.acyclic {
+            // `true` when the edge declares `acyclic: true`, the group's name when it names one
+            // (#2382), and absent otherwise, never `false`, so an edge that declares nothing
+            // answers as it did before (RFC-0089 §4).
+            if !e.acyclic_group.is_empty() {
+                edge["acyclic"] = json!(e.acyclic_group);
+            } else if e.acyclic {
                 edge["acyclic"] = json!(true);
             }
             // Who wrote the declaration, as history reads it (RFC-0078 §5): absent, never null,
@@ -2761,8 +2764,9 @@ mod tests {
         );
     }
 
-    /// RFC-0089 §4: an edge declaring `acyclic: true` says so, and one declaring `false`, a
-    /// value that is not a boolean, or nothing carries no key at all.
+    /// RFC-0089 §4: an edge declaring `acyclic: true` says so, one naming an acyclic group
+    /// carries the name (#2382), and one declaring `false`, a value that is neither, or
+    /// nothing carries no key at all.
     #[test]
     fn licensed_edges_carries_a_declared_acyclic_and_omits_every_other_value() {
         let mut state = test_state();
@@ -2774,7 +2778,9 @@ mod tests {
                  \x20 - relationship: requires\n    target: unit\n    acyclic: true\n\
                  \x20 - relationship: part-of\n    target: course\n    acyclic: false\n\
                  \x20 - relationship: amends\n    target: unit\n    acyclic: \"true\"\n\
-                 \x20 - relationship: cites\n    target: source\n",
+                 \x20 - relationship: cites\n    target: source\n\
+                 \x20 - relationship: builds-on\n    target: unit\n    acyclic: prerequisite\n\
+                 \x20 - relationship: notes\n    target: memo\n    acyclic: \"\"\n",
             )
             .contract(),
         ));
@@ -2785,7 +2791,18 @@ mod tests {
             .iter()
             .map(|e| e.get("acyclic").cloned())
             .collect();
-        assert_eq!(acyclic, [Some(json!(true)), None, None, None], "{r:#}");
+        assert_eq!(
+            acyclic,
+            [
+                Some(json!(true)),
+                None,
+                None,
+                None,
+                Some(json!("prerequisite")),
+                None
+            ],
+            "{r:#}"
+        );
     }
 
     /// A declared class nobody has written into is a statement about the corpus.

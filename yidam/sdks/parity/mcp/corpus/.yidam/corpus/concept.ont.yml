@@ -15,11 +15,14 @@ properties:
 edges:
   # The one declared bound, and `many` so that it bounds nothing an instance here could
   # break: what `licensed_edges` answers with it is a field, not a finding (RFC-0072 §6).
+  # It also names an acyclic group, and its one link closes no loop, so what
+  # `licensed_edges` answers with that is a field too (RFC-0089 §4, amended by #2382).
   - relationship: enables
     target: concept
     direction: out
     description: The source makes the target possible.
     cardinality: many
+    acyclic: concept-order
   - relationship: relates-to
     target: concept
     direction: out

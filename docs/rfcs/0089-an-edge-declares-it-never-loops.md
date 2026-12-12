@@ -20,6 +20,9 @@
     is an added output field, a minor bump from 0.50.0 to 0.51.0 (§4).
   - **The bump.** Minor for the CLI and for each SDK. No authored file has to change, because
     the key is new and optional.
+  - **Amended by #2382.** `acyclic:` may name a group. Parity 0.31.0 to 0.32.0, `yidam-core`
+    0.22.0 to 0.23.0, the other two SDKs 0.18.0 to 0.19.0, and the MCP contract 0.51.0 to
+    0.52.0. See the amendment at the end.
 - **Downstream reference case:**
   - A curriculum whose units declare `requires` between one another, a rulebook whose
     sections declare `amends`, and a parts list whose parts declare `part-of`. Each is one
@@ -152,9 +155,9 @@ The LSP reports `edge-cycle` as a diagnostic, as it reports every lint check.
 - **The warehouse export.** `contract.json` and the TextQL pages carry no `acyclic`. A loop
   changes nothing about how a link table joins. It does change whether a recursive query over
   one terminates, and #2381 asks whether the export should say so.
-- **A loop across relationships.** A loop that goes out by `requires` and back by `part-of` is
-  not reported. Each declaration bounds its own relationship. #2382 asks how two could be
-  declared one order without joining a relationship to its own inverse.
+- **A loop across relationships, unless they are grouped.** A loop that goes out by `requires`
+  and back by `part-of` is reported only when both name one acyclic group. Each `true` still
+  bounds its own relationship. The amendment below records how #2382 settled it.
 - **A topological order.** Nothing lists the order a loop-free relationship implies. A
   curriculum's reading order is not a check, and no query lists it either: RFC-0018 declines
   transitive closure. #2384 asks whether a relationship declared acyclic is reason to revisit
@@ -192,3 +195,79 @@ edge carrying a key named `acyclic` fails validation today and passes after.
    means it only for those, this is the place to narrow it.
 2. **Whether `graph-check` should refuse a loop.** Written: no. `graph-check` holds the
    structure every corpus shares, and this is a bound a class opts into.
+
+## Amendment — relationships that name one group are one order (2026-12-12)
+
+§5 left a loop across relationships unreported, and #2382 asked how to report it. Three
+options were offered: a group named on each edge, a corpus-level list, or declining. The
+first was chosen. This records it.
+
+**1. The declaration.** `acyclic:` accepts `true` or a group name.
+
+```yaml
+name: unit
+edges:
+  - relationship: requires
+    target: unit
+    direction: out
+    acyclic: prerequisite
+  - relationship: builds-on
+    target: unit
+    direction: out
+    acyclic: prerequisite
+```
+
+`false` and an absent key are unchanged. `true` behaves as a group of one, exactly as before.
+
+**2. What a group name is.** A group name is a kebab-case slug, as `is_slug` in each SDK reads
+one: lowercase letters and digits joined by single hyphens. `true` and `false` written as
+strings are not group names. They read as absent, as a quoted `"true"` always has. Nor are `y`,
+`n`, `yes`, `no`, `on` and `off`, which YAML 1.1 reads as booleans, so `acyclic: no` declares
+nothing in every SDK. An empty string is not a slug, so it reads as absent too. So does a phrase with a space or a capital.
+The editor schema states the same rule, so it underlines such a value where it is written.
+
+**3. What is walked together.** Every relationship that names one group is walked as one
+graph. A relationship named in two groups joins them, so groups that share a relationship are
+one order. A relationship declared only `true` is walked alone. So two relationships each
+declared `true` are still walked apart, and every finding from before this amendment stands.
+
+Which links are walked is unchanged from §3. A link is covered by a declaration of its own
+relationship. The group decides only which graph a covered link is walked in.
+
+**4. A group name is not a relationship name.** The two are kept apart. A relationship that
+names a group `requires` joins nothing to the relationship `requires`. That relationship joins
+only by naming the group too. So `requires` declaring `acyclic: requires` is a group of one,
+and reads as `true`. Joining is declared at every member and never inferred.
+
+**5. Why it is declared and not inferred.** The union of every acyclic relationship is wrong.
+A relationship and its inverse, `contains` and `part-of` written from both ends, form a loop
+of two in the union by construction. Each is loop-free alone. So relationships are walked
+together only when each one says so.
+
+**6. What one finding is.** A tangle in a group's graph is one finding, as §3 says of one
+relationship. When its links use one relationship, the message is the one §3 shows. When they
+use two or more, the message names every one of them and the group:
+
+```text
+`builds-on` and `requires` are declared one acyclic group, `prerequisite`, and 2 nodes reach one another by them: `a`, `b`. One loop: `a` → `b` → `a`
+```
+
+**7. What is published.** Each SDK's `OntologyEdge` keeps `acyclic` as a boolean, now true for a
+group as well. It gains `acyclic_group`, the name, empty for `true` and for nothing. Each SDK
+gains `is_acyclic_group`. `x-yidam-edges`, the graph report and `licensed_edges` carry the
+name as the value of `acyclic`, and `true` where the edge says `true`. Each omits the key
+otherwise. A new parity fixture, `an-edge-names-an-acyclic-group.toml`, holds the read. A new
+MCP case, `an-acyclic-group-is-named.json`, holds the field.
+
+**8. Versioning layers touched.**
+
+- **SDKs and parity.** Parity 0.31.0 to 0.32.0. `yidam-core` gains a public field and a public
+  function, so it moves from 0.22.0 to 0.23.0. The TypeScript and Python SDKs move from 0.18.0
+  to 0.19.0.
+- **CLI.** `edge-cycle` walks a group as one graph, and its rationale says so. The editor
+  schema admits a group name.
+- **Reports.** The graph report's edge `acyclic` is a boolean or a string.
+- **MCP contract.** `licensed_edges` may return a string as `acyclic`. A client that read the
+  field as a boolean meets a string, so this is a minor bump, 0.51.0 to 0.52.0.
+- **The bump.** Minor for the CLI and for each SDK. No authored file has to change. Every
+  `acyclic: true` and `acyclic: false` reads as it did.

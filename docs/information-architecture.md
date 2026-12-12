@@ -67,7 +67,7 @@ edges:
     target: <class name>
     direction: out | in
     cardinality: one | zero-or-one | one-or-more | many   # optional
-    acyclic: true              # optional; following it never comes back
+    acyclic: true              # optional; or a group name, walked as one order
     description: <one line>
 metrics:                     # optional; figures over this class's instances
   - name: <figure>

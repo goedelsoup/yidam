@@ -60,6 +60,11 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
         "    target: concept\n    direction: out\n",
         "    target: concept\n    direction: out\n    cardinality: one\n    acyclic: true\n",
     );
+    // A second edge naming an acyclic group, which the report carries by name (#2382).
+    text.push_str(
+        "  - relationship: upstream-of\n    target: gauge\n    direction: out\n    \
+         acyclic: river-order\n",
+    );
     text.push_str(
         "metrics:\n  - name: peak_discharge\n    aggregate: max\n    over: discharge\n    \
          by: station\n    description: The highest flow each station read.\n\
@@ -81,6 +86,7 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
     );
     assert_eq!(g["edges"][0]["cardinality"], "one", "{g:#}");
     assert_eq!(g["edges"][0]["acyclic"], true, "{g:#}");
+    assert_eq!(g["edges"][1]["acyclic"], "river-order", "{g:#}");
 
     let golden: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(basic().join("expected/graph.json")).unwrap(),
