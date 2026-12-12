@@ -12,6 +12,7 @@
  * looked fine everywhere else.
  */
 import { parse as parseYaml } from 'yaml'
+import { isSlug } from './uri.ts'
 
 export interface OntologyProperty {
   name: string
@@ -69,10 +70,29 @@ export interface OntologyEdge {
   cardinality: string
   /**
    * Whether following this relationship is declared never to come back to the node it left
-   * (RFC-0089). `true` only when the edge writes `acyclic: true`; anything else is `false`.
+   * (RFC-0089). `true` when the edge writes `acyclic: true` or names an acyclic group;
+   * anything else is `false`.
    */
   acyclic: boolean
+  /**
+   * The acyclic group the edge names, as `acyclic: <group>` writes it, or empty when it writes
+   * `true` or declares nothing (RFC-0089, amended by #2382). Every relationship naming one
+   * group is walked as one order; `true` is a group of one.
+   */
+  acyclic_group: string
 }
+
+/**
+ * Whether `acyclic:` written as this string names an acyclic group (#2382): a slug, as
+ * `isSlug` reads one, other than `true` and `false`. A quoted `"true"` is a boolean written as
+ * a string, and reads as absent as it always has.
+ */
+export function isAcyclicGroup(s: string): boolean {
+  return isSlug(s) && s !== 'true' && s !== 'false'
+}
+
+const acyclicGroup = (v: unknown): string =>
+  typeof v === 'string' && isAcyclicGroup(v) ? v : ''
 
 /**
  * One named aggregate over a class's instances, as `metrics:` declares it (RFC-0071).
@@ -184,7 +204,8 @@ export function parseClass(name: string, content: string): OntologyClass {
       direction: str(e.direction),
       description: str(e.description),
       cardinality: str(e.cardinality),
-      acyclic: e.acyclic === true,
+      acyclic: e.acyclic === true || acyclicGroup(e.acyclic) !== '',
+      acyclic_group: acyclicGroup(e.acyclic),
     })),
     // A metric is a mapping with a non-empty `name`; every other key reads as absent when
     // missing or of the wrong shape, and nothing is validated (RFC-0071).
@@ -390,8 +411,13 @@ export function compileClassSchema(cls: OntologyClass): Record<string, unknown> 
       direction: e.direction,
       // Only when declared, so a class written before RFC-0072 compiles unchanged.
       ...(e.cardinality !== '' ? { cardinality: e.cardinality } : {}),
-      // The same for a declared loop-free relationship (RFC-0089 §2).
-      ...(e.acyclic ? { acyclic: true } : {}),
+      // The same for a declared loop-free relationship (RFC-0089 §2): the group it names, or
+      // `true` when it names none (#2382).
+      ...(e.acyclic_group !== ''
+        ? { acyclic: e.acyclic_group }
+        : e.acyclic
+          ? { acyclic: true }
+          : {}),
     }))
   }
   // An annotation like the edges (RFC-0071): a metric asks a question of the instances

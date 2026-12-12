@@ -72,7 +72,7 @@ Each SDK exports the same eleven modules.
 | `git` | `CommitKind`, `CommitEvent`; commit classification and the verb vocabulary |
 | `graph` | `GraphEdge`; reachability and citation over a list of edges |
 | `markers` | `Marker`, `MalformedBlock`, `Fault`, `RegenSpan`, `Scan`; marker parsing, `update_regen`, and `update_node_regen` for a node file |
-| `ontology` | `OntologyClass`, `OntologyProperty`, `OntologyEdge`, `OntologyMetric`, `ClassParseError`; `parse_class`, `source_classes`, `compile_class_schema` |
+| `ontology` | `OntologyClass`, `OntologyProperty`, `OntologyEdge`, `OntologyMetric`, `ClassParseError`; `parse_class`, `source_classes`, `compile_class_schema`, `is_acyclic_group` |
 | `prose` | `ALWAYS`; what a node says, given the keys its class declared |
 | `step` | `StepContract`, `MissingName`, the six contract names; `read_step_contract` over a caller's lookup |
 | `uri` | `Kind`, `Reference`; the reference grammar of RFC-0032 |
@@ -186,7 +186,10 @@ OntologyEdge
   description  : string
   cardinality  : string            — RFC-0072: one | zero-or-one | one-or-more | many, as
                                      written; empty when the edge does not say
-  acyclic      : bool              — RFC-0089: true only when the edge writes `acyclic: true`
+  acyclic      : bool              — RFC-0089: true when the edge writes `acyclic: true` or
+                                     names an acyclic group
+  acyclic_group: string            — #2382: the group `acyclic: <group>` names, a slug other
+                                     than true and false; empty for `true` or nothing
 
 OntologyMetric
   name        : string             — never empty: an entry without one is not a metric
@@ -210,7 +213,8 @@ is closed only when the class declared any, matching `undeclared-property`, whic
 `links[].relationship` is not constrained at all: the gate licenses a relationship only for
 edges landing on another instance, and JSON Schema cannot resolve a path. The declared
 relationships are published as `x-yidam-edges` for completion instead of as a rule, each
-with its `cardinality` when the edge declares one and `acyclic: true` when it declares that.
+with its `cardinality` when the edge declares one and its `acyclic` when it declares that:
+the group it names, or `true`.
 The metrics are published beside them as `x-yidam-metrics`, `name`, `aggregate`, `over` and
 `by` each, and omitted when there are none.
 Neither is a constraint. The reader keeps a metric as written: whether its aggregate is one of
@@ -427,7 +431,7 @@ pub struct OntologyClass { pub name, pub label, pub description, pub properties,
 pub struct OntologyProperty { pub name, pub property_type, pub description, pub required,
                               pub unit, pub values, pub items, pub fields }
 pub struct OntologyEdge { pub relationship, pub target, pub direction, pub description,
-                          pub cardinality, pub acyclic }
+                          pub cardinality, pub acyclic, pub acyclic_group }
 pub struct OntologyMetric { pub name, pub aggregate, pub over, pub by, pub description }
 pub struct ClassParseError  // .reason() -> &str
 pub const LIST_ITEM_TYPES: [&str; 6]
@@ -435,6 +439,7 @@ pub const CLAIM_TOKENS: [&str; 6]
 pub fn parse_class(name: &str, content: &str) -> Result<OntologyClass, ClassParseError>
 pub fn source_classes(classes: &[OntologyClass]) -> BTreeSet<String>
 pub fn compile_class_schema(class: &OntologyClass) -> Value
+pub fn is_acyclic_group(s: &str) -> bool
 
 // yidam_core::alias — the other names a node or class declares (RFC-0076)
 pub enum AliasKind { Former, Abbreviation }
@@ -545,13 +550,14 @@ export function maskFindings(text: string): string
 export interface OntologyClass { name, label, description, properties, edges, metrics }
 export interface OntologyProperty { name, type, description, required, unit, values, items, fields }
 export interface OntologyEdge { relationship, target, direction, description, cardinality,
-                                acyclic }
+                                acyclic, acyclic_group }
 export interface OntologyMetric { name, aggregate, over, by, description }
 export const LIST_ITEM_TYPES, CLAIM_TOKENS
 export class ClassParseError extends Error
 export function parseClass(name: string, content: string): OntologyClass  // throws ClassParseError
 export function sourceClasses(classes: OntologyClass[]): Set<string>
 export function compileClassSchema(cls: OntologyClass): Record<string, unknown>
+export function isAcyclicGroup(s: string): boolean
 
 // @yidam/core/alias — the other names a node or class declares (RFC-0076)
 export type AliasKind = 'former' | 'abbreviation'
@@ -636,6 +642,7 @@ def update_node_regen(text: str, command: str, new_content: str) -> str: ...
 def parse_class(name: str, content: str) -> OntologyClass: ...  # raises ClassParseError
 def source_classes(classes: list[OntologyClass]) -> set[str]: ...
 def compile_class_schema(cls: OntologyClass) -> dict: ...
+def is_acyclic_group(s: str) -> bool: ...
 # Also OntologyClass, OntologyProperty, OntologyEdge, OntologyMetric,
 # ClassParseError (a ValueError), LIST_ITEM_TYPES and CLAIM_TOKENS.
 

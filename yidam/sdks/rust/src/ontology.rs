@@ -244,10 +244,26 @@ pub struct OntologyEdge {
     #[serde(default)]
     pub cardinality: String,
     /// Whether following this relationship is declared never to come back to the node it
-    /// left (RFC-0089). `true` only when the edge writes `acyclic: true`; `false`, absent and
-    /// a value that is not a boolean all read as not declared.
+    /// left (RFC-0089). `true` when the edge writes `acyclic: true` or names an acyclic
+    /// group; `false`, absent and any other value all read as not declared.
     #[serde(default)]
     pub acyclic: bool,
+    /// The acyclic group the edge names, as `acyclic: <group>` writes it, or empty when it
+    /// writes `true` or declares nothing (RFC-0089, amended by #2382). Every relationship
+    /// naming one group is walked as one order; `true` is a group of one.
+    /// [`is_acyclic_group`] says which strings name one.
+    #[serde(default)]
+    pub acyclic_group: String,
+}
+
+/// Whether `acyclic:` written as this string names an acyclic group (RFC-0089, amended by
+/// #2382): a slug, as [`crate::uri::is_slug`] reads one, other than `true` and `false`.
+///
+/// A quoted `"true"` is a boolean written as a string, a slip rather than a group, so it reads
+/// as absent as it always has. So does an empty string or one with a space or a capital: the
+/// editor schema underlines each where it is written.
+pub fn is_acyclic_group(s: &str) -> bool {
+    crate::uri::is_slug(s) && s != "true" && s != "false"
 }
 
 /// Classes the ontology says nothing points at.
@@ -373,6 +389,13 @@ pub fn parse_class(name: &str, content: &str) -> Result<OntologyClass, ClassPars
             .unwrap_or_default()
             .to_string()
     };
+    let group_of = |m: &crate::yaml::Mapping| {
+        m.get("acyclic")
+            .and_then(crate::yaml::Value::as_str)
+            .filter(|s| is_acyclic_group(s))
+            .unwrap_or_default()
+            .to_string()
+    };
     let edges = map
         .get("edges")
         .and_then(crate::yaml::Value::as_sequence)
@@ -386,7 +409,9 @@ pub fn parse_class(name: &str, content: &str) -> Result<OntologyClass, ClassPars
                     direction: str_of(e, "direction"),
                     description: str_of(e, "description"),
                     cardinality: str_of(e, "cardinality"),
-                    acyclic: e.get("acyclic").and_then(crate::yaml::Value::as_bool) == Some(true),
+                    acyclic: e.get("acyclic").and_then(crate::yaml::Value::as_bool) == Some(true)
+                        || !group_of(e).is_empty(),
+                    acyclic_group: group_of(e),
                 })
                 .collect()
         })
@@ -635,8 +660,11 @@ pub fn compile_class_schema(class: &OntologyClass) -> Value {
                         if !e.cardinality.is_empty() {
                             edge.insert("cardinality".into(), json!(e.cardinality));
                         }
-                        // The same for a declared loop-free relationship (RFC-0089 §2).
-                        if e.acyclic {
+                        // The same for a declared loop-free relationship (RFC-0089 §2): the
+                        // group it names, or `true` when it names none (#2382).
+                        if !e.acyclic_group.is_empty() {
+                            edge.insert("acyclic".into(), json!(e.acyclic_group));
+                        } else if e.acyclic {
                             edge.insert("acyclic".into(), json!(true));
                         }
                         Value::Object(edge)
@@ -697,6 +725,7 @@ mod source_class_tests {
                     description: String::new(),
                     cardinality: String::new(),
                     acyclic: false,
+                    acyclic_group: String::new(),
                 })
                 .collect(),
             ..Default::default()
@@ -854,7 +883,7 @@ mod parse_class_tests {
         assert_eq!(cards, ["one", "", ""]);
     }
 
-    /// `acyclic` is declared only by `true`: `false`, a string and absence are not.
+    /// `acyclic` is declared only by `true` here: `false`, a quoted `"true"` and absence are not.
     #[test]
     fn an_edge_is_acyclic_only_when_it_says_true() {
         let class = parse_class(
@@ -867,5 +896,39 @@ mod parse_class_tests {
         .unwrap();
         let declared: Vec<bool> = class.edges.iter().map(|e| e.acyclic).collect();
         assert_eq!(declared, [true, false, false, false]);
+    }
+
+    /// A slug names an acyclic group and declares the edge; `true` names none. An empty
+    /// string, a quoted boolean and a phrase are not names, and declare nothing (#2382).
+    #[test]
+    fn an_edge_names_an_acyclic_group_with_a_slug() {
+        let class = parse_class(
+            "unit",
+            "edges:\n  - relationship: requires\n    target: unit\n    acyclic: prerequisite\n  \
+             - relationship: builds-on\n    target: unit\n    acyclic: true\n  \
+             - relationship: amends\n    target: unit\n    acyclic: \"\"\n  \
+             - relationship: cites\n    target: unit\n    acyclic: \"false\"\n  \
+             - relationship: notes\n    target: unit\n    acyclic: Prerequisite Order\n",
+        )
+        .unwrap();
+        let read: Vec<(bool, &str)> = class
+            .edges
+            .iter()
+            .map(|e| (e.acyclic, e.acyclic_group.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (true, "prerequisite"),
+                (true, ""),
+                (false, ""),
+                (false, ""),
+                (false, "")
+            ]
+        );
+        assert!(is_acyclic_group("prerequisite-order"));
+        for s in ["", "true", "false", "Order", "an order", "-order"] {
+            assert!(!is_acyclic_group(s), "{s:?}");
+        }
     }
 }

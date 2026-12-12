@@ -306,11 +306,13 @@ as `x-yidam-metrics`, one `{name, aggregate, over, by}` per metric, and an edge'
 omitted, never written empty, and `x-yidam-metrics` is omitted when the class keeps no
 metric. That is what lets every fixture written before 0.26.0 pass unchanged. Since 0.30.0 an
 edge's `acyclic: true` (RFC-0089) rides there too, as `acyclic: true`. `false`, absence and a
-value that is not a boolean publish no key.
+value that is not a boolean publish no key. Since 0.32.0 an edge may name an acyclic group
+instead (#2382). The name rides as the value, `acyclic: "prerequisite"`. A name is a slug other
+than `true` and `false`, and any other string publishes no key.
 
 The reader keeps a metric when it is a mapping whose `name` is a non-empty string, read as
 written and untrimmed. It does not judge the aggregate, the `over` or a repeated name; `lint`
-does. Six fixtures pin the read:
+does. Seven fixtures pin the read:
 
 | Fixture | What it holds the three to |
 |---|---|
@@ -320,6 +322,7 @@ does. Six fixtures pin the read:
 | `a-malformed-metric-is-read-alone.toml` | a nameless or non-mapping entry skipped beside kept ones, and a wrongly shaped key absent |
 | `an-edge-declares-its-cardinality.toml` | a cardinality on some edges, absent on one, and a list read as absent |
 | `an-edge-declares-it-is-acyclic.toml` | `acyclic: true` published, and `false`, a quoted `"true"` and absence publishing nothing |
+| `an-edge-names-an-acyclic-group.toml` | a group name published as written beside a `true`, and an empty string, a quoted `"false"` and a phrase publishing nothing |
 
 ## The MUST rule
 

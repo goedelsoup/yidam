@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { parseClass, sourceClasses, type OntologyClass } from '../src/ontology.ts'
+import { isAcyclicGroup, parseClass, sourceClasses, type OntologyClass } from '../src/ontology.ts'
 
 function cls(name: string, edges: [string, string][]): OntologyClass {
   return {
@@ -24,6 +24,7 @@ function cls(name: string, edges: [string, string][]): OntologyClass {
       description: '',
       cardinality: '',
       acyclic: false,
+      acyclic_group: '',
     })),
     metrics: [],
   }
@@ -144,5 +145,41 @@ describe('parseClass metrics and cardinality', () => {
       ].join('\n'),
     )
     expect(cls.edges.map((e) => e.acyclic)).toEqual([true, false, false, false])
+  })
+
+  it('reads a slug as an acyclic group, and no other string (#2382)', () => {
+    const cls = parseClass(
+      'unit',
+      [
+        'edges:',
+        '  - relationship: requires',
+        '    target: unit',
+        '    acyclic: prerequisite',
+        '  - relationship: builds-on',
+        '    target: unit',
+        '    acyclic: true',
+        '  - relationship: amends',
+        '    target: unit',
+        "    acyclic: ''",
+        '  - relationship: cites',
+        '    target: unit',
+        "    acyclic: 'false'",
+        '  - relationship: notes',
+        '    target: unit',
+        '    acyclic: Prerequisite Order',
+        '',
+      ].join('\n'),
+    )
+    expect(cls.edges.map((e) => [e.acyclic, e.acyclic_group])).toEqual([
+      [true, 'prerequisite'],
+      [true, ''],
+      [false, ''],
+      [false, ''],
+      [false, ''],
+    ])
+    expect(isAcyclicGroup('prerequisite-order')).toBe(true)
+    for (const s of ['', 'true', 'false', 'Order', 'an order', '-order']) {
+      expect(isAcyclicGroup(s)).toBe(false)
+    }
   })
 })

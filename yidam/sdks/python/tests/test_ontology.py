@@ -11,6 +11,7 @@ from yidam_core.ontology import (
     OntologyClass,
     OntologyEdge,
     OntologyMetric,
+    is_acyclic_group,
     parse_class,
     source_classes,
 )
@@ -123,7 +124,7 @@ def test_an_edge_cardinality_is_a_string_or_absent() -> None:
 
 
 def test_an_edge_is_acyclic_only_when_it_says_true() -> None:
-    """``acyclic`` is declared only by ``true``: ``false``, a string and absence are not."""
+    """``acyclic`` is declared only by ``true`` here: ``false``, a quoted ``true`` and absence are not."""
     cls = parse_class(
         "unit",
         "edges:\n"
@@ -140,3 +141,36 @@ def test_an_edge_is_acyclic_only_when_it_says_true() -> None:
         "    target: memo\n",
     )
     assert [e.acyclic for e in cls.edges] == [True, False, False, False]
+
+
+def test_an_edge_names_an_acyclic_group_with_a_slug() -> None:
+    """A slug names an acyclic group; an empty string, a quoted boolean and a phrase do not (#2382)."""
+    cls = parse_class(
+        "unit",
+        "edges:\n"
+        "  - relationship: requires\n"
+        "    target: unit\n"
+        "    acyclic: prerequisite\n"
+        "  - relationship: builds-on\n"
+        "    target: unit\n"
+        "    acyclic: true\n"
+        "  - relationship: amends\n"
+        "    target: unit\n"
+        "    acyclic: ''\n"
+        "  - relationship: cites\n"
+        "    target: unit\n"
+        "    acyclic: 'false'\n"
+        "  - relationship: notes\n"
+        "    target: unit\n"
+        "    acyclic: Prerequisite Order\n",
+    )
+    assert [(e.acyclic, e.acyclic_group) for e in cls.edges] == [
+        (True, "prerequisite"),
+        (True, ""),
+        (False, ""),
+        (False, ""),
+        (False, ""),
+    ]
+    assert is_acyclic_group("prerequisite-order")
+    for s in ["", "true", "false", "Order", "an order", "-order"]:
+        assert not is_acyclic_group(s), s
