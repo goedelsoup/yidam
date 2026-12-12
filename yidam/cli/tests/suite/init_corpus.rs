@@ -460,3 +460,46 @@ fn no_doctor_remedy_names_a_path_the_repository_lacks() {
         absent.join("\n  ")
     );
 }
+
+/// Before the first commit, `doctor`'s remedy is the commit line `init` printed (#2275).
+///
+/// A reader who started with `init` has run no bootstrap and has no step 8, so the row names
+/// the command rather than a step in a skill. Compared against `init`'s own output, so the
+/// two cannot drift apart.
+#[test]
+fn doctor_before_the_genesis_commit_gives_the_line_init_printed() {
+    let d = empty_repo();
+    let init = run(d.path(), &["init"]);
+    assert_eq!(init.code, 0, "stderr: {}", init.stderr);
+    let printed = init
+        .stdout
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("4. "))
+        .unwrap_or_else(|| panic!("`init` printed no step 4:\n{}", init.stdout));
+    assert!(
+        printed.contains("git commit"),
+        "step 4 is not a commit: {printed}"
+    );
+
+    let r = run(d.path(), &["doctor", "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&r.stdout)
+        .unwrap_or_else(|e| panic!("doctor --format json: {e}\n{}", r.stdout));
+    let repository = report["checks"]
+        .as_array()
+        .expect("checks")
+        .iter()
+        .find(|c| c["id"] == "repository")
+        .unwrap_or_else(|| panic!("no repository check in:\n{}", r.stdout));
+    assert!(
+        repository["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("never committed"),
+        "not the state under test: {repository}"
+    );
+    assert_eq!(
+        repository["remedy"].as_str(),
+        Some(printed),
+        "doctor's remedy is not the commit line `init` printed"
+    );
+}

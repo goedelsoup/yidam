@@ -56,6 +56,11 @@ pub const DEFAULT_CLASSES: &[&str] = &["concept", "observation"];
 /// bare association, and every file that carries it says to rename it.
 const RELATIONSHIP: &str = "relates-to";
 
+/// The commit that clears `doctor`'s "bootstrapped but never committed" row (#2275). `init`
+/// prints it as its last next step and `doctor` gives it as that row's remedy, so one line
+/// serves a repository `init` wrote and a stopped bootstrap dialogue alike.
+pub(crate) const GENESIS_COMMIT: &str = "git add -A && git commit -m 'genesis: <your domain>'";
+
 /// The claim-typed property every class declares and every instance carries.
 const CLAIM_PROPERTY: &str = "claim_tag";
 
@@ -494,7 +499,7 @@ pub fn init(classes: &[String]) -> Result<()> {
     println!("  2. Replace the example nodes. Keep the [open] tags honest — a tag");
     println!("     nobody has settled is the corpus working, not a gap to fill in.");
     println!("  3. yidam graph-check && yidam lint");
-    println!("  4. git add -A && git commit -m 'genesis: <your domain>'");
+    println!("  4. {GENESIS_COMMIT}");
     println!();
     println!("`yidam schema` writes JSON Schema for what you declared, so an editor");
     println!("completes property names and rejects a class you have not.");

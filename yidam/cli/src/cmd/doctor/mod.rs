@@ -408,7 +408,7 @@ fn check_repository(root: &Path) -> Answer {
             return Answer::fail(
                 "bootstrapped but never committed — .yidam/ holds corpus content and HEAD \
                  has no commits yet",
-                Some("finish bootstrap step 8: write the genesis commit"),
+                Some(super::init::GENESIS_COMMIT),
             );
         }
         return Answer::ok(format!("{}", root.display()));
