@@ -96,8 +96,8 @@ pub(crate) fn capabilities(state: &ServerState) -> Value {
         // not needed to express the difference. A server permitted to discover that it can
         // write has discovered a policy, which is not a thing a policy can be.
         //
-        // The other three clauses are checked before this value is ever read: a git committer
-        // resolves and every listening socket is loopback (`serve::act_declared`).
+        // Of RFC-0029's four clauses, the two a server can check are checked before this value is
+        // read: a git committer resolves, every socket is loopback (`serve::act_declared`).
         // Under `act = true` a failed clause refuses the server rather than downgrading it
         // here; under `"when-identity"` it is false and `state.act_withheld` says why.
         "act": state.act,
