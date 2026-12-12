@@ -4,6 +4,7 @@
 Every relationship naming one group is walked by `edge-cycle` as one graph.
 A loop through two of them is one finding, and it names both.
 A group name is kebab-case, such as `prerequisite`.
+The words `yes`, `no`, `on`, `off`, `y` and `n` name no group.
 Any other string reads as absent, as before.
 
 `true` is a group of one, so every existing finding stands.
