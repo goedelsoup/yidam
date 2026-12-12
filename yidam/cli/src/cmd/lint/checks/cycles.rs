@@ -97,7 +97,7 @@ fn listed(items: &[String]) -> String {
     }
 }
 
-/// The strongly connected components of one relationship's links, each as its members.
+/// The strongly connected components of one order's links, each as its members.
 ///
 /// Tarjan's algorithm, iterative so a long chain cannot exhaust the stack. `succ` holds
 /// each node's distinct successors; a node absent from it has none.

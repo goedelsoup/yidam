@@ -27,8 +27,8 @@ directory its instances live in — before you write the link.
   value is one the gate reads is for `yidam lint` to say.
 - An edge that declares its relationship loop-free carries `acyclic: true`. Do not write a link
   that leads back, by that relationship, to the node you are writing: `yidam lint` reports the
-  loop and gates on it. An edge whose `acyclic` is a group name shares one order with every
-  edge naming that group, so a loop through any of them is reported too.
+  loop and gates on it. An edge may name a group in place of `true`. It then shares one order
+  with every edge naming that group, so a loop through any of them is reported too.
 - An edge carries `review` where git history can speak for it: its `state` is `drafted`,
   `attested` or `unattested`, and its `commit` wrote the declaration. It gates nothing.
 
