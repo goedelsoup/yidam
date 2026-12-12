@@ -1,7 +1,7 @@
 {
   "tool": "licensed_edges",
   "capability": "ontology",
-  "why": "An edge that declares `acyclic: true` carries `acyclic: true`, so an agent about to write a link back to a node that already reaches it by that relationship sees the bound before the gate reports the loop (RFC-0089 §4). `supersedes` declares it. `relates-to` declares nothing and carries no `acyclic` key, which is the shape every edge had before contract 0.51.0. `absentAt` holds that: an `acyclic` sent as false or as null is a key that is present, and the contract says an edge declaring nothing has none.",
+  "why": "An edge that declares `acyclic: true` carries `acyclic: true`, so an agent about to write a link back to a node that already reaches it by that relationship sees the bound before the gate reports the loop (RFC-0089 §4). `supersedes` declares it. `relates-to` declares nothing and carries no `acyclic` key, which is the shape every edge had before contract 0.51.0. `enables` names a group, which `an-acyclic-group-is-named.json` holds. `absentAt` holds that: an `acyclic` sent as false or as null is a key that is present, and the contract says an edge declaring nothing has none.",
   "call": { "class": "concept" },
   "expect": {
     "fields": ["class", "declares_edges", "edges", "note"],
@@ -10,6 +10,6 @@
       "edges.2.relationship": "supersedes",
       "edges.2.acyclic": true
     },
-    "absentAt": ["edges.0.acyclic", "edges.1.acyclic"]
+    "absentAt": ["edges.1.acyclic"]
   }
 }
