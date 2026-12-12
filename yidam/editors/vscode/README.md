@@ -7,6 +7,33 @@ JSON report contract it consumes must version together; separating them re-creat
 the extension and the CLI, exactly the drift the RFC set exists to close. The vendor step
 copies only `yidam/prelude/`, so derived repositories carry none of this.
 
+## Install
+
+**VSCodium, Cursor, Windsurf, Gitpod, code-server** — anything that reads
+[Open VSX](https://open-vsx.org/extension/goedelsoup/yidam-vscode): search for *yidam* in the
+extensions panel, or
+
+```sh
+codium --install-extension goedelsoup.yidam-vscode
+```
+
+**VS Code itself** — download `yidam-vscode-<version>.vsix` from the latest `editor/v*` release
+on [GitHub](https://github.com/goedelsoup/yidam/releases) and install it by hand:
+
+```sh
+code --install-extension yidam-vscode-<version>.vsix
+```
+
+**From a checkout** — `mise run ext-package -- dist/yidam-vscode.vsix` at the repository root
+writes the package to `yidam/editors/vscode/dist/`. Then:
+
+```sh
+code --install-extension yidam/editors/vscode/dist/yidam-vscode.vsix
+```
+
+There is no VS Code Marketplace listing, because the publisher does not exist yet
+([#314](https://github.com/goedelsoup/yidam/issues/314)).
+
 ## It needs a `yidam` binary, and does not bring one
 
 **Install this and nothing happens until a `yidam` binary is reachable.** The extension

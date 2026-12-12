@@ -442,6 +442,31 @@ fn every_channel_can_be_seen_by_the_collector() {
     );
 }
 
+/// The extension's own README names every way to obtain the extension.
+///
+/// #944. The README is what Open VSX renders and what a reader reaches from the repository
+/// tree, and it named no channel while the root README and `docs/editor-setup.md` did. The
+/// two tests above already hold any install line it carries to a job that runs it; neither
+/// can notice a line that is *missing*, because the collector only reads what is written.
+/// So this asks the other direction for the one document: every channel that delivers the
+/// extension — the rows verified against the editor release — must appear in it.
+#[test]
+fn the_extension_readme_names_every_channel_that_delivers_the_extension() {
+    let readme = "yidam/editors/vscode/README.md";
+    let lines = documented_install_lines(readme);
+    let missing: Vec<&str> = CHANNELS
+        .iter()
+        .filter(|c| c.version_probe == EDITOR_VERSION)
+        .filter(|c| !lines.iter().any(|l| l.contains(c.marker)))
+        .map(|c| c.marker)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "{readme} documents no install line for: {missing:?}\n\
+         It is the page Open VSX renders; a reader who lands there has nowhere else to look."
+    );
+}
+
 /// Each channel must prove it obtained the *released* version, not merely something.
 ///
 /// A tap that lags a release, or a binstall that quietly compiled from source, both end with
