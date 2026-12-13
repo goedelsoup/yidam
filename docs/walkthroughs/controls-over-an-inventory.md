@@ -63,6 +63,7 @@ A rule corpus can test its controls with no inventory installed. The role carrie
 evaluates every control against each of them and tests the law: renaming every id and every
 term must change no answer.
 
+<!-- transcript-default-build -->
 ```console
 $ yidam intersect --root ../fleet-controls check
 role `fleet`: A fleet of assets, each answered for by an owner.
@@ -136,6 +137,7 @@ reading added to it.
 
 ## The run
 
+<!-- transcript-default-build -->
 ```console
 $ yidam intersect run controls
 controls: subject `.` (local), layer `fleet-controls` role `fleet` (unpinned)
@@ -182,6 +184,7 @@ because none asks about it yet.
 `run` passes over gaps. `check` does not. A host that wants its binding to be complete can
 gate on it:
 
+<!-- transcript-default-build -->
 ```console
 $ yidam intersect check controls
 controls: subject `.` (local), layer `fleet-controls` role `fleet` (unpinned)

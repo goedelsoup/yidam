@@ -80,6 +80,15 @@ const LANDING: &str = "docs/index.md";
 /// up a cache before a vault transcript means anything.
 const SETUP: &str = "<!-- transcript-setup -->";
 
+/// The marker that says a `console` block records the build `install.sh` downloads, which
+/// does not carry `calculators-gluon` (RFC-0042 keeps it out of the default set).
+///
+/// Such a block is checked by a build without that feature and left alone by one with it: the
+/// full-feature job evaluates a measure the shipped binary declines, so both are correct and
+/// they print different things. Explicit rather than recognised by its text, so a page that
+/// goes stale under the default build still fails there (#2431).
+const DEFAULT_BUILD: &str = "<!-- transcript-default-build -->";
+
 // ── the page ──────────────────────────────────────────────────────────────────
 
 /// One `$ …` line and the output recorded under it.
@@ -97,6 +106,8 @@ struct Fence {
     text: String,
     /// Whether [`SETUP`] appears on the line before the opening fence.
     marked_setup: bool,
+    /// Whether [`DEFAULT_BUILD`] appears on the line before the opening fence.
+    marked_default_build: bool,
 }
 
 /// Every fenced block on a page, in order.
@@ -129,6 +140,7 @@ fn fences(page: &str) -> Vec<Fence> {
                 body: body_start..close,
                 text: page[body_start..close].to_string(),
                 marked_setup: prev_line.trim() == SETUP,
+                marked_default_build: prev_line.trim() == DEFAULT_BUILD,
             });
             // Past the closing fence line, not onto it: `close` points at its first
             // backtick, and re-reading it would open a block with an empty language.
@@ -549,6 +561,17 @@ fn every_walkthrough_transcript_is_still_the_output() {
                 let base = env.clone();
                 env.extend(run_setup(&ex, &f.text, &base));
                 continue;
+            }
+            if f.marked_default_build {
+                assert_eq!(
+                    f.lang, "console",
+                    "{rel}: a `{DEFAULT_BUILD}` fence is `{}`, not `console` — only a recorded \
+                     run has a build to be the default of",
+                    f.lang
+                );
+                if cfg!(feature = "calculators-gluon") {
+                    continue;
+                }
             }
             if f.lang != "console" {
                 continue;
