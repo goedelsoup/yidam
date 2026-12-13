@@ -30,6 +30,248 @@ is to run the filing task and commit.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
 
+## cli/v0.31.0
+
+### `yidam diff` reports an edge whose `claim_tag` changed
+
+An edge whose `claim_tag` changed, with its target and relationship held, is now a `modified` row.
+Each `edges[]` row carries `claims_changed`, zero for an added or removed edge.
+Such a change was invisible before, because the node's count masks the `links:` block.
+
+### An unattended round run can be given a budget
+
+Set `YIDAM_BUDGET_ROUNDS`, `YIDAM_BUDGET_MINUTES`, or both before starting an agent on the loop.
+The session brief says what the run may spend.
+Each `yidam cycle --record` then closes with the rounds and minutes used against it.
+Nothing is enforced, and nothing changes for a run that sets neither.
+See [the hooks](cli-reference.md#the-hooks-hand-a-session-the-loop).
+
+### `vault pull`, `status`, `materialize`, `push` and `verify` take a selection
+
+**Each catalog form of these five commands now takes targets and filters (#2399).**
+A target is a sha256, or a catalog entry named by its slug or path.
+`--media-type` keeps one type, or `type/*` for every subtype.
+`--readings` keeps only readings, and `--no-readings` keeps only the bytes the records name.
+[Selecting artifacts](cli-reference.md#selecting-artifacts) describes them.
+
+**What changes for you: `vault materialize --entry` refuses a name that matches nothing.**
+Before, it placed nothing and exited 0.
+Now it exits nonzero and names the target, as every other selection does.
+A script that relied on the silent case must check the entry exists first.
+
+`push --artifact` and `materialize --entry` stay, each read as one more target.
+A selection beside `--index`, `--embeddings` or `--bundle` is refused.
+`vault verify` given digests alone still needs no repository.
+
+### Relationships that name one acyclic group are walked as one order
+
+**An edge may write `acyclic: <group>` in place of `acyclic: true` (#2382).**
+Every relationship naming one group is walked by `edge-cycle` as one graph.
+A loop through two of them is one finding, and it names both.
+A group name is kebab-case, such as `prerequisite`.
+The words `yes`, `no`, `on`, `off`, `y` and `n` name no group.
+Any other string reads as absent, as before.
+
+`true` is a group of one, so every existing finding stands.
+Two relationships that each say `true` are still walked apart.
+Never put a relationship and its inverse in one group.
+They loop by construction.
+
+`yidam graph --format json` and `licensed_edges` carry the group's name as `acyclic`.
+They still carry `true` where the edge says `true`.
+A client that read `acyclic` as a boolean may now meet a string.
+The MCP contract is 0.52.0.
+The SDKs gain `acyclic_group`: yidam-core 0.23.0, and the TypeScript and Python SDKs 0.19.0.
+The parity suite is 0.32.0.
+
+### `yidam diff` counts a retag as one changed claim
+
+`claims_changed` now counts the claims `status` and `claims` read, paired by their text.
+A retag counts one, where it counted two.
+A scoped tag gained or changed now counts.
+A link's `claim_tag`, a named tag and a fenced tag no longer count.
+A reworded claim still counts two: one gone and one come.
+
+### The SDKs mask finding records
+
+**A REGEN block in a finding record is not a block to the SDKs (#2378).**
+Each SDK has `mask_findings`, which blanks a document's top-level `yidam:` block and keeps every index.
+Each has `update_node_regen`, which writes a node file's REGEN blocks as the CLI does.
+
+`scan_markers`, `parse_markers` and `update_regen` are unchanged and read every character they are given.
+A caller that passes them a node file's text should mask it first, or write with `update_node_regen`.
+Before this, `update_regen` wrote a value into a record's `detail`, and the record no longer matched its id.
+
+The CLI's regen behaviour is unchanged: it now calls the same functions in yidam-core.
+The Rust SDK is yidam-core 0.22.0, and the TypeScript and Python SDKs are 0.18.0.
+The parity suite is 0.31.0.
+
+### `doubt` refuses the same words, for a reason that is true again
+
+**The MCP contract's note for `doubt` is reworded, and the contract moves from 0.50.0 to 0.50.1 (#2371).**
+The tool refuses words that hold an evidence tag, a markdown link or a bare URL.
+The note said the gate would count such words as the node's own.
+Since #2360 the gate skips the `yidam:` key, so it counts none of them.
+The refusal stays because a reviewer and every later reader still see the words.
+The note now says so, and says the count is taken over the node's whole text.
+
+**What changes for you: nothing, unless you wrote your own server.**
+The tool's arguments, answers and refusals are unchanged.
+A server that measures with scanners that skip the `yidam:` key refuses nothing.
+It must count the whole text, as the two refusal cases under `cases/doubt/` require.
+
+### A dependency's index rows can be reported stale
+
+**`index-status`, `status`, `doctor` and `retrieve` now say when a dependency's rows are stale (#2349).**
+They used to measure this corpus's files alone, so `tonpa update` left the index reported current.
+
+**`index-status --format json` carries `stale_dependencies`.**
+Each entry names a dependency and a reason: `behind`, `not_indexed`, `uninstalled` or `unrecorded`.
+`stale_nodes` keeps its meaning.
+
+**What changes for you: run `yidam embed && yidam index-build` on a corpus with dependencies.**
+An index built before this release cannot say which pin its dependency rows came from.
+Until you rebuild, each installed dependency is reported `unrecorded` or `not_indexed`.
+
+### Vector retrieval spans installed dependencies
+
+**`embed` and `index-build` now index each installed dependency's nodes (#2333).**
+Their rows go to `.yidam/index/tonpa.arrow`, beside `corpus.arrow`.
+An indexed `retrieve` ranks them with this corpus's rows.
+It used to rank this corpus alone, so the keyword fallback was the wider search.
+
+**Every `retrieve` result now carries `origin`.**
+It is the package name for a dependency's node and `null` for a local one.
+A vector result used to carry no `origin` key. The MCP contract is 0.49.0.
+
+**`[index] merge_imported_index` in `tonpa.toml` now does what it says.**
+It defaults to `true`. Set it to `false` to keep the index to this corpus.
+
+**`bundle`, `index-push` and `export --format sqlite` still publish this corpus alone.**
+None of them reads `tonpa.arrow`. `vault push --index` stores the directory whole.
+
+**What changes for you: run `yidam embed && yidam index-build` on a corpus with dependencies.**
+The index grows by the dependencies' nodes, and the build takes longer.
+Until you rebuild, `retrieve` answers as it did before.
+See [Sharing a derivation](sharing-derivations.md#what-changes-once-a-dependency-is-installed).
+
+### `tonpa add org/repo` declares the latest release's tag
+
+**`add org/repo` writes the release's `tag` and locks `releases/download/<tag>/bundle.yiz` (#2327).**
+It used to lock `releases/latest`, which serves new bytes after every release. A fresh clone
+then failed `install` with a hash mismatch.
+
+**`update` now moves an `org/repo` dependency to the latest release, even one declared at a tag.**
+It rewrites `tag` and the lock together. To hold a dependency, leave it out of `update`.
+
+**What changes for you: run `yidam tonpa status`.** A dependency marked `[moving]` was locked at
+`releases/latest`. Run `yidam tonpa update <name>` to pin its tag, then commit both files.
+
+### `lint`, `propose` and `cycle` refuse a `config.toml` that does not load
+
+**A `config.toml` that does not parse now stops `lint`, `propose`, `cycle` and `vault-status` (#2318).**
+They used to run on the default settings and say nothing.
+
+**What changes for you: a gate that passed beside a typo now fails on it.**
+Run `yidam doctor --only config` and fix each key it names.
+
+### A server that serves `act` also serves `doubt`
+
+**The `act` tier has a third tool, `doubt`, since MCP contract 0.50.0 (#2304).**
+An agent reading a node calls it with the node and its own words. The server writes one
+`open:` commit on a `propose/doubt/<head>` branch. The commit records those words under the
+node's `yidam:` key. Nothing merges, and the checkout does not move.
+[The MCP server](mcp-server.md) says what the tool may write.
+
+**What changes for you: a corpus with `[serve] act` set gains this tool with no edit.**
+Before, the tier wrote only what the corpus's own lint findings say. Now it also writes a
+caller's words, bounded to one line of 500 characters. Review a `propose/doubt/` branch as you
+review any proposal. Delete the branch to reject it.
+
+Once merged, the question stays on the node until a person removes it. `yidam propose` never
+drafts a `close:` for one. Where `[cluster] max_open_proposals` is set, a doubt branch counts
+against it.
+
+### An edge may declare it never loops
+
+**An edge may carry `acyclic: true`, and `edge-cycle` reports a loop over it (#2302).**
+It covers the relationship in that direction, whatever the target.
+The key is optional, so nothing is owed by an existing corpus.
+
+`edge-cycle` is an error and gates.
+It reports each set of nodes that reach one another by that relationship once.
+A node linking to itself is a set of one.
+Remove a link from the loop, or drop the key from a relationship that loops by design.
+
+`yidam graph --format json` and `licensed_edges` carry `acyclic: true` where declared.
+The MCP contract is 0.51.0.
+The SDKs read the key: yidam-core 0.21.0, and the TypeScript and Python SDKs 0.17.0.
+The parity suite is 0.30.0.
+
+### A `[verified]` claim may rest on a decision record
+
+**`verified-unsourced` no longer reports a node that reaches a decision record this corpus holds (#2300).**
+A record is a file under `.yidam/decisions/`.
+The rule is [RFC-0091](rfcs/0091-a-verified-claim-rests-on-a-decision-record.md).
+
+A node reaches a record in one of four ways.
+A `links:` target or a markdown link in its prose points at the record's file.
+An edge's `source:` or an evidenced entry's `source:` names the record's `id:` or file stem.
+A bare mention of the record does not count, and neither does a `source:` written as a path.
+
+**What changes for you: findings can only disappear.**
+The check is a warning and still is.
+A node that links nothing is reported as before.
+
+A record is not counted as a citation of any catalog entry.
+`catalog-uncited`, `catalog audit` and the MCP `claims` tool's `sources` are unchanged.
+The MCP contract does not move.
+
+### `due` gains a ninth clock, for a date a node carries
+
+**`yidam due` now reads a `dates` clock, declared under `[[due.dates]]` (#2297, RFC-0090).**
+A table names a class, a `date` property on it and `within`, a count of days.
+A node is owed when its date is on or before today plus `within`.
+A date already past stays owed until a commit moves it, removes it or ends the instance.
+[`[[due.dates]]`](configuration.md#duedates) has the keys and the rules.
+
+**What changes for you: one more row, and nothing is owed until you declare a table.**
+The new row reads `undeclared`, and `due` counts one more clock with no interval.
+A consumer that counted the clocks in `due` or `cycle` JSON now sees nine.
+`yidam cluster admit` never admits a run on this clock, because no run moves a date.
+
+**Declare the table only once every reader has this release.**
+An older binary refuses a `config.toml` that holds a key it does not know.
+
+### `cluster workflow` lands each intersection's record
+
+**A regenerated workflow has one more step per binding in `.yidam/intersections/` (#2286).**
+The step is `intersect/<name>`, after the last capability. It builds what `intersect run
+<name> --land` builds. The lander commits it to the branch as `compute:`.
+
+**What changes for you: nothing, until you regenerate the workflow.** Then a binding whose
+dependencies are locked bundles lands its record on every run. Add the mapping `--land`
+prints, so `derive check` holds it. A binding over a path dependency is not a step. The header
+names it, and you keep landing it from a checkout.
+
+### `yidam init` writes an `AGENTS.md`
+
+`yidam init` now writes an `AGENTS.md` when the project has none.
+It names the gate, the commit vocabulary and where the prelude is published.
+A project with its own `AGENTS.md` keeps it, and `init` prints the section to add.
+In a repository with no vendored prelude, `doctor`'s `contract` remedy links the published class contract.
+Its `routes` row skips there rather than naming a task the repository lacks.
+
+### `config.toml` and `tonpa.toml` refuse a key they do not know
+
+**Every table in both files now refuses an unknown key (#2246).**
+A misspelled key used to read as absent, so the feature it meant to set stayed off.
+
+**What changes for you: an unknown key now stops every command that reads the file.**
+Before upgrading, run `yidam doctor --only config` on the release before this one.
+Fix or remove each key it names.
+See [Troubleshooting](troubleshooting.md#config-names-a-key-nothing-reads).
+
 ## cli/v0.30.0
 
 ### `intersect run` checks a dependency subject against its lock
