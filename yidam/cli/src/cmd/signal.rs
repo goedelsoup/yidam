@@ -234,7 +234,7 @@ fn resolve(
 /// `yidam signal [<node-ref> <name> [modifiers]]` — the value, or the refresh.
 pub fn signal(root: Option<&Path>, words: &[String]) -> Result<()> {
     if words.is_empty() {
-        return block(root);
+        return crate::regen::reading(|| block(root));
     }
     let root = crate::paths::resolve_root(root)?;
     let argument = words.join(" ");

@@ -47,12 +47,14 @@ enum Tell {
     /// `regen --check` was not one of them until this file measured it — it took `--root`,
     /// read the named corpus's blocks, and put `repo_root()` in the envelope.
     Envelope,
-    /// A REGEN generator: the block it writes is a file **inside** the corpus.
+    /// A REGEN generator: the block it reads is a file **inside** the corpus.
     ///
-    /// The named path is seeded with a block holding a placeholder, and the assertion is that
-    /// the seeded file no longer holds it. Stronger than reading the generator's stdout, which
-    /// is the same text wherever it was written; this is the write landing in the right tree.
-    Writes(&'static str),
+    /// The named path is seeded with a block holding a placeholder. Run directly, a generator
+    /// writes nothing (#2445), so the assertion is that the block still holds the placeholder
+    /// and that stderr names the seeded file, by its path inside the corpus, as stale.
+    /// Stronger than reading the generator's stdout, which is the same text wherever the
+    /// corpus is; this is the read landing in the right tree.
+    Stale(&'static str),
     /// The command names the directory it was pointed at, in its output.
     ///
     /// For the twelve that neither emit an envelope nor write a block. Each of them refuses, or
@@ -74,10 +76,10 @@ const CORPUS: &str = "{corpus}";
 /// `policy` takes it on the subcommand and everything else takes it on the command. One less
 /// special case than a runner that knows where to put it.
 const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
-    ("agents-index", &[], Tell::Writes("agents/README.md")),
+    ("agents-index", &[], Tell::Stale("agents/README.md")),
     ("bench", &[], Tell::Names),
     ("bundle", &[], Tell::Names),
-    ("bundle-status", &[], Tell::Writes("web/README.md")),
+    ("bundle-status", &[], Tell::Stale("web/README.md")),
     ("catalog-audit", &["--format", "json"], Tell::Envelope),
     (
         "check-diff",
@@ -88,12 +90,12 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     ("count", &["concept", "--format", "json"], Tell::Envelope),
     ("covers", &["low-flow", "--format", "json"], Tell::Envelope),
     ("corpus-index", &["--format", "json"], Tell::Envelope),
-    ("crates-index", &[], Tell::Writes("crates/README.md")),
+    ("crates-index", &[], Tell::Stale("crates/README.md")),
     ("cycle", &["--format", "json"], Tell::Envelope),
     (
         "decisions-log",
         &[],
-        Tell::Writes(".yidam/decisions/README.md"),
+        Tell::Stale(".yidam/decisions/README.md"),
     ),
     ("derive", &["check", "--format", "json"], Tell::Envelope),
     (
@@ -114,8 +116,8 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     // `example_corpus.rs` still measures that; what is checked here is only the refusal.
     ("export", &["--format", "graphml"], Tell::Names),
     ("fit", &["--format", "json"], Tell::Envelope),
-    ("gates", &[], Tell::Writes("README.md")),
-    ("routes", &[], Tell::Writes("AGENTS.md")),
+    ("gates", &[], Tell::Stale("README.md")),
+    ("routes", &[], Tell::Stale("AGENTS.md")),
     ("graph", &["--format", "json"], Tell::Envelope),
     // `--root` is the group's, before the subcommand; the runner puts it there.
     ("intersect", &["check", "--format", "json"], Tell::Envelope),
@@ -153,7 +155,7 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     ("index-build", &[], Tell::Names),
     ("index-status", &["--format", "json"], Tell::Envelope),
     ("index-verify", &[], Tell::Names),
-    ("kuten", &[], Tell::Writes("AGENTS.md")),
+    ("kuten", &[], Tell::Stale("AGENTS.md")),
     ("model", &["fetch"], Tell::Names),
     ("lint", &["--format", "json"], Tell::Envelope),
     ("log", &["--format", "json"], Tell::Envelope),
@@ -164,13 +166,13 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     ),
     ("open-questions", &["--format", "json"], Tell::Envelope),
     ("pack", &["low-flow", "--format", "json"], Tell::Envelope),
-    ("packages-index", &[], Tell::Writes("packages/README.md")),
+    ("packages-index", &[], Tell::Stale("packages/README.md")),
     ("phases", &["--format", "json"], Tell::Envelope),
     ("policy", &["check", "--format", "json"], Tell::Envelope),
-    ("practice", &[], Tell::Writes("PRACTICE.md")),
+    ("practice", &[], Tell::Stale("PRACTICE.md")),
     ("query", &["low-flow", "--format", "json"], Tell::Envelope),
     ("record", &["--format", "json"], Tell::Envelope),
-    // `--check`, so this reads the blocks rather than rewriting the ones the `Writes` rows
+    // `--check`, so this reads the blocks rather than rewriting the ones the `Stale` rows
     // seeded. The writing mode runs the same eighteen generators through the same list.
     ("regen", &["--check", "--format", "json"], Tell::Envelope),
     ("replay", &["--format", "json"], Tell::Envelope),
@@ -192,7 +194,7 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     // a client configured to launch it from the wrong place.
     ("serve", &["--mcp"], Tell::Names),
     ("signal", &["finding/x", "share"], Tell::Names),
-    ("skills-index", &[], Tell::Writes(".yidam/skills/README.md")),
+    ("skills-index", &[], Tell::Stale(".yidam/skills/README.md")),
     ("source", &["check", "--format", "json"], Tell::Envelope),
     ("status", &["--format", "json"], Tell::Envelope),
     // `tonpa` and `vault` take the flag before the subcommand, as `policy` does, which is
@@ -200,16 +202,16 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     // and writes nothing else.
     ("tonpa", &["list"], Tell::Names),
     ("vault", &["list"], Tell::Names),
-    ("vault-status", &[], Tell::Writes("README.md")),
+    ("vault-status", &[], Tell::Stale("README.md")),
     ("vocabulary", &["--format", "json"], Tell::Envelope),
 ];
 
-/// The seed a `Writes` row's file holds before its generator runs.
+/// The seed a `Stale` row's file holds before its generator runs.
 ///
-/// A REGEN block, because that is the only thing `update_file_regen` will touch — it returns
-/// early on a file without the markers, so an empty seed would make every `Writes` row pass
-/// by writing nothing. The placeholder is content no generator produces, so the block is
-/// always stale and the write always happens.
+/// A REGEN block, because that is the only thing `update_file_regen` will look at — it returns
+/// early on a file without the markers, so an empty seed would give a generator nothing to
+/// call stale. The placeholder is content no generator produces, so the block is always
+/// stale and the note always names it.
 fn seed_block(command: &str) -> String {
     format!(
         "# Seeded by root_flag.rs\n\n<!-- REGEN: yidam {command}\n-->\n{PLACEHOLDER}\n\
@@ -382,11 +384,11 @@ fn every_rooted_command_reads_the_corpus_it_is_given() {
 
     // One commit is the example's genesis; the seeds are the second, so `HEAD~1` is a
     // revision and the three range-taking commands have something to resolve.
-    // Appended, not written: `gates` and `vault-status` both write `README.md`, and a seed
+    // Appended, not written: `gates` and `vault-status` both read `README.md`, and a seed
     // that replaced the file would leave it holding only the last row's block — the first
-    // generator would then find no block of its own and, correctly, write nothing.
+    // generator would then find no block of its own and, correctly, name nothing stale.
     for (command, _, tell) in INVOCATIONS {
-        if let Tell::Writes(rel) = tell {
+        if let Tell::Stale(rel) = tell {
             let path = corpus.join(rel);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             let mut seeded = std::fs::read_to_string(&path).unwrap_or_default();
@@ -453,21 +455,33 @@ fn every_rooted_command_reads_the_corpus_it_is_given() {
                 },
                 Err(e) => Err(format!("stdout is not a JSON report ({e}): {both:.400}")),
             },
-            Tell::Writes(rel) => {
-                // This row's block, not the file: a file two rows share still holds the
-                // other row's placeholder until that row has run.
+            Tell::Stale(rel) => {
+                // This row's block, not the file: a file two rows share holds every row's.
                 let after = std::fs::read_to_string(corpus.join(rel)).unwrap_or_default();
+                // Canonical, as the note prints it: a temporary directory can sit behind a link.
+                let named_file = corpus
+                    .canonicalize()
+                    .unwrap_or_else(|_| corpus.to_path_buf())
+                    .join(rel)
+                    .display()
+                    .to_string();
                 let marker = format!("<!-- REGEN: yidam {command}\n");
                 let block = after
                     .split_once(&marker)
                     .and_then(|(_, rest)| rest.split_once("<!-- /REGEN -->"))
                     .map(|(block, _)| block);
                 match block {
-                    Some(block) if !block.contains(PLACEHOLDER) => Ok(()),
-                    Some(_) => Err(format!(
-                        "{rel} in the corpus still holds the placeholder, so the block was \
-                         written somewhere else or not at all: {both:.400}"
+                    Some(block) if !block.contains(PLACEHOLDER) => Err(format!(
+                        "{rel} in the corpus was written, and only `yidam regen` may write a \
+                         block: {both:.400}"
                     )),
+                    Some(_) if !both.contains(&format!("{named_file}'s `{command}` block")) => {
+                        Err(format!(
+                            "did not name {named_file} as stale, so it read another tree or \
+                             none: {both:.400}"
+                        ))
+                    }
+                    Some(_) => Ok(()),
                     None => Err(format!(
                         "{rel} in the corpus no longer holds this command's block: {both:.400}"
                     )),

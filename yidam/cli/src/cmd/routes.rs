@@ -145,7 +145,7 @@ pub struct RoutesArgs {
 impl RoutesArgs {
     /// Run `yidam routes` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        routes(self.root.as_deref())
+        crate::regen::reading(|| routes(self.root.as_deref()))
     }
 }
 

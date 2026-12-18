@@ -47,7 +47,7 @@ A profile is a directory here holding two files. `kuten.yml` is the declaration 
 reads; `KUTEN.md` is the document a person reads, and it opens with the binding rule.
 
 The **Read by** column names which surface reports a populated slot, in two tokens: `check` is
-`yidam kuten check`, and `block` is the `AGENTS.md` declaration `yidam kuten` regenerates.
+`yidam kuten check`, and `block` is the `AGENTS.md` declaration `yidam kuten` renders.
 `none` means no tool reads it — the slot is a proposal a person weighs, and saying so is the
 point. The column is guarded in both directions: a slot that claims a reader must actually
 change that surface, and a slot that claims `none` must actually change neither. That is the

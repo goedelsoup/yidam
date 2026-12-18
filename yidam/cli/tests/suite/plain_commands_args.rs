@@ -298,13 +298,16 @@ fn sangha_without_a_format_is_prose() {
 // ── practice ──────────────────────────────────────────────────────────────────
 
 /// Run without a `PRACTICE.md`, the command prints the section that opts back in; with one
-/// seeded in the staged root, it is that file that is rewritten.
+/// seeded in the staged root, it is that file `regen practice` rewrites.
 #[test]
 fn practice_writes_the_practice_of_the_staged_root() {
     let r = staged();
     let seeded = "# Practice\n\n<!-- REGEN: yidam practice\n-->\n_placeholder_\n<!-- /REGEN -->\n";
     std::fs::write(r.path().join("PRACTICE.md"), seeded).unwrap();
     ok_at("practice", &[], r.path(), &[]);
+    let read = std::fs::read_to_string(r.path().join("PRACTICE.md")).unwrap();
+    assert_eq!(read, seeded, "`practice` run directly wrote PRACTICE.md");
+    ok_at("regen", &["practice"], r.path(), &[]);
     let after = std::fs::read_to_string(r.path().join("PRACTICE.md")).unwrap();
     assert!(!after.contains("_placeholder_"), "{after}");
 }

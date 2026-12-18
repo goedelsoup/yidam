@@ -333,7 +333,7 @@ pub struct CatalogAuditArgs {
 impl CatalogAuditArgs {
     /// Run `yidam catalog-audit` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        catalog_audit(self.root.as_deref(), self.format.value)
+        crate::regen::reading(|| catalog_audit(self.root.as_deref(), self.format.value))
     }
 }
 

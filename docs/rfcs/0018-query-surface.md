@@ -509,7 +509,7 @@ unproductive the report says so rather than shrugging:
 A rejected query **emits its report and exits 1**. That is the shape four commands already
 have — `doctor`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1021)), `regen`
-([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L700)), `rename`
+([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L747)), `rename`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L906)) and `index-verify`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L269)) all print, then
 fail.
@@ -551,12 +551,12 @@ Exit **2** is not available and must not be borrowed. `run` exits 2 at three sit
 *before* `match command`, so no command body can produce it:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:698-713`](../../yidam/cli/src/main.rs#L698-L713): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:714-729`](../../yidam/cli/src/main.rs#L714-L729): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:715`](../../yidam/cli/src/main.rs#L715): *"Err(e) => e.exit()"*);
+  ([`main.rs:731`](../../yidam/cli/src/main.rs#L731): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:724-729`](../../yidam/cli/src/main.rs#L724-L729): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:740-745`](../../yidam/cli/src/main.rs#L740-L745): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
@@ -569,7 +569,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. It
 carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L674-L681): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L692-L699): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. The exit code did not move; the call to `exit` did.
 

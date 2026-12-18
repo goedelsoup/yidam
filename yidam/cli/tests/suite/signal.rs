@@ -95,7 +95,7 @@ fn a_node_reads_its_own_row_by_name_and_markdown_may_not() {
             "Share <!-- REGEN: yidam signal share -->0<!-- /REGEN -->.\n",
         )],
     );
-    let r = run(dir.path(), &["signal"]);
+    let r = run(dir.path(), &["regen", "signal"]);
     assert_eq!(r.code, 1, "{}", r.said());
     assert!(
         read(dir.path(), NODE).contains("<!-- REGEN: yidam signal share -->0.18234<!-- /REGEN -->"),
@@ -121,7 +121,7 @@ fn both_reference_spellings_reach_the_row() {
              b <!-- REGEN: yidam signal yidam://corpus/node/gage/valley-bridge share -->0<!-- /REGEN -->\n",
         ),
     ]);
-    let r = run(dir.path(), &["signal"]);
+    let r = run(dir.path(), &["regen", "signal"]);
     assert_eq!(r.code, 0, "{}", r.said());
     let notes = read(dir.path(), "NOTES.md");
     assert_eq!(notes.matches("-->0.5<!--").count(), 2, "{notes}");
@@ -145,7 +145,7 @@ fn each_modifier_writes_its_documented_form_in_any_order() {
              d <!-- REGEN: yidam signal gage/canyon-outlet share places=2 -->0<!-- /REGEN -->\n",
         ),
     ]);
-    let r = run(dir.path(), &["signal"]);
+    let r = run(dir.path(), &["regen", "signal"]);
     assert_eq!(r.code, 0, "{}", r.said());
     let notes = read(dir.path(), "NOTES.md");
     assert_eq!(notes.matches("-->18.2%<!--").count(), 2, "{notes}");
@@ -166,7 +166,7 @@ fn a_block_that_does_not_resolve_is_named_and_the_others_are_written() {
              e <!-- REGEN: yidam signal gage/canyon-outlet total -->0<!-- /REGEN -->\n",
         ),
     ]);
-    let r = run(dir.path(), &["signal"]);
+    let r = run(dir.path(), &["regen", "signal"]);
     assert_eq!(r.code, 1, "{}", r.said());
     for (block, why) in [
         ("gage/canyon-outlet nosuch", "no computed file declares"),
@@ -200,7 +200,7 @@ fn a_collision_is_reported_by_the_block_that_names_it() {
             "a <!-- REGEN: yidam signal gage/canyon-outlet share -->0<!-- /REGEN -->\n",
         ),
     ]);
-    let r = run(dir.path(), &["signal"]);
+    let r = run(dir.path(), &["regen", "signal"]);
     assert_eq!(r.code, 1, "{}", r.said());
     assert!(
         r.stderr.contains("other.yml") && r.stderr.contains("figures.yml"),
@@ -218,7 +218,7 @@ fn a_quote_is_refused_in_a_node_and_written_in_markdown() {
             "Says <!-- REGEN: yidam signal gage/canyon-outlet quoted -->x<!-- /REGEN -->.\n",
         )],
     );
-    let r = run(dir.path(), &["signal"]);
+    let r = run(dir.path(), &["regen", "signal"]);
     assert_eq!(r.code, 1, "{}", r.said());
     assert!(r.stderr.contains(NODE), "{}", r.stderr);
     assert!(r.stderr.contains("quote or a backslash"), "{}", r.stderr);
@@ -239,7 +239,7 @@ fn a_plain_scalar_breaker_is_refused_in_a_node() {
         (".yidam/computed/figures.yml", figures),
         (NODE, node.as_str()),
     ]);
-    let r = run(dir.path(), &["signal"]);
+    let r = run(dir.path(), &["regen", "signal"]);
     assert_eq!(r.code, 1, "{}", r.said());
     assert!(r.stderr.contains("plain YAML scalar"), "{}", r.stderr);
     assert_eq!(read(dir.path(), NODE), node);
@@ -257,7 +257,7 @@ fn a_count_block_in_a_node_is_refreshed_and_a_line_shaped_one_is_not() {
     let r = run(dir.path(), &["regen", "--check"]);
     assert_ne!(r.code, 0, "{}", r.said());
     assert!(r.said().contains(NODE), "{}", r.said());
-    let r = run(dir.path(), &["count"]);
+    let r = run(dir.path(), &["regen", "count"]);
     assert_eq!(r.code, 0, "{}", r.said());
     let after = read(dir.path(), NODE);
     assert!(

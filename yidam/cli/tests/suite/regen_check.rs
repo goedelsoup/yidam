@@ -2,10 +2,11 @@
 //!
 //! Its own file rather than a row in the golden matrix, and the reason is the defect this
 //! command exists to close. The matrix stages one fixture and runs every command over it in
-//! order; `yidam status` **writes** the REGEN block it renders, so by the time a shared
-//! `regen --check` ran it would find the block current — and report the passing arm no
+//! order; `yidam status` **wrote** the REGEN block it renders until #2445, so by the time a
+//! shared `regen --check` ran it would find the block current — and report the passing arm no
 //! matter what the fixture held. A golden that flips when somebody reorders a list is worse
-//! than no golden.
+//! than no golden, and one that holds only because a command stopped writing is one edit away
+//! from flipping again.
 //!
 //! So: stage per case, assert both arms.
 

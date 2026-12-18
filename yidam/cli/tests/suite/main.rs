@@ -114,6 +114,7 @@ mod regen_check;
 mod relative_root_links;
 mod release_script;
 mod repo_detection;
+mod report_commands_read;
 mod report_goldens;
 mod retrieval_args;
 mod retrieve_cli;

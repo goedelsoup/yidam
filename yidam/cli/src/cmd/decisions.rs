@@ -39,7 +39,7 @@ pub struct DecisionsLogArgs {
 impl DecisionsLogArgs {
     /// Run `yidam decisions-log` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        decisions_log(self.root.as_deref())
+        crate::regen::reading(|| decisions_log(self.root.as_deref()))
     }
 }
 
