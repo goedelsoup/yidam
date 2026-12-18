@@ -121,6 +121,7 @@ re-deriving it.
 | [0089](0089-an-edge-declares-it-never-loops.md) | I72 | An edge declares it never loops | Implemented |
 | [0090](0090-a-date-a-node-carries-comes-due.md) | I73 | A date a node carries comes due: a ninth `due` clock over `[[due.dates]]` | Implemented |
 | [0091](0091-a-verified-claim-rests-on-a-decision-record.md) | I74 | A `[verified]` claim may rest on a decision record | Implemented |
+| [0092](0092-a-session-names-the-corpus-it-holds.md) | I75 | A session names the corpus it holds, and reaches another one by name | Draft |
 
 ## Reading order
 
