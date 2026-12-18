@@ -337,7 +337,7 @@ pub struct OpenQuestionsArgs {
 impl OpenQuestionsArgs {
     /// Run `yidam open-questions` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        open_questions(self.root.as_deref(), self.format.value)
+        crate::regen::reading(|| open_questions(self.root.as_deref(), self.format.value))
     }
 }
 
@@ -353,7 +353,7 @@ pub struct CorpusIndexArgs {
 impl CorpusIndexArgs {
     /// Run `yidam corpus-index` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        corpus_index(self.root.as_deref(), self.format.value)
+        crate::regen::reading(|| corpus_index(self.root.as_deref(), self.format.value))
     }
 }
 

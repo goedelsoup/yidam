@@ -897,22 +897,22 @@ fn migrate_routes_replaces_the_list_and_nothing_else() {
     }
 
     // Rendered, not a placeholder: the generator finds the block and has nothing to change.
-    let (ok, out) = c.run(&["routes"]);
+    let (ok, out) = c.run(&["regen", "routes"]);
     assert!(ok, "{out}");
     assert_eq!(
         c.read("AGENTS.md"),
         after,
-        "`yidam routes` rewrote the block"
+        "`yidam regen routes` rewrote the block"
     );
 
     // And it reaches it: a hand-edited route line is put back.
     let edited = after.replacen("### On every occasion", "### On most occasions", 1);
     std::fs::write(c.path().join("AGENTS.md"), &edited).unwrap();
-    assert!(c.run(&["routes"]).0);
+    assert!(c.run(&["regen", "routes"]).0);
     assert_eq!(
         c.read("AGENTS.md"),
         after,
-        "`yidam routes` did not reach the block"
+        "`yidam regen routes` did not reach the block"
     );
 }
 

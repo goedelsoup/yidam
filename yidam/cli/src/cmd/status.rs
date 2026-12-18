@@ -664,7 +664,7 @@ pub struct StatusArgs {
 impl StatusArgs {
     /// Run `yidam status` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        status(self.root.as_deref(), self.format.value)
+        crate::regen::reading(|| status(self.root.as_deref(), self.format.value))
     }
 }
 
@@ -680,7 +680,7 @@ pub struct IndexStatusArgs {
 impl IndexStatusArgs {
     /// Run `yidam index-status` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        index_status(self.root.as_deref(), self.format.value)
+        crate::regen::reading(|| index_status(self.root.as_deref(), self.format.value))
     }
 }
 

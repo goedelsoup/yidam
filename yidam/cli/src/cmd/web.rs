@@ -65,7 +65,7 @@ pub struct BundleStatusArgs {
 impl BundleStatusArgs {
     /// Run `yidam bundle-status` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        bundle_status(self.root.as_deref())
+        crate::regen::reading(|| bundle_status(self.root.as_deref()))
     }
 }
 

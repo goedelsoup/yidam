@@ -87,7 +87,7 @@ fn index(root: &Path) -> String {
 #[test]
 fn a_virtual_workspace_manifest_gets_no_row() {
     let tmp = stage();
-    run(tmp.path(), &["crates-index"]);
+    run(tmp.path(), &["regen", "crates-index"]);
     let table = index(tmp.path());
 
     // The defect's exact shape: a row whose link text and target were both empty of
@@ -106,7 +106,7 @@ fn a_virtual_workspace_manifest_gets_no_row() {
 #[test]
 fn an_aligned_manifest_keeps_its_description() {
     let tmp = stage();
-    run(tmp.path(), &["crates-index"]);
+    run(tmp.path(), &["regen", "crates-index"]);
     let table = index(tmp.path());
     assert!(
         table.contains("Retrieval against the corpus index"),
@@ -117,7 +117,7 @@ fn an_aligned_manifest_keeps_its_description() {
 #[test]
 fn an_inherited_description_resolves() {
     let tmp = stage();
-    run(tmp.path(), &["crates-index"]);
+    run(tmp.path(), &["regen", "crates-index"]);
     let table = index(tmp.path());
     assert!(
         table.contains("This corpus's domain computer"),
@@ -129,7 +129,7 @@ fn an_inherited_description_resolves() {
 #[test]
 fn a_declared_crate_names_its_capability_and_its_kind() {
     let tmp = stage();
-    run(tmp.path(), &["crates-index"]);
+    run(tmp.path(), &["regen", "crates-index"]);
     let table = index(tmp.path());
     assert!(
         table.contains(
@@ -149,7 +149,7 @@ fn a_declared_crate_names_its_capability_and_its_kind() {
 #[test]
 fn a_crate_nothing_declares_does_not_read_as_one_that_implements_something() {
     let tmp = stage();
-    run(tmp.path(), &["crates-index"]);
+    run(tmp.path(), &["regen", "crates-index"]);
     let table = index(tmp.path());
 
     let row = |name: &str| {
@@ -180,7 +180,7 @@ fn a_crate_nothing_declares_does_not_read_as_one_that_implements_something() {
 #[test]
 fn the_table_names_the_capability_column() {
     let tmp = stage();
-    run(tmp.path(), &["crates-index"]);
+    run(tmp.path(), &["regen", "crates-index"]);
     let table = index(tmp.path());
     assert!(
         table.starts_with("| Crate | Capability | Description |"),
@@ -192,7 +192,7 @@ fn the_table_names_the_capability_column() {
 #[test]
 fn the_written_index_is_not_stale() {
     let tmp = stage();
-    run(tmp.path(), &["crates-index"]);
+    run(tmp.path(), &["regen", "crates-index"]);
     let out = yidam()
         .current_dir(tmp.path())
         .args(["regen", "--check", "--format", "json"])
@@ -218,7 +218,7 @@ fn no_crates_says_so() {
     std::fs::remove_file(tmp.path().join("crates/Cargo.toml")).unwrap();
     std::fs::remove_dir_all(tmp.path().join("crates/retrieval")).unwrap();
     std::fs::remove_dir_all(tmp.path().join("crates/calculator")).unwrap();
-    run(tmp.path(), &["crates-index"]);
+    run(tmp.path(), &["regen", "crates-index"]);
     assert_eq!(index(tmp.path()), "_No crates yet._");
 }
 
@@ -231,7 +231,7 @@ fn no_crates_says_so() {
 fn a_repository_with_no_manifest_still_renders_the_index() {
     let tmp = stage();
     std::fs::remove_file(tmp.path().join(".yidam/capabilities.toml")).unwrap();
-    run(tmp.path(), &["crates-index"]);
+    run(tmp.path(), &["regen", "crates-index"]);
     let table = index(tmp.path());
     assert_eq!(
         table.lines().filter(|l| l.starts_with("| [")).count(),

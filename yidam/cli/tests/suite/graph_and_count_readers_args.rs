@@ -207,11 +207,15 @@ fn count_json_is_the_report_of_the_staged_root() {
     );
 }
 
-/// No query refreshes the staged root's `count` blocks, and only those.
+/// `regen count` refreshes the staged root's `count` blocks, and only those. Bare `count` reads
+/// them and writes nothing (#2445).
 #[test]
 fn count_without_a_query_refreshes_the_blocks_of_the_staged_root() {
     let r = staged();
+    let before = read(r.path(), "NOTES.md");
     ok_at("count", &[], r.path(), &[]);
+    assert_eq!(read(r.path(), "NOTES.md"), before, "bare `count` wrote");
+    ok_at("regen", &["count"], r.path(), &[]);
     assert_eq!(
         read(r.path(), "NOTES.md"),
         "Concepts: <!-- REGEN: yidam count concept -->4<!-- /REGEN -->.\n\
@@ -245,7 +249,10 @@ fn signal_reads_the_row_its_words_name() {
 #[test]
 fn signal_without_words_refreshes_the_blocks_of_the_staged_root() {
     let r = staged();
+    let before = read(r.path(), "NOTES.md");
     ok_at("signal", &[], r.path(), &[]);
+    assert_eq!(read(r.path(), "NOTES.md"), before, "bare `signal` wrote");
+    ok_at("regen", &["signal"], r.path(), &[]);
     assert_eq!(
         read(r.path(), "NOTES.md"),
         "Concepts: <!-- REGEN: yidam count concept -->0<!-- /REGEN -->.\n\
@@ -347,15 +354,15 @@ const DECISIONS_TABLE: &str = "\
 | [three-classes](three-classes.yml) | The ontology is reach, gage, and concept — measurement is not a class. |
 ";
 
-/// The log of the staged root's decisions is printed and written into its README's block.
+/// The log of the staged root's decisions is printed by `decisions-log`, and written into its
+/// README's block by `regen decisions-log`.
 #[test]
 fn decisions_log_writes_the_decisions_of_the_staged_root() {
     let r = staged();
     let readme = r.path().join(".yidam/decisions/README.md");
-    assert_eq!(
-        ok_at("decisions-log", &[], r.path(), &[]),
-        format!("{DECISIONS_TABLE}  updated {}\n", readme.display())
-    );
+    assert_eq!(ok_at("decisions-log", &[], r.path(), &[]), DECISIONS_TABLE);
+    assert!(ok_at("regen", &["decisions-log"], r.path(), &[])
+        .ends_with(&format!("  updated {}\n", readme.display())));
     assert_eq!(
         read(r.path(), ".yidam/decisions/README.md"),
         format!(

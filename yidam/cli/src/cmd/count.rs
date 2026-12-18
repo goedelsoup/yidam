@@ -102,7 +102,7 @@ pub fn count(
     format: crate::report::Format,
 ) -> Result<()> {
     let Some(text) = query else {
-        return block(root);
+        return crate::regen::reading(|| block(root));
     };
     let root = crate::paths::resolve_root(root)?;
     let report = run_one(&root, text)?;

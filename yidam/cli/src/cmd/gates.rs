@@ -233,7 +233,7 @@ pub struct GatesArgs {
 impl GatesArgs {
     /// Run `yidam gates` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        gates(self.root.as_deref())
+        crate::regen::reading(|| gates(self.root.as_deref()))
     }
 }
 

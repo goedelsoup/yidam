@@ -64,7 +64,7 @@ pub struct AgentsIndexArgs {
 impl AgentsIndexArgs {
     /// Run `yidam agents-index` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        agents_index(self.root.as_deref())
+        crate::regen::reading(|| agents_index(self.root.as_deref()))
     }
 }
 
@@ -78,7 +78,7 @@ pub struct SkillsIndexArgs {
 impl SkillsIndexArgs {
     /// Run `yidam skills-index` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        skills_index(self.root.as_deref())
+        crate::regen::reading(|| skills_index(self.root.as_deref()))
     }
 }
 
