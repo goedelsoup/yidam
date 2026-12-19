@@ -158,7 +158,7 @@ fn stage(members: &[&str]) -> Staged {
 #[test]
 fn a_member_of_a_fetched_zip_is_read_out_as_a_reading() {
     let s = stage(&["oh2010.sf1.prd.packinglist.txt"]);
-    s.ok(&["catalog-fetch", "census-2010-sf1", "--location", "0"]);
+    s.ok(&["catalog", "fetch", "census-2010-sf1", "--location", "0"]);
     let zip = ContentHash::of_file(&s.root.join("sources/oh2010.sf1.zip")).unwrap();
     assert!(
         std::fs::read_to_string(s.entry())
@@ -167,14 +167,14 @@ fn a_member_of_a_fetched_zip_is_read_out_as_a_reading() {
         "the fetch recorded the zip"
     );
 
-    let dry = s.ok(&["catalog-extract", "--dry-run"]);
+    let dry = s.ok(&["catalog", "extract", "--dry-run"]);
     assert!(
         dry.contains("member oh2010.sf1.prd.packinglist.txt"),
         "{dry}"
     );
 
     let commits = s.commit_count();
-    let out = s.ok(&["catalog-extract"]);
+    let out = s.ok(&["catalog", "extract"]);
     assert_eq!(s.commit_count(), commits + 1, "{out}");
     assert_eq!(
         git(&s.root, &["log", "-1", "--format=%s"]),
@@ -203,7 +203,7 @@ fn a_member_of_a_fetched_zip_is_read_out_as_a_reading() {
 
     // Run again: the record has the reading, so there is nothing to do and nothing to commit.
     let commits = s.commit_count();
-    s.ok(&["catalog-extract"]);
+    s.ok(&["catalog", "extract"]);
     assert_eq!(s.commit_count(), commits);
 }
 
@@ -211,10 +211,10 @@ fn a_member_of_a_fetched_zip_is_read_out_as_a_reading() {
 #[test]
 fn a_member_the_zip_does_not_hold_is_reported_not_recorded() {
     let s = stage(&["oh2010.sf1.prd.missing.txt"]);
-    s.ok(&["catalog-fetch", "census-2010-sf1", "--location", "0"]);
+    s.ok(&["catalog", "fetch", "census-2010-sf1", "--location", "0"]);
 
     let commits = s.commit_count();
-    let (_, stdout, stderr) = s.run(&["catalog-extract"]);
+    let (_, stdout, stderr) = s.run(&["catalog", "extract"]);
     assert!(
         format!("{stdout}{stderr}").contains("holds no member `oh2010.sf1.prd.missing.txt`"),
         "{stdout}\n{stderr}"

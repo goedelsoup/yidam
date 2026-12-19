@@ -582,7 +582,7 @@ pub const CATALOG_USED_BY_DECLARED: CheckSpec = CheckSpec {
     id: "catalog-used-by-declared",
     title: "Catalog entry storing what cites it",
     severity: Severity::Warn,
-    rationale: "The citations are the record of what draws on an entry, and `yidam catalog-audit` \
+    rationale: "The citations are the record of what draws on an entry, and `yidam catalog audit` \
          reports them as `cited_by`. A `used-by:` list stored beside them can only drift from \
          them, and keeping it current cost a commit per entry per new citation. An entry does \
          not list what cites it.",
@@ -590,7 +590,7 @@ pub const CATALOG_USED_BY_DECLARED: CheckSpec = CheckSpec {
 
 /// A catalog entry that still stores what cites it (RFC-0053 §2.3).
 ///
-/// The citations are the record, and `yidam catalog-audit` reports them as `cited_by`. A stored
+/// The citations are the record, and `yidam catalog audit` reports them as `cited_by`. A stored
 /// list beside them could only drift, and every repair of it was a commit. Any `used-by:` key
 /// is reported, whatever its value — `used-by: []` too, since that was a claim as well.
 ///
@@ -831,7 +831,7 @@ pub fn catalog_location_malformed(
                     if let (Some((fetched, _)), "url") = (v.split_once('#'), k) {
                         problems.push(format!(
                             "kind `url` carries a `#` fragment, which is never sent: \
-                             `catalog-fetch` fetches {fetched} whole; name a file inside a zip \
+                             `catalog fetch` fetches {fetched} whole; name a file inside a zip \
                              under `members:`"
                         ));
                     }

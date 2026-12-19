@@ -65,7 +65,7 @@
 //!
 //! | Clock | What discharges it |
 //! |---|---|
-//! | index | `yidam index-build`. Not a commit `propose` can draft — it is a build. |
+//! | index | `yidam index build`. Not a commit `propose` can draft — it is a build. |
 //! | catalog | `yidam propose`, which already drafts an `open:` per expired source. |
 //! | questions | A person. Deciding a question is answered is the resolution event Article V confines to a sangha, and `propose` says so. |
 //! | phases | A person. Merging a phase, or abandoning it, is not a mechanical consequence of a finding. |
@@ -496,7 +496,7 @@ impl DueReport {
 /// `retrieve`'s arrangement (#354) applied to the clock.
 ///
 /// The second is the defect itself (#1061). Everything below used to name
-/// `yidam index-build  (needs the `index` feature)` as the remedy **regardless of whether the
+/// `yidam index build  (needs the `index` feature)` as the remedy **regardless of whether the
 /// running binary has it**, and report [`State::Due`] against a corpus that declared the
 /// interval and installed the default build. That row cannot be discharged by anything the
 /// reader has: `index-build` refuses in this build, and refusing is correct. Two derived
@@ -518,14 +518,14 @@ fn clock_index(root: &Path, after: Option<usize>, can_build: bool) -> Clock {
     // not written once. The parenthetical was the whole bug: it named the feature and left the
     // reader to work out whether they had it.
     let remedy = match can_build {
-        true => "yidam index-build",
+        true => "yidam index build",
         false => "cargo install yidam --locked --features vector-read  (this build cannot build one;                   `yidam vault pull --index` fetches one built elsewhere)",
     };
     // Chosen with the remedy and from the same flag. A stale index in a build that cannot make
     // one reaches `owing` below with the install text as its remedy, and calling that a
-    // `yidam index-build` tool act would hand a loop a command this binary refuses.
+    // `yidam index build` tool act would hand a loop a command this binary refuses.
     let actor = match can_build {
-        true => Actor::tool(&["yidam", "index-build"]),
+        true => Actor::tool(&["yidam", "index", "build"]),
         false => Actor::Person,
     };
 

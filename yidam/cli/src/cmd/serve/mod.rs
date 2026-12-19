@@ -819,7 +819,7 @@ fn banner(state: &ServerState) {
         ),
         Retrieval::NoIndex => eprintln!(
             "vector index: absent (no_index) — `retrieve` degrades to keyword search; \
-             run `yidam embed && yidam index-build` to build one"
+             run `yidam embed && yidam index build` to build one"
         ),
         #[cfg(not(feature = "vector-read"))]
         Retrieval::NoVectorSupport => eprintln!(
@@ -881,8 +881,8 @@ fn banner(state: &ServerState) {
             // real and worth knowing before installing one that can — but must not claim
             // to be answering from it.
             let consequence = match state.retrieval.degraded_reason() {
-                None => "serving the stale index; run `yidam index-build` to refresh",
-                Some(_) => "`retrieve` is not reading it; run `yidam index-build` to refresh",
+                None => "serving the stale index; run `yidam index build` to refresh",
+                Some(_) => "`retrieve` is not reading it; run `yidam index build` to refresh",
             };
             eprintln!(
                 "warning: HEAD ({head}) has advanced past the indexed commit ({indexed}) — \

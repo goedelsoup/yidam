@@ -10,8 +10,8 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 176,
-    "of": 616,
+    "covered": 169,
+    "of": 560,
     "rows": [
       {
         "name": "agents-index",
@@ -34,23 +34,7 @@
         "cells": "-------x"
       },
       {
-        "name": "catalog-audit",
-        "cells": "-------x"
-      },
-      {
-        "name": "catalog-extract",
-        "cells": "-------x"
-      },
-      {
-        "name": "catalog-fetch",
-        "cells": "-------x"
-      },
-      {
-        "name": "catalog-profile",
-        "cells": "-------x"
-      },
-      {
-        "name": "catalog-reconcile",
+        "name": "catalog",
         "cells": "-------x"
       },
       {
@@ -154,19 +138,7 @@
         "cells": "------xx"
       },
       {
-        "name": "index-build",
-        "cells": "-------x"
-      },
-      {
-        "name": "index-push",
-        "cells": "-------x"
-      },
-      {
-        "name": "index-status",
-        "cells": "-------x"
-      },
-      {
-        "name": "index-verify",
+        "name": "index",
         "cells": "-------x"
       },
       {

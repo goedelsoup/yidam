@@ -47,7 +47,7 @@
 //! normalization [`crate::citation::flatten`] gives every span check here. A PDF has no such
 //! reading of its own, so it is compared with the text reading its record names (#1172):
 //! the first `text/plain` entry of its `readings:` (#1318), or the `text: {sha256, extractor}`
-//! entries wrote before that. `yidam catalog-extract` takes it once and files it in the vault
+//! entries wrote before that. `yidam catalog extract` takes it once and files it in the vault
 //! like any artifact. Lint loads that reading by its digest and hashes it as it would
 //! the PDF, and never runs an extractor, so the answer does not depend on which one this
 //! binary linked. The comparison is [`crate::reading::Reading::holds`], which also accepts a
@@ -121,7 +121,7 @@ pub const UNCHECKED: CheckSpec = CheckSpec {
          every quotation lands here. Reported rather than passed, because a quotation nobody \
          compared and one that held are different facts; Info, because an empty cache is not \
          a defect in the corpus. `yidam vault pull` fetches the bytes, and \
-         `yidam catalog-extract` takes the text reading a PDF is compared with.",
+         `yidam catalog extract` takes the text reading a PDF is compared with.",
 };
 
 /// Which properties hold quotations, class by class.
@@ -243,7 +243,7 @@ fn load(cache: Option<&Cache>, artifact: &CatalogArtifact, hash: &ContentHash) -
         let text = artifact.text_reading();
         let Some(reading) = text.as_ref().and_then(|t| t.sha256.as_deref()) else {
             return Bytes::Unreadable(format!(
-                "is `{media}` and records no text reading — `yidam catalog-extract` takes one"
+                "is `{media}` and records no text reading — `yidam catalog extract` takes one"
             ));
         };
         let Ok(reading) = ContentHash::parse(reading) else {
@@ -678,7 +678,7 @@ mod tests {
         let (check, detail) = only(&f.run(true));
         assert_eq!(check, UNCHECKED.id);
         assert!(detail.contains("application/pdf"), "{detail}");
-        assert!(detail.contains("yidam catalog-extract"), "{detail}");
+        assert!(detail.contains("yidam catalog extract"), "{detail}");
     }
 
     #[test]

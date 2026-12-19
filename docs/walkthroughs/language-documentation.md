@@ -113,7 +113,7 @@ $ yidam query 'speaker~"SP-01" <-recorded- elicitation' --select label,propertie
 2 result(s)
   2026-03-11, SP-01, word list  ()  properties.mode=elicited  properties.withheld_uses=The audio does not leave the project's storage: no clip of SP-01's voice is published or shared, and nothing from the session is used to train or evaluate a speech model.
   2026-03-18, SP-01 and SP-02, conversation  ()  properties.mode=naturalistic  properties.withheld_uses=No sentence from this session is quoted anywhere, in any publication, in any language. The audio does not leave the project's storage.
-  anchored on speaker/sp-01.yml (0.31) — keyword search, not similarity (no_index); run `yidam embed && yidam index-build` to build one
+  anchored on speaker/sp-01.yml (0.31) — keyword search, not similarity (no_index); run `yidam embed && yidam index build` to build one
 2 step(s), 2 edge(s) walked, 4 of 12 node(s) read, ~130 token(s)
 ```
 

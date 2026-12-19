@@ -158,8 +158,11 @@ pub mod runtime;
 
 pub mod model;
 
-/// Every REGEN generator `yidam regen` runs. Public so `help.rs` — which lives in the binary,
-/// a separate compilation unit — can assert that each one carries the write marker.
+#[doc(hidden)]
+pub use cmd::regen_generator_command;
+/// Every REGEN generator `yidam regen` runs, and the command line that prints each one's block.
+/// Public so `help.rs` — which lives in the binary, a separate compilation unit — can assert
+/// that none carries the write marker, and the suite can run each as a command.
 #[doc(hidden)]
 pub use cmd::regen_generator_names;
 #[cfg(feature = "tonpa")]
@@ -189,14 +192,14 @@ pub use cmd::TEMPLATE_MARKERS;
 #[doc(hidden)]
 pub use cmd::{
     citation_label_not_cited, citation_range_stated_twice, collect_line_citations,
-    dead_line_citation, label_range, label_symbols, parse_bench_goals, relocate,
+    dead_line_citation, label_range, label_symbols, note_renamed, parse_bench_goals, relocate,
     slid_line_citation, unverified_line_citation, AgentsIndexArgs, BackfillArgs, BenchArgs,
-    BenchGoal, BenchGoalSet, BundleArgs, BundleStatusArgs, CatalogAuditArgs, CatalogExtractArgs,
-    CatalogFetchArgs, CatalogProfileArgs, CatalogReconcileArgs, CheckDiffArgs, CloneArgs,
+    BenchGoal, BenchGoalSet, BundleArgs, BundleStatusArgs, CatalogArgs, CatalogAuditArgs,
+    CatalogExtractArgs, CatalogFetchArgs, CatalogProfileArgs, CheckDiffArgs, CloneArgs,
     ClusterArgs, CohortArgs, CorpusIndexArgs, CountArgs, CoversArgs, CratesIndexArgs, CycleArgs,
     DecisionsLogArgs, DeriveArgs, DiffArgs, DispatchArgs, DoctorArgs, DueArgs, EmbedArgs,
     EstimateArgs, ExportArgs, ExportOptions, FitArgs, FormatArg, GatesArgs, GatherArgs, GraphArgs,
-    GraphCheckArgs, HookArgs, HookEvent, ImportArgs, IndexBuildArgs, IndexPushArgs,
+    GraphCheckArgs, HookArgs, HookEvent, ImportArgs, IndexArgs, IndexBuildArgs, IndexPushArgs,
     IndexStatusArgs, IndexVerifyArgs, InitArgs, IntersectArgs, KutenArgs, LineCitation,
     LineFragment, LintArgs, LintCheck, LintViolation, LogArgs, MigrateArgs, ModelArgs,
     NeighborsArgs, OpenQuestionsArgs, OverlayArgs, PackArgs, PackagesIndexArgs, PhaseArgs,

@@ -138,14 +138,14 @@ fn stale_dependencies_shown(
 fn stale_notice(n: usize) -> String {
     format!(
         "index is stale: {n} corpus file(s) changed since it was built, so passage text may \
-         differ from the node; run `yidam index-build`"
+         differ from the node; run `yidam index build`"
     )
 }
 
 fn stale_dependency_notice(name: &str) -> String {
     format!(
         "index is stale for {name}: its rows were not built from the installed copy, so \
-         passage text may differ from the node; run `yidam embed && yidam index-build`"
+         passage text may differ from the node; run `yidam embed && yidam index build`"
     )
 }
 
@@ -269,7 +269,7 @@ pub struct RetrieveArgs {
     #[arg(long)]
     class: Option<String>,
     /// Also search these corpora, by a name `[index.remote.corpora]` declares or by a
-    /// genesis hash. Only a shared remote index can answer one; `yidam index-push
+    /// genesis hash. Only a shared remote index can answer one; `yidam index push
     /// --dry-run` lists the corpora an index holds
     #[arg(long, value_delimiter = ',', value_name = "NAME")]
     corpora: Vec<String>,

@@ -443,7 +443,7 @@ A pattern that does not compile reads `unmeasurable`. So does a scope whose targ
 Neither is reported as a gap.
 
 The bytes are read from the vault cache under the artifact's digest. Run
-`yidam catalog-fetch <entry>` to record and cache a new list. A clone without the bytes can run
+`yidam catalog fetch <entry>` to record and cache a new list. A clone without the bytes can run
 `yidam vault pull`.
 
 **A registry kept as code needs no fetch.** Give the entry a pinned `file` location, and the list
@@ -600,14 +600,14 @@ Any other value fails the run and names the two it accepts.
 
 ### `[index] model`
 
-The embedding model `index-build` uses. Read only by `index-build`, which the light `reports`
+The embedding model `index build` uses. Read only by `index build`, which the light `reports`
 binary does not carry. The key is still *parsed* there, so a binary that cannot act on a model
-does not reject a config naming one. `yidam index-build --model` overrides it. Absent, the model
+does not reject a config naming one. `yidam index build --model` overrides it. Absent, the model
 is `Xenova/all-MiniLM-L6-v2`.
 
 ### `[index] batch_size`, `threads`, `session_options`
 
-How `index-build` runs the model on this machine.
+How `index build` runs the model on this machine.
 
 | Key | Absent | Set |
 |---|---|---|
@@ -632,7 +632,7 @@ with the defaults.
 
 ### `[index] cache_dir`
 
-Where the embedding model is cached. Every reader uses it: `index-build`, each search, and
+Where the embedding model is cached. Every reader uses it: `index build`, each search, and
 `yidam model fetch`.
 
 ```toml
@@ -1372,7 +1372,7 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 | `XDG_CACHE_HOME` | path | `$HOME/.cache` | unset | the vault cache | The base of the vault cache when `YIDAM_VAULT_CACHE` is unset |
 | `HOME` | path | — | unset | the vault cache; a step's process | The last fallback for the vault cache. Handed to every step and elector |
 | `PATH` | string | — | unset | `doctor`; a step's process | Searched for tools. Handed to every step and elector |
-| `FASTEMBED_CACHE_DIR` | path | — | unset | `index-build`, `retrieve`, `model fetch` | The model cache when `[index] cache_dir` is unset |
+| `FASTEMBED_CACHE_DIR` | path | — | unset | `index build`, `retrieve`, `model fetch` | The model cache when `[index] cache_dir` is unset |
 | `HF_HOME` | path | — | unset | `model`, `doctor`, the model download | Beats every other model cache setting. Read by fastembed too |
 | `HF_ENDPOINT`, `HF_TOKEN` | string | — | unset | the model download | Read by fastembed, not by `yidam`: a mirror, and a token for a gated model |
 | `ORT_DYLIB_PATH` | path | `libonnxruntime.dylib` | unset | embedding, on an Intel Mac build | The ONNX Runtime library to load. Unset leaves the search to the system loader |

@@ -115,7 +115,9 @@ fn path(p: &Path) -> &str {
 
 /// `command --root <root> [extra]`, which must exit 0; stdout and stderr.
 fn run_at(command: &str, root: &Path, extra: &[&str]) -> (String, String) {
-    let mut argv = vec![command, "--root", path(root)];
+    // A grouped command is spelled with its space, `index status` (#2446).
+    let mut argv: Vec<&str> = command.split(' ').collect();
+    argv.extend_from_slice(&["--root", path(root)]);
     argv.extend_from_slice(extra);
     let (stdout, stderr, code) = run(&argv);
     assert_eq!(code, 0, "{command}: {stdout}{stderr}");
@@ -215,7 +217,7 @@ fn corpus_index_without_a_format_is_the_table_of_prose() {
 #[test]
 fn index_status_json_is_the_report_of_the_staged_root() {
     let r = staged();
-    let (stdout, _) = run_at("index-status", r.path(), &["--format", "json"]);
+    let (stdout, _) = run_at("index status", r.path(), &["--format", "json"]);
     let v = report(&stdout);
     assert_eq!(v["root"], json!(path(r.path())));
     assert_eq!(
@@ -227,10 +229,10 @@ fn index_status_json_is_the_report_of_the_staged_root() {
 #[test]
 fn index_status_without_a_format_is_the_sentence_of_prose() {
     let r = staged();
-    let (stdout, _) = run_at("index-status", r.path(), &[]);
+    let (stdout, _) = run_at("index status", r.path(), &[]);
     assert_eq!(
         stdout,
-        "_Index not initialized. Run `yidam index-build` to build._\n"
+        "_Index not initialized. Run `yidam index build` to build._\n"
     );
 }
 
@@ -381,7 +383,7 @@ fn bundle_status_measures_the_bundle_of_the_staged_root() {
     let (printed, written, _) = generate("bundle-status", r.path(), "web/README.md");
     assert_eq!(
         printed,
-        "bundle.yiz: 12 bytes · no vector index (run `yidam index-build`)"
+        "bundle.yiz: 12 bytes · no vector index (run `yidam index build`)"
     );
     assert_eq!(
         written,

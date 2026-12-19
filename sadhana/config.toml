@@ -249,12 +249,12 @@ act = "when-identity"
 # ── retrieval ─────────────────────────────────────────────────────────────────
 
 [index]
-# The embedding model this corpus is indexed with. Read by `index-build`, which the light
+# The embedding model this corpus is indexed with. Read by `index build`, which the light
 # build does not carry — a binary that cannot act on this still parses it rather than
 # rejecting the file. Absent is the default shown.
 # model = "Xenova/all-MiniLM-L6-v2"
 
-# How `index-build` runs the model on this machine. Absent: one record per call, one thread
+# How `index build` runs the model on this machine. Absent: one record per call, one thread
 # per logical core, no session entries. One record per call embeds each record the way a query
 # is embedded. A larger batch makes each vector depend on the records batched with it, because
 # the default model quantizes with one scale per batch, and was slower when measured.

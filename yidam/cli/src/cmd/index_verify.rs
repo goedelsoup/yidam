@@ -1,4 +1,4 @@
-//! `yidam index-verify` — is this consumer in the same vector space as this index?
+//! `yidam index verify` — is this consumer in the same vector space as this index?
 //!
 //! `embed.config.json` pins every setting a consumer needs to embed a query the way the index
 //! was built: model, weights file, pooling, normalization. What it could not do was let a
@@ -205,7 +205,7 @@ fn read_remote_config(root: Option<&Path>) -> Result<EmbedConfig> {
 
     let fetched = crate::s3vectors::ops::fetch_witness(&session, &remote)?.context(
         "the remote index carries no embedding contract — it was pushed before the witness \
-         existed, or by something other than `yidam index-push`. Re-push it.",
+         existed, or by something other than `yidam index push`. Re-push it.",
     )?;
     let encoded = fetched
         .metadata
@@ -276,7 +276,7 @@ pub fn index_verify(
     )
 }
 
-/// `yidam index-verify`'s arguments (#1629).
+/// `yidam index verify`'s arguments (#1629).
 #[derive(clap::Args, Debug)]
 pub struct IndexVerifyArgs {
     #[command(flatten)]
@@ -304,7 +304,7 @@ pub struct IndexVerifyArgs {
 }
 
 impl IndexVerifyArgs {
-    /// Run `yidam index-verify` as these arguments ask.
+    /// Run `yidam index verify` as these arguments ask.
     pub fn run(self) -> Result<()> {
         index_verify(
             self.root.as_deref(),

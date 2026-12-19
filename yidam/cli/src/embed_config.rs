@@ -428,7 +428,7 @@ impl EmbedConfig {
 ///
 /// **Document against document, with no embedder in the room.** [`verify`] answers the other
 /// form of this question — *is this consumer in the index's space* — and needs a vector a
-/// consumer produced. This one is asked by `yidam index-push`, which loads no model and has
+/// consumer produced. This one is asked by `yidam index push`, which loads no model and has
 /// no vector to offer: what it holds is the contract its own index carries and the contract
 /// the remote index already carries, and comparing those is enough to catch the case that
 /// matters.

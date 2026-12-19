@@ -715,7 +715,7 @@ def kind_from_word(word: str) -> Kind | None: ...
 RFC-0007 retracted a Python machine-learning layer (#1031). None of it was written: no
 `embed_node`, `build_index` or `query`. What the SDKs share is the text a node is embedded
 as, and that is `compose_embed_text`. Building and querying an index stays in the CLI:
-`yidam index-build`, `yidam index-verify` and `yidam retrieve`.
+`yidam index build`, `yidam index verify` and `yidam retrieve`.
 
 ---
 

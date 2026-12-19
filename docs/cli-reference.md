@@ -58,7 +58,7 @@ Read-only, and they exit nonzero on a problem — which is what makes them usabl
 | `doctor` | Is this setup sound? One verdict per check, and a remedy where something is owed. `--strict` makes warnings fail. `--only <id>` reports only that check. See [Troubleshooting](troubleshooting.md) |
 | `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree |
 | `lint` | Corpus quality checks against the baseline ratchet |
-| `index-verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
+| `index verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
 | `samudaya-audit` | Inspect and validate `samudaya/` seed files *(no flags)* |
 | `derive check` | Does each argument under `[derive] paths` hold to the corpus it cites? See [below](#derive) |
 
@@ -373,7 +373,7 @@ to set one number means one of them is wrong.
 **Each expired source is listed with the nodes that cite it.** The text report prints one line per
 source, with its days past and a count. `--format json` names the nodes under `expired`, as
 `cited_by`. The most-cited source comes first, so a record under many claims sorts above one nothing
-cites. The list is the one `catalog-audit` reports as `cited_by`.
+cites. The list is the one `catalog audit` reports as `cited_by`.
 
 ```
 .yidam/catalog/stage-discharge.md — 309 day(s) past, cited by 2 node(s)
@@ -447,7 +447,7 @@ The world does not stop moving because nobody committed.
 
 | Clock | What discharges it |
 |---|---|
-| `index` | `yidam index-build`. A build, not a commit |
+| `index` | `yidam index build`. A build, not a commit |
 | `catalog` | `yidam propose`, which already drafts an `open:` against each expired source. A changed pinned read needs a person to re-read the file and move its `commit:` |
 | `questions` | A person. Deciding a question is answered is a resolution event, and Article V confines those to a sangha |
 | `phases` | A person. Settling a phase or abandoning it is not a mechanical consequence of a finding |
@@ -502,7 +502,9 @@ that commit. A repository with no `.yidam.toml` has no pin and reports no `templ
 Each of these prints its own `<!-- REGEN: yidam <name> -->` block and writes nothing. A block it
 finds stale is named on stderr, with the command that refreshes it. `regen` is the one writer:
 `yidam regen` refreshes every block, and `yidam regen <name>` refreshes one generator's. So only
-`regen` carries a `*`.
+`regen` carries a `*`. `catalog audit` and `index status` print the blocks named `catalog-audit`
+and `index-status`. A block kept its name when its command moved into a group, so `yidam regen
+index-status` refreshes the second.
 
 | Command | Block content |
 |---|---|
@@ -510,8 +512,8 @@ finds stale is named on stderr, with the command that refreshes it. `regen` is t
 | `status` | Repository overview: nodes, open questions, catalog, index freshness, genesis |
 | `open-questions` | Unresolved questions, newest first |
 | `corpus-index` | Every corpus node by class, with label and link count |
-| `catalog-audit` | Which catalog sources the corpus cites, and which it does not |
-| `index-status` | Whether the vector index is present, and how stale against the corpus and its installed dependencies |
+| `catalog audit` | Which catalog sources the corpus cites, and which it does not |
+| `index status` | Whether the vector index is present, and how stale against the corpus and its installed dependencies |
 | `agents-index` | The domain agents in `.yidam/agents/` *(no flags)* |
 | `skills-index` | The domain skills in `.yidam/skills/`, each with its `status:` *(no flags)* |
 | `crates-index` | The domain-computer crates in `crates/`, each with the capability that runs it *(no flags)* |
@@ -566,10 +568,10 @@ open pull request. The counts moved to `yidam phases` and `yidam status --format
 reports rather than committed content.
 
 Build artifacts broke the same rule, and for two releases nobody noticed. `yidam status` reported
-whether `.yidam/index/` existed. `index-status` and `bundle-status` reported what those artifacts
+whether `.yidam/index/` existed. `index status` and `bundle-status` reported what those artifacts
 held. None of it is in a commit. So the gate passed or failed on what a machine had built. CI has
 neither artifact and never saw it. The three blocks now hold a pointer. The measurements stay in
-the commands: `index-status`, `bundle-status`, `doctor` and `due`.
+the commands: `index status`, `bundle-status`, `doctor` and `due`.
 
 Depth is the other half. `genesis` reads the repository's first commit, which a shallow clone does
 not have. Git names the boundary commit a root instead. `yidam regen` refuses in a shallow clone
@@ -633,7 +635,7 @@ yidam retrieve 'courthouse' --where 'began<=1893, ended>?1893'
 The predicate runs before the `k` cut. Without `--class` it narrows to the classes that declare
 each property with an ordered type. A predicate that cannot be asked is rejected with `query`'s
 code. Over a local index built before typed property columns it is `where-unindexed`; run
-`yidam embed && yidam index-build`. A remote index carries no properties and refuses it.
+`yidam embed && yidam index build`. A remote index carries no properties and refuses it.
 
 `--corpora` reaches the other corpora sharing the vector index `[index.remote]` names. This
 corpus is always searched, and the named ones are added to it. Every result says which corpus
@@ -653,7 +655,7 @@ ohio-budget = "3f2a9c4d1b70"
 ```
 
 The nickname is this repository's own. Nothing outside this file knows it, which is why a
-result carries the hash. `yidam index-push --dry-run` lists the corpora an index holds, with a
+result carries the hash. `yidam index push --dry-run` lists the corpora an index holds, with a
 row count each. It writes nothing, and it is where the hashes come from.
 
 Only a shared remote index can answer a span. A local `.yidam/index/` is one corpus by
@@ -873,7 +875,7 @@ a commit that resolves nowhere. It covers a commit two dependencies share, and o
 the file did not exist. Each is listed with its reason. A second run pins nothing new.
 
 `used-by` deletes each catalog entry's `used-by:` block. The citations are the record, and
-`catalog-audit` reports them as `cited_by`. No other file is edited. Run it with `--dry-run` first:
+`catalog audit` reports them as `cited_by`. No other file is edited. Run it with `--dry-run` first:
 
 ```sh
 yidam migrate --dry-run used-by   # each block, and what each list named that cites nothing
@@ -1398,15 +1400,15 @@ The pod still fails. That record is what `status` shows.
 | Command | What it does |
 |---|---|
 | `embed` * | Extract embedding text from corpus instances, and from each installed dependency's, to `.yidam/embeddings/`. `--no-catalog`, `--dry-run` |
-| `index-build` * | Build the vector index as Arrow IPC (`corpus.arrow`, and `tonpa.arrow` for dependencies' rows), which `retrieve` and the web shell read. `--model`. Needs `vector-read`, which is in the default set |
-| `index-push` | Mirror `.yidam/index/` into the vector bucket `[index.remote]` declares. `--dry-run`, `--create`. Needs `vector-read`, which is in the default set |
+| `index build` * | Build the vector index as Arrow IPC (`corpus.arrow`, and `tonpa.arrow` for dependencies' rows), which `retrieve` and the web shell read. `--model`. Needs `vector-read`, which is in the default set |
+| `index push` | Mirror `.yidam/index/` into the vector bucket `[index.remote]` declares. `--dry-run`, `--create`. Needs `vector-read`, which is in the default set |
 | `model fetch` * | Put the embedding model in the corpus's model cache and check it loads. `--from <dir>` copies it from a directory instead of downloading; `--model`. Needs `vector-read` |
 
 `embed` walks `.yidam/catalog/` by default. In a real derived corpus the catalog was 51.3% of
 the indexable text, against the corpus's 41.9%. Leaving it out had been a scope decision nobody
 made on purpose.
 
-**`embed` removes the records it did not write.** `index-build` indexes every record under
+**`embed` removes the records it did not write.** `index build` indexes every record under
 `.yidam/embeddings/`. So a node that is deleted, renamed or moved must leave no record there.
 `embed` says how many it removed. With `--no-catalog` it removes the catalog's records too. A node
 that fails to parse keeps its last record.
@@ -1419,7 +1421,7 @@ text would be cut is listed. Run it before declaring a remote index. It is also 
 [RFC-0033 §8.3](rfcs/0033-remote-vector-index.md) was measured, over corpora nothing was
 written into.
 
-**A long node is several rows.** `index-build` splits each record's text into passages of at
+**A long node is several rows.** `index build` splits each record's text into passages of at
 most 1,200 characters, on line breaks where it can. Each passage is embedded on its own. So a
 phrase deep in a long node is still findable. A short node is one passage, exactly as before.
 `embed --dry-run` reports the passage count beside the node count. A search returns a node once,
@@ -1429,18 +1431,18 @@ with the passage that scored best ([RFC-0060](rfcs/0060-embed-passages.md)).
 joined by `; `. They are the node's `aliases:` and its class's `alias_properties:` values. Only
 the first passage carries them. A class's own aliases are not embedded, since no node is the
 class. A node with no aliases composes the same text as before. An index built without them is
-rebuilt with `yidam embed && yidam index-build`
+rebuilt with `yidam embed && yidam index build`
 ([RFC-0076](rfcs/0076-a-node-or-class-declares-other-names.md)).
 
 **A git worktree reads the main checkout's index.** Every command that reads the index looks in
 this order. First, the checkout's own `.yidam/index/`, which always wins. Then, in a linked
 worktree, the main worktree's index, if it was built at HEAD or an ancestor of it. Otherwise
 there is none. An index built on a commit the branch does not contain is refused, and `doctor`
-names that commit. `index-status` reports which index it read as `index_source` and
-`index_path`. `index-build` still writes the checkout's own. `export`, `bundle` and `index-push`
+names that commit. `index status` reports which index it read as `index_source` and
+`index_path`. `index build` still writes the checkout's own. `export`, `bundle` and `index push`
 read only that one ([RFC-0069](rfcs/0069-a-worktree-reads-the-main-index.md)).
 
-`index-push` is a mirror. It writes every row the local index holds, and deletes the ones this
+`index push` is a mirror. It writes every row the local index holds, and deletes the ones this
 corpus no longer has. A node removed from the corpus stops being findable. It never touches a
 record that is not this corpus's.
 
@@ -1455,7 +1457,7 @@ Two spaces in one index would let a spanning query rank one corpus's rows agains
 other's. The scores would be in the range a correct ranking has. Where the contract cannot be
 read at all — a write-only credential, a throttle — the push says so and proceeds.
 
-**The index carries typed properties, and the push does not forward them.** `index-build` writes
+**The index carries typed properties, and the push does not forward them.** `index build` writes
 a `properties` column: a JSON object of each row's declared `date` and `number` values. A row
 with none holds null, and `meta.json` lists the `columns`. That is what `retrieve --where` reads.
 The push leaves the column behind, deliberately. A remote index refuses a `where` rather than
@@ -1482,14 +1484,13 @@ knowledge claim, only the time to re-fetch.
 | `vault gc` | Report cached artifacts no committed file names; `--yes` deletes them; `--damaged` re-hashes the whole cache and acts only on copies whose bytes do not match their digest |
 | `vault materialize` | Hardlink cached artifacts into `.yidam/vault/<slug>/` under names a person can open; a [selection](#selecting-artifacts) narrows |
 | `vault-status` | Prints the `<!-- REGEN: yidam vault-status -->` block of README.md; `regen vault-status` writes it. Committed files only — never the cache, never the network. `yidam vault status`, a hyphen apart, asks the stores |
-| `catalog-fetch [entry]` * | Follow a catalog entry's declared address, cache the bytes under their digest, record them in `artifacts:`, and commit it as `refresh:`. `--location` narrows to one address; `--bind name=value` fills a `url_template` slot; `--archive` adds the Wayback capture nearest the retrieved date of each identifier whose pack allows it, and `--archive=url` of each url location too; `--dry-run` resolves and writes nothing. Exits nonzero if a publisher refused a location |
-| `catalog-extract [entry]` * | Take each reading an artifact lacks — a PDF's text, a [source pack](#source-packs)'s `extract`, or a zip member its location lists under `members:` — file it in the cache, record it under the artifact in `readings:`, and commit it as `extract:`. `--dry-run` reports and reads nothing |
-| `catalog-profile <entry>` | Read a `dataset` entry's tracked TSV or CSV whole and print a draft of its `columns:` and `key:`, each line commented with its counts. The draft is held to the file before it is printed, and one `lint` would reject is refused. Writes nothing |
-| `catalog-reconcile [entry]` | Retired: writes nothing and exits 0, and the next release removes it. An entry no longer stores what cites it; `yidam migrate used-by` deletes the stored list |
+| `catalog fetch [entry]` * | Follow a catalog entry's declared address, cache the bytes under their digest, record them in `artifacts:`, and commit it as `refresh:`. `--location` narrows to one address; `--bind name=value` fills a `url_template` slot; `--archive` adds the Wayback capture nearest the retrieved date of each identifier whose pack allows it, and `--archive=url` of each url location too; `--dry-run` resolves and writes nothing. Exits nonzero if a publisher refused a location |
+| `catalog extract [entry]` * | Take each reading an artifact lacks — a PDF's text, a [source pack](#source-packs)'s `extract`, or a zip member its location lists under `members:` — file it in the cache, record it under the artifact in `readings:`, and commit it as `extract:`. `--dry-run` reports and reads nothing |
+| `catalog profile <entry>` | Read a `dataset` entry's tracked TSV or CSV whole and print a draft of its `columns:` and `key:`, each line commented with its counts. The draft is held to the file before it is printed, and one `lint` would reject is refused. Writes nothing |
 | `source check` | Hold every [source pack](#source-packs) and every `prelude_sources` pin to the pack format, offline, and run each transform over its fixtures. Exits nonzero on an error |
 | `source list` | Print each enabled pack, its schemes, and what its transport needs: `YIDAM_CONTACT` and any auth variables, each marked set or not. Never prints a value |
 | `source search <pack> <query>` | Ask the pack's `[search]` endpoint and print the identifiers it answers with. `--limit` caps them; `--offline` answers from the pack's fixtures. Writes nothing |
-| `source add <scheme:id>…` * | Resolve each identifier through its pack and commit a draft catalog entry, `obtained: false`, as `catalog:`. `--fetch` then runs `catalog-fetch` on it; `--offline` answers from fixtures; `--dry-run` writes nothing |
+| `source add <scheme:id>…` * | Resolve each identifier through its pack and commit a draft catalog entry, `obtained: false`, as `catalog:`. `--fetch` then runs `catalog fetch` on it; `--offline` answers from fixtures; `--dry-run` writes nothing |
 | `source import <file>` * | Draft a catalog entry per record of a BibTeX or CSL-JSON file, and commit them as one `catalog:` on a `propose/import/…` branch. The checkout is not touched. `--from` names the format; `--dry-run` writes nothing; `--force` replaces an earlier import's branch. Exits nonzero if a record was refused |
 
 ### Following an address
@@ -1499,11 +1500,11 @@ syntax: `catalog-location-malformed` fails a `url_template` with no `{…}` slot
 nothing dereferenced one. `url_template` appeared four times in the CLI — twice in the type,
 twice in that check.
 
-`catalog-fetch` is the path between them. Four steps: **address → bytes → cache → record →
+`catalog fetch` is the path between them. Four steps: **address → bytes → cache → record →
 commit.**
 
 ```console
-$ yidam catalog-fetch local-registry --location 0
+$ yidam catalog fetch local-registry --location 0
 local-registry
   location 0 — /repo/sources/registry-2026.csv
     sha256:9f2c… (118 bytes)
@@ -1526,7 +1527,7 @@ server answers with *something*. That something would then be committed as a dig
 obtained.
 
 ```console
-$ yidam catalog-fetch local-registry --location 1
+$ yidam catalog fetch local-registry --location 1
 local-registry
   location 1 skipped — `https://registry.example/…?year={year}` has a slot nothing bound:
     `{year}`. Supply it — for example `--bind year=…`
@@ -1561,7 +1562,7 @@ one an enabled pack declares, and its local id must match that scheme's `pattern
 pack declares the scheme, the finding names the pack to pin. A corpus that enables no pack is held
 to the shape alone. See [Source packs](source-packs.md).
 
-A fragment is never sent to the server, so `catalog-fetch` downloads the whole file. The finding
+A fragment is never sent to the server, so `catalog fetch` downloads the whole file. The finding
 names that file. To read one file inside a zip, list it under `members:`. See
 [Read a file inside a zip](source-packs.md#read-a-file-inside-a-zip).
 
@@ -1616,7 +1617,7 @@ read against an earlier one. The report and the `refresh:` commit both name them
 keeps naming each one until a commit touches it:
 
 ```console
-$ yidam catalog-fetch local-registry --location 0
+$ yidam catalog fetch local-registry --location 0
 local-registry
   location 0 — /repo/sources/registry-2026.csv
     sha256:4be1… (131 bytes)
@@ -1704,11 +1705,11 @@ A scheme may name two transforms, `describe` and `extract`, as `.glu` files unde
 `transforms/`. They run in the calculator arm's closed prelude, over the response the scheme
 resolves to. The binary parses that response as JSON, XML or CSV, by the scheme's `media`. A
 `describe` returns a draft entry. An `extract` returns a reading of the artifact, which
-`catalog-extract` records. `source check` admits each transform and runs it over the scheme's
+`catalog extract` records. `source check` admits each transform and runs it over the scheme's
 fixtures. A `then` that reads `describe.<key>` must be answered by at least one fixture.
 
 Transforms need the `source-transforms` feature. A build without it checks the rest of the
-pack and says it did not check the transforms. `catalog-extract` reports each reading it could
+pack and says it did not check the transforms. `catalog extract` reports each reading it could
 not take as skipped.
 
 A pack may declare one search endpoint. `source search` asks it:
@@ -1749,13 +1750,13 @@ It is also refused when the catalog already holds its entry or its DOI. The rest
 drafted, and the exit is nonzero. A file that does not parse writes nothing, and a BibTeX
 error names its line. Run again at the same `HEAD`, the import changes nothing.
 
-`source search` and `source add` ask a publisher the way `catalog-fetch` does, under the
+`source search` and `source add` ask a publisher the way `catalog fetch` does, under the
 pack's `[transport]`, described below. A pack missing its contact or a credential is not
 asked. `--offline` answers from the pack's recorded fixtures and asks nothing.
 
 ### Fetching an identifier
 
-`catalog-fetch` resolves a `kind: identifier` location through the enabled pack that declares
+`catalog fetch` resolves a `kind: identifier` location through the enabled pack that declares
 its scheme. It then fetches the address as that pack's `[transport]` says:
 
 ```toml
@@ -1790,7 +1791,7 @@ refused with that reason. Record a manual export as a `kind: file` location inst
 holds for a publisher whose TLS chain does not verify: no pack can turn verification off.
 
 **Archive.** `wayback:<timestamp>/<url>` resolves to the capture's `id_` form, the original bytes.
-`catalog-fetch --archive` looks up the successful capture of each identifier whose pack says
+`catalog fetch --archive` looks up the successful capture of each identifier whose pack says
 `archive = "wayback"`. `--archive=url` also looks up each `kind: url` location. A `url_template`
 is never looked up, nor an address already on `web.archive.org`. The lookup asks for the capture
 nearest the `retrieved:` date of the bytes the entry holds. New bytes, and a location with no
@@ -1805,10 +1806,10 @@ enabled pack declaring the `wayback` scheme.
 ### Reading a PDF
 
 A quotation of a PDF is compared with a text reading of the PDF. Lint never extracts text
-itself. Run `catalog-extract` once, on the machine that holds the PDF:
+itself. Run `catalog extract` once, on the machine that holds the PDF:
 
 1. Run `yidam vault pull` if the cache lacks the PDF.
-2. Run `yidam catalog-extract <entry>`.
+2. Run `yidam catalog extract <entry>`.
 3. Run `yidam vault push` to share the reading with the other machines.
 
 The command records the reading's digest, media type and extractor under the PDF's record, in
@@ -1821,15 +1822,15 @@ reports that PDF as skipped.
 
 ### An entry does not list what cites it
 
-`catalog-audit` reports what cites each entry as `cited_by`. It reads the citations, so it cannot
+`catalog audit` reports what cites each entry as `cited_by`. It reads the citations, so it cannot
 drift from them. An entry used to keep a second copy under `used-by:`, and that copy drifted.
 
 `yidam migrate used-by` deletes that copy from every entry, `used-by: []` included. See
 [`migrate` subcommands](#migrate-subcommands). An entry still declaring one draws a
 `catalog-used-by-declared` warning.
 
-`catalog-reconcile` used to rewrite the copy. It is retired. It writes nothing and exits 0, and the
-next release removes it.
+`catalog-reconcile` used to rewrite the copy. It was retired, and then removed when the catalog
+commands became the `catalog` group.
 
 Every artifact is named by the SHA-256 of its bytes, in lowercase hex. The cache is
 **machine-wide** — `$XDG_CACHE_HOME/yidam/vault`, or `YIDAM_VAULT_CACHE` — so two repositories
@@ -1940,7 +1941,7 @@ refused with a message that says so. It does not fail at the server as `EntityTo
 
 ### The artifacts this repository computes
 
-`.yidam/index/` is built by `yidam index-build`, and nothing keeps it in git. Building one is
+`.yidam/index/` is built by `yidam index build`, and nothing keeps it in git. Building one is
 minutes of embedding, so the vault carries it from the machine that built it to every other:
 
 ```sh

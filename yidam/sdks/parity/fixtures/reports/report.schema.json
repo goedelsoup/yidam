@@ -3737,7 +3737,7 @@
               "object",
               "null"
             ],
-            "description": "The commit this run authored, or null when nothing changed. A re-run that finds the same bytes, or a `used-by` already in agreement, writes no commit at all \u2014 an empty commit asserting that a fetch happened would be provenance invented rather than recorded. Always an OPERATIONAL verb: `catalog-fetch` writes `refresh:` and `catalog-reconcile` writes `reconcile:`, and the writer checks its own subject against `classify_commit` before it runs, because RFC-0026 confines a run to operational commits and sends every epistemic one to a proposal branch.",
+            "description": "The commit this run authored, or null when nothing changed. A re-run that finds the same bytes, or a `used-by` already in agreement, writes no commit at all \u2014 an empty commit asserting that a fetch happened would be provenance invented rather than recorded. Always an OPERATIONAL verb: `catalog fetch` writes `refresh:`, and the writer checks its own subject against `classify_commit` before it runs, because RFC-0026 confines a run to operational commits and sends every epistemic one to a proposal branch.",
             "required": [
               "sha",
               "subject"
@@ -3949,77 +3949,6 @@
               },
               "subject": {
                 "type": "string"
-              }
-            }
-          }
-        }
-      }
-    },
-    "reconciled": {
-      "type": "array",
-      "description": "`catalog-reconcile` only. Retained for compatibility (RFC-0053 \u00a72.4): always empty. The command is retired and writes nothing; it stays one release so a guard reading this field keeps passing, and the release after removes it. The row shape below is what it reported when it rewrote lists. NOT `entries`, which this contract already gives to `log`'s commits.",
-      "items": {
-        "type": "object",
-        "required": [
-          "entry",
-          "drift",
-          "used_by",
-          "commit"
-        ],
-        "properties": {
-          "entry": {
-            "type": "string",
-            "description": "The catalog entry's file stem."
-          },
-          "drift": {
-            "type": "object",
-            "description": "The disagreement BEFORE the repair, in the same shape `catalog-audit` reports it and from the same `used_by_drift` the gate calls. Two consumers of one function, so a repair cannot come to disagree with the gate about what drifted.",
-            "required": [
-              "claimed_not_citing",
-              "citing_not_claimed"
-            ],
-            "properties": {
-              "claimed_not_citing": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Names the list claimed that no node citing this entry carries. Removed by the repair \u2014 keeping them would be keeping the drift."
-              },
-              "citing_not_claimed": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Nodes that cite this entry and the list omitted. Added."
-              }
-            }
-          },
-          "used_by": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The list as it now stands, written entry-relative (`../corpus/\u2026`) because that is the form every hand-written list uses. Under `--dry-run` this is what would be written."
-          },
-          "commit": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "The commit this run authored, or null when nothing changed. A re-run that finds the same bytes, or a `used-by` already in agreement, writes no commit at all \u2014 an empty commit asserting that a fetch happened would be provenance invented rather than recorded. Always an OPERATIONAL verb: `catalog-fetch` writes `refresh:` and `catalog-reconcile` writes `reconcile:`, and the writer checks its own subject against `classify_commit` before it runs, because RFC-0026 confines a run to operational commits and sends every epistemic one to a proposal branch.",
-            "required": [
-              "sha",
-              "subject"
-            ],
-            "properties": {
-              "sha": {
-                "type": "string",
-                "description": "Short sha of the commit, as this repository's object count makes it."
-              },
-              "subject": {
-                "type": "string",
-                "description": "The subject line, leading verb included."
               }
             }
           }

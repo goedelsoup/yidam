@@ -87,7 +87,7 @@ pub const EXTRACT: Role = Role {
     noun: "an extract transform",
     signature: "Parsed -> Reading",
     otherwise:
-        "A pack that needs anything else leaves the reading to `catalog-extract`'s own extractors.",
+        "A pack that needs anything else leaves the reading to `catalog extract`'s own extractors.",
 };
 
 /// Admit `script` as a describe transform, without running it.

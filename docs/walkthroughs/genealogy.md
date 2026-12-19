@@ -110,7 +110,7 @@ $ yidam query 'person~"Ellen Marbury" -identified-by-> record' --select label,pr
 2 result(s)
   1881 census schedule, the Dace household  ()  properties.record_type=census-schedule
   St Ivel's marriage register, entry of 11 June 1873  ()  properties.record_type=marriage-register
-  anchored on person/ellen-marbury.yml (1.08) — keyword search, not similarity (no_index); run `yidam embed && yidam index-build` to build one
+  anchored on person/ellen-marbury.yml (1.08) — keyword search, not similarity (no_index); run `yidam embed && yidam index build` to build one
 2 step(s), 2 edge(s) walked, 5 of 9 node(s) read, ~51 token(s)
 ```
 

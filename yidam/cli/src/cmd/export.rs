@@ -167,7 +167,7 @@ pub fn export(
             let retrieval_note = if model.index.is_some() {
                 "semantic retrieval"
             } else {
-                "keyword retrieval (no vector index — run `yidam index-build` for semantic search)"
+                "keyword retrieval (no vector index — run `yidam index build` for semantic search)"
             };
             println!(
                 "Web agent written: {} file(s) → {} ({retrieval_note})\n\

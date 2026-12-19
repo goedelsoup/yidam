@@ -1,4 +1,4 @@
-//! `yidam index-push`'s arguments (#1629).
+//! `yidam index push`'s arguments (#1629).
 //!
 //! Ungated, unlike the push itself: the command is declared in every build, and a build
 //! without `vector-read` or `s3-vectors` has to parse it to refuse it.
@@ -22,7 +22,7 @@ pub struct IndexPushArgs {
 }
 
 impl IndexPushArgs {
-    /// Run `yidam index-push` as these arguments ask, or refuse it in a build that cannot.
+    /// Run `yidam index push` as these arguments ask, or refuse it in a build that cannot.
     pub fn run(self) -> Result<()> {
         #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
         {
@@ -37,7 +37,7 @@ impl IndexPushArgs {
             } = self;
             let _ = (root, dry_run, create);
             anyhow::bail!(
-                "`index-push` needs the `vector-read` feature to decode the index it \
+                "`index push` needs the `vector-read` feature to decode the index it \
                  pushes — reinstall with `cargo install yidam --locked --features \
                  vector-read`."
             )

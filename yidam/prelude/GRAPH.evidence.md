@@ -339,7 +339,7 @@ saying something, and nothing that read prose could see it.
 **What changes when you flag one.** On one public corpus, flagging 14 property declarations took
 `node-too-long` from 58 findings to 94 — which is the length the nodes always were. On that same
 corpus the flag adds 10.4% more prose and changes the text of 380 nodes of 694, which is why
-`yidam index-build` must be re-run.
+`yidam index build` must be re-run.
 
 ## retrievable-not-prose
 

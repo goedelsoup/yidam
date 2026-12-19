@@ -37,7 +37,7 @@ pub fn bundle_status(root: Option<&std::path::Path>) -> Result<()> {
                 String::new()
             }
         } else {
-            " · no vector index (run `yidam index-build`)".to_string()
+            " · no vector index (run `yidam index build`)".to_string()
         };
         format!("bundle.yiz: {size} bytes{index_line}")
     } else {

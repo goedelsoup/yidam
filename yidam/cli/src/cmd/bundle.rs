@@ -223,7 +223,7 @@ pub fn bundle(root: Option<&std::path::Path>) -> Result<()> {
     let index_note = if model.index.is_some() {
         " + vector index"
     } else {
-        " (no vector index — run `yidam index-build` first)"
+        " (no vector index — run `yidam index build` first)"
     };
     println!(
         "Bundle written: {} classes, {} instances, {} skills, {} decisions{index_note}, \

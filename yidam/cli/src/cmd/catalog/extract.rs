@@ -1,4 +1,4 @@
-//! `yidam catalog-extract` — take the readings of each artifact the catalog records (#1172, #1318).
+//! `yidam catalog extract` — take the readings of each artifact the catalog records (#1172, #1318).
 //!
 //! A quotation of a PDF is compared with a reading of it, never with the PDF, and the reading
 //! is taken here, once, rather than by lint on every run: [`crate::reading`] says why. This
@@ -553,7 +553,7 @@ fn render(entries: &[EntryOutcome], dry_run: bool) -> String {
     s
 }
 
-/// `yidam catalog-extract`'s arguments (#1629).
+/// `yidam catalog extract`'s arguments (#1629).
 #[derive(clap::Args, Debug)]
 pub struct CatalogExtractArgs {
     /// One entry, by file stem or `name:`. Absent means every entry recording an artifact.
@@ -575,7 +575,7 @@ impl CatalogExtractArgs {
         }
     }
 
-    /// Run `yidam catalog-extract` as these arguments ask.
+    /// Run `yidam catalog extract` as these arguments ask.
     pub fn run(self) -> Result<()> {
         extract(&self.options())
     }

@@ -331,7 +331,7 @@ fn a_dependency_the_index_does_not_hold_is_named_by_index_status() {
     );
     write(root, ".yidam/index/tonpa.json", "{}");
 
-    let doc = json(root, &["index-status"]);
+    let doc = json(root, &["index", "status"]);
     assert_eq!(
         doc["stale_dependencies"],
         serde_json::json!([{"name": "sib", "reason": "not_indexed"}]),

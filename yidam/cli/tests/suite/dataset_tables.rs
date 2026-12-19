@@ -356,10 +356,10 @@ fn catalog_profile_drafts_a_declaration_lint_then_holds_the_table_to() {
         ],
     );
     let root = e.path();
-    let (out, err, code) = e.run(&["catalog-profile", "gage-log"]);
+    let (out, err, code) = e.run(&["catalog", "profile", "gage-log"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
-        out.starts_with("# yidam catalog-profile gage-log — data/gage-log.tsv\n# 12 rows read"),
+        out.starts_with("# yidam catalog profile gage-log — data/gage-log.tsv\n# 12 rows read"),
         "{out}"
     );
     assert!(out.contains("\nkey: reading "), "{out}");
@@ -389,12 +389,12 @@ fn catalog_profile_drafts_a_declaration_lint_then_holds_the_table_to() {
     }
 
     // An entry that declares already is drafted all the same, and the draft says so.
-    let (out, err, code) = e.run(&["catalog-profile", ".yidam/catalog/gage-readings.md"]);
+    let (out, err, code) = e.run(&["catalog", "profile", ".yidam/catalog/gage-readings.md"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("already declares `columns:`"), "{out}");
 
     // A name no entry has is refused, with the reason.
-    let (out, err, code) = e.run(&["catalog-profile", "no-such-entry"]);
+    let (out, err, code) = e.run(&["catalog", "profile", "no-such-entry"]);
     assert_ne!(code, 0, "{out}{err}");
     assert!(
         err.contains("no catalog entry named `no-such-entry`"),

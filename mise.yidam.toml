@@ -1425,11 +1425,11 @@ run = "yidam corpus-index"
 
 [index-status]
 description = "Report vector index state: embedding model, coverage, freshness, retrieval latency."
-run = "yidam index-status"
+run = "yidam index status"
 
 [catalog-audit]
 description = "Audit catalog/ entries: integrity status, citation count, stale sources."
-run = "yidam catalog-audit"
+run = "yidam catalog audit"
 
 [phases]
 description = "List active inquiry phases (ma/* and rigpa/* branches) with owner, start date, and commit count."
@@ -1576,7 +1576,7 @@ run = "yidam embed"
 [index-build]
 description = "Build the vector index from embeddings, as Arrow IPC. Downloads model (~22 MB) on first run."
 depends = ["embed"]
-run = "yidam index-build"
+run = "yidam index build"
 
 [regen-check]
 description = "Report which REGEN blocks are stale, writing nothing — safe to run with work in flight."

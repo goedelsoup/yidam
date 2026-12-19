@@ -260,17 +260,17 @@ from "this server is old and never said."
 
 Keyword search reads every installed dependency's nodes as it reads this corpus's.
 `yidam embed` writes one record for each of them under `.yidam/embeddings/_tonpa/<pkg>/`, and
-`yidam index-build` writes their rows to `.yidam/index/tonpa.arrow`, beside `corpus.arrow`.
+`yidam index build` writes their rows to `.yidam/index/tonpa.arrow`, beside `corpus.arrow`.
 The text of each is composed under the dependency's own `ontology.yml` and class
 declarations. Its keyword row is read under the same ones. Where both arms find a node they fuse
 into one result.
 
-The index learns of a dependency at the next `yidam embed && yidam index-build`. One installed
+The index learns of a dependency at the next `yidam embed && yidam index build`. One installed
 since the last build answers on the keyword arm alone until then. One removed stops answering
 at once. A row is searched only while its package is installed, whatever the index still holds.
-`yidam index-status`, `yidam status` and `yidam doctor` name each dependency the index does not
+`yidam index status`, `yidam status` and `yidam doctor` name each dependency the index does not
 hold as installed (#2349). `embed` stamps a fetched dependency's records with its digest in
-`tonpa.lock`. `index-build` records them in `.yidam/index/tonpa.json`. A digest that differs from
+`tonpa.lock`. `index build` records them in `.yidam/index/tonpa.json`. A digest that differs from
 the lock's is behind. A live path dependency has no digest. It is behind when a file under its
 corpus was written after the build. `yidam retrieve` adds a stale notice for each such dependency
 whose row it shows.
@@ -281,7 +281,7 @@ no dependency records and removes the ones it wrote before. `retrieve` stops ran
 rows an index already holds, without waiting for a rebuild. Keyword search still spans the
 dependencies.
 
-**What is published is this corpus's alone.** `yidam bundle`, `yidam index-push` and
+**What is published is this corpus's alone.** `yidam bundle`, `yidam index push` and
 `yidam export --format sqlite` read `corpus.arrow` and never `tonpa.arrow`. A bundle does not
 redistribute a dependency's text, and a remote index holds none of its rows. So a corpus with
 `[index.remote]` declared ranks its own rows by meaning, and no dependency's.

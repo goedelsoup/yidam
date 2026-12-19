@@ -12,7 +12,7 @@ use std::path::Path;
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct YidamConfig {
-    /// Read only by `index-build`, which the light default binary does not carry. The
+    /// Read only by `index build`, which the light default binary does not carry. The
     /// field is still parsed there so a config naming a model is not rejected by a binary
     /// that simply cannot act on it.
     #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
@@ -423,7 +423,7 @@ fn default_vault() -> String {
 pub struct IndexConfig {
     #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
     pub model: Option<String>,
-    /// Records `index-build` hands the model per call, and so how often it reports progress.
+    /// Records `index build` hands the model per call, and so how often it reports progress.
     ///
     /// Absent is one: each record embedded alone, as a query is (#1428). Anything larger
     /// **moves the vectors**: the default model quantizes its activations with one scale per
@@ -432,13 +432,13 @@ pub struct IndexConfig {
     /// `embedding::DEFAULT_BATCH_SIZE`. `threads` and `session_options` move none.
     #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
     pub batch_size: Option<usize>,
-    /// ONNX Runtime intra-op threads for `index-build` (#1427).
+    /// ONNX Runtime intra-op threads for `index build` (#1427).
     ///
     /// Absent is fastembed's choice: one per logical core. `0` hands the choice to ONNX
     /// Runtime itself, which is what Python `onnxruntime` does by default.
     #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
     pub threads: Option<usize>,
-    /// ONNX Runtime session configuration entries for `index-build`, passed through unread.
+    /// ONNX Runtime session configuration entries for `index build`, passed through unread.
     ///
     /// For the settings with no key of their own here. #1427's was
     /// `mlas.disable_kleidiai = "1"`, for a build that stalled in KleidiAI's SME kernels.
@@ -449,7 +449,7 @@ pub struct IndexConfig {
     ///
     /// Absent is `$FASTEMBED_CACHE_DIR` when set, and otherwise `.fastembed_cache` under the
     /// root — not under the working directory, which is where fastembed alone would put it. Read
-    /// by `index-build`, by every search, and by `yidam model fetch`, which seeds it from a
+    /// by `index build`, by every search, and by `yidam model fetch`, which seeds it from a
     /// directory for a machine that cannot download. See `embedding::cache_dir`.
     #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
     pub cache_dir: Option<std::path::PathBuf>,
@@ -645,7 +645,7 @@ pub struct DueConfig {
     /// index_after = 25
     /// ```
     ///
-    /// **Declarable in every build, and acted on by one.** `index-build` is behind the `index`
+    /// **Declarable in every build, and acted on by one.** `index build` is behind the `index`
     /// feature and the released binary does not carry it, so a corpus that declares this and
     /// installs the default build cannot discharge the clock. `due` says so on the row rather
     /// than reporting it as owed — see [`crate::cmd::due::State::Unbuildable`] — because the

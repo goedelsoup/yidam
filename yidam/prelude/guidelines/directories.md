@@ -139,7 +139,7 @@ It sits in a table looking exactly like a number that is still true.
 Two mechanisms, in order of preference:
 
 - **A REGEN block**, where the figure is one the CLI already computes. It is regenerated rather
-  than checked, so it cannot drift at all. See `yidam status`, `corpus-index`, `catalog-audit`.
+  than checked, so it cannot drift at all. See `yidam status`, `corpus-index`, `catalog audit`.
 - **A test**, where the prose is narrative and a REGEN block would flatten it. Read the
   document, parse the figures it publishes, and assert them against the corpus — along with the
   existence of every repo-relative path it links.
@@ -244,7 +244,7 @@ artifacts:                     # optional; what was actually obtained
     resource: eo_oh.csv        # optional; which file or query at that location
     vault: sources             # optional; overrides the route its kind takes. `none` = local only
     redistributable: false     # whether they may leave this machine at all
-    readings:                  # optional; written by `yidam catalog-extract`
+    readings:                  # optional; written by `yidam catalog extract`
       - sha256: 41d0a7…
         media_type: text/plain
         by: pdf-extract 0.12.1 # or <pack>@<version>/<transform>@sha256:<hash>
@@ -283,7 +283,7 @@ artifacts:                     # optional; what was actually obtained
   lint` says which of the two it used, every time. **Expiry is reported, never enforced**, and it
   does not claim the source changed: it claims nobody has looked.
   [why](directories.evidence.md#ttl-days-days-not-commits)
-- **An entry does not list what cites it**; `yidam catalog-audit` reports that from the citations.
+- **An entry does not list what cites it**; `yidam catalog audit` reports that from the citations.
 
 - **`artifacts`** is what makes `obtained: true` *demonstrable*: the flag says a source was
   fetched, and a digest is what makes the claim checkable.

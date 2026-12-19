@@ -5,7 +5,7 @@ Connectors and calculators are the computational substrate agents use during pha
 ## Connectors
 
 Reach for a [source pack](source-packs.md) before a crate. A pack names a family of sources by
-identifier, and `catalog-fetch` resolves them through it. It needs no code of your own.
+identifier, and `catalog fetch` resolves them through it. It needs no code of your own.
 `yidam source search` finds an identifier, and `yidam source add` writes the catalog entry.
 Write a crate when no pack's scheme matches the source, or when the source needs more than a fetch.
 
@@ -75,7 +75,7 @@ pooling, normalization, or weights-precision mismatch between runtimes degrades 
 without any error signal: cosine scores stay plausible, results are just quietly worse.
 
 The contract lives in `embed.config.json`, written next to `meta.json` by
-`yidam index-build` and carried into every index-bearing export:
+`yidam index build` and carried into every index-bearing export:
 
 ```json
 {
@@ -93,8 +93,8 @@ The contract lives in `embed.config.json`, written next to `meta.json` by
 
 `aliases` says where the embed text carries a node's other names. They follow its label as
 `(also <names>)`, in the first passage only. An index without the key was built before that.
-It still reads, `yidam doctor` warns, and `yidam index-push` refuses to mix the two. Rebuild
-it with `yidam embed && yidam index-build`.
+It still reads, `yidam doctor` warns, and `yidam index push` refuses to mix the two. Rebuild
+it with `yidam embed && yidam index build`.
 
 `model_file` matters as much as `model_id`: quantized and fp32 exports of the same model
 drift ~1e-2 per element, far beyond retrieval-safe tolerance. transformers.js consumers map
@@ -160,7 +160,7 @@ SQLite database using the [sqlite-vec](https://github.com/asg017/sqlite-vec) ext
 `corpus_vec` vec0 virtual table (path, class, label, passage, text, embedding) and a `corpus_meta`
 table carrying the embedding contract (model, dim, pooling, normalize — from
 `embed.config.json`, never hardcoded). Vectors are copied from the already-built Arrow
-index; nothing is re-embedded. Requires an index (`yidam embed && yidam index-build`).
+index; nothing is re-embedded. Requires an index (`yidam embed && yidam index build`).
 
 A long node is embedded as several passages, one row each, numbered by `passage` from 0.
 A `vec0` query returns rows, so group by `path` to get one answer per node.
@@ -271,4 +271,4 @@ licenses — as calls rather than as prose to hold.
 All reads come from the already-built corpus and index on disk — no live git operations.
 Without a vector index, `retrieve` degrades to keyword search and marks responses with
 `"degraded": true`; if HEAD has advanced past the indexed commit, the server warns on
-startup (stderr) but keeps serving the stale index. Run `yidam index-build` to refresh.
+startup (stderr) but keeps serving the stale index. Run `yidam index build` to refresh.

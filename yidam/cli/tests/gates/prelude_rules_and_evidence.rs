@@ -337,28 +337,36 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// kuten`*, and in the kuten block's placeholder. A report command run directly no longer
 /// writes its block, so naming it there would send a reader to a command that does nothing.
 /// The file is on all five occasions, so all five moved by the same 3.
+///
+/// **Raised by 2 on *Before you write or revise a node*, *Before you change a class* and
+/// *Before a claim crosses a corpus boundary*, on both routes, when the index and catalog
+/// commands became subcommand groups (#2446).** `index-build` is now `index build`, one word
+/// more each time it is named. The node and class routes' delta is **2 words in `GRAPH.md`**:
+/// the two *re-run `yidam index build`* instructions. The corpus-boundary route's is **2 words
+/// in `directories.md`**: `yidam catalog extract` and `yidam catalog audit` in the catalog
+/// section. Each of the six moved by the same 2.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_435),
+    ("AGENTS.md", "Before you write or revise a node", 7_437),
     ("AGENTS.md", "Before you run a phase", 4_710),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
-        4_757,
+        4_759,
     ),
-    ("AGENTS.md", "Before you change a class", 5_653),
+    ("AGENTS.md", "Before you change a class", 5_655),
     ("AGENTS.md", "Before you retrieve", 3_099),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_431,
+        8_433,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_706),
     (
         "sadhana/root/AGENTS.md",
         "Before a claim crosses a corpus boundary",
-        5_753,
+        5_755,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_649),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_651),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_095),
 ];
 
@@ -686,7 +694,13 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **Raised to 21,836 when the config template shipped its JSON Schema (#2251).** The delta is
 /// **4 words in `bootstrap.md`**: the `config.schema.json` install line, and *the config* naming
 /// which of the two templates asks for no substitution. 21,832 + 4 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_836;
+///
+/// **Raised to 21,839 when the index and catalog commands became subcommand groups (#2446).**
+/// The delta is **3 words**: **2 in `GRAPH.md`**, the two *re-run `yidam index build`*
+/// instructions, where `index-build` had been one word, and the same 2 the node and class routes
+/// moved by; and **1 in `directories.md`**, `catalog audit` in the *See* list that closes the
+/// generated-blocks bullet. 21,836 + 3 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 21_839;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

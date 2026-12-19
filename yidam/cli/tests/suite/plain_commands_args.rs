@@ -88,7 +88,8 @@ fn path(p: &Path) -> &str {
 
 /// `command [before] --root <root> [after]`; stdout, stderr and the exit code.
 fn run_at(command: &str, before: &[&str], root: &Path, after: &[&str]) -> (String, String, i32) {
-    let mut argv = vec![command];
+    // A grouped command is spelled with its space, `index build` (#2446).
+    let mut argv: Vec<&str> = command.split(' ').collect();
     argv.extend_from_slice(before);
     argv.extend_from_slice(&["--root", path(root)]);
     argv.extend_from_slice(after);
@@ -132,7 +133,7 @@ fn bundle_writes_into_the_staged_root() {
     assert!(r.path().join(".yidam/bundle.yiz").is_file());
 }
 
-// ── index-build ───────────────────────────────────────────────────────────────
+// ── index build ───────────────────────────────────────────────────────────────
 
 /// Pointed at a directory that holds no corpus, the refusal names that directory, with or
 /// without `--model`.
@@ -140,7 +141,7 @@ fn bundle_writes_into_the_staged_root() {
 fn index_build_refuses_naming_the_root_it_is_given() {
     let nowhere = tempfile::tempdir().unwrap();
     for before in [&[][..], &["--model", "some/model"][..]] {
-        let (stdout, stderr, code) = run_at("index-build", before, nowhere.path(), &[]);
+        let (stdout, stderr, code) = run_at("index build", before, nowhere.path(), &[]);
         assert_ne!(code, 0, "{stdout}{stderr}");
         assert!(stderr.contains(path(nowhere.path())), "{stderr}");
     }

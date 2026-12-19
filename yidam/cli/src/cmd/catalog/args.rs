@@ -1,4 +1,4 @@
-//! `yidam catalog-fetch`'s arguments (#1629).
+//! `yidam catalog fetch`'s arguments (#1629).
 //!
 //! A file of its own, beside the fetch rather than in it, so the struct, the reading of
 //! `--archive`'s two spellings and the parsing of every `--bind` are one place a unit test can
@@ -8,7 +8,7 @@ use anyhow::Result;
 
 use super::{fetch, parse_binding, FetchOptions};
 
-/// `yidam catalog-fetch`'s arguments.
+/// `yidam catalog fetch`'s arguments.
 #[derive(clap::Args, Debug)]
 pub struct CatalogFetchArgs {
     /// One entry, by file stem or `name:`. Absent means every entry with an address.
@@ -81,7 +81,7 @@ impl CatalogFetchArgs {
         })
     }
 
-    /// Run `yidam catalog-fetch` as these arguments ask.
+    /// Run `yidam catalog fetch` as these arguments ask.
     pub fn run(self) -> Result<()> {
         fetch(&self.options()?)
     }

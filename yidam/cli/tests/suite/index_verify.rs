@@ -1,4 +1,4 @@
-//! `yidam index-verify` driven end to end, with a real provider process.
+//! `yidam index verify` driven end to end, with a real provider process.
 //!
 //! The provider contract is stdin/stdout precisely so the consumer this exists for — a
 //! Python process holding an index directory and its own embedder — can satisfy it in three
@@ -89,7 +89,8 @@ fn a_matching_provider_passes() {
     } = run(
         tmp.path(),
         &[
-            "index-verify",
+            "index",
+            "verify",
             "--index",
             &index_arg(tmp.path()),
             "--provider",
@@ -115,7 +116,8 @@ fn the_fp32_consumer_is_told_it_is_in_a_different_space() {
     } = run(
         tmp.path(),
         &[
-            "index-verify",
+            "index",
+            "verify",
             "--index",
             &index_arg(tmp.path()),
             "--provider",
@@ -142,7 +144,8 @@ fn the_same_drift_without_a_runtime_name_fails() {
     } = run(
         tmp.path(),
         &[
-            "index-verify",
+            "index",
+            "verify",
             "--index",
             &index_arg(tmp.path()),
             "--provider",
@@ -163,7 +166,8 @@ fn an_index_without_a_witness_is_unverifiable_and_exits_zero() {
     } = run(
         tmp.path(),
         &[
-            "index-verify",
+            "index",
+            "verify",
             "--index",
             &index_arg(tmp.path()),
             "--provider",
@@ -182,14 +186,15 @@ fn exit_codes_are_identical_across_formats() {
     let index = index_arg(tmp.path());
     let common::Run { code: text, .. } = run(
         tmp.path(),
-        &["index-verify", "--index", &index, "--provider", &cmd],
+        &["index", "verify", "--index", &index, "--provider", &cmd],
     );
     let common::Run {
         stdout: json, code, ..
     } = run(
         tmp.path(),
         &[
-            "index-verify",
+            "index",
+            "verify",
             "--index",
             &index,
             "--provider",
@@ -223,7 +228,8 @@ fn a_provider_that_writes_nonsense_is_an_error_not_a_verdict() {
     let out = common::yidam()
         .current_dir(tmp.path())
         .args([
-            "index-verify",
+            "index",
+            "verify",
             "--index",
             &index_arg(tmp.path()),
             "--provider",
@@ -244,7 +250,7 @@ fn no_provider_reports_the_contract_and_asks_for_one() {
         stdout: out, code, ..
     } = run(
         tmp.path(),
-        &["index-verify", "--index", &index_arg(tmp.path())],
+        &["index", "verify", "--index", &index_arg(tmp.path())],
     );
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("--provider"), "{out}");

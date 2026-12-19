@@ -1,7 +1,7 @@
 # RFC-0073 — A profile drafts a table's declaration
 
 - **Status:** Implemented
-- **Commands:** `catalog-profile`
+- **Commands:** `catalog profile`
 - **Track:** I56
 - **Relates to:**
   - #1908 (a dataset entry's `columns:` and `key:` are written by hand, and nothing drafts

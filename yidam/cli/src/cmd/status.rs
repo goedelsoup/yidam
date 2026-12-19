@@ -465,7 +465,7 @@ fn stale_dependencies(root: &Path, index_dir: &Path, generated_at: u64) -> Vec<S
 /// The prose, rendered *from* the report, so the two cannot say different things.
 pub(crate) fn render_index_status(r: &IndexStatusReport, now: u64) -> String {
     if !r.index_present {
-        return "_Index not initialized. Run `yidam index-build` to build._".to_string();
+        return "_Index not initialized. Run `yidam index build` to build._".to_string();
     }
     if !r.meta_present {
         return "Index present — no metadata file found.".to_string();
@@ -493,12 +493,12 @@ fn render_index_body(r: &IndexStatusReport, date_str: &str, age_str: &str) -> St
         }
         // A dependency's text reaches the index through `embed`, so its remedy names both.
         let action = match r.stale_dependencies.is_empty() {
-            true => "run `yidam index-build` to refresh",
+            true => "run `yidam index build` to refresh",
             false => {
                 let named: Vec<String> =
                     r.stale_dependencies.iter().map(|d| d.describe()).collect();
                 lines.push(format!("Dependencies: {}", named.join(", ")));
-                "run `yidam embed && yidam index-build` to refresh"
+                "run `yidam embed && yidam index build` to refresh"
             }
         };
         lines.push(format!("Action:       {action}"));
@@ -536,7 +536,7 @@ fn render_index_body(r: &IndexStatusReport, date_str: &str, age_str: &str) -> St
 const COMMITTED_INDEX_BLOCK: &str =
     "_The vector index is a build artifact and is in no commit — whether one exists, and how \
      stale it is, is a fact about a working tree rather than about this revision. Run \
-     `yidam index-status` for this machine's answer, or `yidam doctor` for it alongside the \
+     `yidam index status` for this machine's answer, or `yidam doctor` for it alongside the \
      rest._";
 
 pub fn index_status(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
@@ -668,7 +668,7 @@ impl StatusArgs {
     }
 }
 
-/// `yidam index-status`'s arguments (#1629).
+/// `yidam index status`'s arguments (#1629).
 #[derive(clap::Args, Debug)]
 pub struct IndexStatusArgs {
     #[command(flatten)]
@@ -678,7 +678,7 @@ pub struct IndexStatusArgs {
 }
 
 impl IndexStatusArgs {
-    /// Run `yidam index-status` as these arguments ask.
+    /// Run `yidam index status` as these arguments ask.
     pub fn run(self) -> Result<()> {
         crate::regen::reading(|| index_status(self.root.as_deref(), self.format.value))
     }
@@ -842,7 +842,7 @@ mod tests {
                 "{prose}"
             );
             assert!(
-                prose.contains("yidam embed && yidam index-build"),
+                prose.contains("yidam embed && yidam index build"),
                 "{prose}"
             );
             assert!(!prose.contains("up-to-date"), "{prose}");

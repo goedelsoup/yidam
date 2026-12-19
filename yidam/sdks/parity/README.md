@@ -492,8 +492,8 @@ A runtime that cannot load the exact weights in `input.model_file` declares its 
 drift in a `[known_delta.<runtime>]` section with its own tolerance, rather than silently
 widening the shared one.
 
-**These numbers now travel.** `yidam index-build` writes the same probe, prefix, tolerance
-and known deltas into every index's `embed.config.json`, and `yidam index-verify --provider
+**These numbers now travel.** `yidam index build` writes the same probe, prefix, tolerance
+and known deltas into every index's `embed.config.json`, and `yidam index verify --provider
 <cmd>` checks a consumer against them. A test asserts the shipped constants and this fixture
 have not come apart — a witness proven here and a different witness shipped there would leave
 both proving nothing.

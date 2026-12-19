@@ -1,5 +1,4 @@
-//! `yidam catalog-fetch`, the retired `catalog-reconcile`, and `migrate used-by`, through the
-//! binary (#720, RFC-0053).
+//! `yidam catalog fetch` and `migrate used-by`, through the binary (#720, RFC-0053).
 //!
 //! Integration tests rather than unit tests, because what matters is what a repository looks
 //! like afterwards: which bytes are in the cache, what the entry says, what commit exists and
@@ -11,7 +10,6 @@
 //!     → fetch → bytes under their digest, a record in the entry, a `refresh:` commit
 //!     → fetch again → nothing, because nothing changed
 //!   a `used-by` list an entry still declares
-//!     → reconcile → nothing written, exit 0, a note naming the migration
 //!     → migrate used-by → the list deleted, the stale claim recorded, a `migrate:` subject
 //! ```
 //!
@@ -193,7 +191,7 @@ fn a_file_location_is_followed_cached_recorded_and_committed() {
     let s = stage();
     let before = s.commit_count();
     let out = s
-        .run(&["catalog-fetch", "local-registry", "--location", "0"])
+        .run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
 
     let digest = registry_digest();
@@ -240,7 +238,7 @@ fn a_file_location_is_followed_cached_recorded_and_committed() {
 #[test]
 fn the_commit_a_run_authors_is_operational() {
     let s = stage();
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     let subject = s.head_subject();
     assert_eq!(
@@ -263,13 +261,13 @@ fn the_commit_a_run_authors_is_operational() {
 #[test]
 fn fetching_again_with_nothing_changed_writes_no_second_commit() {
     let s = stage();
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     let after_first = s.commit_count();
     let text_after_first = s.entry_text();
 
     let out = s
-        .run(&["catalog-fetch", "local-registry", "--location", "0"])
+        .run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     assert_eq!(s.commit_count(), after_first, "no second commit");
     assert_eq!(s.entry_text(), text_after_first, "the entry is untouched");
@@ -284,7 +282,7 @@ fn fetching_again_with_nothing_changed_writes_no_second_commit() {
 #[test]
 fn a_changed_source_appends_a_second_record() {
     let s = stage();
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     let first = registry_digest();
 
@@ -296,7 +294,7 @@ fn a_changed_source_appends_a_second_record() {
     git(s.root(), &["add", "-A"]);
     git(s.root(), &["commit", "-q", "-m", "extract: a new edition"]);
 
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     let text = s.entry_text();
     assert!(text.contains(&first), "the first digest survives:\n{text}");
@@ -315,7 +313,7 @@ fn a_new_version_names_the_nodes_that_read_the_old_one() {
     const NODE: &str = ".yidam/corpus/record/hydrant-count.yml";
     let s = stage();
     let first = s
-        .run(&["catalog-fetch", "local-registry", "--location", "0"])
+        .run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     assert!(
         !first.contains(NODE),
@@ -332,7 +330,7 @@ fn a_new_version_names_the_nodes_that_read_the_old_one() {
     git(s.root(), &["commit", "-q", "-m", "extract: a new edition"]);
 
     let second = s
-        .run(&["catalog-fetch", "local-registry", "--location", "0"])
+        .run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     assert!(second.contains("a new version"), "{second}");
     assert!(
@@ -378,7 +376,7 @@ fn a_new_version_names_the_nodes_that_read_the_old_one() {
 #[test]
 fn a_re_fetch_carries_the_licence_the_entry_already_recorded() {
     let s = stage();
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     let first = registry_digest();
     s.decide("redistributable: true");
@@ -391,7 +389,7 @@ fn a_re_fetch_carries_the_licence_the_entry_already_recorded() {
     git(s.root(), &["add", "-A"]);
     git(s.root(), &["commit", "-q", "-m", "extract: a new edition"]);
 
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     let text = s.entry_text();
     assert_eq!(
@@ -416,7 +414,7 @@ fn a_re_fetch_carries_the_licence_the_entry_already_recorded() {
 #[test]
 fn a_re_fetch_carries_a_local_only_hold_back() {
     let s = stage();
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     s.decide("vault: none");
 
@@ -428,7 +426,7 @@ fn a_re_fetch_carries_a_local_only_hold_back() {
     git(s.root(), &["add", "-A"]);
     git(s.root(), &["commit", "-q", "-m", "extract: a new edition"]);
 
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     let text = s.entry_text();
     assert_eq!(
@@ -447,7 +445,7 @@ fn a_re_fetch_carries_a_local_only_hold_back() {
 #[test]
 fn a_first_capture_records_neither_field() {
     let s = stage();
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     let text = s.entry_text();
     let at = text.find("artifacts:").expect("a record was written");
@@ -470,7 +468,7 @@ fn a_first_capture_records_neither_field() {
 fn an_unbound_template_is_refused_by_name() {
     let s = stage();
     let out = s
-        .run(&["catalog-fetch", "local-registry", "--location", "1"])
+        .run(&["catalog", "fetch", "local-registry", "--location", "1"])
         .ok();
     assert!(
         out.contains("--bind year="),
@@ -485,12 +483,12 @@ fn an_unbound_template_is_refused_by_name() {
 fn an_address_is_explained_when_named_and_silent_when_not() {
     let s = stage();
     let named = s
-        .run(&["catalog-fetch", "local-registry", "--location", "2"])
+        .run(&["catalog", "fetch", "local-registry", "--location", "2"])
         .ok();
     assert!(named.contains("place rather than an endpoint"), "{named}");
 
     let all = s
-        .run(&["catalog-fetch", "local-registry", "--dry-run"])
+        .run(&["catalog", "fetch", "local-registry", "--dry-run"])
         .ok();
     assert!(
         !all.contains("Court Street"),
@@ -504,7 +502,7 @@ fn a_dry_run_writes_nothing() {
     let s = stage();
     let before = s.entry_text();
     let out = s
-        .run(&["catalog-fetch", "local-registry", "--dry-run"])
+        .run(&["catalog", "fetch", "local-registry", "--dry-run"])
         .ok();
     assert!(out.contains("would fetch"), "{out}");
     assert_eq!(s.entry_text(), before);
@@ -520,7 +518,7 @@ fn an_uncommitted_entry_is_refused() {
     let text = s.entry_text();
     std::fs::write(s.entry(), text.replace("obtained: true", "obtained: false")).unwrap();
 
-    let run = s.run(&["catalog-fetch", "local-registry", "--location", "0"]);
+    let run = s.run(&["catalog", "fetch", "local-registry", "--location", "0"]);
     assert!(!run.ok, "should refuse: {}", run.stdout);
     assert!(run.stderr.contains("uncommitted changes"), "{}", run.stderr);
     assert!(!s.cache().join("sha256").exists(), "nothing was fetched");
@@ -529,12 +527,12 @@ fn an_uncommitted_entry_is_refused() {
 #[test]
 fn an_unknown_entry_says_where_to_look() {
     let s = stage();
-    let run = s.run(&["catalog-fetch", "no-such-source"]);
+    let run = s.run(&["catalog", "fetch", "no-such-source"]);
     assert!(!run.ok);
-    assert!(run.stderr.contains("catalog-audit"), "{}", run.stderr);
+    assert!(run.stderr.contains("catalog audit"), "{}", run.stderr);
 }
 
-// ── reconcile, retired, and the migration that replaces it ────────────────────
+// ── the migration that replaced reconcile ─────────────────────────────────────
 
 /// Give the staged entry a `used-by:` list, as an unmigrated repository's would, and commit it.
 ///
@@ -552,57 +550,6 @@ fn declare_used_by(s: &Staged) {
         s.root(),
         &["commit", "-q", "-m", "catalog: an unmigrated list"],
     );
-}
-
-/// `catalog-reconcile` writes nothing and exits 0, with or without `--dry-run`, on an entry
-/// that still declares a list (RFC-0053 §2.4). It says so on stderr, naming the migration,
-/// and its report is the shape a guard reads, with nothing in it.
-#[test]
-fn a_retired_reconcile_writes_nothing_and_names_the_migration() {
-    let s = stage();
-    declare_used_by(&s);
-    let before = (s.commit_count(), s.entry_text());
-
-    for args in [
-        &["catalog-reconcile", "--format", "json"][..],
-        &["catalog-reconcile", "--dry-run", "--format", "json"][..],
-        &["catalog-reconcile", "local-registry", "--format", "json"][..],
-    ] {
-        let run = s.run(args);
-        assert!(run.ok, "{args:?} exits 0:\n{}", run.stderr);
-        assert!(
-            run.stderr.contains("yidam migrate used-by"),
-            "{}",
-            run.stderr
-        );
-        let v: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
-        assert_eq!(v["reconciled"], serde_json::json!([]), "{}", run.stdout);
-        assert_eq!(
-            (s.commit_count(), s.entry_text()),
-            before,
-            "{args:?} wrote nothing"
-        );
-    }
-}
-
-/// On an entry that declares no list there is nothing to say, so the note is not printed.
-#[test]
-fn a_retired_reconcile_on_a_migrated_corpus_is_silent() {
-    let s = stage();
-    let run = s.run(&["catalog-reconcile"]);
-    assert!(run.ok, "{}", run.stderr);
-    assert!(!run.stderr.contains("used-by"), "{}", run.stderr);
-    assert_eq!(s.commit_count(), 1);
-}
-
-/// A name matching no entry is still refused: a typo in a guard should not read as a clean
-/// catalog.
-#[test]
-fn a_retired_reconcile_still_refuses_an_unknown_entry() {
-    let s = stage();
-    let run = s.run(&["catalog-reconcile", "no-such-source"]);
-    assert!(!run.ok);
-    assert!(run.stderr.contains("catalog-audit"), "{}", run.stderr);
 }
 
 /// The migration's dry run names the list and the stale claim, and writes nothing.
@@ -771,7 +718,7 @@ fn an_identifier_is_fetched_through_its_pack_as_its_transport_says() {
     let before = s.commit_count();
     let out = s
         .run_env(
-            &["catalog-fetch", "loopback-paper", "--format", "json"],
+            &["catalog", "fetch", "loopback-paper", "--format", "json"],
             &[("YIDAM_CONTACT", "ops@example.org"), ("LB_TOKEN", "s3cret")],
         )
         .ok();
@@ -818,7 +765,7 @@ fn a_compressed_answer_is_held_as_its_decoded_bytes() {
     let (port, server) = serve_bytes(vec![answer]);
     let s = stage_pack(port, "");
     let out = s
-        .run(&["catalog-fetch", "loopback-paper", "--format", "json"])
+        .run(&["catalog", "fetch", "loopback-paper", "--format", "json"])
         .ok();
 
     let seen = server.join().unwrap().remove(0).to_ascii_lowercase();
@@ -847,7 +794,7 @@ fn a_refusal_is_a_finding_on_the_entry_and_not_retried() {
     let s = stage_pack(port, "");
     let before = s.commit_count();
     let run = s.run_env(
-        &["catalog-fetch", "loopback-paper", "--format", "json"],
+        &["catalog", "fetch", "loopback-paper", "--format", "json"],
         &[],
     );
     assert!(!run.ok, "a refusal fails the run:\n{}", run.stdout);
@@ -865,7 +812,7 @@ fn a_refusal_is_a_finding_on_the_entry_and_not_retried() {
 #[test]
 fn a_pack_requiring_a_contact_is_refused_without_one() {
     let s = stage_pack(9, "contact = \"required\"");
-    let out = s.run(&["catalog-fetch", "loopback-paper"]).ok();
+    let out = s.run(&["catalog", "fetch", "loopback-paper"]).ok();
     assert!(out.contains("requires a contact"), "{out}");
     assert!(out.contains("YIDAM_CONTACT"), "{out}");
 }
@@ -874,7 +821,7 @@ fn a_pack_requiring_a_contact_is_refused_without_one() {
 #[test]
 fn archive_without_a_wayback_pack_is_refused_before_anything_is_asked() {
     let s = stage_pack(9, "");
-    let run = s.run(&["catalog-fetch", "loopback-paper", "--archive"]);
+    let run = s.run(&["catalog", "fetch", "loopback-paper", "--archive"]);
     assert!(!run.ok);
     assert!(run.stderr.contains("`wayback` scheme"), "{}", run.stderr);
 }
@@ -907,7 +854,13 @@ fn stage_wayback() -> Staged {
 #[test]
 fn archive_says_on_stderr_when_it_finds_nothing_to_look_up() {
     let s = stage_wayback();
-    let run = s.run(&["catalog-fetch", "loopback-paper", "--archive", "--dry-run"]);
+    let run = s.run(&[
+        "catalog",
+        "fetch",
+        "loopback-paper",
+        "--archive",
+        "--dry-run",
+    ]);
     assert!(run.ok, "{}", run.stderr);
     assert!(
         run.stderr
@@ -941,7 +894,7 @@ fn archive_url_opts_url_locations_in() {
     git(s.root(), &["add", "-A"]);
     git(s.root(), &["commit", "-q", "-m", "scaffold: a url entry"]);
 
-    let bare = s.run(&["catalog-fetch", "--archive", "county-page", "--dry-run"]);
+    let bare = s.run(&["catalog", "fetch", "--archive", "county-page", "--dry-run"]);
     assert!(bare.ok, "{}", bare.stderr);
     assert!(
         bare.stderr
@@ -950,11 +903,23 @@ fn archive_url_opts_url_locations_in() {
         bare.stderr
     );
 
-    let url = s.run(&["catalog-fetch", "--archive=url", "county-page", "--dry-run"]);
+    let url = s.run(&[
+        "catalog",
+        "fetch",
+        "--archive=url",
+        "county-page",
+        "--dry-run",
+    ]);
     assert!(url.ok, "{}", url.stderr);
     assert!(!url.stderr.contains("--archive"), "{}", url.stderr);
 
-    let other = s.run(&["catalog-fetch", "--archive=all", "county-page", "--dry-run"]);
+    let other = s.run(&[
+        "catalog",
+        "fetch",
+        "--archive=all",
+        "county-page",
+        "--dry-run",
+    ]);
     assert!(!other.ok);
 }
 
@@ -997,7 +962,7 @@ fn a_pinned_identifier_is_fetched_from_the_file_it_pins() {
     let (port, server) = serve(vec![ok("id,n\n1,2\n")]);
     let s = stage_listing(port, "lb:rec@rec-20260901.csv");
     let out = s
-        .run(&["catalog-fetch", "loopback-paper", "--format", "json"])
+        .run(&["catalog", "fetch", "loopback-paper", "--format", "json"])
         .ok();
     let seen = server.join().unwrap().remove(0).to_ascii_lowercase();
     assert!(seen.starts_with("get /files/rec-20260901.csv "), "{seen}");
@@ -1015,7 +980,7 @@ fn a_pinned_identifier_is_fetched_from_the_file_it_pins() {
 fn an_unpinned_identifier_is_skipped_with_how_to_pin_it() {
     let s = stage_listing(9, "lb:rec");
     let before = s.commit_count();
-    let out = s.run(&["catalog-fetch", "loopback-paper"]).ok();
+    let out = s.run(&["catalog", "fetch", "loopback-paper"]).ok();
     assert!(out.contains("location 0 skipped"), "{out}");
     assert!(out.contains("source add --dry-run lb:rec"), "{out}");
     assert_eq!(s.commit_count(), before, "nothing was recorded");
@@ -1105,7 +1070,7 @@ fn a_two_page_answer_is_recorded_as_one_artifact() {
     let s = stage_paged(port, Some(ARCGIS));
     let before = s.commit_count();
     let out = s
-        .run(&["catalog-fetch", "loopback-paper", "--format", "json"])
+        .run(&["catalog", "fetch", "loopback-paper", "--format", "json"])
         .ok();
 
     let seen = server.join().unwrap();
@@ -1155,7 +1120,7 @@ fn a_truncated_page_is_refused_without_a_paginate_declaration() {
     let s = stage_paged(port, None);
     let before = s.commit_count();
     let run = s.run_env(
-        &["catalog-fetch", "loopback-paper", "--format", "json"],
+        &["catalog", "fetch", "loopback-paper", "--format", "json"],
         &[],
     );
     assert!(!run.ok, "a truncated page fails the run:\n{}", run.stdout);
@@ -1179,7 +1144,7 @@ fn a_truncated_page_is_refused_without_a_paginate_declaration() {
 #[test]
 fn a_fetched_list_is_a_universe_due_can_measure() {
     let s = stage();
-    s.run(&["catalog-fetch", "local-registry", "--location", "0"])
+    s.run(&["catalog", "fetch", "local-registry", "--location", "0"])
         .ok();
     let config = s.root().join(".yidam/config.toml");
     let mut text = std::fs::read_to_string(&config).unwrap();

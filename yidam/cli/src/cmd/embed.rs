@@ -306,7 +306,7 @@ impl Footprints {
     fn report(&self, corpus: &str, nodes: usize, sources: usize, skipped: usize) {
         let ceiling = crate::s3vectors::MAX_METADATA_BYTES;
         let filterable_ceiling = crate::s3vectors::MAX_FILTERABLE_METADATA_BYTES;
-        println!("\nmetadata footprint — what `yidam index-push` would put on the wire");
+        println!("\nmetadata footprint — what `yidam index push` would put on the wire");
         println!("  corpus:      {corpus}");
         println!(
             "  rows:        {} ({nodes} node, {sources} source{})",

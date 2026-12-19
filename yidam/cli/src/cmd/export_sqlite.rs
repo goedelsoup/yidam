@@ -43,7 +43,7 @@ fn f32s_to_blob(vector: &[f32]) -> Vec<u8> {
 /// `meta.json` for pre-contract indexes), never hardcoded.
 pub(crate) fn render_sqlite(model: &DomainModel, out: &Path) -> Result<()> {
     let index = model.index.as_ref().context(
-        "no vector index — run `yidam embed && yidam index-build` before exporting sqlite",
+        "no vector index — run `yidam embed && yidam index build` before exporting sqlite",
     )?;
     let rows = index_rows(index)?;
 
@@ -69,7 +69,7 @@ pub(crate) fn render_sqlite(model: &DomainModel, out: &Path) -> Result<()> {
     };
     anyhow::ensure!(
         dim > 0,
-        "embedding dimension unknown — rebuild with `yidam index-build`"
+        "embedding dimension unknown — rebuild with `yidam index build`"
     );
 
     register_sqlite_vec();
@@ -384,7 +384,7 @@ mod tests {
         m.index = None;
         let tmp = tempfile::TempDir::new().unwrap();
         let err = render_sqlite(&m, &tmp.path().join("corpus.db")).unwrap_err();
-        assert!(err.to_string().contains("index-build"));
+        assert!(err.to_string().contains("index build"));
     }
 
     #[test]

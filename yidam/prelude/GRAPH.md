@@ -340,7 +340,7 @@ property, because a property belongs to the class that declared it.
 `method` and `identifier` are both strings. A `type: prose` would also change the compiled
 class schema, which three SDKs are held to.
 
-**Flagging one changes what reports measure, so re-run `yidam index-build`.** `node-too-long`
+**Flagging one changes what reports measure, so re-run `yidam index build`.** `node-too-long`
 counts those lines, `missing-description` stops reporting a node whose whole substance is a
 transcription in a property, and `yidam embed` composes it.
 [why](GRAPH.evidence.md#prose-in-a-property)
@@ -367,7 +367,7 @@ a query**, and `prose: true` is the wrong way to reach them.
 runs one way only: a retrievable identifier is not thereby prose.
 
 **`embed` is the only reader.** Flagging a property changes what is retrievable and changes no
-report — so **re-run `yidam index-build`**. **Absent means false**, so a class that flags
+report — so **re-run `yidam index build`**. **Absent means false**, so a class that flags
 nothing emits byte-identical embeddings to a corpus written before the field existed.
 
 **A node's other names are embedded after its label**, as `(also <names>)`: its `aliases:` and

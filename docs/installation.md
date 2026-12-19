@@ -179,15 +179,15 @@ Linux keyword build, below.
 |---|---|---|
 | `reports` *(default)* | Every pure-Rust command: reports, gates, queries, `clone`, `overlay`, `serve --mcp`, `serve --lsp`, export to graphml/llms | None |
 | `tonpa` *(default)* | Bundle dependency manager — `tonpa add`, `verify`, `update` | reqwest (rustls) + tokio; vendored C, no system library |
-| `vector-read` *(default)* | `index-build`, and makes `serve --mcp`'s `retrieve` fuse vector and keyword rankings | fastembed and ONNX Runtime. **+78 packages, +32.6 MB** — the largest cost in the default set. On an Intel Mac the runtime is loaded at run time rather than linked (see below) |
+| `vector-read` *(default)* | `index build`, and makes `serve --mcp`'s `retrieve` fuse vector and keyword rankings | fastembed and ONNX Runtime. **+78 packages, +32.6 MB** — the largest cost in the default set. On an Intel Mac the runtime is loaded at run time rather than linked (see below) |
 | `index` | An alias for `vector-read`, kept so existing `--features index` installs still build | Same as `vector-read` |
 | `export-sqlite` | `export --format sqlite` | Bundled SQLite + sqlite-vec, compiled from C |
 | `vault-s3` *(default)* | The `s3://` transport for `yidam vault`. The rest of the vault — addressing, cache, `file://` — is ungated | hmac + reqwest (rustls) + tokio |
-| `s3-vectors` *(default)* | The S3 Vectors transport — `index-push`, and answering `retrieve` out of a vector bucket instead of a local index. Everything that decides *what* would be sent is ungated | **+0 packages**; hmac, reqwest and tokio are already here for `vault-s3` |
+| `s3-vectors` *(default)* | The S3 Vectors transport — `index push`, and answering `retrieve` out of a vector bucket instead of a local index. Everything that decides *what* would be sent is ungated | **+0 packages**; hmac, reqwest and tokio are already here for `vault-s3` |
 | `export-graph` *(default)* | `export --format rdf` | Pure Rust |
 | `serve-http` *(default)* | `serve --mcp --http` — MCP over a URL, the transport every remote agent platform needs | hyper 1.x server features. **+1 package** (`httpdate`); hyper is already here for reqwest |
-| `catalog-fetch` *(default)* | `catalog-fetch` against a `url` or `url_template` location. The `kind: file` path — and everything that decides *what* would be fetched — is ungated | **+0 packages**; reqwest and tokio are already here for `tonpa` and `vault-s3` |
-| `pdf-text` *(default)* | `catalog-extract` taking a text reading of a PDF artifact. Lint compares a quotation with a recorded reading in every build | **+35 packages, +1.4 MB**, all pure Rust |
+| `catalog-fetch` *(default)* | `catalog fetch` against a `url` or `url_template` location. The `kind: file` path — and everything that decides *what* would be fetched — is ungated | **+0 packages**; reqwest and tokio are already here for `tonpa` and `vault-s3` |
+| `pdf-text` *(default)* | `catalog extract` taking a text reading of a PDF artifact. Lint compares a quotation with a recorded reading in every build | **+35 packages, +1.4 MB**, all pure Rust |
 | `github-app` *(default)* | `cluster land --git-auth github-app` — the lander mints a short-lived GitHub App installation token instead of pushing with a deploy key. Every check on the remote, the API URL and the flags is ungated | **+0 packages**; `ring` and `base64` are already here through reqwest's rustls |
 | `calculators-gluon` | The typed calculator arm (RFC-0042) — a calculator whose entry point is typechecked `Corpus -> Computed`, so the executor can decline it before it runs. Declared as `run = { gluon = "…" }`; a build without it parses the declaration and declines the step by name | **+71 packages, +6.8 MB.** The largest cost in this table, and the reason this one is not in the default set |
 | `source-transforms` | A source pack's `describe` and `extract` transforms (RFC-0048), run in the calculator arm's closed prelude over a JSON, XML or CSV response the host parses. Implies `calculators-gluon`. A build without it checks the rest of a pack, drafts an entry from the pack's templates and names the fields it could not fill | **+3 packages, +0.12 MB** over `calculators-gluon` |
@@ -203,7 +203,7 @@ call rather than silently returning keyword results as though they were embeddin
 
 **Reading an index and building one are the same build.** Building one used to need
 `--features index`, which added LanceDB and needed protoc 31. Nothing ever read the LanceDB
-table, so it was removed, and `index-build` now writes the `corpus.arrow` every reader decodes.
+table, so it was removed, and `index build` now writes the `corpus.arrow` every reader decodes.
 Measured against this repository's lockfile with `cargo tree`: without `vector-read` the default
 set resolves 215 packages, with it 293, and the old `index` set resolved 616.
 
@@ -222,7 +222,7 @@ older. For those, each release also carries a **keyword build** of both Linux ta
 `yidam-<version>-<target>-keyword.tar.gz`. It needs glibc 2.35, and the install script picks it
 for you. It is the default set without `vector-read`, so it lacks three things:
 
-- `index-build` and `index-push` are not in it.
+- `index build` and `index push` are not in it.
 - `retrieve` over MCP is keyword-only, from a local index or a vector bucket alike, and says so.
 - A query's vector anchor falls back to keyword matching in the same way.
 

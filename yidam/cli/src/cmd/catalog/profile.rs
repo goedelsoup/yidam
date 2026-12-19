@@ -1,4 +1,4 @@
-//! `yidam catalog-profile <entry>` — read a dataset's table whole and print a draft of its
+//! `yidam catalog profile <entry>` — read a dataset's table whole and print a draft of its
 //! declaration (RFC-0073, #1908).
 //!
 //! RFC-0059 lets a `dataset` entry declare its table's `columns:` and `key:`, and nothing drafted
@@ -38,7 +38,7 @@ const NAMED: usize = 3;
 /// How many departures a failed self-check prints.
 const SHOWN: usize = 10;
 
-/// `yidam catalog-profile`'s arguments.
+/// `yidam catalog profile`'s arguments.
 #[derive(clap::Args, Debug)]
 pub struct CatalogProfileArgs {
     /// The `dataset` entry: its stem, as a node links to it, or its repository-relative path.
@@ -46,7 +46,7 @@ pub struct CatalogProfileArgs {
 }
 
 impl CatalogProfileArgs {
-    /// Run `yidam catalog-profile` as these arguments ask.
+    /// Run `yidam catalog profile` as these arguments ask.
     pub fn run(self) -> Result<()> {
         let root = crate::paths::working_root()?;
         print!("{}", profile(&root, &self.entry)?.text);
@@ -115,7 +115,7 @@ fn resolve<'s>(sources: &'s [Source], want: &str) -> Result<&'s Source> {
         [one] => Ok(one),
         [] => bail!(
             "no catalog entry named `{want}`. Name one by its stem or its path under \
-             `.yidam/catalog/`; `yidam catalog-audit` lists what this corpus holds."
+             `.yidam/catalog/`; `yidam catalog audit` lists what this corpus holds."
         ),
         many => bail!(
             "{} catalog entries have the stem `{want}`: {}. Name one by its path.",
@@ -633,7 +633,7 @@ fn draft<'i>(meta: &Meta, rows: &Rows, nodes: &dyn Fn() -> &'i Index) -> Result<
     let declaration = self_check(meta, rows, &fragment, nodes)?;
 
     let mut text = format!(
-        "# yidam catalog-profile {} — {}\n# {} rows read, whole file. A draft: check each line, \
+        "# yidam catalog profile {} — {}\n# {} rows read, whole file. A draft: check each line, \
          then paste it into the entry.\n",
         comment_text(stem_of(meta.rel)),
         comment_text(meta.file),
@@ -1224,7 +1224,7 @@ mod tests {
         let d = profile(dir.path(), ".yidam/catalog/t.md").unwrap();
         assert!(d
             .text
-            .starts_with("# yidam catalog-profile t — data/t.tsv\n# 1 rows read"));
+            .starts_with("# yidam catalog profile t — data/t.tsv\n# 1 rows read"));
     }
 
     /// A file that opens with a `#` prelude is profiled from the header after it (#2033), and

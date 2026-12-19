@@ -127,7 +127,7 @@ fn due_changes_nothing_on_disk() {
 /// report exists to prevent is that a number in it is a defect.
 ///
 /// Three or four by build, and the difference is the whole of #1061: the index clock is
-/// discharged by `yidam index-build`, which is behind the `vector-read` feature, so in a binary
+/// discharged by `yidam index build`, which is behind the `vector-read` feature, so in a binary
 /// without it the row is [`unbuildable`] rather than due. The expected count is written as a
 /// `cfg!` rather than loosened to `>= 3` because the point of the assertion is that the
 /// fixture owes on *everything available*, and a floor would pass on a build that had

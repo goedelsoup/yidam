@@ -44,8 +44,14 @@ pub enum Op {
 /// One compiled-in step.
 #[derive(Debug)]
 pub struct Builtin {
-    /// The step's name in the workflow, and the command a person runs for the same thing.
+    /// The step's name in the workflow.
+    ///
+    /// It was also the command a person runs for the same thing until #2446 moved the catalog
+    /// commands under `yidam catalog`. The name stayed, because it is a key in a derived
+    /// repository's workflow and not a command line; [`Builtin::command`] is the command.
     pub name: &'static str,
+    /// The command a person runs for the same thing, without `yidam`.
+    pub command: &'static [&'static str],
     /// The verb its commits carry. Operational, every one: a built-in that authored an
     /// epistemic commit would be the invariant's own exception, compiled in.
     pub verb: &'static str,
@@ -68,12 +74,14 @@ const CATALOG: &str = ".yidam/catalog/**";
 pub const BUILTINS: &[Builtin] = &[
     Builtin {
         name: "catalog-fetch",
+        command: &["catalog", "fetch"],
         verb: "refresh",
         reads: &[CATALOG],
         op: Op::Fetch,
     },
     Builtin {
         name: "catalog-extract",
+        command: &["catalog", "extract"],
         verb: "extract",
         reads: &[CATALOG],
         op: Op::Extract,
@@ -103,7 +111,12 @@ impl Builtin {
     pub(crate) fn capability(&self) -> Capability {
         Capability {
             kind: Kind::Connector,
-            run: Run::Argv(vec!["yidam".to_string(), self.name.to_string()]),
+            run: Run::Argv(
+                std::iter::once("yidam")
+                    .chain(self.command.iter().copied())
+                    .map(str::to_string)
+                    .collect(),
+            ),
             reads: self.reads.iter().map(|g| g.to_string()).collect(),
             writes: vec![CATALOG.to_string()],
             verb: self.verb.to_string(),

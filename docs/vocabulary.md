@@ -97,7 +97,7 @@ senses, each sense is named separately below and the docs use the qualified form
 | **identifier location** | A catalog location of `kind: identifier`, valued `scheme:local-id` — `doi:10.1167/tvst.8.5.14`. It names a source by what it is, not where it is |
 | **source pack** | A directory declaring how identifier schemes resolve to addresses, and how to fetch them. Authored in `.yidam/sources/` or pinned in `prelude_sources`. See [source packs](source-packs.md) |
 | **transform** | A `.glu` file a pack's scheme names, `describe` or `extract`. It runs in the calculator arm's closed prelude over the response the scheme resolves to |
-| **reading** | What an `extract` transform, or a PDF's text, takes from an artifact. `catalog-extract` caches it and records it under the artifact's `readings:` |
+| **reading** | What an `extract` transform, or a PDF's text, takes from an artifact. `catalog extract` caches it and records it under the artifact's `readings:` |
 
 ## Claim confidence markers
 

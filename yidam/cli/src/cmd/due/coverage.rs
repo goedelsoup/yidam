@@ -438,7 +438,7 @@ fn read_artifact(
             None => String::new(),
         };
         return Err(format!(
-            "`{entry}` records no artifact{which}; `yidam catalog-fetch {entry}` obtains one"
+            "`{entry}` records no artifact{which}; `yidam catalog fetch {entry}` obtains one"
         ));
     };
     let digest = record.sha256.as_deref().unwrap_or_default().trim();
@@ -454,7 +454,7 @@ fn read_artifact(
     let Some(bytes) = bytes else {
         return Err(format!(
             "the bytes of `{entry}` (sha256:{short}) are not in the local cache; \
-             `yidam vault pull` or `yidam catalog-fetch {entry}` fetches them"
+             `yidam vault pull` or `yidam catalog fetch {entry}` fetches them"
         ));
     };
     let origin = match &record.from {

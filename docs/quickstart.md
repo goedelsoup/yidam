@@ -248,7 +248,7 @@ started in, and refuses to start anywhere that is not one. So a client configure
 from the wrong place fails visibly rather than answering every question with nothing.
 
 The binary you installed in step 1 already carries this, semantic retrieval included.
-`retrieve` is semantic once the corpus has an index (`yidam embed && yidam index-build`);
+`retrieve` is semantic once the corpus has an index (`yidam embed && yidam index build`);
 before that the server says `degraded: true` on every retrieval and names the reason.
 
 That, plus which tool an agent should reach for and how to read `origin`, is in

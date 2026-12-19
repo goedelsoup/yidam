@@ -315,11 +315,11 @@ pub(crate) fn diagnose(
                     Some(class) => format!(
                         "the vector index holds no rows for `{class}`, though this corpus \
                          holds {instances}. The index was built before those nodes were \
-                         written: run `yidam embed && yidam index-build`."
+                         written: run `yidam embed && yidam index build`."
                     ),
                     None => format!(
                         "the vector index holds no rows, though this corpus holds \
-                         {instances} node(s). Run `yidam embed && yidam index-build`."
+                         {instances} node(s). Run `yidam embed && yidam index build`."
                     ),
                 },
                 instances,
@@ -384,7 +384,7 @@ mod tests {
         assert_eq!(a.code, "class-unindexed");
         assert_eq!(a.instances, 4);
         assert!(
-            a.message.contains("index-build"),
+            a.message.contains("index build"),
             "the repair is the point of the code: {}",
             a.message
         );
