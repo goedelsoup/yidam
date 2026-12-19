@@ -61,10 +61,8 @@ const GENERATORS: &[Generator] = &[
     // so `yidam regen` did not populate their blocks and `--check` did not report them stale.
     // In the corpus that reported it, the vault block held its "run this to populate"
     // placeholder from genesis through sixty-two phases — it went from empty to *wrong* the
-    // day a vault was declared, and no gate had an opinion either way. `false` is
-    // `vault_status`'s `direct`: see its own note on the one character between it and a
-    // read-only command.
-    ("vault-status", |root| super::vault_status(root, false)),
+    // day a vault was declared, and no gate had an opinion either way.
+    ("vault-status", super::vault_status),
     ("decisions-log", super::decisions_log),
     // The declaration a corpus makes about its own practice, into the file an agent reads
     // at session start. Regenerated rather than hand-copied: a hand-copied declaration is
@@ -135,12 +133,13 @@ fn generator_usages() -> Vec<String> {
 
 /// The names of every generator this command runs, in order.
 ///
-/// Public because the guard on the other end of the chain lives in the binary: `help.rs`
+/// Public because the guards on the other end of the chain live outside this module: `help.rs`
 /// declares which commands write, and `main.rs` is a separate compilation unit from this
-/// library, so a `#[cfg(test)]` item here is invisible to it. The chain is the crate's own
-/// `update_file_regen` call sites → [`GENERATORS`] → the `*` marker in `--help`, each link
-/// asserted rather than described, because a generator can be missing from either end and
-/// #831 found it missing from both.
+/// library, so a `#[cfg(test)]` item here is invisible to it; the suite's
+/// `report_commands_read` gate runs each name as a command. The chain is the crate's own
+/// `update_file_regen` call sites → [`GENERATORS`] → no `*` marker in `--help`, and a direct
+/// run that leaves its block alone (#2445). Each link is asserted rather than described,
+/// because a generator can be missing from either end and #831 found it missing from both.
 pub fn generator_names() -> Vec<&'static str> {
     GENERATORS.iter().map(|(name, _)| *name).collect()
 }
@@ -219,15 +218,46 @@ pub(crate) fn stale_blocks(
     root: Option<&std::path::Path>,
     carrier: crate::regen::Carrier,
 ) -> Result<Vec<crate::regen::Stale>> {
+    stale_in(GENERATORS.iter().collect(), root, carrier)
+}
+
+/// [`stale_blocks`] over the generators `yidam regen <block>` selected.
+fn stale_in(
+    generators: Selected,
+    root: Option<&std::path::Path>,
+    carrier: crate::regen::Carrier,
+) -> Result<Vec<crate::regen::Stale>> {
     crate::regen::with_carrier(carrier, || {
         // Dropped on the `?` below as well, which leaves check mode before propagating: the
         // next caller must not inherit a write path that silently records instead of writes.
         let check = crate::regen::begin_check();
-        for (name, run) in GENERATORS {
+        for (name, run) in generators {
             run(root).with_context(|| format!("running {name}"))?;
         }
         Ok(check.end())
     })
+}
+
+/// The generators one invocation runs: every one, or the one `yidam regen <block>` named.
+type Selected = Vec<&'static Generator>;
+
+/// The generators `yidam regen` runs, given the block it was asked for (#2445).
+///
+/// A name is one of [`generator_names`], whole. `yidam regen status` is how a person refreshes
+/// the one block a report command told them was stale, now that the report command does not
+/// write it; `count` and `signal` refresh every block of theirs, whatever query each names.
+fn select(only: Option<&str>) -> Result<Selected> {
+    let Some(name) = only else {
+        return Ok(GENERATORS.iter().collect());
+    };
+    let found: Selected = GENERATORS.iter().filter(|(n, _)| *n == name).collect();
+    if found.is_empty() {
+        anyhow::bail!(
+            "`{name}` is not a REGEN generator.\n  The generators are: {}",
+            generator_names().join(", ")
+        );
+    }
+    Ok(found)
 }
 
 /// Refresh every REGEN block and say nothing on stdout.
@@ -326,27 +356,36 @@ pub enum Mode {
 ///
 /// `--check` runs the same [`GENERATORS`] list, which is the whole point: a check that
 /// walked its own list would be the third list this command exists to have prevented.
+///
+/// `only` names one generator, and every mode then runs that one alone (#2445). `--check`
+/// with a name leaves out the unclaimed blocks: which commands a document names is a question
+/// about the whole repository, not about one generator's blocks.
 pub fn regen(
     root: Option<&std::path::Path>,
+    only: Option<&str>,
     mode: Mode,
     format: crate::report::Format,
 ) -> Result<()> {
+    let generators = select(only)?;
     let resolved = crate::paths::resolve_root(root)?;
     require_whole_history(&resolved)?;
     match mode {
         Mode::Check => {
-            let stale = stale_blocks(root, crate::regen::Carrier::Checked)?;
-            let unclaimed = unclaimed_blocks(&resolved)?;
+            let stale = stale_in(generators, root, crate::regen::Carrier::Checked)?;
+            let unclaimed = match only {
+                Some(_) => Vec::new(),
+                None => unclaimed_blocks(&resolved)?,
+            };
             report_check(&resolved, stale, unclaimed, format)
         }
-        Mode::Commit => refresh_and_commit(root, &resolved),
-        Mode::Fold => fold(root, &resolved),
-        Mode::Write => run_all(root),
+        Mode::Commit => refresh_and_commit(generators, root, &resolved),
+        Mode::Fold => fold(generators, root, &resolved),
+        Mode::Write => run_all(&generators, root),
     }
 }
 
-fn run_all(root: Option<&std::path::Path>) -> Result<()> {
-    for (name, run) in GENERATORS {
+fn run_all(generators: &[&'static Generator], root: Option<&std::path::Path>) -> Result<()> {
+    for (name, run) in generators {
         println!("── {name}");
         run(root).with_context(|| format!("running {name}"))?;
     }
@@ -368,11 +407,15 @@ const WHO: crate::cmd::operational::Who<'static> = ("yidam regen", "regen@yidam"
 /// `phase settle` does not come here. It refreshes the blocks through [`refresh_quietly`] and
 /// stages them. Without `--merge` a person commits them, which
 /// `settle_authors_no_commit_and_moves_no_ref` pins; with it, `settle` commits them itself.
-fn refresh_and_commit(root: Option<&std::path::Path>, resolved: &std::path::Path) -> Result<()> {
-    let stale = stale_blocks(root, crate::regen::Carrier::Next)?;
+fn refresh_and_commit(
+    generators: Selected,
+    root: Option<&std::path::Path>,
+    resolved: &std::path::Path,
+) -> Result<()> {
+    let stale = stale_in(generators.clone(), root, crate::regen::Carrier::Next)?;
     let paths = repository_paths(resolved, &stale)?;
     crate::cmd::operational::require_clean(resolved, &paths)?;
-    run_all(root)?;
+    run_all(&generators, root)?;
     match crate::cmd::operational::author(
         resolved,
         WHO,
@@ -401,7 +444,11 @@ fn refresh_and_commit(root: Option<&std::path::Path>, resolved: &std::path::Path
 /// The author, the author date and the subject stay; the body gains one `Regen:` trailer naming
 /// the generators whose blocks moved. The blocks are generated for `HEAD` as the carrier, so
 /// the practice block reads `HEAD`'s parents and `regen --check` passes on the amended commit.
-fn fold(root: Option<&std::path::Path>, resolved: &std::path::Path) -> Result<()> {
+fn fold(
+    generators: Selected,
+    root: Option<&std::path::Path>,
+    resolved: &std::path::Path,
+) -> Result<()> {
     let git = |args: &[&str]| crate::git::Git::new(resolved).args(args.iter().copied());
     if git(&["rev-parse", "--verify", "--quiet", "HEAD^2"]).succeeded() {
         anyhow::bail!(
@@ -439,14 +486,14 @@ fn fold(root: Option<&std::path::Path>, resolved: &std::path::Path) -> Result<()
         );
     }
 
-    let stale = stale_blocks(root, crate::regen::Carrier::Head)?;
+    let stale = stale_in(generators.clone(), root, crate::regen::Carrier::Head)?;
     if stale.is_empty() {
         println!("Every REGEN block is current for HEAD. Nothing to fold.");
         return Ok(());
     }
     let paths = repository_paths(resolved, &stale)?;
     crate::cmd::operational::require_clean(resolved, &paths)?;
-    crate::regen::with_carrier(crate::regen::Carrier::Head, || run_all(root))?;
+    crate::regen::with_carrier(crate::regen::Carrier::Head, || run_all(&generators, root))?;
 
     let mut add = vec!["add", "--"];
     add.extend(paths.iter().map(String::as_str));
@@ -711,6 +758,10 @@ fn report_check(
 pub struct RegenArgs {
     #[command(flatten)]
     root: crate::cmd::RootArg,
+    /// Refresh only this generator's blocks, e.g. `status`. Every flag below applies to it
+    /// alone. Omit it for every block.
+    #[arg(value_name = "BLOCK")]
+    generator: Option<String>,
     /// Report which blocks are stale and write nothing. Exits nonzero when any is.
     #[arg(long)]
     check: bool,
@@ -767,7 +818,12 @@ impl RegenArgs {
                 std::env::args_os().skip(1).collect(),
                 &crate::env::Env::process(),
             ),
-            Plan::Here(mode) => regen(self.root.as_deref(), mode, self.format.value),
+            Plan::Here(mode) => regen(
+                self.root.as_deref(),
+                self.generator.as_deref(),
+                mode,
+                self.format.value,
+            ),
         }
     }
 }
@@ -799,6 +855,27 @@ mod args_tests {
         assert_eq!(parse(&["--check"]).plan(), Plan::Here(Mode::Check));
         assert_eq!(parse(&["--commit"]).plan(), Plan::Here(Mode::Commit));
         assert_eq!(parse(&["--fold"]).plan(), Plan::Here(Mode::Fold));
+    }
+
+    #[test]
+    fn a_block_name_is_positional_and_keeps_the_flags() {
+        let args = parse(&["status", "--check"]);
+        assert_eq!(args.generator.as_deref(), Some("status"));
+        assert_eq!(args.plan(), Plan::Here(Mode::Check));
+        assert_eq!(parse(&[]).generator, None);
+    }
+
+    #[test]
+    fn a_block_name_selects_its_generator_alone() {
+        let one = super::select(Some("status")).unwrap();
+        assert_eq!(one.iter().map(|(n, _)| *n).collect::<Vec<_>>(), ["status"]);
+        assert_eq!(
+            super::select(None).unwrap().len(),
+            super::generator_names().len()
+        );
+        let err = super::select(Some("statsu")).unwrap_err().to_string();
+        assert!(err.contains("`statsu` is not a REGEN generator"), "{err}");
+        assert!(err.contains("corpus-index"), "{err}");
     }
 
     #[test]

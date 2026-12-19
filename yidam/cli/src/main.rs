@@ -95,16 +95,19 @@ fn command() -> clap::Command {
 enum Command {
     /// Repository overview: nodes, open questions, catalog, index freshness, phases.
     ///
-    /// Writes the `<!-- REGEN: yidam status -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam status -->` block of the repository's README, and writes
+    /// nothing; `yidam regen status` writes it.
     Status(yidam::StatusArgs),
     /// List the corpus's unresolved questions, newest first.
     ///
-    /// Writes the `<!-- REGEN: yidam open-questions -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam open-questions -->` block of the repository's README, and writes
+    /// nothing; `yidam regen open-questions` writes it.
     #[command(name = "open-questions")]
     OpenQuestions(yidam::OpenQuestionsArgs),
     /// Index every corpus node by class, with its label and link count.
     ///
-    /// Writes the `<!-- REGEN: yidam corpus-index -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam corpus-index -->` block of the repository's README, and writes
+    /// nothing; `yidam regen corpus-index` writes it.
     #[command(name = "corpus-index")]
     CorpusIndex(yidam::CorpusIndexArgs),
     /// Check an embedding provider against an index's reproducibility contract
@@ -112,12 +115,14 @@ enum Command {
     IndexVerify(yidam::IndexVerifyArgs),
     /// Report whether the vector index is present, and how stale it is against the corpus.
     ///
-    /// Writes the `<!-- REGEN: yidam index-status -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam index-status -->` block of the repository's README, and writes
+    /// nothing; `yidam regen index-status` writes it.
     #[command(name = "index-status")]
     IndexStatus(yidam::IndexStatusArgs),
     /// Audit catalog sources: which are cited by the corpus, and which are not.
     ///
-    /// Writes the `<!-- REGEN: yidam catalog-audit -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam catalog-audit -->` block of the repository's README, and writes
+    /// nothing; `yidam regen catalog-audit` writes it.
     #[command(name = "catalog-audit")]
     CatalogAudit(yidam::CatalogAuditArgs),
     /// Follow a catalog entry's declared address and record what came back.
@@ -170,46 +175,52 @@ enum Command {
     CatalogReconcile(yidam::CatalogReconcileArgs),
     /// The gate table, from `.github/workflows/ci.yml`.
     ///
-    /// Writes the `<!-- REGEN: yidam gates -->` block in the repository's README: every
-    /// `run:` step of every job, in the order they run, with what switches a job on.
+    /// Prints the `<!-- REGEN: yidam gates -->` block of the repository's README: every
+    /// `run:` step of every job, in the order they run, with what switches a job on. Writes
+    /// nothing; `yidam regen gates` writes it.
     Gates(yidam::GatesArgs),
     /// The reading routes, by occasion, from the vendored `routes.yml`.
     ///
-    /// Writes the `<!-- REGEN: yidam routes -->` block in the repository's `AGENTS.md`: what
+    /// Prints the `<!-- REGEN: yidam routes -->` block of the repository's `AGENTS.md`: what
     /// every occasion reads, then each occasion's sections, then the reference list (RFC-0039).
+    /// Writes nothing; `yidam regen routes` writes it.
     Routes(yidam::RoutesArgs),
     /// Index the domain agents in `.yidam/agents/`.
     ///
-    /// Writes the `<!-- REGEN: yidam agents-index -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam agents-index -->` block of the repository's README, and writes
+    /// nothing; `yidam regen agents-index` writes it.
     #[command(name = "agents-index")]
     AgentsIndex(yidam::AgentsIndexArgs),
     /// Index the domain skills in `.yidam/skills/`.
     ///
-    /// Writes the `<!-- REGEN: yidam skills-index -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam skills-index -->` block of the repository's README, and writes
+    /// nothing; `yidam regen skills-index` writes it.
     #[command(name = "skills-index")]
     SkillsIndex(yidam::SkillsIndexArgs),
     /// Index the domain-computer crates in `crates/`.
     ///
-    /// Writes the `<!-- REGEN: yidam crates-index -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam crates-index -->` block of the repository's README, and writes
+    /// nothing; `yidam regen crates-index` writes it.
     #[command(name = "crates-index")]
     CratesIndex(yidam::CratesIndexArgs),
     /// Index the domain-computer packages in `packages/`.
     ///
-    /// Writes the `<!-- REGEN: yidam packages-index -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam packages-index -->` block of the repository's README, and writes
+    /// nothing; `yidam regen packages-index` writes it.
     #[command(name = "packages-index")]
     PackagesIndex(yidam::PackagesIndexArgs),
     /// Report the freshness of `.yidam/bundle.yiz` against the corpus it was built from.
     ///
-    /// Writes the `<!-- REGEN: yidam bundle-status -->` block in the repository's README.
+    /// Prints the `<!-- REGEN: yidam bundle-status -->` block of the repository's README, and writes
+    /// nothing; `yidam regen bundle-status` writes it.
     #[command(name = "bundle-status")]
     BundleStatus(yidam::BundleStatusArgs),
-    /// Write the README's `vault-status` block — `yidam vault status` is the read-only report
+    /// Print the README's `vault-status` block — `yidam vault status` probes the stores
     ///
-    /// **This modifies README.md**, which is the one thing its name does not say: it is one
-    /// character from `yidam vault status`, which reads. That command answers "is my vault
-    /// set up?" and touches nothing; this one rewrites the
-    /// `<!-- REGEN: yidam vault-status -->` block, and `yidam regen` runs it alongside every
-    /// other generator — so there is rarely a reason to run it alone.
+    /// One character from `yidam vault status`, which answers "is my vault set up?" by asking
+    /// the stores. This prints the `<!-- REGEN: yidam vault-status -->` block of the
+    /// repository's README, the arrangement every clone shares, and writes nothing;
+    /// `yidam regen vault-status` writes it.
     ///
     /// Reads committed files only — never the local cache, and never the network — because a
     /// generated block that varied by machine could not be checked.
@@ -270,7 +281,11 @@ enum Command {
     /// never fails the session. It writes only the round record, local gitignored state
     /// under `.yidam/loop/`.
     Hook(yidam::HookArgs),
-    /// Refresh every REGEN block in one pass.
+    /// Refresh every REGEN block in one pass, or one generator's — `regen status`.
+    ///
+    /// The one command that writes a `<!-- REGEN -->` block. Each generator it runs —
+    /// `status`, `corpus-index`, `gates` and the rest — is also a command of its own, and run
+    /// that way it only prints, naming on stderr any block it found stale (#2445).
     Regen(yidam::RegenArgs),
     /// Rename a corpus node or a catalog entry, rewriting every edge into it
     Rename(yidam::RenameArgs),
@@ -321,10 +336,11 @@ enum Command {
     ///
     /// A figure worth publishing twice — in the graph, where it is computed, and in a
     /// sentence, where it is remembered — should be computed once. With a query, this prints
-    /// the number the graph holds. With none, it refreshes every
+    /// the number the graph holds. With none, it reads every
     /// `<!-- REGEN: yidam count <query> -->44<!-- /REGEN -->` block in the tracked markdown
     /// set, including the ones sitting mid-sentence, which is the form RFC-0043 added the
-    /// marker contract for.
+    /// marker contract for, and names on stderr each one that is stale. `yidam regen count`
+    /// writes them.
     ///
     /// A query that does not typecheck refuses its block and exits 1. It never writes a `0`:
     /// a query that cannot run has not counted zero of anything.
@@ -333,9 +349,10 @@ enum Command {
     ///
     /// A calculator writes a value to `.yidam/computed/`, and a sentence quotes it. With a node
     /// reference and a signal name, this prints the value the computed file holds. With
-    /// nothing, it refreshes every `<!-- REGEN: yidam signal … -->0.75<!-- /REGEN -->` block in
-    /// the tracked markdown and node files — the form `yidam regen` runs (RFC-0058). In a node
-    /// file a block may name the signal alone, and reads the node's own row.
+    /// nothing, it reads every `<!-- REGEN: yidam signal … -->0.75<!-- /REGEN -->` block in
+    /// the tracked markdown and node files and names on stderr each one that is stale;
+    /// `yidam regen signal` writes them (RFC-0058). In a node file a block may name the signal
+    /// alone, and reads the node's own row.
     ///
     /// The modifiers `percent`, `places=N` and `grouped` follow the name. A block that does not
     /// resolve keeps what it holds, is named, and exits 1.
@@ -351,11 +368,8 @@ enum Command {
     GraphCheck(yidam::GraphCheckArgs),
     /// List the decision records in `.yidam/decisions/`, newest first.
     ///
-    /// **Not read-only**, though it was documented as such until #831: it is a generator like
-    /// the other twelve, and rewrites the `<!-- REGEN: yidam decisions-log -->` block in
-    /// `.yidam/decisions/README.md` when that file carries one. No corpus the prelude creates
-    /// does, so in practice the write is usually a no-op — which is how the claim survived.
-    /// `yidam regen` runs it with the rest.
+    /// Prints the `<!-- REGEN: yidam decisions-log -->` block of `.yidam/decisions/README.md`,
+    /// and writes nothing; `yidam regen decisions-log` writes it, when that file carries one.
     #[command(name = "decisions-log")]
     DecisionsLog(yidam::DecisionsLogArgs),
     /// Show corpus node and edge changes between two git refs
@@ -634,10 +648,11 @@ enum Command {
     /// *for*. A kuten is that declaration: vendored with the prelude, adopted by a decision
     /// record, and narrowing the loop without widening the model.
     ///
-    /// With no subcommand it writes the `AGENTS.md` REGEN block — the one path a
-    /// declaration has into what an agent reads at session start. `check` reads.
+    /// With no subcommand it prints the `AGENTS.md` REGEN block — the one path a
+    /// declaration has into what an agent reads at session start — and `yidam regen kuten`
+    /// writes it. `check` reads; `adopt` writes the decision record.
     Kuten(yidam::KutenArgs),
-    /// Write what this corpus has practiced into `PRACTICE.md` — regenerated, never authored
+    /// Print what this corpus has practiced, for `PRACTICE.md` — regenerated, never authored
     ///
     /// A corpus's practice is in its history (#287). This samples a handful of points across
     /// the authored history and reads each against the kuten that point's own tree held,
@@ -646,7 +661,8 @@ enum Command {
     /// population, so the commit that carries the document is never counted by it.
     ///
     /// A repository with no `PRACTICE.md` has opted out: run directly, this prints the
-    /// section that opts back in; under `yidam regen` it is a no-op.
+    /// section that opts back in; under `yidam regen` it is a no-op. Run directly it writes
+    /// nothing; `yidam regen practice` writes the block.
     Practice(yidam::PracticeArgs),
     /// Read a range of commits against the criteria this corpus declared
     ///

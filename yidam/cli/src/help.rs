@@ -109,8 +109,9 @@ pub struct Group {
 ///
 /// Ordering is by what a reader is likely to want first, not alphabetically: the checks
 /// answer "is something wrong", which is why anyone opens `--help` under pressure. The
-/// README-block generators come second because they are ten of the thirty-five and are the
-/// ten that write — putting them together is most of what this grouping buys.
+/// README-block generators come second because they are a family a reader meets as one, and
+/// `regen`, the one of them that writes, leads it — putting them together is most of what
+/// this grouping buys.
 pub const GROUPS: &[Group] = &[
     Group {
         title: "Checks and gates — read-only, and exit nonzero on a problem",
@@ -130,7 +131,7 @@ pub const GROUPS: &[Group] = &[
         // nonzero on a problem" would teach a reader that being owed is a defect, which is
         // the one reading this report exists to prevent.
         title: "The practice — what is owed, which is not what is wrong",
-        // `kuten` belongs here and not with the README generators, though it writes one of
+        // `kuten` belongs here and not with the README generators, though it prints one of
         // their blocks. What it reports is the same kind of thing `due` reports: a question
         // for a person about how the practice is going. `kuten check` exits zero however far
         // a corpus has drifted, and filing it under the gates would teach a reader that
@@ -147,35 +148,41 @@ pub const GROUPS: &[Group] = &[
         // `hook` is `cycle` run for Claude Code at a session's start and a turn's end, so it
         // sits beside it, and is `r` for the reason `cycle --record` is: the round it records
         // is local state under `.yidam/loop/`, ignored by git, and no file a person reviews.
-        // `practice` writes a REGEN block and still belongs here, beside `kuten`, for the
-        // same reason: what it writes is a reading of how the practice has gone, in `kuten
+        // `practice` prints a REGEN block and still belongs here, beside `kuten`, for the
+        // same reason: what it prints is a reading of how the practice has gone, in `kuten
         // check`'s verdict vocabulary, and divergence in it is a question and not a defect.
+        // Both are `r` since #2445: run directly, a generator prints its block and `yidam
+        // regen` writes it. `kuten adopt` writes a decision record, and its long help says
+        // so; the marker follows the default form, as `lint --bless` does.
         commands: &[
             r("due").short(),
             r("cycle"),
             r("hook"),
-            w("kuten"),
-            w("practice"),
+            r("kuten"),
+            r("practice"),
             r("score"),
         ],
     },
     Group {
-        title: "README blocks — each rewrites its <!-- REGEN --> block where it is run",
+        // `regen` is the one writer here (#2445). Every other row prints the block it is
+        // named for, says on stderr when the block is stale, and leaves the file alone: a
+        // person running `yidam status` to look at a repository is not asking to change it.
+        title: "README blocks — each prints its <!-- REGEN --> block; `regen` writes them",
         commands: &[
             w("regen").short(),
-            w("status").short(),
-            w("open-questions"),
-            w("corpus-index"),
-            w("catalog-audit"),
-            w("index-status"),
-            w("agents-index"),
-            w("skills-index"),
-            w("crates-index"),
-            w("packages-index"),
-            w("bundle-status"),
-            w("vault-status"),
-            w("gates"),
-            w("routes"),
+            r("status").short(),
+            r("open-questions"),
+            r("corpus-index"),
+            r("catalog-audit"),
+            r("index-status"),
+            r("agents-index"),
+            r("skills-index"),
+            r("crates-index"),
+            r("packages-index"),
+            r("bundle-status"),
+            r("vault-status"),
+            r("gates"),
+            r("routes"),
         ],
     },
     Group {
@@ -195,13 +202,13 @@ pub const GROUPS: &[Group] = &[
             // corpus has words for a question at all, and names the ones it does not (#1906).
             r("covers"),
             // Beside `query` and `estimate` rather than under the README generators, though
-            // it is `w` and one of them. What the generators write is a block they own at a
-            // path they know; what this writes is a number inside somebody's sentence, and
-            // the query that produces it is the reason a reader is here. `w` because the
-            // default form — `yidam count`, no query — is the refresh: with a query it reads
-            // and prints, which is the arm its long help leads with.
-            w("count"),
-            w("signal"),
+            // each is one of them. What the generators print is a block they own at a path
+            // they know; what these print is a number inside somebody's sentence, and the
+            // query that produces it is the reason a reader is here. `r` since #2445: with no
+            // query each reads its blocks and names the stale ones, and `yidam regen count`
+            // writes them.
+            r("count"),
+            r("signal"),
             r("diff"),
             // Beside `diff` rather than with the gates: it reads a code diff the way `diff`
             // reads a corpus one, and it cannot fail. A command filed under "exit nonzero on
@@ -256,11 +263,9 @@ pub const GROUPS: &[Group] = &[
             w("intersect"),
             // Beside the history commands rather than under the README generators, for the
             // reason `kuten` gives one group up: what it lists is a practice's record, not an
-            // index of files. But it is `w`, and was `r` until #831 — it rewrites the REGEN
-            // block in `.yidam/decisions/README.md` whenever that file carries one, and no
-            // corpus the prelude creates does, so the marker was wrong in the direction
-            // nothing would notice.
-            w("decisions-log"),
+            // index of files. It was `w` from #831 to #2445, while running it rewrote the
+            // REGEN block in `.yidam/decisions/README.md`; now `yidam regen` does that.
+            r("decisions-log"),
             r("sangha"),
             r("vocabulary"),
         ],
@@ -577,52 +582,42 @@ mod tests {
         assert_eq!(seen.len(), names.len(), "a command is grouped twice");
     }
 
-    /// The REGEN generators are the reason the write marker exists: they are the commands
-    /// that look like reads. `regen` runs all of them, so it writes too.
-    ///
-    /// **This group is not the set of generators**, and reading it as one is how two
-    /// generators came to be marked read-only (#831). `kuten` and `decisions-log` are filed
-    /// by what they report, for the reasons given beside them. The set itself is guarded in
-    /// [`crate::cmd`]'s `regen` module, against the crate's own `update_file_regen` call
-    /// sites rather than against another list — including the part this test cannot see,
-    /// which is whether a generator is in any group at all.
+    /// `regen` is the one command that writes a REGEN block, and it says so.
     #[test]
-    fn every_regen_generator_is_marked_as_writing() {
-        let readme = GROUPS
+    fn regen_carries_the_write_marker() {
+        let regen = GROUPS
             .iter()
-            .find(|g| g.title.starts_with("README blocks"))
-            .expect("the README-block group");
-        assert_eq!(
-            readme.commands.len(),
-            14,
-            "thirteen generators plus `regen`"
+            .flat_map(|g| g.commands)
+            .find(|e| e.name == "regen")
+            .expect("`regen` is grouped");
+        assert!(
+            regen.writes,
+            "`regen` rewrites REGEN blocks and is marked read-only"
         );
-        for entry in readme.commands {
-            assert!(entry.writes, "{} must be marked as writing", entry.name);
-        }
     }
 
-    /// Every generator, wherever it is filed, carries the marker.
+    /// No generator carries the marker, wherever it is filed (#2445).
     ///
-    /// The test above looks at a *group* and asks whether its entries are marked; this looks
-    /// at the generators and asks whether they are here at all. `decisions-log` passed the
-    /// first for as long as it existed — it is filed with the history commands — while being
-    /// marked read-only and documenting itself as *"Read-only."* (#831).
+    /// Run as a command of its own, a generator prints its block and writes nothing: its
+    /// entry point holds it in the library's `regen::reading` mode, and the suite's
+    /// `report_commands_read` gate runs every one against a stale block to show the file is
+    /// left alone. The marker was the other half of that promise, and it said the opposite
+    /// for thirteen of them.
     ///
     /// The list comes from the library, where [`yidam::regen_generator_names`] is in turn held
-    /// to the crate's own `update_file_regen` call sites. Neither end of that chain can name a
-    /// generator the other has not got.
+    /// to the crate's own `update_file_regen` call sites, so a generator cannot be in one list
+    /// and not the other.
     #[test]
-    fn every_generator_carries_the_write_marker_wherever_it_is_filed() {
+    fn no_generator_carries_the_write_marker() {
         for name in yidam::regen_generator_names() {
             let entry = GROUPS
                 .iter()
                 .flat_map(|g| g.commands)
                 .find(|e| e.name == name)
-                .unwrap_or_else(|| panic!("`{name}` writes a REGEN block and is in no group"));
+                .unwrap_or_else(|| panic!("`{name}` is a REGEN generator and is in no group"));
             assert!(
-                entry.writes,
-                "`{name}` rewrites a tracked file and `--help` marks it read-only"
+                !entry.writes,
+                "`{name}` writes nothing when run directly and `--help` marks it as writing"
             );
         }
     }
@@ -772,7 +767,7 @@ mod tests {
     #[test]
     fn the_write_marker_is_on_the_writers_and_only_them() {
         let available = vec![
-            ("status".to_string(), "writes a block".to_string()),
+            ("regen".to_string(), "writes the blocks".to_string()),
             ("doctor".to_string(), "reads only".to_string()),
         ];
         let text = render(&available);
@@ -782,7 +777,7 @@ mod tests {
                 .unwrap_or_default()
                 .to_string()
         };
-        assert!(line("status").contains(WRITES), "{text}");
+        assert!(line("  regen ").contains(WRITES), "{text}");
         assert!(!line("doctor").contains(WRITES), "{text}");
         assert!(text.contains("rewrites files in the repository"), "{text}");
     }

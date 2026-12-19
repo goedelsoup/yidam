@@ -3963,14 +3963,14 @@ fn vault_status_is_the_same_whatever_this_machine_has_cached() {
     let digest = cached(tmp.path(), &cache, b"a paper");
     entry(tmp.path(), "paper", &digest, "");
 
-    run(tmp.path(), &cache, &["vault-status"]).ok();
+    run(tmp.path(), &cache, &["regen", "vault-status"]).ok();
     let with_cache = std::fs::read_to_string(tmp.path().join("README.md")).unwrap();
     assert!(with_cache.contains("1 vault"), "{with_cache}");
     assert!(with_cache.contains("the test suite"), "{with_cache}");
 
     // An empty cache — a fresh clone — must produce byte-identical output.
     std::fs::remove_dir_all(&cache).unwrap();
-    run(tmp.path(), &cache, &["vault-status"]).ok();
+    run(tmp.path(), &cache, &["regen", "vault-status"]).ok();
     assert_eq!(
         std::fs::read_to_string(tmp.path().join("README.md")).unwrap(),
         with_cache,
@@ -3980,13 +3980,11 @@ fn vault_status_is_the_same_whatever_this_machine_has_cached() {
 
 /// The hyphen costs a person a working-tree change, so the command says so before making it.
 ///
-/// #831: `yidam vault status` reads and `yidam vault-status` writes, and what the writing one
-/// printed first was a status report — the `updated README.md` line came after the write, under
-/// a screen of output that looked like the whole point of the command.
-///
-/// On stderr, so a `yidam vault-status > block.md` still gets only the block.
+/// #831, #2445: `yidam vault status` reads, and `yidam vault-status` — one character away —
+/// reads too. It prints the block and names on stderr the `yidam regen` that writes it, so a
+/// `yidam vault-status > block.md` still gets only the block.
 #[test]
-fn the_writing_one_says_it_writes_before_it_writes() {
+fn the_hyphenated_one_reads_and_names_the_regen_that_writes() {
     let tmp = repo(None);
     let cache = tmp.path().join("cache");
     std::fs::create_dir_all(tmp.path().join(".yidam")).unwrap();
@@ -3994,27 +3992,26 @@ fn the_writing_one_says_it_writes_before_it_writes() {
         &tmp.path().join("README.md"),
         b"# c\n\n<!-- REGEN: yidam vault-status\n-->\n_x_\n<!-- /REGEN -->\n",
     );
+    let before = std::fs::read_to_string(tmp.path().join("README.md")).unwrap();
 
     let r = run(tmp.path(), &cache, &["vault-status"]);
     assert!(
-        r.stderr.contains("writes the REGEN block in README.md"),
+        r.stderr
+            .contains("`yidam regen vault-status` refreshes it."),
         "stderr: {}",
         r.stderr
     );
     assert!(
-        r.stderr
-            .contains("`yidam vault status` is the read-only report"),
-        "it names the command the reader probably meant: {}",
-        r.stderr
-    );
-    assert!(
-        !r.stdout.contains("writes the REGEN block"),
-        "the notice belongs on stderr, not in the block: {}",
+        !r.stdout.contains("refreshes it"),
+        "the note belongs on stderr, not in the block: {}",
         r.stdout
     );
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join("README.md")).unwrap(),
+        before,
+        "`vault-status` modified the working tree"
+    );
 
-    // And the read-only one is read-only, which is the premise the notice rests on.
-    let before = std::fs::read_to_string(tmp.path().join("README.md")).unwrap();
     run(tmp.path(), &cache, &["vault", "status"]).ok();
     assert_eq!(
         std::fs::read_to_string(tmp.path().join("README.md")).unwrap(),
@@ -4034,14 +4031,14 @@ fn vault_status_distinguishes_no_vault_from_no_vault_and_artifacts() {
         &tmp.path().join("README.md"),
         b"# c\n\n<!-- REGEN: yidam vault-status\n-->\n_x_\n<!-- /REGEN -->\n",
     );
-    run(tmp.path(), &cache, &["vault-status"]).ok();
+    run(tmp.path(), &cache, &["regen", "vault-status"]).ok();
     assert!(std::fs::read_to_string(tmp.path().join("README.md"))
         .unwrap()
         .contains("No vault configured. Artifacts are kept in the local cache"));
 
     let digest = cached(tmp.path(), &cache, b"a paper");
     entry(tmp.path(), "paper", &digest, "");
-    run(tmp.path(), &cache, &["vault-status"]).ok();
+    run(tmp.path(), &cache, &["regen", "vault-status"]).ok();
     let said = std::fs::read_to_string(tmp.path().join("README.md")).unwrap();
     assert!(said.contains("1 artifact recorded"), "{said}");
     assert!(
@@ -4065,7 +4062,7 @@ fn vault_status_reports_the_arrangement_per_store() {
     index_at(tmp.path(), b"the vectors");
     run(tmp.path(), &cache, &["vault", "push", "--index"]).ok();
 
-    run(tmp.path(), &cache, &["vault-status"]).ok();
+    run(tmp.path(), &cache, &["regen", "vault-status"]).ok();
     let said = std::fs::read_to_string(tmp.path().join("README.md")).unwrap();
     assert!(said.contains("2 vaults"), "{said}");
     assert!(said.contains("the sangha only"), "{said}");

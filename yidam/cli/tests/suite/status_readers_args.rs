@@ -248,11 +248,13 @@ fn block(file: &Path, command: &str) -> String {
     block.to_string()
 }
 
-/// Run generator `command` at `root`, with a placeholder block seeded in `rel`.
+/// Run generator `command` at `root`, with a placeholder block seeded in `rel`, then refresh it
+/// with `yidam regen <command>`.
 ///
-/// Returns what it printed and the block it left in the file. The printed text must end with
-/// the line that names the file it wrote, which is the one place the resolved root appears in
-/// a generator's output.
+/// Returns what the command printed and the block `regen` left in the file. Run directly, the
+/// command must leave the placeholder where it was and name the block on stderr (#2445); the
+/// refresh must end with the line that names the file it wrote, which is the one place the
+/// resolved root appears in a generator's output.
 fn generate(command: &str, root: &Path, rel: &str) -> (String, String, PathBuf) {
     let file = root.join(rel);
     let seeded = std::fs::read_to_string(&file).unwrap_or_default();
@@ -261,18 +263,26 @@ fn generate(command: &str, root: &Path, rel: &str) -> (String, String, PathBuf) 
         rel,
         &format!("{seeded}<!-- REGEN: yidam {command}\n-->\n{PLACEHOLDER}\n<!-- /REGEN -->\n"),
     );
-    let (stdout, _) = run_at(command, root, &[]);
-    let after = block(&file, command);
-    (stdout_without_update(&stdout, &file), after, file)
-}
-
-/// `stdout` less the trailing `  updated <file>` line, which it must end with.
-fn stdout_without_update(stdout: &str, file: &Path) -> String {
+    let (stdout, stderr) = run_at(command, root, &[]);
+    assert_eq!(
+        block(&file, command),
+        PLACEHOLDER,
+        "`yidam {command}` wrote {rel}; only `yidam regen` may"
+    );
+    assert!(
+        stderr.contains(&format!("`yidam regen {command}` refreshes it.")),
+        "`yidam {command}` did not name its stale block:\n{stderr}"
+    );
+    let (refreshed, _, code) = run(&["regen", command, "--root", path(root)]);
+    assert_eq!(code, 0, "regen {command}: {refreshed}");
     let tail = format!("\n  updated {}\n", file.display());
-    stdout
-        .strip_suffix(&tail)
-        .unwrap_or_else(|| panic!("no `updated {}` at the end of:\n{stdout}", file.display()))
-        .to_string()
+    assert!(
+        refreshed.ends_with(&tail),
+        "no `updated {}` at the end of:\n{refreshed}",
+        file.display()
+    );
+    let printed = stdout.strip_suffix('\n').unwrap_or(&stdout).to_string();
+    (printed, block(&file, command), file)
 }
 
 /// A generator printed `content` and wrote the same into its file under `--root`.
@@ -391,19 +401,29 @@ fn vault_status_counts_the_artifacts_of_the_staged_root() {
     );
 }
 
-/// Typed by hand, `vault-status` says that it writes the README, on stderr; `yidam regen`
-/// runs the same function without the notice.
+/// Typed by hand, `vault-status` prints the block and leaves the README alone; the stderr
+/// line names the `yidam regen` that writes it (#2445).
 #[test]
-fn vault_status_says_on_stderr_that_it_writes_the_readme() {
+fn vault_status_reads_and_names_the_regen_that_writes() {
     let r = staged();
+    put(
+        r.path(),
+        "README.md",
+        &format!("<!-- REGEN: yidam vault-status\n-->\n{PLACEHOLDER}\n<!-- /REGEN -->\n"),
+    );
     let (stdout, stderr) = run_at("vault-status", r.path(), &[]);
-    assert_eq!(
-        stderr,
-        "`vault-status` writes the REGEN block in README.md. `yidam vault status` is the \
-         read-only report; `yidam regen` refreshes every block at once.\n"
+    assert!(
+        stderr.ends_with(
+            "README.md's `vault-status` block is stale; `yidam regen vault-status` refreshes it.\n"
+        ),
+        "{stderr}"
     );
     assert!(
         stdout.starts_with("_No vault configured, and 1 artifact recorded"),
         "{stdout}"
+    );
+    assert_eq!(
+        block(&r.path().join("README.md"), "vault-status"),
+        PLACEHOLDER
     );
 }

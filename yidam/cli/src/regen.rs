@@ -339,6 +339,61 @@ fn quiet() -> bool {
     QUIET.load(Ordering::SeqCst)
 }
 
+/// Read mode: a generator run as the command a person typed (#2445).
+///
+/// `yidam status` is how a person looks at a repository, and looking does not write. Every
+/// generator was also its own writer until #2445, so thirteen report commands rewrote a
+/// README block wherever they were run. Now each one's own entry point runs it inside this
+/// mode: it prints its report as before, [`update_file_regen`] writes nothing, and a block
+/// the run would have changed is named once on stderr with the `yidam regen` that refreshes
+/// it. `yidam regen` calls the same generators outside this mode, which is what makes it the
+/// one writer.
+///
+/// Entered at the direct entry points rather than made the default, so the direction of a
+/// mistake is the visible one: a command that forgets to enter it still writes, which the
+/// suite's `report_commands_read` gate catches, where a writer that forgot to *leave* a
+/// read-by-default mode would stop writing and say nothing.
+///
+/// The same shape as [`CHECK`], and kept apart from it because the two differ on stdout:
+/// check mode suppresses the report, read mode is the report.
+static READ: Mutex<Option<Vec<Stale>>> = Mutex::new(None);
+
+/// Run `f` as a report command: print, write nothing, and name on stderr every block the run
+/// found stale.
+pub fn reading<T>(f: impl FnOnce() -> T) -> T {
+    let read = CheckMode::enter(&READ);
+    let out = f();
+    for line in read_notes(&read.end()) {
+        eprintln!("{line}");
+    }
+    out
+}
+
+/// The stderr lines for the blocks a read found stale, one per block.
+///
+/// The remedy names the generator's first word: a `count` block's command is
+/// `count <query>`, and `yidam regen count` is what refreshes it.
+fn read_notes(stale: &[Stale]) -> Vec<String> {
+    stale
+        .iter()
+        .map(|s| {
+            let name = s.generator.split_whitespace().next().unwrap_or_default();
+            format!(
+                "{}'s `{}` block is stale; `yidam regen {name}` refreshes it.",
+                s.file, s.generator
+            )
+        })
+        .collect()
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the lock is held only to set, take or read an `Option`, so it is poisoned only if a holder already panicked; `update_file_regen` calls this and has no error to report for it"
+)]
+fn reading_now() -> bool {
+    READ.lock().expect("regen read lock").is_some()
+}
+
 /// Which commit will carry the blocks being generated (RFC-0054 §2.4).
 ///
 /// Only the practice generator asks. Its population is history, and the commit that holds a
@@ -417,12 +472,12 @@ pub fn emit(content: &str) {
     }
 }
 
-fn record(path: &Path, command: &str) {
+fn record(cell: &Mutex<Option<Vec<Stale>>>, path: &Path, command: &str) {
     #[expect(
         clippy::expect_used,
         reason = "the lock is held only to set, take or read an `Option`, so it is poisoned only if a holder already panicked; `record` runs inside generators that return `()`"
     )]
-    let mut guard = CHECK.lock().expect("regen check lock");
+    let mut guard = cell.lock().expect("regen check lock");
     let Some(found) = guard.as_mut() else { return };
     let file = repo_relative(path);
     let generator = command
@@ -491,7 +546,12 @@ pub fn update_file_regen(path: &Path, command: &str, new_content: &str) -> Resul
     // The single write point, which is what makes `--check` a flag rather than a second
     // implementation of the same ten generators.
     if checking() {
-        record(path, command);
+        record(&CHECK, path, command);
+        return Ok(());
+    }
+    // A report command, run as itself: it says the block is stale and leaves it (#2445).
+    if reading_now() {
+        record(&READ, path, command);
         return Ok(());
     }
     std::fs::write(path, &updated).with_context(|| format!("writing {}", path.display()))?;
@@ -554,6 +614,28 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         assert!(left.is_none());
+    }
+
+    #[test]
+    fn a_read_note_names_the_regen_that_refreshes_it() {
+        let notes = read_notes(&[
+            Stale {
+                file: "README.md".into(),
+                generator: "status".into(),
+            },
+            Stale {
+                file: "docs/x.md".into(),
+                generator: "count nodes where kind = question".into(),
+            },
+        ]);
+        assert_eq!(
+            notes,
+            [
+                "README.md's `status` block is stale; `yidam regen status` refreshes it.",
+                "docs/x.md's `count nodes where kind = question` block is stale; \
+                 `yidam regen count` refreshes it.",
+            ]
+        );
     }
 
     #[test]

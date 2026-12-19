@@ -225,7 +225,7 @@ pub struct CratesIndexArgs {
 impl CratesIndexArgs {
     /// Run `yidam crates-index` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        crates_index(self.root.as_deref())
+        crate::regen::reading(|| crates_index(self.root.as_deref()))
     }
 }
 
@@ -239,7 +239,7 @@ pub struct PackagesIndexArgs {
 impl PackagesIndexArgs {
     /// Run `yidam packages-index` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        packages_index(self.root.as_deref())
+        crate::regen::reading(|| packages_index(self.root.as_deref()))
     }
 }
 

@@ -905,7 +905,8 @@ fn a_revision_the_profile_has_moved_past_is_annotated() {
     );
 }
 
-/// `yidam kuten` fills its block, and `regen --check` then agrees.
+/// `yidam regen kuten` fills its block, and `regen --check` then agrees. Bare `yidam kuten`
+/// prints it and writes nothing (#2445).
 #[test]
 fn the_agents_block_is_written_by_the_generator_and_checked_by_the_gate() {
     let tmp = stage(shipped_revision());
@@ -913,7 +914,17 @@ fn the_agents_block_is_written_by_the_generator_and_checked_by_the_gate() {
     assert_eq!(stale.code, 1, "a stale block has to fail: {}", stale.stdout);
     assert!(stale.stdout.contains("(kuten)"), "{}", stale.stdout);
 
-    let wrote = run(tmp.path(), &["kuten"]);
+    let before = std::fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap();
+    let read = run(tmp.path(), &["kuten"]);
+    assert_eq!(read.code, 0, "{}", read.stdout);
+    assert!(read.stdout.contains("`inquiry`"), "{}", read.stdout);
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap(),
+        before,
+        "bare `kuten` wrote AGENTS.md"
+    );
+
+    let wrote = run(tmp.path(), &["regen", "kuten"]);
     assert_eq!(wrote.code, 0, "{}", wrote.stdout);
     let agents = std::fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap();
     assert!(agents.contains("`inquiry`"), "{agents}");
@@ -944,7 +955,7 @@ fn a_profile_with_no_gloss_opens_the_agents_block_at_a_full_stop() {
     )
     .unwrap();
 
-    let wrote = run(tmp.path(), &["kuten"]);
+    let wrote = run(tmp.path(), &["regen", "kuten"]);
     assert_eq!(wrote.code, 0, "{}", wrote.stdout);
     let agents = std::fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap();
     let opening = format!("**This corpus's practice is `inquiry`, at revision {revision}.**\n");

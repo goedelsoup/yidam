@@ -155,8 +155,8 @@ corpus has drifted, and however a contribution reads.
 | `due` | What is due? Nine clocks read together — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries. `--strict` exits nonzero on a due clock |
 | `cycle` | Where is this repository in its loop, and what is the next act? Owed, in flight, blocked, next — composed from `due`, `phases`, `lint` and `graph-check`. `--strict` exits nonzero on owed or blocked |
 | `hook <event>` | The loop's Claude Code hooks. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
-| `kuten` * | What is this corpus's practice aimed at? Writes the declaration into `AGENTS.md`. `kuten check` reads the history against it; `kuten adopt <name>` declares one |
-| `practice` * | What has this corpus practiced? Writes a sampled series of its conduct into `PRACTICE.md`, each point read against the kuten that point's own tree held. Regenerated, never authored |
+| `kuten` | What is this corpus's practice aimed at? Prints the declaration's `AGENTS.md` block; `regen kuten` writes it. `kuten check` reads the history against it; `kuten adopt <name>` declares one |
+| `practice` | What has this corpus practiced? Prints a sampled series of its conduct for `PRACTICE.md`, which `regen practice` writes, each point read against the kuten that point's own tree held. Regenerated, never authored |
 | `score <range>` | How did this session's work read? One row per declared criterion, with its evidence |
 
 ### `cycle` gives the loop an object
@@ -241,7 +241,7 @@ A repository declares what it is *about* — in its ontology, its classes, its c
 It had no way to say what its work is **for**. A kuten is that declaration.
 
 It is vendored with the prelude, and it carries a revision. A decision record in
-`.yidam/decisions/kuten.yml` adopts it. `yidam kuten` writes it into `AGENTS.md`, so an agent
+`.yidam/decisions/kuten.yml` adopts it. `yidam regen kuten` writes it into `AGENTS.md`, so an agent
 meets it at session start.
 
 **A kuten narrows the loop and may not widen the model.** Five things it may not do:
@@ -499,29 +499,32 @@ that commit. A repository with no `.yidam.toml` has no pin and reports no `templ
 
 ## README blocks
 
-Each of these rewrites its own `<!-- REGEN: yidam <name> -->` block in the repository's README.
-That is their purpose, and it is why every one carries a `*`.
+Each of these prints its own `<!-- REGEN: yidam <name> -->` block and writes nothing. A block it
+finds stale is named on stderr, with the command that refreshes it. `regen` is the one writer:
+`yidam regen` refreshes every block, and `yidam regen <name>` refreshes one generator's. So only
+`regen` carries a `*`.
 
 | Command | Block content |
 |---|---|
-| `regen` * | Refresh every REGEN block in one pass. `--check` reports staleness and writes nothing, and `--check --staged` reports it for the index; `--commit` authors the `regen:` commit for exactly the files that changed; `--fold` amends them into an unpushed HEAD |
-| `status` * | Repository overview: nodes, open questions, catalog, index freshness, genesis |
-| `open-questions` * | Unresolved questions, newest first |
-| `corpus-index` * | Every corpus node by class, with label and link count |
-| `catalog-audit` * | Which catalog sources the corpus cites, and which it does not |
-| `index-status` * | Whether the vector index is present, and how stale against the corpus and its installed dependencies |
-| `agents-index` * | The domain agents in `.yidam/agents/` *(no flags)* |
-| `skills-index` * | The domain skills in `.yidam/skills/`, each with its `status:` *(no flags)* |
-| `crates-index` * | The domain-computer crates in `crates/`, each with the capability that runs it *(no flags)* |
-| `packages-index` * | The domain-computer packages in `packages/`, each with the capability that runs it *(no flags)* |
-| `bundle-status` * | Freshness of `.yidam/bundle.yiz` against the corpus it was built from *(no flags)* |
-| `gates` * | The gate table: every `run:` step of every job in `.github/workflows/ci.yml`, in order *(no flags)* |
-| `routes` * | The reading routes in `AGENTS.md`, by occasion, from the vendored `routes.yml` *(no flags)* |
+| `regen [block]` * | Refresh every REGEN block in one pass, or one generator's. `--check` reports staleness and writes nothing, and `--check --staged` reports it for the index; `--commit` authors the `regen:` commit for exactly the files that changed; `--fold` amends them into an unpushed HEAD |
+| `status` | Repository overview: nodes, open questions, catalog, index freshness, genesis |
+| `open-questions` | Unresolved questions, newest first |
+| `corpus-index` | Every corpus node by class, with label and link count |
+| `catalog-audit` | Which catalog sources the corpus cites, and which it does not |
+| `index-status` | Whether the vector index is present, and how stale against the corpus and its installed dependencies |
+| `agents-index` | The domain agents in `.yidam/agents/` *(no flags)* |
+| `skills-index` | The domain skills in `.yidam/skills/`, each with its `status:` *(no flags)* |
+| `crates-index` | The domain-computer crates in `crates/`, each with the capability that runs it *(no flags)* |
+| `packages-index` | The domain-computer packages in `packages/`, each with the capability that runs it *(no flags)* |
+| `bundle-status` | Freshness of `.yidam/bundle.yiz` against the corpus it was built from *(no flags)* |
+| `gates` | The gate table: every `run:` step of every job in `.github/workflows/ci.yml`, in order *(no flags)* |
+| `routes` | The reading routes in `AGENTS.md`, by occasion, from the vendored `routes.yml` *(no flags)* |
 
 Four more generators are filed by what they report, not by the fact that they generate.
 They are [`vault-status`](#artifacts), [`decisions-log`](#the-corpus-and-its-history),
 [`kuten`](#the-practice) and [`practice`](#the-practice). `yidam regen` runs all sixteen, and
 [`count`](#the-corpus-and-its-history) and [`signal`](#the-corpus-and-its-history) beside them.
+Run alone, each of the eighteen only reads.
 
 `gates` reads the workflow and nothing else. A derived repository's README used to say in a
 sentence which checks CI runs. The sentence could not follow the workflow. The table can.
@@ -572,9 +575,8 @@ Depth is the other half. `genesis` reads the repository's first commit, which a 
 not have. Git names the boundary commit a root instead. `yidam regen` refuses in a shallow clone
 rather than writing that date. Check out with `fetch-depth: 0`, or run `git fetch --unshallow`.
 
-**These are the commands to be careful with against a checkout you only mean to read.**
-`yidam status` sounds read-only and is not — it rewrites the README block. `yidam doctor` is
-the read-only overview.
+**Only `regen` writes.** Every other command in this section is safe against a checkout you
+only mean to read. `yidam doctor` is the read-only check.
 
 ## The corpus and its history
 
@@ -587,8 +589,8 @@ the read-only overview.
 | `pack <query>` | A query's full answer filled to a token budget, with an account of what did not fit |
 | `estimate <query>` | What a query would cost before you run it |
 | `covers <question>` | Which words of a plain-language question the corpus names, and which it does not. The check `serve --mcp`'s `covers` tool makes. Advisory: exits 0 either way |
-| `count [query]` * | How many nodes a query matches. With no query, refreshes every `<!-- REGEN: yidam count <query> -->` block in the tracked markdown set — the form `regen` runs ([RFC-0043](rfcs/0043-inline-regen-and-count.md)) |
-| `signal [<node-ref> <name>]` * | A computed signal's value. `percent`, `places=N`, `grouped` follow the name. With nothing, refreshes every `<!-- REGEN: yidam signal … -->` block in the tracked markdown and node files — the form `regen` runs ([RFC-0058](rfcs/0058-signal-citations.md)) |
+| `count [query]` | How many nodes a query matches. With no query, reads every `<!-- REGEN: yidam count <query> -->` block in the tracked markdown set and names the stale ones; `regen count` writes them ([RFC-0043](rfcs/0043-inline-regen-and-count.md)) |
+| `signal [<node-ref> <name>]` | A computed signal's value. `percent`, `places=N`, `grouped` follow the name. With nothing, reads every `<!-- REGEN: yidam signal … -->` block in the tracked markdown and node files and names the stale ones; `regen signal` writes them ([RFC-0058](rfcs/0058-signal-citations.md)) |
 | `diff <range>` | Node and edge changes between two git refs |
 | `check-diff [range]` | What a code diff names that the ontology does not ([RFC-0021](rfcs/0021-diff-alignment.md)). The ontology includes every installed dependency's classes. Defaults to the merge-base with `main` — this branch's work. An `unmodelled-concept` row may carry a `nearest` declared name: one whose `-`-separated word shares a root of at least five characters with a word of the type's name, the two words' lengths within three. A word that ends three or more of the report's type names and appears nowhere else in them, such as `error` in `FetchError`, is the code's suffix and is not compared. More shared words win, then the longer root, then the name. It is a lead to check, not a match — no model reads either name |
 | `log [range]` | Commit history classified as testimony or pipeline work. `--epistemic`, `--operational` |
@@ -596,7 +598,7 @@ the read-only overview.
 | `replay` | Corpus health reconstructed across the repository's whole history. `--every` |
 | `cohort <repo>…` | What a set of derived repositories says about the prelude they inherited: per norm, how many kept it. `--paths` |
 | `intersect <sub>` * | A dependency's rules read against a corpus through a role ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md)). `run <name>` reports which nodes each norm applies to, the verdict of each norm's `judges` module on each of them, the quantities its `measures` script gives them, and every gap the binding leaves. It writes nothing unless `--land` is given; `run <name> --land` commits the rows as `.yidam/runs/intersect/<name>/record.json`, each with the files and pins it rests on, and is refused unless every seat is pinned or committed ([the landed record](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--the-landed-record-2026-12-05)). A binding may read several layers. Each is evaluated alone, and `[[precedence]]` marks a verdict `preempted_by` without removing it. Nodes two layers select with no precedence are listed under `overlaps`. `check [name]` also runs every role against its fixtures and every `_test.rego`, and fails on a gap. A module or script whose rows change with how the subject was encoded is a failure, and gives no rows. A build without `calculators-gluon` reports a measure as `declined` and does not fail |
-| `decisions-log` * | Decision records in `.yidam/decisions/`, newest first. Writes the `<!-- REGEN: yidam decisions-log -->` block where that directory has a README carrying one *(no flags)* |
+| `decisions-log` | Decision records in `.yidam/decisions/`, newest first. Prints the `<!-- REGEN: yidam decisions-log -->` block; `regen decisions-log` writes it where that directory has a README carrying one *(no flags)* |
 | `sangha` | Electors, positions, and settled resolutions |
 | `vocabulary` | The closed commit vocabulary. `--check <subject>` tests a subject line before the commit exists, and exits 1 on a violation. A subject git wraps is judged by what it holds: the reverted subject inside `Revert "…"` or `Reapply "…"`, the target after `fixup!` or `squash!`, and an `amend!`'s replacement subject. A merge in progress and a change staging only `[object] paths` are exempt |
 | `rename <old> <new>` * | Rename a node or a catalog entry (`catalog/old`), rewriting every edge into it. `--dry-run` |
@@ -1479,7 +1481,7 @@ knowledge claim, only the time to re-fetch.
 | `vault status` | Where each named artifact goes and where it is, grouped by store. A [selection](#selecting-artifacts) narrows. `--remote` asks each vault — one HEAD per record, never a bucket listing |
 | `vault gc` | Report cached artifacts no committed file names; `--yes` deletes them; `--damaged` re-hashes the whole cache and acts only on copies whose bytes do not match their digest |
 | `vault materialize` | Hardlink cached artifacts into `.yidam/vault/<slug>/` under names a person can open; a [selection](#selecting-artifacts) narrows |
-| `vault-status` * | Writes the `<!-- REGEN: yidam vault-status -->` block in README.md. Committed files only — never the cache, never the network. `yidam vault status`, a hyphen apart, is the read-only report; `yidam regen` runs this one with the rest |
+| `vault-status` | Prints the `<!-- REGEN: yidam vault-status -->` block of README.md; `regen vault-status` writes it. Committed files only — never the cache, never the network. `yidam vault status`, a hyphen apart, asks the stores |
 | `catalog-fetch [entry]` * | Follow a catalog entry's declared address, cache the bytes under their digest, record them in `artifacts:`, and commit it as `refresh:`. `--location` narrows to one address; `--bind name=value` fills a `url_template` slot; `--archive` adds the Wayback capture nearest the retrieved date of each identifier whose pack allows it, and `--archive=url` of each url location too; `--dry-run` resolves and writes nothing. Exits nonzero if a publisher refused a location |
 | `catalog-extract [entry]` * | Take each reading an artifact lacks — a PDF's text, a [source pack](#source-packs)'s `extract`, or a zip member its location lists under `members:` — file it in the cache, record it under the artifact in `readings:`, and commit it as `extract:`. `--dry-run` reports and reads nothing |
 | `catalog-profile <entry>` | Read a `dataset` entry's tracked TSV or CSV whole and print a draft of its `columns:` and `key:`, each line commented with its counts. The draft is held to the file before it is printed, and one `lint` would reject is refused. Writes nothing |

@@ -510,26 +510,14 @@ enum Opened {
 /// records. All of that is the same in every clone, which is the only way a generated block
 /// can be checked.
 ///
-/// # `direct` — and the one character between this and a read-only command (#831)
+/// # The one character between this and `yidam vault status` (#831, #2445)
 ///
-/// `yidam vault-status` writes a tracked file; `yidam vault status` — no hyphen — reads.
-/// A person reaching for "is my vault set up?" wants the second and types the first, and
-/// what this printed first was a status report that looked like the whole point of the
-/// command, with `updated README.md` underneath it *after* the write.
-///
-/// So a direct invocation says what it is about to do before doing it. `yidam regen` passes
-/// `false`: there the write is the entire premise of the command the person ran, and a line
-/// per generator saying so is noise in front of the thirteen it already announces.
-pub fn vault_status(root: Option<&std::path::Path>, direct: bool) -> Result<()> {
+/// `yidam vault-status` prints this block; `yidam vault status` — no hyphen — probes the
+/// stores. Until #2445 the hyphenated one also wrote the README, so it opened with a stderr
+/// line saying so. It reads now, like every other generator run directly, and `yidam regen`
+/// is what writes the block.
+pub fn vault_status(root: Option<&std::path::Path>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    if direct {
-        // stderr, not stdout: the block itself goes to stdout, and a notice mixed into it
-        // would end up in anything piping this command's output.
-        eprintln!(
-            "`vault-status` writes the REGEN block in README.md. `yidam vault status` is \
-             the read-only report; `yidam regen` refreshes every block at once."
-        );
-    }
     let content = render_vault_status(&root)?;
     crate::regen::emit(&content);
     crate::regen::update_file_regen(&root.join("README.md"), "yidam vault-status", &content)
@@ -642,8 +630,7 @@ pub struct VaultStatusArgs {
 impl VaultStatusArgs {
     /// Run `yidam vault-status` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        // `true`: typed by hand, so it says it writes the README. `yidam regen` passes `false`.
-        vault_status(self.root.as_deref(), true)
+        crate::regen::reading(|| vault_status(self.root.as_deref()))
     }
 }
 
