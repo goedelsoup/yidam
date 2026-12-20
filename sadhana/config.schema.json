@@ -941,6 +941,17 @@
           "default": false,
           "description": "Whether a server started against this corpus appends a line per `tools/call` to\n`.yidam/record/calls.jsonl` — [`crate::cmd::serve::record`].\n\n**`false` is the default, on the precedent `[due]` and `ttl_days` set**: the corpus\ndeclares, nothing is compiled in. A number or a policy compiled into the binary would be\none repository's judgement arriving in another that never agreed to it, and that argument\nis sharper here than for `escalate_after`, because over `--http` the thing being recorded\nis traffic from callers this server cannot authenticate.\n\n**Not `act` under another name.** `act` declares what the server may write *into the\ngraph*, and carries an identity gate because the history it writes is the knowledge\ngraph. This declares that the server keeps an operational record of what it was asked —\nRFC-0026's permitted side, closest to `index:` in the commit vocabulary's own table — and\nneeds no author, because nothing it writes is testimony.\n\n```toml\n[serve]\nrecord = true\n```",
           "type": "boolean"
+        },
+        "tools": {
+          "default": null,
+          "description": "The canonical tools a server started against this corpus serves, or every tool its\ntiers back when absent (#2442).\n\n**For a repository that only consults a corpus.** A client is sent every tool\ndefinition with every request, so a tool it never calls is paid for on each one. Every\nother canonical tool refuses with `not-in-profile`, and `capabilities.yidam.tools` lists\nthese. It narrows and never widens: a named tool whose tier is not backed is still\nrefused. `serve --mcp --tools` overrides it for one run, and a profile ignores it.\n\n```toml\n[serve]\ntools = [\"retrieve\", \"get_node\", \"open_questions\"]\n```",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "type": "object"

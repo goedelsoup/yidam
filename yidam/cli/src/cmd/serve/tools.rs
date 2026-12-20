@@ -106,6 +106,9 @@ pub(crate) fn capabilities(state: &ServerState) -> Value {
         // null for the canonical one. A fact about how it was started, so it is orthogonal to
         // every key above: a server under a profile still degrades, and says so here.
         "profile": state.profile.as_ref().map(|p| p.name.as_str()),
+        // Which canonical tools it was started to serve (contract 0.57.0, #2442), or null for
+        // every tool its tiers back. Another fact about how it was started, beside `profile`.
+        "tools": state.tools,
     })
 }
 
@@ -169,6 +172,7 @@ pub(crate) fn list(state: &ServerState) -> Value {
         .expect("tools is an array")
         .iter()
         .filter(|t| backs(t["tier"].as_str().unwrap_or("core"), &capabilities))
+        .filter(|t| served(state, t["name"].as_str().unwrap_or_default()))
         .map(|t| {
             json!({
                 "name": t["name"],
@@ -186,6 +190,32 @@ pub(crate) fn list(state: &ServerState) -> Value {
         })
         .collect();
     json!({ "tools": tools })
+}
+
+/// Whether `--tools` or `[serve] tools` leaves `name` served: always, where neither was given.
+fn served(state: &ServerState, name: &str) -> bool {
+    state
+        .tools
+        .as_ref()
+        .is_none_or(|tools| tools.iter().any(|t| t == name))
+}
+
+/// The refusal of a canonical tool the server was started not to serve (#2442), or `None`.
+///
+/// Before `refuse_unbacked`, for the profile's reason (RFC-0027 §2): no repair to the corpus
+/// makes the tool reachable, so `capability-not-supported` would send the caller to fix
+/// something that is not the obstacle. A name the contract does not carry falls through, so
+/// `dispatch` refuses it as an unknown tool.
+fn refuse_unserved(state: &ServerState, name: &str) -> Option<String> {
+    let tools = state.tools.as_ref()?;
+    if served(state, name) || tier(name).is_none() {
+        return None;
+    }
+    Some(format!(
+        "not-in-profile: `{name}` is a canonical tool, and this server was started to serve \
+         only {} (`--tools` or `[serve] tools`). Restart it with `{name}` named to call it.",
+        super::profile::names_sentence(tools)
+    ))
 }
 
 /// The tier a tool sits at, or `None` for a name the contract does not carry.
@@ -427,6 +457,9 @@ fn dispatch(state: &mut ServerState, name: &str, args: &Value) -> Result<Value, 
     // read arms below rather than adding to them.
     if let Some(profile) = state.profile.clone() {
         return super::profile::dispatch(state, &profile, name, args);
+    }
+    if let Some(refusal) = refuse_unserved(state, name) {
+        return Err(refusal);
     }
     if let Some(refusal) = refuse_unbacked(state, name) {
         return Err(refusal);
@@ -2228,6 +2261,22 @@ pub(crate) fn instructions() -> &'static str {
     contract()["instructions"]
         .as_str()
         .expect("the compiled-in contract carries a top-level `instructions` string")
+}
+
+/// The handshake's `instructions` on a canonical server: [`instructions`], and where `--tools`
+/// or `[serve] tools` narrowed what it serves, one sentence naming what is left (contract
+/// 0.57.0, #2442). The contract's string names tools a narrowed server refuses, and the
+/// sentence is how a client learns which, without a refusal per tool.
+pub(crate) fn instructions_served(state: &ServerState) -> String {
+    match &state.tools {
+        None => instructions().to_string(),
+        Some(tools) => format!(
+            "{} This server was started to serve only {}, which `capabilities.yidam.tools` \
+             lists: every other tool named here is refused with `not-in-profile`.",
+            instructions(),
+            super::profile::names_sentence(tools)
+        ),
+    }
 }
 
 #[cfg(test)]

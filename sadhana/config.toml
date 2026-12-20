@@ -223,6 +223,14 @@ act = "when-identity"
 # tools; a remote vector index is still asked.
 # offline_sources = true
 
+# Which canonical tools the server serves. Absent, every tool its tiers back. A client is sent
+# every tool definition with every request, so a tool it never calls costs tokens on each one.
+# Every other canonical tool refuses with `not-in-profile`, and the handshake lists these as
+# `capabilities.yidam.tools`. `serve --mcp --tools` overrides it for one run. It narrows every
+# session this corpus serves: for one project reading a shared corpus, set YIDAM_SERVE_TOOLS
+# there instead, which the plugin's launcher passes as `--tools`.
+# tools = ["retrieve", "get_node", "open_questions"]
+
 # Whether a server started against this corpus appends a line per `tools/call` to
 # `.yidam/record/calls.jsonl`: which tool, a digest of its arguments, how many rows came back,
 # whether the answer was degraded, and the commit it answered from. Never the query text — over

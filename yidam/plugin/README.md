@@ -115,6 +115,11 @@ in no corpus is refused by name rather than served. A local build in `.local/bin
 the project's, not the shared corpus's. The rest of the environment passes
 through `exec` unchanged, `FASTEMBED_CACHE_DIR` and the `HF_*` variables included.
 
+**Only the tools a project calls.** A non-empty `YIDAM_SERVE_TOOLS` is passed to the server as
+`--tools`, so a project that only consults a shared corpus can be served
+`retrieve,get_node,open_questions` and not the authoring tools (#2442). Every tool definition is
+sent with every request, so the ones a session never calls are paid for on each one.
+
 The launcher also refuses a directory with no `.yidam/`. A plugin is installed once and
 Claude Code starts its servers in every project, so that is the ordinary case rather than the
 odd one. `serve` refuses it too, as of #549 — checking here is what lets the message be about

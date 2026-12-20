@@ -1204,6 +1204,7 @@ fn the_launcher_serves_the_root_yidam_root_names() {
         cmd.current_dir(cwd)
             .env("YIDAM_BIN", &stub)
             .env_remove("YIDAM_ROOT")
+            .env_remove("YIDAM_SERVE_TOOLS")
             .env_remove("CDPATH")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
@@ -1270,6 +1271,24 @@ fn the_launcher_serves_the_root_yidam_root_names() {
         &[("CDPATH", &decoy.display().to_string())],
     );
     assert_eq!(code, Some(0), "YIDAM_ROOT was refused under CDPATH: {err}");
+    assert_eq!(out, served(&corpus, &corpus.display().to_string()));
+
+    // `YIDAM_SERVE_TOOLS` narrows this session's server with `--tools` (#2442), so a project
+    // that only consults a shared corpus is not sent the authoring tools. Empty is unset.
+    let (out, err, code) = run_with(
+        &base,
+        Some("shared"),
+        &[("YIDAM_SERVE_TOOLS", "retrieve,get_node")],
+    );
+    assert_eq!(code, Some(0), "YIDAM_SERVE_TOOLS was refused: {err}");
+    assert_eq!(
+        out,
+        served(&corpus, &corpus.display().to_string()).replace(
+            "args=serve --mcp\n",
+            "args=serve --mcp --tools retrieve,get_node\n"
+        )
+    );
+    let (out, _, _) = run_with(&base, Some("shared"), &[("YIDAM_SERVE_TOOLS", "")]);
     assert_eq!(out, served(&corpus, &corpus.display().to_string()));
 
     // A name that starts with `-` is a directory, not an option to `cd`.
