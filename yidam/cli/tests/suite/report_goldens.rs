@@ -669,6 +669,11 @@ const NO_REPORT: &[(&str, &str)] = &[
         "reads every role and binding, and this fixture holds none — see `intersect run`",
     ),
     (
+        "intersect diff",
+        "reads a binding at two commits, and this fixture holds none — see `intersect run`. \
+         `intersect_diff.rs` commits a host twice and holds every emitted path to this schema",
+    ),
+    (
         "covers",
         "emits the MCP contract's own `covers` response shape — one shape for one answer, \
          dispatched through the same `tools::call` an agent reaches, and declaring it again in \
@@ -2679,6 +2684,16 @@ const UNREACHED: &[(&str, &str)] = &[
     (
         "intersection",
         "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+    ),
+    (
+        "base",
+        "`intersect diff` is on NO_REPORT, as `intersect run` is: it needs a binding at two \
+         commits, which this fixture does not hold",
+    ),
+    (
+        "seats",
+        "`intersect diff` is on NO_REPORT, as `intersect run` is: it needs a binding at two \
+         commits, which this fixture does not hold",
     ),
     (
         "layers",

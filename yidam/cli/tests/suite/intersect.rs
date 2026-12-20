@@ -13,7 +13,7 @@ use crate::common::{run, Run};
 use serde_json::Value;
 use std::path::Path;
 
-fn write(root: &Path, rel: &str, body: &str) {
+pub(crate) fn write(root: &Path, rel: &str, body: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, body).unwrap();
@@ -621,7 +621,7 @@ fn commit_repo(dir: &Path, subject: &str) -> String {
 
 /// The world with `rules` committed and the host depending on it pinned at that commit,
 /// installed. Returns the world, the host and the commit.
-fn pinned_world() -> (tempfile::TempDir, std::path::PathBuf, String) {
+pub(crate) fn pinned_world() -> (tempfile::TempDir, std::path::PathBuf, String) {
     let tmp = world();
     let sha = commit_rules(&tmp.path().join("rules"));
     let root = tmp.path().join("host");
@@ -1616,7 +1616,7 @@ fn land_refuses_a_name_that_is_not_one_segment() {
 }
 
 /// Another commit in the already-committed rule corpus. Returns it.
-fn commit_rules_again(rules: &Path, subject: &str) -> String {
+pub(crate) fn commit_rules_again(rules: &Path, subject: &str) -> String {
     crate::common::git::git(rules, &["add", "-A"]);
     crate::common::git::git_at(
         rules,
@@ -1627,7 +1627,7 @@ fn commit_rules_again(rules: &Path, subject: &str) -> String {
 }
 
 /// Pin the host's `rules` dependency at `sha` and install it.
-fn repin(root: &Path, sha: &str) {
+pub(crate) fn repin(root: &Path, sha: &str) {
     write(
         root,
         ".yidam/tonpa.toml",
@@ -1740,12 +1740,21 @@ fn a_record_whose_layer_is_not_the_locked_copy_is_unmatched() {
 
 // ── the report contract ──────────────────────────────────────────────────────
 
-/// Every path a schema declares under `prefix`, following `items`, `properties` and local `$ref`.
+/// Every path a schema declares under `prefix`, following `items`, `properties`, `oneOf`
+/// and local `$ref`.
 fn declared(schema: &Value, node: &Value, prefix: &str, out: &mut Vec<String>) {
     let node = match node.get("$ref").and_then(|r| r.as_str()) {
         Some(r) => schema.pointer(r.trim_start_matches('#')).unwrap(),
         None => node,
     };
+    for branch in node
+        .get("oneOf")
+        .and_then(|b| b.as_array())
+        .into_iter()
+        .flatten()
+    {
+        declared(schema, branch, prefix, out);
+    }
     if let Some(items) = node.get("items") {
         declared(schema, items, &format!("{prefix}[]"), out);
     }
@@ -1923,6 +1932,8 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "roles[].failures[].layer".to_string(),
         // A role's fixture is read through no binding, so through no precedence.
         "roles[].norms[].fixtures[].verdicts[].preempted_by".to_string(),
+        // `intersect diff`'s layer, which `intersect_diff.rs` holds to this schema.
+        "layers[].nodes".to_string(),
     ];
     // Each build writes one side of a measure and cannot reach the other.
     let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {

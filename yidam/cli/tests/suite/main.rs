@@ -84,6 +84,7 @@ mod init_corpus;
 mod install_channels;
 mod install_glibc;
 mod intersect;
+mod intersect_diff;
 mod journeys;
 mod kuten_cluster;
 mod library_surface;
