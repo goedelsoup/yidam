@@ -296,11 +296,12 @@ fn check_arguments(name: &str, tool: &Value, args: &Value) -> Result<(), String>
         for (key, value) in given {
             if declared.get(key).is_none() {
                 return Err(format!(
-                    "invalid argument: {key} is not an argument of {name}"
+                    "invalid-argument: {key} is not an argument of {name}, which takes {}",
+                    tools::takes(declared)
                 ));
             }
             if !value.is_string() && !value.is_null() {
-                return Err(format!("invalid argument: {key} must be a string"));
+                return Err(format!("invalid-argument: {key} must be a string"));
             }
         }
     }
@@ -311,7 +312,7 @@ fn check_arguments(name: &str, tool: &Value, args: &Value) -> Result<(), String>
     {
         let key = required.as_str().unwrap_or_default();
         if !args[key].is_string() {
-            return Err(format!("missing required argument: {key}"));
+            return Err(format!("invalid-argument: {key} is required"));
         }
     }
     Ok(())
@@ -598,7 +599,10 @@ mod tests {
     fn an_undeclared_argument_is_refused() {
         let tool = &profile_tools(&openai())["search"];
         let err = check_arguments("search", tool, &json!({"query": "x", "k": 3})).unwrap_err();
-        assert_eq!(err, "invalid argument: k is not an argument of search");
+        assert_eq!(
+            err,
+            "invalid-argument: k is not an argument of search, which takes query"
+        );
         assert!(check_arguments("search", tool, &json!({})).is_err());
         assert!(check_arguments("search", tool, &json!({"query": "x"})).is_ok());
     }

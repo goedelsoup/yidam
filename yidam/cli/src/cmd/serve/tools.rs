@@ -235,7 +235,7 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
         Value::Object(args) => args,
         other => {
             return Err(format!(
-                "invalid arguments: must be an object, got {}",
+                "invalid-argument: the arguments must be an object, got {}",
                 described(other)
             ))
         }
@@ -251,7 +251,8 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
         .min()
     {
         return Err(format!(
-            "invalid argument: {undeclared} is not an argument of {name}"
+            "invalid-argument: {undeclared} is not an argument of {name}, which takes {}",
+            takes(properties)
         ));
     }
     for (key, value) in args {
@@ -264,7 +265,7 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
                 if !allowed.iter().any(|a| a.as_str() == Some(text)) {
                     let names: Vec<&str> = allowed.iter().filter_map(Value::as_str).collect();
                     return Err(format!(
-                        "invalid argument: {key} must be one of {}, got {}",
+                        "invalid-argument: {key} must be one of {}, got {}",
                         names.join(", "),
                         described(value)
                     ));
@@ -283,11 +284,27 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
             None => continue,
         };
         return Err(format!(
-            "invalid argument: {key} must be {expected}, got {}",
+            "invalid-argument: {key} must be {expected}, got {}",
             described(value)
         ));
     }
     Ok(())
+}
+
+/// The arguments a tool declares, as a refusal names them (#2448): in code-point order, or
+/// `no arguments` for a tool that declares none. A caller told only that `kk` is wrong has to
+/// read the contract to find `k`; one told what the tool takes can correct the call at once.
+pub(super) fn takes(properties: &Value) -> String {
+    let mut names: Vec<&str> = properties
+        .as_object()
+        .into_iter()
+        .flat_map(|p| p.keys().map(String::as_str))
+        .collect();
+    names.sort_unstable();
+    match names.is_empty() {
+        true => "no arguments".to_string(),
+        false => names.join(", "),
+    }
 }
 
 /// Whether `value` is of the JSON type `schema` declares. A schema with no `type` this function
@@ -595,6 +612,29 @@ pub(super) fn find_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a supe
         .or_else(|| state.nodes.iter().find(|n| path.ends_with(&n.id)))
 }
 
+/// The refusal of an id that names no node (#2448), in the CLI's words and under its code.
+///
+/// `unknown-node` is the code `paths` already answers with and `yidam neighbors` prints, so a
+/// client meets one name for one mistake across every tool that takes an id. The hint names a
+/// near miss or the nodes a bare name belongs to; failing both, the form an id takes. `deps`
+/// says whether an installed dependency's qualified ids are candidates: `get_node` reads one,
+/// and `neighbors` refuses to walk one, so offering one there would be offering a refusal.
+fn unknown_node(state: &ServerState, id: &str, deps: bool) -> String {
+    let qualified: Vec<String> = match deps {
+        true => state.dep_nodes.iter().map(|n| n.qualified_id()).collect(),
+        false => Vec::new(),
+    };
+    let ids = state
+        .nodes
+        .iter()
+        .map(|n| n.id.as_str())
+        .chain(qualified.iter().map(String::as_str));
+    let hint = crate::cmd::query::check::unknown_node_hint(id, ids).unwrap_or_else(|| {
+        "write it as `class/name`, the id `retrieve` and `list_nodes` return".to_string()
+    });
+    format!("unknown-node: `{id}` names no node in this corpus — {hint}")
+}
+
 /// Resolve an id that may name a dependency's node, as `pkg::class/name`.
 ///
 /// `retrieve` hands back qualified ids, so they have to be usable — an id a client is shown
@@ -631,7 +671,7 @@ pub(super) fn retrieve(state: &ServerState, args: &Value) -> Result<Value, Strin
         Err(rejection) => {
             args["query"]
                 .as_str()
-                .ok_or("missing required argument: query")?;
+                .ok_or("invalid-argument: query is required")?;
             body(
                 state.retrieval.degraded_reason(),
                 Vec::new(),
@@ -723,7 +763,7 @@ fn retrieve_answer(
 ) -> Result<Value, String> {
     let query = args["query"]
         .as_str()
-        .ok_or("missing required argument: query")?;
+        .ok_or("invalid-argument: query is required")?;
     let k = args["k"].as_u64().unwrap_or(5).max(1) as usize;
     // A predicate over declared date and number properties, in `query`'s grammar (#1029).
     // Read before anything runs and checked after the names are: a `where` naming an
@@ -732,7 +772,7 @@ fn retrieve_answer(
     let where_text = match &args["where"] {
         Value::Null => None,
         Value::String(text) => Some(text.as_str()),
-        _ => return Err("where must be a string".to_string()),
+        _ => return Err("invalid-argument: where must be a string".to_string()),
     };
 
     // The same argument one field over. A corpus named by a nickname this repository never
@@ -747,7 +787,7 @@ fn retrieve_answer(
     let mut across = Vec::with_capacity(named.len());
     for name in named {
         let Some(name) = name.as_str() else {
-            return Err("corpora must be an array of strings".to_string());
+            return Err("invalid-argument: corpora must be an array of strings".to_string());
         };
         match state.corpus_aliases.id_of(name) {
             Some(id) => across.push(id),
@@ -1353,7 +1393,7 @@ fn fused_results(
 fn query(state: &ServerState, args: &Value) -> Result<Value, String> {
     let text = args["query"]
         .as_str()
-        .ok_or("missing required argument: query")?;
+        .ok_or("invalid-argument: query is required")?;
     let opts = crate::cmd::query::Options {
         select: match args["select"].as_str() {
             Some(select) => select
@@ -1448,8 +1488,10 @@ fn paths(state: &ServerState, args: &Value) -> Result<Value, String> {
 
     let from = args["from"]
         .as_str()
-        .ok_or("missing required argument: from")?;
-    let to = args["to"].as_str().ok_or("missing required argument: to")?;
+        .ok_or("invalid-argument: from is required")?;
+    let to = args["to"]
+        .as_str()
+        .ok_or("invalid-argument: to is required")?;
     let max_hops = args["max_hops"]
         .as_u64()
         .unwrap_or(paths::DEFAULT_MAX_HOPS as u64)
@@ -1489,7 +1531,7 @@ fn paths(state: &ServerState, args: &Value) -> Result<Value, String> {
 fn estimate(state: &ServerState, args: &Value) -> Result<Value, String> {
     let text = args["query"]
         .as_str()
-        .ok_or("missing required argument: query")?;
+        .ok_or("invalid-argument: query is required")?;
     let opts = crate::cmd::estimate::Options {
         select: match args["select"].as_str() {
             Some(select) => select
@@ -1522,7 +1564,7 @@ fn estimate(state: &ServerState, args: &Value) -> Result<Value, String> {
 fn pack(state: &ServerState, args: &Value) -> Result<Value, String> {
     let text = args["query"]
         .as_str()
-        .ok_or("missing required argument: query")?;
+        .ok_or("invalid-argument: query is required")?;
     let opts = crate::cmd::pack::Options {
         // Absent means unbounded, and there is no default. A server that picked one would
         // truncate the first pack a caller ever asked for, and report it honestly — which is
@@ -1539,8 +1581,10 @@ fn pack(state: &ServerState, args: &Value) -> Result<Value, String> {
 }
 
 pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let id = args["id"].as_str().ok_or("missing required argument: id")?;
-    let node = find_any_node(state, id).ok_or_else(|| format!("node not found: {id}"))?;
+    let id = args["id"]
+        .as_str()
+        .ok_or("invalid-argument: id is required")?;
+    let node = find_any_node(state, id).ok_or_else(|| unknown_node(state, id, true))?;
     Ok(json!({
         "id": node.qualified_id(),
         "origin": node.origin,
@@ -1559,7 +1603,9 @@ pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, Strin
 }
 
 fn neighbors(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let id = args["id"].as_str().ok_or("missing required argument: id")?;
+    let id = args["id"]
+        .as_str()
+        .ok_or("invalid-argument: id is required")?;
     let depth = args["depth"].as_u64().unwrap_or(1).max(1) as usize;
     // A qualified id names a dependency's node. `retrieve` and `get_node` will both answer
     // for one; traversal will not, and the difference is the whole boundary — an edge is a
@@ -1573,7 +1619,7 @@ fn neighbors(state: &ServerState, args: &Value) -> Result<Value, String> {
             "{id} belongs to an installed dependency; traversal does not cross corpus              boundaries. Read it with get_node, or search it with retrieve."
         ));
     }
-    let start = find_node(state, id).ok_or_else(|| format!("node not found: {id}"))?;
+    let start = find_node(state, id).ok_or_else(|| unknown_node(state, id, false))?;
 
     // The traversal itself lives in `cmd::graph`, in the light build, because `yidam
     // neighbors` and the editor's neighbourhood view have to answer this the same way.
@@ -2299,6 +2345,55 @@ mod tests {
             assert_eq!(tool["outputSchema"]["type"], "object", "{name}");
             assert_eq!(tool["outputSchema"], frozen["outputSchema"], "{name}");
         }
+    }
+
+    /// The text of the tool error `name` answers `args` with.
+    fn refusal(name: &str, args: Value) -> String {
+        let result = call(&mut test_state(), name, &args);
+        assert_eq!(result["isError"], true, "{result}");
+        result["content"][0]["text"].as_str().unwrap().to_string()
+    }
+
+    /// An id one edit from a node's is answered with that node's id (#2448).
+    #[test]
+    fn an_unknown_id_names_its_near_miss() {
+        assert_eq!(
+            refusal("get_node", json!({"id": "concept/traversl"})),
+            "unknown-node: `concept/traversl` names no node in this corpus — did you mean \
+             `concept/traversal`?"
+        );
+    }
+
+    /// A bare name is answered with the id it belongs to, and a dependency's node counts for
+    /// `get_node`, which reads one, and not for `neighbors`, which refuses to walk one.
+    #[test]
+    fn a_bare_name_is_answered_with_the_ids_that_carry_it() {
+        assert_eq!(
+            refusal("get_node", json!({"id": "traversal"})),
+            "unknown-node: `traversal` names no node in this corpus — an id is `class/name`, \
+             and `concept/traversal` is the one node named `traversal`"
+        );
+        assert_eq!(
+            refusal("get_node", json!({"id": "knowledge-graph"})),
+            "unknown-node: `knowledge-graph` names no node in this corpus — an id is \
+             `class/name`, and 2 nodes are named `knowledge-graph`: `concept/knowledge-graph`, \
+             `upstream::concept/knowledge-graph`"
+        );
+        assert_eq!(
+            refusal("neighbors", json!({"id": "knowledge-graph"})),
+            "unknown-node: `knowledge-graph` names no node in this corpus — an id is \
+             `class/name`, and `concept/knowledge-graph` is the one node named `knowledge-graph`"
+        );
+    }
+
+    /// With nothing near it, the refusal says what an id looks like and where to read one.
+    #[test]
+    fn an_id_near_nothing_is_told_the_form() {
+        assert_eq!(
+            refusal("get_node", json!({"id": "nothing/here"})),
+            "unknown-node: `nothing/here` names no node in this corpus — write it as \
+             `class/name`, the id `retrieve` and `list_nodes` return"
+        );
     }
 
     /// Every listed tool carries the contract's `annotations` verbatim (contract 0.53.0).
@@ -3221,7 +3316,7 @@ mod tests {
             assert_eq!(result["isError"], true, "{result}");
             assert_eq!(
                 result["content"][0]["text"],
-                format!("invalid argument: k must be a non-negative integer, got {got}")
+                format!("invalid-argument: k must be a non-negative integer, got {got}")
             );
         }
         let result = call(
@@ -3231,7 +3326,7 @@ mod tests {
         );
         assert_eq!(
             result["content"][0]["text"],
-            "invalid argument: class must be a string, got 7"
+            "invalid-argument: class must be a string, got 7"
         );
         let result = call(
             &mut state,
@@ -3240,12 +3335,12 @@ mod tests {
         );
         assert_eq!(
             result["content"][0]["text"],
-            "invalid argument: corpora must be an array of strings, got an array"
+            "invalid-argument: corpora must be an array of strings, got an array"
         );
         let result = call(&mut state, "retrieve", &json!(["graph"]));
         assert_eq!(
             result["content"][0]["text"],
-            "invalid arguments: must be an object, got an array"
+            "invalid-argument: the arguments must be an object, got an array"
         );
     }
 
@@ -3258,7 +3353,7 @@ mod tests {
         assert_eq!(result["isError"], true, "{result}");
         assert_eq!(
             result["content"][0]["text"],
-            "invalid argument: standing must be one of verified, inference, open, got \"verifed\""
+            "invalid-argument: standing must be one of verified, inference, open, got \"verifed\""
         );
         for standing in ["verified", "inference", "open"] {
             call_ok(&mut state, "claims", json!({"standing": standing}));
@@ -3301,7 +3396,7 @@ mod tests {
                 else {
                     panic!("{name}.{key} accepted {wrong}");
                 };
-                assert!(refused.starts_with(&format!("invalid argument: {key} must be ")));
+                assert!(refused.starts_with(&format!("invalid-argument: {key} must be ")));
                 checked += 1;
             }
         }
@@ -3318,11 +3413,13 @@ mod tests {
         assert_eq!(result["isError"], true, "{result}");
         assert_eq!(
             result["content"][0]["text"],
-            "invalid argument: kk is not an argument of retrieve"
+            "invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where"
         );
         assert_eq!(
             check_arguments("get_node", &json!({"id": "concept/graph", "node": "x"})),
-            Err("invalid argument: node is not an argument of get_node".to_string())
+            Err(
+                "invalid-argument: node is not an argument of get_node, which takes id".to_string()
+            )
         );
     }
 
@@ -3342,7 +3439,7 @@ mod tests {
         with_stray["limit"] = json!(2);
         assert_eq!(
             check_arguments("retrieve", &with_stray),
-            Err("invalid argument: limit is not an argument of retrieve".to_string())
+            Err("invalid-argument: limit is not an argument of retrieve, which takes class, corpora, k, query, where".to_string())
         );
     }
 
@@ -3352,7 +3449,7 @@ mod tests {
     fn an_undeclared_argument_sent_as_null_is_refused() {
         assert_eq!(
             check_arguments("retrieve", &json!({"query": "graph", "kk": null})),
-            Err("invalid argument: kk is not an argument of retrieve".to_string())
+            Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where".to_string())
         );
         assert_eq!(
             check_arguments("retrieve", &json!({"query": "graph", "k": null})),
@@ -3366,7 +3463,9 @@ mod tests {
         for name in ["open_questions", "claim_tags", "cycle"] {
             assert_eq!(
                 check_arguments(name, &json!({"k": 1})),
-                Err(format!("invalid argument: k is not an argument of {name}"))
+                Err(format!(
+                    "invalid-argument: k is not an argument of {name}, which takes no arguments"
+                ))
             );
             assert_eq!(check_arguments(name, &json!({})), Ok(()));
             assert_eq!(check_arguments(name, &Value::Null), Ok(()));
@@ -3386,12 +3485,12 @@ mod tests {
         ] {
             assert_eq!(
                 check_arguments("retrieve", &args),
-                Err("invalid argument: kk is not an argument of retrieve".to_string())
+                Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where".to_string())
             );
         }
         assert_eq!(
             check_arguments("retrieve", &json!({"k": "20", "kk": 1})),
-            Err("invalid argument: kk is not an argument of retrieve".to_string())
+            Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where".to_string())
         );
     }
 
@@ -3422,7 +3521,8 @@ mod tests {
             assert_eq!(
                 check_arguments(name, &json!({"undeclared": 1})),
                 Err(format!(
-                    "invalid argument: undeclared is not an argument of {name}"
+                    "invalid-argument: undeclared is not an argument of {name}, which takes {}",
+                    takes(&schema["properties"])
                 ))
             );
         }

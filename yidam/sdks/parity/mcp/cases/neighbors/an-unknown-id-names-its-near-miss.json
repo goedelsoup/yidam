@@ -1,0 +1,8 @@
+{
+  "tool": "neighbors",
+  "why": "`neighbors` refuses an unknown id in `get_node`'s words and under its code (contract 0.54.0, #2448). Only this corpus's nodes are offered: traversal refuses a dependency's node, so naming one would offer a call that is refused in turn.",
+  "call": { "id": "concept/retrival" },
+  "expect": {
+    "refused": "unknown-node: `concept/retrival` names no node in this corpus — did you mean `concept/retrieval`?"
+  }
+}

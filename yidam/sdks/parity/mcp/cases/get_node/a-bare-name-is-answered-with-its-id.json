@@ -1,0 +1,8 @@
+{
+  "tool": "get_node",
+  "why": "An id is `class/name`, and a caller who wrote the name alone is told the id that carries it (contract 0.54.0, #2448). It is refused rather than answered: a name two classes share has no one node to answer with, and a server that answered when the name happened to be unique would make the same call succeed or fail as the corpus grew.",
+  "call": { "id": "traversal" },
+  "expect": {
+    "refused": "unknown-node: `traversal` names no node in this corpus — an id is `class/name`, and `concept/traversal` is the one node named `traversal`"
+  }
+}

@@ -917,7 +917,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.53.0",
+{"contract": "0.54.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
@@ -954,6 +954,11 @@ needs a person's approval. `readOnlyHint` is false on `propose` and `doubt`, and
 other tool. Neither write is destructive, and a repeated call changes nothing. `openWorldHint` is
 true on `search_sources` and `resolve_source`, which ask a publisher's endpoint. A profile tool
 carries the hints of the tool it projects.
+
+**A refusal says how to recover** (contract 0.54.0). Every argument refusal begins
+`invalid-argument:`. An argument the tool does not declare is named, with the ones it takes.
+An unknown node id begins `unknown-node:`, the code `paths` uses. `get_node` and `neighbors`
+name the ids one edit from it. A bare name is answered with the ids that carry it.
 
 `phases` and `sangha` are false and will stay false for this server. Both read live `ma/*` and
 `rigpa/*` refs. This one reads a built model on disk. `ontology` follows the corpus. A repository

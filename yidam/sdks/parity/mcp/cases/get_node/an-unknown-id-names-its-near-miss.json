@@ -1,0 +1,8 @@
+{
+  "tool": "get_node",
+  "why": "An id one edit from a node's is a typo, and the refusal names the node it was one edit from (contract 0.54.0, #2448). The refusal began `node not found` and named nothing, while `retrieve`'s `class` filter already answered a misspelt class with its near miss. Every id within one edit is named, so a caller is never handed one guess where there were two. The text begins `unknown-node`, the code `paths` answers the same mistake with.",
+  "call": { "id": "concept/traversl" },
+  "expect": {
+    "refused": "unknown-node: `concept/traversl` names no node in this corpus — did you mean `concept/traversal`?"
+  }
+}
