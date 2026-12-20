@@ -308,6 +308,14 @@ enum Command {
     Graph(yidam::GraphArgs),
     /// Show the neighbourhood of one node — the traversal `serve --mcp` performs
     Neighbors(yidam::NeighborsArgs),
+    /// Print one node — the `get_node` `serve --mcp` answers, with `--select` for one part
+    ///
+    /// The way to read a node: `--select label,links`, `--select properties.<name>`, or
+    /// `--select body` for the file's text. `cat` is for editing it.
+    Show(yidam::ShowArgs),
+    /// List the claims the corpus makes and the standing each is made at — the `claims` tool
+    /// `serve --mcp` answers. `--node`, `--standing`, `--class`, `--k`
+    Claims(yidam::ClaimsArgs),
     /// The graph gate CI runs: orphans, broken links, missing labels.
     ///
     /// Read-only. Exits nonzero when the graph does not hold together.
@@ -748,6 +756,8 @@ fn run() -> Result<()> {
         Command::Signal(args) => args.run(),
         Command::Graph(args) => args.run(),
         Command::Neighbors(args) => args.run(),
+        Command::Show(args) => args.run(),
+        Command::Claims(args) => args.run(),
         Command::GraphCheck(args) => args.run(),
         Command::DecisionsLog(args) => args.run(),
         Command::Diff(args) => args.run(),

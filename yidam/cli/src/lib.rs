@@ -195,7 +195,7 @@ pub use cmd::{
     dead_line_citation, label_range, label_symbols, note_renamed, parse_bench_goals, relocate,
     slid_line_citation, unverified_line_citation, AgentsIndexArgs, BackfillArgs, BenchArgs,
     BenchGoal, BenchGoalSet, BundleArgs, BundleStatusArgs, CatalogArgs, CatalogAuditArgs,
-    CatalogExtractArgs, CatalogFetchArgs, CatalogProfileArgs, CheckDiffArgs, CloneArgs,
+    CatalogExtractArgs, CatalogFetchArgs, CatalogProfileArgs, CheckDiffArgs, ClaimsArgs, CloneArgs,
     ClusterArgs, CohortArgs, CorpusIndexArgs, CountArgs, CoversArgs, CratesIndexArgs, CycleArgs,
     DecisionsLogArgs, DeriveArgs, DiffArgs, DispatchArgs, DoctorArgs, DueArgs, EmbedArgs,
     EstimateArgs, ExportArgs, ExportOptions, FitArgs, FormatArg, GatesArgs, GatherArgs, GraphArgs,
@@ -205,9 +205,9 @@ pub use cmd::{
     NeighborsArgs, OpenQuestionsArgs, OverlayArgs, PackArgs, PackagesIndexArgs, PhaseArgs,
     PhasesArgs, PolicyArgs, PracticeArgs, PreludeNorm, ProposeArgs, QueryArgs, RecordArgs,
     RegenArgs, Relocation, RenameArgs, ReplayArgs, RetrieveArgs, RootArg, RoutesArgs, RunArgs,
-    SamudayaAuditArgs, SanghaArgs, SchemaArgs, ScoreArgs, ServeArgs, SignalArgs, SkillsIndexArgs,
-    SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VocabularyArgs, ACT_KINDS, COMMIT_KINDS,
-    CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
+    SamudayaAuditArgs, SanghaArgs, SchemaArgs, ScoreArgs, ServeArgs, ShowArgs, SignalArgs,
+    SkillsIndexArgs, SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VocabularyArgs, ACT_KINDS,
+    COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
 };
 /// The generator `yidam bench --scaling` builds its corpora with, so a journey can write one
 /// to disk and run the commands over it (#2144). Hidden: the generator is the benchmark's.

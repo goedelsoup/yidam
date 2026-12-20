@@ -1,0 +1,210 @@
+//! `yidam show` and `yidam claims` — the CLI twins of the MCP tools `get_node` and `claims`
+//! (#2443).
+//!
+//! Both dispatch to the tools' own handlers, so what is held here is the part the handlers do
+//! not own: `--select`, the text rendering, the refusals, and that the JSON is the tool's
+//! answer.
+
+use std::io::{BufRead, BufReader, Write};
+use std::process::Stdio;
+
+use serde_json::{json, Value};
+
+use crate::common::{self, Example};
+
+fn payload(out: &str) -> Value {
+    serde_json::from_str(out).unwrap_or_else(|e| panic!("not JSON: {e}\n{out}"))
+}
+
+#[test]
+fn a_bare_show_prints_the_node_without_its_prose() {
+    let e = Example::materialize("streamflow");
+    let (stdout, stderr, code) = e.run(&["show", "concept/low-flow"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("label: Low flow\n"), "{stdout}");
+    assert!(
+        stdout.contains("refines -> concept/base-flow-separation\n"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("--select body"), "{stdout}");
+    assert!(
+        !stdout.contains("claim_tag"),
+        "the instance text is asked for, not printed by default:\n{stdout}"
+    );
+}
+
+#[test]
+fn select_body_is_the_file_text_and_one_property_prints_bare() {
+    let e = Example::materialize("streamflow");
+    let file =
+        std::fs::read_to_string(e.path().join(".yidam/corpus/concept/low-flow.yml")).unwrap();
+    let (stdout, stderr, code) = e.run(&["show", "concept/low-flow.yml", "--select", "body"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout.trim_end(), file.trim_end());
+
+    let (stdout, _, code) = e.run(&[
+        "show",
+        "concept/low-flow",
+        "--select",
+        "properties.claim_tag",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "inference\n");
+}
+
+#[test]
+fn a_projection_in_json_carries_the_id_and_the_selected_fields_only() {
+    let e = Example::materialize("streamflow");
+    let (out, stderr, code) = e.run(&[
+        "show",
+        "concept/low-flow",
+        "--select",
+        "label,links",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+    let p = payload(&out);
+    assert_eq!(p["id"], "concept/low-flow");
+    assert_eq!(p["label"], "Low flow");
+    assert!(p["links"].as_array().is_some_and(|l| !l.is_empty()), "{p}");
+    assert!(p.get("content").is_none(), "{p}");
+    assert!(p.get("description").is_none(), "{p}");
+}
+
+#[test]
+fn an_unknown_field_and_an_unknown_node_are_refused_with_the_way_out() {
+    let e = Example::materialize("streamflow");
+    let (_, stderr, code) = e.run(&["show", "concept/low-flow", "--select", "lable"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("\"lable\""), "{stderr}");
+    assert!(stderr.contains("label"), "{stderr}");
+
+    let (_, stderr, code) = e.run(&["show", "concept/low-flwo"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("unknown-node"), "{stderr}");
+
+    // `claims --node` refuses it the same way, rather than reading a typo as a node that
+    // asserts nothing.
+    let (_, stderr, code) = e.run(&["claims", "--node", "concept/low-flwo"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("unknown-node"), "{stderr}");
+}
+
+#[test]
+fn claims_print_the_standing_first_and_the_count() {
+    let e = Example::materialize("streamflow");
+    let (stdout, stderr, code) = e.run(&[
+        "claims",
+        "--node",
+        "concept/low-flow",
+        "--standing",
+        "inference",
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+    let lines: Vec<&str> = stdout.lines().filter(|l| l.starts_with('[')).collect();
+    assert!(!lines.is_empty(), "{stdout}");
+    assert!(
+        lines.iter().all(|l| l.starts_with("[inference")),
+        "{stdout}"
+    );
+    assert!(stdout.contains("    concept/low-flow"), "{stdout}");
+    assert!(stdout.trim_end().ends_with(" claims"), "{stdout}");
+
+    let (_, stderr, code) = e.run(&["claims", "--standing", "certain"]);
+    assert_ne!(
+        code, 0,
+        "a standing outside the vocabulary is refused: {stderr}"
+    );
+}
+
+/// The CLI's JSON is the tool's answer: `show` with no `--select` equals `get_node`, and
+/// `claims` equals `claims`, against the same corpus.
+#[test]
+fn the_cli_and_the_mcp_tools_give_the_same_answer() {
+    let e = Example::materialize("streamflow");
+    let corpus = e.path();
+
+    let mut child = common::yidam()
+        .args(["serve", "--mcp", "--root"])
+        .arg(&corpus)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawning yidam serve --mcp");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut ask = |id: u64, method: &str, params: Value| -> Value {
+        writeln!(
+            stdin,
+            "{}",
+            json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+        )
+        .unwrap();
+        stdin.flush().unwrap();
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        serde_json::from_str::<Value>(&line).expect("response is JSON")["result"].clone()
+    };
+    ask(1, "initialize", json!({"protocolVersion": "2024-11-05"}));
+    let mut tool = |id: u64, name: &str, arguments: Value| -> Value {
+        let result = ask(
+            id,
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+        );
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+
+    let served = tool(10, "get_node", json!({"id": "reach/tailwater"}));
+    let (out, stderr, code) = e.run(&["show", "reach/tailwater", "--format", "json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let cli = payload(&out);
+    for field in [
+        "id",
+        "origin",
+        "class",
+        "label",
+        "description",
+        "content",
+        "links",
+        "aliases",
+    ] {
+        assert_eq!(
+            served[field], cli[field],
+            "show and get_node disagree about `{field}`"
+        );
+    }
+
+    for (n, (args, cli_args)) in [
+        (json!({}), vec![]),
+        (json!({"standing": "open"}), vec!["--standing", "open"]),
+        (
+            json!({"class": "gage", "k": 2}),
+            vec!["--class", "gage", "--k", "2"],
+        ),
+        (
+            json!({"node": "concept/low-flow"}),
+            vec!["--node", "concept/low-flow"],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let served = tool(20 + n as u64, "claims", args.clone());
+        let mut argv = vec!["claims", "--format", "json"];
+        argv.extend(cli_args);
+        let (out, stderr, code) = e.run(&argv);
+        assert_eq!(code, 0, "{stderr}");
+        let cli = payload(&out);
+        for field in ["claims", "returned", "total", "class_resolved_from"] {
+            assert_eq!(
+                served[field], cli[field],
+                "{args}: the MCP tool and the CLI disagree about `{field}`"
+            );
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}

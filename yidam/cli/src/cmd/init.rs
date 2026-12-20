@@ -318,6 +318,12 @@ verbs (`establish`, `revise`, `assess`, ...) change what the corpus claims;
 operational verbs change how it is maintained. `yidam vocabulary` lists them,
 and `yidam vocabulary --check \"<subject>\"` checks a subject before you commit.
 
+To read a node, use the command line rather than the file. `yidam show <class>/<slug>`
+prints its label, description and links, and `--select` narrows it to the
+fields you name, such as `properties.<name>` or `body`. `yidam claims --node
+<class>/<slug>` lists what it asserts and at which standing. Open the YAML
+to edit it.
+
 `yidam doctor` says what this repository has not set up yet. The full
 prelude — the class contract, the commit vocabulary with its reasons — is at
 {PRELUDE_URL}.
