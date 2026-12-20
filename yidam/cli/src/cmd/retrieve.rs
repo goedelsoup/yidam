@@ -32,6 +32,9 @@ pub struct Options {
     /// A predicate over declared date and number properties, in `query`'s filter grammar
     /// (#1029): `began<=1893,ended>?1893`. Typechecked and rejected as `query` would.
     pub r#where: Option<String>,
+    /// `snippet` cuts each hit's text to a window around the query; `passage` returns the
+    /// whole passage that scored (#2441).
+    pub text: String,
     pub format: Format,
 }
 
@@ -45,6 +48,7 @@ pub fn retrieve(root: Option<&std::path::Path>, query: &str, opts: Options) -> R
         "class": opts.class,
         "corpora": opts.corpora,
         "where": opts.r#where,
+        "text": opts.text,
     });
     let envelope = crate::cmd::serve::tools::call(&mut state, "retrieve", &args);
     // A tool error is a failure of the call rather than an answer — the same distinction the
@@ -279,6 +283,10 @@ pub struct RetrieveArgs {
     /// with no index, the keyword search applies it to each candidate before ranking
     #[arg(long = "where", value_name = "PREDICATES")]
     r#where: Option<String>,
+    /// How much of each hit's text to show: `snippet`, about 320 characters around the
+    /// query, or `passage`, the whole passage that scored. `yidam show` reads a node whole
+    #[arg(long, default_value = "snippet", value_parser = ["snippet", "passage"])]
+    text: String,
     #[command(flatten)]
     format: crate::cmd::FormatArg,
 }
@@ -291,6 +299,7 @@ impl RetrieveArgs {
             class: self.class.clone(),
             corpora: self.corpora.clone(),
             r#where: self.r#where.clone(),
+            text: self.text.clone(),
             format: self.format.value,
         }
     }
@@ -326,6 +335,10 @@ mod args_tests {
         let o = a.options();
         assert_eq!(o.k, 5);
         assert!(o.class.is_none() && o.corpora.is_empty() && o.r#where.is_none());
+        assert_eq!(
+            o.text, "snippet",
+            "a hit is a snippet unless asked for (#2441)"
+        );
         assert!(!o.format.is_json());
     }
 

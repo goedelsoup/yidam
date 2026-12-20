@@ -495,7 +495,7 @@ call reachable under the profile. The handshake says which vocabulary is live, a
 
 | Tool | Answers | Reach for it when |
 |---|---|---|
-| `retrieve` | Top-k nodes for a natural-language query, with `class` (a name or an alias), `k`, `corpora` and a `where` over declared date and number properties; an empty answer says which kind of empty | You do not know which node holds the answer |
+| `retrieve` | Top-k nodes for a natural-language query, with `class` (a name or an alias), `k`, `corpora` and a `where` over declared date and number properties; each hit's text is a snippet unless `text: "passage"`; an empty answer says which kind of empty | You do not know which node holds the answer |
 | `get_node` | One node's full YAML content, its outgoing links and its other names | You know the id and need what it actually says |
 | `neighbors` | Nodes linked to one node, both directions, to `depth` hops | You want the argument around a node, not the node |
 | `list_nodes` | Nodes a page at a time (`limit`, `offset`), optionally in one class, each description cut to its first paragraph, with `total` and `next_offset` | You want the shape of the corpus |
@@ -947,7 +947,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.57.0",
+{"contract": "0.58.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
@@ -989,6 +989,11 @@ carries the hints of the tool it projects.
 `invalid-argument:`. An argument the tool does not declare is named, with the ones it takes.
 An unknown node id begins `unknown-node:`, the code `paths` uses. `get_node` and `neighbors`
 name the ids one edit from it. A bare name is answered with the ids that carry it.
+
+**A `retrieve` hit is a snippet** (contract 0.58.0). Each hit's `text` is about 320 characters
+around the first query word it contains, and `snippet` says it was cut. Pass `text: "passage"`
+for the whole passage, or read the node with `get_node`. A hit from another corpus keeps its
+passage, since `get_node` cannot open it.
 
 **Every refusal begins with a code** (contract 0.56.0). The code is the text before the first
 colon. The contract's top-level `refusals` map lists each one with its meaning. A client

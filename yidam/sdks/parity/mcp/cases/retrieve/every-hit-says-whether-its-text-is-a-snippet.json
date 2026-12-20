@@ -1,0 +1,9 @@
+{
+  "tool": "retrieve",
+  "why": "A hit's `text` is a snippet unless the caller asks for the passage, and every row says which with `snippet` (contract 0.58.0, #2441). A short passage and a snippet both read as prose, so the difference is a key a client can test, not an ellipsis it has to notice.",
+  "call": { "query": "traversal" },
+  "expect": {
+    "nonEmpty": ["results"],
+    "presentAt": ["results.0.snippet"]
+  }
+}
