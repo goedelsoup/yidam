@@ -988,7 +988,9 @@
       "type": "object",
       "required": [
         "name",
-        "nodes"
+        "nodes",
+        "links",
+        "values"
       ],
       "description": "`intersect diff` only. One layer's change, seen through its binding, in the binding's order.",
       "properties": {
@@ -998,6 +1000,104 @@
         },
         "nodes": {
           "$ref": "#/$defs/intersect_diff_nodes"
+        },
+        "links": {
+          "$ref": "#/$defs/intersect_diff_links"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_diff_value"
+          },
+          "description": "Each bound property of a node bound at both commits whose value differs, one row per property. A property the binding does not map is never listed, and nor is a label or a description."
+        }
+      }
+    },
+    "intersect_diff_links": {
+      "type": "object",
+      "required": [
+        "lost",
+        "gained"
+      ],
+      "description": "The bound links the layer keeps at each commit, joined on identity (RFC-0085 §5). A bound link is over a bound relationship and lands on a bound node, and is written in the role's relationship name and the role's direction. Two links are the same link when their relationship and both ends are the same node, so a link whose only change is a renamed end is not listed.",
+      "properties": {
+        "lost": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_diff_link"
+          },
+          "description": "Kept at `base` and not at `head`, with both ends named as `base` names them."
+        },
+        "gained": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_diff_link"
+          },
+          "description": "Kept at `head` and not at `base`, with both ends named as `head` names them."
+        }
+      }
+    },
+    "intersect_diff_link": {
+      "type": "object",
+      "required": [
+        "relationship",
+        "from",
+        "to",
+        "reason"
+      ],
+      "properties": {
+        "relationship": {
+          "type": "string",
+          "description": "The role's name for the relationship."
+        },
+        "from": {
+          "type": "string",
+          "description": "`class/name` of the end the role writes the relationship on."
+        },
+        "to": {
+          "type": "string",
+          "description": "`class/name` of the other end."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "endpoint-left",
+            "link-removed",
+            "relationship-unbound",
+            "endpoint-entered",
+            "link-added",
+            "relationship-bound"
+          ],
+          "description": "In `lost`: `endpoint-left` (an end is no longer bound), `link-removed` (both ends are bound at both commits and the `links:` entry is gone) or `relationship-unbound` (the binding no longer binds the relationship). In `gained`, the same three reversed: `endpoint-entered`, `link-added`, `relationship-bound`."
+        }
+      }
+    },
+    "intersect_diff_value": {
+      "type": "object",
+      "required": [
+        "node",
+        "term",
+        "before",
+        "after"
+      ],
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "`class/name` at `head`."
+        },
+        "was": {
+          "type": "string",
+          "description": "`class/name` at `base`. Present only when the node moved."
+        },
+        "term": {
+          "type": "string",
+          "description": "The role's term: `<role class>.<role property>`."
+        },
+        "before": {
+          "description": "The value at `base`, or null when the node carried none."
+        },
+        "after": {
+          "description": "The value at `head`, or null when the node carries none."
         }
       }
     },

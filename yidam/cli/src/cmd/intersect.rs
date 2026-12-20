@@ -2086,17 +2086,16 @@ struct LayerOutcome {
     basis: LayerBasis,
 }
 
-/// One layer of a binding, evaluated over `subject` with the rules `rules` holds.
-fn evaluate_layer(
+/// A layer's role, loaded from the corpus that carries it, and the layer checked against it
+/// and the subject. What [`evaluate_layer`] and a diff's reading of a layer both start from.
+fn role_and_layer(
     file: &str,
     decl: LayerDecl,
     subject: &Opened,
     rules: &Opened,
-) -> Result<LayerOutcome> {
-    let file = file.to_string();
-    let corpus = decl.corpus.clone();
-    let roles = load_roles(rules)?;
-    let Some(role) = roles.iter().find(|r| r.name == decl.role) else {
+) -> Result<(Role, Layer)> {
+    let mut roles = load_roles(rules)?;
+    let Some(at) = roles.iter().position(|r| r.name == decl.role) else {
         bail!(
             "{file}: `{}` carries no role `{}`{}",
             decl.corpus,
@@ -2114,7 +2113,22 @@ fn evaluate_layer(
             }
         );
     };
-    let layer = check_layer(decl, role, subject, &file)?;
+    let role = roles.swap_remove(at);
+    let layer = check_layer(decl, &role, subject, file)?;
+    Ok((role, layer))
+}
+
+/// One layer of a binding, evaluated over `subject` with the rules `rules` holds.
+fn evaluate_layer(
+    file: &str,
+    decl: LayerDecl,
+    subject: &Opened,
+    rules: &Opened,
+) -> Result<LayerOutcome> {
+    let file = file.to_string();
+    let corpus = decl.corpus.clone();
+    let (role, layer) = role_and_layer(&file, decl, subject, rules)?;
+    let role = &role;
 
     let subject_schema = subject.schema();
     let by_id: BTreeMap<String, &Node> = subject

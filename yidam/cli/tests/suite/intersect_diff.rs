@@ -88,6 +88,50 @@ fn carried(report: &Value) -> u64 {
     report["layers"][0]["nodes"]["carried"].as_u64().unwrap()
 }
 
+/// The one layer's `links.<key>` rows, each spelled as one string.
+fn links(report: &Value, key: &str) -> Vec<String> {
+    report["layers"][0]["links"][key]
+        .as_array()
+        .unwrap_or_else(|| panic!("no links.{key}: {report:#}"))
+        .iter()
+        .map(|r| {
+            format!(
+                "{} {} -> {} ({})",
+                r["relationship"].as_str().unwrap(),
+                r["from"].as_str().unwrap(),
+                r["to"].as_str().unwrap(),
+                r["reason"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+/// The one layer's `values` rows, each spelled as one string.
+fn values(report: &Value) -> Vec<String> {
+    report["layers"][0]["values"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no values: {report:#}"))
+        .iter()
+        .map(|r| {
+            format!(
+                "{} {}: {} -> {}",
+                r["node"].as_str().unwrap(),
+                r["term"].as_str().unwrap(),
+                r["before"],
+                r["after"]
+            )
+        })
+        .collect()
+}
+
+/// The binding without its `rests-on` relationship.
+fn unbind_rests_on(root: &Path) {
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    let at = text.find("[layers.relationships.rests-on]").unwrap();
+    std::fs::write(&binding, &text[..at]).unwrap();
+}
+
 /// A node added and a node removed, as one commit.
 fn add_and_remove(root: &Path) {
     write(
@@ -371,6 +415,231 @@ fn a_range_and_a_binding_must_be_readable_at_both_ends() {
         "{}",
         out.stderr
     );
+}
+
+// ── links and values (RFC-0085 §5, #2341) ─────────────────────────────────────
+
+const MOTION_CITING: &str = "class: filing\nlabel: Motion\ndescription: A motion.\nproperties:\n  status: settled\nlinks:\n  - target: ../exhibit/deed.yml\n    relationship: cites\n";
+
+/// A node that a bound link lands on is removed: the link is lost, `endpoint-left`, under the
+/// role's name for it. The motion's file still writes the edge, and the role does not care.
+#[test]
+fn removing_the_node_a_bound_link_lands_on_loses_it_with_endpoint_left() {
+    let (_tmp, root) = diff_world();
+    std::fs::remove_file(root.join(".yidam/corpus/exhibit/deed.yml")).unwrap();
+    commit(&root, "fix: the deed withdrawn");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(
+        links(&report, "lost"),
+        ["rests-on filing/motion -> exhibit/deed (endpoint-left)"],
+        "{report:#}"
+    );
+    assert!(links(&report, "gained").is_empty(), "{report:#}");
+    assert!(values(&report).is_empty(), "{report:#}");
+    let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
+    assert!(
+        text.contains("  link lost    rests-on filing/motion -> exhibit/deed (endpoint-left)"),
+        "{text}"
+    );
+}
+
+/// Both ends stay and the `links:` entry goes: `link-removed`. Writing it back is a gain.
+#[test]
+fn deleting_the_links_entry_with_both_ends_present_loses_it_with_link_removed() {
+    let (_tmp, root) = diff_world();
+    write(
+        &root,
+        ".yidam/corpus/filing/motion.yml",
+        "class: filing\nlabel: Motion\ndescription: A motion.\nproperties:\n  status: settled\n",
+    );
+    commit(&root, "fix: the motion cites nothing");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(
+        links(&report, "lost"),
+        ["rests-on filing/motion -> exhibit/deed (link-removed)"],
+        "{report:#}"
+    );
+    assert_eq!(rows(&report, "left"), Vec::<String>::new());
+
+    write(&root, ".yidam/corpus/filing/motion.yml", MOTION_CITING);
+    commit(&root, "fix: the motion cites the deed again");
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert!(links(&report, "lost").is_empty(), "{report:#}");
+    assert_eq!(
+        links(&report, "gained"),
+        ["rests-on filing/motion -> exhibit/deed (link-added)"],
+        "{report:#}"
+    );
+}
+
+/// A binding that stops binding a relationship loses every link over it, and one that starts
+/// binding it gains them.
+#[test]
+fn removing_the_relationship_from_the_binding_loses_every_link_over_it() {
+    let (_tmp, root) = diff_world();
+    write(
+        &root,
+        ".yidam/corpus/filing/brief.yml",
+        "class: filing\nlabel: Brief\ndescription: A brief.\nlinks:\n  - target: ../exhibit/deed.yml\n    relationship: cites\n",
+    );
+    commit(&root, "feat: the brief cites the deed too");
+    unbind_rests_on(&root);
+    commit(&root, "fix: the binding reads no rests-on");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(
+        links(&report, "lost"),
+        [
+            "rests-on filing/brief -> exhibit/deed (relationship-unbound)",
+            "rests-on filing/motion -> exhibit/deed (relationship-unbound)"
+        ],
+        "{report:#}"
+    );
+    assert!(links(&report, "gained").is_empty(), "{report:#}");
+    assert!(rows(&report, "left").is_empty(), "{report:#}");
+
+    // The same pair read the other way is the same two links gained.
+    let back = diff_json(&root, "HEAD..HEAD~1");
+    assert_eq!(
+        links(&back, "gained"),
+        [
+            "rests-on filing/brief -> exhibit/deed (relationship-bound)",
+            "rests-on filing/motion -> exhibit/deed (relationship-bound)"
+        ],
+        "{back:#}"
+    );
+    assert!(links(&back, "lost").is_empty(), "{back:#}");
+}
+
+/// A node that enters with a link gains it as `endpoint-entered`.
+#[test]
+fn a_link_from_a_node_that_entered_is_gained_with_endpoint_entered() {
+    let (_tmp, root) = diff_world();
+    write(
+        &root,
+        ".yidam/corpus/filing/reply.yml",
+        "class: filing\nlabel: Reply\ndescription: A reply.\nlinks:\n  - target: ../exhibit/deed.yml\n    relationship: cites\n",
+    );
+    commit(&root, "feat: a reply that cites the deed");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(
+        links(&report, "gained"),
+        ["rests-on filing/reply -> exhibit/deed (endpoint-entered)"],
+        "{report:#}"
+    );
+    assert!(links(&report, "lost").is_empty(), "{report:#}");
+}
+
+/// A rename is not a change to a link, whichever end is renamed, and without the
+/// `moved-from:` line it is a lost link and a gained one.
+#[test]
+fn renaming_an_endpoint_with_yidam_rename_lists_no_link() {
+    let (_tmp, root) = diff_world();
+    run(&root, &["rename", "exhibit/deed", "exhibit/title"]).ok();
+    run(&root, &["rename", "filing/motion", "filing/petition"]).ok();
+    commit(&root, "fix: both ends of the link are renamed");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(
+        rows(&report, "moved"),
+        [
+            "exhibit/deed -> exhibit/title",
+            "filing/motion -> filing/petition"
+        ],
+        "{report:#}"
+    );
+    assert!(links(&report, "lost").is_empty(), "{report:#}");
+    assert!(links(&report, "gained").is_empty(), "{report:#}");
+    assert!(values(&report).is_empty(), "{report:#}");
+
+    // The control: the same names with the declarations deleted are two nodes that left, two
+    // that entered, and so the link is lost and gained.
+    for file in ["exhibit/title", "filing/petition"] {
+        let path = root.join(format!(".yidam/corpus/{file}.yml"));
+        let kept: String = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with("moved-from:"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        std::fs::write(path, kept).unwrap();
+    }
+    commit(&root, "fix: the renamed nodes forget where they came from");
+    let report = diff_json(&root, "HEAD~2..HEAD");
+    assert_eq!(
+        links(&report, "lost"),
+        ["rests-on filing/motion -> exhibit/deed (endpoint-left)"],
+        "{report:#}"
+    );
+    assert_eq!(
+        links(&report, "gained"),
+        ["rests-on filing/petition -> exhibit/title (endpoint-entered)"],
+        "{report:#}"
+    );
+}
+
+/// A bound property that changed is one value row in the role's term, on a moved node too.
+/// An unbound property, an unbound class and a label are not listed.
+#[test]
+fn a_bound_property_that_changed_is_one_value_row_and_an_unbound_one_is_none() {
+    let (_tmp, root) = diff_world();
+    write(
+        &root,
+        ".yidam/corpus/filing/motion.yml",
+        &MOTION_CITING.replace("settled", "disputed"),
+    );
+    commit(&root, "fix: the motion is disputed");
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(
+        values(&report),
+        [r#"filing/motion claim.certainty: "settled" -> "disputed""#],
+        "{report:#}"
+    );
+    assert!(links(&report, "lost").is_empty() && links(&report, "gained").is_empty());
+    let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
+    assert!(
+        text.contains(r#"  value    filing/motion  claim.certainty  "settled" -> "disputed""#),
+        "{text}"
+    );
+
+    // `pages` has no entry in the binding, the label is prose, and `memo` is not bound.
+    write(
+        &root,
+        ".yidam/corpus/filing/motion.yml",
+        &MOTION_CITING
+            .replace("settled", "disputed")
+            .replace("A motion.", "A longer motion.")
+            .replace("status:", "pages: 12\n  status:"),
+    );
+    write(
+        &root,
+        ".yidam/corpus/memo/note.yml",
+        "class: memo\nlabel: Note\ndescription: A longer note.\n",
+    );
+    commit(&root, "fix: an unbound property, a description and a memo");
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert!(values(&report).is_empty(), "{report:#}");
+
+    // A moved node's value is compared across the move, and says where it was.
+    run(&root, &["rename", "filing/motion", "filing/petition"]).ok();
+    let moved = root.join(".yidam/corpus/filing/petition.yml");
+    let text = std::fs::read_to_string(&moved).unwrap();
+    std::fs::write(&moved, text.replace("disputed", "settled")).unwrap();
+    commit(&root, "fix: the petition is settled");
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(
+        values(&report),
+        [r#"filing/petition claim.certainty: "disputed" -> "settled""#],
+        "{report:#}"
+    );
+    assert_eq!(
+        report["layers"][0]["values"][0]["was"], "filing/motion",
+        "{report:#}"
+    );
+    assert!(links(&report, "lost").is_empty(), "{report:#}");
 }
 
 // ── transitions (Phase 3) ────────────────────────────────────────────────────
@@ -847,6 +1116,21 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         ".yidam/corpus/filing/copy.yml",
         "class: filing\nlabel: Motion\ndescription: A motion.\nmoved-from: ../filing/motion.yml\n",
     );
+    write(
+        &root,
+        ".yidam/corpus/filing/reply.yml",
+        "class: filing\nlabel: Reply\ndescription: A reply.\nlinks:\n  - target: ../exhibit/ledger.yml\n    relationship: cites\n",
+    );
+    write(
+        &root,
+        ".yidam/corpus/exhibit/ledger.yml",
+        "class: exhibit\nlabel: Ledger\ndescription: A ledger.\n",
+    );
+    write(
+        &root,
+        ".yidam/corpus/filing/motion.yml",
+        &MOTION_CITING.replace("settled", "disputed"),
+    );
     commit(&root, "feat: a summary, and a copy of the motion");
     let nodes = diff_json(&root, "HEAD~2..HEAD");
 
@@ -916,6 +1200,22 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         "layers[].nodes.unresolved_moves[].node",
         "layers[].nodes.unresolved_moves[].moved_from",
         "layers[].nodes.unresolved_moves[].reason",
+        "layers[].links",
+        "layers[].links.lost",
+        "layers[].links.lost[].relationship",
+        "layers[].links.lost[].from",
+        "layers[].links.lost[].to",
+        "layers[].links.lost[].reason",
+        "layers[].links.gained",
+        "layers[].links.gained[].relationship",
+        "layers[].links.gained[].from",
+        "layers[].links.gained[].to",
+        "layers[].links.gained[].reason",
+        "layers[].values",
+        "layers[].values[].node",
+        "layers[].values[].term",
+        "layers[].values[].before",
+        "layers[].values[].after",
         "norms",
         "norms[].layer",
         "norms[].norm",
