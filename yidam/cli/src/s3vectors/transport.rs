@@ -50,10 +50,11 @@ pub struct Client {
 
 impl Client {
     pub fn new(index: RemoteIndex, creds: Provider) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("yidam-s3vectors/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .context("building the HTTP client")?;
+        let http = crate::outbound::client(crate::outbound::Options {
+            user_agent: Some(concat!("yidam-s3vectors/", env!("CARGO_PKG_VERSION"))),
+            ..Default::default()
+        })
+        .context("building the HTTP client")?;
         Ok(Self {
             index,
             creds,

@@ -144,6 +144,19 @@ mod warehouse;
 #[path = "../tests/common/golden.rs"]
 mod golden;
 
+/// The one outbound HTTP client constructor (#2212): the TLS provider and root store every
+/// connection shares. Compiled for exactly the features that pull `reqwest`, which are the ones
+/// that pull `tokio` below.
+#[cfg(any(
+    feature = "tonpa",
+    feature = "vault-s3",
+    feature = "s3-vectors",
+    feature = "catalog-fetch",
+    feature = "serve-http",
+    feature = "github-app",
+))]
+pub mod outbound;
+
 /// The one tokio runtime (#930). Compiled for exactly the features that pull `tokio` —
 /// `tests/gates/light_build.rs` derives that set from Cargo.toml and holds this list to it.
 #[cfg(any(

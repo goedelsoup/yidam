@@ -348,10 +348,11 @@ fn mint(app: &App, repo: &Repo) -> Result<Token> {
         .as_secs();
     let jwt = sign::jwt(app.id, now, &pem)?;
     crate::runtime::block_on(async {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("yidam-cluster/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .context("building HTTP client")?;
+        let client = crate::outbound::client(crate::outbound::Options {
+            user_agent: Some(concat!("yidam-cluster/", env!("CARGO_PKG_VERSION"))),
+            ..Default::default()
+        })
+        .context("building HTTP client")?;
         let send = |req: reqwest::RequestBuilder| {
             req.bearer_auth(&jwt)
                 .header("Accept", "application/vnd.github+json")

@@ -334,11 +334,12 @@ impl Verifier {
     /// Fetch the key set and refuse to start without one: a server that started with no keys
     /// would answer every caller 401, and look exactly like a server whose callers are wrong.
     pub(crate) fn start(settings: Settings) -> Result<Self> {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("yidam-serve/", env!("CARGO_PKG_VERSION")))
-            .timeout(FETCH_TIMEOUT)
-            .build()
-            .context("building HTTP client")?;
+        let client = crate::outbound::client(crate::outbound::Options {
+            user_agent: Some(concat!("yidam-serve/", env!("CARGO_PKG_VERSION"))),
+            timeout: Some(FETCH_TIMEOUT),
+            ..Default::default()
+        })
+        .context("building HTTP client")?;
         let keys = crate::runtime::block_on(fetch(&client, &settings.jwks_uri))?;
         Self::with_keys(settings, keys, client)
     }
@@ -568,7 +569,12 @@ pub(crate) mod tests {
 
     pub(crate) fn verifier(signer: &Signer) -> Verifier {
         let keys = parse_jwks(&json!({"keys": [signer.jwk()]}));
-        Verifier::with_keys(settings(), keys, reqwest::Client::new()).unwrap()
+        Verifier::with_keys(
+            settings(),
+            keys,
+            crate::outbound::client(Default::default()).unwrap(),
+        )
+        .unwrap()
     }
 
     fn with(claims: &[(&str, Value)]) -> Value {
@@ -755,9 +761,13 @@ pub(crate) mod tests {
 
     #[test]
     fn a_key_set_with_no_usable_key_refuses_to_start() {
-        let err = Verifier::with_keys(settings(), HashMap::new(), reqwest::Client::new())
-            .unwrap_err()
-            .to_string();
+        let err = Verifier::with_keys(
+            settings(),
+            HashMap::new(),
+            crate::outbound::client(Default::default()).unwrap(),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(err.contains("no signing key"), "{err}");
     }
 
