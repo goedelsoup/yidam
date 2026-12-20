@@ -1184,7 +1184,7 @@
         "carried": {
           "type": "integer",
           "minimum": 0,
-          "description": "Nodes bound at both commits under one path."
+          "description": "Nodes bound at both commits, the moved ones included."
         },
         "unresolved_moves": {
           "type": "array",

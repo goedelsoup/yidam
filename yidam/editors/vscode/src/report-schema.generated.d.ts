@@ -3452,7 +3452,7 @@ export interface IntersectDiffNodes {
     to: string;
   }[];
   /**
-   * Nodes bound at both commits under one path.
+   * Nodes bound at both commits, the moved ones included.
    */
   carried: number;
   /**

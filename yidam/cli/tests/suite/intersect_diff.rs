@@ -278,7 +278,8 @@ fn a_rename_is_one_moved_row_and_without_its_line_two() {
     );
     assert!(rows(&report, "entered").is_empty(), "{report:#}");
     assert!(rows(&report, "left").is_empty(), "{report:#}");
-    assert_eq!(carried(&report), 2);
+    // The moved node is carried too: `motion`, `deed`, and the brief under its new name.
+    assert_eq!(carried(&report), 3);
     let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
     assert!(
         text.contains("  moved    filing/brief -> filing/summary"),

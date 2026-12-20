@@ -103,7 +103,7 @@ pub struct NodeChange {
     pub entered: Vec<Entered>,
     pub left: Vec<Left>,
     pub moved: Vec<Moved>,
-    /// Nodes bound at both states under one path.
+    /// Nodes bound at both states, the moved ones included (RFC-0085 §5).
     pub carried: usize,
     /// Each `moved-from:` on a node that entered this layer, which pairs nothing.
     pub unresolved_moves: Vec<UnresolvedMove>,
@@ -420,9 +420,8 @@ pub(crate) fn node_change(
     for node in at_head {
         match identity.base_of(node) {
             Some(before) if at_base.contains(before) => {
-                if before == node {
-                    change.carried += 1;
-                } else {
+                change.carried += 1;
+                if before != node {
                     change.moved.push(Moved {
                         from: before.to_string(),
                         to: node.clone(),
@@ -607,5 +606,6 @@ mod tests {
             (change.moved[0].from.as_str(), change.moved[0].to.as_str()),
             ("a/old", "a/new")
         );
+        assert_eq!(change.carried, 1, "a moved node is carried too");
     }
 }
