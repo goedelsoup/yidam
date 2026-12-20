@@ -10,8 +10,8 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 169,
-    "of": 560,
+    "covered": 171,
+    "of": 576,
     "rows": [
       {
         "name": "agents-index",
@@ -39,6 +39,10 @@
       },
       {
         "name": "check-diff",
+        "cells": "-------x"
+      },
+      {
+        "name": "claims",
         "cells": "-------x"
       },
       {
@@ -259,6 +263,10 @@
       },
       {
         "name": "serve",
+        "cells": "-------x"
+      },
+      {
+        "name": "show",
         "cells": "-------x"
       },
       {
