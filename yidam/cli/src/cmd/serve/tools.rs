@@ -1669,23 +1669,69 @@ fn neighbors(state: &ServerState, args: &Value) -> Result<Value, String> {
 /// Core rather than optional so a tools-only server is first-class — one with no MCP
 /// resource channel at all should still be able to answer "what is in this corpus" without
 /// its callers learning a second access pattern.
+///
+/// **Bounded, as every other list is (#2449).** `limit` (default [`LIST_LIMIT`]) and `offset`
+/// page through the matching nodes in corpus order, which the walk sorts, so a page read twice
+/// against one commit is the same page. `total` is the count before either, and `next_offset`
+/// is where the next page starts, or null on the last one: a caller told `here are 50 of 212`
+/// can ask for the rest, and one told `here are 50` cannot know to.
+///
+/// **A description is its first paragraph unless `descriptions: "whole"` asks for all of it.**
+/// The list answers *what is in this corpus*, and `get_node` serves a node whole. The cut is
+/// at the author's own boundary, the first blank line, and the paragraph's hard wraps are
+/// folded to one line, so a claim tag closing that paragraph stays with it.
 fn list_nodes(state: &ServerState, args: &Value) -> Value {
     let (class, resolved_from) = class_argument(state, args);
     let class = class.as_deref();
-    let nodes: Vec<Value> = state
+    let limit = args["limit"].as_u64().map_or(LIST_LIMIT, |n| n as usize);
+    let offset = args["offset"].as_u64().map_or(0, |n| n as usize);
+    let whole = args["descriptions"].as_str() == Some("whole");
+    let matching: Vec<&super::Node> = state
         .nodes
         .iter()
         .filter(|n| class.is_none_or(|c| n.class == c))
+        .collect();
+    let total = matching.len();
+    let nodes: Vec<Value> = matching
+        .iter()
+        .skip(offset)
+        .take(limit)
         .map(|n| {
             json!({
                 "id": n.id,
                 "class": n.class,
                 "label": n.label,
-                "description": n.description,
+                "description": if whole {
+                    n.description.clone()
+                } else {
+                    first_paragraph(&n.description)
+                },
             })
         })
         .collect();
-    json!({"nodes": nodes, "class_resolved_from": resolved_from})
+    let returned = nodes.len();
+    let next = offset.saturating_add(returned);
+    json!({
+        "nodes": nodes,
+        "returned": returned,
+        "total": total,
+        "next_offset": (next < total).then_some(next),
+        "class_resolved_from": resolved_from,
+    })
+}
+
+/// How many nodes `list_nodes` returns when no `limit` is given, as `claims` and `query` do.
+const LIST_LIMIT: usize = 50;
+
+/// A description's first paragraph, its line breaks folded to single spaces.
+fn first_paragraph(description: &str) -> String {
+    description
+        .trim()
+        .lines()
+        .map(str::trim)
+        .take_while(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A filtering tool's `class` argument, resolved (RFC-0076 §5): the class to filter by, and
@@ -4107,6 +4153,73 @@ mod tests {
         let by_name = call_ok(&mut state, "claims", json!({"class": "concept"}));
         assert_eq!(claims["claims"], by_name["claims"]);
         assert!(by_name["class_resolved_from"].is_null());
+    }
+
+    /// #2449: a page of `limit` from `offset`, with the count before either and where the next
+    /// page starts. `test_state` holds two concept nodes.
+    #[test]
+    fn list_nodes_pages_and_counts_what_it_did_not_return() {
+        let mut state = test_state();
+        let first = call_ok(&mut state, "list_nodes", json!({"limit": 1}));
+        assert_eq!(first["nodes"].as_array().unwrap().len(), 1, "{first}");
+        assert_eq!(
+            (&first["returned"], &first["total"], &first["next_offset"]),
+            (&json!(1), &json!(2), &json!(1)),
+            "{first}"
+        );
+        let rest = call_ok(&mut state, "list_nodes", json!({"limit": 1, "offset": 1}));
+        assert!(rest["next_offset"].is_null(), "the last page: {rest}");
+        assert_ne!(first["nodes"][0]["id"], rest["nodes"][0]["id"]);
+
+        let every = call_ok(&mut state, "list_nodes", json!({}));
+        let ids = |v: &Value| {
+            v["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n["id"].clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(&every),
+            [ids(&first), ids(&rest)].concat(),
+            "pages in corpus order"
+        );
+
+        let past = call_ok(&mut state, "list_nodes", json!({"offset": 9}));
+        assert_eq!((&past["returned"], &past["total"]), (&json!(0), &json!(2)));
+        assert!(past["next_offset"].is_null(), "{past}");
+        let count = call_ok(&mut state, "list_nodes", json!({"limit": 0}));
+        assert_eq!(
+            (&count["returned"], &count["next_offset"]),
+            (&json!(0), &json!(0)),
+            "{count}"
+        );
+    }
+
+    /// #2449: a description is its first paragraph, folded to one line, unless the caller asks
+    /// for the whole of it.
+    #[test]
+    fn list_nodes_cuts_a_description_to_its_first_paragraph() {
+        let mut state = test_state();
+        let whole = "A graph of knowledge\n  nodes and edges. [verified]\n\nA second paragraph.\n";
+        state.nodes[0].description = whole.to_string();
+        let id = state.nodes[0].id.clone();
+        let of = |v: &Value| {
+            v["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|n| n["id"] == id.as_str())
+                .unwrap()["description"]
+                .clone()
+        };
+        let cut = call_ok(&mut state, "list_nodes", json!({}));
+        assert_eq!(of(&cut), "A graph of knowledge nodes and edges. [verified]");
+        let asked = call_ok(&mut state, "list_nodes", json!({"descriptions": "whole"}));
+        assert_eq!(of(&asked), whole);
+        let refused = call(&mut state, "list_nodes", &json!({"descriptions": "all"}));
+        assert_eq!(refused["isError"], true, "the enum holds: {refused}");
     }
 
     #[test]

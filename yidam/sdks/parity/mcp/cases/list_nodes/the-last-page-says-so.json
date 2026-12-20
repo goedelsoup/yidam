@@ -1,0 +1,9 @@
+{
+  "tool": "list_nodes",
+  "why": "The last page says it is the last: `next_offset` is null once `offset + returned` reaches `total`, so a caller paging by it stops without one more empty call (contract 0.55.0, #2449).",
+  "call": { "limit": 2, "offset": 2 },
+  "expect": {
+    "count": { "nodes": 2 },
+    "equals": { "returned": 2, "total": 4, "next_offset": null }
+  }
+}
