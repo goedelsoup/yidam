@@ -51,6 +51,8 @@ rather than guess. The plugin carries no binary, so install the CLI first. Witho
 `claude mcp add yidam -- yidam serve --mcp` registers the server alone, and
 [Connecting an agent](https://goedelsoup.github.io/yidam/mcp-server/) covers every other client.
 
+MCP Registry name: `mcp-name: io.github.goedelsoup/yidam`
+
 A session then reads like this, in lines cut from the transcript one of this repository's
 tests prints. `~` is a call the agent makes, `$` a command a person runs, `…` a cut.
 

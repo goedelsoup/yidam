@@ -77,6 +77,7 @@ mod recorded_output;
 mod repo_walks;
 mod root_decisions;
 mod scaffolded_config;
+mod server_json;
 mod spec_asset;
 mod symbol_pins;
 mod template_pin;

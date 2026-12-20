@@ -1,0 +1,34 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.goedelsoup/yidam",
+  "title": "Yidam",
+  "description": "Search, read and walk the graph of a git-backed yidam knowledge corpus over stdio.",
+  "repository": {
+    "url": "https://github.com/goedelsoup/yidam",
+    "source": "github",
+    "subfolder": "yidam/cli"
+  },
+  "websiteUrl": "https://goedelsoup.github.io/yidam/mcp-server/",
+  "version": "0.31.0",
+  "packages": [
+    {
+      "registryType": "cargo",
+      "registryBaseUrl": "https://crates.io",
+      "identifier": "yidam",
+      "version": "0.31.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        },
+        {
+          "type": "positional",
+          "value": "--mcp"
+        }
+      ]
+    }
+  ]
+}

@@ -74,6 +74,7 @@ pub const NOT_INHERITED: &[&str] = &[
     "render-manifest.sh",
     "rust-toolchain.toml",
     "scripts",
+    "server.json",
 ];
 
 /// What makes a directory the template lives in `paths.rs`, beside the refusal that also asks

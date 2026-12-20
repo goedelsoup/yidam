@@ -126,6 +126,20 @@ if [ -n "$MANIFEST" ]; then
   fi
 fi
 
+# ── the registry description must name the same version ─────────────────────
+#
+# `server.json` is what the MCP registry is told about `yidam serve --mcp`, and the cli
+# tag publishes it (publish-crates.yml, job `registry`). Its version is not read from the
+# manifest at publish time, so a release cut with it behind announces the previous version.
+# `server_json.rs` fails the same disagreement on every pull request; this is the copy
+# that stands in front of the tag.
+if [ "$LAYER" = "cli" ] && [ -f server.json ]; then
+  listed=$(sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' server.json | head -1)
+  if [ "$listed" != "$VERSION" ]; then
+    refuse server-json-version "server.json declares '$listed', you asked for '$VERSION'; the MCP registry would be told the old version"
+  fi
+fi
+
 # ── an upgrade note still staged is one nobody filed ─────────────────────────
 #
 # `docs/upgrading.md` carries the sentence a version number cannot: your working
