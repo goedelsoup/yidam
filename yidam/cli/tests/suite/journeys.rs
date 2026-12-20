@@ -1000,12 +1000,12 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
     });
     let put_public = j.yidam_env_in(
         &a,
-        &[("YIDAM_VAULT_CACHE", &cache_a)],
+        &[("YIDAM_CACHE_DIR", &cache_a)],
         &["vault", "put", public.to_str().unwrap()],
     );
     let put_memo = j.yidam_env_in(
         &a,
-        &[("YIDAM_VAULT_CACHE", &cache_a)],
+        &[("YIDAM_CACHE_DIR", &cache_a)],
         &["vault", "put", memo.to_str().unwrap()],
     );
     j.expect(
@@ -1062,7 +1062,7 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
     // ── A pushes: what the record licenses, and nothing else ─────────────────────────────
     let dry = j.yidam_env_in(
         &a,
-        &[("YIDAM_VAULT_CACHE", &cache_a)],
+        &[("YIDAM_CACHE_DIR", &cache_a)],
         &["vault", "push", "--dry-run"],
     );
     j.expect(
@@ -1073,7 +1073,7 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
     );
     j.expect(!vault.exists(), "a dry run sends nothing");
 
-    let push = j.yidam_env_in(&a, &[("YIDAM_VAULT_CACHE", &cache_a)], &["vault", "push"]);
+    let push = j.yidam_env_in(&a, &[("YIDAM_CACHE_DIR", &cache_a)], &["vault", "push"]);
     j.expect(
         push.code == 0 && push.said().contains(&format!("sent {d_public}")),
         "the licensed document is sent",
@@ -1101,14 +1101,14 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
         b.join(".yidam/catalog/edgar-filings.md").is_file(),
         "B has the corpus",
     );
-    let empty = j.yidam_env_in(&b, &[("YIDAM_VAULT_CACHE", &cache_b)], &["vault", "verify"]);
+    let empty = j.yidam_env_in(&b, &[("YIDAM_CACHE_DIR", &cache_b)], &["vault", "verify"]);
     j.expect(
         empty.code == 0 && empty.said().contains("Nothing cached"),
         "B's cache starts empty",
     );
     let placed = j.yidam_env_in(
         &b,
-        &[("YIDAM_VAULT_CACHE", &cache_b)],
+        &[("YIDAM_CACHE_DIR", &cache_b)],
         &["vault", "materialize"],
     );
     j.expect(
@@ -1117,7 +1117,7 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
     );
 
     // ── B pulls, verifies and materializes ───────────────────────────────────────────────
-    let pull = j.yidam_env_in(&b, &[("YIDAM_VAULT_CACHE", &cache_b)], &["vault", "pull"]);
+    let pull = j.yidam_env_in(&b, &[("YIDAM_CACHE_DIR", &cache_b)], &["vault", "pull"]);
     j.expect(
         pull.said().contains(&format!("fetched {d_public}")) && pull.said().contains("1 fetched"),
         "the pushed document is fetched",
@@ -1131,14 +1131,14 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
         in_store(&cache_b, &d_public) && !in_store(&cache_b, &d_memo),
         "B's cache holds the one that crossed",
     );
-    let verify = j.yidam_env_in(&b, &[("YIDAM_VAULT_CACHE", &cache_b)], &["vault", "verify"]);
+    let verify = j.yidam_env_in(&b, &[("YIDAM_CACHE_DIR", &cache_b)], &["vault", "verify"]);
     j.expect(
         verify.code == 0 && verify.said().contains("All intact"),
         "what B fetched hashes to the name it is filed under",
     );
     let placed = j.yidam_env_in(
         &b,
-        &[("YIDAM_VAULT_CACHE", &cache_b)],
+        &[("YIDAM_CACHE_DIR", &cache_b)],
         &["vault", "materialize"],
     );
     j.expect(
@@ -1161,7 +1161,7 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
     j.act("damage B's cached copy", |_| {
         std::fs::write(&cached_b, "tampered\n").unwrap();
     });
-    let bad = j.yidam_env_in(&b, &[("YIDAM_VAULT_CACHE", &cache_b)], &["vault", "verify"]);
+    let bad = j.yidam_env_in(&b, &[("YIDAM_CACHE_DIR", &cache_b)], &["vault", "verify"]);
     j.expect(
         bad.code != 0 && bad.said().contains("hashes to") && bad.said().contains(&d_public),
         "verify names the artifact whose bytes no longer match",
@@ -1169,8 +1169,8 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
     j.act("delete the damaged copy", |_| {
         std::fs::remove_file(&cached_b).unwrap();
     });
-    j.yidam_env_in(&b, &[("YIDAM_VAULT_CACHE", &cache_b)], &["vault", "pull"]);
-    let again = j.yidam_env_in(&b, &[("YIDAM_VAULT_CACHE", &cache_b)], &["vault", "verify"]);
+    j.yidam_env_in(&b, &[("YIDAM_CACHE_DIR", &cache_b)], &["vault", "pull"]);
+    let again = j.yidam_env_in(&b, &[("YIDAM_CACHE_DIR", &cache_b)], &["vault", "verify"]);
     j.expect(
         again.code == 0 && again.said().contains("All intact"),
         "a pull fetches the deleted copy again and it verifies",

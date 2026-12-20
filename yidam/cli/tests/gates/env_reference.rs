@@ -433,8 +433,8 @@ fn the_scans_see_each_spelling_and_skip_comments() {
     for (lang, line, want) in [
         (
             "rust",
-            r#"std::env::var("YIDAM_S3_TEST").is_err()"#,
-            &["YIDAM_S3_TEST"][..],
+            r#"std::env::var("YIDAM_TEST_S3").is_err()"#,
+            &["YIDAM_TEST_S3"][..],
         ),
         (
             "rust",
@@ -481,7 +481,7 @@ fn the_scans_see_each_spelling_and_skip_comments() {
         as_documented("YIDAM_VAULT_LICENSED_SOURCES_ACCESS_KEY_ID"),
         "YIDAM_VAULT_<NAME>_ACCESS_KEY_ID"
     );
-    assert_eq!(as_documented("YIDAM_VAULT_CACHE"), "YIDAM_VAULT_CACHE");
+    assert_eq!(as_documented("YIDAM_CACHE_DIR"), "YIDAM_CACHE_DIR");
     assert_eq!(
         as_documented("YIDAM_INDEX_ROLE_ARN"),
         "YIDAM_INDEX_ROLE_ARN"

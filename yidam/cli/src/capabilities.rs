@@ -824,7 +824,8 @@ const CONTRACT_NAMES: &[&str] = &[
     env::ELECTOR_POSITION.name,
     env::ELECTOR_MODEL.name,
     env::ELECTOR_MODEL_VERSION.name,
-    env::ELECTOR_CONFIG.name,
+    env::ELECTOR_CONFIG_DIGEST.name,
+    env::OLD_ELECTOR_CONFIG,
 ];
 
 /// The rules a `pass_env` list satisfies, for a capability and for an elector alike (RFC-0082).

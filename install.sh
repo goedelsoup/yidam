@@ -118,6 +118,12 @@ fi
 # was. `YIDAM_VERSION=cli/v1.2.3` skips the call entirely and is the answer for anyone the
 # throttle keeps catching.
 tag="${YIDAM_VERSION:-}"
+# A tag or a bare version: `cli/v1.2.3`, `v1.2.3` and `1.2.3` name one release (#2247).
+case "$tag" in
+  "" | cli/v*) ;;
+  v[0-9]*) tag="cli/$tag" ;;
+  [0-9]*) tag="cli/v$tag" ;;
+esac
 if [ -z "$tag" ]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT

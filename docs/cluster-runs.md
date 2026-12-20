@@ -351,6 +351,9 @@ kubectl set env deployment/yidam-streamflow-serve YIDAM_SERVE_BUNDLE=sha256:<dig
 kubectl scale deployment/yidam-streamflow-serve --replicas=1 -n <namespace>
 ```
 
+`YIDAM_SERVE_BUNDLE` is a Kubernetes placeholder, not a yidam variable.
+The container's arguments hand it to `--bundle` as `$(YIDAM_SERVE_BUNDLE)`, and yidam never reads it.
+
 The pod carries the corpus label, so the corpus's egress policy holds it to DNS. Put TLS and a
 token in front of it before it leaves the cluster; see
 [A bearer token](mcp-server.md#a-bearer-token). An `s3://` corpus patches its `--vault-url` and
@@ -576,7 +579,7 @@ A receipt is on the ref.
 ## Checked on a real cluster
 
 `mise run cluster-e2e` runs streamflow and cloud-inventory on kind, under Calico or Cilium, Argo Workflows 4.1 and Argo Events 1.9.
-`CNI=calico` is the default, and `CNI=cilium` runs the same checks under Cilium. CI runs both.
+`YIDAM_E2E_CNI=calico` is the default, and `YIDAM_E2E_CNI=cilium` runs the same checks under Cilium. CI runs both.
 It needs Docker, and builds the image from the checkout. The script is
 [run.sh](../yidam/cluster/e2e/run.sh). It runs under bash 3.2, the one macOS ships, as well as
 under bash 5.

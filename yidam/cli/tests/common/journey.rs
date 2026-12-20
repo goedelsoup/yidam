@@ -265,7 +265,7 @@ impl Journey {
     /// Run the binary in `dir` with `env` added to its environment, and record it.
     ///
     /// For the one thing a second repository on the same machine needs of the environment: its
-    /// own `YIDAM_VAULT_CACHE`. Two clones sharing a vault share a machine's cache unless one
+    /// own `YIDAM_CACHE_DIR`. Two clones sharing a vault share a machine's cache unless one
     /// says otherwise, and a pull into a cache the first clone already filled fetches nothing.
     pub fn yidam_env_in(&mut self, dir: &Path, env: &[(&str, &Path)], args: &[&str]) -> Run {
         let t = Instant::now();
@@ -532,7 +532,10 @@ impl Drop for Journey {
             // Asked for by name: the whole transcript of a journey that passed, for the one
             // that is meant to be read (#2143's MCP session, which #2098 wants as a README
             // block). Off by default, so a passing run still prints one line.
-            if std::env::var_os("YIDAM_JOURNEY_TRANSCRIPT").is_some() {
+            if super::flag(
+                "YIDAM_JOURNEY_TRANSCRIPT",
+                std::env::var("YIDAM_JOURNEY_TRANSCRIPT").ok(),
+            ) {
                 println!("{}", self.transcript());
             }
         }

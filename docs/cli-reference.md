@@ -947,7 +947,7 @@ pass_env = ["ANTHROPIC_API_KEY"]     # optional: variables it is handed, hashed 
 A row must already record the model, version and config hash. A seat whose row does not is refused, and the report gives the hash to record.
 A human seat is refused.
 
-The elector runs in a scratch tree with `$YIDAM_SEAT`, `$YIDAM_QUESTION`, `$YIDAM_POSITION`, `$YIDAM_MODEL`, `$YIDAM_MODEL_VERSION` and `$YIDAM_CONFIG` set.
+The elector runs in a scratch tree with `$YIDAM_SEAT`, `$YIDAM_QUESTION`, `$YIDAM_POSITION`, `$YIDAM_MODEL`, `$YIDAM_MODEL_VERSION` and `$YIDAM_CONFIG_DIGEST` set.
 It gets the same base environment as a step, plus the names in its `pass_env`, and nothing else.
 It may write `.yidam/sangha/positions/<name>-<question>.md` and its commitments file, and nothing else.
 
@@ -1835,7 +1835,7 @@ drift from them. An entry used to keep a second copy under `used-by:`, and that 
 commands became the `catalog` group.
 
 Every artifact is named by the SHA-256 of its bytes, in lowercase hex. The cache is
-**machine-wide** — `$XDG_CACHE_HOME/yidam/vault`, or `YIDAM_VAULT_CACHE` — so two repositories
+**machine-wide** — `$XDG_CACHE_HOME/yidam/vault`, or `YIDAM_CACHE_DIR` — so two repositories
 citing the same source store it once. It is deliberately **not** partitioned by vault. A cache hit
 answers *do I have these bytes*, never *may I send them*.
 

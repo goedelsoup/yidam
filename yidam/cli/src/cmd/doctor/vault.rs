@@ -130,7 +130,7 @@ pub(super) fn check_vault(root: &Path, config: &crate::config::Config) -> Answer
         Err(e) => {
             return Answer::warn(
                 first_line(&e.to_string()),
-                Some("Set YIDAM_VAULT_CACHE to say where artifacts should live."),
+                Some("Set YIDAM_CACHE_DIR to say where artifacts should live."),
             )
         }
     };

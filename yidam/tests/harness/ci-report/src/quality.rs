@@ -846,7 +846,7 @@ mod tests {
           <failure message="left != right">panicked</failure>
         </testcase>
         <testcase name="declines" classname="yidam::b" time="0.1">
-          <system-out>YIDAM-SKIP: set YIDAM_S3_TEST=1</system-out>
+          <system-out>YIDAM-SKIP: set YIDAM_TEST_S3=1</system-out>
         </testcase>
       </testsuite></testsuites>"#;
 
@@ -878,7 +878,7 @@ mod tests {
         assert_eq!(b.tests[0].status, Status::Skipped);
         assert_eq!(
             b.tests[0].skip_reason.as_deref(),
-            Some("set YIDAM_S3_TEST=1"),
+            Some("set YIDAM_TEST_S3=1"),
             "the reason is the whole value of counting the skip"
         );
     }

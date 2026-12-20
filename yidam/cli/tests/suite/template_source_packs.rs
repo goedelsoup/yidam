@@ -329,7 +329,7 @@ fn one_doi_reaches_the_full_text_and_catalog_fetch_records_it() {
             .args(args)
             .env("YIDAM_CONTACT", "ops@example.org")
             .env("NO_PROXY", "127.0.0.1")
-            .env("YIDAM_VAULT_CACHE", &cache)
+            .env("YIDAM_CACHE_DIR", &cache)
             .env("GIT_AUTHOR_DATE", "@1700000000 +0000")
             .env("GIT_COMMITTER_DATE", "@1700000000 +0000")
             .output()

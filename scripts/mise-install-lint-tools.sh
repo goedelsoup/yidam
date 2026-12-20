@@ -26,12 +26,12 @@
 #
 # Environment, both for tests:
 #   MISE_DATA_DIR            where mise keeps `downloads` (mise's own variable)
-#   LINT_INSTALL_PAUSE       seconds between attempts; 5 by default
+#   YIDAM_LINT_INSTALL_PAUSE_SECS  seconds between attempts; 5 by default
 set -euo pipefail
 
 readonly ATTEMPTS=3
 readonly TASKS=(ts-typecheck py-lint sh-lint)
-pause="${LINT_INSTALL_PAUSE:-5}"
+pause="${YIDAM_LINT_INSTALL_PAUSE_SECS:-5}"
 data="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"
 
 if ! command -v jq >/dev/null 2>&1; then

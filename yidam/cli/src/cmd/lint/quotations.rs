@@ -275,7 +275,7 @@ fn load(cache: Option<&Cache>, artifact: &CatalogArtifact, hash: &ContentHash) -
 fn cached(cache: Option<&Cache>, hash: &ContentHash) -> Result<Vec<u8>, String> {
     let Some(cache) = cache else {
         return Err(
-            "cannot be looked for: this machine has no vault cache — set YIDAM_VAULT_CACHE"
+            "cannot be looked for: this machine has no vault cache — set YIDAM_CACHE_DIR"
                 .to_string(),
         );
     };

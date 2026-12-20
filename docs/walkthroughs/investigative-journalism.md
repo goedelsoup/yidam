@@ -164,7 +164,7 @@ to, and put an artifact in the local cache so there is something to push:
 export YIDAM_VAULT_SOURCES_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
 export YIDAM_VAULT_SOURCES_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
 # Scratch, so this section leaves nothing behind but a directory you can delete.
-export YIDAM_VAULT_CACHE=.vault-cache
+export YIDAM_CACHE_DIR=.vault-cache
 
 # One of the three artifacts the catalog names, taken into that cache. Nothing in this corpus
 # is real and neither is this: the bytes stand in for the filing, and `vault put` records

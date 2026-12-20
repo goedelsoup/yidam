@@ -75,22 +75,22 @@ impl Cache {
     /// `env` is passed rather than read for the reason above; production callers hand it
     /// [`Env::process`].
     ///
-    /// `YIDAM_VAULT_CACHE` wins outright. It exists for the case a shared cache is the wrong
+    /// `YIDAM_CACHE_DIR` wins outright. It exists for the case a shared cache is the wrong
     /// answer — a build agent with a scratch disk, or an operator who wants the bytes on an
     /// encrypted volume — and for tests. Nothing here validates that the path is writable:
     /// a cache that cannot be written reports that at the moment it is written, naming the
     /// path, which is more useful than a check at startup that has to guess what will be
     /// attempted.
     pub fn resolve(env: &Env) -> Result<Self> {
-        if let Some(explicit) = env.path(&env::VAULT_CACHE) {
+        if let Some(explicit) = env.path(&env::CACHE_DIR) {
             return Ok(Self::at(explicit));
         }
         let base = match env.path(&env::XDG_CACHE_HOME) {
             Some(x) => x,
             None => {
                 let home = env.path(&env::HOME).context(
-                    "cannot locate a cache directory: neither YIDAM_VAULT_CACHE, \
-                         XDG_CACHE_HOME nor HOME is set. Set YIDAM_VAULT_CACHE to say where \
+                    "cannot locate a cache directory: neither YIDAM_CACHE_DIR, \
+                         XDG_CACHE_HOME nor HOME is set. Set YIDAM_CACHE_DIR to say where \
                          vault artifacts should live.",
                 )?;
                 home.join(".cache")
@@ -422,12 +422,26 @@ mod tests {
     #[test]
     fn an_explicit_cache_directory_outranks_everything() {
         let c = Cache::resolve(&env(&[
-            ("YIDAM_VAULT_CACHE", "/scratch/vault"),
+            ("YIDAM_CACHE_DIR", "/scratch/vault"),
             ("XDG_CACHE_HOME", "/xdg"),
             ("HOME", "/home/x"),
         ]))
         .unwrap();
         assert_eq!(c.root(), Path::new("/scratch/vault"));
+    }
+
+    /// `YIDAM_VAULT_CACHE` answers until cli/v0.33.0, and the new name outranks it (#2247).
+    #[test]
+    fn the_old_name_still_places_the_cache_and_the_new_one_wins() {
+        let old = [("YIDAM_VAULT_CACHE", "/scratch/old"), ("HOME", "/home/x")];
+        let c = Cache::resolve(&env(&old)).unwrap();
+        assert_eq!(c.root(), Path::new("/scratch/old"));
+        let both = [
+            ("YIDAM_VAULT_CACHE", "/scratch/old"),
+            ("YIDAM_CACHE_DIR", "/scratch/new"),
+        ];
+        let c = Cache::resolve(&env(&both)).unwrap();
+        assert_eq!(c.root(), Path::new("/scratch/new"));
     }
 
     #[test]
@@ -445,7 +459,7 @@ mod tests {
     #[test]
     fn an_empty_variable_is_ignored_rather_than_used_as_a_path() {
         let c = Cache::resolve(&env(&[
-            ("YIDAM_VAULT_CACHE", "  "),
+            ("YIDAM_CACHE_DIR", "  "),
             ("XDG_CACHE_HOME", ""),
             ("HOME", "/home/x"),
         ]))
@@ -456,7 +470,7 @@ mod tests {
     #[test]
     fn with_nothing_in_the_environment_it_says_what_to_set() {
         let err = Cache::resolve(&env(&[])).unwrap_err().to_string();
-        assert!(err.contains("YIDAM_VAULT_CACHE"), "{err}");
+        assert!(err.contains("YIDAM_CACHE_DIR"), "{err}");
     }
 
     #[test]

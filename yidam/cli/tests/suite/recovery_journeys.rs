@@ -83,7 +83,7 @@ fn journey_smoke_a_damaged_cache_is_found_cleared_and_refilled() {
     let draft = holder.path().join("draft.txt");
     let filing = holder.path().join("filing.txt");
     let filing_text = "the filing as the corpus records it\n";
-    let env = [("YIDAM_VAULT_CACHE", cache.as_path())];
+    let env = [("YIDAM_CACHE_DIR", cache.as_path())];
 
     j.act("write a draft and the filing", |_| {
         std::fs::write(&draft, "an earlier draft of the filing\n").unwrap();

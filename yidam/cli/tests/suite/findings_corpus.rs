@@ -34,7 +34,7 @@
 //! 5. Each line of `branches.txt` is `<branch> <subject>`: the branch is created at the newest
 //!    commit with exactly that subject, or at `HEAD` when the subject is `HEAD`.
 //!
-//! A corpus with a `vault-cache/` is linted with `YIDAM_VAULT_CACHE` pointing at it.
+//! A corpus with a `vault-cache/` is linted with `YIDAM_CACHE_DIR` pointing at it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -231,7 +231,7 @@ fn lint(root: &Path) -> Value {
         .args(["lint", "--warn", "--commits", "--format", "json"]);
     let cache = root.join("vault-cache");
     if cache.is_dir() {
-        cmd.env("YIDAM_VAULT_CACHE", &cache);
+        cmd.env("YIDAM_CACHE_DIR", &cache);
     }
     common::Run::of(&mut cmd).json()
 }

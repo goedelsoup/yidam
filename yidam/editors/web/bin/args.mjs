@@ -34,7 +34,7 @@ export const DEFAULT_PORT = 8788
 
 export const USAGE = `usage: yidam-edit [--root DIR] [--port N] [--no-open]
 
-  --root DIR   The corpus to open. Defaults to the working directory.
+  --root DIR   The corpus to open. Defaults to $YIDAM_ROOT, else the working directory.
   --port N     Loopback port. Defaults to ${DEFAULT_PORT}.
   --no-open    Do not launch a browser.
 

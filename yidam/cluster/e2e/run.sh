@@ -39,13 +39,15 @@
 #
 # Environment:
 #
-#   CNI                  calico (default) or cilium: which CNI enforces the egress policy, and
+#   YIDAM_E2E_CNI        calico (default) or cilium: which CNI enforces the egress policy, and
 #                        so which `--flavour` of `yidam cluster network-policy` is applied
 #   YIDAM_E2E_IMAGE      an image already built from yidam/cluster/Dockerfile; built if unset
-#   YIDAM_E2E_KEEP=1     leave the cluster up afterwards, to look around
+#   YIDAM_E2E_KEEP=1     leave the cluster up afterwards, to look around (1/true, 0/false)
 #   YIDAM_E2E_ARTIFACTS  where to write diagnostics on failure (default: a temp dir)
 #   YIDAM_E2E_BREAK      a deliberate defect, to show the job can go red:
 #                          drop-git-read  submit the run without the git-read mount
+#   YIDAM_E2E_RUN_SECS   how long the run may take (default 1800)
+#   YIDAM_E2E_STALL_SECS how long the run may go without progress (default 180)
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -66,14 +68,14 @@ NS=yidam-e2e
 # `submit` and `REMOTE` follow it.
 CORPUS=streamflow
 SECOND=cloud-inventory
-CNI=${CNI:-calico}
+CNI=${YIDAM_E2E_CNI:-calico}
 # Under Cilium the remote is a container on kind's docker network, named by CoreDNS.
 GIT_CONTAINER=yidam-e2e-git
 case "$CNI" in
   calico) GIT_HOST=git.git-server.svc.cluster.local ;;
   cilium) GIT_HOST=git.e2e.test ;;
   *)
-    printf 'error: CNI=%s is not calico or cilium\n' "$CNI" >&2
+    printf 'error: YIDAM_E2E_CNI=%s is not calico or cilium\n' "$CNI" >&2
     exit 1
     ;;
 esac
@@ -81,9 +83,9 @@ remote_for() { printf 'git@%s:/srv/git/%s.git' "$GIT_HOST" "$1"; }
 REMOTE=$(remote_for "$CORPUS")
 VAULT_URL=file:///var/yidam/vault
 BREAK=${YIDAM_E2E_BREAK:-}
-RUN_TIMEOUT=${YIDAM_E2E_RUN_TIMEOUT:-1800}
+RUN_TIMEOUT=${YIDAM_E2E_RUN_SECS:-1800}
 # Longer than the controller takes to start the next pod, which is seconds.
-STALL_SECONDS=${YIDAM_E2E_STALL_SECONDS:-180}
+STALL_SECONDS=${YIDAM_E2E_STALL_SECS:-180}
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/yidam-e2e.XXXXXX")
 ARTIFACTS=${YIDAM_E2E_ARTIFACTS:-$WORK/artifacts}
@@ -100,6 +102,12 @@ die() {
   printf 'error: %s\n' "$*" >&2
   exit 1
 }
+
+case "${YIDAM_E2E_KEEP:-}" in
+  "" | 0 | false) KEEP=0 ;;
+  1 | true) KEEP=1 ;;
+  *) die "YIDAM_E2E_KEEP=${YIDAM_E2E_KEEP} is not 1, true, 0 or false" ;;
+esac
 
 case "$BREAK" in
   "" | drop-git-read) ;;
@@ -134,7 +142,7 @@ finish() {
   if [ "$status" -ne 0 ]; then
     diagnose
   fi
-  if [ "${YIDAM_E2E_KEEP:-}" = 1 ]; then
+  if [ "$KEEP" = 1 ]; then
     echo "kept: kind cluster $CLUSTER, work dir $WORK"
   else
     kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true

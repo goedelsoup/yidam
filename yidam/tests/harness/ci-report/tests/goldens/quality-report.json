@@ -47,13 +47,13 @@
           },
           {
             "kind": "gated",
-            "reason": "set YIDAM_S3_TEST=1 and run a MinIO on http://127.0.0.1:9000",
+            "reason": "set YIDAM_TEST_S3=1 and run a MinIO on http://127.0.0.1:9000",
             "suite": "yidam::vault_s3",
             "test": "a_missing_object_is_not_an_empty_one"
           },
           {
             "kind": "gated",
-            "reason": "set YIDAM_S3_TEST=1 and run a MinIO on http://127.0.0.1:9000",
+            "reason": "set YIDAM_TEST_S3=1 and run a MinIO on http://127.0.0.1:9000",
             "suite": "yidam::vault_s3",
             "test": "a_round_trip_through_the_bucket"
           }
@@ -115,14 +115,14 @@
                 "failure": null,
                 "name": "a_missing_object_is_not_an_empty_one",
                 "seconds": 0.001,
-                "skip_reason": "set YIDAM_S3_TEST=1 and run a MinIO on http://127.0.0.1:9000",
+                "skip_reason": "set YIDAM_TEST_S3=1 and run a MinIO on http://127.0.0.1:9000",
                 "status": "skipped"
               },
               {
                 "failure": null,
                 "name": "a_round_trip_through_the_bucket",
                 "seconds": 0.002,
-                "skip_reason": "set YIDAM_S3_TEST=1 and run a MinIO on http://127.0.0.1:9000",
+                "skip_reason": "set YIDAM_TEST_S3=1 and run a MinIO on http://127.0.0.1:9000",
                 "status": "skipped"
               }
             ],

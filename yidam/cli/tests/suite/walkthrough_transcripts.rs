@@ -283,7 +283,7 @@ fn run_setup(ex: &Example, script: &str, base: &[(String, String)]) -> Vec<(Stri
 ///
 /// The shell starts in the environment `common::yidam()` gives the binary, because the
 /// `yidam vault put` a fence runs is this build and inherits the shell's (#1638): an exported
-/// `YIDAM_VAULT_CACHE` would otherwise take the artifact. On top of that environment it gets
+/// `YIDAM_CACHE_DIR` would otherwise take the artifact. On top of that environment it gets
 /// only the page's own exports so far (`base`), `TMPDIR` for the reason above, and `PATH`.
 fn run_setup_from(
     dir: &Path,
@@ -535,7 +535,7 @@ fn every_walkthrough_transcript_is_still_the_output() {
         // person running the tests happens to have fetched. `vault push --dry-run` reports on
         // what is cached, which would make the page's output a property of the machine.
         let mut env: Vec<(String, String)> = vec![(
-            "YIDAM_VAULT_CACHE".to_string(),
+            "YIDAM_CACHE_DIR".to_string(),
             // Relative, and the same value the journalism page exports: resolved against the
             // corpus it runs in, so it is inside the temp tree, and printed by `vault list`
             // as written rather than as an absolute path no page could have recorded.
@@ -647,7 +647,7 @@ fn every_walkthrough_transcript_is_still_the_output() {
 /// A setup fence's `yidam` sees nothing the suite exports that the page did not (#1638).
 ///
 /// The suite's environment is planted through `ambient` rather than exported, so this holds
-/// on any shell. `YIDAM_VAULT_CACHE` is planted because it is the one variable `vault put`
+/// on any shell. `YIDAM_CACHE_DIR` is planted because it is the one variable `vault put`
 /// reads that the binary then makes visible, by writing there; the page under test exports its
 /// own, so the transcripts above cannot tell. `XDG_CACHE_HOME`, given as the page's own, is
 /// where the cache falls back to without it, which shows the binary did run and write.
@@ -657,7 +657,7 @@ fn a_setup_fence_s_binary_does_not_see_the_suite_s_environment() {
     let planted = tempfile::tempdir().unwrap();
     let own = tempfile::tempdir().unwrap();
     let ambient = |k: &str| match k {
-        "YIDAM_VAULT_CACHE" => Some(planted.path().as_os_str().to_owned()),
+        "YIDAM_CACHE_DIR" => Some(planted.path().as_os_str().to_owned()),
         _ => std::env::var_os(k),
     };
     let base = [(

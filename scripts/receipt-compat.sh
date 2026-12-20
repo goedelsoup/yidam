@@ -13,6 +13,9 @@
 set -euo pipefail
 
 version="${YIDAM_PREVIOUS_VERSION:?set by the receipt-compat task in mise.toml}"
+# A tag or a bare version, as `YIDAM_VERSION` takes: `cli/v0.17.0`, `v0.17.0` or `0.17.0`.
+version="${version#cli/}"
+version="${version#v}"
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) target=x86_64-unknown-linux-gnu ;;

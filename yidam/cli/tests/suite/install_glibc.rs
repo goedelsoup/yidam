@@ -117,6 +117,10 @@ fn logged(log: &Path) -> Vec<String> {
 }
 
 fn install(os: &str, arch: &str, libc: Libc) -> Run {
+    install_version(os, arch, libc, "cli/v9.9.9")
+}
+
+fn install_version(os: &str, arch: &str, libc: Libc, version: &str) -> Run {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let root = dir.path();
     let bin = root.join("bin");
@@ -129,7 +133,7 @@ fn install(os: &str, arch: &str, libc: Libc) -> Run {
         .env("PATH", path)
         .env("HOME", root)
         .env("YIDAM_BIN_DIR", root.join("installed"))
-        .env("YIDAM_VERSION", "cli/v9.9.9")
+        .env("YIDAM_VERSION", version)
         .env_remove("YIDAM_REPO")
         .env_remove("GITHUB_TOKEN")
         .env_remove("GH_TOKEN")
@@ -204,6 +208,16 @@ fn glibc_2_35_to_2_38_gets_the_keyword_build_and_is_told_so() {
                 run.stdout
             );
         }
+    }
+}
+
+/// `YIDAM_VERSION` takes a bare version as well as a tag, as `YIDAM_PREVIOUS_VERSION` does
+/// (#2247).
+#[test]
+fn a_bare_version_names_the_same_release_as_its_tag() {
+    for version in ["9.9.9", "v9.9.9"] {
+        let run = install_version("Linux", "x86_64", Libc::Getconf("2.39"), version);
+        assert_picks(&run, "x86_64-unknown-linux-gnu", false, version);
     }
 }
 
