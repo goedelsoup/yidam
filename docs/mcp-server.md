@@ -917,7 +917,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.52.0",
+{"contract": "0.53.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
@@ -948,6 +948,12 @@ is in the contract, because a path on the server's machine is no repair a client
 `structuredContent` is the same value the text block renders, as JSON. The server sends both on
 every revision. A client on 2024-11-05 ignores them and reads the text, as it did before. An
 error carries no `structuredContent`, because the schema describes a result.
+
+**Every tool lists `annotations`** (contract 0.53.0). A client reads them to decide whether a call
+needs a person's approval. `readOnlyHint` is false on `propose` and `doubt`, and true on every
+other tool. Neither write is destructive, and a repeated call changes nothing. `openWorldHint` is
+true on `search_sources` and `resolve_source`, which ask a publisher's endpoint. A profile tool
+carries the hints of the tool it projects.
 
 `phases` and `sangha` are false and will stay false for this server. Both read live `ma/*` and
 `rigpa/*` refs. This one reads a built model on disk. `ontology` follows the corpus. A repository

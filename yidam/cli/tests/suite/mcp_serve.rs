@@ -592,6 +592,13 @@ fn every_corpus_the_contract_ships_answers_its_own_cases() {
                 output_schema(name),
                 "{corpus}: `{name}` lists an outputSchema other than the contract's"
             );
+            // And its `annotations` (contract 0.53.0, #2447): a client prompts for a call
+            // from these, so a server's own reading of what writes is not the contract's.
+            assert_eq!(
+                listed["annotations"],
+                frozen_tool(name)["annotations"],
+                "{corpus}: `{name}` lists annotations other than the contract's"
+            );
         }
         let validators = output_validators();
 
@@ -685,6 +692,61 @@ fn every_corpus_the_contract_ships_answers_its_own_cases() {
                 errors.join("\n")
             );
         }
+    }
+}
+
+/// The contract's entry for the tool named `name`.
+fn frozen_tool(name: &str) -> Value {
+    contract()["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == name)
+        .unwrap_or_else(|| panic!("the contract has no tool `{name}`"))
+        .clone()
+}
+
+/// Every tool states MCP's four behaviour hints, and each agrees with the tool's tier (#2447).
+///
+/// All four are stated because the protocol's defaults are the unsafe reading: an absent
+/// `readOnlyHint` is a possible write, and an absent `destructiveHint` a destructive one. The
+/// tiers are where a write and a publisher's endpoint already have to be declared, so a hint
+/// that disagrees with its tier is a mistake in one of the two: only an `act` tool may write,
+/// and only a `sources` tool reaches an open world. Nothing in the contract replaces what it
+/// finds, so no tool is destructive.
+#[test]
+fn every_tool_states_its_behaviour_hints() {
+    const HINTS: [&str; 4] = [
+        "readOnlyHint",
+        "destructiveHint",
+        "idempotentHint",
+        "openWorldHint",
+    ];
+    for tool in contract()["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        let tier = tool["tier"].as_str().unwrap();
+        let annotations = tool["annotations"]
+            .as_object()
+            .unwrap_or_else(|| panic!("`{name}` carries no annotations"));
+        let mut keys: Vec<&str> = annotations.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        let mut expected = HINTS.to_vec();
+        expected.sort_unstable();
+        assert_eq!(keys, expected, "`{name}` must state exactly the four hints");
+        let hint = |key: &str| {
+            annotations[key]
+                .as_bool()
+                .unwrap_or_else(|| panic!("`{name}`'s {key} is not a boolean"))
+        };
+        assert!(!hint("destructiveHint"), "`{name}` says it is destructive");
+        assert!(
+            hint("readOnlyHint") || tier == "act",
+            "`{name}` writes, and only the `act` tier may"
+        );
+        assert!(
+            !hint("openWorldHint") || tier == "sources",
+            "`{name}` reaches an open world, and only the `sources` tier does"
+        );
     }
 }
 

@@ -117,6 +117,17 @@ fn every_profile_case_answers_its_own_contract() {
             let entry = &profile_entry()["tools"][name];
             assert_eq!(tool["description"], entry["description"], "{name}");
             assert_eq!(tool["inputSchema"], entry["inputSchema"], "{name}");
+            // A profile renders a tool and adds no behaviour to it, so it carries the
+            // projected tool's hints and is read-only (contract 0.53.0, #2447).
+            let projected = contract()["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == entry["projects"])
+                .unwrap()["annotations"]
+                .clone();
+            assert_eq!(tool["annotations"], projected, "{name}");
+            assert_eq!(tool["annotations"]["readOnlyHint"], true, "{name}");
             let schema = &tool["outputSchema"];
             assert_eq!(schema["type"], "object", "{name}: {schema}");
             if entry["projects"] == "retrieve" {
