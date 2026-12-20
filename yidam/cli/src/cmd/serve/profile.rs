@@ -423,6 +423,16 @@ fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, 
     if let Some(notice) = id.strip_prefix(NOTICE) {
         return fetch_notice(state, profile, id, notice);
     }
+    // Refused in this profile's words: `get_node`'s would send the caller to `retrieve` and
+    // `list_nodes`, which this profile refuses, and to dependency ids `search` never lists.
+    if tools::find_any_node(state, id).is_none() {
+        return Err(tools::unknown_node(
+            state,
+            id,
+            false,
+            "the id `search` returns",
+        ));
+    }
     let node = tools::get_node(state, &json!({"id": id}))?;
     let text = [&node["description"], &node["content"]]
         .iter()
@@ -527,6 +537,24 @@ mod tests {
             name: ProfileName::Openai,
             base: "http://localhost:8787".into(),
         }
+    }
+
+    /// `fetch` refuses an unknown id in its own profile's words: it names `search`, never a
+    /// canonical tool the profile refuses, and never a dependency id `search` does not list.
+    #[test]
+    fn fetch_refuses_an_unknown_id_in_the_profile_vocabulary() {
+        let state = crate::cmd::serve::tests::test_state();
+        let refused = |id: &str| fetch(&state, &openai(), &json!({ "id": id })).unwrap_err();
+        assert_eq!(
+            refused("nothing/here"),
+            "unknown-node: `nothing/here` names no node in this corpus — write it as \
+             `class/name`, the id `search` returns"
+        );
+        assert_eq!(
+            refused("knowledge-graph"),
+            "unknown-node: `knowledge-graph` names no node in this corpus — an id is \
+             `class/name`, and `concept/knowledge-graph` is the one node named `knowledge-graph`"
+        );
     }
 
     #[test]

@@ -619,7 +619,9 @@ pub(super) fn find_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a supe
 /// near miss or the nodes a bare name belongs to; failing both, the form an id takes. `deps`
 /// says whether an installed dependency's qualified ids are candidates: `get_node` reads one,
 /// and `neighbors` refuses to walk one, so offering one there would be offering a refusal.
-fn unknown_node(state: &ServerState, id: &str, deps: bool) -> String {
+/// `read_from` names where the caller reads an id, in the vocabulary it was offered: a profile
+/// that lists no `retrieve` must not send a caller there.
+pub(super) fn unknown_node(state: &ServerState, id: &str, deps: bool, read_from: &str) -> String {
     let qualified: Vec<String> = match deps {
         true => state.dep_nodes.iter().map(|n| n.qualified_id()).collect(),
         false => Vec::new(),
@@ -629,11 +631,13 @@ fn unknown_node(state: &ServerState, id: &str, deps: bool) -> String {
         .iter()
         .map(|n| n.id.as_str())
         .chain(qualified.iter().map(String::as_str));
-    let hint = crate::cmd::query::check::unknown_node_hint(id, ids).unwrap_or_else(|| {
-        "write it as `class/name`, the id `retrieve` and `list_nodes` return".to_string()
-    });
+    let hint = crate::cmd::query::check::unknown_node_hint(id, ids)
+        .unwrap_or_else(|| format!("write it as `class/name`, {read_from}"));
     format!("unknown-node: `{id}` names no node in this corpus — {hint}")
 }
+
+/// Where a canonical caller reads an id, as [`unknown_node`] names it.
+const CANONICAL_IDS: &str = "the id `retrieve` and `list_nodes` return";
 
 /// Resolve an id that may name a dependency's node, as `pkg::class/name`.
 ///
@@ -645,7 +649,7 @@ fn unknown_node(state: &ServerState, id: &str, deps: bool) -> String {
 /// identifier reaches a dependency the same way `pkg::class/name` does. That is additive: the
 /// `id` argument's schema is a string in both cases, and every spelling that resolved before
 /// resolves to the same node.
-fn find_any_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a super::Node> {
+pub(super) fn find_any_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a super::Node> {
     let reference = yidam_core::uri::parse_reference(id)?;
     match &reference.corpus {
         Some(pkg) => state
@@ -1584,7 +1588,8 @@ pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, Strin
     let id = args["id"]
         .as_str()
         .ok_or("invalid-argument: id is required")?;
-    let node = find_any_node(state, id).ok_or_else(|| unknown_node(state, id, true))?;
+    let node =
+        find_any_node(state, id).ok_or_else(|| unknown_node(state, id, true, CANONICAL_IDS))?;
     Ok(json!({
         "id": node.qualified_id(),
         "origin": node.origin,
@@ -1619,7 +1624,8 @@ fn neighbors(state: &ServerState, args: &Value) -> Result<Value, String> {
             "{id} belongs to an installed dependency; traversal does not cross corpus              boundaries. Read it with get_node, or search it with retrieve."
         ));
     }
-    let start = find_node(state, id).ok_or_else(|| unknown_node(state, id, false))?;
+    let start =
+        find_node(state, id).ok_or_else(|| unknown_node(state, id, false, CANONICAL_IDS))?;
 
     // The traversal itself lives in `cmd::graph`, in the light build, because `yidam
     // neighbors` and the editor's neighbourhood view have to answer this the same way.
@@ -1862,7 +1868,7 @@ fn claims(state: &ServerState, args: &Value) -> Value {
 fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
     let want = args["class"]
         .as_str()
-        .ok_or("class is required")?
+        .ok_or("invalid-argument: class is required")?
         .trim()
         .trim_end_matches(".ont.yml");
 
@@ -2003,7 +2009,9 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
 /// at warn severity because history cannot be rewritten to fix a verb, and a tool that
 /// failed harder than the gate would assert a verdict nobody agreed to.
 fn check_subject(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let subject = args["subject"].as_str().ok_or("subject is required")?;
+    let subject = args["subject"]
+        .as_str()
+        .ok_or("invalid-argument: subject is required")?;
     let checked = crate::cmd::vocabulary::check_subject_at(&state.root, subject);
     let mut out = serde_json::to_value(&checked).map_err(|e| e.to_string())?;
     // The closed list travels with the verdict, so a caller that got it wrong can correct
@@ -2046,7 +2054,7 @@ fn check_citation(state: &ServerState, args: &Value) -> Result<Value, String> {
     use crate::cmd::lint::citations;
 
     let field = |name: &str| args[name].as_str().map(str::to_string);
-    let package = field("package").ok_or("package is required")?;
+    let package = field("package").ok_or("invalid-argument: package is required")?;
     let cite = crate::parse::ExternalCitation {
         package: Some(package),
         node: field("node"),
@@ -2394,6 +2402,42 @@ mod tests {
             "unknown-node: `nothing/here` names no node in this corpus — write it as \
              `class/name`, the id `retrieve` and `list_nodes` return"
         );
+    }
+
+    /// Every required argument the contract declares, left out, is refused with the frozen
+    /// `invalid-argument:` code (contract 0.54.0) — or, where a tool is unbacked here or writes,
+    /// with the code its own note freezes.
+    #[test]
+    fn every_required_argument_left_out_is_an_invalid_argument() {
+        let mut checked = 0;
+        for tool in contract()["tools"].as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            let Some(required) = tool["inputSchema"]["required"].as_array() else {
+                continue;
+            };
+            if required.is_empty() {
+                continue;
+            }
+            let text = refusal(name, json!({}));
+            if [
+                "capability-not-supported",
+                "propose-refused",
+                "doubt-refused",
+            ]
+            .iter()
+            .any(|code| text.starts_with(code))
+            {
+                continue;
+            }
+            let key = required[0].as_str().unwrap();
+            assert_eq!(
+                text,
+                format!("invalid-argument: {key} is required"),
+                "{name}"
+            );
+            checked += 1;
+        }
+        assert!(checked >= 3, "only {checked} tools checked");
     }
 
     /// Every listed tool carries the contract's `annotations` verbatim (contract 0.53.0).
