@@ -10,7 +10,7 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 171,
+    "covered": 173,
     "of": 576,
     "rows": [
       {
@@ -227,7 +227,7 @@
       },
       {
         "name": "rename",
-        "cells": "----x--x"
+        "cells": "xx--x--x"
       },
       {
         "name": "replay",

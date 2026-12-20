@@ -88,6 +88,7 @@
 | (binary_id(yidam::suite) & test(=intersect::typed::run_writes_a_quantity_for_what_a_measure_says))
 | (binary_id(yidam::suite) & test(=intersect::typed::the_measure_redaction_takes_every_field_a_full_build_writes))
 | (binary_id(yidam::suite) & test(=intersect_diff::a_measured_value_that_differs_is_a_quantity_row))
+| (binary_id(yidam::suite) & test(=intersect_diff::the_reference_change_counts_what_workloads_prod_now_holds))
 | (binary_id(yidam::suite) & test(=mcp_serve::with_transforms_the_source_tools_carry_the_describe))
 | (binary_id(yidam::suite) & test(=report_goldens::the_checks_a_build_may_not_carry_are_redacted_out_of_a_real_report))
 | (binary_id(yidam::suite) & test(=source_add::add_follows_then_and_titles_the_entry_from_the_describe))
