@@ -5,10 +5,10 @@
 //! own corpus and roles from that commit's tree, and each dependency seat from its installed
 //! copy, held to that state's pin. Neither commit is checked out, and nothing is written.
 //!
-//! This phase reports the seats, each with whether it moved, and per layer which bound nodes
-//! entered, left or moved, read through [`Identity`]. No norm is evaluated: the transitions
-//! are Phase 3 (#2340), and bound links and values Phase 4 (#2341). Both extend
-//! [`DiffReport`] and [`LayerChange`] with fields of their own and read the same two states.
+//! This reports the seats, each with whether it moved, and per layer which bound nodes entered,
+//! left or moved, read through [`Identity`], and the links and values the binding binds that
+//! changed (#2341, in `links`). No norm is evaluated: the transitions are Phase 3 (#2340),
+//! which extends [`DiffReport`] with fields of its own and reads the same two states.
 //!
 //! **Dependency seats are held still.** A seat whose pin differs between the two states is
 //! refused by name: reading it means a copy of the dependency at each pin, and one is
@@ -26,9 +26,11 @@ use crate::report::Format;
 use super::{class_of, node_id, Opened};
 
 pub(crate) mod identity;
+pub(crate) mod links;
 pub(crate) mod state;
 
 pub(crate) use identity::{Declared, Identity, UnresolvedMove};
+pub use links::{LinkChange, ValueChange};
 pub(crate) use state::State;
 
 // ── the report ────────────────────────────────────────────────────────────────
@@ -75,11 +77,15 @@ pub struct PinPair {
     pub head: String,
 }
 
-/// One layer's change, seen through its binding. Phase 4 adds `links` and `values`.
+/// One layer's change, seen through its binding.
 #[derive(Debug, Serialize)]
 pub struct LayerChange {
     pub name: String,
     pub nodes: NodeChange,
+    /// The bound links lost and gained, in the role's words (RFC-0085 §5).
+    pub links: LinkChange,
+    /// Each bound property of a carried node that differs.
+    pub values: Vec<ValueChange>,
 }
 
 /// The subject nodes a layer binds, at the two states, joined on [`Identity`].
@@ -146,18 +152,24 @@ pub(crate) fn diff(root: &Path, name: &str, range: &str) -> Result<DiffReport> {
         bail!("the subject `{}` was not read", base.binding.subject());
     };
     let identity = Identity::read(&Declared::of(at_base), &Declared::of(at_head));
-    let layers = base
-        .binding
-        .layers()
-        .map(|(layer, _, _)| LayerChange {
+    let mut layers = Vec::new();
+    for (layer, _, _) in base.binding.layers() {
+        let (read_base, read_head) = (
+            links::Read::of(&base, layer, at_base)?,
+            links::Read::of(&head, layer, at_head)?,
+        );
+        let (link_change, values) = links::change(&identity, &read_base, &read_head);
+        layers.push(LayerChange {
             name: layer.to_string(),
             nodes: node_change(
                 &identity,
                 &bound(at_base, &base.binding.bound_classes(layer)),
                 &bound(at_head, &head.binding.bound_classes(layer)),
             ),
-        })
-        .collect();
+            links: link_change,
+            values,
+        });
+    }
     Ok(DiffReport {
         intersection: name.to_string(),
         base: base.revision.commit.clone(),
@@ -444,6 +456,27 @@ pub(crate) fn render(report: &DiffReport) -> String {
             );
         }
         let _ = writeln!(out, "  carried  {}", n.carried);
+        for l in &layer.links.lost {
+            let _ = writeln!(
+                out,
+                "  link lost    {} {} -> {} ({})",
+                l.relationship, l.from, l.to, l.reason
+            );
+        }
+        for l in &layer.links.gained {
+            let _ = writeln!(
+                out,
+                "  link gained  {} {} -> {} ({})",
+                l.relationship, l.from, l.to, l.reason
+            );
+        }
+        for v in &layer.values {
+            let _ = writeln!(
+                out,
+                "  value    {}  {}  {} -> {}",
+                v.node, v.term, v.before, v.after
+            );
+        }
     }
     out
 }

@@ -3386,6 +3386,11 @@ export interface IntersectDiffLayer {
    */
   name: string;
   nodes: IntersectDiffNodes;
+  links: IntersectDiffLinks;
+  /**
+   * Each bound property of a node bound at both commits whose value differs, one row per property. A property the binding does not map is never listed, and nor is a label or a description.
+   */
+  values: IntersectDiffValue[];
 }
 /**
  * The subject nodes the layer binds at each commit, joined on identity (RFC-0085 §3): a node is the same node at both when its `class/name` is, or when its `moved-from:` resolves to a node that was at `base` and is not at `head`, and no other node claims it. A node is bound at a commit when its class is one the layer binds there.
@@ -3448,6 +3453,80 @@ export interface IntersectDiffNodes {
      */
     reason: "not-at-base" | "still-at-head" | "claimed-twice";
   }[];
+}
+/**
+ * The bound links the layer keeps at each commit, joined on identity (RFC-0085 §5). A bound link is over a bound relationship and lands on a bound node, and is written in the role's relationship name and the role's direction. Two links are the same link when their relationship and both ends are the same node, so a link whose only change is a renamed end is not listed.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_links".
+ */
+export interface IntersectDiffLinks {
+  /**
+   * Kept at `base` and not at `head`, with both ends named as `base` names them.
+   */
+  lost: IntersectDiffLink[];
+  /**
+   * Kept at `head` and not at `base`, with both ends named as `head` names them.
+   */
+  gained: IntersectDiffLink[];
+}
+/**
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_link".
+ */
+export interface IntersectDiffLink {
+  /**
+   * The role's name for the relationship.
+   */
+  relationship: string;
+  /**
+   * `class/name` of the end the role writes the relationship on.
+   */
+  from: string;
+  /**
+   * `class/name` of the other end.
+   */
+  to: string;
+  /**
+   * In `lost`: `endpoint-left` (an end is no longer bound), `link-removed` (both ends are bound at both commits and the `links:` entry is gone) or `relationship-unbound` (the binding no longer binds the relationship). In `gained`, the same three reversed: `endpoint-entered`, `link-added`, `relationship-bound`.
+   */
+  reason:
+    | "endpoint-left"
+    | "link-removed"
+    | "relationship-unbound"
+    | "endpoint-entered"
+    | "link-added"
+    | "relationship-bound";
+}
+/**
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_value".
+ */
+export interface IntersectDiffValue {
+  /**
+   * `class/name` at `head`.
+   */
+  node: string;
+  /**
+   * `class/name` at `base`. Present only when the node moved.
+   */
+  was?: string;
+  /**
+   * The role's term: `<role class>.<role property>`.
+   */
+  term: string;
+  /**
+   * The value at `base`, or null when the node carried none.
+   */
+  before: {
+    [k: string]: unknown;
+  };
+  /**
+   * The value at `head`, or null when the node carries none.
+   */
+  after: {
+    [k: string]: unknown;
+  };
 }
 /**
  * One norm and the subject nodes its translated `selects` returned.

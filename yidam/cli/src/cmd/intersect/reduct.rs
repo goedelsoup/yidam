@@ -173,78 +173,63 @@ pub(super) fn token(seed: &str, id: &str) -> String {
     digest[..TOKEN_WIDTH].to_string()
 }
 
-/// Build the reduct of `view` through `layer`, for a norm that selected `selected`.
-///
-/// `Err` is two ids under one token: so unlikely at 64 bits that it is not handled, only
-/// refused, and the caller writes it as a rule failure rather than hand a rule a document in
-/// which two nodes are one.
-pub(super) fn build(
+/// Each node's role class under `layer`, where the binding puts its class under one.
+pub(super) fn role_classes<'a>(view: View<'_>, layer: &'a Layer) -> Vec<Option<&'a str>> {
+    view.nodes
+        .iter()
+        .map(|n| layer.role_class_of(&class_of(n)))
+        .collect()
+}
+
+/// A node's bound properties, each under the role's name for it: what the reduct holds of a
+/// node besides its class and its links. A property the binding does not map, a mapped
+/// property the node does not carry, and a null are not in it.
+pub(super) fn properties(
+    node: &Node,
+    role_class: &str,
+    layer: &Layer,
+    role: &RoleFile,
+    corpus_dir: &str,
+) -> std::result::Result<serde_json::Map<String, Json>, String> {
+    let sc = class_of(node);
+    let mut properties = serde_json::Map::new();
+    if let Some(decl) = role.classes.get(role_class) {
+        for role_prop in decl.properties.keys() {
+            let Some(subject_prop) = layer.property(role_class, &sc, role_prop) else {
+                continue;
+            };
+            let Some(value) = node
+                .inst
+                .properties
+                .as_ref()
+                .and_then(|m| m.get(yidam_core::yaml::Value::String(subject_prop.to_string())))
+            else {
+                continue;
+            };
+            if matches!(value, yidam_core::yaml::Value::Null) {
+                continue;
+            }
+            let value = serde_json::to_value(value).map_err(|e| {
+                format!(
+                    "`{}` holds a `{subject_prop}` that is not JSON: {e}",
+                    node_id(node, corpus_dir)
+                )
+            })?;
+            properties.insert(role_prop.clone(), value);
+        }
+    }
+    Ok(properties)
+}
+
+/// The links `layer` keeps, as `(authoring node, role relationship, target node)` by index:
+/// a link over a bound relationship, between two bound nodes, re-homed to the role's
+/// authoring end. `role_class` is [`role_classes`] of the same view.
+pub(super) fn links(
     view: View<'_>,
     layer: &Layer,
     role: &RoleFile,
-    selected: &BTreeSet<String>,
-    seed: &str,
-    order: Order,
-) -> std::result::Result<Reduct, String> {
-    let mut ids: BTreeMap<String, String> = BTreeMap::new();
-    let mut claim = |id: &str| -> std::result::Result<String, String> {
-        let t = token(seed, id);
-        match ids.insert(t.clone(), id.to_string()) {
-            Some(other) if other != id => Err(format!(
-                "`{other}` and `{id}` share the token {t}, so the reduct cannot tell them apart"
-            )),
-            _ => Ok(t),
-        }
-    };
-
-    // Each node's role class, where the binding puts its class under one.
-    let role_class: Vec<Option<&str>> = view
-        .nodes
-        .iter()
-        .map(|n| layer.role_class_of(&class_of(n)))
-        .collect();
-
-    let mut entries: BTreeMap<usize, Entry> = BTreeMap::new();
-    for (i, node) in view.nodes.iter().enumerate() {
-        let Some(rc) = role_class[i] else { continue };
-        let sc = class_of(node);
-        let mut properties = serde_json::Map::new();
-        if let Some(decl) = role.classes.get(rc) {
-            for role_prop in decl.properties.keys() {
-                let Some(subject_prop) = layer.property(rc, &sc, role_prop) else {
-                    continue;
-                };
-                let Some(value) =
-                    node.inst.properties.as_ref().and_then(|m| {
-                        m.get(yidam_core::yaml::Value::String(subject_prop.to_string()))
-                    })
-                else {
-                    continue;
-                };
-                if matches!(value, yidam_core::yaml::Value::Null) {
-                    continue;
-                }
-                let value = serde_json::to_value(value).map_err(|e| {
-                    format!(
-                        "`{}` holds a `{subject_prop}` that is not JSON: {e}",
-                        node_id(node, view.corpus_dir)
-                    )
-                })?;
-                properties.insert(role_prop.clone(), value);
-            }
-        }
-        entries.insert(
-            i,
-            Entry {
-                token: claim(&node_id(node, view.corpus_dir))?,
-                class: rc.to_string(),
-                properties,
-                links: Vec::new(),
-            },
-        );
-    }
-
-    // Links, re-homed to the role's authoring end.
+    role_class: &[Option<&str>],
+) -> Vec<(usize, String, usize)> {
     let mut links: Vec<(usize, String, usize)> = Vec::new();
     for (i, node) in view.nodes.iter().enumerate() {
         let Some(from_rc) = role_class[i] else {
@@ -274,7 +259,53 @@ pub(super) fn build(
             }
         }
     }
-    for (author, role_rel, target) in links {
+    links
+}
+
+/// Build the reduct of `view` through `layer`, for a norm that selected `selected`.
+///
+/// `Err` is two ids under one token: so unlikely at 64 bits that it is not handled, only
+/// refused, and the caller writes it as a rule failure rather than hand a rule a document in
+/// which two nodes are one.
+pub(super) fn build(
+    view: View<'_>,
+    layer: &Layer,
+    role: &RoleFile,
+    selected: &BTreeSet<String>,
+    seed: &str,
+    order: Order,
+) -> std::result::Result<Reduct, String> {
+    let mut ids: BTreeMap<String, String> = BTreeMap::new();
+    let mut claim = |id: &str| -> std::result::Result<String, String> {
+        let t = token(seed, id);
+        match ids.insert(t.clone(), id.to_string()) {
+            Some(other) if other != id => Err(format!(
+                "`{other}` and `{id}` share the token {t}, so the reduct cannot tell them apart"
+            )),
+            _ => Ok(t),
+        }
+    };
+
+    // Each node's role class, where the binding puts its class under one.
+    let role_class = role_classes(view, layer);
+
+    let mut entries: BTreeMap<usize, Entry> = BTreeMap::new();
+    for (i, node) in view.nodes.iter().enumerate() {
+        let Some(rc) = role_class[i] else { continue };
+        let properties = properties(node, rc, layer, role, view.corpus_dir)?;
+        entries.insert(
+            i,
+            Entry {
+                token: claim(&node_id(node, view.corpus_dir))?,
+                class: rc.to_string(),
+                properties,
+                links: Vec::new(),
+            },
+        );
+    }
+
+    // Links, re-homed to the role's authoring end.
+    for (author, role_rel, target) in links(view, layer, role, &role_class) {
         let Some(to) = entries.get(&target).map(|e| e.token.clone()) else {
             continue;
         };

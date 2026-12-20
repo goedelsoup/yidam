@@ -1934,6 +1934,8 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "roles[].norms[].fixtures[].verdicts[].preempted_by".to_string(),
         // `intersect diff`'s layer, which `intersect_diff.rs` holds to this schema.
         "layers[].nodes".to_string(),
+        "layers[].links".to_string(),
+        "layers[].values".to_string(),
     ];
     // Each build writes one side of a measure and cannot reach the other.
     let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {
