@@ -25,7 +25,7 @@ from `tools/list` and dispatching it anyway re-opens that hole from the other si
 server did exactly that, answering `query` on a corpus it had just told the caller it has no
 ontology for — with `class-unpopulated`, the one diagnosis the contract names as a MUST NOT,
 from a tool it had said it does not serve. The refusal is an MCP tool error (`isError: true`)
-whose text begins **`capability-not-supported`**, and that token is frozen: `unknown tool` is
+whose text begins **`capability-not-supported`**, and that token is frozen: `unknown-tool` is
 a different repair, and a caller told it goes hunting for a spelling mistake in a name
 `tools.json` froze.
 
@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.55.0",
+    "contract": "0.56.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",

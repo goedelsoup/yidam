@@ -624,7 +624,7 @@ fn operational_verbs() -> Vec<String> {
 
 /// A corpus that did not ask serves the thirteen read tools, and refuses these two by name.
 ///
-/// The refusal token is frozen and is not `unknown tool`: the two are different repairs, and a
+/// The refusal token is frozen and is not `unknown-tool`: the two are different repairs, and a
 /// caller told the second goes hunting for a spelling mistake in a name the contract froze.
 #[test]
 fn a_corpus_that_did_not_ask_refuses_the_act_tools() {

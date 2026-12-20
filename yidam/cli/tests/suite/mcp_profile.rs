@@ -166,7 +166,7 @@ fn every_profile_case_answers_its_own_contract() {
             );
         }
         let unknown = client.tool_refusal("no_such_tool", json!({}));
-        assert!(unknown.starts_with("unknown tool"), "{unknown}");
+        assert!(unknown.starts_with("unknown-tool:"), "{unknown}");
 
         let mut canonical: Option<McpClient> = None;
         for case in cases {

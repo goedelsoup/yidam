@@ -265,7 +265,7 @@ pub(crate) fn dispatch(
                 profile.name.as_str(),
                 served_names(profile)
             )),
-            false => Err(format!("unknown tool: {name}")),
+            false => Err(format!("unknown-tool: {name} is not a tool of this server")),
         };
     };
     check_arguments(name, tool, args)?;
@@ -273,7 +273,7 @@ pub(crate) fn dispatch(
         Some("retrieve") => search(state, profile, tool, args),
         Some("get_node") => fetch(state, profile, args),
         other => Err(format!(
-            "`{name}` projects `{}`, which this server does not render",
+            "internal-error: `{name}` projects `{}`, which this server does not render",
             other.unwrap_or_default()
         )),
     }
@@ -515,7 +515,7 @@ fn fetch_notice(
         )
     } else {
         return Err(format!(
-            "unknown notice: `{id}`. A `{NOTICE}` id names a notice a `search` answered with: \
+            "unknown-node: `{id}` names no notice. A `{NOTICE}` id names a notice a `search` answered with: \
              `degraded`, `absence/<code>` or `omitted`."
         ));
     };

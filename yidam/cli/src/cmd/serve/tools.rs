@@ -346,7 +346,7 @@ fn described(value: &Value) -> String {
 /// It was unreachable to test until `corpus-unschematised/` shipped, because on the corpus
 /// every case ran against this server backs every tier there is a tool for.
 ///
-/// `capability-not-supported` and not `unknown tool`: the two are different repairs. One says
+/// `capability-not-supported` and not `unknown-tool`: the two are different repairs. One says
 /// the caller mistyped a name, the other says this server declines a name that exists — and a
 /// client told the first when the second is true will go looking for a spelling error in a
 /// tool the contract froze.
@@ -456,7 +456,9 @@ fn dispatch(state: &mut ServerState, name: &str, args: &Value) -> Result<Value, 
         "covers" => super::covers::covers(state, args),
         "search_sources" => super::sources::search_sources(state, args),
         "resolve_source" => super::sources::resolve_source(state, args),
-        other => Err(format!("unknown tool: {other}")),
+        other => Err(format!(
+            "unknown-tool: {other} is not a tool of this server"
+        )),
     }
 }
 
@@ -477,9 +479,31 @@ fn wrap(outcome: Result<Value, String>) -> Value {
             json!({"content": [{"type": "text", "text": text}], "structuredContent": result})
         }
         Err(message) => {
+            // Every refusal begins with a code the contract freezes (#2455), so a client branches
+            // on the code and never on the words after it. Asserted here, the one place every
+            // refusal passes, so a new one written without a code fails the first test that
+            // reaches it rather than shipping as free text.
+            debug_assert!(
+                refusal_code(&message).is_some(),
+                "a refusal begins with none of the contract's `refusals` codes: {message}"
+            );
             json!({"content": [{"type": "text", "text": message}], "isError": true})
         }
     }
+}
+
+/// The code a refusal begins with, when it is one the contract's `refusals` freezes.
+///
+/// A code is the text before the first `:`, so `unknown-node: …` is `unknown-node` and a
+/// message that opens with a word of prose has none.
+pub(crate) fn refusal_code(message: &str) -> Option<&str> {
+    let (code, _) = message.split_once(':')?;
+    contract()["refusals"].get(code).map(|_| code)
+}
+
+/// A failure this server did not expect to reach, such as serialising a report it built.
+pub(super) fn internal(e: impl std::fmt::Display) -> String {
+    format!("internal-error: {e}")
 }
 
 // ── the act tier ──────────────────────────────────────────────────────────────
@@ -555,7 +579,7 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
         }
     })?;
     let wrote = report.written.is_some();
-    let value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+    let value = serde_json::to_value(&report).map_err(internal)?;
 
     // Only where something was written. A dry run and a run with nothing to propose both
     // leave the corpus exactly as it was, and reloading for them would pay the startup cost
@@ -583,7 +607,7 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
 fn act_cycle(state: &ServerState) -> Result<Value, String> {
     let report = crate::cmd::cycle::read_cycle(&state.root, false, crate::dates::today_days())
         .map_err(|e| format!("cycle-unreadable: {e}"))?;
-    serde_json::to_value(&report).map_err(|e| e.to_string())
+    serde_json::to_value(&report).map_err(internal)
 }
 
 /// Resolve an id to a node this repository owns.
@@ -1476,7 +1500,7 @@ fn query(state: &ServerState, args: &Value) -> Result<Value, String> {
             .map(|d| (d.level, d.code))
             .collect::<Vec<_>>()
     );
-    serde_json::to_value(&report).map_err(|e| e.to_string())
+    serde_json::to_value(&report).map_err(internal)
 }
 
 /// The typed paths between two nodes (#1225): `yidam query --paths`, as a tool.
@@ -1522,7 +1546,7 @@ fn paths(state: &ServerState, args: &Value) -> Result<Value, String> {
             .all(|c| code::SURFACED.contains(&c)),
         "`paths` withheld a path for a code `query`'s contract does not freeze"
     );
-    serde_json::to_value(&report).map_err(|e| e.to_string())
+    serde_json::to_value(&report).map_err(internal)
 }
 
 /// What a query would cost, before paying for it (#284).
@@ -1557,7 +1581,7 @@ fn estimate(state: &ServerState, args: &Value) -> Result<Value, String> {
     };
     let ctx =
         crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed());
-    serde_json::to_value(crate::cmd::estimate::run_on(&ctx, text, &opts)).map_err(|e| e.to_string())
+    serde_json::to_value(crate::cmd::estimate::run_on(&ctx, text, &opts)).map_err(internal)
 }
 
 /// A context pack for one goal (#282).
@@ -1581,7 +1605,7 @@ fn pack(state: &ServerState, args: &Value) -> Result<Value, String> {
     };
     let ctx =
         crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed());
-    serde_json::to_value(crate::cmd::pack::run_on(&ctx, text, &opts)).map_err(|e| e.to_string())
+    serde_json::to_value(crate::cmd::pack::run_on(&ctx, text, &opts)).map_err(internal)
 }
 
 pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, String> {
@@ -1621,7 +1645,8 @@ fn neighbors(state: &ServerState, args: &Value) -> Result<Value, String> {
     // same reason `pkg::class/name` is, rather than being read as a local id with an odd name.
     if yidam_core::uri::parse_reference(id).is_some_and(|r| r.corpus.is_some()) {
         return Err(format!(
-            "{id} belongs to an installed dependency; traversal does not cross corpus              boundaries. Read it with get_node, or search it with retrieve."
+            "crosses-corpus: `{id}` belongs to an installed dependency, and traversal does not \
+             cross corpus boundaries. Read it with get_node, or search it with retrieve."
         ));
     }
     let start =
@@ -1922,14 +1947,17 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
     let (want, resolved_from) = match super::absence::resolve_class(state, want) {
         super::absence::ClassArg::Class(c) => (c.name, c.from),
         super::absence::ClassArg::Ambiguous(owners) => {
-            return Err(super::absence::ambiguous_message(want, &owners));
+            return Err(format!(
+                "unknown-class: {}",
+                super::absence::ambiguous_message(want, &owners)
+            ));
         }
         super::absence::ClassArg::Unknown => (want.to_string(), None),
     };
     let want = want.as_str();
     let Some((name, class)) = state.classes.iter().find(|(n, _)| n == want) else {
         return Err(format!(
-            "no class `{want}` — this corpus declares: {}",
+            "unknown-class: no class `{want}` — this corpus declares: {}",
             state
                 .classes
                 .iter()
@@ -1943,8 +1971,8 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
     // as a silent class (#1636).
     let class = class.as_ref().map_err(|reason| {
         format!(
-            "`{name}.ont.yml` does not parse ({reason}), so what `{name}` may link to cannot be \
-             read. `yidam lint` reports it as malformed-yaml."
+            "class-unreadable: `{name}.ont.yml` does not parse ({reason}), so what `{name}` \
+             may link to cannot be read. `yidam lint` reports it as malformed-yaml."
         )
     })?;
 
@@ -2059,7 +2087,7 @@ fn check_subject(state: &ServerState, args: &Value) -> Result<Value, String> {
         .as_str()
         .ok_or("invalid-argument: subject is required")?;
     let checked = crate::cmd::vocabulary::check_subject_at(&state.root, subject);
-    let mut out = serde_json::to_value(&checked).map_err(|e| e.to_string())?;
+    let mut out = serde_json::to_value(&checked).map_err(internal)?;
     // The closed list travels with the verdict, so a caller that got it wrong can correct
     // without a second call — which is the point of asking before the act.
     out["vocabulary"] = json!(crate::cmd::vocabulary::vocabulary_verbs());
@@ -4008,6 +4036,77 @@ mod tests {
     /// The test state with names to resolve: `concept` goes by `Notion` and, formerly, `idea`;
     /// `silent` goes by `quiet` and `IDEA`, so `idea` names two classes. The knowledge graph
     /// node goes by `KG` and, formerly, `semantic network`.
+    /// #2455: each refusal that was free text now begins with a code the contract's
+    /// `refusals` map freezes, and the code is the one its kind of mistake names.
+    #[test]
+    fn each_refusal_that_was_free_text_begins_with_its_code() {
+        let mut aliased = aliased_state();
+        let cases = [
+            (refusal("no_such_tool", json!({})), "unknown-tool"),
+            (
+                refusal(
+                    "neighbors",
+                    json!({"id": "upstream::concept/knowledge-graph"}),
+                ),
+                "crosses-corpus",
+            ),
+            (
+                refusal("licensed_edges", json!({"class": "nope"})),
+                "unknown-class",
+            ),
+            (
+                refusal("licensed_edges", json!({"class": "broken"})),
+                "class-unreadable",
+            ),
+            (
+                call(&mut aliased, "licensed_edges", &json!({"class": "idea"}))["content"][0]
+                    ["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_string(),
+                "unknown-class",
+            ),
+        ];
+        for (text, code) in cases {
+            assert_eq!(refusal_code(&text), Some(code), "{text}");
+        }
+        assert_eq!(
+            internal("a report that would not serialise"),
+            "internal-error: a report that would not serialise"
+        );
+        assert_eq!(refusal_code(&internal("x")), Some("internal-error"));
+    }
+
+    /// Every code the contract freezes is written by some refusal in this module, so the map
+    /// lists no code a client could wait for and never see.
+    #[test]
+    fn every_frozen_refusal_code_is_one_this_server_writes() {
+        let sources = [
+            include_str!("tools.rs"),
+            include_str!("profile.rs"),
+            include_str!("sources.rs"),
+            include_str!("doubt.rs"),
+        ]
+        .concat();
+        let codes = contract()["refusals"].as_object().unwrap();
+        assert!(codes.len() >= 15, "{codes:?}");
+        for code in codes.keys() {
+            assert!(
+                sources.contains(&format!("\"{code}: "))
+                    || sources.contains(&format!("\"{code}:{{")),
+                "`{code}` is frozen in `refusals` and no refusal here begins with it"
+            );
+        }
+    }
+
+    /// A refusal written without a code fails the first debug run that reaches it.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "begins with none of the contract's `refusals` codes")]
+    fn a_refusal_without_a_code_is_caught_where_it_is_wrapped() {
+        wrap(Err("something went wrong".to_string()));
+    }
+
     fn aliased_state() -> ServerState {
         let mut state = test_state();
         state.ontology = vec![
