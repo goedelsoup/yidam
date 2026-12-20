@@ -1,4 +1,4 @@
-//! `yidam index-push`'s three arguments reach the push (#1629).
+//! `yidam index push`'s three arguments reach the push (#1629).
 //!
 //! There is no S3 Vectors emulator (`s3vectors_live.rs` says why), but an explicit endpoint in
 //! `[index.remote]` keeps its scheme, so a loopback listener can stand in for the service at
@@ -151,12 +151,12 @@ fn corpus(port: u16) -> Example {
     e
 }
 
-/// `yidam index-push --root <corpus> <args>`, run from a directory that holds no corpus, so a
+/// `yidam index push --root <corpus> <args>`, run from a directory that holds no corpus, so a
 /// push that ignored `--root` would find no remote declared and refuse.
 fn push(root: &Path, args: &[&str]) -> (String, String, Option<i32>) {
     let elsewhere = tempfile::TempDir::new().unwrap();
     let out = yidam()
-        .arg("index-push")
+        .args(["index", "push"])
         .arg("--root")
         .arg(root)
         .args(args)

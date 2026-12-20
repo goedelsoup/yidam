@@ -110,69 +110,16 @@ enum Command {
     /// nothing; `yidam regen corpus-index` writes it.
     #[command(name = "corpus-index")]
     CorpusIndex(yidam::CorpusIndexArgs),
-    /// Check an embedding provider against an index's reproducibility contract
-    #[command(name = "index-verify")]
-    IndexVerify(yidam::IndexVerifyArgs),
-    /// Report whether the vector index is present, and how stale it is against the corpus.
+    /// The vector index: build it, push it, verify a provider against it, report its staleness
     ///
-    /// Prints the `<!-- REGEN: yidam index-status -->` block of the repository's README, and writes
-    /// nothing; `yidam regen index-status` writes it.
-    #[command(name = "index-status")]
-    IndexStatus(yidam::IndexStatusArgs),
-    /// Audit catalog sources: which are cited by the corpus, and which are not.
+    /// `index-build`, `index-push`, `index-verify` and `index-status` before #2446; those names
+    /// still run, hidden, for one release.
+    Index(yidam::IndexArgs),
+    /// The catalog: audit what it holds, fetch and extract what it declares, profile a table
     ///
-    /// Prints the `<!-- REGEN: yidam catalog-audit -->` block of the repository's README, and writes
-    /// nothing; `yidam regen catalog-audit` writes it.
-    #[command(name = "catalog-audit")]
-    CatalogAudit(yidam::CatalogAuditArgs),
-    /// Follow a catalog entry's declared address and record what came back.
-    ///
-    /// Fetches the bytes, files them in the local vault cache under their content address,
-    /// appends an `artifacts:` record to the entry, and commits it as `refresh:`.
-    ///
-    /// It stops there, and the boundary is RFC-0026's: a run authors operational commits
-    /// directly and never authors a node. Turning a payload into concepts is `establish:`,
-    /// which is a person's act. Uploading to a remote store is `yidam vault push`.
-    ///
-    /// `kind: file` locations need no network. `url` and `url_template` need the
-    /// `catalog-fetch` feature, which is in the default build.
-    #[command(name = "catalog-fetch")]
-    CatalogFetch(yidam::CatalogFetchArgs),
-    /// Take the readings each catalog artifact still lacks: a PDF's text, or a pack's extract.
-    ///
-    /// Reads the artifact from the local vault cache, files the reading there under its own
-    /// content address, records that digest, its media type and what took it under the
-    /// artifact's record in `readings:`, and commits it as `extract:`. Lint compares a
-    /// quotation of a PDF with its text reading and never runs an extractor itself.
-    ///
-    /// An artifact fetched from an identifier whose source pack declares an `extract`
-    /// transform is read by that transform. Running one needs the `source-transforms`
-    /// feature, which is outside the default build; without it the artifact is reported as
-    /// skipped. A reading already taken is kept. PDF extraction needs the `pdf-text`
-    /// feature, which is in the default build.
-    ///
-    /// A file inside a zip is read when the location the zip was fetched from lists it under
-    /// `members:`. It is unpacked into the cache under its own digest and recorded with
-    /// `member:` and `by: unzip`.
-    #[command(name = "catalog-extract")]
-    CatalogExtract(yidam::CatalogExtractArgs),
-    /// Read a dataset's table whole and print a draft of its `columns:` and `key:`.
-    ///
-    /// The entry is named by its stem or its path. Its one `file` location must be a tracked
-    /// `.tsv` or `.csv`. Every row is read; each column's type, `required`, closed `values:` and
-    /// a key are inferred, and each line carries the counts behind it as a comment. The draft is
-    /// read back as a declaration and the rows held to it before it is printed; a draft `lint`
-    /// would reject is refused instead. It writes nothing (RFC-0073).
-    #[command(name = "catalog-profile")]
-    CatalogProfile(yidam::CatalogProfileArgs),
-    /// Retired: writes nothing, and the next release removes it.
-    ///
-    /// It rewrote a catalog entry's `used-by` list to match the citations. An entry no longer
-    /// stores what cites it: `yidam catalog-audit` reports that from the citations, and
-    /// `yidam migrate used-by` deletes the stored lists. It exits 0 with an empty
-    /// `reconciled`, and says on stderr when an entry still declares a list.
-    #[command(name = "catalog-reconcile")]
-    CatalogReconcile(yidam::CatalogReconcileArgs),
+    /// `catalog-audit`, `catalog-fetch`, `catalog-extract` and `catalog-profile` before #2446;
+    /// those names still run, hidden, for one release.
+    Catalog(yidam::CatalogArgs),
     /// The gate table, from `.github/workflows/ci.yml`.
     ///
     /// Prints the `<!-- REGEN: yidam gates -->` block of the repository's README: every
@@ -397,21 +344,11 @@ enum Command {
     Export(yidam::ExportArgs),
     /// Extract embedding text from corpus instances to .yidam/embeddings/
     Embed(yidam::EmbedArgs),
-    /// Build the vector index from embeddings, as Arrow IPC every reader decodes
-    #[command(name = "index-build")]
-    IndexBuild(yidam::IndexBuildArgs),
     /// Put the embedding model where this corpus reads it, from a directory or by download
     ///
     /// For a machine that cannot reach Hugging Face: copy a model cache from one that can, and
     /// `model fetch --from` seeds it here. `retrieve` answers by keyword until the model loads.
     Model(yidam::ModelArgs),
-    /// Mirror the local vector index into the vector bucket declared in [index.remote]
-    ///
-    /// Writes every row `.yidam/index/` holds and deletes the ones this corpus no longer has.
-    /// Never touches a record that is not this corpus's — the embedding contract, or another
-    /// corpus sharing the index.
-    #[command(name = "index-push")]
-    IndexPush(yidam::IndexPushArgs),
     /// Write the smallest runnable corpus into the current repository
     ///
     /// A class per `--class`, an example node in each, and a catalog entry — five files
@@ -679,6 +616,33 @@ enum Command {
     /// that gated would be a gate decided by one. The single refusal is a range spanning a
     /// kuten revision, where there is no one set of criteria to answer with.
     Score(yidam::ScoreArgs),
+    // The hyphenated names #2446 folded into `index` and `catalog`, hidden and kept one release
+    // so a derived repository's CI and mise tasks keep running while they move. Each says on
+    // stderr what it is called now; the next release removes them.
+    /// Renamed `yidam index build`
+    #[command(name = "index-build", hide = true)]
+    IndexBuild(yidam::IndexBuildArgs),
+    /// Renamed `yidam index push`
+    #[command(name = "index-push", hide = true)]
+    IndexPush(yidam::IndexPushArgs),
+    /// Renamed `yidam index verify`
+    #[command(name = "index-verify", hide = true)]
+    IndexVerify(yidam::IndexVerifyArgs),
+    /// Renamed `yidam index status`
+    #[command(name = "index-status", hide = true)]
+    IndexStatus(yidam::IndexStatusArgs),
+    /// Renamed `yidam catalog audit`
+    #[command(name = "catalog-audit", hide = true)]
+    CatalogAudit(yidam::CatalogAuditArgs),
+    /// Renamed `yidam catalog fetch`
+    #[command(name = "catalog-fetch", hide = true)]
+    CatalogFetch(yidam::CatalogFetchArgs),
+    /// Renamed `yidam catalog extract`
+    #[command(name = "catalog-extract", hide = true)]
+    CatalogExtract(yidam::CatalogExtractArgs),
+    /// Renamed `yidam catalog profile`
+    #[command(name = "catalog-profile", hide = true)]
+    CatalogProfile(yidam::CatalogProfileArgs),
 }
 
 /// The binary's exit code, and the only place this program calls [`std::process::exit`]
@@ -751,13 +715,8 @@ fn run() -> Result<()> {
         Command::Status(args) => args.run(),
         Command::OpenQuestions(args) => args.run(),
         Command::CorpusIndex(args) => args.run(),
-        Command::IndexVerify(args) => args.run(),
-        Command::IndexStatus(args) => args.run(),
-        Command::CatalogAudit(args) => args.run(),
-        Command::CatalogFetch(args) => args.run(),
-        Command::CatalogExtract(args) => args.run(),
-        Command::CatalogProfile(args) => args.run(),
-        Command::CatalogReconcile(args) => args.run(),
+        Command::Index(args) => args.run(),
+        Command::Catalog(args) => args.run(),
         Command::Gates(args) => args.run(),
         Command::Routes(args) => args.run(),
         Command::AgentsIndex(args) => args.run(),
@@ -796,8 +755,6 @@ fn run() -> Result<()> {
         Command::Bundle(args) => args.run(),
         Command::Export(args) => args.run(),
         Command::Embed(args) => args.run(),
-        Command::IndexBuild(args) => args.run(),
-        Command::IndexPush(args) => args.run(),
         Command::Init(args) => args.run(),
         Command::Clone(args) => args.run(),
         Command::Overlay(args) => args.run(),
@@ -826,5 +783,23 @@ fn run() -> Result<()> {
         Command::Kuten(args) => args.run(),
         Command::Practice(args) => args.run(),
         Command::Score(args) => args.run(),
+        Command::IndexBuild(args) => renamed("index-build", "index build", || args.run()),
+        Command::IndexPush(args) => renamed("index-push", "index push", || args.run()),
+        Command::IndexVerify(args) => renamed("index-verify", "index verify", || args.run()),
+        Command::IndexStatus(args) => renamed("index-status", "index status", || args.run()),
+        Command::CatalogAudit(args) => renamed("catalog-audit", "catalog audit", || args.run()),
+        Command::CatalogFetch(args) => renamed("catalog-fetch", "catalog fetch", || args.run()),
+        Command::CatalogExtract(args) => {
+            renamed("catalog-extract", "catalog extract", || args.run())
+        }
+        Command::CatalogProfile(args) => {
+            renamed("catalog-profile", "catalog profile", || args.run())
+        }
     }
+}
+
+/// Run a hidden alias, after saying on stderr what the command is called now (#2446).
+fn renamed(old: &str, new: &str, run: impl FnOnce() -> Result<()>) -> Result<()> {
+    yidam::note_renamed(old, new);
+    run()
 }

@@ -6,7 +6,7 @@
 # `git rev-parse --show-toplevel`, so a binary run inside `examples/streamflow/` finds
 # *this* repository, which has no `.yidam/` and would fail for an unrelated reason.
 #
-# `embed` and `index-build` are not optional here. `bench` refuses to measure when
+# `embed` and `index build` are not optional here. `bench` refuses to measure when
 # retrieval would be keyword search, which is the whole point of it — so a run without an
 # index is a failed job rather than a degraded number.
 set -euo pipefail
@@ -30,7 +30,7 @@ git add -A
 git commit -qm "chore: genesis — bench"
 
 "$bin" embed
-"$bin" index-build
+"$bin" index build
 "$bin" bench
 
 # The anchored query, against a real index (#263).

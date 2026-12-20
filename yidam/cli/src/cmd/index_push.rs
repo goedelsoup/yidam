@@ -1,4 +1,4 @@
-//! `yidam index-push` — make a vector bucket's index equal to `.yidam/index/`.
+//! `yidam index push` — make a vector bucket's index equal to `.yidam/index/`.
 //!
 //! # A mirror, not an append
 //!
@@ -55,7 +55,7 @@ pub fn index_push(root: Option<&std::path::Path>, dry_run: bool, create: bool) -
     let index = model.index.as_ref().ok_or_else(|| {
         anyhow::anyhow!(
             "this corpus has no index to push.\n  \
-             Run `yidam embed && yidam index-build` first."
+             Run `yidam embed && yidam index build` first."
         )
     })?;
 
@@ -63,7 +63,7 @@ pub fn index_push(root: Option<&std::path::Path>, dry_run: bool, create: bool) -
     let contract = index.embed_config.as_ref().ok_or_else(|| {
         anyhow::anyhow!(
             "this index carries no {} — it was built before the embedding contract existed.\n  \
-             Rebuild it with `yidam index-build`: pushing it would put rows in a vector bucket \
+             Rebuild it with `yidam index build`: pushing it would put rows in a vector bucket \
              that no reader can check its own embedder against.",
             crate::embed_config::EMBED_CONFIG_FILENAME
         )
@@ -107,7 +107,7 @@ pub fn index_push(root: Option<&std::path::Path>, dry_run: bool, create: bool) -
         if e.fault == crate::s3vectors::response::Fault::Missing && !create {
             anyhow::anyhow!(
                 "the vector index {} does not exist in bucket {}.\n  \
-                 Run `yidam index-push --create` to create it. Its dimension, distance metric \
+                 Run `yidam index push --create` to create it. Its dimension, distance metric \
                  and non-filterable metadata keys are fixed at creation and cannot be changed \
                  afterwards, which is why creating one is not the default.",
                 remote.index,

@@ -152,7 +152,7 @@ pub fn select_recorded<'a>(
         [] => Err(anyhow::anyhow!(
             "the index was built with model {name:?} from the weights file {file:?}, which no \
              variant of that name in this build has (it knows {}). Rebuild the index with \
-             `yidam index-build`, or query it with a build whose fastembed has those weights.",
+             `yidam index build`, or query it with a build whose fastembed has those weights.",
             files_of(&named),
         )),
         several => Err(anyhow::anyhow!(

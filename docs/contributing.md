@@ -18,7 +18,7 @@ mise tasks            # everything available
 root `rust-toolchain.toml`. mise reads it, and so does a bare `cargo` through rustup.
 
 `yidam-build` is `--features full` deliberately: working on the CLI means being able to run
-`index-build`, the semantic retrieval path, and the sqlite/rdf exports. That is why `mise
+`index build`, the semantic retrieval path, and the sqlite/rdf exports. That is why `mise
 install` provisions what it does, and why it is the *maintainer's* setup rather than the
 one [Installation](installation.md) describes.
 

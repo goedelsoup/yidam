@@ -1,4 +1,4 @@
-//! `yidam catalog-audit` — what the catalog holds, and who draws on it.
+//! `yidam catalog audit` — what the catalog holds, and who draws on it.
 //!
 //! # Two counts, kept apart
 //!
@@ -321,7 +321,7 @@ pub fn catalog_audit(root: Option<&std::path::Path>, format: crate::report::Form
     update_file_regen(&catalog.join("README.md"), "yidam catalog-audit", &content)
 }
 
-/// `yidam catalog-audit`'s arguments (#1629).
+/// `yidam catalog audit`'s arguments (#1629).
 #[derive(clap::Args, Debug)]
 pub struct CatalogAuditArgs {
     #[command(flatten)]
@@ -331,7 +331,7 @@ pub struct CatalogAuditArgs {
 }
 
 impl CatalogAuditArgs {
-    /// Run `yidam catalog-audit` as these arguments ask.
+    /// Run `yidam catalog audit` as these arguments ask.
     pub fn run(self) -> Result<()> {
         crate::regen::reading(|| catalog_audit(self.root.as_deref(), self.format.value))
     }

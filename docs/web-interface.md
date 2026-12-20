@@ -18,7 +18,7 @@ The corpus README template includes machine-regenerated sections:
 **Corpus index** (`yidam corpus-index`): per-node table with filename, title, kind,
 outgoing link count, incoming link count, line count, last commit date.
 
-**Semantic index status** (`yidam index-status`): total nodes indexed, embedding model,
+**Semantic index status** (`yidam index status`): total nodes indexed, embedding model,
 index freshness (last indexed commit vs HEAD), stale node count.
 
 **Bundle status** (`yidam bundle-status`): bundle contract version, feed list, last export

@@ -576,7 +576,7 @@ fn the_live_commands_still_report_what_the_block_no_longer_does() {
     let tmp = fixture();
     let root = tmp.path();
 
-    let absent = run(root, &["index-status"]);
+    let absent = run(root, &["index", "status"]);
     assert!(
         absent.stdout.contains("not initialized"),
         "index-status with no index: {}",
@@ -593,7 +593,7 @@ fn the_live_commands_still_report_what_the_block_no_longer_does() {
 
     // Built before the corpus files were staged, so this is the stale arm — and it is the
     // arm that proves the command still walks the tree rather than reading meta.json alone.
-    let stale = run(root, &["index-status"]);
+    let stale = run(root, &["index", "status"]);
     assert!(
         stale.stdout.contains("2026-05-28") && stale.stdout.contains("Stale nodes"),
         "index-status over an out-of-date index has to say so: {}",
@@ -608,7 +608,7 @@ fn the_live_commands_still_report_what_the_block_no_longer_does() {
             "embedding_dim":384,"node_count":4}"#,
     )
     .unwrap();
-    let fresh = run(root, &["index-status"]);
+    let fresh = run(root, &["index", "status"]);
     assert!(
         fresh.stdout.contains("bge-small-en-v1.5")
             && fresh.stdout.contains("384")
@@ -617,7 +617,7 @@ fn the_live_commands_still_report_what_the_block_no_longer_does() {
         fresh.stdout
     );
 
-    let json = run(root, &["index-status", "--format", "json"]);
+    let json = run(root, &["index", "status", "--format", "json"]);
     let doc: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
     assert_eq!(doc["index_present"], true);
     assert_eq!(doc["model"], "bge-small-en-v1.5");

@@ -72,7 +72,7 @@ pub(crate) fn search(
 
         // The witness, checked here and not by a command someone remembers to run.
         //
-        // `yidam index-verify` has always been able to answer this and has never been on
+        // `yidam index verify` has always been able to answer this and has never been on
         // anyone's path: the query path embedded and scored without ever consulting the block
         // written for exactly this. So an upgrade that moved the vector space — fastembed 6
         // takes `ort` rc.13, whose ONNX Runtime is four versions newer and whose quantized

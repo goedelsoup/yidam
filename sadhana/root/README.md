@@ -55,7 +55,7 @@ Fields: corpus node count, open questions, catalog entries, claim counts, genesi
         Phase counts and index freshness are not here: this block is committed and gated,
         so it holds only what every checkout of the commit agrees on — and a phase ref and
         a built index are both facts about one machine. Ask `yidam phases`,
-        `yidam index-status`, or `yidam status --format json`, for those.
+        `yidam index status`, or `yidam status --format json`, for those.
 -->
 _Run `yidam regen status` to populate._
 <!-- /REGEN -->

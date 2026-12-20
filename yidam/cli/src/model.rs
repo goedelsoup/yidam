@@ -86,7 +86,7 @@ pub struct RoleFile {
     pub content: Vec<u8>,
 }
 
-/// Vector index artefacts, present only when `yidam index-build` has run.
+/// Vector index artefacts, present only when `yidam index build` has run.
 pub struct IndexData {
     /// Raw Arrow IPC bytes — written verbatim to `index/corpus.arrow` in the bundle.
     pub arrow_ipc: Vec<u8>,
@@ -101,7 +101,7 @@ pub struct IndexData {
     pub meta: serde_json::Value,
     /// Embedding reproducibility contract — written to `index/embed.config.json`
     /// in the bundle. `None` for indexes built before the contract existed;
-    /// rebuild with `yidam index-build` to emit it.
+    /// rebuild with `yidam index build` to emit it.
     pub embed_config: Option<EmbedConfig>,
     /// Whose index this is (RFC-0069). `Shared` is the main worktree's, read from a linked
     /// worktree that has none of its own.
@@ -547,7 +547,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
                 Err(e) => {
                     eprintln!(
                         "[warn] {} is not a valid embed config ({e}) — \
-                             rebuild with `yidam index-build`",
+                             rebuild with `yidam index build`",
                         embed_config_path.display()
                     );
                     Ok(None)
@@ -556,7 +556,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
         } else {
             eprintln!(
                 "[warn] index has no {EMBED_CONFIG_FILENAME} — \
-                     rebuild with `yidam index-build` to pin the embedding contract"
+                     rebuild with `yidam index build` to pin the embedding contract"
             );
             Ok(None)
         };

@@ -388,7 +388,7 @@ fn one_doi_reaches_the_full_text_and_catalog_fetch_records_it() {
     );
 
     // The full text, read by the pack's extract: the article and not its reference list.
-    run(&["catalog-extract", slug]);
+    run(&["catalog", "extract", slug]);
     let entry = std::fs::read_to_string(root.join(format!(".yidam/catalog/{slug}.md"))).unwrap();
     assert!(
         entry.contains("scholarly@0.1.0/transforms/europepmc-body.glu@sha256:"),

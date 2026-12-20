@@ -146,7 +146,7 @@ jobs:
         run: |
           set -eu
           yidam embed
-          yidam index-build
+          yidam index build
 
       # Credentials come from the environment only, per vault. `.yidam/config.toml`
       # is committed and must never carry one.

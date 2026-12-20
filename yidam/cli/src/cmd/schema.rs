@@ -849,7 +849,7 @@ pub fn catalog_entry_schema() -> Value {
                         "text": {
                             "type": "object",
                             "description": "A text reading as entries before #1318 recorded \
-                                            it. Read still; `catalog-extract` now writes \
+                                            it. Read still; `catalog extract` now writes \
                                             `readings:`.",
                             "properties": {
                                 "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },

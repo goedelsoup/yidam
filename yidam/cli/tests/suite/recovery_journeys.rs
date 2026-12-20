@@ -1010,7 +1010,7 @@ fn journey_smoke_every_commit_refuses_a_dirty_tree_and_leaves_it_as_it_was() {
             names: ".yidam/index.lock",
         },
         Writer {
-            args: vec!["catalog-fetch".into(), "gauge-table".into()],
+            args: vec!["catalog".into(), "fetch".into(), "gauge-table".into()],
             dirty: ".yidam/catalog/gauge-table.md",
             by: catalog,
             names: "gauge-table.md",

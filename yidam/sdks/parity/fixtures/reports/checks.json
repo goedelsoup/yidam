@@ -181,7 +181,7 @@
   },
   {
     "id": "quotation-unchecked",
-    "rationale": "A vault stores bytes and git stores the record of them, so a lint run can compare only the bytes this machine has fetched, and only when they are text. On a CI runner every quotation lands here. Reported rather than passed, because a quotation nobody compared and one that held are different facts; Info, because an empty cache is not a defect in the corpus. `yidam vault pull` fetches the bytes, and `yidam catalog-extract` takes the text reading a PDF is compared with."
+    "rationale": "A vault stores bytes and git stores the record of them, so a lint run can compare only the bytes this machine has fetched, and only when they are text. On a CI runner every quotation lands here. Reported rather than passed, because a quotation nobody compared and one that held are different facts; Info, because an empty cache is not a defect in the corpus. `yidam vault pull` fetches the bytes, and `yidam catalog extract` takes the text reading a PDF is compared with."
   },
   {
     "id": "refusal-span-drift",
@@ -229,7 +229,7 @@
   },
   {
     "id": "catalog-used-by-declared",
-    "rationale": "The citations are the record of what draws on an entry, and `yidam catalog-audit` reports them as `cited_by`. A `used-by:` list stored beside them can only drift from them, and keeping it current cost a commit per entry per new citation. An entry does not list what cites it."
+    "rationale": "The citations are the record of what draws on an entry, and `yidam catalog audit` reports them as `cited_by`. A `used-by:` list stored beside them can only drift from them, and keeping it current cost a commit per entry per new citation. An entry does not list what cites it."
   },
   {
     "id": "catalog-location-malformed",

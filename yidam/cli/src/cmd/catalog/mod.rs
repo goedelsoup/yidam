@@ -6,8 +6,8 @@
 //!   block, and is the oldest of the three.
 //! - [`fetch`] follows a declared address, files the bytes under their digest, and records
 //!   what it kept — the `extract:`/`refresh:` row of #460's table.
-//! - [`reconcile`] is retired and writes nothing (RFC-0053 §2.4). It rewrote the `used-by`
-//!   list an entry no longer stores, and stays one release because derived guards call it.
+//! - [`group`] is `yidam catalog`, the subcommand group the commands run under (#2446).
+//!   `catalog-reconcile`, retired by RFC-0053 §2.4, was removed with it.
 //!
 //! Fetch and extract write commits, which nothing under `cmd/` but `propose` did before. What
 //! licenses them to is RFC-0026's invariant, and [`crate::cmd::operational::author`] enforces it against
@@ -18,11 +18,11 @@ pub(crate) mod args;
 pub(crate) mod audit;
 mod extract;
 mod fetch;
+mod group;
 pub(crate) mod location;
 pub(crate) mod member;
 pub(crate) mod paging;
 pub(crate) mod profile;
-mod reconcile;
 pub(crate) mod record;
 pub(crate) mod superseded;
 pub(crate) mod transport;
@@ -48,6 +48,6 @@ pub use fetch::{fetch, FetchOptions};
 pub(crate) use fetch::{
     fetch_in, render as render_fetched, select as select_entries, EntryOutcome,
 };
+pub use group::CatalogArgs;
 pub use location::parse_binding;
 pub use profile::CatalogProfileArgs;
-pub use reconcile::CatalogReconcileArgs;

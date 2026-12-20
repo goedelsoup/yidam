@@ -1,5 +1,5 @@
-//! The arguments of `catalog-audit`, `catalog-extract`, `catalog-reconcile`, `diff` and
-//! `check-diff` reach the command through the binary.
+//! The arguments of `catalog audit`, `catalog extract`, `diff` and `check-diff` reach the
+//! command through the binary.
 //!
 //! Each command's arguments live in a `clap::Args` struct (#1629), and `run(self)` hands the
 //! fields on to the command's function. A parser test holds that a flag lands in its field; it
@@ -7,11 +7,8 @@
 //! what the command prints, with a value for every argument that differs from its default.
 //!
 //! Every command that takes `--root` is run from a directory that holds no repository, so that
-//! a `--root` the struct dropped has nowhere to fall back to. `catalog-extract` and
-//! `catalog-reconcile` take no `--root` and are run inside the fixture.
-//!
-//! `catalog-reconcile --dry-run` is parsed and read by nothing (RFC-0053 §2.4): the command
-//! writes nothing either way, so no test here can tell it was dropped, and none tries.
+//! a `--root` the struct dropped has nowhere to fall back to. `catalog extract` takes no
+//! `--root` and is run inside the fixture.
 //!
 //! Nothing here reaches a network, a vault or a provider: the vault cache is an empty
 //! directory of the test's own.
@@ -73,8 +70,8 @@ fn commit(dir: &Path, rel: &str, body: &str, subject: &str) {
 const ALPHA_PDF: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const BETA_PDF: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 
-/// A catalog entry declaring `used-by:` and one PDF artifact, so that `catalog-extract` has a
-/// reading to take from it and `catalog-reconcile` a list to note.
+/// A catalog entry declaring `used-by:` and one PDF artifact, so that `catalog extract` has a
+/// reading to take from it.
 fn entry_with_a_pdf(name: &str, sha: &str) -> String {
     format!(
         "---\nname: {name}\ndescription: The {name} source.\ntype: document\nobtained: true\n\
@@ -127,7 +124,8 @@ fn catalog_audit_root_and_format_are_the_ones_the_report_states() {
     let (stdout, stderr, code) = yidam_in(
         elsewhere.path(),
         &[
-            "catalog-audit",
+            "catalog",
+            "audit",
             "--root",
             path(r.path()),
             "--format",
@@ -155,7 +153,7 @@ fn catalog_audit_without_format_prints_the_table_of_the_root() {
 
     let (stdout, stderr, code) = yidam_in(
         elsewhere.path(),
-        &["catalog-audit", "--root", path(r.path())],
+        &["catalog", "audit", "--root", path(r.path())],
         None,
     );
     assert_eq!(code, 0, "{stdout}{stderr}");
@@ -185,7 +183,14 @@ fn catalog_extract_entry_dry_run_and_format_are_the_ones_the_report_states() {
 
     let (stdout, stderr, code) = yidam_in(
         r.path(),
-        &["catalog-extract", "beta", "--dry-run", "--format", "json"],
+        &[
+            "catalog",
+            "extract",
+            "beta",
+            "--dry-run",
+            "--format",
+            "json",
+        ],
         Some(cache.path()),
     );
     assert_eq!(code, 0, "{stdout}{stderr}");
@@ -217,8 +222,11 @@ fn catalog_extract_without_dry_run_looks_in_the_cache_and_reports_as_text() {
     let r = catalogued();
     let cache = tempfile::tempdir().unwrap();
 
-    let (stdout, stderr, code) =
-        yidam_in(r.path(), &["catalog-extract", "alpha"], Some(cache.path()));
+    let (stdout, stderr, code) = yidam_in(
+        r.path(),
+        &["catalog", "extract", "alpha"],
+        Some(cache.path()),
+    );
     assert_eq!(code, 0, "{stdout}{stderr}");
     not_json(&stdout);
     assert!(
@@ -233,54 +241,6 @@ fn catalog_extract_without_dry_run_looks_in_the_cache_and_reports_as_text() {
     assert!(
         !stdout.contains(BETA_PDF),
         "not restricted to alpha: {stdout}"
-    );
-}
-
-// ── catalog-reconcile ─────────────────────────────────────────────────────────
-
-/// `catalog-reconcile beta --dry-run --format json` reports nothing reconciled, and notes the
-/// one entry it was restricted to that still declares `used-by:`.
-///
-/// A dropped `entry` counts `alpha` too; a dropped `--format` prints prose.
-#[test]
-fn catalog_reconcile_entry_and_format_are_the_ones_the_report_states() {
-    let r = catalogued();
-
-    let (stdout, stderr, code) = yidam_in(
-        r.path(),
-        &["catalog-reconcile", "beta", "--dry-run", "--format", "json"],
-        None,
-    );
-    assert_eq!(code, 0, "{stdout}{stderr}");
-    let v = json(&stdout);
-    assert_eq!(v["reconciled"].as_array().map(Vec::len), Some(0), "{v}");
-    assert!(
-        stderr.contains("note: 1 catalog entr(ies) still declare `used-by:`"),
-        "{stderr}"
-    );
-}
-
-/// `catalog-reconcile gamma` is prose and notes nothing, since `gamma` declares no list, and an
-/// entry naming nothing is refused by that name — so an `entry` that is dropped (which notes
-/// two) or handed on as another shows, and so does a `format` that is always JSON.
-#[test]
-fn catalog_reconcile_names_the_entry_it_was_given_and_reports_as_text() {
-    let r = catalogued();
-
-    let (stdout, stderr, code) = yidam_in(r.path(), &["catalog-reconcile", "gamma"], None);
-    assert_eq!(code, 0, "{stdout}{stderr}");
-    not_json(&stdout);
-    assert!(stdout.contains("Nothing to reconcile"), "{stdout}");
-    assert!(
-        !stderr.contains("note:"),
-        "gamma declares no list: {stderr}"
-    );
-
-    let (stdout, stderr, code) = yidam_in(r.path(), &["catalog-reconcile", "no-such-entry"], None);
-    assert_ne!(code, 0, "{stdout}{stderr}");
-    assert!(
-        stderr.contains("no catalog entry named `no-such-entry`"),
-        "{stderr}"
     );
 }
 

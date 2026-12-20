@@ -2591,7 +2591,7 @@ pub enum MigrateCommand {
     Pins,
     /// Delete every catalog entry's `used-by:` list; the citations are the record
     ///
-    /// RFC-0053 stopped storing what cites an entry: `yidam catalog-audit` reports it from the
+    /// RFC-0053 stopped storing what cites an entry: `yidam catalog audit` reports it from the
     /// citations. This deletes each `used-by:` block, `used-by: []` included, and edits no other
     /// file. A name the list claimed that carries no citation to the entry is listed, and kept
     /// in the migration record, so the author can add the link if the file should cite it.

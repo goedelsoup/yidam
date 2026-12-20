@@ -156,7 +156,7 @@ A reader looking at a node in the Corpus view could not ask what it is sourced f
 leaving the view. Sources now hang under the node that cites them, and clicking one opens the
 catalog entry. Only nodes that cite something get children.
 
-The edge comes from the CLI: `catalog-audit` gained `cited_by`, naming the corpus instances
+The edge comes from the CLI: `catalog audit` gained `cited_by`, naming the corpus instances
 that link to each entry — resolved by the same function `catalog-uncited` gates on. Its
 `used-by` and `drift` fields are kept for compatibility, and `drift` is now always null. The editor inverts source → nodes into node → sources, which
 is a re-index of what the report said rather than a second opinion about what a citation is.

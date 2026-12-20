@@ -2,7 +2,7 @@
 //!
 //! An entry used to carry a hand-maintained `used-by:` list beside the citations, and
 //! `catalog-reconcile` rewrote it whenever the two disagreed — one `reconcile:` commit per
-//! entry, every time a node was added. The citations are the record. `yidam catalog-audit`
+//! entry, every time a node was added. The citations are the record. `yidam catalog audit`
 //! reports them as `cited_by`, and nothing but yidam read the stored copy.
 //!
 //! This deletes the `used-by:` block from every entry that declares one, `used-by: []`

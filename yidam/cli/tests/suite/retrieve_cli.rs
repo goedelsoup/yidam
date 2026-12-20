@@ -285,7 +285,7 @@ fn a_where_against_an_index_without_the_column_is_where_unindexed() {
     assert_eq!(p["rejected"]["code"], "where-unindexed", "{stdout}");
     let message = p["rejected"]["message"].as_str().unwrap();
     assert!(
-        message.contains("yidam embed && yidam index-build"),
+        message.contains("yidam embed && yidam index build"),
         "the rejection must name the repair:\n{message}"
     );
 }

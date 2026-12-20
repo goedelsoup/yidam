@@ -47,7 +47,7 @@ pub(crate) const STALE_CONTRACT: &str = "stale_contract";
 /// contains, and nothing on this side can be adjusted to reach them.
 #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
 pub(crate) const STALE_CONTRACT_REPAIR: &str =
-    "rebuild it with this yidam — `yidam embed && yidam index-build`";
+    "rebuild it with this yidam — `yidam embed && yidam index build`";
 
 /// The `degraded_reason` a remote index that did not answer reports.
 ///
@@ -418,7 +418,7 @@ impl Corpora {
 /// Three states rather than a bare `Option`, because "this corpus has no index" and "this
 /// binary cannot read the index this corpus has" are different diagnoses with different
 /// repairs, and a lone `degraded: true` collapses them into one. The first is fixed by
-/// `yidam embed && yidam index-build`; the second by reinstalling with `--features vector-read`,
+/// `yidam embed && yidam index build`; the second by reinstalling with `--features vector-read`,
 /// which reads an index and can build one.
 /// A client told only that retrieval was degraded cannot tell which it is looking at.
 pub(crate) enum Retrieval {
@@ -493,7 +493,7 @@ impl Retrieval {
             Self::Vector(_) => None,
             #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
             Self::Remote(_) => None,
-            Self::NoIndex => Some("run `yidam embed && yidam index-build` to build one"),
+            Self::NoIndex => Some("run `yidam embed && yidam index build` to build one"),
             #[cfg(not(feature = "vector-read"))]
             Self::NoVectorSupport => {
                 Some("reinstall with `--features vector-read` to read the index this corpus has")

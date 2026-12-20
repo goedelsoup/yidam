@@ -131,7 +131,7 @@ Sources now hang under the node that cites them — click one and the catalog en
 Only nodes that cite something get children, because most nodes cite nothing and an arrow
 beside every row is an arrow that is usually a lie.
 
-**The edge is the CLI's, not this extension's.** `yidam catalog-audit` gained a `cited_by`
+**The edge is the CLI's, not this extension's.** `yidam catalog audit` gained a `cited_by`
 field naming the corpus instances that link to each entry, resolved by the same function
 `catalog-uncited` gates on. This view inverts that — source → nodes becomes node → sources —
 which is a re-index of what the report said. Deriving it here from the corpus's links would

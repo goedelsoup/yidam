@@ -22,7 +22,7 @@ yidam doctor — /home/you/my-domain
   warn  prelude                        no .yidam/.vendor/prelude/ — this repository carries no vendored prelude
                                        → mise run yidam-vendor-update
   warn  index                          no /home/you/my-domain/.yidam/index
-                                       → yidam index-build (needs the `index` feature)
+                                       → yidam index build (needs the `index` feature)
   ok    computed                       this corpus computes nothing about itself, and declares no calculator
   ok    run-output-stamps-input-commit no committed output contains the commit its receipt was computed from
   ok    regen                          every REGEN block holds what its generator produces
@@ -170,7 +170,7 @@ $ yidam --version
 yidam <version> (<commit>) [reports tonpa]
 ```
 
-That example build has no `index`, so `yidam index-build` is not there. The feature table is in
+That example build has no `index`, so `yidam index build` is not there. The feature table is in
 [Installation](installation.md#check-which-build-you-have); released binaries carry the default set.
 
 This failure mode is why `tonpa` is a default feature despite costing an HTTP stack: it was the
@@ -271,7 +271,7 @@ predates #655. Older builds read the check's declared severity rather than the f
 
 The default release binary needs glibc 2.39 or newer, for its ONNX Runtime. Debian 12, Ubuntu
 22.04 and RHEL 9 are older. Re-run the install script: from glibc 2.35 it fetches the keyword
-build, which leaves `vector-read` out. Retrieval is then keyword-only, and `index-build` is
+build, which leaves `vector-read` out. Retrieval is then keyword-only, and `index build` is
 absent. In a derived repository, `mise run yidam-build` makes the same choice. Homebrew, mise's
 `github:` backend and binstall fetch only the default build. Below glibc 2.35, build from
 source without `vector-read`. [Installation](installation.md#check-which-build-you-have) has the
@@ -291,22 +291,22 @@ To get semantic retrieval you need a current binary and a built index:
 
 ```sh
 yidam embed
-yidam index-build
+yidam index build
 ```
 
 [Connecting an agent](mcp-server.md) covers what `degraded` and `origin` mean on the wire.
 
 ## The index is stale
 
-`yidam index-status` reports freshness against the corpus; `doctor`'s `index` check summarises
+`yidam index status` reports freshness against the corpus; `doctor`'s `index` check summarises
 it. Rebuild after corpus changes:
 
 ```sh
-yidam embed && yidam index-build
+yidam embed && yidam index build
 ```
 
 If a *provider* is the question rather than the index — whether some other embedding runtime
-reproduces this index — `yidam index-verify --provider <cmd>` checks it against the index's
+reproduces this index — `yidam index verify --provider <cmd>` checks it against the index's
 reproducibility contract.
 
 ## Catalog sources have aged out

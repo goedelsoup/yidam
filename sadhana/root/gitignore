@@ -56,7 +56,7 @@ __pycache__/
 venv/
 *.egg-info/
 # fastembed downloads its ONNX weights to a cwd-relative directory the first time a model
-# is resolved, so `yidam index-build` run from the repository root leaves 23MB of
+# is resolved, so `yidam index build` run from the repository root leaves 23MB of
 # untracked model blobs in it.
 .fastembed_cache/
 
@@ -68,13 +68,13 @@ node_modules/
 # Build output, both ecosystems.
 dist/
 
-# LanceDB — the vector index `yidam index-build` wrote before #1287. Kept: a clone with an
+# LanceDB — the vector index `yidam index build` wrote before #1287. Kept: a clone with an
 # index built by an older pin still has one.
 *.lance/
 
 # The whole index directory, not only the LanceDB tables inside it. `*.lance/` above left
 # `meta.json` and `embed.config.json` tracked, so a `git add -A` after an index build put half
-# an index in the commit — and `index-build` writes `indexed_commit` as the *current* HEAD,
+# an index in the commit — and `index build` writes `indexed_commit` as the *current* HEAD,
 # before the commit recording it exists. Committing therefore advanced HEAD past
 # `indexed_commit` by one every time, and the commit that said "up-to-date" was itself the
 # change that made it stale. `index.yml` already states the intent this enforces: nothing keeps
@@ -82,7 +82,7 @@ dist/
 .yidam/index/
 
 # The other half of the same build. `yidam embed` writes one JSON record per node and per
-# catalog source here, and `index-build` reads all of it; `directories.md` calls this and
+# catalog source here, and `index build` reads all of it; `directories.md` calls this and
 # `.yidam/index/` "a re-encoding of the corpus". The reason the index is ignored whole holds
 # here unchanged: a `git add -A` after an embed would stage hundreds of records (897 files,
 # 5.4 MB in one derived repository) that are stale as soon as a node changes (#2066).

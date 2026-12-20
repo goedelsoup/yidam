@@ -120,7 +120,6 @@ pub const GROUPS: &[Group] = &[
             r("doctor").short(),
             r("graph-check").short(),
             r("lint").short(),
-            r("index-verify"),
             r("samudaya-audit"),
         ],
     },
@@ -167,14 +166,14 @@ pub const GROUPS: &[Group] = &[
         // `regen` is the one writer here (#2445). Every other row prints the block it is
         // named for, says on stderr when the block is stale, and leaves the file alone: a
         // person running `yidam status` to look at a repository is not asking to change it.
+        // Two generators are not rows here since #2446: `index status` and `catalog audit`
+        // print their blocks from inside the groups they joined.
         title: "README blocks — each prints its <!-- REGEN --> block; `regen` writes them",
         commands: &[
             w("regen").short(),
             r("status").short(),
             r("open-questions"),
             r("corpus-index"),
-            r("catalog-audit"),
-            r("index-status"),
             r("agents-index"),
             r("skills-index"),
             r("crates-index"),
@@ -272,11 +271,11 @@ pub const GROUPS: &[Group] = &[
     },
     Group {
         title: "Index and embeddings",
-        // `index-push` writes, and what it writes is not in this repository — it makes a
-        // vector bucket equal to `.yidam/index/`, deletions included. The marker says a
-        // command rewrites files in the repository it is pointed at, which this does not, so
-        // it is `r`; the group title and its own help are where the writing is stated.
-        commands: &[w("embed"), w("index-build"), r("index-push"), w("model")],
+        // `index` is `w` for `index build`, which writes `.yidam/index/`. A group's marker is
+        // its writing subcommand's, as `vault`'s and `source`'s are: a group has no default
+        // form to judge by. `index verify` and `index status` read, and `index push` writes
+        // only a vector bucket outside the repository; their own help says so (#2446).
+        commands: &[w("embed"), w("index"), w("model")],
     },
     Group {
         // Its own group rather than beside `tonpa`, which is the nearest neighbour and is
@@ -284,26 +283,15 @@ pub const GROUPS: &[Group] = &[
         // this keeps the bytes a corpus rests on or produces. Nor with the index commands,
         // which build an artifact rather than store one.
         title: "Artifacts — bytes kept outside git, addressed by content",
-        // `catalog-fetch` sits here and not with the REGEN blocks beside `catalog-audit`,
-        // because what it produces is bytes and a commit rather than a table: it follows an
-        // entry's address, files what comes back under its digest, and records that. Its
-        // nearest neighbour is `vault`, which is where those bytes then live.
-        //
-        // `catalog-reconcile` stays beside them for the one release it survives. It is retired
-        // and writes nothing (RFC-0053 §2.4), so it is marked as a reader.
-        //
-        // `catalog-extract` follows `catalog-fetch` for the reason `catalog-fetch` follows
-        // `vault`: it takes bytes already held, files new ones under their digest, and records
-        // them (#1172). What it writes is the entry's `text:` and an `extract:` commit.
-        //
-        // `catalog-profile` follows them because it reads the bytes a `file` location holds and
-        // drafts the entry's `columns:` (RFC-0073). It prints the draft and writes nothing.
+        // `catalog` sits here and not with the REGEN blocks, though `catalog audit` prints
+        // one, because what most of it produces is bytes and a commit rather than a table:
+        // `catalog fetch` follows an entry's address, files what comes back under its digest,
+        // and records that, and `catalog extract` takes bytes already held and files their
+        // readings (#1172). Its nearest neighbour is `vault`, which is where those bytes live.
+        // `w` for those two; `audit` and `profile` write nothing (#2446).
         commands: &[
             w("vault"),
-            w("catalog-fetch"),
-            w("catalog-extract"),
-            r("catalog-profile"),
-            r("catalog-reconcile"),
+            w("catalog"),
             // `source` beside the commands that follow an entry's address, because a pack is
             // how an identifier becomes one (RFC-0048). `w` because `source add` (#1316)
             // writes a catalog entry; `check`, `list` and `search` write nothing.
@@ -371,7 +359,7 @@ pub const GROUPS: &[Group] = &[
 /// an entry here is a licence for a command to be missing, and `tonpa` is no longer
 /// allowed to be. Anything that drops it from the build should fail this test.
 ///
-/// `index-build` and `index-push` left it when `vector-read` joined the default set. Both are
+/// `index build` and `index push` left it when `vector-read` joined the default set. Both are
 /// declared in every build and answer with the feature they lack, so neither was ever absent
 /// from clap; the entries only excused an absence that could not happen.
 #[cfg(test)]
@@ -520,7 +508,9 @@ mod tests {
     fn compiled() -> Vec<(String, String)> {
         crate::Cli::command()
             .get_subcommands()
-            .filter(|c| c.get_name() != "help")
+            // A hidden alias is the old spelling of a grouped command (#2446), not a command
+            // of its own: `--help` does not list it, so no group places it.
+            .filter(|c| !c.is_hide_set() && c.get_name() != "help")
             .map(|c| {
                 (
                     c.get_name().to_string(),
@@ -607,14 +597,22 @@ mod tests {
     /// The list comes from the library, where [`yidam::regen_generator_names`] is in turn held
     /// to the crate's own `update_file_regen` call sites, so a generator cannot be in one list
     /// and not the other.
+    ///
+    /// A generator inside a group (#2446), `index status` and `catalog audit`, is held only
+    /// to having its group placed: the group's marker is its writing subcommand's, and the
+    /// generator's own help says it writes nothing.
     #[test]
     fn no_generator_carries_the_write_marker() {
         for name in yidam::regen_generator_names() {
+            let command = yidam::regen_generator_command(name);
             let entry = GROUPS
                 .iter()
                 .flat_map(|g| g.commands)
-                .find(|e| e.name == name)
+                .find(|e| e.name == command[0])
                 .unwrap_or_else(|| panic!("`{name}` is a REGEN generator and is in no group"));
+            if command.len() > 1 {
+                continue;
+            }
             assert!(
                 !entry.writes,
                 "`{name}` writes nothing when run directly and `--help` marks it as writing"

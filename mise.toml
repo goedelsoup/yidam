@@ -123,11 +123,11 @@ run = "yidam corpus-index"
 
 [tasks.index-status]
 description = "Report vector index state: embedding model, coverage, freshness, retrieval latency."
-run = "yidam index-status"
+run = "yidam index status"
 
 [tasks.catalog-audit]
 description = "Audit catalog/ entries: integrity status, citation count, stale sources."
-run = "yidam catalog-audit"
+run = "yidam catalog audit"
 
 [tasks.agents-index]
 description = "Regenerate agents/README.md index table."

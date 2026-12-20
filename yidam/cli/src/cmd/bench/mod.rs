@@ -902,7 +902,7 @@ pub fn run(root: &std::path::Path, budget: usize, keyword: bool) -> Result<Bench
                 bail!(
                     "the flat arm would be keyword search ({reason}), and beating keyword \
                      search proves nothing about retrieval. Build the index and run a binary \
-                     that can read it: `yidam embed && yidam index-build`, with `--features \
+                     that can read it: `yidam embed && yidam index build`, with `--features \
                      vector-read`. To measure keyword search itself, pass `--keyword`."
                 );
             }

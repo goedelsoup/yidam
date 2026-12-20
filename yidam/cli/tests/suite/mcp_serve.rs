@@ -435,7 +435,7 @@ fn a_worktree_reads_the_main_index_built_at_an_ancestor() {
     git(&wt, &["commit", "-q", "-m", "observe: later"]);
 
     let report: Value =
-        serde_json::from_str(&yidam_stdout(&wt, &["index-status", "--format", "json"])).unwrap();
+        serde_json::from_str(&yidam_stdout(&wt, &["index", "status", "--format", "json"])).unwrap();
     assert_eq!(report["index_present"], true, "{report}");
     assert_eq!(report["index_source"], "shared", "{report}");
     let path = PathBuf::from(report["index_path"].as_str().unwrap());
@@ -445,8 +445,11 @@ fn a_worktree_reads_the_main_index_built_at_an_ancestor() {
     );
 
     // The main checkout reads its own, and says so.
-    let report: Value =
-        serde_json::from_str(&yidam_stdout(&main, &["index-status", "--format", "json"])).unwrap();
+    let report: Value = serde_json::from_str(&yidam_stdout(
+        &main,
+        &["index", "status", "--format", "json"],
+    ))
+    .unwrap();
     assert_eq!(report["index_source"], "local", "{report}");
 
     let doctor = yidam_stdout(&wt, &["doctor"]);
@@ -489,7 +492,7 @@ fn an_index_the_branch_does_not_contain_is_refused_and_named() {
     stage_index(&main, &ahead);
 
     let report: Value =
-        serde_json::from_str(&yidam_stdout(&wt, &["index-status", "--format", "json"])).unwrap();
+        serde_json::from_str(&yidam_stdout(&wt, &["index", "status", "--format", "json"])).unwrap();
     assert_eq!(report["index_present"], false, "{report}");
     assert_eq!(report["index_source"], Value::Null, "{report}");
 

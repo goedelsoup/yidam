@@ -701,7 +701,7 @@ mod tests {
         let r = resolved("outlet works", &["reach"], 5);
         assert!(r.anchor.degraded);
         assert_eq!(r.anchor.degraded_reason, Some("no_index"));
-        assert!(r.anchor.repair.unwrap().contains("index-build"));
+        assert!(r.anchor.repair.unwrap().contains("index build"));
     }
 
     /// A scan costs what a scan costs. The fallback reads every candidate to score it, and

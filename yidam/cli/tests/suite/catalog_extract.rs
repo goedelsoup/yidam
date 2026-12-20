@@ -1,4 +1,4 @@
-//! `yidam catalog-extract` and the lint that reads what it records, through the binary (#1172).
+//! `yidam catalog extract` and the lint that reads what it records, through the binary (#1172).
 //!
 //! ```text
 //!   a quotation of a PDF
@@ -221,16 +221,16 @@ fn a_pdf_quotation_is_checked_once_the_pdf_has_been_read() {
     assert_eq!(before.len(), 2, "{before:?}");
     for (check, detail) in &before {
         assert_eq!(check, "quotation-unchecked", "{detail}");
-        assert!(detail.contains("yidam catalog-extract"), "{detail}");
+        assert!(detail.contains("yidam catalog extract"), "{detail}");
     }
 
-    let dry = s.ok(&["catalog-extract", "--dry-run"]);
+    let dry = s.ok(&["catalog", "extract", "--dry-run"]);
     assert!(
         dry.contains(&format!("would read sha256:{}", s.pdf.as_str())),
         "{dry}"
     );
     let commits = s.commit_count();
-    let out = s.ok(&["catalog-extract"]);
+    let out = s.ok(&["catalog", "extract"]);
     assert_eq!(s.commit_count(), commits + 1, "{out}");
     let subject = git(&s.root, &["log", "-1", "--format=%s"]);
     assert_eq!(
@@ -265,7 +265,7 @@ fn a_pdf_quotation_is_checked_once_the_pdf_has_been_read() {
     assert!(after[0].1.contains("public good"), "{}", after[0].1);
 
     // A second run finds the reading already taken, and commits nothing.
-    let again = s.ok(&["catalog-extract"]);
+    let again = s.ok(&["catalog", "extract"]);
     assert_eq!(s.commit_count(), commits + 1, "{again}");
     assert!(
         again.contains("No catalog entry records an artifact with a reading still to take"),
@@ -279,7 +279,7 @@ fn a_pdf_not_in_the_cache_is_reported_and_nothing_is_recorded() {
     let s = stage(&["a veto of this item"]);
     std::fs::remove_dir_all(s.cache()).unwrap();
     let commits = s.commit_count();
-    let out = s.ok(&["catalog-extract", "--format", "json"]);
+    let out = s.ok(&["catalog", "extract", "--format", "json"]);
     let report: serde_json::Value = serde_json::from_str(&out).unwrap();
     let skipped = &report["extracted"][0]["skipped"][0];
     assert_eq!(skipped["artifact"].as_str(), Some(s.pdf.as_str()));

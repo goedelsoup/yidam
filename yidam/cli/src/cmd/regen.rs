@@ -3,7 +3,12 @@
 use anyhow::{Context, Result};
 use std::fmt::Write as _;
 
-/// A named generator: the CLI subcommand's name, and the function behind it.
+/// A named generator: the block's name, and the function behind it.
+///
+/// The name is the command's, bar the two #2446 moved under a group: the `index-status` block
+/// is printed by `yidam index status` and `catalog-audit` by `yidam catalog audit`. A block
+/// name is written into every derived README's markers, so it did not move with the command;
+/// [`generator_command`] is the one place the two spellings meet.
 ///
 /// Every generator takes the corpus rather than resolving one, because `regen --root` has to
 /// mean the same thing as running each of these commands with `--root` (#918). A generator
@@ -142,6 +147,19 @@ fn generator_usages() -> Vec<String> {
 /// because a generator can be missing from either end and #831 found it missing from both.
 pub fn generator_names() -> Vec<&'static str> {
     GENERATORS.iter().map(|(name, _)| *name).collect()
+}
+
+/// The command line that prints the block a generator is named for, without `yidam`.
+///
+/// `[name]` for every generator but the two whose commands moved under a group (#2446) while
+/// their blocks kept their names. Public for the same reason [`generator_names`] is: the
+/// guards that run each generator as a command live in `help.rs` and the suite.
+pub fn generator_command(name: &str) -> Vec<&str> {
+    match name {
+        "index-status" => vec!["index", "status"],
+        "catalog-audit" => vec!["catalog", "audit"],
+        other => vec![other],
+    }
 }
 
 #[derive(serde::Serialize)]

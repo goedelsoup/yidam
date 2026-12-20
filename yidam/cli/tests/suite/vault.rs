@@ -2259,7 +2259,7 @@ fn doctor_names_each_vaults_credential_source_and_compares_roles() {
 
 // ── the artifacts this repository computes (#417) ────────────────────────────
 
-/// A built index in a working tree, as `yidam index-build` would leave it.
+/// A built index in a working tree, as `yidam index build` would leave it.
 fn index_at(root: &Path, arrow: &[u8]) {
     write(&root.join(".yidam/index/corpus.arrow"), arrow);
     write(
@@ -2708,7 +2708,7 @@ fn pushing_an_index_that_was_never_built_says_what_builds_it() {
     let said = run(tmp.path(), &cache, &["vault", "push", "--index"])
         .failed()
         .said();
-    assert!(said.contains("yidam index-build"), "{said}");
+    assert!(said.contains("yidam index build"), "{said}");
 }
 
 /// **Derived flags are an either/or, not an addition.** `--index` must not also upload a

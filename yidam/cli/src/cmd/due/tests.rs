@@ -150,10 +150,10 @@ fn a_corpus_that_wants_an_index_and_has_none_is_due_one() {
     let index = clock_index(tmp.path(), Some(5), true);
     assert_eq!(index.state, State::Due);
     assert_eq!(index.overdue, 1);
-    assert_eq!(index.remedy.as_deref(), Some("yidam index-build"));
+    assert_eq!(index.remedy.as_deref(), Some("yidam index build"));
     // And it is a tool act, because this binary runs the command it names (#1442).
     assert!(
-        matches!(&index.actor, Some(Actor::Tool(argv)) if argv == &["yidam", "index-build"]),
+        matches!(&index.actor, Some(Actor::Tool(argv)) if argv == &["yidam", "index", "build"]),
         "{index:?}"
     );
     // And it does not hedge about a feature the reader has. The parenthetical was #1061's
@@ -1698,7 +1698,7 @@ fn a_universe_naming_no_entry_or_no_artifact_is_unmeasurable() {
     let c = coverage_clock(root, &[universe_json()], cache.path());
     assert_eq!(c.state, State::Unmeasurable, "{c:?}");
     assert!(c.detail.contains("records no artifact"), "{c:?}");
-    assert!(c.detail.contains("catalog-fetch"), "{c:?}");
+    assert!(c.detail.contains("catalog fetch"), "{c:?}");
 }
 
 /// Both selectors, or neither, is a declaration that does not say how to read the list.

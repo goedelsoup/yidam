@@ -108,7 +108,7 @@ A path `.yidam/private-paths` declares private that intersects one of those refu
 and names it. That is the same rule the release workflow applies to a bundle, for the reason it
 gives: *the artifact outlives the access.*
 
-**A text reading goes where its PDF goes.** `catalog-extract` records a reading under the PDF's
+**A text reading goes where its PDF goes.** `catalog extract` records a reading under the PDF's
 record. The reading takes the PDF's `vault` and `redistributable`. The text of a document has the
 licence of the document.
 
@@ -118,7 +118,7 @@ fact about a third party they may not be able to change at all.
 
 ## Share the vector index through a vault
 
-`.yidam/index/` is built by `yidam index-build`, which every released binary carries, and
+`.yidam/index/` is built by `yidam index build`, which every released binary carries, and
 nothing keeps the index in git. Building one is minutes of embedding. Without a channel it is
 rebuilt on every clone, or exists only where someone ran it. The vault is the channel
 between them:

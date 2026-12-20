@@ -671,7 +671,7 @@
           "type": "object"
         },
         "index_after": {
-          "description": "Corpus files that may change after the index was built before a rebuild is due.\n\n`1` means any change at all makes it due, which is what a repository that keeps\nsemantic search sharp will want. A larger number is a corpus saying it is content for\nretrieval to lag its own edits by that much.\n\n```toml\n[due]\nindex_after = 25\n```\n\n**Declarable in every build, and acted on by one.** `index-build` is behind the `index`\nfeature and the released binary does not carry it, so a corpus that declares this and\ninstalls the default build cannot discharge the clock. `due` says so on the row rather\nthan reporting it as owed — see [`crate::cmd::due::State::Unbuildable`] — because the\nalternative is what #1061 found: a permanently red clock, and two repositories that\nsilenced it rather than repaired anything. The key is still read in every build, for\n[`IndexConfig::remote`]'s reason: this is a corpus's declaration about itself, it lives\nin a committed file, and a build that cannot act on one should read it and say so.",
+          "description": "Corpus files that may change after the index was built before a rebuild is due.\n\n`1` means any change at all makes it due, which is what a repository that keeps\nsemantic search sharp will want. A larger number is a corpus saying it is content for\nretrieval to lag its own edits by that much.\n\n```toml\n[due]\nindex_after = 25\n```\n\n**Declarable in every build, and acted on by one.** `index build` is behind the `index`\nfeature and the released binary does not carry it, so a corpus that declares this and\ninstalls the default build cannot discharge the clock. `due` says so on the row rather\nthan reporting it as owed — see [`crate::cmd::due::State::Unbuildable`] — because the\nalternative is what #1061 found: a permanently red clock, and two repositories that\nsilenced it rather than repaired anything. The key is still read in every build, for\n[`IndexConfig::remote`]'s reason: this is a corpus's declaration about itself, it lives\nin a committed file, and a build that cannot act on one should read it and say so.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -738,7 +738,7 @@
       "description": "The `[index]` section.\n\nStrict like every table here, so no field may sit behind `#[cfg(feature = ...)]`: the\nlight binary would then refuse a key it merely cannot act on. The fields it does not read\ncarry `allow(dead_code)` instead.",
       "properties": {
         "batch_size": {
-          "description": "Records `index-build` hands the model per call, and so how often it reports progress.\n\nAbsent is one: each record embedded alone, as a query is (#1428). Anything larger\n**moves the vectors**: the default model quantizes its activations with one scale per\nbatch, so a record's vector depends on what it was batched with and drifts from the\nspace queries are embedded in. It was also slower and larger when measured. See\n`embedding::DEFAULT_BATCH_SIZE`. `threads` and `session_options` move none.",
+          "description": "Records `index build` hands the model per call, and so how often it reports progress.\n\nAbsent is one: each record embedded alone, as a query is (#1428). Anything larger\n**moves the vectors**: the default model quantizes its activations with one scale per\nbatch, so a record's vector depends on what it was batched with and drifts from the\nspace queries are embedded in. It was also slower and larger when measured. See\n`embedding::DEFAULT_BATCH_SIZE`. `threads` and `session_options` move none.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -747,7 +747,7 @@
           ]
         },
         "cache_dir": {
-          "description": "Where the embedding model is cached, relative to the corpus root (#1516).\n\nAbsent is `$FASTEMBED_CACHE_DIR` when set, and otherwise `.fastembed_cache` under the\nroot — not under the working directory, which is where fastembed alone would put it. Read\nby `index-build`, by every search, and by `yidam model fetch`, which seeds it from a\ndirectory for a machine that cannot download. See `embedding::cache_dir`.",
+          "description": "Where the embedding model is cached, relative to the corpus root (#1516).\n\nAbsent is `$FASTEMBED_CACHE_DIR` when set, and otherwise `.fastembed_cache` under the\nroot — not under the working directory, which is where fastembed alone would put it. Read\nby `index build`, by every search, and by `yidam model fetch`, which seeds it from a\ndirectory for a machine that cannot download. See `embedding::cache_dir`.",
           "type": [
             "string",
             "null"
@@ -775,11 +775,11 @@
             "type": "string"
           },
           "default": {},
-          "description": "ONNX Runtime session configuration entries for `index-build`, passed through unread.\n\nFor the settings with no key of their own here. #1427's was\n`mlas.disable_kleidiai = \"1\"`, for a build that stalled in KleidiAI's SME kernels.",
+          "description": "ONNX Runtime session configuration entries for `index build`, passed through unread.\n\nFor the settings with no key of their own here. #1427's was\n`mlas.disable_kleidiai = \"1\"`, for a build that stalled in KleidiAI's SME kernels.",
           "type": "object"
         },
         "threads": {
-          "description": "ONNX Runtime intra-op threads for `index-build` (#1427).\n\nAbsent is fastembed's choice: one per logical core. `0` hands the choice to ONNX\nRuntime itself, which is what Python `onnxruntime` does by default.",
+          "description": "ONNX Runtime intra-op threads for `index build` (#1427).\n\nAbsent is fastembed's choice: one per logical core. `0` hands the choice to ONNX\nRuntime itself, which is what Python `onnxruntime` does by default.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -1053,7 +1053,7 @@
           "$ref": "#/definitions/IndexConfig"
         }
       ],
-      "description": "Read only by `index-build`, which the light default binary does not carry. The\nfield is still parsed there so a config naming a model is not rejected by a binary\nthat simply cannot act on it."
+      "description": "Read only by `index build`, which the light default binary does not carry. The\nfield is still parsed there so a config naming a model is not rejected by a binary\nthat simply cannot act on it."
     },
     "lint": {
       "$ref": "#/definitions/LintConfig"

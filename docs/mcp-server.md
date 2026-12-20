@@ -237,11 +237,11 @@ inherited, and some may have changed since.
 
 An index built on a commit this branch does not contain is refused. Its rows could name nodes
 this branch never held. This happens when the baseline moves on and the main checkout rebuilds.
-Merge the baseline into the branch, or run `yidam index-build` in the worktree. `yidam doctor`
+Merge the baseline into the branch, or run `yidam index build` in the worktree. `yidam doctor`
 names the refused commit.
 
 `index_source` says which index answered, in the handshake and on every `retrieve`. The banner
-prints it too, with the path. `export`, `bundle` and `index-push` package only a worktree's own
+prints it too, with the path. `export`, `bundle` and `index push` package only a worktree's own
 index.
 
 ### Over HTTP, for a client that cannot spawn a process
@@ -797,7 +797,7 @@ typechecks it and the same evaluator compares it. The rows it admits are exactly
 Only `date` and `number` properties can be asked; an ordering on a string is `unordered-property`,
 here as there. A `where` that cannot be asked is **rejected** under the code `query` gives the same
 text. Two rejections are this tool's own. `where-unindexed` says the local index predates typed
-property columns, and the repair is `yidam embed && yidam index-build`. `where-remote` says the
+property columns, and the repair is `yidam embed && yidam index build`. `where-remote` says the
 server is backed by a remote index, which carries no properties. Keyword search answers a
 `where` in every build. An empty answer whose predicate refused every candidate is
 `predicate-unsatisfied`, with `instances` the candidates it was asked of. That is evidence about
@@ -895,7 +895,7 @@ Three signals, at three different moments.
 
 ```text
 yidam MCP server — domain "streamflow", 8 node(s), 1 skill(s), 2 decision(s)
-vector index: absent (no_index) — `retrieve` degrades to keyword search; run `yidam embed && yidam index-build` to build one
+vector index: absent (no_index) — `retrieve` degrades to keyword search; run `yidam embed && yidam index build` to build one
 serving MCP over stdio
 ```
 
@@ -984,9 +984,9 @@ The reason says which repair you need, and they are not the same repair:
 
 | `degraded_reason` | What it means | What to do |
 |---|---|---|
-| `no_index` | This corpus has no vector index | `yidam embed && yidam index-build` |
+| `no_index` | This corpus has no vector index | `yidam embed && yidam index build` |
 | `no_vector_support` | An index exists; this binary cannot read it | Reinstall from any channel; a build from before `vector-read` joined the default set, or one built `--no-default-features`, lacks it |
-| `stale_contract` | An index exists and was built with different embedding settings than this server uses, so answering from it would be answering in another vector space | `yidam embed && yidam index-build` with this binary |
+| `stale_contract` | An index exists and was built with different embedding settings than this server uses, so answering from it would be answering in another vector space | `yidam embed && yidam index build` with this binary |
 | `remote_unavailable` | This corpus is served out of a remote vector index and the service did not answer — a permission, a throttle, an outage, no network | Check `[index.remote]` and its credentials; `yidam doctor` |
 | `model_unavailable` | An index exists and this binary can read it, but the embedding model is not cached and could not be downloaded | Seed the cache: `yidam model fetch --from <dir>` (see [the model cache](configuration.md#index-cache_dir)) |
 
@@ -1007,7 +1007,7 @@ things done about them. But a client branching on this field is deciding one thi
 trust the ranking. The answer is the same for both. Which one it was is in the human-readable
 message beside it.
 
-`yidam index-status` says whether an index exists and how stale it is.
+`yidam index status` says whether an index exists and how stale it is.
 
 **`origin`, on every result and on every `get_node`.** Once a dependency is installed with
 `tonpa`, `retrieve` spans it. Results carry `id` and `origin`: the package name for a
@@ -1015,11 +1015,11 @@ foreign node, `null` for a local one. It is `null` rather than absent. A client 
 never has to distinguish "local" from "an older server that never said." A foreign id is qualified
 as `pkg::class/name`, and `get_node` accepts that form and answers with `origin` either way.
 
-**Both arms span dependencies.** `yidam embed` and `yidam index-build` put each installed
+**Both arms span dependencies.** `yidam embed` and `yidam index build` put each installed
 dependency's nodes in the local index, in `.yidam/index/tonpa.arrow`. An indexed `retrieve`
 ranks them with this corpus's and fuses each with its keyword row. A dependency installed
 since the last build answers on the keyword arm alone until the index is rebuilt. A remote
-index holds no dependency rows, because `index-push` sends this corpus's alone.
+index holds no dependency rows, because `index push` sends this corpus's alone.
 `[index] merge_imported_index = false` in `tonpa.toml` keeps the local index to this corpus.
 [sharing-derivations.md](sharing-derivations.md#what-changes-once-a-dependency-is-installed)
 has the detail.

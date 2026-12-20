@@ -78,7 +78,7 @@
           },
           "text": {
             "additionalProperties": false,
-            "description": "A text reading as entries before #1318 recorded it. Read still; `catalog-extract` now writes `readings:`.",
+            "description": "A text reading as entries before #1318 recorded it. Read still; `catalog extract` now writes `readings:`.",
             "properties": {
               "extractor": {
                 "minLength": 1,

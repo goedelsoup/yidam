@@ -223,7 +223,7 @@ pub(crate) fn select(catalog: &Path, filter: Option<&str>) -> Result<Vec<PathBuf
         .collect();
     if hit.is_empty() {
         anyhow::bail!(
-            "no catalog entry named `{want}`. `yidam catalog-audit` lists what this corpus \
+            "no catalog entry named `{want}`. `yidam catalog audit` lists what this corpus \
              holds."
         );
     }

@@ -41,7 +41,7 @@
     "k": 1,
     "degraded": true,
     "degraded_reason": "no_index",
-    "repair": "run `yidam embed && yidam index-build` to build one",
+    "repair": "run `yidam embed && yidam index build` to build one",
     "entries": [
       {
         "node": "concept/hydropeaking.yml",

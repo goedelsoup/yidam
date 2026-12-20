@@ -1785,7 +1785,7 @@ export interface YidamReportEnvelope {
       why: string;
     }[];
     /**
-     * The commit this run authored, or null when nothing changed. A re-run that finds the same bytes, or a `used-by` already in agreement, writes no commit at all — an empty commit asserting that a fetch happened would be provenance invented rather than recorded. Always an OPERATIONAL verb: `catalog-fetch` writes `refresh:` and `catalog-reconcile` writes `reconcile:`, and the writer checks its own subject against `classify_commit` before it runs, because RFC-0026 confines a run to operational commits and sends every epistemic one to a proposal branch.
+     * The commit this run authored, or null when nothing changed. A re-run that finds the same bytes, or a `used-by` already in agreement, writes no commit at all — an empty commit asserting that a fetch happened would be provenance invented rather than recorded. Always an OPERATIONAL verb: `catalog fetch` writes `refresh:`, and the writer checks its own subject against `classify_commit` before it runs, because RFC-0026 confines a run to operational commits and sends every epistemic one to a proposal branch.
      */
     commit: {
       /**
@@ -1896,45 +1896,6 @@ export interface YidamReportEnvelope {
      */
     commit: {
       sha: string;
-      subject: string;
-    } | null;
-  }[];
-  /**
-   * `catalog-reconcile` only. Retained for compatibility (RFC-0053 §2.4): always empty. The command is retired and writes nothing; it stays one release so a guard reading this field keeps passing, and the release after removes it. The row shape below is what it reported when it rewrote lists. NOT `entries`, which this contract already gives to `log`'s commits.
-   */
-  reconciled?: {
-    /**
-     * The catalog entry's file stem.
-     */
-    entry: string;
-    /**
-     * The disagreement BEFORE the repair, in the same shape `catalog-audit` reports it and from the same `used_by_drift` the gate calls. Two consumers of one function, so a repair cannot come to disagree with the gate about what drifted.
-     */
-    drift: {
-      /**
-       * Names the list claimed that no node citing this entry carries. Removed by the repair — keeping them would be keeping the drift.
-       */
-      claimed_not_citing: string[];
-      /**
-       * Nodes that cite this entry and the list omitted. Added.
-       */
-      citing_not_claimed: string[];
-    };
-    /**
-     * The list as it now stands, written entry-relative (`../corpus/…`) because that is the form every hand-written list uses. Under `--dry-run` this is what would be written.
-     */
-    used_by: string[];
-    /**
-     * The commit this run authored, or null when nothing changed. A re-run that finds the same bytes, or a `used-by` already in agreement, writes no commit at all — an empty commit asserting that a fetch happened would be provenance invented rather than recorded. Always an OPERATIONAL verb: `catalog-fetch` writes `refresh:` and `catalog-reconcile` writes `reconcile:`, and the writer checks its own subject against `classify_commit` before it runs, because RFC-0026 confines a run to operational commits and sends every epistemic one to a proposal branch.
-     */
-    commit: {
-      /**
-       * Short sha of the commit, as this repository's object count makes it.
-       */
-      sha: string;
-      /**
-       * The subject line, leading verb included.
-       */
       subject: string;
     } | null;
   }[];

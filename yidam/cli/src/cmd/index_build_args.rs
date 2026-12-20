@@ -1,11 +1,11 @@
-//! `yidam index-build`'s arguments (#1629).
+//! `yidam index build`'s arguments (#1629).
 //!
 //! Ungated, unlike the build itself: the command is declared in every build, and a build
 //! without `vector-read` has to parse it to refuse it.
 
 use anyhow::Result;
 
-/// `yidam index-build`'s arguments.
+/// `yidam index build`'s arguments.
 #[derive(clap::Args, Debug)]
 pub struct IndexBuildArgs {
     #[command(flatten)]
@@ -16,7 +16,7 @@ pub struct IndexBuildArgs {
 }
 
 impl IndexBuildArgs {
-    /// Run `yidam index-build` as these arguments ask, or refuse it in a build that cannot.
+    /// Run `yidam index build` as these arguments ask, or refuse it in a build that cannot.
     pub fn run(self) -> Result<()> {
         #[cfg(feature = "vector-read")]
         {
@@ -30,7 +30,7 @@ impl IndexBuildArgs {
             let _ = model;
             let root = crate::paths::resolve_root(root.as_deref())?;
             anyhow::bail!(
-                "`index-build` needs the `vector-read` feature to build an index for {} — \
+                "`index build` needs the `vector-read` feature to build an index for {} — \
                  reinstall with `cargo install yidam --locked --features vector-read` (pulls \
                  fastembed and an ONNX runtime; no protoc).\n  \
                  Or fetch an index built elsewhere — see `yidam vault pull --index`.",

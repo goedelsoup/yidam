@@ -80,7 +80,7 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     ("bench", &[], Tell::Names),
     ("bundle", &[], Tell::Names),
     ("bundle-status", &[], Tell::Stale("web/README.md")),
-    ("catalog-audit", &["--format", "json"], Tell::Envelope),
+    ("catalog audit", &["--format", "json"], Tell::Envelope),
     (
         "check-diff",
         &["HEAD~1", "--format", "json"],
@@ -127,10 +127,10 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     // no corpus is named in the refusal. `ci-cli-full` also builds the default set less
     // `vector-read`, and there the arm refuses on the missing feature before it reads the flag.
     #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
-    ("index-push", &[], Tell::Names),
+    ("index push", &[], Tell::Names),
     #[cfg(not(all(feature = "vector-read", feature = "s3-vectors")))]
     (
-        "index-push",
+        "index push",
         &[],
         Tell::Elsewhere(
             "refuses for want of the `vector-read` feature before it resolves anything, so \
@@ -152,9 +152,9 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
         &["notes", "notes", "--class", "concept", "--dry-run"],
         Tell::Names,
     ),
-    ("index-build", &[], Tell::Names),
-    ("index-status", &["--format", "json"], Tell::Envelope),
-    ("index-verify", &[], Tell::Names),
+    ("index build", &[], Tell::Names),
+    ("index status", &["--format", "json"], Tell::Envelope),
+    ("index verify", &[], Tell::Names),
     ("kuten", &[], Tell::Stale("AGENTS.md")),
     ("model", &["fetch"], Tell::Names),
     ("lint", &["--format", "json"], Tell::Envelope),
@@ -221,6 +221,18 @@ fn seed_block(command: &str) -> String {
 
 const PLACEHOLDER: &str = "_nothing any generator would write_";
 
+/// The subcommands a group's own `--help` lists under clap's `Commands:`, bar `help`.
+fn subcommands(help: &str) -> Vec<String> {
+    help.lines()
+        .skip_while(|l| l.trim_end() != "Commands:")
+        .skip(1)
+        .take_while(|l| !l.trim().is_empty())
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|name| *name != "help")
+        .map(String::from)
+        .collect()
+}
+
 /// Every command whose own `--help` lists `--root`.
 ///
 /// Per-command `--help` rather than the top-level listing: the flag is declared per
@@ -236,6 +248,19 @@ fn rooted_commands() -> BTreeSet<String> {
         let help = String::from_utf8_lossy(&out.stdout);
         if help.contains("--root <DIR>") {
             found.insert(name);
+            continue;
+        }
+        // A group that takes no `--root` of its own, as `index` and `catalog` do not (#2446):
+        // its subcommands declare it, one level down, and the roster is theirs. `vault`,
+        // `model` and `policy` take it on the group and are found above.
+        for sub in subcommands(&help) {
+            let out = crate::common::yidam()
+                .args([&name, &sub, "--help"])
+                .output()
+                .unwrap_or_else(|e| panic!("running `yidam {name} {sub} --help`: {e}"));
+            if String::from_utf8_lossy(&out.stdout).contains("--root <DIR>") {
+                found.insert(format!("{name} {sub}"));
+            }
         }
     }
     assert!(
@@ -331,7 +356,8 @@ fn every_rooted_command_refuses_a_named_directory_that_is_not_a_corpus() {
     let mut failures: Vec<String> = Vec::new();
     for (command, args, _) in INVOCATIONS.iter().filter(|(c, ..)| !exempt.contains(c)) {
         let path = named.path().display().to_string();
-        let mut argv: Vec<String> = vec![command.to_string(), "--root".into(), path.clone()];
+        let mut argv: Vec<String> = command.split(' ').map(String::from).collect();
+        argv.extend(["--root".to_string(), path.clone()]);
         argv.extend(args.iter().map(|a| match *a {
             CORPUS => path.clone(),
             other => other.to_string(),
@@ -418,7 +444,8 @@ fn every_rooted_command_reads_the_corpus_it_is_given() {
             Tell::Names => rootless.path(),
             _ => &corpus,
         };
-        let mut argv: Vec<String> = vec![command.to_string(), "--root".into()];
+        let mut argv: Vec<String> = command.split(' ').map(String::from).collect();
+        argv.push("--root".into());
         argv.push(named.display().to_string());
         argv.extend(
             args.iter()

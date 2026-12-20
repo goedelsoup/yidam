@@ -389,7 +389,7 @@ const COMMANDS: &[(&str, &[&str])] = &[
     ("status", &["status"]),
     ("open-questions", &["open-questions"]),
     ("corpus-index", &["corpus-index"]),
-    ("catalog-audit", &["catalog-audit"]),
+    ("catalog-audit", &["catalog", "audit"]),
     // A query expression, unlike the other three query-shaped commands in NO_REPORT. Those
     // project rows, and a row golden over this fixture would pin the projection; `count`
     // returns one integer, which is stable for a fixture whose corpus does not move.
@@ -411,7 +411,7 @@ const COMMANDS: &[(&str, &[&str])] = &[
     ("check-diff", &["check-diff", "HEAD~1..HEAD"]),
     ("log", &["log"]),
     ("log-epistemic", &["log", "--epistemic"]),
-    ("index-status", &["index-status"]),
+    ("index-status", &["index", "status"]),
     ("sangha", &["sangha"]),
     // The fixture declares no `[serve] record` and holds no record file, so this pins the arm
     // every clone and every CI runner is in: *nothing was recorded*, said as such, and not a
@@ -510,16 +510,11 @@ const COMMANDS: &[(&str, &[&str])] = &[
     // twenty goldens and change what six other suites are staged against, so the followable
     // arm is covered where it belongs: `tests/fixtures/catalog-fetch/`, end to end, through
     // the binary. Same division `kuten-check` makes just above.
-    ("catalog-fetch", &["catalog-fetch", "--dry-run"]),
-    // This one is not the empty arm. `stage-discharge.md`'s `used-by` is deliberately wrong
-    // in *both* directions — it claims `mixing-zone.yml`, which cites nothing, and omits
-    // `tailwater.yml`, which cites it — so the golden holds a real repair rather than a
-    // "nothing to do".
-    ("catalog-reconcile", &["catalog-reconcile", "--dry-run"]),
+    ("catalog-fetch", &["catalog", "fetch", "--dry-run"]),
     // Not the empty arm either: `stage-discharge.md` records one `application/pdf` artifact
     // and no reading of it. `--dry-run` reads no cache, so the golden does not depend on what
     // the machine running it has fetched; the reading itself is `tests/suite/catalog_extract.rs`.
-    ("catalog-extract", &["catalog-extract", "--dry-run"]),
+    ("catalog-extract", &["catalog", "extract", "--dry-run"]),
     // The empty arm: the fixture holds no source pack and pins none. A pack in the fixture
     // would be a new top-level `.yidam/` directory under every other golden, so the shape of
     // a populated report — packs, findings, both origins — is `tests/suite/source_check.rs`, which
@@ -628,7 +623,7 @@ const NO_REPORT: &[(&str, &str)] = &[
          wrote the fallback",
     ),
     (
-        "index-verify",
+        "index verify",
         "requires a built index, and the `index` feature to build one",
     ),
     ("migrate", "a subcommand group, and every migration writes"),
@@ -2909,26 +2904,6 @@ const UNREACHED: &[(&str, &str)] = &[
          committed corpus that holds no record to fold. \
          `a_fold_commits_the_record_and_loses_no_line` in `mcp_serve.rs` folds a real server's \
          lines and holds every emitted path against this schema (#1018)",
-    ),
-    (
-        "reconciled[].commit",
-        "`catalog-reconcile` is retired and `reconciled` is always empty (RFC-0053 §2.4), so no \
-         row reaches it; the row shape is kept one release for the guards that read it",
-    ),
-    (
-        "reconciled[].drift",
-        "`catalog-reconcile` is retired and `reconciled` is always empty (RFC-0053 §2.4), so no \
-         row reaches it; the row shape is kept one release for the guards that read it",
-    ),
-    (
-        "reconciled[].entry",
-        "`catalog-reconcile` is retired and `reconciled` is always empty (RFC-0053 §2.4), so no \
-         row reaches it; the row shape is kept one release for the guards that read it",
-    ),
-    (
-        "reconciled[].used_by",
-        "`catalog-reconcile` is retired and `reconciled` is always empty (RFC-0053 §2.4), so no \
-         row reaches it; the row shape is kept one release for the guards that read it",
     ),
     (
         "sources[].drift.citing_not_claimed",

@@ -26,7 +26,7 @@ A DOI Europe PMC does not index still gets the `europepmc:` location, which lead
 `scholarly` requires `YIDAM_CONTACT`, and waits three seconds between requests to one host, as arXiv asks.
 
 An `ia:` item names its OCR text as an `ia-file:` location, when it has one.
-`archive` is also what `catalog-fetch --archive` needs: it declares `wayback`.
+`archive` is also what `catalog fetch --archive` needs: it declares `wayback`.
 A `github:` file and a `wikipedia:` article are each pinned to one version when added.
 
 A `courtlistener:` cluster names its first sub-opinion and its docket as `courtlistener:` locations.
@@ -69,7 +69,7 @@ location:
     value: pmc:PMC6753881
 ```
 
-The scheme is the text before the first colon. `catalog-fetch` resolves it through the enabled pack that declares it.
+The scheme is the text before the first colon. `catalog fetch` resolves it through the enabled pack that declares it.
 An identifier in a scheme no pack declares is passed over, and nothing fails.
 
 Once a corpus enables any pack, `catalog-location-malformed` holds each identifier to the packs.
@@ -99,7 +99,7 @@ yidam source add doi:10.1167/tvst.8.5.14 --fetch
 
 `source add` commits a draft `.yidam/catalog/<slug>.md` as `catalog:`.
 The draft is `obtained: false`, with the pack's `entry.md` as its body.
-`--fetch` then runs `catalog-fetch` on it, as a second commit.
+`--fetch` then runs `catalog fetch` on it, as a second commit.
 Neither command writes a node.
 
 A bibliography you already keep can be drafted in one step:
@@ -252,7 +252,7 @@ The catalog types are `paper`, `dataset`, `api`, `database`, `statute`, `report`
 | `contact` | `"optional"` | `"required"` skips every fetch through this pack unless `YIDAM_CONTACT` is set. |
 | `min_interval` | none | The least time between two requests to one host in a run: `<n>ms` or `<n>s`. |
 | `auth` | `[]` | Credentials, each named by its environment variable. See below. |
-| `archive` | none | `"wayback"` lets `catalog-fetch --archive` pin a Wayback capture. The only value. It also needs an enabled pack declaring the `wayback` scheme. |
+| `archive` | none | `"wayback"` lets `catalog fetch --archive` pin a Wayback capture. The only value. It also needs an enabled pack declaring the `wayback` scheme. |
 | `blocked` | none | Why this publisher cannot be fetched at all. Its identifiers are refused with this reason. |
 
 Every request sends `User-Agent: yidam-catalog/<version>`.
@@ -348,7 +348,7 @@ A catalog's are the `downloadURL`s of the one dataset whose `identifier` names t
 ```
 
 This name is the pin. It is relative to the page's directory, or an absolute path on its host.
-`catalog-fetch` follows only the pin, and never reads the page.
+`catalog fetch` follows only the pin, and never reads the page.
 So an entry stays the file that was read. An identifier with no pin is skipped, with a message.
 Add the source again to read the page anew. `source add` finds the entry already written.
 
@@ -394,7 +394,7 @@ The scheme's `pattern` admits only the pinned form. Its group `(?P<pin>…)` is 
     value: wikipedia:en/Allen_County,_Ohio@1375157827
 ```
 
-`catalog-fetch` refuses the mutable form, and says how to pin it.
+`catalog fetch` refuses the mutable form, and says how to pin it.
 It never asks `read`. Two pins of one source are one source to `source add`.
 
 ### When a service answers in pages
@@ -424,11 +424,11 @@ A scheme needs `until`, or `limit` and `size`. Without `until`, a page shorter t
 Socrata's form is `{ offset = "$offset", limit = "$limit", size = 1000, items = "*" }`.
 
 The offset grows by the records each page held, so a host's lower cap loses nothing.
-`catalog-fetch` joins the pages into one JSON document, and records one artifact.
+`catalog fetch` joins the pages into one JSON document, and records one artifact.
 The last page's `until` key is kept, so the document does not say it was cut short.
 A single page is recorded as it arrived.
 
-Without `paginate`, `catalog-fetch` refuses an answer with `exceededTransferLimit: true`.
+Without `paginate`, `catalog fetch` refuses an answer with `exceededTransferLimit: true`.
 The refusal is a finding on the entry, and nothing is recorded.
 
 ### `[search]`
@@ -480,7 +480,7 @@ A transform is a pure gluon script under `transforms/`. A scheme names at most o
 | Transform | Entry point | Used by |
 |---|---|---|
 | `describe` | `Parsed -> EntryDraft` | `source add`, and `source check` over the fixtures. |
-| `extract` | `Parsed -> Reading` | `catalog-extract`, on an artifact fetched through this scheme. |
+| `extract` | `Parsed -> Reading` | `catalog extract`, on an artifact fetched through this scheme. |
 
 The script is a single function value. The host parses the response, and the script never sees bytes.
 
@@ -575,7 +575,7 @@ cargo install --git https://github.com/goedelsoup/yidam --locked --features sour
 
 `--features full` includes it too. A build without it still checks the rest of each pack.
 It reports one info finding per pack with transforms, saying they were not checked.
-`catalog-extract` reports an artifact that needs a transform as skipped.
+`catalog extract` reports an artifact that needs a transform as skipped.
 
 ## Check a pack
 
@@ -633,7 +633,7 @@ It exits nonzero on any error. Build with `source-transforms` there if your pack
 
 ## Readings on an artifact
 
-`catalog-extract` records each reading under the artifact it was taken from:
+`catalog extract` records each reading under the artifact it was taken from:
 
 ```yaml
 artifacts:
@@ -653,7 +653,7 @@ artifacts:
 | `member` | The file inside a zip this reading is. Absent for a reading of the whole artifact. |
 | `by` | What took it. A transform is `<pack>@<version>/<path>@sha256:<script hash>`. A PDF's is `<crate> <version>`. A zip member's is `unzip`. |
 
-A changed transform script is a new `by`, so `catalog-extract` takes a new reading beside the old.
+A changed transform script is a new `by`, so `catalog extract` takes a new reading beside the old.
 A reading already taken is never replaced.
 
 A location names the bytes fetched, never a member inside them.
@@ -671,7 +671,7 @@ location:
       - oh2010.sf1.prd.packinglist.txt
 ```
 
-Fetch the zip, then run `catalog-extract`.
+Fetch the zip, then run `catalog extract`.
 It unpacks each named member into the cache and records it as a reading of the zip:
 
 ```yaml
@@ -689,7 +689,7 @@ A member path must stay inside the archive.
 Lint refuses `..`, a leading `/`, a drive letter and a backslash.
 Lint also reports a member written into the `url` after `#`.
 The fragment is never sent, so the fetch takes the whole zip.
-`catalog-extract` refuses a member over 1 GiB, a zip of more than 10,000 entries, zip64, and encryption.
+`catalog extract` refuses a member over 1 GiB, a zip of more than 10,000 entries, zip64, and encryption.
 It reads stored and deflated members, and checks each one's CRC.
 
 An entry written before `readings:` holds its PDF reading under `text:`. It is still read.
@@ -699,7 +699,7 @@ See [Reading a PDF](cli-reference.md#reading-a-pdf) for the PDF steps.
 
 ## See also
 
-- [Fetching an identifier](cli-reference.md#fetching-an-identifier): what `catalog-fetch` does per request.
+- [Fetching an identifier](cli-reference.md#fetching-an-identifier): what `catalog fetch` does per request.
 - [Source packs](cli-reference.md#source-packs): the reference summary.
 - [Artifact vaults](artifact-vaults.md): where fetched bytes and readings are kept.
 - [RFC-0048](rfcs/0048-source-packs.md): why packs exist, and what is still to come.

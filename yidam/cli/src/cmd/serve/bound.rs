@@ -242,7 +242,7 @@ pub(crate) fn unindexed() -> Rejection {
         code: "where-unindexed",
         message: "the vector index carries no `properties` column, so a `where` has nothing to \
                   compare against. It was built before typed property columns existed: run \
-                  `yidam embed && yidam index-build` and ask again."
+                  `yidam embed && yidam index build` and ask again."
             .to_string(),
     }
 }
@@ -253,7 +253,7 @@ pub(crate) fn remote() -> Rejection {
     Rejection {
         code: "where-remote",
         message: "this corpus is served out of a remote vector index, which carries no \
-                  `properties` column — `yidam index-push` does not forward it — so a `where` \
+                  `properties` column — `yidam index push` does not forward it — so a `where` \
                   cannot be answered here. Ask `query`, whose predicate reads the corpus."
             .to_string(),
     }

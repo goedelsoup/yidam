@@ -5,7 +5,7 @@ use super::*;
 /// Never a failure. A light `reports` build cannot build one, and a repository that has no
 /// use for semantic search is not misconfigured for lacking it.
 pub(super) fn check_index(root: &Path) -> Answer {
-    const BUILD: &str = "yidam index-build (needs the `index` feature)";
+    const BUILD: &str = "yidam index build (needs the `index` feature)";
     let resolution = crate::index_source::resolve(root);
     let data = crate::cmd::index_status_from(root, &resolution);
     if !data.index_present {
@@ -25,7 +25,7 @@ pub(super) fn check_index(root: &Path) -> Answer {
                     dir.display()
                 ),
                 Some(
-                    "merge the baseline into this branch, or run yidam index-build here (needs \
+                    "merge the baseline into this branch, or run yidam index build here (needs \
                      the `index` feature)",
                 ),
             );
@@ -68,7 +68,7 @@ pub(super) fn check_index(root: &Path) -> Answer {
             Err(e) => {
                 return Answer::warn(
                     format!("{} is refused: {e:#}", contract.display()),
-                    Some("move this pin to the release that built it, or yidam index-build"),
+                    Some("move this pin to the release that built it, or yidam index build"),
                 );
             }
         };
@@ -92,7 +92,7 @@ pub(super) fn check_index(root: &Path) -> Answer {
                     config.format_version
                 ),
                 // `embed` first: the text is composed there, and `index-build` only splits it.
-                Some("yidam embed && yidam index-build (needs the `index` feature)"),
+                Some("yidam embed && yidam index build (needs the `index` feature)"),
             );
         }
     }
@@ -116,7 +116,7 @@ pub(super) fn check_index(root: &Path) -> Answer {
     if !behind.is_empty() {
         let remedy = match data.stale_dependencies.is_empty() {
             true => BUILD,
-            false => "yidam embed && yidam index-build (needs the `index` feature)",
+            false => "yidam embed && yidam index build (needs the `index` feature)",
         };
         return Answer::warn(
             format!(
@@ -337,7 +337,7 @@ fn enumerate(items: &[String], noun: &str) -> String {
 /// **without asking the service**.
 ///
 /// The same discipline `check_vault` states for itself: `doctor` answers what can be settled
-/// locally, and whether the index actually answers is `yidam index-push --dry-run`'s question,
+/// locally, and whether the index actually answers is `yidam index push --dry-run`'s question,
 /// which is allowed to make a request. A `doctor` that reached the network would be a check
 /// nobody can run on a plane and a check that fails for reasons that are not this repository's.
 ///
@@ -374,7 +374,7 @@ pub(super) fn check_remote_index(config: &crate::config::Config) -> Answer {
                 Some(
                     "A corpus is named by its corpus id: twelve characters of its genesis \
                       commit hash, or the id a projection declares in .yidam/corpus/corpus.toml. \
-                      `yidam index-push --dry-run` lists the corpora an index holds.",
+                      `yidam index push --dry-run` lists the corpora an index holds.",
                 ),
             )
         }
@@ -439,7 +439,7 @@ mod tests {
             "{}",
             answer.detail
         );
-        assert!(answer.remedy.unwrap().contains("index-build"));
+        assert!(answer.remedy.unwrap().contains("index build"));
     }
 
     /// An index built before aliases were embedded is read, and reported as owed a rebuild
@@ -466,7 +466,7 @@ mod tests {
             "{}",
             answer.detail
         );
-        assert!(answer.remedy.unwrap().contains("index-build"));
+        assert!(answer.remedy.unwrap().contains("index build"));
     }
 
     /// A dependency installed after the build is named, with `embed` in the remedy (#2349).

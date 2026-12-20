@@ -82,7 +82,7 @@ impl Derived {
     /// What builds it, for a message telling somebody why there is nothing to push.
     pub fn built_by(self) -> &'static str {
         match self {
-            Self::Index => "yidam index-build",
+            Self::Index => "yidam index build",
             Self::Embeddings => "yidam embed",
             Self::Bundle => "yidam bundle",
         }
@@ -456,7 +456,7 @@ mod tests {
         let err = pack_to(tmp.path(), Derived::Index, &tmp.path().join("out"))
             .unwrap_err()
             .to_string();
-        assert!(err.contains("yidam index-build"), "{err}");
+        assert!(err.contains("yidam index build"), "{err}");
     }
 
     #[test]

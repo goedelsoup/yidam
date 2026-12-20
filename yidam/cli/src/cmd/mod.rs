@@ -37,9 +37,10 @@ pub(crate) mod hook;
 // `vector-read`, the same build that reads an index: building one writes `corpus.arrow` from
 // a batch already in memory, and needs the model and the encoder and nothing else (#1287).
 pub(crate) mod import;
+mod index;
 #[cfg(feature = "vector-read")]
 pub(crate) mod index_build;
-// Ungated: every build parses `index-build`, and the one without the build refuses it.
+// Ungated: every build parses `index build`, and the one without the build refuses it.
 mod index_build_args;
 mod index_verify;
 mod init;
@@ -115,7 +116,7 @@ pub use build::{crates_index, packages_index, CratesIndexArgs, PackagesIndexArgs
 pub use bundle::BundleArgs;
 pub use catalog::args::CatalogFetchArgs;
 pub use catalog::{
-    catalog_audit, CatalogAuditArgs, CatalogExtractArgs, CatalogProfileArgs, CatalogReconcileArgs,
+    catalog_audit, CatalogArgs, CatalogAuditArgs, CatalogExtractArgs, CatalogProfileArgs,
 };
 pub use check_diff::CheckDiffArgs;
 pub use clone::{CloneArgs, NOT_INHERITED, TEMPLATE_MARKERS};
@@ -137,6 +138,7 @@ pub use fit::FitArgs;
 pub use gates::{gates, GatesArgs};
 pub use graph::{GraphArgs, NeighborsArgs};
 pub use hook::{HookArgs, HookEvent};
+pub use index::{note_renamed, IndexArgs};
 pub use index_build_args::IndexBuildArgs;
 pub use index_push_args::IndexPushArgs;
 pub use index_verify::IndexVerifyArgs;
@@ -168,6 +170,7 @@ pub use query::{query, QueryArgs};
 pub use regen::RegenArgs;
 // For `help.rs`'s guard that every generator carries the write marker — see
 // `regen::generator_names`.
+pub use regen::generator_command as regen_generator_command;
 pub use regen::generator_names as regen_generator_names;
 // `doctor` asks the same question `regen --check` asks, through the same generator list.
 pub use import::ImportArgs;
