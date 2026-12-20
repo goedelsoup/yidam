@@ -1,10 +1,14 @@
-//! `yidam intersect diff`, end to end (RFC-0085 Phase 2, #2339).
+//! `yidam intersect diff`, end to end (RFC-0085 Phases 2 and 3, #2339 and #2340).
 //!
 //! The world is `intersect.rs`'s: a host holding the subject corpus and the `evidence`
 //! binding, and a rule corpus pinned at a commit and installed. Here the host is also a git
 //! repository, and each test makes one change to it as a commit and reads the binding at both
 //! ends. The binding binds `filing` and `exhibit`, so three nodes are bound at genesis:
 //! `filing/motion`, `filing/brief` and `exhibit/deed`. `memo/note` is not.
+//!
+//! The transitions (Phase 3) are read in [`judged_diff_world`], where three norms are judged
+//! by [`SOURCED`]: a claim is satisfied when it rests on a source, and violated when not.
+//! `filing/motion` cites `exhibit/deed`, so it is satisfied; `filing/brief` is violated.
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +16,9 @@ use serde_json::Value;
 
 use crate::common::git::{git, git_at, FIXTURE_DATE};
 use crate::common::{run, Run};
-use crate::intersect::{commit_rules_again, pinned_world, repin, world, write};
+use crate::intersect::{
+    commit_rules_again, judged, pinned_world, repin, world, write, READS_FIRST,
+};
 
 fn commit(dir: &Path, subject: &str) {
     git(dir, &["add", "-A"]);
@@ -167,7 +173,13 @@ fn a_class_the_binding_stops_binding_leaves_as_unbound() {
     let (_tmp, root) = diff_world();
     let binding = root.join(".yidam/intersections/evidence.toml");
     let text = std::fs::read_to_string(&binding).unwrap();
-    std::fs::write(&binding, text.replace("source = [\"exhibit\"]\n", "")).unwrap();
+    // `rests-on` lands on a source, so it goes with the class.
+    std::fs::write(
+        &binding,
+        text.replace("source = [\"exhibit\"]\n", "")
+            .replace(UNBOUND_RESTS_ON, ""),
+    )
+    .unwrap();
     commit(&root, "fix: the evidence binding reads no exhibit");
 
     let report = diff_json(&root, "HEAD~1..");
@@ -361,6 +373,456 @@ fn a_range_and_a_binding_must_be_readable_at_both_ends() {
     );
 }
 
+// ── transitions (Phase 3) ────────────────────────────────────────────────────
+
+/// The binding's `rests-on` section: without it the relationship is unbound.
+const UNBOUND_RESTS_ON: &str =
+    "[layers.relationships.rests-on]\nrelationship = \"cites\"\ndirection = \"same\"\n";
+
+/// Satisfied of a claim that rests on a source, violated of one that does not.
+const SOURCED: &str = r#"package norm
+
+import rego.v1
+
+rests(t) if {
+	some n in input.nodes
+	n.id == t
+	some l in n.links
+	l.relationship == "rests-on"
+}
+
+satisfied contains t if {
+	some t in input.selected
+	rests(t)
+}
+
+violated contains t if {
+	some t in input.selected
+	not rests(t)
+}
+"#;
+
+/// Judge `claims`, `sourced` and `settled` by `module` at a new pin, and commit the host.
+fn judge_all(tmp: &Path, root: &Path, module: &str) {
+    let rules = tmp.join("rules");
+    for (name, selects) in [
+        ("claims", "claim"),
+        ("sourced", "claim -rests-on-> source"),
+        ("settled", r#"claim[certainty = "settled"]"#),
+    ] {
+        judged(&rules, name, selects, "judged.rego", module);
+    }
+    let sha = commit_rules_again(&rules, "feat: three norms judged");
+    repin(root, &sha);
+    commit(root, "chore: the rules judge three norms");
+}
+
+/// [`diff_world`], with three norms judged by [`SOURCED`] at the pin.
+fn judged_diff_world() -> (tempfile::TempDir, PathBuf) {
+    let (tmp, root) = diff_world();
+    judge_all(tmp.path(), &root, SOURCED);
+    (tmp, root)
+}
+
+/// One norm's transitions.
+fn norm<'a>(report: &'a Value, norm: &str) -> &'a Value {
+    report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["norm"] == norm)
+        .unwrap_or_else(|| panic!("no transitions for {norm}: {report:#}"))
+}
+
+/// A norm's verdict rows, each spelled `node: from -> to (reason)`.
+fn verdict_rows(report: &Value, name: &str) -> Vec<String> {
+    norm(report, name)["verdicts"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no verdicts for {name}: {report:#}"))
+        .iter()
+        .map(|r| {
+            let side = |v: &Value| v.as_str().unwrap_or("null").to_string();
+            let mut row = format!(
+                "{}: {} -> {}",
+                r["node"].as_str().unwrap(),
+                side(&r["from"]),
+                side(&r["to"])
+            );
+            if let Some(was) = r["was"].as_str() {
+                row = format!("{row} [was {was}]");
+            }
+            if let Some(reason) = r["reason"].as_str() {
+                row = format!("{row} ({reason})");
+            }
+            row
+        })
+        .collect()
+}
+
+/// A norm's `applies.<key>` rows, each spelled `node (reason)`.
+fn applied(report: &Value, name: &str, key: &str) -> Vec<String> {
+    norm(report, name)["applies"][key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            format!(
+                "{} ({})",
+                r["node"].as_str().unwrap(),
+                r["reason"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+/// Whether nothing about any norm differs, and no gap opened or closed.
+#[track_caller]
+fn no_transition(report: &Value) {
+    for n in report["norms"].as_array().unwrap() {
+        assert!(
+            n["applies"]["entered"].as_array().unwrap().is_empty()
+                && n["applies"]["left"].as_array().unwrap().is_empty()
+                && n["verdicts"].as_array().is_none_or(Vec::is_empty)
+                && n["quantities"].as_array().is_none_or(Vec::is_empty)
+                && n.get("alignment").is_none(),
+            "a transition: {n:#}\n{report:#}"
+        );
+    }
+    assert!(
+        report["gaps"]["opened"].as_array().unwrap().is_empty()
+            && report["gaps"]["closed"].as_array().unwrap().is_empty(),
+        "a gap opened or closed: {report:#}"
+    );
+    assert!(
+        report["failures"].as_array().unwrap().is_empty(),
+        "{report:#}"
+    );
+}
+
+/// A commit that removes the source a claim rests on reports that claim `satisfied` to
+/// `violated`, and the command still exits zero: a transition to `violated` is a row.
+#[test]
+fn removing_what_a_claim_rests_on_turns_it_from_satisfied_to_violated() {
+    let (_tmp, root) = judged_diff_world();
+    std::fs::remove_file(root.join(".yidam/corpus/exhibit/deed.yml")).unwrap();
+    commit(&root, "fix: the deed is withdrawn");
+
+    let out = diff(&root, "HEAD~1..HEAD", &["--format", "json"]);
+    assert_eq!(
+        out.code, 0,
+        "a transition to violated failed the command: {}",
+        out.stderr
+    );
+    let report = out.json();
+    assert_eq!(
+        verdict_rows(&report, "norm/claims"),
+        ["filing/motion: satisfied -> violated"],
+        "{report:#}"
+    );
+    assert_eq!(norm(&report, "norm/claims")["unchanged"], 1, "{report:#}");
+    assert_eq!(norm(&report, "norm/claims")["applies"]["carried"], 2);
+    // `sourced` selects what a claim rests on, and the deed is gone.
+    assert_eq!(
+        applied(&report, "norm/sourced", "left"),
+        ["exhibit/deed (absent)"]
+    );
+    assert_eq!(
+        verdict_rows(&report, "norm/sourced"),
+        ["exhibit/deed: violated -> null (absent)"]
+    );
+    assert!(report["failures"].as_array().unwrap().is_empty());
+
+    let out = diff(&root, "HEAD~1..HEAD", &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    for line in [
+        "norms:",
+        "  rules norm/claims:",
+        "    verdict  filing/motion  satisfied -> violated",
+        "    verdicts unchanged 1",
+        "    applies  left exhibit/deed (absent)",
+        "gaps:",
+    ] {
+        assert!(out.stdout.contains(line), "no `{line}` in:\n{}", out.stdout);
+    }
+}
+
+/// Each reason a side has no verdict, from one change that produces it.
+#[test]
+fn each_reason_says_why_a_side_has_no_verdict() {
+    let (_tmp, root) = judged_diff_world();
+
+    // `absent`: the node is not in the subject at `base`.
+    write(
+        &root,
+        ".yidam/corpus/filing/reply.yml",
+        "class: filing\nlabel: Reply\ndescription: A reply.\n",
+    );
+    commit(&root, "feat: a reply");
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(
+        verdict_rows(&report, "norm/claims"),
+        ["filing/reply: null -> violated (absent)"],
+        "{report:#}"
+    );
+    assert_eq!(
+        applied(&report, "norm/claims", "entered"),
+        ["filing/reply (absent)"]
+    );
+
+    // `not-selected`: the motion is bound at `head`, and no longer settled.
+    let motion = root.join(".yidam/corpus/filing/motion.yml");
+    let text = std::fs::read_to_string(&motion).unwrap();
+    std::fs::write(&motion, text.replace("status: settled", "status: disputed")).unwrap();
+    commit(&root, "fix: the motion is disputed");
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(
+        verdict_rows(&report, "norm/settled"),
+        ["filing/motion: satisfied -> null (not-selected)"],
+        "{report:#}"
+    );
+
+    // `not-evaluated`: the binding stops binding `rests-on`, so `sourced` does not run.
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    std::fs::write(&binding, text.replace(UNBOUND_RESTS_ON, "")).unwrap();
+    commit(&root, "fix: the binding reads no rests-on");
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    let sourced = norm(&report, "norm/sourced");
+    assert_eq!(sourced["alignment"]["from"], "aligned", "{report:#}");
+    assert_eq!(sourced["alignment"]["to"], "unaligned", "{report:#}");
+    assert_eq!(
+        verdict_rows(&report, "norm/sourced"),
+        ["exhibit/deed: violated -> null (not-evaluated)"],
+        "{report:#}"
+    );
+    assert_eq!(
+        applied(&report, "norm/sourced", "left"),
+        ["exhibit/deed (not-evaluated)"]
+    );
+    let opened: Vec<&str> = report["gaps"]["opened"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["term"].as_str().unwrap_or("-"))
+        .collect();
+    assert!(opened.contains(&"rests-on"), "{report:#}");
+}
+
+/// The pure rename: one node moved with `yidam rename`, and one bound class renamed with
+/// `yidam migrate` with the binding following. Everything is under `moved`, the binding seat
+/// moved, and nothing else is reported. The control deletes the `moved-from:` line from the
+/// renamed node, and the same change is then one node `left` and one `entered`.
+#[test]
+fn a_pure_rename_yields_no_transition_and_its_control_does() {
+    let (_tmp, root) = judged_diff_world();
+    run(&root, &["rename", "exhibit/deed", "exhibit/record"]).ok();
+    run(&root, &["migrate", "class", "filing", "pleading"]).ok();
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    std::fs::write(&binding, text.replace("filing", "pleading")).unwrap();
+    commit(&root, "fix: the deed is a record, and a filing a pleading");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(report["seats"][0]["moved"], true, "{report:#}");
+    assert_eq!(
+        rows(&report, "moved"),
+        [
+            "exhibit/deed -> exhibit/record",
+            "filing/brief -> pleading/brief",
+            "filing/motion -> pleading/motion",
+        ],
+        "{report:#}"
+    );
+    assert!(rows(&report, "entered").is_empty(), "{report:#}");
+    assert!(rows(&report, "left").is_empty(), "{report:#}");
+    assert!(rows(&report, "unresolved_moves").is_empty(), "{report:#}");
+    no_transition(&report);
+    // The verdicts are there, and unchanged: the rename is not the absence of rows.
+    assert_eq!(norm(&report, "norm/claims")["unchanged"], 2, "{report:#}");
+    assert!(
+        report["gaps"]["carried"].as_u64().unwrap() > 0,
+        "{report:#}"
+    );
+
+    // The control.
+    let moved = root.join(".yidam/corpus/exhibit/record.yml");
+    let kept: String = std::fs::read_to_string(&moved)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with("moved-from:"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(&moved, kept).unwrap();
+    commit(&root, "fix: the record forgets where it came from");
+    let report = diff_json(&root, "HEAD~2..HEAD");
+    assert_eq!(
+        rows(&report, "left"),
+        ["exhibit/deed (removed)"],
+        "{report:#}"
+    );
+    assert_eq!(
+        rows(&report, "entered"),
+        ["exhibit/record (added)"],
+        "{report:#}"
+    );
+}
+
+/// A change to nodes of classes the binding does not bind yields nothing at all, and the
+/// subject seat is still reported as moved.
+#[test]
+fn a_change_to_unbound_nodes_yields_nothing() {
+    let (_tmp, root) = judged_diff_world();
+    write(
+        &root,
+        ".yidam/corpus/memo.ont.yml",
+        "class: memo\nlabel: Memo\ndescription: A memo.\nedges:\n  - relationship: mentions\n    target: exhibit\n    direction: out\nedge_policy: exhaustive\n",
+    );
+    std::fs::remove_file(root.join(".yidam/corpus/memo/note.yml")).unwrap();
+    write(
+        &root,
+        ".yidam/corpus/memo/aside.yml",
+        "class: memo\nlabel: Aside\ndescription: An aside.\nlinks:\n  - target: ../exhibit/deed.yml\n    relationship: mentions\n",
+    );
+    commit(&root, "feat: an aside about the deed, and the note gone");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(report["seats"][1]["moved"], true, "{report:#}");
+    for key in ["entered", "left", "moved", "unresolved_moves"] {
+        assert!(rows(&report, key).is_empty(), "{key}: {report:#}");
+    }
+    assert_eq!(carried(&report), 3);
+    no_transition(&report);
+}
+
+/// `claims` judged by [`READS_FIRST`], which fails the law where a claim is bound, over a
+/// commit with no filing and then one with both again.
+fn lawless_at_head() -> (tempfile::TempDir, PathBuf) {
+    let (tmp, root) = diff_world();
+    judged(
+        &tmp.path().join("rules"),
+        "claims",
+        "claim",
+        "planted.rego",
+        READS_FIRST,
+    );
+    let sha = commit_rules_again(&tmp.path().join("rules"), "feat: claims reads position");
+    repin(&root, &sha);
+    // At `base` no claim is bound, so the rule is handed nothing to read the position of.
+    for filing in ["motion", "brief"] {
+        std::fs::remove_file(root.join(format!(".yidam/corpus/filing/{filing}.yml"))).unwrap();
+    }
+    commit(&root, "chore: no filings");
+    git(&root, &["checkout", "HEAD~1", "--", ".yidam/corpus/filing"]);
+    commit(&root, "feat: the filings again");
+    (tmp, root)
+}
+
+/// A norm that fails the law at one state only is listed as a failure at that state, has no
+/// transition rows, and fails the command.
+#[test]
+fn a_norm_that_fails_the_law_at_one_state_is_a_failure_naming_it() {
+    let (_tmp, root) = lawless_at_head();
+    let out = diff(&root, "HEAD~1..HEAD", &["--format", "json"]);
+    out.failed();
+    let report = out.json();
+    let failures = report["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{report:#}");
+    assert_eq!(failures[0]["state"], "head", "{report:#}");
+    assert_eq!(failures[0]["norm"], "norm/claims", "{report:#}");
+    assert_eq!(
+        failures[0]["code"], "intersection-not-equivariant",
+        "{report:#}"
+    );
+    assert!(
+        report["norms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n["norm"] != "norm/claims"),
+        "the failed norm has transitions: {report:#}"
+    );
+    // The other norms are joined as ever.
+    assert_eq!(
+        applied(&report, "norm/settled", "entered"),
+        ["filing/motion (absent)"]
+    );
+
+    let text = diff(&root, "HEAD~1..HEAD", &[]).failed().stdout.clone();
+    assert!(
+        text.contains("failures:\n  at head  rules norm/claims  intersection-not-equivariant"),
+        "{text}"
+    );
+}
+
+/// A binding that does not load at one state fails the command, naming the state.
+#[test]
+fn a_load_error_at_one_state_names_it() {
+    let (_tmp, root) = diff_world();
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    // `rests-on` lands on a source, and no class is one now.
+    std::fs::write(&binding, text.replace("source = [\"exhibit\"]\n", "")).unwrap();
+    commit(&root, "fix: the evidence binding reads no exhibit");
+
+    let out = diff(&root, "HEAD~1..HEAD", &[]);
+    out.failed();
+    assert!(
+        out.stderr.contains("at head (") && out.stderr.contains("declares no `cites` edge"),
+        "{}",
+        out.stderr
+    );
+}
+
+/// Under the typed calculator arm each value that differs is a `{node, name, before, after}`
+/// row, and a node that left has `after` null, reason `absent`.
+#[cfg(feature = "calculators-gluon")]
+#[test]
+fn a_measured_value_that_differs_is_a_quantity_row() {
+    let (tmp, root) = diff_world();
+    let rules = tmp.path().join("rules");
+    crate::intersect::measured(
+        &rules,
+        "claims",
+        "claim",
+        "support.glu",
+        crate::intersect::SUPPORT,
+    );
+    let sha = commit_rules_again(&rules, "feat: claims measured");
+    repin(&root, &sha);
+    commit(&root, "chore: claims measured");
+    std::fs::remove_file(root.join(".yidam/corpus/exhibit/deed.yml")).unwrap();
+    std::fs::remove_file(root.join(".yidam/corpus/filing/brief.yml")).unwrap();
+    commit(&root, "fix: the deed and the brief are withdrawn");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    let rows: Vec<String> = norm(&report, "norm/claims")["quantities"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no quantities: {report:#}"))
+        .iter()
+        .map(|q| {
+            format!(
+                "{} {}: {} -> {}{}",
+                q["node"].as_str().unwrap(),
+                q["name"].as_str().unwrap(),
+                q["before"],
+                q["after"],
+                q["reason"]
+                    .as_str()
+                    .map(|r| format!(" ({r})"))
+                    .unwrap_or_default()
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "filing/motion sources: 1 -> 0",
+            "filing/brief sources: 0 -> null (absent)",
+        ],
+        "{report:#}"
+    );
+}
+
 // ── the report contract ──────────────────────────────────────────────────────
 
 /// `report_goldens` reaches none of this, for `intersect run`'s reason. So every path the
@@ -386,10 +848,38 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         "class: filing\nlabel: Motion\ndescription: A motion.\nmoved-from: ../filing/motion.yml\n",
     );
     commit(&root, "feat: a summary, and a copy of the motion");
-    let report = diff_json(&root, "HEAD~2..HEAD");
+    let nodes = diff_json(&root, "HEAD~2..HEAD");
+
+    // The transitions: a moved node whose verdict changes and whose gap closes, a gap that
+    // opens with a norm's alignment, and a failure at one state.
+    let (_judged_tmp, judged_root) = judged_diff_world();
+    run(&judged_root, &["rename", "filing/brief", "filing/summary"]).ok();
+    write(
+        &judged_root,
+        ".yidam/corpus/filing/summary.yml",
+        "class: filing\nlabel: Brief\ndescription: A brief.\nmoved-from: ../filing/brief.yml\n\
+         properties:\n  status: settled\nlinks:\n  - target: ../exhibit/deed.yml\n    \
+         relationship: cites\n",
+    );
+    commit(
+        &judged_root,
+        "fix: the brief is a settled summary of the deed",
+    );
+    let moved = diff_json(&judged_root, "HEAD~1..HEAD");
+    let binding = judged_root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    std::fs::write(&binding, text.replace(UNBOUND_RESTS_ON, "")).unwrap();
+    commit(&judged_root, "fix: the binding reads no rests-on");
+    let unaligned = diff_json(&judged_root, "HEAD~1..HEAD");
+    let (_lawless_tmp, lawless) = lawless_at_head();
+    let failed = diff(&lawless, "HEAD~1..HEAD", &["--format", "json"])
+        .failed()
+        .json();
 
     let mut emitted = std::collections::BTreeSet::new();
-    crate::common::paths_of(&report, "", &mut emitted);
+    for report in [&nodes, &moved, &unaligned, &failed] {
+        crate::common::paths_of(report, "", &mut emitted);
+    }
     for path in &emitted {
         assert!(
             crate::common::declares(&schema, path),
@@ -426,7 +916,51 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         "layers[].nodes.unresolved_moves[].node",
         "layers[].nodes.unresolved_moves[].moved_from",
         "layers[].nodes.unresolved_moves[].reason",
+        "norms",
+        "norms[].layer",
+        "norms[].norm",
+        "norms[].applies",
+        "norms[].applies.entered",
+        "norms[].applies.entered[].node",
+        "norms[].applies.entered[].was",
+        "norms[].applies.entered[].reason",
+        "norms[].applies.left",
+        "norms[].applies.left[].node",
+        "norms[].applies.left[].reason",
+        "norms[].applies.carried",
+        "norms[].verdicts",
+        "norms[].verdicts[].node",
+        "norms[].verdicts[].was",
+        "norms[].verdicts[].from",
+        "norms[].verdicts[].to",
+        "norms[].verdicts[].reason",
+        "norms[].unchanged",
+        "norms[].alignment",
+        "norms[].alignment.from",
+        "norms[].alignment.to",
+        "gaps",
+        "gaps.opened",
+        "gaps.opened[].kind",
+        "gaps.opened[].layer",
+        "gaps.opened[].term",
+        "gaps.opened[].subject_class",
+        "gaps.opened[].norms",
+        "gaps.closed",
+        "gaps.closed[].kind",
+        "gaps.closed[].node",
+        "gaps.closed[].was",
+        "gaps.carried",
+        "failures",
+        "failures[].state",
+        "failures[].layer",
+        "failures[].norm",
+        "failures[].query",
+        "failures[].code",
+        "failures[].message",
     ];
     let missing: Vec<&&str> = expected.iter().filter(|p| !emitted.contains(**p)).collect();
-    assert!(missing.is_empty(), "not emitted: {missing:?}\n{report:#}");
+    assert!(
+        missing.is_empty(),
+        "not emitted: {missing:?}\n{moved:#}\n{unaligned:#}\n{failed:#}"
+    );
 }

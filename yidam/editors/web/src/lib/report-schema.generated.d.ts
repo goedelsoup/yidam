@@ -27,12 +27,31 @@ export type ActKind = "tool" | "person";
  */
 export type CommitKind = "epistemic" | "operational";
 /**
+ * `intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_failure".
+ */
+export type IntersectDiffFailure = IntersectFailure & {
+  /**
+   * The commit the failure happened at.
+   */
+  state: "base" | "head";
+};
+/**
  * The lint severity vocabulary, declared once. It had three literal copies — the check's declared level, a violation's effective level, and `vocabulary --subject`'s — and each site keeps its own `description` beside the `$ref` because the three mean different things about the same three words. What is shared is the vocabulary, and a fourth value added to one copy and not the others is the drift this closes.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "severity".
  */
 export type Severity = "error" | "warn" | "info";
+/**
+ * Why one side of a row has no value (RFC-0085 §6). `absent`: the node is not bound at that commit. `not-selected`: it is bound there and the norm did not apply to it. `not-evaluated`: the norm did not run there: it was unaligned, did not exist, or names no rule of this kind there. `no-value`: the norm applied to the node there and its `measures` script gave the quantity no value.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_reason".
+ */
+export type IntersectDiffReason = "absent" | "not-selected" | "not-evaluated" | "no-value";
 
 /**
  * The machine-readable report contract (RFC-0016 Phase 0). Every `yidam <command> --format json` emits this envelope with the command's own fields flattened alongside. Consumers MUST ignore unknown fields: adding one is not a breaking change, and `format_version` is bumped only when a consumer that understood the previous version would mis-read this one.
@@ -994,17 +1013,17 @@ export interface YidamReportEnvelope {
    */
   layers?: (IntersectLayer | IntersectDiffLayer)[];
   /**
-   * `intersect run` only.
+   * Two commands, two shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, and `intersect diff`'s carries `applies`.
    */
-  norms?: IntersectNorm[];
+  norms?: (IntersectNorm | IntersectDiffNorm)[];
   /**
-   * `intersect run` only. Never affects its exit status: that is `intersect check`'s verdict.
+   * `intersect run`'s is a list, and `intersect diff`'s an object. Never affects the exit status: that is `intersect check`'s verdict.
    */
-  gaps?: IntersectGap[];
+  gaps?: IntersectGap[] | IntersectDiffGaps;
   /**
-   * `intersect run` only. Non-empty fails the command.
+   * `intersect run`, and `intersect diff`, whose failures carry `state`. Non-empty fails the command.
    */
-  failures?: IntersectFailure[];
+  failures?: (IntersectFailure | IntersectDiffFailure)[];
   /**
    * `intersect run` only. Nodes selected by norms of more than one layer, with no `[[precedence]]` between them. Listed, never judged, and never affects the exit status of either command.
    */
@@ -3564,6 +3583,113 @@ export interface IntersectSummary {
   value: string | number | boolean;
 }
 /**
+ * `intersect diff` only. One norm's transitions: what it said at `base`, what it says at `head`, joined on identity (RFC-0085 §6). Every row is about one node, named at `head`, or at `base` if it left. A norm that failed at either commit is not listed: its failure is under `failures`.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_norm".
+ */
+export interface IntersectDiffNorm {
+  /**
+   * The layer's name.
+   */
+  layer: string;
+  norm: string;
+  applies: {
+    /**
+     * Nodes the norm applies to at `head` and not at `base`. The reason is the `base` side's.
+     */
+    entered: IntersectDiffApplied[];
+    /**
+     * Nodes the norm applies to at `base` and not at `head`. The reason is the `head` side's.
+     */
+    left: IntersectDiffApplied[];
+    /**
+     * Nodes the norm applies to at both commits, moved nodes included.
+     */
+    carried: number;
+  };
+  /**
+   * Each node whose verdict differs. Absent where the norm gave verdicts at neither commit.
+   */
+  verdicts?: {
+    node: string;
+    /**
+     * `class/name` at `base`, for a node that moved. Absent otherwise.
+     */
+    was?: string;
+    /**
+     * The verdict at `base`, or null where the norm gave the node none.
+     */
+    from: "satisfied" | "violated" | "undetermined" | null;
+    /**
+     * The verdict at `head`, or null where the norm gives the node none.
+     */
+    to: "satisfied" | "violated" | "undetermined" | null;
+    /**
+     * Present where `from` or `to` is null: why that side has no verdict.
+     */
+    reason?: "absent" | "not-selected" | "not-evaluated" | "no-value";
+  }[];
+  /**
+   * The nodes whose verdict is the same at both commits. Present with `verdicts`.
+   */
+  unchanged?: number;
+  /**
+   * Each named quantity that differs. Absent where the norm gave quantities at neither commit, which a build without `calculators-gluon` gives.
+   */
+  quantities?: {
+    node: string;
+    /**
+     * `class/name` at `base`, for a node that moved. Absent otherwise.
+     */
+    was?: string;
+    name: string;
+    /**
+     * The value at `base`, or null where there is none.
+     */
+    before: string | number | boolean | null;
+    /**
+     * The value at `head`, or null where there is none.
+     */
+    after: string | number | boolean | null;
+    /**
+     * Present where `before` or `after` is null: why that side has no value.
+     */
+    reason?: "absent" | "not-selected" | "not-evaluated" | "no-value";
+  }[];
+  /**
+   * Present only when the norm's alignment differs.
+   */
+  alignment?: {
+    /**
+     * `aligned`, `partial` or `unaligned` at `base`, or null where the norm does not exist there.
+     */
+    from: string | null;
+    /**
+     * As `from`, at `head`.
+     */
+    to: string | null;
+  };
+}
+/**
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_applied".
+ */
+export interface IntersectDiffApplied {
+  /**
+   * `class/name` at `head`, or at `base` for a node that left.
+   */
+  node: string;
+  /**
+   * `class/name` at `base`, for a node that moved. Absent otherwise.
+   */
+  was?: string;
+  /**
+   * Why the norm did not apply to the node at the other commit.
+   */
+  reason: "absent" | "not-selected" | "not-evaluated" | "no-value";
+}
+/**
  * Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -3595,6 +3721,51 @@ export interface IntersectGap {
    * `missing-property` only: the selected nodes that carry no value for the property. Absent otherwise.
    */
   nodes?: string[];
+}
+/**
+ * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one (RFC-0085 §6).
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_gaps".
+ */
+export interface IntersectDiffGaps {
+  /**
+   * Gaps at `head` and not at `base`.
+   */
+  opened: IntersectDiffGap[];
+  /**
+   * Gaps at `base` and not at `head`.
+   */
+  closed: IntersectDiffGap[];
+  carried: number;
+}
+/**
+ * One gap at one commit. A `missing-property` gap is one row per node.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_gap".
+ */
+export interface IntersectDiffGap {
+  kind:
+    "unbound-term" | "unaligned-norm" | "missing-property" | "unbound-subject-class" | "empty-norm";
+  layer: string;
+  term: string | null;
+  /**
+   * At `head`'s name where the class was renamed between the commits.
+   */
+  subject_class: string | null;
+  /**
+   * `missing-property` only: the node, at `head`, or at `base` if it left.
+   */
+  node?: string;
+  /**
+   * `class/name` at `base`, for a node that moved. Absent otherwise.
+   */
+  was?: string;
+  /**
+   * The norms the gap affects, at the commit the row is listed from.
+   */
+  norms: string[];
 }
 /**
  * A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node; or its `measures` script that failed, which gives no quantity (RFC-0079 §6 to §8). A failure fails both commands.
