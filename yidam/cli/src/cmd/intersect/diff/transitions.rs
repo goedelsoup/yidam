@@ -1,0 +1,911 @@
+//! What each norm said at `base`, what it says at `head`, and the difference (RFC-0085 §4,
+//! §6): Phase 3, #2340.
+//!
+//! Each state is evaluated as `intersect run` evaluates it, and nothing here evaluates
+//! anything. The two [`RunReport`]s are joined row by row, on the subject's names, through
+//! [`Identity::base_of`] and [`Identity::head_of`] and through nothing else. A token is a hash
+//! of a seed and a node's id, so a moved node has two, and no token is read here.
+//!
+//! **A row is about one node**, named by its name at `head`, or at `base` if it left. A moved
+//! node's row carries `was`. A side with no value says why, in one of the reasons [`Reason`]
+//! lists.
+//!
+//! **A norm that failed at either state is withheld.** Its failure is listed with the state it
+//! happened at, and no row of its is joined: half a pair is not a transition.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Serialize;
+
+use super::super::{Failure, Gap, NormRow, RunReport, GAP_KINDS};
+use super::Identity;
+
+// ── the rows ──────────────────────────────────────────────────────────────────
+
+/// One norm of one layer, at the two states.
+#[derive(Debug, Serialize)]
+pub struct NormChange {
+    pub layer: String,
+    pub norm: String,
+    pub applies: Applies,
+    /// Each node whose verdict differs. Absent where the norm gave no verdicts at either
+    /// state: it names no `judges` module.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdicts: Option<Vec<VerdictChange>>,
+    /// The nodes whose verdict is the same at both states. Present with `verdicts`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unchanged: Option<usize>,
+    /// Each value that differs. Absent where the norm gave no quantities at either state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quantities: Option<Vec<QuantityChange>>,
+    /// Present only when the norm's alignment differs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alignment: Option<AlignmentChange>,
+}
+
+impl NormChange {
+    /// Whether nothing about the norm differs between the two states.
+    fn is_still(&self) -> bool {
+        self.applies.entered.is_empty()
+            && self.applies.left.is_empty()
+            && self.verdicts.as_ref().is_none_or(Vec::is_empty)
+            && self.quantities.as_ref().is_none_or(Vec::is_empty)
+            && self.alignment.is_none()
+    }
+}
+
+/// The nodes a norm applies to at one state only, and how many it applies to at both.
+#[derive(Debug, Default, Serialize)]
+pub struct Applies {
+    /// Applied to at `head` and not at `base`; the reason is the `base` side's.
+    pub entered: Vec<Applied>,
+    /// Applied to at `base` and not at `head`; the reason is the `head` side's.
+    pub left: Vec<Applied>,
+    /// Applied to at both, moved nodes included.
+    pub carried: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Applied {
+    pub node: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
+    /// Why the norm did not apply to the node at the other state.
+    pub reason: Reason,
+}
+
+/// A verdict that differs. `from` or `to` is null where the norm gave the node no verdict at
+/// that state, and `reason` then says why.
+#[derive(Debug, Serialize)]
+pub struct VerdictChange {
+    pub node: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
+    pub from: Option<&'static str>,
+    pub to: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+}
+
+/// A named quantity that differs, as [`VerdictChange`] is a verdict.
+#[derive(Debug, Serialize)]
+pub struct QuantityChange {
+    pub node: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
+    pub name: String,
+    pub before: Option<serde_json::Value>,
+    pub after: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+}
+
+/// A norm's alignment at each state; null where the norm does not exist there.
+#[derive(Debug, Serialize)]
+pub struct AlignmentChange {
+    pub from: Option<&'static str>,
+    pub to: Option<&'static str>,
+}
+
+/// Why one side of a row has no value (RFC-0085 §6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Reason {
+    /// The node is not bound at that state.
+    Absent,
+    /// The node is bound there, and the norm did not apply to it.
+    NotSelected,
+    /// The norm did not run there: it was unaligned, did not exist, or names no rule of this
+    /// kind there.
+    NotEvaluated,
+    /// The norm applied to the node there, and its `measures` script gave this quantity no
+    /// value. A script may say nothing of a selected node (RFC-0079 §7).
+    NoValue,
+}
+
+impl Reason {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Absent => "absent",
+            Self::NotSelected => "not-selected",
+            Self::NotEvaluated => "not-evaluated",
+            Self::NoValue => "no-value",
+        }
+    }
+}
+
+/// The gaps opened, closed and carried. A gap is the same gap when its kind, layer, term and
+/// subject class are, and its node is the same node where it names one.
+#[derive(Debug, Default, Serialize)]
+pub struct GapChange {
+    pub opened: Vec<GapRow>,
+    pub closed: Vec<GapRow>,
+    pub carried: usize,
+}
+
+/// One gap at one state. A `missing-property` gap is one row per node.
+#[derive(Debug, Serialize)]
+pub struct GapRow {
+    pub kind: &'static str,
+    pub layer: String,
+    pub term: Option<String>,
+    /// In the subject's names at `head` where the class is there under another name.
+    pub subject_class: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
+    /// The norms the gap affects at the state it is listed from.
+    pub norms: Vec<String>,
+}
+
+/// A failure, as `intersect run` reports it, with the state it happened at.
+#[derive(Debug, Serialize)]
+pub struct StateFailure {
+    /// `base` or `head`.
+    pub state: &'static str,
+    #[serde(flatten)]
+    pub failure: Failure,
+}
+
+// ── one state ─────────────────────────────────────────────────────────────────
+
+/// One state as the join reads it: its evaluation, and the nodes each layer binds there.
+pub(crate) struct Side<'a> {
+    pub(crate) report: &'a RunReport,
+    /// Each layer's bound nodes, by layer name.
+    pub(crate) bound: &'a BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Side<'_> {
+    fn norm(&self, layer: &str, norm: &str) -> Option<&NormRow> {
+        self.report
+            .norms
+            .iter()
+            .find(|n| n.layer == layer && n.norm == norm)
+    }
+
+    fn failed(&self, layer: &str, norm: &str) -> bool {
+        self.report
+            .failures
+            .iter()
+            .any(|f| f.norm == norm && f.layer.as_deref().is_none_or(|l| l == layer))
+    }
+
+    /// Why `norm` gave `node` nothing here. `ran` is whether the norm's rule of the kind at
+    /// issue ran here at all.
+    fn reason(&self, row: Option<&NormRow>, node: Option<&str>, ran: bool) -> Reason {
+        let Some(row) = row.filter(|r| r.alignment != "unaligned" && ran) else {
+            return Reason::NotEvaluated;
+        };
+        let bound = self.bound.get(&row.layer);
+        match node {
+            Some(node) if bound.is_some_and(|b| b.contains(node)) => {
+                match row.applies_to.iter().any(|a| a == node) {
+                    true => Reason::NoValue,
+                    false => Reason::NotSelected,
+                }
+            }
+            _ => Reason::Absent,
+        }
+    }
+}
+
+// ── the join ──────────────────────────────────────────────────────────────────
+
+/// A row's name: the node at `head`, else at `base`; and `was` where the two differ.
+fn named(base: Option<&str>, head: Option<&str>) -> (String, Option<String>) {
+    let was = match (base, head) {
+        (Some(b), Some(h)) if b != h => Some(b.to_string()),
+        _ => None,
+    };
+    (head.or(base).unwrap_or_default().to_string(), was)
+}
+
+/// One node's values at the two states: `(base id, head id, at base, at head)`.
+type Paired<'a, V> = (
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<&'a V>,
+    Option<&'a V>,
+);
+
+/// Pair the keys of two maps keyed by node: each node with a value at `head`, with its
+/// counterpart at `base`; then each node with a value at `base` whose counterpart has none.
+fn pair<'a, V>(
+    identity: &'a Identity,
+    base: &'a BTreeMap<&'a str, V>,
+    head: &'a BTreeMap<&'a str, V>,
+) -> Vec<Paired<'a, V>> {
+    let mut out = Vec::new();
+    for (h, vh) in head {
+        let b = identity.base_of(h);
+        out.push((b, Some(*h), b.and_then(|b| base.get(b)), Some(vh)));
+    }
+    for (b, vb) in base {
+        let h = identity.head_of(b);
+        if h.is_some_and(|h| head.contains_key(h)) {
+            continue;
+        }
+        out.push((Some(*b), h, Some(vb), None));
+    }
+    out
+}
+
+/// Every norm's transitions: the norms at `head` in its order, then those at `base` only. A
+/// norm that failed at either state is left out; its failure says so.
+pub(crate) fn norms(identity: &Identity, base: &Side, head: &Side) -> Vec<NormChange> {
+    let mut keys: Vec<(&str, &str)> = Vec::new();
+    for n in head.report.norms.iter().chain(&base.report.norms) {
+        let key = (n.layer.as_str(), n.norm.as_str());
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys.into_iter()
+        .filter(|(layer, norm)| !base.failed(layer, norm) && !head.failed(layer, norm))
+        .map(|(layer, norm)| norm_change(identity, base, head, layer, norm))
+        .collect()
+}
+
+fn norm_change(
+    identity: &Identity,
+    base: &Side,
+    head: &Side,
+    layer: &str,
+    norm: &str,
+) -> NormChange {
+    let (at_base, at_head) = (base.norm(layer, norm), head.norm(layer, norm));
+
+    // applies
+    fn set(row: Option<&NormRow>) -> BTreeMap<&str, ()> {
+        row.map(|r| r.applies_to.iter().map(|n| (n.as_str(), ())).collect())
+            .unwrap_or_default()
+    }
+    let (applied_base, applied_head) = (set(at_base), set(at_head));
+    let mut applies = Applies::default();
+    for (b, h, vb, vh) in pair(identity, &applied_base, &applied_head) {
+        let (node, was) = named(b, h);
+        match (vb, vh) {
+            (Some(_), Some(_)) => applies.carried += 1,
+            (None, Some(_)) => applies.entered.push(Applied {
+                node,
+                was,
+                reason: base.reason(at_base, b, true),
+            }),
+            (Some(_), None) => applies.left.push(Applied {
+                node,
+                was,
+                reason: head.reason(at_head, h, true),
+            }),
+            (None, None) => {}
+        }
+    }
+
+    // verdicts
+    fn verdicts_of(row: Option<&NormRow>) -> Option<BTreeMap<&str, &'static str>> {
+        row.and_then(|r| r.verdicts.as_ref()).map(|v| {
+            v.iter()
+                .map(|row| (row.node.as_str(), row.verdict))
+                .collect()
+        })
+    }
+    let (vb_map, vh_map) = (verdicts_of(at_base), verdicts_of(at_head));
+    let (verdicts, unchanged) = match (&vb_map, &vh_map) {
+        (None, None) => (None, None),
+        _ => {
+            let (empty_b, empty_h) = (BTreeMap::new(), BTreeMap::new());
+            let (bm, hm) = (
+                vb_map.as_ref().unwrap_or(&empty_b),
+                vh_map.as_ref().unwrap_or(&empty_h),
+            );
+            let mut rows = Vec::new();
+            let mut unchanged = 0;
+            for (b, h, from, to) in pair(identity, bm, hm) {
+                let (from, to) = (from.copied(), to.copied());
+                if from == to {
+                    unchanged += 1;
+                    continue;
+                }
+                let reason = match (from, to) {
+                    (None, _) => Some(base.reason(at_base, b, vb_map.is_some())),
+                    (_, None) => Some(head.reason(at_head, h, vh_map.is_some())),
+                    _ => None,
+                };
+                let (node, was) = named(b, h);
+                rows.push(VerdictChange {
+                    node,
+                    was,
+                    from,
+                    to,
+                    reason,
+                });
+            }
+            (Some(rows), Some(unchanged))
+        }
+    };
+
+    // quantities: keyed by node, then by name
+    type ByNode<'a> = BTreeMap<&'a str, BTreeMap<&'a str, &'a serde_json::Value>>;
+    fn quantities_of(row: Option<&NormRow>) -> Option<ByNode<'_>> {
+        row.and_then(|r| r.quantities.as_ref()).map(|q| {
+            let mut by: ByNode = BTreeMap::new();
+            for row in q {
+                by.entry(row.node.as_str())
+                    .or_default()
+                    .insert(row.name.as_str(), &row.value);
+            }
+            by
+        })
+    }
+    let (qb_map, qh_map) = (quantities_of(at_base), quantities_of(at_head));
+    let quantities = match (&qb_map, &qh_map) {
+        (None, None) => None,
+        _ => {
+            let (empty_b, empty_h) = (BTreeMap::new(), BTreeMap::new());
+            let (bm, hm) = (
+                qb_map.as_ref().unwrap_or(&empty_b),
+                qh_map.as_ref().unwrap_or(&empty_h),
+            );
+            let none = BTreeMap::new();
+            let mut rows = Vec::new();
+            for (b, h, before, after) in pair(identity, bm, hm) {
+                let (before, after) = (before.unwrap_or(&none), after.unwrap_or(&none));
+                let names: BTreeSet<&str> = before.keys().chain(after.keys()).copied().collect();
+                for name in names {
+                    let (vb, vh) = (before.get(name).copied(), after.get(name).copied());
+                    if vb == vh {
+                        continue;
+                    }
+                    let reason = match (vb, vh) {
+                        (None, _) => Some(base.reason(at_base, b, qb_map.is_some())),
+                        (_, None) => Some(head.reason(at_head, h, qh_map.is_some())),
+                        _ => None,
+                    };
+                    let (node, was) = named(b, h);
+                    rows.push(QuantityChange {
+                        node,
+                        was,
+                        name: name.to_string(),
+                        before: vb.cloned(),
+                        after: vh.cloned(),
+                        reason,
+                    });
+                }
+            }
+            Some(rows)
+        }
+    };
+
+    let (from, to) = (at_base.map(|r| r.alignment), at_head.map(|r| r.alignment));
+    NormChange {
+        layer: layer.to_string(),
+        norm: norm.to_string(),
+        applies,
+        verdicts,
+        unchanged,
+        quantities,
+        alignment: (from != to).then_some(AlignmentChange { from, to }),
+    }
+}
+
+/// The failures at both states, each with its state: `base`'s, then `head`'s.
+pub(crate) fn failures(base: Vec<Failure>, head: Vec<Failure>) -> Vec<StateFailure> {
+    let at = |state: &'static str, v: Vec<Failure>| {
+        v.into_iter()
+            .map(move |failure| StateFailure { state, failure })
+    };
+    at("base", base).chain(at("head", head)).collect()
+}
+
+// ── gaps ──────────────────────────────────────────────────────────────────────
+
+/// Each subject class renamed between the two states, base name → head name.
+///
+/// A class at `head` is a class at `base` under another name when it is not a class at
+/// `base`, the other is not a class at `head`, and every node of it that is the same node as
+/// one at `base` was of that class there. The pairs come from node identity alone, so a
+/// renamed class with no node in it is read as one class gone and another come.
+pub(crate) fn class_renames(
+    identity: &Identity,
+    base_classes: &BTreeSet<String>,
+    head_classes: &BTreeSet<String>,
+    head_nodes: &[String],
+) -> BTreeMap<String, String> {
+    // head class → the base classes its paired nodes came from
+    let mut from: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for h in head_nodes {
+        let Some(b) = identity.base_of(h) else {
+            continue;
+        };
+        let (hc, bc) = (class(h), class(b));
+        if !base_classes.contains(hc) {
+            from.entry(hc).or_default().insert(bc);
+        }
+    }
+    let mut renames: BTreeMap<String, String> = BTreeMap::new();
+    let mut claimed: BTreeMap<&str, usize> = BTreeMap::new();
+    for bcs in from.values() {
+        for bc in bcs {
+            *claimed.entry(bc).or_default() += 1;
+        }
+    }
+    for (hc, bcs) in &from {
+        let mut only = bcs.iter();
+        if let (Some(bc), None) = (only.next(), only.next()) {
+            if !head_classes.contains(*bc) && claimed.get(bc) == Some(&1) {
+                renames.insert(bc.to_string(), hc.to_string());
+            }
+        }
+    }
+    renames
+}
+
+fn class(id: &str) -> &str {
+    id.split_once('/').map_or(id, |(c, _)| c)
+}
+
+/// A gap's identity, in `head`'s names: `(kind, layer, term, subject class, node)`. A node
+/// at `base` with no counterpart at `head` is kept apart from every `head` name.
+type GapKey = (
+    &'static str,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<(bool, String)>,
+);
+
+/// The gaps at both states, joined.
+pub(crate) fn gaps(
+    identity: &Identity,
+    renames: &BTreeMap<String, String>,
+    base: &[Gap],
+    head: &[Gap],
+) -> GapChange {
+    // key → (node at base, node at head, norms)
+    type Rows = BTreeMap<GapKey, (Option<String>, Option<String>, Vec<String>)>;
+    let explode = |gaps: &[Gap], at_base: bool| -> Rows {
+        let mut rows = Rows::new();
+        for g in gaps {
+            let sc = g.subject_class.as_ref().map(|c| match at_base {
+                true => renames.get(c).unwrap_or(c).clone(),
+                false => c.clone(),
+            });
+            let nodes: Vec<Option<&String>> = match g.nodes.is_empty() {
+                true => vec![None],
+                false => g.nodes.iter().map(Some).collect(),
+            };
+            for n in nodes {
+                let (node_key, b, h) = match (n, at_base) {
+                    (None, _) => (None, None, None),
+                    (Some(n), false) => (
+                        Some((true, n.clone())),
+                        identity.base_of(n).map(str::to_string),
+                        Some(n.clone()),
+                    ),
+                    (Some(n), true) => match identity.head_of(n) {
+                        Some(h) => (
+                            Some((true, h.to_string())),
+                            Some(n.clone()),
+                            Some(h.to_string()),
+                        ),
+                        None => (Some((false, n.clone())), Some(n.clone()), None),
+                    },
+                };
+                rows.insert(
+                    (
+                        g.kind,
+                        g.layer.clone(),
+                        g.term.clone(),
+                        sc.clone(),
+                        node_key,
+                    ),
+                    (b, h, g.norms.clone()),
+                );
+            }
+        }
+        rows
+    };
+    let (at_base, at_head) = (explode(base, true), explode(head, false));
+    let row = |key: &GapKey, (b, h, norms): &(Option<String>, Option<String>, Vec<String>)| {
+        let (node, was) = match key.4 {
+            None => (None, None),
+            Some(_) => {
+                let (n, w) = named(b.as_deref(), h.as_deref());
+                (Some(n), w)
+            }
+        };
+        GapRow {
+            kind: key.0,
+            layer: key.1.clone(),
+            term: key.2.clone(),
+            subject_class: key.3.clone(),
+            node,
+            was,
+            norms: norms.clone(),
+        }
+    };
+    let mut change = GapChange::default();
+    for (key, value) in &at_head {
+        match at_base.contains_key(key) {
+            true => change.carried += 1,
+            false => change.opened.push(row(key, value)),
+        }
+    }
+    for (key, value) in &at_base {
+        if !at_head.contains_key(key) {
+            change.closed.push(row(key, value));
+        }
+    }
+    let order = |g: &GapRow| GAP_KINDS.iter().position(|k| *k == g.kind);
+    change.opened.sort_by_key(order);
+    change.closed.sort_by_key(order);
+    change
+}
+
+// ── text ──────────────────────────────────────────────────────────────────────
+
+/// The norms, the gaps and the failures, as the text report prints them after the layers.
+pub(crate) fn render(
+    out: &mut String,
+    norms: &[NormChange],
+    gaps: &GapChange,
+    failures: &[StateFailure],
+) {
+    use std::fmt::Write as _;
+    let spell = |node: &str, was: &Option<String>| match was {
+        Some(was) => format!("{node} (was {was})"),
+        None => node.to_string(),
+    };
+    let side = |v: Option<&str>| v.unwrap_or("-").to_string();
+    let reason = |r: &Option<Reason>| match r {
+        Some(r) => format!(" ({})", r.as_str()),
+        None => String::new(),
+    };
+    let _ = writeln!(out, "norms:");
+    if norms.is_empty() {
+        let _ = writeln!(out, "  no norm was evaluated at both commits");
+    }
+    for n in norms {
+        if n.is_still() {
+            let _ = writeln!(
+                out,
+                "  {} {}  no transition, applies to {} at both",
+                n.layer, n.norm, n.applies.carried
+            );
+            continue;
+        }
+        let _ = writeln!(out, "  {} {}:", n.layer, n.norm);
+        if let Some(a) = &n.alignment {
+            let _ = writeln!(out, "    alignment  {} -> {}", side(a.from), side(a.to));
+        }
+        for a in &n.applies.entered {
+            let _ = writeln!(
+                out,
+                "    applies  entered {} ({})",
+                spell(&a.node, &a.was),
+                a.reason.as_str()
+            );
+        }
+        for a in &n.applies.left {
+            let _ = writeln!(
+                out,
+                "    applies  left {} ({})",
+                spell(&a.node, &a.was),
+                a.reason.as_str()
+            );
+        }
+        let _ = writeln!(out, "    applies  carried {}", n.applies.carried);
+        for v in n.verdicts.iter().flatten() {
+            let _ = writeln!(
+                out,
+                "    verdict  {}  {} -> {}{}",
+                spell(&v.node, &v.was),
+                side(v.from),
+                side(v.to),
+                reason(&v.reason)
+            );
+        }
+        if let Some(u) = n.unchanged {
+            let _ = writeln!(out, "    verdicts unchanged {u}");
+        }
+        for q in n.quantities.iter().flatten() {
+            let plain = |v: &Option<serde_json::Value>| match v {
+                Some(v) => super::super::plain(v),
+                None => "-".to_string(),
+            };
+            let _ = writeln!(
+                out,
+                "    quantity {} {}  {} -> {}{}",
+                spell(&q.node, &q.was),
+                q.name,
+                plain(&q.before),
+                plain(&q.after),
+                reason(&q.reason)
+            );
+        }
+    }
+    let _ = writeln!(out, "gaps:");
+    for (what, rows) in [("opened", &gaps.opened), ("closed", &gaps.closed)] {
+        for g in rows {
+            let mut line = format!("  {what}  {} {}", g.kind, g.layer);
+            for part in [&g.term, &g.subject_class].into_iter().flatten() {
+                let _ = write!(line, " {part}");
+            }
+            if let Some(node) = &g.node {
+                let _ = write!(line, " {}", spell(node, &g.was));
+            }
+            let _ = writeln!(out, "{line}");
+        }
+    }
+    let _ = writeln!(out, "  carried  {}", gaps.carried);
+    if !failures.is_empty() {
+        let _ = writeln!(out, "failures:");
+    }
+    for f in failures {
+        let f_ = &f.failure;
+        let _ = writeln!(
+            out,
+            "  at {}  {}{}  {}: {}",
+            f.state,
+            f_.layer
+                .as_deref()
+                .map(|l| format!("{l} "))
+                .unwrap_or_default(),
+            f_.norm,
+            f_.code,
+            f_.message
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::{QuantityRow, SubjectRow, VerdictRow};
+    use super::super::Declared;
+    use super::*;
+    use serde_json::json;
+
+    fn d(id: &str, from: Option<&str>) -> Declared {
+        Declared {
+            id: id.to_string(),
+            moved_from: from.map(str::to_string),
+        }
+    }
+
+    fn row(applies: &[&str]) -> NormRow {
+        NormRow {
+            layer: "l".to_string(),
+            norm: "n".to_string(),
+            alignment: "aligned",
+            unasked: Vec::new(),
+            applies_to: applies.iter().map(|s| s.to_string()).collect(),
+            verdicts: None,
+            quantities: None,
+            summary: Vec::new(),
+            declined: None,
+        }
+    }
+
+    fn report(norms: Vec<NormRow>, gaps: Vec<Gap>) -> RunReport {
+        RunReport {
+            intersection: "i".to_string(),
+            subject: SubjectRow {
+                corpus: ".".to_string(),
+                pin: "local".to_string(),
+            },
+            layers: Vec::new(),
+            norms,
+            gaps,
+            failures: Vec::new(),
+            overlaps: Vec::new(),
+            landed: None,
+        }
+    }
+
+    fn bound(ids: &[&str]) -> BTreeMap<String, BTreeSet<String>> {
+        BTreeMap::from([("l".to_string(), ids.iter().map(|s| s.to_string()).collect())])
+    }
+
+    fn q(node: &str, value: serde_json::Value) -> QuantityRow {
+        QuantityRow {
+            node: node.to_string(),
+            name: "held".to_string(),
+            value,
+        }
+    }
+
+    #[test]
+    fn a_moved_node_is_named_at_head_and_carries_was() {
+        let identity = Identity::read(&[d("a/old", None)], &[d("a/new", Some("a/old"))]);
+        let mut b = row(&["a/old"]);
+        b.verdicts = Some(vec![VerdictRow {
+            node: "a/old".to_string(),
+            verdict: "satisfied",
+            preempted_by: Vec::new(),
+        }]);
+        let mut h = row(&["a/new"]);
+        h.verdicts = Some(vec![VerdictRow {
+            node: "a/new".to_string(),
+            verdict: "violated",
+            preempted_by: Vec::new(),
+        }]);
+        let (rb, rh) = (report(vec![b], vec![]), report(vec![h], vec![]));
+        let (bb, bh) = (bound(&["a/old"]), bound(&["a/new"]));
+        let changes = norms(
+            &identity,
+            &Side {
+                report: &rb,
+                bound: &bb,
+            },
+            &Side {
+                report: &rh,
+                bound: &bh,
+            },
+        );
+        assert_eq!(changes[0].applies.carried, 1);
+        let v = &changes[0].verdicts.as_ref().unwrap()[0];
+        assert_eq!(
+            (v.node.as_str(), v.was.as_deref(), v.from, v.to),
+            ("a/new", Some("a/old"), Some("satisfied"), Some("violated"))
+        );
+        assert_eq!(changes[0].unchanged, Some(0));
+    }
+
+    #[test]
+    fn a_quantity_says_why_a_side_has_none() {
+        let identity = Identity::read(
+            &[d("a/x", None), d("a/y", None), d("a/gone", None)],
+            &[d("a/x", None), d("a/y", None)],
+        );
+        let mut b = row(&["a/x", "a/y", "a/gone"]);
+        b.quantities = Some(vec![
+            q("a/x", json!(2)),
+            q("a/y", json!(1)),
+            q("a/gone", json!(1)),
+        ]);
+        let mut h = row(&["a/x", "a/y"]);
+        // The script says nothing of `a/y` at `head`, though the norm applies to it.
+        h.quantities = Some(vec![q("a/x", json!(3))]);
+        let (rb, rh) = (report(vec![b], vec![]), report(vec![h], vec![]));
+        let (bb, bh) = (bound(&["a/x", "a/y", "a/gone"]), bound(&["a/x", "a/y"]));
+        let changes = norms(
+            &identity,
+            &Side {
+                report: &rb,
+                bound: &bb,
+            },
+            &Side {
+                report: &rh,
+                bound: &bh,
+            },
+        );
+        let rows: Vec<String> = changes[0]
+            .quantities
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                format!(
+                    "{} {:?} -> {:?} {:?}",
+                    r.node,
+                    r.before,
+                    r.after,
+                    r.reason.map(Reason::as_str)
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "a/x Some(Number(2)) -> Some(Number(3)) None",
+                "a/gone Some(Number(1)) -> None Some(\"absent\")",
+                "a/y Some(Number(1)) -> None Some(\"no-value\")",
+            ]
+        );
+        // No verdicts at either state: the field is absent, not empty.
+        assert!(changes[0].verdicts.is_none() && changes[0].unchanged.is_none());
+    }
+
+    #[test]
+    fn a_norm_at_one_state_only_is_not_evaluated_at_the_other() {
+        let identity = Identity::read(&[d("a/x", None)], &[d("a/x", None)]);
+        let (rb, rh) = (report(vec![], vec![]), report(vec![row(&["a/x"])], vec![]));
+        let bb = bound(&["a/x"]);
+        let changes = norms(
+            &identity,
+            &Side {
+                report: &rb,
+                bound: &bb,
+            },
+            &Side {
+                report: &rh,
+                bound: &bb,
+            },
+        );
+        let a = &changes[0].applies.entered[0];
+        assert_eq!((a.node.as_str(), a.reason), ("a/x", Reason::NotEvaluated));
+        let al = changes[0].alignment.as_ref().unwrap();
+        assert_eq!((al.from, al.to), (None, Some("aligned")));
+    }
+
+    fn missing(class: &str, node: &str) -> Gap {
+        Gap {
+            kind: "missing-property",
+            layer: "l".to_string(),
+            term: Some("claim.certainty".to_string()),
+            subject_class: Some(class.to_string()),
+            norms: vec!["n".to_string()],
+            nodes: vec![node.to_string()],
+        }
+    }
+
+    #[test]
+    fn a_gap_on_a_renamed_class_and_a_moved_node_is_carried() {
+        let identity = Identity::read(
+            &[d("filing/brief", None)],
+            &[d("pleading/brief", Some("filing/brief"))],
+        );
+        let renames = class_renames(
+            &identity,
+            &BTreeSet::from(["filing".to_string()]),
+            &BTreeSet::from(["pleading".to_string()]),
+            &["pleading/brief".to_string()],
+        );
+        assert_eq!(renames.get("filing").map(String::as_str), Some("pleading"));
+        let change = gaps(
+            &identity,
+            &renames,
+            &[missing("filing", "filing/brief")],
+            &[missing("pleading", "pleading/brief")],
+        );
+        assert!(change.opened.is_empty() && change.closed.is_empty());
+        assert_eq!(change.carried, 1);
+
+        // Without the class rename the same gap is one closed and one opened.
+        let change = gaps(
+            &identity,
+            &BTreeMap::new(),
+            &[missing("filing", "filing/brief")],
+            &[missing("pleading", "pleading/brief")],
+        );
+        assert_eq!((change.opened.len(), change.closed.len()), (1, 1));
+        assert_eq!(change.closed[0].node.as_deref(), Some("pleading/brief"));
+        assert_eq!(change.closed[0].was.as_deref(), Some("filing/brief"));
+    }
+
+    #[test]
+    fn a_class_two_head_classes_came_from_is_no_rename() {
+        let identity = Identity::read(
+            &[d("a/x", None), d("a/y", None)],
+            &[d("b/x", Some("a/x")), d("c/y", Some("a/y"))],
+        );
+        let renames = class_renames(
+            &identity,
+            &BTreeSet::from(["a".to_string()]),
+            &BTreeSet::from(["b".to_string(), "c".to_string()]),
+            &["b/x".to_string(), "c/y".to_string()],
+        );
+        assert!(renames.is_empty(), "{renames:?}");
+    }
+}

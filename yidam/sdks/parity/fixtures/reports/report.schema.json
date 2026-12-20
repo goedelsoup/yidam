@@ -633,6 +633,307 @@
         }
       }
     },
+    "intersect_diff_reason": {
+      "type": "string",
+      "enum": [
+        "absent",
+        "not-selected",
+        "not-evaluated",
+        "no-value"
+      ],
+      "description": "Why one side of a row has no value (RFC-0085 \u00a76). `absent`: the node is not bound at that commit. `not-selected`: it is bound there and the norm did not apply to it. `not-evaluated`: the norm did not run there: it was unaligned, did not exist, or names no rule of this kind there. `no-value`: the norm applied to the node there and its `measures` script gave the quantity no value."
+    },
+    "intersect_diff_applied": {
+      "type": "object",
+      "required": [
+        "node",
+        "reason"
+      ],
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "`class/name` at `head`, or at `base` for a node that left."
+        },
+        "was": {
+          "type": "string",
+          "description": "`class/name` at `base`, for a node that moved. Absent otherwise."
+        },
+        "reason": {
+          "$ref": "#/$defs/intersect_diff_reason",
+          "description": "Why the norm did not apply to the node at the other commit."
+        }
+      }
+    },
+    "intersect_diff_norm": {
+      "type": "object",
+      "required": [
+        "layer",
+        "norm",
+        "applies"
+      ],
+      "description": "`intersect diff` only. One norm's transitions: what it said at `base`, what it says at `head`, joined on identity (RFC-0085 \u00a76). Every row is about one node, named at `head`, or at `base` if it left. A norm that failed at either commit is not listed: its failure is under `failures`.",
+      "properties": {
+        "layer": {
+          "type": "string",
+          "description": "The layer's name."
+        },
+        "norm": {
+          "type": "string"
+        },
+        "applies": {
+          "type": "object",
+          "required": [
+            "entered",
+            "left",
+            "carried"
+          ],
+          "properties": {
+            "entered": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/intersect_diff_applied"
+              },
+              "description": "Nodes the norm applies to at `head` and not at `base`. The reason is the `base` side's."
+            },
+            "left": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/intersect_diff_applied"
+              },
+              "description": "Nodes the norm applies to at `base` and not at `head`. The reason is the `head` side's."
+            },
+            "carried": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Nodes the norm applies to at both commits, moved nodes included."
+            }
+          }
+        },
+        "verdicts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "node",
+              "from",
+              "to"
+            ],
+            "properties": {
+              "node": {
+                "type": "string"
+              },
+              "was": {
+                "type": "string",
+                "description": "`class/name` at `base`, for a node that moved. Absent otherwise."
+              },
+              "from": {
+                "enum": [
+                  "satisfied",
+                  "violated",
+                  "undetermined",
+                  null
+                ],
+                "description": "The verdict at `base`, or null where the norm gave the node none."
+              },
+              "to": {
+                "enum": [
+                  "satisfied",
+                  "violated",
+                  "undetermined",
+                  null
+                ],
+                "description": "The verdict at `head`, or null where the norm gives the node none."
+              },
+              "reason": {
+                "$ref": "#/$defs/intersect_diff_reason",
+                "description": "Present where `from` or `to` is null: why that side has no verdict."
+              }
+            }
+          },
+          "description": "Each node whose verdict differs. Absent where the norm gave verdicts at neither commit."
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The nodes whose verdict is the same at both commits. Present with `verdicts`."
+        },
+        "quantities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "node",
+              "name",
+              "before",
+              "after"
+            ],
+            "properties": {
+              "node": {
+                "type": "string"
+              },
+              "was": {
+                "type": "string",
+                "description": "`class/name` at `base`, for a node that moved. Absent otherwise."
+              },
+              "name": {
+                "type": "string"
+              },
+              "before": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ],
+                "description": "The value at `base`, or null where there is none."
+              },
+              "after": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ],
+                "description": "The value at `head`, or null where there is none."
+              },
+              "reason": {
+                "$ref": "#/$defs/intersect_diff_reason",
+                "description": "Present where `before` or `after` is null: why that side has no value."
+              }
+            }
+          },
+          "description": "Each named quantity that differs. Absent where the norm gave quantities at neither commit, which a build without `calculators-gluon` gives."
+        },
+        "alignment": {
+          "type": "object",
+          "required": [
+            "from",
+            "to"
+          ],
+          "description": "Present only when the norm's alignment differs.",
+          "properties": {
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`aligned`, `partial` or `unaligned` at `base`, or null where the norm does not exist there."
+            },
+            "to": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "As `from`, at `head`."
+            }
+          }
+        }
+      }
+    },
+    "intersect_diff_gap": {
+      "type": "object",
+      "required": [
+        "kind",
+        "layer",
+        "term",
+        "subject_class",
+        "norms"
+      ],
+      "description": "One gap at one commit. A `missing-property` gap is one row per node.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "unbound-term",
+            "unaligned-norm",
+            "missing-property",
+            "unbound-subject-class",
+            "empty-norm"
+          ]
+        },
+        "layer": {
+          "type": "string"
+        },
+        "term": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subject_class": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "At `head`'s name where the class was renamed between the commits."
+        },
+        "node": {
+          "type": "string",
+          "description": "`missing-property` only: the node, at `head`, or at `base` if it left."
+        },
+        "was": {
+          "type": "string",
+          "description": "`class/name` at `base`, for a node that moved. Absent otherwise."
+        },
+        "norms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The norms the gap affects, at the commit the row is listed from."
+        }
+      }
+    },
+    "intersect_diff_gaps": {
+      "type": "object",
+      "required": [
+        "opened",
+        "closed",
+        "carried"
+      ],
+      "description": "`intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one (RFC-0085 \u00a76).",
+      "properties": {
+        "opened": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_diff_gap"
+          },
+          "description": "Gaps at `head` and not at `base`."
+        },
+        "closed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_diff_gap"
+          },
+          "description": "Gaps at `base` and not at `head`."
+        },
+        "carried": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "intersect_diff_failure": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "description": "`intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/intersect_failure"
+        }
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "base",
+            "head"
+          ],
+          "description": "The commit the failure happened at."
+        }
+      }
+    },
     "intersect_diff_seat": {
       "type": "object",
       "required": [
@@ -2692,23 +2993,44 @@
     "norms": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/intersect_norm"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/intersect_norm"
+          },
+          {
+            "$ref": "#/$defs/intersect_diff_norm"
+          }
+        ]
       },
-      "description": "`intersect run` only."
+      "description": "Two commands, two shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, and `intersect diff`'s carries `applies`."
     },
     "gaps": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/intersect_gap"
-      },
-      "description": "`intersect run` only. Never affects its exit status: that is `intersect check`'s verdict."
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_gap"
+          }
+        },
+        {
+          "$ref": "#/$defs/intersect_diff_gaps"
+        }
+      ],
+      "description": "`intersect run`'s is a list, and `intersect diff`'s an object. Never affects the exit status: that is `intersect check`'s verdict."
     },
     "failures": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/intersect_failure"
+        "anyOf": [
+          {
+            "$ref": "#/$defs/intersect_failure"
+          },
+          {
+            "$ref": "#/$defs/intersect_diff_failure"
+          }
+        ]
       },
-      "description": "`intersect run` only. Non-empty fails the command."
+      "description": "`intersect run`, and `intersect diff`, whose failures carry `state`. Non-empty fails the command."
     },
     "overlaps": {
       "type": "array",

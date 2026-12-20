@@ -5,10 +5,11 @@
 //! own corpus and roles from that commit's tree, and each dependency seat from its installed
 //! copy, held to that state's pin. Neither commit is checked out, and nothing is written.
 //!
-//! This reports the seats, each with whether it moved, and per layer which bound nodes entered,
-//! left or moved, read through [`Identity`], and the links and values the binding binds that
-//! changed (#2341, in `links`). No norm is evaluated: the transitions are Phase 3 (#2340),
-//! which extends [`DiffReport`] with fields of its own and reads the same two states.
+//! The report lists the seats, each with whether it moved, and per layer which bound nodes
+//! entered, left or moved, read through [`Identity`]. Each state is then evaluated as
+//! `intersect run` evaluates it, and [`transitions`] joins the two evaluations on identity:
+//! each norm's transitions, the gaps and the failures (Phase 3, #2340). Bound links and
+//! values (#2341) are read in `links`, on [`LayerChange`].
 //!
 //! **Dependency seats are held still.** A seat whose pin differs between the two states is
 //! refused by name: reading it means a copy of the dependency at each pin, and one is
@@ -17,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 
 use crate::cmd::query::at::{self, Blobs};
@@ -28,15 +29,16 @@ use super::{class_of, node_id, Opened};
 pub(crate) mod identity;
 pub(crate) mod links;
 pub(crate) mod state;
+pub(crate) mod transitions;
 
 pub(crate) use identity::{Declared, Identity, UnresolvedMove};
 pub use links::{LinkChange, ValueChange};
 pub(crate) use state::State;
+pub(crate) use transitions::{GapChange, NormChange, StateFailure};
 
 // ── the report ────────────────────────────────────────────────────────────────
 
-/// What `intersect diff` reports (RFC-0085 §8). Phase 3 adds the norms' transitions, the
-/// gaps and the failures beside `layers`.
+/// What `intersect diff` reports (RFC-0085 §8).
 #[derive(Debug, Serialize)]
 pub struct DiffReport {
     /// The binding's name.
@@ -49,6 +51,13 @@ pub struct DiffReport {
     pub seats: Vec<SeatRow>,
     /// Each layer's change, in the binding's order.
     pub layers: Vec<LayerChange>,
+    /// Each norm's transitions, joined on identity: the norms at `head` in their order, then
+    /// any at `base` only. A norm that failed at either state is not listed.
+    pub norms: Vec<NormChange>,
+    /// The gaps opened and closed, and how many are carried.
+    pub gaps: GapChange,
+    /// Each failure at either state, with the state. Non-empty fails the command.
+    pub failures: Vec<StateFailure>,
 }
 
 /// One seat and whether it moved between the two states.
@@ -130,7 +139,10 @@ pub struct Moved {
 /// Read `name` at both ends of `range` and print what changed.
 pub(super) fn run(root: &Path, name: &str, range: &str, format: Format) -> Result<()> {
     let report = diff(root, name, range)?;
-    crate::report::gate(root, format, report, true, print)
+    // A transition to `violated` is a row, and passes; a failure leaves the report
+    // incomplete (RFC-0085 §8).
+    let passed = report.failures.is_empty();
+    crate::report::gate(root, format, report, passed, print)
 }
 
 /// The report for `name` over `range`, or the reason a state could not be read.
@@ -170,13 +182,80 @@ pub(crate) fn diff(root: &Path, name: &str, range: &str) -> Result<DiffReport> {
             values,
         });
     }
+    let (norms, gaps, failures) = evaluate_both(&base, &head, &identity)?;
     Ok(DiffReport {
         intersection: name.to_string(),
         base: base.revision.commit.clone(),
         head: head.revision.commit.clone(),
         seats,
         layers,
+        norms,
+        gaps,
+        failures,
     })
+}
+
+/// Each state evaluated as `intersect run` evaluates it, and the two joined on `identity`
+/// (RFC-0085 §4). A load error at either state is the command's error, naming the state.
+fn evaluate_both(
+    base: &State,
+    head: &State,
+    identity: &Identity,
+) -> Result<(Vec<NormChange>, GapChange, Vec<StateFailure>)> {
+    let evaluated = |state: &State, which: &str| {
+        super::evaluate(&state.binding, &state.corpora)
+            .map(|(report, _)| report)
+            .map_err(|e| anyhow!("at {which} ({}): {e:#}", state.short()))
+    };
+    let at_base = evaluated(base, "base")?;
+    let at_head = evaluated(head, "head")?;
+    fn subject(s: &State) -> Option<&Opened> {
+        s.corpora.get(s.binding.subject())
+    }
+    let (Some(subject_base), Some(subject_head)) = (subject(base), subject(head)) else {
+        bail!("the subject `{}` was not read", base.binding.subject());
+    };
+    let bound_by_layer = |s: &State, subject: &Opened| -> BTreeMap<String, BTreeSet<String>> {
+        s.binding
+            .layers()
+            .map(|(layer, _, _)| {
+                (
+                    layer.to_string(),
+                    bound(subject, &s.binding.bound_classes(layer)),
+                )
+            })
+            .collect()
+    };
+    let (bound_base, bound_head) = (
+        bound_by_layer(base, subject_base),
+        bound_by_layer(head, subject_head),
+    );
+    let norms = transitions::norms(
+        identity,
+        &transitions::Side {
+            report: &at_base,
+            bound: &bound_base,
+        },
+        &transitions::Side {
+            report: &at_head,
+            bound: &bound_head,
+        },
+    );
+    let classes =
+        |o: &Opened| -> BTreeSet<String> { o.classes.iter().map(|c| c.name.clone()).collect() };
+    let head_nodes: Vec<String> = Declared::of(subject_head)
+        .into_iter()
+        .map(|d| d.id)
+        .collect();
+    let renames = transitions::class_renames(
+        identity,
+        &classes(subject_base),
+        &classes(subject_head),
+        &head_nodes,
+    );
+    let gaps = transitions::gaps(identity, &renames, &at_base.gaps, &at_head.gaps);
+    let failures = transitions::failures(at_base.failures, at_head.failures);
+    Ok((norms, gaps, failures))
 }
 
 /// `<base>..<head>`, as `query --between` takes a range. An empty side is `HEAD`, as git
@@ -478,6 +557,7 @@ pub(crate) fn render(report: &DiffReport) -> String {
             );
         }
     }
+    transitions::render(&mut out, &report.norms, &report.gaps, &report.failures);
     out
 }
 

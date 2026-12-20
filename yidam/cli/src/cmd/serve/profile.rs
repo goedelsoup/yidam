@@ -99,6 +99,77 @@ pub(crate) fn declared(
     }))
 }
 
+/// The canonical tools this server serves, or `None` for every tool its tiers back (#2442).
+///
+/// `--tools` over `[serve] tools`. Under a profile neither applies, because the profile's own
+/// tools replace the canonical ones and clap refuses the flag beside `--profile`; the key is
+/// ignored there rather than refused, since it narrows a surface the profile already refuses
+/// whole. Read before the corpus loads, like the profile: a name that is not a canonical tool
+/// is a mistake in the command, and is refused there.
+pub(crate) fn served_tools(
+    root: &Path,
+    config: &crate::config::Config,
+    profile: Option<ProfileName>,
+    flag: Option<&[String]>,
+) -> Result<Option<Vec<String>>> {
+    if profile.is_some() {
+        return Ok(None);
+    }
+    let path = root.join(".yidam/config.toml");
+    let (asked, source) = match flag {
+        Some(names) => (names.to_vec(), "`--tools`".to_string()),
+        None => match &config.strict()?.serve.tools {
+            Some(names) => (
+                names.clone(),
+                format!("`[serve] tools` in {}", path.display()),
+            ),
+            None => return Ok(None),
+        },
+    };
+    let canonical: Vec<String> = tools::contract_tools()
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    let asked: Vec<&str> = asked
+        .iter()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty())
+        .collect();
+    if asked.is_empty() {
+        anyhow::bail!(
+            "{source} names no tool, so this server would serve nothing. Name at least one, \
+             or drop it to serve every tool."
+        );
+    }
+    if let Some(unknown) = asked.iter().find(|n| !canonical.iter().any(|c| c == *n)) {
+        anyhow::bail!(
+            "{source} names `{unknown}`, which is not a canonical tool. The canonical tools \
+             are {}.",
+            canonical
+                .iter()
+                .map(|n| format!("`{n}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    Ok(Some(
+        canonical
+            .into_iter()
+            .filter(|c| asked.contains(&c.as_str()))
+            .collect(),
+    ))
+}
+
+/// The served tools as a sentence fragment: `a`, `b` and `c`.
+pub(crate) fn names_sentence(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+    match quoted.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
+    }
+}
+
 /// The base as an absolute `http` or `https` URL with no trailing `/`, or why it is not one.
 fn normalise_base(base: &str) -> Result<String> {
     let trimmed = base.trim().trim_end_matches('/');
@@ -554,6 +625,20 @@ mod tests {
             refused("knowledge-graph"),
             "unknown-node: `knowledge-graph` names no node in this corpus — an id is \
              `class/name`, and `concept/knowledge-graph` is the one node named `knowledge-graph`"
+        );
+    }
+
+    #[test]
+    fn served_tools_read_as_a_sentence() {
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(names_sentence(&names(&["retrieve"])), "`retrieve`");
+        assert_eq!(
+            names_sentence(&names(&["retrieve", "get_node"])),
+            "`retrieve` and `get_node`"
+        );
+        assert_eq!(
+            names_sentence(&names(&["retrieve", "get_node", "claims"])),
+            "`retrieve`, `get_node` and `claims`"
         );
     }
 
