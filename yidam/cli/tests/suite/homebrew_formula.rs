@@ -276,13 +276,13 @@ fn an_absent_tap_token_fails_loudly() {
         .find(|s| {
             s["run"]
                 .as_str()
-                .is_some_and(|r| r.contains("HOMEBREW_TAP_TOKEN") || r.contains("TAP_TOKEN"))
+                .is_some_and(|r| r.contains("HOMEBREW_TAP_TOKEN"))
         })
         .expect("no step pushes to the tap");
     let run = push["run"].as_str().unwrap();
     let guard = run
         .lines()
-        .position(|l| l.contains("-z \"${TAP_TOKEN:-}\""))
+        .position(|l| l.contains("-z \"${HOMEBREW_TAP_TOKEN:-}\""))
         .expect("the push step does not check whether the token is present");
     // `l.trim() == "fi"` and not `contains` — the branch's own message mentions a
     // "fine-grained PAT", and a substring match ends the branch on that line.
@@ -516,6 +516,6 @@ fn the_tap_refuses_a_tag_that_is_not_the_latest_cli_release() {
 
     // Before the push, or it is a check on something already done.
     let latest = step_with("latest=").unwrap();
-    let push = step_with("TAP_TOKEN").expect("no step pushes to the tap");
+    let push = step_with("HOMEBREW_TAP_TOKEN").expect("no step pushes to the tap");
     assert!(latest < push, "the tap is pushed before the tag is checked");
 }

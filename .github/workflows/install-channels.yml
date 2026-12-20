@@ -216,7 +216,7 @@ jobs:
       # silently and each diff would look fine on its own.
       - name: The line the README documents
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh
       - name: yidam --version
         run: |
@@ -398,7 +398,9 @@ jobs:
       # Resolving one version costs a `releases?per_page=100` call and the
       # unauthenticated budget is 60/hour — exhausted while probing for #394.
       # Without a token this job goes red on traffic rather than on correctness.
-      MISE_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # `MISE_GITHUB_TOKEN` is the name mise reads, so it stays; the value is the same
+      # `github.token` every other job uses.
+      MISE_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Install mise
         run: |

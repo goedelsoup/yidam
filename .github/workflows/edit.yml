@@ -108,7 +108,7 @@ jobs:
 
       # No checkout. This job needs no source — it uploads a file that was already built,
       # graded and run. `setup-node` writes the `.npmrc` that points `npm publish` at the
-      # registry and reads `NODE_AUTH_TOKEN`.
+      # registry and reads `NODE_AUTH_TOKEN`, so that name stays and carries `secrets.NPM_TOKEN`.
       - name: npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
