@@ -48,6 +48,7 @@ use crate::corpus::{Class, Edges, Node};
 use crate::report::Format;
 use crate::universal::Universal;
 
+pub(crate) mod diff;
 mod judge;
 pub(crate) mod land;
 mod measure;
@@ -79,6 +80,20 @@ pub enum IntersectCommand {
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
     },
+    /// Read a binding at two commits of the host and say which bound nodes entered, left or
+    /// moved
+    ///
+    /// Each commit is read from its tree, and neither is checked out. A node is the same node
+    /// at both when its path is, or when it moved with `yidam rename`. Refuses a live path
+    /// seat and a dependency seat whose pin differs between the two. Writes nothing.
+    Diff {
+        /// A binding under `.yidam/intersections/`, without `.toml`
+        name: String,
+        /// Two commits of the host, `<base>..<head>`
+        range: String,
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
 }
 
 /// `yidam intersect`'s arguments.
@@ -107,6 +122,11 @@ pub fn run(root: Option<&Path>, sub: IntersectCommand) -> Result<()> {
             land: true,
             format,
         } => land::run(&root, &name, format),
+        IntersectCommand::Diff {
+            name,
+            range,
+            format,
+        } => diff::run(&root, &name, &range, format),
         IntersectCommand::Run { name, format, .. } => {
             let (report, _) = evaluate_binding(&root, &name)?;
             let passed = report.failures.is_empty();
@@ -197,7 +217,7 @@ struct FixtureLink {
 }
 
 /// `.yidam/intersections/<name>.toml`, as written.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BindingFile {
     subject: SubjectDecl,
@@ -208,7 +228,7 @@ struct BindingFile {
 }
 
 /// Which side the host follows where two layers both judge one node (RFC-0079 §10).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PrecedenceDecl {
     /// A layer's name, or `<layer>:<norm>`.
@@ -219,13 +239,13 @@ struct PrecedenceDecl {
     because: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SubjectDecl {
     corpus: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerDecl {
     /// What the report and `[[precedence]]` call the layer. Defaults to `corpus`.
@@ -244,7 +264,7 @@ struct LayerDecl {
     relationships: BTreeMap<String, RelBinding>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RelBinding {
     relationship: String,
@@ -261,11 +281,11 @@ enum Direction {
 // ── a corpus, opened ──────────────────────────────────────────────────────────
 
 /// A corpus read for this command: the host's own, or a dependency's.
-struct Opened {
+pub(crate) struct Opened {
     /// `"."`, or the dependency's name.
     name: String,
-    /// The `.yidam/` directory, where `roles/` sits beside `corpus/`.
-    yidam_dir: PathBuf,
+    /// The corpus's `roles/`, on disk or in a commit's tree.
+    roles: RoleFiles,
     nodes: Vec<Node>,
     edges: Edges,
     classes: Vec<Class>,
@@ -277,12 +297,99 @@ struct Opened {
     pin: String,
 }
 
+/// Where a corpus's `roles/` is read from: a directory on disk, or the files a commit's tree
+/// holds under it (RFC-0085 §1). Every reader of a role, its norms' rule files and its
+/// fixtures reads through this, so a role at a past commit loads as the one on disk does.
+pub(crate) enum RoleFiles {
+    /// The `roles/` directory.
+    Disk(PathBuf),
+    /// Every file under `roles/` at a commit, keyed by its path below `roles/`, such as
+    /// `evidence/role.toml`.
+    Tree(BTreeMap<String, Vec<u8>>),
+}
+
+impl RoleFiles {
+    /// Each role's directory name, sorted. A file directly under `roles/` is not a role.
+    fn names(&self) -> Result<Vec<String>> {
+        let mut names: Vec<String> = match self {
+            Self::Disk(dir) => match std::fs::read_dir(dir) {
+                Ok(entries) => entries
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.path().is_dir())
+                    .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                    .collect(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                Err(e) => return Err(e).with_context(|| format!("reading {}", dir.display())),
+            },
+            Self::Tree(files) => files
+                .keys()
+                .filter_map(|k| k.split_once('/').map(|(role, _)| role.to_string()))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+        };
+        names.sort();
+        Ok(names)
+    }
+
+    /// The bytes of `rel`, a path below the role's directory, or `None` when it is not there.
+    fn read(&self, role: &str, rel: &str) -> std::io::Result<Option<Vec<u8>>> {
+        match self {
+            Self::Disk(dir) => match std::fs::read(dir.join(role).join(rel)) {
+                Ok(bytes) => Ok(Some(bytes)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e),
+            },
+            Self::Tree(files) => Ok(files.get(&format!("{role}/{rel}")).cloned()),
+        }
+    }
+
+    /// The stems of the `.toml` files in a role's `fixtures/`, sorted.
+    fn fixtures(&self, role: &str) -> Result<Vec<String>> {
+        let mut stems: Vec<String> = match self {
+            Self::Disk(dir) => {
+                let fixtures = dir.join(role).join("fixtures");
+                match std::fs::read_dir(&fixtures) {
+                    Ok(entries) => entries
+                        .filter_map(|e| e.ok())
+                        .map(|e| e.path())
+                        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+                        .filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(str::to_string))
+                        .collect(),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                    Err(e) => {
+                        return Err(e).with_context(|| format!("reading {}", fixtures.display()))
+                    }
+                }
+            }
+            Self::Tree(files) => {
+                let prefix = format!("{role}/fixtures/");
+                files
+                    .keys()
+                    .filter_map(|k| k.strip_prefix(&prefix))
+                    .filter(|f| !f.contains('/'))
+                    .filter_map(|f| f.strip_suffix(".toml"))
+                    .map(str::to_string)
+                    .collect()
+            }
+        };
+        stems.sort();
+        Ok(stems)
+    }
+}
+
 impl Opened {
     fn host(root: &Path) -> Self {
         let graph = crate::cmd::query::Graph::load(root);
+        Self::local(graph, RoleFiles::Disk(root.join(".yidam").join("roles")))
+    }
+
+    /// The host's own corpus from `graph`, with its roles read from `roles`: the working
+    /// tree's, or a commit's (RFC-0085 §1).
+    fn local(graph: crate::cmd::query::Graph, roles: RoleFiles) -> Self {
         Self {
             name: ".".to_string(),
-            yidam_dir: root.join(".yidam"),
+            roles,
             nodes: graph.nodes,
             edges: graph.edges,
             classes: graph.classes,
@@ -309,11 +416,6 @@ impl Opened {
                  in .yidam/tonpa.toml, and fetch it if it is not a path"
             );
         };
-        let dir = dep.corpus_dir;
-        let owner = dir.parent().unwrap_or(&dir).to_path_buf();
-        let overlay = crate::corpus::Overlay::default();
-        let nodes =
-            crate::corpus::load_nodes(&owner, &crate::walk::walk_corpus_instances(&dir), &overlay);
         let pin = match (dep.kind, locked) {
             (crate::deps::DependencyKind::Fetched, Some(p)) => p.pin().to_string(),
             (crate::deps::DependencyKind::Path, _) => "unpinned".to_string(),
@@ -322,14 +424,33 @@ impl Opened {
                  tonpa.lock"
             ),
         };
-        Ok(Self {
+        Ok(Self::read(name, &dep.corpus_dir, pin))
+    }
+
+    /// The copy installed under `.yidam/tonpa/<name>/`, which the caller has verified is the
+    /// one `pin` names.
+    fn installed(root: &Path, name: &str, pin: String) -> Self {
+        Self::read(
+            name,
+            &crate::paths::tonpa_dir(root).join(name).join("corpus"),
+            pin,
+        )
+    }
+
+    /// A dependency's corpus from `dir`, its `corpus/`, with `roles/` beside it.
+    fn read(name: &str, dir: &Path, pin: String) -> Self {
+        let owner = dir.parent().unwrap_or(dir).to_path_buf();
+        let overlay = crate::corpus::Overlay::default();
+        let nodes =
+            crate::corpus::load_nodes(&owner, &crate::walk::walk_corpus_instances(dir), &overlay);
+        Self {
             name: name.to_string(),
-            yidam_dir: owner.clone(),
+            roles: RoleFiles::Disk(owner.join("roles")),
             edges: Edges::build(&nodes),
             nodes,
             classes: crate::corpus::load_classes(
                 &owner,
-                &crate::walk::walk_ont_files(&dir),
+                &crate::walk::walk_ont_files(dir),
                 &overlay,
             ),
             universal: Universal::parse(
@@ -338,7 +459,7 @@ impl Opened {
             corpus_dir: "corpus".to_string(),
             rel_prefix: ".yidam/",
             pin,
-        })
+        }
     }
 
     fn class(&self, name: &str) -> Option<&Class> {
@@ -574,21 +695,9 @@ impl Role {
 /// All of them, even when one is asked for: a class named as the norm class by two roles is a
 /// load error, and that cannot be seen from one role.
 fn load_roles(corpus: &Opened) -> Result<Vec<Role>> {
-    let dir = corpus.yidam_dir.join("roles");
-    let mut names: Vec<String> = match std::fs::read_dir(&dir) {
-        Ok(entries) => entries
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_dir())
-            .filter_map(|e| e.file_name().to_str().map(str::to_string))
-            .collect(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", dir.display())),
-    };
-    names.sort();
-
     let mut roles: Vec<Role> = Vec::new();
-    for name in names {
-        let role = load_role(corpus, &dir.join(&name), &name)?;
+    for name in corpus.roles.names()? {
+        let role = load_role(corpus, &name)?;
         if let Some(other) = roles
             .iter()
             .find(|r| r.file.norms.class == role.file.norms.class)
@@ -606,10 +715,13 @@ fn load_roles(corpus: &Opened) -> Result<Vec<Role>> {
     Ok(roles)
 }
 
-fn load_role(corpus: &Opened, dir: &Path, name: &str) -> Result<Role> {
-    let toml_path = dir.join("role.toml");
+fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
     let toml_rel = format!(".yidam/roles/{name}/role.toml");
-    let bytes = std::fs::read(&toml_path)
+    let bytes = corpus
+        .roles
+        .read(name, "role.toml")
+        .map_err(anyhow::Error::new)
+        .and_then(|b| b.ok_or_else(|| anyhow::anyhow!("no such file")))
         .with_context(|| format!("role `{name}` has no readable {toml_rel}"))?;
     let file: RoleFile = toml::from_str(&String::from_utf8_lossy(&bytes))
         .with_context(|| format!("{toml_rel} in `{}` does not load", corpus.name))?;
@@ -623,8 +735,8 @@ fn load_role(corpus: &Opened, dir: &Path, name: &str) -> Result<Role> {
     }
 
     let schema = role_schema(name, &file)?;
-    let norms = load_norms(corpus, dir, name, &file)?;
-    let fixtures = load_fixtures(dir, name, &file)?;
+    let norms = load_norms(corpus, name, &file)?;
+    let fixtures = load_fixtures(&corpus.roles, name, &file)?;
 
     Ok(Role {
         name: name.to_string(),
@@ -683,7 +795,7 @@ fn role_schema(role: &str, file: &RoleFile) -> Result<Vec<Class>> {
     Ok(out)
 }
 
-fn load_norms(corpus: &Opened, dir: &Path, role: &str, file: &RoleFile) -> Result<Vec<Norm>> {
+fn load_norms(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Norm>> {
     let mut norms = Vec::new();
     for node in &corpus.nodes {
         if class_of(node) != file.norms.class {
@@ -722,14 +834,14 @@ fn load_norms(corpus: &Opened, dir: &Path, role: &str, file: &RoleFile) -> Resul
         }
         let judge = match &file.norms.judges {
             Some(prop) => match exec::node_scalars(node, prop).into_iter().next() {
-                Some(name) => Some(judge::load(dir, role, &id, &name)?),
+                Some(name) => Some(judge::load(&corpus.roles, role, &id, &name)?),
                 None => None,
             },
             None => None,
         };
         let measure = match &file.norms.measures {
             Some(prop) => match exec::node_scalars(node, prop).into_iter().next() {
-                Some(name) => Some(measure::load(dir, role, &id, &name)?),
+                Some(name) => Some(measure::load(&corpus.roles, role, &id, &name)?),
                 None => None,
             },
             None => None,
@@ -748,28 +860,15 @@ fn load_norms(corpus: &Opened, dir: &Path, role: &str, file: &RoleFile) -> Resul
     Ok(norms)
 }
 
-fn load_fixtures(dir: &Path, role: &str, file: &RoleFile) -> Result<Vec<Fixture>> {
-    let fixtures_dir = dir.join("fixtures");
-    let mut paths: Vec<PathBuf> = match std::fs::read_dir(&fixtures_dir) {
-        Ok(entries) => entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "toml"))
-            .collect(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", fixtures_dir.display())),
-    };
-    paths.sort();
-
+fn load_fixtures(files: &RoleFiles, role: &str, file: &RoleFile) -> Result<Vec<Fixture>> {
     let mut out = Vec::new();
-    for path in paths {
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or_default()
-            .to_string();
+    for stem in files.fixtures(role)? {
         let rel = format!(".yidam/roles/{role}/fixtures/{stem}.toml");
-        let bytes = std::fs::read(&path).with_context(|| format!("reading {rel}"))?;
+        let bytes = files
+            .read(role, &format!("fixtures/{stem}.toml"))
+            .map_err(anyhow::Error::new)
+            .and_then(|b| b.ok_or_else(|| anyhow::anyhow!("no such file")))
+            .with_context(|| format!("reading {rel}"))?;
         let parsed: FixtureFile = toml::from_str(&String::from_utf8_lossy(&bytes))
             .with_context(|| format!("{rel} does not load"))?;
         let nodes = fixture_nodes(&rel, file, &parsed)?;
@@ -1758,71 +1857,185 @@ fn terms(query: &lang::Query) -> (BTreeSet<&str>, BTreeSet<&str>) {
 /// Every layer of a binding, each evaluated alone, then the host's precedence and the overlaps
 /// between layers (RFC-0079 §10). The order of `[[layers]]` is the order of the report.
 fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
-    let path = binding_path(root, name);
-    let file = binding_file(name);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let known = binding_names(root)?;
-            bail!(
-                "no binding `{name}`: {file} does not exist{}",
-                match known.is_empty() {
-                    true => String::from(", and this repository authors none"),
-                    false => format!(" (this repository authors {})", known.join(", ")),
-                }
+    let binding = Binding::read(root, name)?;
+    let corpora = Corpora::open(root, &binding)?;
+    evaluate(&binding, &corpora)
+}
+
+/// A binding file, read and held to what can be checked of it alone: a layer at least, each
+/// layer named once, and no layer that is its own subject.
+pub(crate) struct Binding {
+    /// What `intersect` is given: `.yidam/intersections/<name>.toml` without the extension.
+    pub(crate) name: String,
+    /// The file, from the host's root.
+    pub(crate) file: String,
+    /// The bytes as read, which the landed record and a seat's comparison hash.
+    pub(crate) text: String,
+    decl: BindingFile,
+}
+
+impl Binding {
+    /// The binding `name` as the working tree holds it.
+    fn read(root: &Path, name: &str) -> Result<Self> {
+        let path = binding_path(root, name);
+        let file = binding_file(name);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let known = binding_names(root)?;
+                bail!(
+                    "no binding `{name}`: {file} does not exist{}",
+                    match known.is_empty() {
+                        true => String::from(", and this repository authors none"),
+                        false => format!(" (this repository authors {})", known.join(", ")),
+                    }
+                )
+            }
+            Err(e) => return Err(e).with_context(|| format!("reading {file}")),
+        };
+        Self::parse(name, text)
+    }
+
+    /// The binding `name` from `text`, wherever it was read.
+    pub(crate) fn parse(name: &str, text: String) -> Result<Self> {
+        let file = binding_file(name);
+        let decl: BindingFile =
+            toml::from_str(&text).with_context(|| format!("{file} does not load"))?;
+        if decl.layers.is_empty() {
+            bail!("{file} names no layer");
+        }
+        let mut names = BTreeSet::new();
+        for layer in &decl.layers {
+            let named = layer.name.as_deref().unwrap_or(&layer.corpus);
+            if named.is_empty() || named.contains(':') {
+                bail!(
+                    "{file}: `{named}` is not a layer's name: a name is not empty and has no \
+                     `:`, which `[[precedence]]` reads as the start of a norm"
+                );
+            }
+            if !names.insert(named.to_string()) {
+                bail!(
+                    "{file}: two layers are named `{named}`; a layer is named by its corpus \
+                     unless it gives a `name`, so two layers reading one corpus need a `name` \
+                     each"
+                );
+            }
+            if layer.corpus == decl.subject.corpus {
+                bail!(
+                    "{file}: the subject and the layer `{named}` are both `{}`; a corpus's \
+                     rules are read against another corpus",
+                    layer.corpus
+                );
+            }
+        }
+        Ok(Self {
+            name: name.to_string(),
+            file,
+            text,
+            decl,
+        })
+    }
+
+    /// The subject's corpus: `.` or a dependency's name.
+    pub(crate) fn subject(&self) -> &str {
+        &self.decl.subject.corpus
+    }
+
+    /// Each layer's `(name, corpus, role)`, in the binding's order.
+    pub(crate) fn layers(&self) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.decl.layers.iter().map(|l| {
+            (
+                l.name.as_deref().unwrap_or(&l.corpus),
+                l.corpus.as_str(),
+                l.role.as_str(),
             )
-        }
-        Err(e) => return Err(e).with_context(|| format!("reading {file}")),
-    };
-    let binding: BindingFile =
-        toml::from_str(&text).with_context(|| format!("{file} does not load"))?;
-
-    if binding.layers.is_empty() {
-        bail!("{file} names no layer");
-    }
-    let mut names = BTreeSet::new();
-    for decl in &binding.layers {
-        let layer = decl.name.as_deref().unwrap_or(&decl.corpus);
-        if layer.is_empty() || layer.contains(':') {
-            bail!(
-                "{file}: `{layer}` is not a layer's name: a name is not empty and has no `:`, \
-                 which `[[precedence]]` reads as the start of a norm"
-            );
-        }
-        if !names.insert(layer.to_string()) {
-            bail!(
-                "{file}: two layers are named `{layer}`; a layer is named by its corpus unless \
-                 it gives a `name`, so two layers reading one corpus need a `name` each"
-            );
-        }
-        if decl.corpus == binding.subject.corpus {
-            bail!(
-                "{file}: the subject and the layer `{layer}` are both `{}`; a corpus's rules \
-                 are read against another corpus",
-                decl.corpus
-            );
-        }
+        })
     }
 
-    let subject = match binding.subject.corpus.as_str() {
-        "." => Opened::host(root),
-        dep => {
+    /// The subject classes a layer binds, under any role class. Empty for a layer the
+    /// binding does not name.
+    pub(crate) fn bound_classes(&self, layer: &str) -> BTreeSet<&str> {
+        self.decl
+            .layers
+            .iter()
+            .filter(|l| l.name.as_deref().unwrap_or(&l.corpus) == layer)
+            .flat_map(|l| l.classes.values().flatten().map(String::as_str))
+            .collect()
+    }
+
+    /// Whether the host's own corpus is read: as the subject, as a layer, or for a
+    /// `[[precedence]]`'s `because`.
+    pub(crate) fn reads_host(&self) -> bool {
+        self.decl.subject.corpus == "."
+            || self.decl.layers.iter().any(|l| l.corpus == ".")
+            || !self.decl.precedence.is_empty()
+    }
+}
+
+/// The corpora a binding's seats are read from, by name: `.` for the host's own and each
+/// dependency's by its name. Each is opened once, however many seats read it.
+///
+/// Built from the working tree by [`Corpora::open`], and from a commit by
+/// [`diff::State`](diff), so one [`evaluate`] reads either.
+#[derive(Default)]
+pub(crate) struct Corpora(BTreeMap<String, Opened>);
+
+impl Corpora {
+    /// Open every seat of `binding` as the working tree holds it, each dependency held to
+    /// its pin (RFC-0079 §11).
+    fn open(root: &Path, binding: &Binding) -> Result<Self> {
+        let mut corpora = Self::default();
+        if binding.reads_host() {
+            corpora.insert(Opened::host(root));
+        }
+        if binding.subject() != "." {
+            let dep = binding.subject();
             let locked = require_pinned_subject(root, dep)?;
-            Opened::dependency(root, dep, locked.as_ref())?
+            corpora.insert(Opened::dependency(root, dep, locked.as_ref())?);
         }
+        for (_, corpus, role) in binding.layers() {
+            if corpus == "." {
+                continue;
+            }
+            let locked = require_pinned_layer(root, corpus, role)?;
+            if !corpora.0.contains_key(corpus) {
+                corpora.insert(Opened::dependency(root, corpus, locked.as_ref())?);
+            }
+        }
+        Ok(corpora)
+    }
+
+    fn insert(&mut self, opened: Opened) {
+        self.0.insert(opened.name.clone(), opened);
+    }
+
+    fn get(&self, name: &str) -> Option<&Opened> {
+        self.0.get(name)
+    }
+}
+
+/// Evaluate `binding` over `corpora`, which hold every seat it reads: what `intersect run`
+/// reports, and the files each row rests on.
+fn evaluate(binding: &Binding, corpora: &Corpora) -> Result<(RunReport, Basis)> {
+    let name = &binding.name;
+    let file = binding.file.clone();
+    let text = &binding.text;
+    let binding = &binding.decl;
+    let Some(subject) = corpora.get(&binding.subject.corpus) else {
+        bail!(
+            "{file}: the subject `{}` was not read",
+            binding.subject.corpus
+        );
     };
     // The host's own corpus: a layer when one names `.`, and where each `because` must be.
-    let needs_host =
-        binding.layers.iter().any(|l| l.corpus == ".") || !binding.precedence.is_empty();
-    let host_opened = (subject.name != "." && needs_host).then(|| Opened::host(root));
-    let host = match subject.name.as_str() {
-        "." => Some(&subject),
-        _ => host_opened.as_ref(),
-    };
+    let host = corpora.get(".");
 
     let mut outcomes = Vec::new();
-    for decl in binding.layers {
-        outcomes.push(evaluate_layer(root, &file, decl, &subject, host)?);
+    for decl in &binding.layers {
+        let Some(rules) = corpora.get(&decl.corpus) else {
+            bail!("{file}: the layer corpus `{}` was not read", decl.corpus);
+        };
+        outcomes.push(evaluate_layer(&file, decl.clone(), subject, rules)?);
     }
     let precedence = resolve_precedence(&file, &binding.precedence, &outcomes, host)?;
 
@@ -1873,27 +2086,15 @@ struct LayerOutcome {
     basis: LayerBasis,
 }
 
+/// One layer of a binding, evaluated over `subject` with the rules `rules` holds.
 fn evaluate_layer(
-    root: &Path,
     file: &str,
     decl: LayerDecl,
     subject: &Opened,
-    host: Option<&Opened>,
+    rules: &Opened,
 ) -> Result<LayerOutcome> {
     let file = file.to_string();
     let corpus = decl.corpus.clone();
-    let dependency;
-    let rules: &Opened = match decl.corpus.as_str() {
-        "." => match host {
-            Some(host) => host,
-            None => bail!("{file}: a layer names `.`, and the host's corpus was not read"),
-        },
-        dep => {
-            let locked = require_pinned_layer(root, dep, &decl.role)?;
-            dependency = Opened::dependency(root, dep, locked.as_ref())?;
-            &dependency
-        }
-    };
     let roles = load_roles(rules)?;
     let Some(role) = roles.iter().find(|r| r.name == decl.role) else {
         bail!(
@@ -2661,14 +2862,14 @@ mod args_tests {
     }
 
     #[test]
-    fn intersect_declares_root_and_two_subcommands_one_of_which_is_required() {
+    fn intersect_declares_root_and_three_subcommands_one_of_which_is_required() {
         assert_eq!(
             crate::cmd::args::declared::<Harness>(),
             [crate::cmd::args::ROOT_DECLARED]
         );
         let (required, names) = crate::cmd::args::subcommands::<Harness>();
         assert!(required);
-        assert_eq!(names, ["check", "run"]);
+        assert_eq!(names, ["check", "run", "diff"]);
     }
 
     #[test]
@@ -2691,6 +2892,19 @@ mod args_tests {
         assert!(parse(&["check", "evidence", "--land"]).is_err());
         assert!(parse(&["run"]).is_err());
         assert!(parse(&[]).is_err());
+    }
+
+    #[test]
+    fn diff_requires_a_name_and_a_range_and_has_no_land() {
+        let a = parse(&["diff", "evidence", "main..HEAD", "--format", "json"]).unwrap();
+        assert!(matches!(
+            a.sub,
+            IntersectCommand::Diff { name, range, format }
+                if name == "evidence" && range == "main..HEAD" && format.is_json()
+        ));
+        assert!(parse(&["diff", "evidence"]).is_err());
+        assert!(parse(&["diff"]).is_err());
+        assert!(parse(&["diff", "evidence", "a..b", "--land"]).is_err());
     }
 
     #[test]

@@ -190,10 +190,11 @@ pub fn commits_in(root: &Path, range: &str) -> Result<Vec<Revision>> {
         .collect())
 }
 
-/// One entry in the corpus tree at a commit.
-struct Entry {
-    path: String,
-    blob: String,
+/// One entry in a tree at a commit.
+pub(crate) struct Entry {
+    /// From the root, which need not be the top of the repository (#2338).
+    pub(crate) path: String,
+    pub(crate) blob: String,
 }
 
 /// `git ls-tree -r <commit> -- .yidam/corpus`, as (path, blob) pairs.
@@ -212,14 +213,20 @@ struct Entry {
 ///
 /// [`is_instance`]: crate::cmd::lint::history::is_instance
 fn tree(root: &Path, commit: &str) -> Result<Vec<Entry>> {
+    tree_under(root, commit, &[".yidam/corpus"])
+}
+
+/// Every regular file under `paths` at `commit`, named from the root as [`tree`] names them,
+/// for the same reasons. `intersect diff` reads a binding's other files this way (RFC-0085 §2).
+pub(crate) fn tree_under(root: &Path, commit: &str, paths: &[&str]) -> Result<Vec<Entry>> {
     let out = crate::git::Git::new(root)
         .args(["ls-tree", "-r", "-z"])
         .rev(commit)
-        .paths([".yidam/corpus"])
+        .paths(paths)
         .output()?;
     if !out.status.success() {
         bail!(
-            "reading the corpus tree at {commit}: {}",
+            "reading the tree at {commit}: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }

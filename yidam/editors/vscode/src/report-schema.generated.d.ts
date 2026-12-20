@@ -154,7 +154,7 @@ export interface YidamReportEnvelope {
    */
   branch?: string;
   /**
-   * `propose` only. The commit the proposals were drafted against and built on.
+   * `propose`: the commit the proposals were drafted against and built on. `intersect diff`: the commit `head` resolved to.
    */
   head?: string;
   /**
@@ -978,13 +978,21 @@ export interface YidamReportEnvelope {
    */
   subject?: AVocabularyCheckSubjectLine | AnIntersectSubjectCorpus;
   /**
-   * `intersect run` only. The binding's name: `.yidam/intersections/<name>.toml`.
+   * `intersect run` and `intersect diff`. The binding's name: `.yidam/intersections/<name>.toml`.
    */
   intersection?: string;
   /**
-   * `intersect run` only.
+   * `intersect diff` only. The commit `base` resolved to.
    */
-  layers?: IntersectLayer[];
+  base?: string;
+  /**
+   * `intersect diff` only.
+   */
+  seats?: IntersectDiffSeat[];
+  /**
+   * Two commands, two shapes, told apart by their required fields: `intersect run`'s layer carries `corpus`, `role`, `pin` and `files`, and `intersect diff`'s carries `nodes`.
+   */
+  layers?: (IntersectLayer | IntersectDiffLayer)[];
   /**
    * `intersect run` only.
    */
@@ -3297,6 +3305,38 @@ export interface AnIntersectSubjectCorpus {
   pin: string;
 }
 /**
+ * `intersect diff` only. One seat of the binding, read at both commits (RFC-0085 §2): the binding file itself, the subject, and each layer in the binding's order.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_seat".
+ */
+export interface IntersectDiffSeat {
+  seat: "binding" | "subject" | "layer";
+  /**
+   * A layer's name. Absent for the binding and the subject.
+   */
+  name?: string;
+  /**
+   * `.` for the host's own corpus, otherwise the dependency's name. Absent for the binding.
+   */
+  corpus?: string;
+  /**
+   * A layer's role. Absent for the binding and the subject.
+   */
+  role?: string;
+  /**
+   * Whether the seat differs between the two commits: the binding's bytes; for a local seat the host's corpus, and a local layer's role files with it; for a dependency seat its pin. The first version refuses a dependency seat whose pin moved, so it reports none.
+   */
+  moved: boolean;
+  /**
+   * A dependency seat's pin at each commit, as each commit's tonpa.lock names it: the locked commit of a pinned path, or the sha256 of a fetched bundle. Absent for a local seat, which is read at the commit itself.
+   */
+  pin?: {
+    base: string;
+    head: string;
+  };
+}
+/**
  * The rule corpus a binding reads its norms from, through one role. A binding's layers are listed in the order it declares them, which is the report's order and decides nothing else.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -3333,6 +3373,81 @@ export interface IntersectFile {
    */
   path: string;
   sha256: string;
+}
+/**
+ * `intersect diff` only. One layer's change, seen through its binding, in the binding's order.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_layer".
+ */
+export interface IntersectDiffLayer {
+  /**
+   * The layer's name, as `seats[].name` gives it.
+   */
+  name: string;
+  nodes: IntersectDiffNodes;
+}
+/**
+ * The subject nodes the layer binds at each commit, joined on identity (RFC-0085 §3): a node is the same node at both when its `class/name` is, or when its `moved-from:` resolves to a node that was at `base` and is not at `head`, and no other node claims it. A node is bound at a commit when its class is one the layer binds there.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_nodes".
+ */
+export interface IntersectDiffNodes {
+  entered: {
+    /**
+     * `class/name` at `head`.
+     */
+    node: string;
+    /**
+     * `added`: no node at `base` is this node. `bound`: it was a node at `base`, of a class the layer did not bind there.
+     */
+    reason: "added" | "bound";
+  }[];
+  left: {
+    /**
+     * `class/name` at `base`.
+     */
+    node: string;
+    /**
+     * `removed`: no node at `head` is this node. `unbound`: it is a node at `head`, of a class the layer does not bind there.
+     */
+    reason: "removed" | "unbound";
+  }[];
+  /**
+   * Items: A node bound at both commits under two paths: a resolved move.
+   */
+  moved: {
+    /**
+     * `class/name` at `base`.
+     */
+    from: string;
+    /**
+     * `class/name` at `head`.
+     */
+    to: string;
+  }[];
+  /**
+   * Nodes bound at both commits under one path.
+   */
+  carried: number;
+  /**
+   * Items: A `moved-from:` on a node that entered this layer and pairs nothing. The node is listed under `entered` as well.
+   */
+  unresolved_moves: {
+    /**
+     * `class/name` at `head` of the node carrying the line.
+     */
+    node: string;
+    /**
+     * The `class/name` the line resolves to.
+     */
+    moved_from: string;
+    /**
+     * `not-at-base`: the named node is not at `base`, which a move of two hops inside the range also gives. `still-at-head`: the named node is still at `head`, so this is a copy. `claimed-twice`: another node that entered names it too.
+     */
+    reason: "not-at-base" | "still-at-head" | "claimed-twice";
+  }[];
 }
 /**
  * One norm and the subject nodes its translated `selects` returned.

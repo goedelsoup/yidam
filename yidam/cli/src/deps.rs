@@ -273,8 +273,14 @@ pub fn load_config(path: &Path) -> anyhow::Result<TonpaConfig> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TonpaConfig::default()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    let config: TonpaConfig = toml::from_str(&text)
-        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(&text, &e)))?;
+    parse_config(path, &text)
+}
+
+/// [`load_config`] over text already read, such as `tonpa.toml` at a past commit. `path` is
+/// what an error names.
+pub fn parse_config(path: &Path, text: &str) -> anyhow::Result<TonpaConfig> {
+    let config: TonpaConfig = toml::from_str(text)
+        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(text, &e)))?;
     refuse_names(path, config.dependencies.keys().map(String::as_str))?;
     Ok(config)
 }
@@ -384,8 +390,14 @@ pub fn load_lock(path: &Path) -> anyhow::Result<LockFile> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(LockFile::default()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    let lock: LockFile = toml::from_str(&text)
-        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(&text, &e)))?;
+    parse_lock(path, &text)
+}
+
+/// [`load_lock`] over text already read, such as `tonpa.lock` at a past commit. `path` is
+/// what an error names.
+pub fn parse_lock(path: &Path, text: &str) -> anyhow::Result<LockFile> {
+    let lock: LockFile = toml::from_str(text)
+        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(text, &e)))?;
     refuse_names(path, lock.packages.iter().map(|p| p.name.as_str()))?;
     Ok(lock)
 }
