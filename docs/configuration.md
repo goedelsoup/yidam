@@ -137,6 +137,7 @@ owner = "repository"
 act = true
 offline_sources = true
 record = true
+tools = ["retrieve", "get_node", "open_questions"]
 ```
 
 `[index.remote]` and `[vault.<name>]` are the two sections not shown above. Each has required
@@ -938,6 +939,30 @@ during a network blip. A client could not tell that from a deliberate choice.
 It reaches only the source tools. A remote vector index is still asked, and `retrieve` still
 reports `remote_unavailable` when it does not answer.
 
+### `[serve] tools`
+
+Which canonical tools a server started against this corpus serves.
+
+Absent, it serves every tool its tiers back. With it, `tools/list` lists only these. Every other
+canonical tool refuses with `not-in-profile`. A client is sent every tool definition with every
+request. A tool it never calls costs tokens on each one.
+
+```toml
+[serve]
+tools = ["retrieve", "get_node", "open_questions"]
+```
+
+It narrows and never widens. A named tool whose tier is not backed is still refused. The handshake
+lists the tools in `capabilities.yidam.tools`, and its `instructions` end by naming them. A name
+that is not a canonical tool refuses the server at startup.
+
+`serve --mcp --tools` overrides it for one run. A profile ignores it, because its own tools replace
+the canonical ones. [Connecting an agent](mcp-server.md#serving-fewer-tools) says which list suits
+which repository.
+
+The key narrows every session the corpus serves. For one project that reads a shared corpus, set
+`YIDAM_SERVE_TOOLS` for that project's sessions instead.
+
 ### `[serve] record`
 
 Whether a server started against this corpus keeps a record of what it was asked.
@@ -1434,6 +1459,7 @@ say what each process may write.
 | `YIDAM_REF` | string | the newest `cli/v*` release | unset | `yidam-vendor-update`, `yidam-vendor-status` | Target a tag, a branch or `HEAD` instead |
 | `YIDAM_SOURCE_ORIGIN`, `YIDAM_SOURCE_COMMIT` | string | — | unset | `yidam-build-source` | The repository and commit to build. `yidam-vendor-update` sets both; the task refuses to run without them |
 | `YIDAM_BIN` | path | `yidam` on `PATH` | unset | the Claude Code plugin's launcher; the extension tests | The binary to run. The launcher refuses one that is not executable |
+| `YIDAM_SERVE_TOOLS` | string | every tool | unset | the Claude Code plugin's launcher | Passed to `serve --mcp` as `--tools`, a comma-separated list of the canonical tools to serve. See [`[serve] tools`](#serve-tools) |
 | `YIDAM_CODE` | string | `code` | unset | `ext-dev` | The editor CLI |
 | `YIDAM_EDIT_ROOT` | path | the working directory | unset | `yidam-edit` | The corpus the editor serves. `bin/yidam-edit.mjs` sets it from `--root` |
 | `YIDAM_EDIT_PORT` | number | the editor's own | unset | `edit-dev` | Passed to `yidam-edit` as `--port` |
