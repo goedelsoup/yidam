@@ -145,7 +145,7 @@ pub(crate) fn instructions(profile: &Profile) -> &'static str {
 }
 
 /// `tools/list` under a profile: exactly the profile's tools, each with the `outputSchema`
-/// [`output_schema`] generates for it.
+/// [`output_schema`] generates for it and the [`annotations`] of the tool it projects.
 pub(crate) fn list(profile: &Profile) -> Value {
     let tools: Vec<Value> = profile_tools(profile)
         .iter()
@@ -155,6 +155,7 @@ pub(crate) fn list(profile: &Profile) -> Value {
                 "description": t["description"],
                 "inputSchema": t["inputSchema"],
                 "outputSchema": output_schema(t),
+                "annotations": annotations(t),
             })
         })
         .collect();
@@ -221,12 +222,26 @@ pub(crate) fn output_schema(tool: &Value) -> Value {
 
 /// The canonical `outputSchema` of the tool named `name`, or null for one the contract lacks.
 fn canonical_output_schema(name: &str) -> Value {
+    canonical(name, "outputSchema")
+}
+
+/// The `annotations` a profile tool carries: the projected tool's own (contract 0.53.0).
+///
+/// A profile renders a tool and never adds behaviour to it, so `search` is exactly as
+/// read-only as the `retrieve` it calls. Copied rather than written in the profile entry,
+/// which would be a second statement of a fact the canonical tool already freezes.
+fn annotations(tool: &Value) -> Value {
+    canonical(tool["projects"].as_str().unwrap_or_default(), "annotations")
+}
+
+/// The field `key` of the canonical tool named `name`, or null for one the contract lacks.
+fn canonical(name: &str, key: &str) -> Value {
     tools::contract()["tools"]
         .as_array()
         .into_iter()
         .flatten()
         .find(|t| t["name"] == name)
-        .map(|t| t["outputSchema"].clone())
+        .map(|t| t[key].clone())
         .unwrap_or(Value::Null)
 }
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "contract": "0.52.0",
-  "description": "The frozen MCP tool contract (RFC-0005). Names are bare — no `yidam_` prefix — because the server is already namespaced by its own name in every client that mounts one. `tier` is `core` (every server MUST back it) or a capability name (backed iff the server declares that capability true). This file is the only place the list lives; a harness that restates it is a second freeze, which is how three servers ended up sharing one name out of five capabilities. A TOOL A SERVER DOES NOT BACK MUST REFUSE, NOT MERELY GO UNLISTED (contract 0.11.1). Omitting an unbacked tool from `tools/list` and dispatching it anyway re-opens the hole the capability block exists to close, from the other side: the block is what lets a client learn the holes at connect time rather than through a tool-not-found error, and a server that answers a tool it has just said it does not serve has told a client two things at once. The refusal is an MCP tool error (`isError: true`) whose text begins `capability-not-supported`, and that token is frozen — `unknown tool` is a different repair, and a caller told it will go hunting for a spelling mistake in a name this file froze. It was unenforceable until a fixture corpus existed on which some tier goes unbacked; `corpora.json` ships one. EVERY TOOL FREEZES AN `outputSchema` (contract 0.39.0). It is the shape of a result, and its `required` is the list of keys every response carries: those keys moved out of `response`, which now holds prose only, so the contract freezes one list rather than two. A server lists each tool's `outputSchema` verbatim in `tools/list` and returns every result twice: as the text block, unchanged, and as `structuredContent`, the same value as JSON. Both are MCP revision 2025-06-18 fields, and a server sends them on every revision — nothing here varies by protocol version, and a 2024-11-05 client ignores keys it does not know. A tool error (`isError: true`) carries no `structuredContent`. A schema is deliberately loose where a value's shape is the corpus's rather than the tool's: a 2025-06-18 client refuses a result outside the schema, so one stricter than the server is a tool that stops working. THE HANDSHAKE CARRIES `instructions` (contract 0.42.0). The `initialize` result returns this file's top-level `instructions` string verbatim, one constant for every corpus and tier: how the tools sequence, which a client may add to the model's context and which the tool descriptions, read one at a time, do not say. It does not vary with `capabilities.yidam`; it points at that block instead, so a degraded `retrieve` or an unbacked tier is learned from the block and not from a second copy of it. Every tool it names in backticks must be a tool this file lists. AN ARGUMENT NAME A TOOL DOES NOT DECLARE IS REFUSED (contract 0.41.0). Every `inputSchema` says `additionalProperties: false`, and a server refuses a call carrying a name its tool does not declare with a tool error (`isError: true`) that names the argument and the tool: `invalid argument: kk is not an argument of retrieve`. The name is refused whatever its value, `null` included, and before the tool reads or writes anything. Until contract 0.41.0 such a name was read as absent, so a misspelt `k` answered with the default and no sign of the mistake. A PROFILE IS A PROJECTION OF THIS LIST, NOT A SECOND ONE (contract 0.47.0, RFC-0027). `profiles` names vocabularies a server may be started to speak instead of this one; each profile tool is defined by `projects`, the canonical tool it renders, and never implemented on its own. Under a profile, `tools/list` is exactly that profile's tools and `capabilities.yidam.profile` names it. A call to a canonical tool while a profile is active is refused with a tool error (`isError: true`) whose text begins `not-in-profile`, naming the profile and the tool, and that token is frozen: `capability-not-supported` says the server cannot back a tool, and `not-in-profile` says it can and will not under this name. Where both apply, `not-in-profile` is the one returned, because no repair to the corpus makes the call reachable under the profile. A profile tool's `outputSchema` is not written here; a server generates it from the profile entry and the projected tool's own `outputSchema`, so the shape is frozen once.",
+  "contract": "0.53.0",
+  "description": "The frozen MCP tool contract (RFC-0005). Names are bare — no `yidam_` prefix — because the server is already namespaced by its own name in every client that mounts one. `tier` is `core` (every server MUST back it) or a capability name (backed iff the server declares that capability true). This file is the only place the list lives; a harness that restates it is a second freeze, which is how three servers ended up sharing one name out of five capabilities. A TOOL A SERVER DOES NOT BACK MUST REFUSE, NOT MERELY GO UNLISTED (contract 0.11.1). Omitting an unbacked tool from `tools/list` and dispatching it anyway re-opens the hole the capability block exists to close, from the other side: the block is what lets a client learn the holes at connect time rather than through a tool-not-found error, and a server that answers a tool it has just said it does not serve has told a client two things at once. The refusal is an MCP tool error (`isError: true`) whose text begins `capability-not-supported`, and that token is frozen — `unknown tool` is a different repair, and a caller told it will go hunting for a spelling mistake in a name this file froze. It was unenforceable until a fixture corpus existed on which some tier goes unbacked; `corpora.json` ships one. EVERY TOOL FREEZES AN `outputSchema` (contract 0.39.0). It is the shape of a result, and its `required` is the list of keys every response carries: those keys moved out of `response`, which now holds prose only, so the contract freezes one list rather than two. A server lists each tool's `outputSchema` verbatim in `tools/list` and returns every result twice: as the text block, unchanged, and as `structuredContent`, the same value as JSON. Both are MCP revision 2025-06-18 fields, and a server sends them on every revision — nothing here varies by protocol version, and a 2024-11-05 client ignores keys it does not know. A tool error (`isError: true`) carries no `structuredContent`. A schema is deliberately loose where a value's shape is the corpus's rather than the tool's: a 2025-06-18 client refuses a result outside the schema, so one stricter than the server is a tool that stops working. THE HANDSHAKE CARRIES `instructions` (contract 0.42.0). The `initialize` result returns this file's top-level `instructions` string verbatim, one constant for every corpus and tier: how the tools sequence, which a client may add to the model's context and which the tool descriptions, read one at a time, do not say. It does not vary with `capabilities.yidam`; it points at that block instead, so a degraded `retrieve` or an unbacked tier is learned from the block and not from a second copy of it. Every tool it names in backticks must be a tool this file lists. AN ARGUMENT NAME A TOOL DOES NOT DECLARE IS REFUSED (contract 0.41.0). Every `inputSchema` says `additionalProperties: false`, and a server refuses a call carrying a name its tool does not declare with a tool error (`isError: true`) that names the argument and the tool: `invalid argument: kk is not an argument of retrieve`. The name is refused whatever its value, `null` included, and before the tool reads or writes anything. Until contract 0.41.0 such a name was read as absent, so a misspelt `k` answered with the default and no sign of the mistake. A PROFILE IS A PROJECTION OF THIS LIST, NOT A SECOND ONE (contract 0.47.0, RFC-0027). `profiles` names vocabularies a server may be started to speak instead of this one; each profile tool is defined by `projects`, the canonical tool it renders, and never implemented on its own. Under a profile, `tools/list` is exactly that profile's tools and `capabilities.yidam.profile` names it. A call to a canonical tool while a profile is active is refused with a tool error (`isError: true`) whose text begins `not-in-profile`, naming the profile and the tool, and that token is frozen: `capability-not-supported` says the server cannot back a tool, and `not-in-profile` says it can and will not under this name. Where both apply, `not-in-profile` is the one returned, because no repair to the corpus makes the call reachable under the profile. A profile tool's `outputSchema` is not written here; a server generates it from the profile entry and the projected tool's own `outputSchema`, so the shape is frozen once. EVERY TOOL CARRIES `annotations` (contract 0.53.0). They are MCP's four behaviour hints, and all four are stated on every tool rather than left to the protocol's defaults, which are the unsafe reading: a client that finds no `readOnlyHint` treats every `retrieve` as a possible write and asks a person to approve it. A server lists them verbatim in `tools/list`, on every revision. `readOnlyHint` is false on `propose` and `doubt`, the two writes, and true on every other tool, `cycle` included, which sits in the `act` tier and writes nothing. Neither write is destructive: each adds commits to a `propose/*` branch, merges nothing and replaces nothing. Both are idempotent: a second `propose` at one HEAD is refused and writes nothing, and a second `doubt` carrying the same words answers `already`. `openWorldHint` is true on `search_sources` and `resolve_source`, which ask a publisher's endpoint, and false elsewhere. A remote vector index is this deployment's own, so `retrieve` reaching one is not an open world. The hints grant nothing: `[serve] act` and `capabilities.yidam` still decide what a server backs. A profile tool carries the annotations of the tool it projects.",
   "instructions": "This server holds a corpus: a graph of typed nodes, each carrying claims at a standing of `verified`, `inference` or `open`. Read `capabilities.yidam` from this handshake first: `corpus` says which corpus this is (`nodes: 0` usually means the server was started in the wrong directory, though a corpus can also be empty), and a tool whose capability is false is refused with `capability-not-supported`. To find something, start from `retrieve`. To learn first whether the corpus has words for a question, call `covers`: it is advisory, and an unmatched word it names is the term to rephrase or the gap to report. Where `capabilities.yidam.retrieve.vector` is false, every `retrieve` comes back `degraded` with the `reason` named there, so weigh its matches accordingly. Where `capabilities.yidam.ontology` is true, call `estimate` before `query` or `pack`, so you learn what an answer would cost before paying for it. An empty answer is not a bare nothing: it carries an `absence` code saying which kind of nothing it is, so read it before you retry or conclude the corpus is silent. Every tool reads except `propose` and `doubt`. Each writes onto a proposal branch and merges nothing, and is available only where `capabilities.yidam.act` is true. When a node you read looks wrong, call `doubt` with the node and your words, so the question is on file for the people who keep the corpus. Use `get_node` for a whole node, `claims` for assertions without prose, and `open_questions` for what the corpus does not yet know.",
   "capabilities": {
     "corpus": {
@@ -38,6 +38,12 @@
     {
       "name": "retrieve",
       "tier": "core",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Search over corpus nodes. Returns the top-k nodes by cosine similarity fused with keyword search by reciprocal rank; degrades to keyword search (with \"degraded\": true and a \"degraded_reason\") when the vector index is absent or this build cannot read it. An empty answer carries `absence` saying which kind of nothing it is, and a `class` filter naming no declared class is `rejected` rather than searched. A `class` filter may name a class by one of its aliases (`class_resolved_from`), and a hit the whole query names by an alias says which (`matched_alias`).",
       "inputSchema": {
         "type": "object",
@@ -258,6 +264,12 @@
     {
       "name": "get_node",
       "tier": "core",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Fetch one corpus node by id (\"<class>/<name>\") — full YAML content plus outgoing links, and the other names it goes by.",
       "inputSchema": {
         "type": "object",
@@ -352,6 +364,12 @@
     {
       "name": "list_nodes",
       "tier": "core",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "List corpus nodes, optionally restricted to one class. The tool form of the yidam://corpus/<class> resource.",
       "inputSchema": {
         "type": "object",
@@ -410,6 +428,12 @@
     {
       "name": "open_questions",
       "tier": "core",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "All open questions the corpus holds, node ones and edge ones. A NODE is one when its label starts with \"?\", its body asserts an [open] claim, a property its class declared as `type: claim` holds an open tag, or it carries a finding record under `yidam.findings` whose `standing` is `open` (contract 0.14.0). An EDGE is one when its `claim_tag` spells `open` (contract 0.21.0). The findings arm is a question a tool carried onto the node rather than a claim the corpus makes, and the distinction is load-bearing in one direction only: it IS an open question here, and it is NOT counted among the claims the corpus asserts. An implementation that counts it as a claim inflates a corpus's own tally with questions it did not raise, which is what the paragraph form this replaced did. Beside them, `asks`: the questions THIS repository has of a corpus it depends on, one file each under `.yidam/asks/<package>/` (contract 0.33.0). They are listed and never counted among `open_questions`, because whether one is settled is decided on the far side. An entry whose every open claim is written `[open — unanswerable: <reason>]` carries `unanswerable`, the first reason; one with at least one so marked carries `reasons`, every marked claim's reason (contract 0.35.0). Both are absent rather than null, and the entry is listed either way.",
       "inputSchema": {
         "type": "object",
@@ -473,6 +497,12 @@
     {
       "name": "claims",
       "tier": "core",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Assertions, not documents. Returns the claims a corpus makes with the standing each is made at — `verified`, `inference`, or `open` — filterable by standing and class, without returning the nodes' full prose. A node is 2-10 sentences; a claim is one. Edges are claims too (contract 0.21.0): a link's `claim_tag` is served with `scope: edge`.",
       "inputSchema": {
         "type": "object",
@@ -591,6 +621,12 @@
     {
       "name": "check_subject",
       "tier": "core",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Whether a commit subject is in the closed vocabulary, and what the commit would be filed as. Asked before writing the commit rather than learned from a failing gate.",
       "inputSchema": {
         "type": "object",
@@ -665,6 +701,12 @@
     {
       "name": "check_citation",
       "tier": "dependencies",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Whether a `cites:` into an installed dependency would hold, asked before it is written. Answers with the check ids that would fire, or that none would.",
       "inputSchema": {
         "type": "object",
@@ -808,6 +850,12 @@
     {
       "name": "claim_tags",
       "tier": "core",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "The three evidence tags, what each means, and how each may be written. Tens of tokens instead of a prose file held in context.",
       "inputSchema": {
         "type": "object",
@@ -863,6 +911,12 @@
     {
       "name": "covers",
       "tier": "core",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Whether the corpus has words for a plain-language question, before it is asked. Each content word of `question` (stopwords dropped) is looked up in the corpus's own names: class names and labels, declared property names, relationships declared or used on a link, node labels and id slugs. It never reads descriptions or bodies, calls no model, and makes no retrieval. ADVISORY ONLY: a pass says the words are present, not that the question is answerable. A fail naming an unmatched word is the useful output: rephrase in the corpus's terms, or treat the word as a gap.",
       "inputSchema": {
         "type": "object",
@@ -1007,6 +1061,12 @@
     {
       "name": "neighbors",
       "tier": "graph",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Nodes linked to a given node, following edges in both directions up to `depth` hops (default 1).",
       "inputSchema": {
         "type": "object",
@@ -1079,6 +1139,12 @@
     {
       "name": "query",
       "tier": "ontology",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Execute a typed path over the graph — `reach -measured-by-> gage`. Enters at a class, at `*`, or by similarity (`concept~\"…\"`), then follows named, directed relationships. A query that does not typecheck against the ontology is rejected with the step and the near miss; a query that typechecks and matches nothing returns zero results and is not a rejection.",
       "inputSchema": {
         "type": "object",
@@ -1402,6 +1468,12 @@
     {
       "name": "paths",
       "tier": "ontology",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "The typed paths between two nodes, each written as a `query` you can run. Every path returned has been run, and its answer contains `to`. Use it when you know two nodes are related and do not know the relationship to ask `query` for.",
       "inputSchema": {
         "type": "object",
@@ -1590,6 +1662,12 @@
     {
       "name": "pack",
       "tier": "ontology",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "A context pack for one goal: the whole answer to a typed query, rendered as prose and filled to a token budget, with an account of what did not fit. `retrieve` returns top-k and says nothing about the rest; `query` says how many it dropped; this says what kind.",
       "inputSchema": {
         "type": "object",
@@ -1888,6 +1966,12 @@
     {
       "name": "estimate",
       "tier": "ontology",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "What a query would cost, before paying for it. Returns the number of nodes it matches and what each projection of them would run to in characters and approximate tokens — and none of the prose.",
       "inputSchema": {
         "type": "object",
@@ -2157,6 +2241,12 @@
     {
       "name": "licensed_edges",
       "tier": "ontology",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "What a class declares it may link to: the relationships it licenses, the class each targets, and the direction each is authored from. Asked before writing a link rather than discovered from a failing gate.",
       "inputSchema": {
         "type": "object",
@@ -2271,6 +2361,12 @@
     {
       "name": "search_sources",
       "tier": "sources",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
       "description": "Ask a source pack's search endpoint what it holds under a name, and get candidate identifiers back — `yidam source search` over MCP. Each candidate is a `scheme:local-id` that `resolve_source` and `source add` take. Writes nothing.",
       "inputSchema": {
         "type": "object",
@@ -2420,6 +2516,12 @@
     {
       "name": "resolve_source",
       "tier": "sources",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
       "description": "The draft catalog entry `yidam source add` would write for an identifier — its frontmatter, its locations after `then` chaining, and its body — and the path it would write it to. Writes nothing: an agent holding the draft runs `source add` as a person would.",
       "inputSchema": {
         "type": "object",
@@ -2564,6 +2666,12 @@
     {
       "name": "propose",
       "tier": "act",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Draft the epistemic commits this corpus's own findings license, onto a `propose/<head>` branch. One of the two writes in the contract; `doubt` is the other. Nothing is merged, nothing is synthesized, and no commit lands on the baseline — the branch is reviewed as commits and rejected by deleting it.",
       "inputSchema": {
         "type": "object",
@@ -2688,6 +2796,12 @@
     {
       "name": "doubt",
       "tier": "act",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Record a reader's question against one node of this corpus, as one `open:` commit on a `propose/doubt/<head>` branch. Call it when a node you read looks wrong, or says more than its evidence does. The words are carried as given and assert nothing. Nothing is merged and no commit lands on the baseline: a person reviews the branch as commits and rejects it by deleting it.",
       "inputSchema": {
         "type": "object",
@@ -2798,6 +2912,12 @@
     {
       "name": "cycle",
       "tier": "act",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "description": "Where this repository is in its loop, and what the next act is: what is owed, what is in flight, what is blocked, and what to do next. Composed from the clocks, the inquiry refs and the gates rather than measured again. It writes nothing.",
       "inputSchema": {
         "type": "object",

@@ -178,6 +178,10 @@ pub(crate) fn list(state: &ServerState) -> Value {
                 // Copied from the contract like `inputSchema`, so the schema a client checks
                 // against is the one the conformance run checks every case against.
                 "outputSchema": t["outputSchema"],
+                // Whether a call reads or writes, and whether it reaches past the corpus
+                // (contract 0.53.0, #2447). Copied verbatim like the schemas: a client decides
+                // from these whether a call needs a person's approval.
+                "annotations": t["annotations"],
             })
         })
         .collect();
@@ -2294,6 +2298,23 @@ mod tests {
                 .unwrap();
             assert_eq!(tool["outputSchema"]["type"], "object", "{name}");
             assert_eq!(tool["outputSchema"], frozen["outputSchema"], "{name}");
+        }
+    }
+
+    /// Every listed tool carries the contract's `annotations` verbatim (contract 0.53.0).
+    #[test]
+    fn every_listed_tool_advertises_its_contract_annotations() {
+        let state = test_state();
+        for tool in list(&state)["tools"].as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            let frozen = contract()["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == name)
+                .unwrap();
+            assert!(tool["annotations"].is_object(), "{name}");
+            assert_eq!(tool["annotations"], frozen["annotations"], "{name}");
         }
     }
 
