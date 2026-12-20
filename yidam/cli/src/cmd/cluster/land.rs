@@ -43,7 +43,6 @@ use super::{
 use crate::capabilities::MANIFEST;
 use crate::cmd::propose::write::{branch_for, commit_tree, git, short_of, TempIndex};
 use crate::cmd::run::exec::Scratch;
-use crate::cmd::run::{AUTHOR_EMAIL, AUTHOR_NAME};
 use crate::git::Git;
 use crate::report::Format;
 use crate::vault::Store;
@@ -252,8 +251,14 @@ pub(super) fn land_in(
                     || path == ".yidam/config.toml"
                     || cap.reads.iter().any(|g| crate::kuten::glob_covers(g, path))
             };
-            let who = (AUTHOR_NAME, AUTHOR_EMAIL);
-            match reparent(root, &candidate, &wanted_parent, &reads, who, &claim.step)? {
+            match reparent(
+                root,
+                &candidate,
+                &wanted_parent,
+                &reads,
+                crate::cmd::run::who().pair(),
+                &claim.step,
+            )? {
                 Some(moved) => candidate = moved,
                 // The tip already holds this result: an earlier attempt landed it and this
                 // record was handed to the lander twice, or the same proposal was made on two
@@ -504,7 +509,7 @@ fn land_intersect(
     push: &PushAuth,
     store: &dyn Store,
 ) -> Result<Landed> {
-    use crate::cmd::intersect::land::{held_paths, one_segment, record_path, WHO};
+    use crate::cmd::intersect::land::{held_paths, one_segment, record_path, who};
     let refuse = |why: String| -> Result<Landed> {
         bail!("{why}\n  An intersection lands its record and nothing else; nothing was landed.")
     };
@@ -542,10 +547,11 @@ fn land_intersect(
         ));
     }
     let author = git(root, None, &["log", "-1", "--format=%an <%ae>", sha], None)?;
-    if author != format!("{} <{}>", WHO.0, WHO.1) {
+    let record_author = who();
+    if author != format!("{} <{}>", record_author.name, record_author.email) {
         return refuse(format!(
             "the commit is authored by {author}, and a landed record is authored by `{}`",
-            WHO.0
+            record_author.name
         ));
     }
     let changed = git(
@@ -606,7 +612,14 @@ fn land_intersect(
         let wanted_parent = tip.clone().unwrap_or_else(|| claim.input.clone());
         let candidate_parent = git(root, None, &["rev-parse", &format!("{candidate}^")], None)?;
         if candidate_parent != wanted_parent {
-            match reparent(root, &candidate, &wanted_parent, &reads, WHO, &claim.step)? {
+            match reparent(
+                root,
+                &candidate,
+                &wanted_parent,
+                &reads,
+                who().pair(),
+                &claim.step,
+            )? {
                 Some(moved) => candidate = moved,
                 // The tip already holds these bytes: another landing of this record got there.
                 None => break None,

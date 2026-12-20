@@ -411,7 +411,9 @@ fn run_all(generators: &[&'static Generator], root: Option<&std::path::Path>) ->
 }
 
 /// Who a `regen:` commit is authored by. See [`crate::cmd::operational`].
-const WHO: crate::cmd::operational::Who<'static> = ("yidam regen", "regen@yidam");
+fn who() -> crate::git::Author {
+    crate::git::author("regen")
+}
 
 /// `regen --commit`: refresh every block and commit exactly the files that changed (#1215).
 ///
@@ -436,7 +438,7 @@ fn refresh_and_commit(
     run_all(&generators, root)?;
     match crate::cmd::operational::author(
         resolved,
-        WHO,
+        who().pair(),
         &commit_subject(&stale),
         &commit_body(&stale),
         &paths,

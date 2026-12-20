@@ -66,8 +66,9 @@ mod tests;
 
 /// The author every dispatched commit carries — the tool wrote the commit; the elector wrote the
 /// position; whoever answers for the seat decides whether it stands.
-const AUTHOR_NAME: &str = "yidam dispatch";
-const AUTHOR_EMAIL: &str = "dispatch@yidam";
+fn who() -> crate::git::Author {
+    crate::git::author("dispatch")
+}
 
 const REGISTRY: &str = ".yidam/sangha/electors.md";
 
@@ -883,7 +884,7 @@ fn land(
         version = receipt.version.as_deref().unwrap_or_default(),
         config = receipt.config.as_deref().unwrap_or_default(),
     );
-    let sha = write::commit_tree(root, &tree, tip, &message, (AUTHOR_NAME, AUTHOR_EMAIL))?;
+    let sha = write::commit_tree(root, &tree, tip, &message, who().pair())?;
     // A writer that arrived since the read and wrote this same tree is the unchanged result;
     // one that wrote another is the refusal the check gives. Neither is overwritten.
     match write::swap_branch(root, &branch, &sha, standing.as_deref())? {

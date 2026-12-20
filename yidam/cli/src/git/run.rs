@@ -36,10 +36,15 @@ use anyhow::{bail, Context, Result};
 /// repository yidam says it is describing and the repository it reads are different ones,
 /// with nothing in the output to say so.
 ///
+/// **`GIT_PREFIX` is deliberately not here.** git *sets* it (the cwd's path below the
+/// top-level) for hooks and aliases and never reads it to find a repository, so it cannot
+/// move a `git` child. A caller whose child is not a `git` but a `yidam` run from a hook, and
+/// so would hand the stale prefix on, adds it itself: see `staged.rs`.
+///
 /// Removed on every invocation. A caller that means to set one says so through
 /// [`Git::env`], which is applied afterwards — `propose` writes through its own
 /// `GIT_INDEX_FILE` and still does.
-const INHERITED_LOCATION: &[&str] = &[
+pub(crate) const GIT_LOCATION_VARS: &[&str] = &[
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -140,7 +145,7 @@ impl Git {
     }
 
     /// An environment variable to set for this invocation, applied *after* the removal of
-    /// [`INHERITED_LOCATION`] — so a deliberate `GIT_INDEX_FILE` survives and an inherited
+    /// [`GIT_LOCATION_VARS`] — so a deliberate `GIT_INDEX_FILE` survives and an inherited
     /// one does not.
     pub fn env(mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> Self {
         self.env
@@ -227,7 +232,7 @@ impl Git {
     fn command(&self) -> Command {
         let mut cmd = Command::new("git");
         cmd.args(self.argv());
-        for k in INHERITED_LOCATION {
+        for k in GIT_LOCATION_VARS {
             cmd.env_remove(k);
         }
         // A test build only (#1841). The released binary lets an exported identity win — a
@@ -434,7 +439,7 @@ mod tests {
         assert!(!v.contains(&"-C".to_string()), "{v:?}");
     }
 
-    /// `GIT_INDEX_FILE` is on [`INHERITED_LOCATION`] *and* is the one variable `propose`
+    /// `GIT_INDEX_FILE` is on [`GIT_LOCATION_VARS`] *and* is the one variable `propose`
     /// sets on purpose, so the order in which `env_remove` and `env` are applied to the
     /// `Command` is load-bearing and nothing else holds it.
     ///

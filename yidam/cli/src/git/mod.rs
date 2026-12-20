@@ -13,6 +13,42 @@ pub(crate) mod subjects;
 use std::path::Path;
 
 pub use run::Git;
+pub(crate) use run::GIT_LOCATION_VARS;
+
+/// The identity a commit yidam writes for command `cmd` carries: `("yidam <cmd>", "<cmd>@yidam")`.
+///
+/// One definition of a format that was spelled out per command, so that what `cmd` is the
+/// author of is the only thing a call site says.
+pub(crate) fn author(cmd: &str) -> Author {
+    Author {
+        name: format!("yidam {cmd}"),
+        email: format!("{cmd}@yidam"),
+    }
+}
+
+/// An identity as [`author`] makes it. [`Author::pair`] lends it as the `(name, email)` pair
+/// the commit writers take.
+pub(crate) struct Author {
+    pub name: String,
+    pub email: String,
+}
+
+impl Author {
+    pub(crate) fn pair(&self) -> (&str, &str) {
+        (&self.name, &self.email)
+    }
+}
+
+#[cfg(test)]
+mod author_tests {
+    #[test]
+    fn author_is_name_and_email_per_command() {
+        assert_eq!(
+            super::author("propose").pair(),
+            ("yidam propose", "propose@yidam")
+        );
+    }
+}
 
 /// Hash of the root (genesis) commit.
 ///
