@@ -55,7 +55,7 @@ pub(crate) fn search_sources(state: &ServerState, args: &Value) -> Result<Value,
     let limit = args["limit"].as_u64().unwrap_or(LIMIT).max(1) as usize;
     let offline = state.offline_sources;
     let searched = source::search(&state.root, &state.packs, pack, query, limit, offline)
-        .map_err(|e| format!("{e:#}"))?;
+        .map_err(|e| format!("source-failed: {e:#}"))?;
 
     // A summary per candidate where the build runs transforms and the scheme declares a
     // describe. Said once at the top when it cannot be, rather than as the same null on each.
@@ -77,7 +77,7 @@ pub(crate) fn search_sources(state: &ServerState, args: &Value) -> Result<Value,
             }));
         }
     })
-    .map_err(|e| format!("{e:#}"))?;
+    .map_err(|e| format!("source-failed: {e:#}"))?;
 
     Ok(json!({
         "pack": searched.pack,
@@ -120,7 +120,8 @@ pub(crate) fn resolve_source(state: &ServerState, args: &Value) -> Result<Value,
     let resolved = source::with_asker(root, &state.packs, state.offline_sources, |asker| {
         draft::resolve(root, &state.packs, identifier, asker)
     })
-    .map_err(|e| format!("{e:#}"))??;
+    .map_err(|e| format!("source-failed: {e:#}"))?
+    .map_err(|why| format!("source-failed: {why}"))?;
 
     let catalog_dir = crate::paths::yidam_catalog_dir(root);
     let enabled = Enabled::from_packs(&state.packs);

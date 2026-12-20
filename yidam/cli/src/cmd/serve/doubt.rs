@@ -129,7 +129,7 @@ pub(super) fn doubt(state: &mut ServerState, args: &Value) -> Result<Value, Stri
     let report = record(&state.root, &path, &served, &fields, &words, dry_run)
         .map_err(|e| refused(e.to_string()))?;
     let wrote = report.written.is_some();
-    let value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+    let value = serde_json::to_value(&report).map_err(super::tools::internal)?;
 
     // The contract's rule for every write in this tier (0.22.0), and as much a no-op here as
     // it is for `propose`: the branch is built in a scratch index and the checkout is untouched.

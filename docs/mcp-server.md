@@ -918,7 +918,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.55.0",
+{"contract": "0.56.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
@@ -960,6 +960,11 @@ carries the hints of the tool it projects.
 `invalid-argument:`. An argument the tool does not declare is named, with the ones it takes.
 An unknown node id begins `unknown-node:`, the code `paths` uses. `get_node` and `neighbors`
 name the ids one edit from it. A bare name is answered with the ids that carry it.
+
+**Every refusal begins with a code** (contract 0.56.0). The code is the text before the first
+colon. The contract's top-level `refusals` map lists each one with its meaning. A client
+branches on the code and shows the words after it. A tool name the server lacks is
+`unknown-tool`, and a source pack that cannot answer is `source-failed`.
 
 **`list_nodes` answers a page** (contract 0.55.0). It returns `limit` nodes (default 50) from
 `offset`, in corpus order. `total` counts every match, and `next_offset` starts the next page or

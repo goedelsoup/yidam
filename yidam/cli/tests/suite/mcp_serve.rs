@@ -620,7 +620,7 @@ fn every_corpus_the_contract_ships_answers_its_own_cases() {
             // defect ever announces itself.
             let text = result["content"][0]["text"].as_str().unwrap_or_default();
             assert!(
-                !text.contains("unknown tool"),
+                !text.starts_with("unknown-tool:"),
                 "{corpus}: {name} is listed and not implemented — the contract and the \
                  dispatch disagree about what this server can do, and the list assertion \
                  above cannot see it because both sides of it read the same file"
@@ -630,7 +630,7 @@ fn every_corpus_the_contract_ships_answers_its_own_cases() {
         // And every tool it does NOT list must refuse by name. The capability block exists so
         // a client learns the holes at connect time instead of discovering them through a
         // tool-not-found error; a server that leaves an unbacked tool dispatchable has
-        // re-opened that hole from the other side, and one that answers `unknown tool` sends
+        // re-opened that hole from the other side, and one that answers `unknown-tool` sends
         // the caller hunting for a spelling mistake in a name the contract froze.
         for tool in contract()["tools"].as_array().unwrap() {
             let name = tool["name"].as_str().unwrap();
