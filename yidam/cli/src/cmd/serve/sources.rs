@@ -46,7 +46,7 @@ fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
         .as_str()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("{key} is required"))
+        .ok_or_else(|| format!("invalid-argument: {key} is required"))
 }
 
 pub(crate) fn search_sources(state: &ServerState, args: &Value) -> Result<Value, String> {

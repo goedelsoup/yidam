@@ -71,7 +71,7 @@ type Vocabulary = BTreeMap<String, BTreeSet<&'static str>>;
 pub(crate) fn covers(state: &ServerState, args: &Value) -> Result<Value, String> {
     let question = args["question"]
         .as_str()
-        .ok_or("missing required argument: question")?;
+        .ok_or("invalid-argument: question is required")?;
     Ok(answer(&vocabulary(state), question))
 }
 

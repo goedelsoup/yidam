@@ -296,11 +296,12 @@ fn check_arguments(name: &str, tool: &Value, args: &Value) -> Result<(), String>
         for (key, value) in given {
             if declared.get(key).is_none() {
                 return Err(format!(
-                    "invalid argument: {key} is not an argument of {name}"
+                    "invalid-argument: {key} is not an argument of {name}, which takes {}",
+                    tools::takes(declared)
                 ));
             }
             if !value.is_string() && !value.is_null() {
-                return Err(format!("invalid argument: {key} must be a string"));
+                return Err(format!("invalid-argument: {key} must be a string"));
             }
         }
     }
@@ -311,7 +312,7 @@ fn check_arguments(name: &str, tool: &Value, args: &Value) -> Result<(), String>
     {
         let key = required.as_str().unwrap_or_default();
         if !args[key].is_string() {
-            return Err(format!("missing required argument: {key}"));
+            return Err(format!("invalid-argument: {key} is required"));
         }
     }
     Ok(())
@@ -422,6 +423,16 @@ fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, 
     if let Some(notice) = id.strip_prefix(NOTICE) {
         return fetch_notice(state, profile, id, notice);
     }
+    // Refused in this profile's words: `get_node`'s would send the caller to `retrieve` and
+    // `list_nodes`, which this profile refuses, and to dependency ids `search` never lists.
+    if tools::find_any_node(state, id).is_none() {
+        return Err(tools::unknown_node(
+            state,
+            id,
+            false,
+            "the id `search` returns",
+        ));
+    }
     let node = tools::get_node(state, &json!({"id": id}))?;
     let text = [&node["description"], &node["content"]]
         .iter()
@@ -528,6 +539,24 @@ mod tests {
         }
     }
 
+    /// `fetch` refuses an unknown id in its own profile's words: it names `search`, never a
+    /// canonical tool the profile refuses, and never a dependency id `search` does not list.
+    #[test]
+    fn fetch_refuses_an_unknown_id_in_the_profile_vocabulary() {
+        let state = crate::cmd::serve::tests::test_state();
+        let refused = |id: &str| fetch(&state, &openai(), &json!({ "id": id })).unwrap_err();
+        assert_eq!(
+            refused("nothing/here"),
+            "unknown-node: `nothing/here` names no node in this corpus — write it as \
+             `class/name`, the id `search` returns"
+        );
+        assert_eq!(
+            refused("knowledge-graph"),
+            "unknown-node: `knowledge-graph` names no node in this corpus — an id is \
+             `class/name`, and `concept/knowledge-graph` is the one node named `knowledge-graph`"
+        );
+    }
+
     #[test]
     fn a_base_is_normalised_and_a_non_url_is_refused() {
         assert_eq!(
@@ -598,7 +627,10 @@ mod tests {
     fn an_undeclared_argument_is_refused() {
         let tool = &profile_tools(&openai())["search"];
         let err = check_arguments("search", tool, &json!({"query": "x", "k": 3})).unwrap_err();
-        assert_eq!(err, "invalid argument: k is not an argument of search");
+        assert_eq!(
+            err,
+            "invalid-argument: k is not an argument of search, which takes query"
+        );
         assert!(check_arguments("search", tool, &json!({})).is_err());
         assert!(check_arguments("search", tool, &json!({"query": "x"})).is_ok());
     }

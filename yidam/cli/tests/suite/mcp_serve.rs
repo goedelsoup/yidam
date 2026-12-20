@@ -2369,7 +2369,7 @@ fn an_undeclared_argument_is_refused_over_stdio() {
     assert_eq!(result["isError"], true, "the call was answered: {result}");
     assert_eq!(
         result["content"][0]["text"],
-        "invalid argument: kk is not an argument of retrieve"
+        "invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where"
     );
     assert!(
         result.get("structuredContent").is_none(),

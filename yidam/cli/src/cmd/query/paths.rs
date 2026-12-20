@@ -346,13 +346,21 @@ fn run(graph: &Graph, text: &str, target: &str) -> Ran {
 
 /// The paths between two nodes of an already-loaded corpus.
 pub fn run_on(graph: &Graph, from: &str, to: &str, max_hops: usize, limit: usize) -> PathsReport {
-    let unknown = |written: &str, which: usize| check::Rejection {
-        step: None,
-        code: check::code::UNKNOWN_NODE,
-        message: format!(
-            "`{written}` names no node in this corpus — write it as `class/name`, the id \
-             `yidam query` prints (argument {which})"
-        ),
+    let unknown = |written: &str, which: usize| {
+        let ids: Vec<String> = graph
+            .nodes
+            .iter()
+            .map(|n| exec::id_of(n, &graph.corpus_dir))
+            .collect();
+        let hint = check::unknown_node_hint(written, ids.iter().map(String::as_str))
+            .unwrap_or_else(|| "write it as `class/name`, the id `yidam query` prints".to_string());
+        check::Rejection {
+            step: None,
+            code: check::code::UNKNOWN_NODE,
+            message: format!(
+                "`{written}` names no node in this corpus — {hint} (argument {which})"
+            ),
+        }
     };
     let Some(source) = resolve(graph, from) else {
         return PathsReport::rejected(from, to, max_hops, unknown(from, 1));

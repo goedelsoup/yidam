@@ -532,7 +532,7 @@ mod tests {
             ("list_nodes", ok(json!({"nodes": [{"id": "concept/a"}]}))),
             (
                 "retrieve",
-                Err("missing required argument: query".to_string()),
+                Err("invalid-argument: query is required".to_string()),
             ),
         ] {
             let e = entry("c", tool, &json!({}), &outcome, Duration::ZERO);
@@ -572,7 +572,7 @@ mod tests {
             ("retrieve", ok(json!({"unmatched": 3, "results": []}))),
             (
                 "covers",
-                Err("missing required argument: question".to_string()),
+                Err("invalid-argument: question is required".to_string()),
             ),
         ] {
             let e = entry("c", tool, &json!({}), &outcome, Duration::ZERO);
@@ -605,7 +605,7 @@ mod tests {
             "abc1234",
             "retrieve",
             &json!({}),
-            &Err("missing required argument: query".to_string()),
+            &Err("invalid-argument: query is required".to_string()),
             Duration::ZERO,
         );
         assert_eq!(e["outcome"], "error");
@@ -615,7 +615,7 @@ mod tests {
         assert!(e["degraded"].is_null());
         assert!(e["rejected"].is_null());
         // And never the refusal's words either — a message can quote the argument it rejected.
-        assert!(!e.to_string().contains("missing required argument"));
+        assert!(!e.to_string().contains("is required"));
     }
 
     /// Every field on every line, including the ones that do not apply.

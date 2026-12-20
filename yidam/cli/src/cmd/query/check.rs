@@ -326,6 +326,67 @@ pub(crate) fn near_miss<'a>(
     candidates.find(|c| edit_distance_1(name, c))
 }
 
+/// What to tell a caller whose node id named no node, or `None` when nothing better than the
+/// `class/name` advice applies (#2448).
+///
+/// Two mistakes are common enough to name. A bare name: the caller wrote `image-resize` for
+/// `service/image-resize`, so the nodes carrying that name are listed. A typo: an id one edit
+/// from the one written, by [`near_miss`]'s rule, so a looser match does not turn the note into
+/// noise. Every id within one edit is named, not the first: two candidates are two guesses, and
+/// picking one would be a guess the caller cannot see. At most [`HINTED`] are named either way.
+pub(crate) fn unknown_node_hint<'a>(
+    written: &str,
+    ids: impl IntoIterator<Item = &'a str>,
+) -> Option<String> {
+    let ids: BTreeSet<&str> = ids.into_iter().collect();
+    let listed = |found: &[&str]| {
+        let shown: Vec<String> = found
+            .iter()
+            .take(HINTED)
+            .map(|id| format!("`{id}`"))
+            .collect();
+        match found.len() > HINTED {
+            true => format!("{}, and {} more", shown.join(", "), found.len() - HINTED),
+            false => shown.join(", "),
+        }
+    };
+    if !written.contains('/') {
+        let named: Vec<&str> = ids
+            .iter()
+            .copied()
+            .filter(|id| id.rsplit('/').next() == Some(written))
+            .collect();
+        match named.len() {
+            0 => {}
+            1 => {
+                return Some(format!(
+                    "an id is `class/name`, and `{}` is the one node named `{written}`",
+                    named[0]
+                ))
+            }
+            n => {
+                return Some(format!(
+                    "an id is `class/name`, and {n} nodes are named `{written}`: {}",
+                    listed(&named)
+                ))
+            }
+        }
+    }
+    let near: Vec<&str> = ids
+        .iter()
+        .copied()
+        .filter(|id| edit_distance_1(written, id))
+        .collect();
+    match near.len() {
+        0 => None,
+        1 => Some(format!("did you mean `{}`?", near[0])),
+        _ => Some(format!("did you mean one of {}?", listed(&near))),
+    }
+}
+
+/// The most ids [`unknown_node_hint`] names before it counts the rest.
+const HINTED: usize = 5;
+
 fn edit_distance_1(a: &str, b: &str) -> bool {
     if a == b {
         return false;
@@ -1474,6 +1535,30 @@ mod tests {
     fn a_star_target_is_licensed_the_way_an_empty_declared_target_is() {
         let f = streamflow();
         assert!(check(&parse("reach -measured-by-> *").unwrap(), &f.schema()).is_ok());
+    }
+
+    #[test]
+    fn an_unknown_node_hint_names_every_near_miss_and_counts_past_five() {
+        let ids = ["a/cat", "a/cot", "a/dog", "b/dog", "c/emu"];
+        assert_eq!(
+            unknown_node_hint("a/cut", ids),
+            Some("did you mean one of `a/cat`, `a/cot`?".into())
+        );
+        assert_eq!(unknown_node_hint("a/zebra", ids), None);
+        // A name with no `/` is a bare name before it is a typo.
+        assert_eq!(
+            unknown_node_hint("dog", ids),
+            Some("an id is `class/name`, and 2 nodes are named `dog`: `a/dog`, `b/dog`".into())
+        );
+        let many: Vec<String> = (0..7).map(|i| format!("k{i}/x")).collect();
+        assert_eq!(
+            unknown_node_hint("x", many.iter().map(String::as_str)),
+            Some(
+                "an id is `class/name`, and 7 nodes are named `x`: `k0/x`, `k1/x`, `k2/x`, \
+                 `k3/x`, `k4/x`, and 2 more"
+                    .into()
+            )
+        );
     }
 
     #[test]

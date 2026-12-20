@@ -1118,7 +1118,7 @@ fn an_undeclared_argument_writes_nothing() {
     assert_eq!(result["isError"], true, "propose ran: {result}");
     assert_eq!(
         result["content"][0]["text"],
-        "invalid argument: force is not an argument of propose"
+        "invalid-argument: force is not an argument of propose, which takes dry_run"
     );
     assert_eq!(
         git_out(root, &["for-each-ref", "--format=%(refname) %(objectname)"]),
