@@ -2701,15 +2701,18 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "norms",
-        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+        "`intersect run` and `intersect diff` are on NO_REPORT: they need a role and a binding \
+         this fixture does not hold. `intersect_diff.rs` holds the diff shape to this schema",
     ),
     (
         "gaps",
-        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+        "`intersect run` and `intersect diff` are on NO_REPORT: they need a role and a binding \
+         this fixture does not hold. `intersect_diff.rs` holds the diff shape to this schema",
     ),
     (
         "failures",
-        "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
+        "`intersect run` and `intersect diff` are on NO_REPORT: they need a role and a binding \
+         this fixture does not hold. `intersect_diff.rs` holds the diff shape to this schema",
     ),
     (
         "overlaps",

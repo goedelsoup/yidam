@@ -1934,6 +1934,19 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "roles[].norms[].fixtures[].verdicts[].preempted_by".to_string(),
         // `intersect diff`'s layer, which `intersect_diff.rs` holds to this schema.
         "layers[].nodes".to_string(),
+        // `intersect diff`'s norm and gaps, the same.
+        "norms[].applies".to_string(),
+        "norms[].unchanged".to_string(),
+        "norms[].alignment.".to_string(),
+        "norms[].verdicts[].was".to_string(),
+        "norms[].verdicts[].from".to_string(),
+        "norms[].verdicts[].to".to_string(),
+        "norms[].verdicts[].reason".to_string(),
+        "norms[].quantities[].was".to_string(),
+        "norms[].quantities[].before".to_string(),
+        "norms[].quantities[].after".to_string(),
+        "norms[].quantities[].reason".to_string(),
+        "gaps.".to_string(),
     ];
     // Each build writes one side of a measure and cannot reach the other.
     let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {
@@ -2014,7 +2027,7 @@ test_a_settled_claim_is_satisfied if {
 "#;
 
 /// The role reads a `judges` property, and the norm `name` names `file` beside `role.toml`.
-fn judged(rules: &Path, name: &str, selects: &str, file: &str, module: &str) {
+pub(crate) fn judged(rules: &Path, name: &str, selects: &str, file: &str, module: &str) {
     write(
         rules,
         ".yidam/corpus/norm.ont.yml",
@@ -2239,7 +2252,7 @@ satisfied := set()
 "#;
 
 /// Reads position: the first node handed to it is violated, if it was selected.
-const READS_FIRST: &str = r#"package norm
+pub(crate) const READS_FIRST: &str = r#"package norm
 
 import rego.v1
 
@@ -2395,7 +2408,7 @@ fn the_report_records_the_hash_of_every_rule_file() {
 /// For each selected claim, how many sources it rests on; and how many claims there were.
 ///
 /// Line 1 and the indentation are the typed arm's own rule (`gluon_arm::prelude`).
-const SUPPORT: &str = r#"\corpus ->
+pub(crate) const SUPPORT: &str = r#"\corpus ->
     let same : String -> String -> Bool = \a b -> a == b
 
     let selected : String -> Bool = \id ->
@@ -2423,7 +2436,7 @@ const SUPPORT: &str = r#"\corpus ->
 "#;
 
 /// The role reads a `measures` property, and the norm `name` names `file` beside `role.toml`.
-fn measured(rules: &Path, name: &str, selects: &str, file: &str, script: &str) {
+pub(crate) fn measured(rules: &Path, name: &str, selects: &str, file: &str, script: &str) {
     write(
         rules,
         ".yidam/corpus/norm.ont.yml",
