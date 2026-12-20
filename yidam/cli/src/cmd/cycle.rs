@@ -664,6 +664,17 @@ fn next_acts(
 /// and a report whose own tests depend on the day they run is the failure `lint::today_iso`
 /// describes.
 pub(crate) fn read_cycle(root: &Path, strict: bool, today: i64) -> Result<CycleReport> {
+    read_cycle_with(root, strict, today, crate::cmd::due::TemplateRead::Live)
+}
+
+/// [`read_cycle`], with the template clock's read chosen: a hook reads the listing it kept
+/// rather than asking the origin on every turn (#2257).
+pub(crate) fn read_cycle_with(
+    root: &Path,
+    strict: bool,
+    today: i64,
+    origin: crate::cmd::due::TemplateRead,
+) -> Result<CycleReport> {
     let config = crate::config::Config::at(root);
     let cfg = config.strict()?;
     // `lint`'s own refusal, before the blocked half runs its checks (#2007). Beside a
@@ -677,6 +688,7 @@ pub(crate) fn read_cycle(root: &Path, strict: bool, today: i64) -> Result<CycleR
         today,
         &crate::env::Env::process(),
         &phases,
+        origin,
     )?;
     let due = owed.iter().filter(|c| c.state == State::Due).count();
     let (stale_steps, stale_steps_unread) = stale_steps(root);

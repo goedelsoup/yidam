@@ -36,7 +36,7 @@ use std::path::Path;
 
 use super::cycle::round::{self, Round, SinceLast};
 use super::cycle::session;
-use super::cycle::{read_cycle, render_brief, BRIEF_BUDGET};
+use super::cycle::{read_cycle_with, render_brief, BRIEF_BUDGET};
 
 /// Which hook is firing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -90,10 +90,17 @@ fn read_input() -> serde_json::Value {
 
 /// The round as read now, with the fingerprint taken **before** the read: a file changed
 /// mid-read then makes the next stop's fingerprint differ, never match a round that missed it.
+///
+/// The template clock reads the listing the hooks kept, refreshed at most once a day and then
+/// for two seconds at most (#2257): the one network read in a `cycle` is the one part of it
+/// whose cost the machine does not decide, and a hook killed at its timeout prints nothing.
 fn read_round(root: &Path, today: i64) -> Option<(super::cycle::CycleReport, Round)> {
     crate::paths::require_yidam_repo(root).ok()?;
     let fingerprint = round::fingerprint(root, today);
-    let report = read_cycle(root, false, today).ok()?;
+    let origin = crate::cmd::due::TemplateRead::Kept {
+        now_secs: session::now_secs(),
+    };
+    let report = read_cycle_with(root, false, today, origin).ok()?;
     let mut now = Round::of(root, &report);
     now.fingerprint = fingerprint;
     Some((report, now))
@@ -200,7 +207,7 @@ impl HookArgs {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod args_tests {

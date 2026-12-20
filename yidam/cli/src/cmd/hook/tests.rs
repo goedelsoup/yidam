@@ -247,3 +247,73 @@ fn the_brief_says_when_no_budget_is_set() {
     let out = start(tmp.path()).unwrap();
     assert!(out.contains("budget: none set"), "{out}");
 }
+
+/// An https origin on loopback that accepts every connection and never answers, and how many
+/// connections it has accepted. Held open for the life of the test binary.
+pub(crate) fn stalled_origin() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = accepted.clone();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            held.push(stream);
+        }
+    });
+    (format!("http://127.0.0.1:{port}/template.git"), accepted)
+}
+
+/// A stalled template origin costs a hook its two-second bound, at most once a day, and the
+/// hook says what moved exactly as it would otherwise (#2257). A kept listing is read with no
+/// connection; one a day old is refreshed.
+#[test]
+fn a_stalled_template_origin_costs_a_hook_its_bound_once_a_day() {
+    use crate::cmd::due::template::{kept_path, load_kept, HOOK, KEPT_SECS};
+    use std::sync::atomic::Ordering::SeqCst;
+
+    let tmp = repo();
+    let root = tmp.path();
+    let (origin, accepted) = stalled_origin();
+    std::fs::write(
+        root.join(".yidam.toml"),
+        format!("[yidam]\norigin = \"{origin}\"\ncommit = \"abc\"\nrelease = \"cli/v0.1.0\"\n"),
+    )
+    .unwrap();
+    let bound = HOOK.deadline + std::time::Duration::from_secs(2);
+
+    // The first read asks, stalls, and gives up within the bound.
+    let t = std::time::Instant::now();
+    assert!(start(root).unwrap().starts_with("yidam cycle --brief"));
+    assert!(t.elapsed() < bound, "session-start took {:?}", t.elapsed());
+    assert_eq!(accepted.load(SeqCst), 1);
+    let kept = load_kept(root).expect("the attempt is kept");
+    assert_eq!(kept.listing, None);
+
+    // A turn later: the kept answer is read, nothing connects, and the stop reports as usual.
+    node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
+    let msg = message(&stop(root, &Value::Null, today()).unwrap());
+    assert!(msg.contains("stray.yml"), "{msg}");
+    assert_eq!(accepted.load(SeqCst), 1, "a fresh listing asked the origin");
+    assert_eq!(
+        stop(root, &Value::Null, today()),
+        None,
+        "the kept file moved nothing"
+    );
+
+    // A day on, the origin is asked again, within the same bound.
+    let mut old = kept;
+    old.asked_at -= KEPT_SECS;
+    std::fs::write(kept_path(root), serde_json::to_string(&old).unwrap()).unwrap();
+    node(root, "concept/other.yml", "class: concept\nlabel: Other\n");
+    let t = std::time::Instant::now();
+    let msg = message(&stop(root, &Value::Null, today()).unwrap());
+    assert!(t.elapsed() < bound, "stop took {:?}", t.elapsed());
+    assert!(msg.contains("other.yml"), "{msg}");
+    assert_eq!(
+        accepted.load(SeqCst),
+        2,
+        "a stale listing was not refreshed"
+    );
+}

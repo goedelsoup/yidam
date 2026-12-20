@@ -3339,3 +3339,135 @@ mod dates_clock {
         }
     }
 }
+
+// ── the hooks' kept listing (#2257) ───────────────────────────────────────────
+
+mod template_kept {
+    use super::super::template::{
+        kept_listing, kept_path, list_releases_within, load_kept, Kept, HOOK, KEPT_SECS,
+    };
+
+    const ORIGIN: &str = "git@example.test:o/yidam.git";
+    const T: u64 = 1_800_000_000;
+
+    fn keep(root: &std::path::Path, kept: &Kept) {
+        std::fs::create_dir_all(kept_path(root).parent().unwrap()).unwrap();
+        std::fs::write(kept_path(root), serde_json::to_string(kept).unwrap()).unwrap();
+    }
+
+    fn kept(asked_at: u64, listing: Option<&str>) -> Kept {
+        Kept {
+            origin: ORIGIN.to_string(),
+            asked_at,
+            listing: listing.map(str::to_string),
+        }
+    }
+
+    /// With nothing kept, the origin is asked and its answer kept, in a directory that ignores
+    /// itself.
+    #[test]
+    fn a_first_read_asks_and_keeps() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let out = kept_listing(root, ORIGIN, T, || Some("listed".to_string()));
+        assert_eq!(out.as_deref(), Some("listed"));
+        assert_eq!(load_kept(root), Some(kept(T, Some("listed"))));
+        assert!(kept_path(root)
+            .parent()
+            .unwrap()
+            .join(".gitignore")
+            .exists());
+    }
+
+    /// A listing asked for less than a day ago answers, and the origin is not asked.
+    #[test]
+    fn a_fresh_listing_reads_no_network() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        keep(root, &kept(T, Some("kept")));
+        let out = kept_listing(root, ORIGIN, T + KEPT_SECS - 1, || {
+            panic!("a fresh listing asked the origin")
+        });
+        assert_eq!(out.as_deref(), Some("kept"));
+        // A clock set back is not a refresh owed every turn.
+        let out = kept_listing(root, ORIGIN, T - 3_600, || panic!("asked"));
+        assert_eq!(out.as_deref(), Some("kept"));
+    }
+
+    /// A day old, the origin is asked again and the new listing replaces the kept one.
+    #[test]
+    fn a_stale_listing_is_refreshed() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        keep(root, &kept(T, Some("kept")));
+        let now = T + KEPT_SECS;
+        let out = kept_listing(root, ORIGIN, now, || Some("new".to_string()));
+        assert_eq!(out.as_deref(), Some("new"));
+        assert_eq!(load_kept(root), Some(kept(now, Some("new"))));
+    }
+
+    /// A refresh that fails keeps the last listing, so the row does not flip to unmeasurable
+    /// and back; and it counts as asking, so a down origin costs one attempt a day.
+    #[test]
+    fn a_failed_refresh_keeps_the_last_listing_and_waits_a_day() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        keep(root, &kept(T, Some("kept")));
+        let now = T + 2 * KEPT_SECS;
+        assert_eq!(
+            kept_listing(root, ORIGIN, now, || None).as_deref(),
+            Some("kept")
+        );
+        assert_eq!(load_kept(root), Some(kept(now, Some("kept"))));
+        assert_eq!(
+            kept_listing(root, ORIGIN, now + 60, || panic!("asked twice")).as_deref(),
+            Some("kept")
+        );
+
+        // Never answered: unmeasurable, and still not asked again within the day.
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        assert_eq!(kept_listing(root, ORIGIN, T, || None), None);
+        assert_eq!(kept_listing(root, ORIGIN, T + 60, || panic!("asked")), None);
+    }
+
+    /// Another origin's listing, or a file this binary cannot read, answers nothing.
+    #[test]
+    fn a_listing_kept_for_another_origin_is_not_read() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        keep(
+            root,
+            &Kept {
+                origin: "elsewhere".to_string(),
+                ..kept(T, Some("theirs"))
+            },
+        );
+        let out = kept_listing(root, ORIGIN, T, || Some("ours".to_string()));
+        assert_eq!(out.as_deref(), Some("ours"));
+
+        std::fs::write(kept_path(root), "not json").unwrap();
+        let out = kept_listing(root, ORIGIN, T, || Some("again".to_string()));
+        assert_eq!(out.as_deref(), Some("again"));
+    }
+
+    /// An https origin that accepts the connection and never answers is given up on at the
+    /// hook's bound, not the live read's twenty seconds. No network: a listener on loopback.
+    #[test]
+    fn a_stalled_origin_is_abandoned_at_the_hooks_bound() {
+        let (origin, accepted) = crate::cmd::hook::tests::stalled_origin();
+        let tmp = tempfile::TempDir::new().unwrap();
+        let start = std::time::Instant::now();
+        let out = list_releases_within(tmp.path(), &origin, &crate::env::Env::default(), HOOK);
+        let took = start.elapsed();
+        assert_eq!(out, None);
+        assert!(
+            took < HOOK.deadline + std::time::Duration::from_secs(1),
+            "took {took:?}"
+        );
+        assert!(
+            accepted.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+            "the read reached the listener"
+        );
+    }
+}

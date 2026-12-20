@@ -14,6 +14,12 @@
 //! failure is a row that says so, never an error. `--strict` still fails only on `Due`, so an
 //! unreachable origin never turns a strict run red.
 //!
+//! The hooks narrow it further (#2257). `hook stop` reads a whole `cycle` after every turn that
+//! changed something, under a 30 s timeout that prints nothing when it fires, and nobody asked
+//! it for the template's releases. So a hook reads the listing it kept in `.yidam/loop/`, asks
+//! the origin at most once a day, and gives that read two seconds, connect included. `due`
+//! and `cycle` run by a person read live, as before, and write nothing.
+//!
 //! # Who acts
 //!
 //! A person. Adopting a release can change the closed commit vocabulary, a source pack's range
@@ -122,8 +128,9 @@ pub(crate) fn parse_releases(listing: &str) -> Vec<Release> {
 /// Bounded four ways. `GIT_TERMINAL_PROMPT=0` stops an https credential prompt; an https
 /// transfer slower than `http.lowSpeedLimit` for `http.lowSpeedTime` is abandoned; OpenSSH
 /// runs in batch mode with a connect timeout; and whatever the transport, the child is killed
-/// at [`DEADLINE`]. So CI without credentials, or behind a proxy that holds connections open,
-/// fails in seconds rather than waiting on a terminal nobody is at.
+/// at the bound's deadline, which is the only one of the four that covers DNS and connect over
+/// https. So CI without credentials, or behind a proxy that holds connections open, fails in
+/// seconds rather than waiting on a terminal nobody is at.
 ///
 /// The user's ssh is kept. Batch flags are added only to a command that is OpenSSH by name —
 /// `GIT_SSH_COMMAND`, else `core.sshCommand`, else plain `ssh`. A `GIT_SSH` wrapper, or a
@@ -133,28 +140,59 @@ pub(crate) fn parse_releases(listing: &str) -> Vec<Release> {
 ///
 /// An origin starting `-` is refused before it reaches git, where it would read as an option.
 pub(crate) fn list_releases(root: &Path, origin: &str, env: &Env) -> Option<String> {
+    list_releases_within(root, origin, env, LIVE)
+}
+
+/// [`list_releases`] under `bound`.
+pub(crate) fn list_releases_within(
+    root: &Path,
+    origin: &str,
+    env: &Env,
+    bound: Bound,
+) -> Option<String> {
     if origin.is_empty() || origin == "unknown" || origin.starts_with('-') {
         return None;
     }
+    let stall = bound.stall_secs.to_string();
     let mut git = crate::git::Git::new(root)
         .config("http.lowSpeedLimit", "1000")
-        .config("http.lowSpeedTime", "10")
+        .config("http.lowSpeedTime", &stall)
         .env("GIT_TERMINAL_PROMPT", "0");
-    if let Some(ssh) = batch_ssh_command(root, env) {
+    if let Some(ssh) = batch_ssh_command(root, env, bound.stall_secs) {
         git = git.env("GIT_SSH_COMMAND", ssh);
     }
     let child = git
         .args(["ls-remote", "--tags", origin, "refs/tags/cli/v*"])
         .spawn_piped()
         .ok()?;
-    wait_bounded(child, DEADLINE)
+    wait_bounded(child, bound.deadline)
 }
 
-/// How long the one network read may take, end to end, before the row reads unmeasurable.
-const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+/// How long the one network read may take: end to end, and stalled once connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Bound {
+    /// Past this the child is killed and the row reads unmeasurable. DNS and connect included.
+    pub deadline: std::time::Duration,
+    /// `http.lowSpeedTime` and ssh's `ConnectTimeout`, in seconds.
+    pub stall_secs: u64,
+}
+
+/// A read somebody asked for: `yidam due`, `yidam cycle`.
+pub(crate) const LIVE: Bound = Bound {
+    deadline: std::time::Duration::from_secs(20),
+    stall_secs: 10,
+};
+
+/// A refresh inside a Claude Code hook, which nobody asked for and which runs under a 30 s
+/// timeout that prints nothing when it fires (#2257). Two seconds is five times the 0.37 s a
+/// good connection took in #2218's profile.
+pub(crate) const HOOK: Bound = Bound {
+    deadline: std::time::Duration::from_secs(2),
+    stall_secs: 2,
+};
 
 /// The `GIT_SSH_COMMAND` to run with, or `None` to leave the user's ssh as configured.
-fn batch_ssh_command(root: &Path, env: &Env) -> Option<String> {
+fn batch_ssh_command(root: &Path, env: &Env, connect_secs: u64) -> Option<String> {
     let ssh = match ssh_override(env) {
         SshOverride::Command(command) => command,
         SshOverride::Kept => return None,
@@ -164,7 +202,113 @@ fn batch_ssh_command(root: &Path, env: &Env) -> Option<String> {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "ssh".to_string()),
     };
-    is_openssh(&ssh).then(|| format!("{ssh} -o BatchMode=yes -o ConnectTimeout=10"))
+    is_openssh(&ssh).then(|| format!("{ssh} -o BatchMode=yes -o ConnectTimeout={connect_secs}"))
+}
+
+// ── the hooks' cached read (#2257) ──────────────────────────────────────────────
+
+/// How the clock reaches the origin.
+///
+/// `yidam due` and `yidam cycle` read it live, every run: a person asked, and they are owed
+/// today's answer. A hook is not asked. `hook stop` fires after every turn that changed
+/// something, and a release lands far less often than a turn ends, so a hook reads the
+/// listing it kept and refreshes it at most once a day, under [`HOOK`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Live,
+    /// A hook's read, at `now_secs` (unix seconds).
+    Kept {
+        now_secs: u64,
+    },
+}
+
+impl Origin {
+    /// The origin's listing, as this kind of read gets it.
+    pub(crate) fn list(self, root: &Path, origin: &str, env: &Env) -> Option<String> {
+        match self {
+            Self::Live => list_releases(root, origin, env),
+            Self::Kept { now_secs } => kept_listing(root, origin, now_secs, || {
+                list_releases_within(root, origin, env, HOOK)
+            }),
+        }
+    }
+}
+
+/// How long a kept listing answers before a hook asks the origin again.
+pub(crate) const KEPT_SECS: u64 = 86_400;
+
+/// The kept listing's file, beside the round records in `.yidam/loop/`, which ignores itself.
+/// Not `.json`, so no branch's round record can be named the same.
+pub(crate) const KEPT_FILE: &str = "template.releases";
+
+/// What a hook kept of its last read.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Kept {
+    /// The origin it was read from. Another origin's listing answers nothing here.
+    pub origin: String,
+    /// When the origin was last asked, in unix seconds, whether or not it answered.
+    pub asked_at: u64,
+    /// The last listing the origin gave; `None` when it never has.
+    pub listing: Option<String>,
+}
+
+pub(crate) fn kept_path(root: &Path) -> std::path::PathBuf {
+    root.join(crate::cmd::cycle::round::LOOP_DIR)
+        .join(KEPT_FILE)
+}
+
+/// The kept read, or `None` where there is none this binary can read.
+pub(crate) fn load_kept(root: &Path) -> Option<Kept> {
+    serde_json::from_str(&std::fs::read_to_string(kept_path(root)).ok()?).ok()
+}
+
+/// Keep `kept`, best effort: a file that cannot be written costs the next hook a refresh.
+fn store_kept(root: &Path, kept: &Kept) {
+    let p = kept_path(root);
+    let Some(dir) = p.parent() else { return };
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let _ = crate::cmd::cycle::round::ignore_loop_dir(root);
+    let Ok(text) = serde_json::to_string_pretty(kept) else {
+        return;
+    };
+    let tmp = p.with_extension(format!("releases.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, &p);
+    }
+}
+
+/// The listing a hook reads: the kept one while the origin was asked less than
+/// [`KEPT_SECS`] ago, else whatever `refresh` gets.
+///
+/// **A failed refresh keeps the last listing.** The clock then reads as it did, rather than
+/// flipping to unmeasurable and back, which `hook stop` would report as a clock that moved. The
+/// failure still counts as asking, so an origin that is down costs one bounded attempt a day,
+/// not one per turn.
+pub(crate) fn kept_listing(
+    root: &Path,
+    origin: &str,
+    now_secs: u64,
+    refresh: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    let kept = load_kept(root).filter(|k| k.origin == origin);
+    if let Some(k) = &kept {
+        // A clock set back reads as fresh, not as a refresh owed every turn.
+        if now_secs.saturating_sub(k.asked_at) < KEPT_SECS {
+            return k.listing.clone();
+        }
+    }
+    let listing = refresh().or_else(|| kept.and_then(|k| k.listing));
+    store_kept(
+        root,
+        &Kept {
+            origin: origin.to_string(),
+            asked_at: now_secs,
+            listing: listing.clone(),
+        },
+    );
+    listing
 }
 
 /// What the environment says about ssh, before git's own configuration is asked.
