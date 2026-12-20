@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.56.0",
+    "contract": "0.58.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -107,7 +107,7 @@ with a copy is what #940 was about.
 Every `inputSchema` says `additionalProperties: false`. A client that validates a call against
 the schema refuses `{"query": "graph", "kk": 1}` before sending it, and a server refuses it too:
 a tool error (`isError: true`) naming the argument and the tool and listing what the tool takes,
-`invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where`.
+`invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where`.
 The name is refused whatever its value, `null` included, and before the tool reads or writes
 anything.
 

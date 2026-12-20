@@ -721,8 +721,87 @@ pub(super) fn retrieve(state: &ServerState, args: &Value) -> Result<Value, Strin
     answer["class_resolved_from"] = json!(resolved.ok().flatten().and_then(|c| c.from));
     if let Some(query) = args["query"].as_str() {
         with_matched_aliases(state, query, &mut answer);
+        let whole = args["text"].as_str() == Some("passage");
+        with_snippets(query, whole, &mut answer);
     }
     Ok(answer)
+}
+
+/// How many characters a snippet holds, ellipses aside (#2441).
+const SNIPPET_CHARS: usize = 320;
+
+/// Each row's `text` cut to a snippet around the query, unless the caller asked for the whole
+/// passage, and `snippet` on every row saying whether it was (#2441).
+///
+/// **Ranking is what `retrieve` is for, and the passage is what made it expensive.** Measured
+/// over 464 calls, the median answer was ~11 KB, and a caller wanting a node whole reads it
+/// with `get_node` anyway. A passage is cut only where `get_node` can open its node: a row from
+/// another corpus sharing the index (`corpus` non-null) keeps its passage, because its text is
+/// all a reader of it gets.
+fn with_snippets(query: &str, whole: bool, answer: &mut Value) {
+    let Some(rows) = answer["results"].as_array_mut() else {
+        return;
+    };
+    for row in rows {
+        let openable = row["corpus"].is_null();
+        let cut = match row["text"].as_str() {
+            Some(text) if openable && !whole => snippet(text, query),
+            _ => None,
+        };
+        row["snippet"] = json!(cut.is_some());
+        if let Some(cut) = cut {
+            row["text"] = json!(cut);
+        }
+    }
+}
+
+/// `text` cut to [`SNIPPET_CHARS`] around the first word of `query` it contains, or `None`
+/// where it is no longer than that and is returned whole.
+///
+/// The window opens a third of its width before the match, so the match is read in its
+/// sentence, and at the text's start when no query word of three or more characters occurs.
+/// Each cut end moves to a word boundary and is marked `…`, so a reader can tell a snippet
+/// from a passage that happens to be short.
+fn snippet(text: &str, query: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= SNIPPET_CHARS {
+        return None;
+    }
+    // One char per char, so an index into this is an index into `chars`.
+    let folded: Vec<char> = chars
+        .iter()
+        .map(|c| c.to_lowercase().next().unwrap_or(*c))
+        .collect();
+    let at = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 3)
+        .filter_map(|w| {
+            let w: Vec<char> = w.chars().flat_map(char::to_lowercase).collect();
+            folded.windows(w.len()).position(|win| win == w.as_slice())
+        })
+        .min()
+        .unwrap_or(0);
+    let mut start = at.saturating_sub(SNIPPET_CHARS / 3);
+    if start > 0 {
+        // Forward to the start of a word, never past the match.
+        start = (start..at)
+            .find(|&i| chars[i - 1].is_whitespace())
+            .unwrap_or(start);
+    }
+    let mut end = (start + SNIPPET_CHARS).min(chars.len());
+    if end < chars.len() {
+        // Back to the end of a word, unless the window holds no space to back to.
+        if let Some(i) = (start + 1..end).rev().find(|&i| chars[i].is_whitespace()) {
+            end = i;
+        }
+    }
+    let body: String = chars[start..end].iter().collect::<String>();
+    let body = body.trim();
+    Some(format!(
+        "{}{body}{}",
+        if start > 0 { "…" } else { "" },
+        if end < chars.len() { "…" } else { "" }
+    ))
 }
 
 /// `matched_alias` on every row of `answer`, whichever arm ranked them: set after ranking,
@@ -2849,6 +2928,7 @@ mod tests {
             Some(crate::retrieval::MODEL_UNAVAILABLE),
         );
         with_matched_aliases(&state, "river flow", &mut unavailable);
+        with_snippets("river flow", false, &mut unavailable);
         assert_eq!(no_index["results"], unavailable["results"]);
         assert_eq!(unavailable["degraded_reason"], "model_unavailable");
 
@@ -3531,7 +3611,7 @@ mod tests {
         assert_eq!(result["isError"], true, "{result}");
         assert_eq!(
             result["content"][0]["text"],
-            "invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where"
+            "invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where"
         );
         assert_eq!(
             check_arguments("get_node", &json!({"id": "concept/graph", "node": "x"})),
@@ -3557,7 +3637,7 @@ mod tests {
         with_stray["limit"] = json!(2);
         assert_eq!(
             check_arguments("retrieve", &with_stray),
-            Err("invalid-argument: limit is not an argument of retrieve, which takes class, corpora, k, query, where".to_string())
+            Err("invalid-argument: limit is not an argument of retrieve, which takes class, corpora, k, query, text, where".to_string())
         );
     }
 
@@ -3567,7 +3647,7 @@ mod tests {
     fn an_undeclared_argument_sent_as_null_is_refused() {
         assert_eq!(
             check_arguments("retrieve", &json!({"query": "graph", "kk": null})),
-            Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where".to_string())
+            Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where".to_string())
         );
         assert_eq!(
             check_arguments("retrieve", &json!({"query": "graph", "k": null})),
@@ -3603,12 +3683,12 @@ mod tests {
         ] {
             assert_eq!(
                 check_arguments("retrieve", &args),
-                Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where".to_string())
+                Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where".to_string())
             );
         }
         assert_eq!(
             check_arguments("retrieve", &json!({"k": "20", "kk": 1})),
-            Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where".to_string())
+            Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where".to_string())
         );
     }
 
@@ -4105,6 +4185,79 @@ mod tests {
     #[should_panic(expected = "begins with none of the contract's `refusals` codes")]
     fn a_refusal_without_a_code_is_caught_where_it_is_wrapped() {
         wrap(Err("something went wrong".to_string()));
+    }
+
+    /// #2441: a long passage is cut to a window around the first query word, marked at each
+    /// cut end, and a short one is returned whole and says so.
+    #[test]
+    fn a_snippet_opens_before_the_match_and_marks_its_cuts() {
+        let filler = "lorem ipsum dolor sit amet ".repeat(30);
+        let text = format!("{filler}the stampede begins when entries expire together. {filler}");
+        let cut = snippet(&text, "why a stampede").unwrap();
+        assert!(cut.starts_with('…') && cut.ends_with('…'), "{cut}");
+        assert!(cut.contains("stampede begins"), "{cut}");
+        let body = cut.trim_matches('…');
+        assert!(
+            body.chars().count() <= SNIPPET_CHARS,
+            "{}",
+            body.chars().count()
+        );
+        assert!(
+            !body.starts_with(' ') && text.contains(body),
+            "cut at word boundaries: {cut}"
+        );
+
+        let opening = snippet(&text, "nothing here matches").unwrap();
+        assert!(
+            !opening.starts_with('…') && opening.ends_with('…'),
+            "{opening}"
+        );
+        assert!(opening.starts_with("lorem ipsum"), "{opening}");
+        assert_eq!(snippet("A short passage.", "short"), None);
+    }
+
+    /// #2441: `retrieve` answers snippets by default, the passage when asked, and never cuts
+    /// a row `get_node` could not open.
+    #[test]
+    fn retrieve_answers_snippets_unless_the_passage_is_asked_for() {
+        let mut state = test_state();
+        let long = format!(
+            "A graph of knowledge. {}",
+            "nodes and typed edges ".repeat(40)
+        );
+        state.nodes[0].description = long.clone();
+        let row = |v: &Value| {
+            v["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == "concept/knowledge-graph")
+                .cloned()
+                .unwrap()
+        };
+        let default = call_ok(&mut state, "retrieve", json!({"query": "knowledge graph"}));
+        let cut = row(&default);
+        assert_eq!(cut["snippet"], true, "{cut}");
+        assert!(cut["text"].as_str().unwrap().chars().count() < long.chars().count());
+        for r in default["results"].as_array().unwrap() {
+            assert!(r["snippet"].is_boolean(), "on every row: {r}");
+        }
+
+        let asked = call_ok(
+            &mut state,
+            "retrieve",
+            json!({"query": "knowledge graph", "text": "passage"}),
+        );
+        assert_eq!(row(&asked)["snippet"], false);
+        assert_eq!(row(&asked)["text"], long.as_str());
+
+        let mut foreign = json!({"results": [{"corpus": "elsewhere", "text": long}]});
+        with_snippets("knowledge graph", false, &mut foreign);
+        assert_eq!(
+            foreign["results"][0]["snippet"], false,
+            "a foreign row keeps its text"
+        );
+        assert_eq!(foreign["results"][0]["text"], long.as_str());
     }
 
     fn aliased_state() -> ServerState {

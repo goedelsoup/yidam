@@ -6,6 +6,6 @@
     "kk": 1
   },
   "expect": {
-    "refused": "invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, where"
+    "refused": "invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where"
   }
 }

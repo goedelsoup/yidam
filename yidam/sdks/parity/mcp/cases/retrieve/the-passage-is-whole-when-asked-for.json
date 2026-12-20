@@ -1,0 +1,9 @@
+{
+  "tool": "retrieve",
+  "why": "`text: \"passage\"` returns every hit's passage whole, as every call did before contract 0.58.0 (#2441), so no row of it is a snippet.",
+  "call": { "query": "traversal", "text": "passage" },
+  "expect": {
+    "nonEmpty": ["results"],
+    "everyItemHas": { "results": { "snippet": false } }
+  }
+}
