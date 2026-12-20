@@ -469,7 +469,7 @@ call reachable under the profile. The handshake says which vocabulary is live, a
 | `retrieve` | Top-k nodes for a natural-language query, with `class` (a name or an alias), `k`, `corpora` and a `where` over declared date and number properties; an empty answer says which kind of empty | You do not know which node holds the answer |
 | `get_node` | One node's full YAML content, its outgoing links and its other names | You know the id and need what it actually says |
 | `neighbors` | Nodes linked to one node, both directions, to `depth` hops | You want the argument around a node, not the node |
-| `list_nodes` | Every node, optionally in one class | You want the shape of the corpus |
+| `list_nodes` | Nodes a page at a time (`limit`, `offset`), optionally in one class, each description cut to its first paragraph, with `total` and `next_offset` | You want the shape of the corpus |
 | `open_questions` | Nodes flagged as unsettled, and beside them the open asks to dependencies | You are looking for what is *not* known |
 | `claims` | Assertions with the standing each is made at, filterable by standing | You want what the corpus *holds*, not the documents holding it |
 | `covers` | Which content words of a plain-language question the corpus has a name for, and which it has none for. Advisory: a pass is not an answer | You are about to ask `retrieve` or `query` and want to know first whether the corpus uses your words |
@@ -814,8 +814,9 @@ the standing. It is free text with no vocabulary. Before contract
 
 Alongside the tools, the server publishes MCP resources under a `yidam://` scheme:
 `yidam://graph/summary`, `yidam://corpus/<class>`, `yidam://corpus/<class>/<name>`,
-`yidam://skills/<name>`, `yidam://decisions/<name>`. `yidam://corpus/<class>` and `list_nodes` are
-required to answer identically. The resource channel exists for clients that prefer to browse
+`yidam://skills/<name>`, `yidam://decisions/<name>`. `yidam://corpus/<class>` names the
+nodes `list_nodes` names with `descriptions: "whole"` and a `limit` past `total`. The resource is
+not paged. The resource channel exists for clients that prefer to browse
 rather than call.
 
 Those five URIs are read by RFC-0032's grammar, not by a second parser. Three of them are
@@ -917,7 +918,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.54.0",
+{"contract": "0.55.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
@@ -959,6 +960,11 @@ carries the hints of the tool it projects.
 `invalid-argument:`. An argument the tool does not declare is named, with the ones it takes.
 An unknown node id begins `unknown-node:`, the code `paths` uses. `get_node` and `neighbors`
 name the ids one edit from it. A bare name is answered with the ids that carry it.
+
+**`list_nodes` answers a page** (contract 0.55.0). It returns `limit` nodes (default 50) from
+`offset`, in corpus order. `total` counts every match, and `next_offset` starts the next page or
+is null on the last. Each description is cut to its first paragraph. Pass
+`descriptions: "whole"` for all of it, or read the node with `get_node`.
 
 `phases` and `sangha` are false and will stay false for this server. Both read live `ma/*` and
 `rigpa/*` refs. This one reads a built model on disk. `ontology` follows the corpus. A repository

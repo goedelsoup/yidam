@@ -1,0 +1,10 @@
+{
+  "tool": "list_nodes",
+  "why": "A page of `limit` from `offset`, in corpus order, with `total` counting every match and `next_offset` where the next page starts (contract 0.55.0, #2449). The list used to be the whole corpus with every description in full, and it grew with the corpus while every other list was bounded. Two of this corpus's four nodes from the first, so two remain and the next page starts at 2.",
+  "call": { "limit": 2 },
+  "expect": {
+    "count": { "nodes": 2 },
+    "equals": { "returned": 2, "total": 4, "next_offset": 2 },
+    "each": { "nodes": ["id", "class", "label", "description"] }
+  }
+}

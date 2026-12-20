@@ -1,9 +1,9 @@
 {
   "tool": "list_nodes",
-  "why": "Core so a tools-only server is first-class. On a server that backs resources this MUST equal read_resource(\"yidam://corpus/<class>\") — the bridge is a naming rule, not a second implementation.",
+  "why": "Core so a tools-only server is first-class. Called with no arguments it answers the first page, and `total` counts every node whether or not the page holds it (contract 0.55.0, #2449). On a server that backs resources, read_resource(\"yidam://corpus/<class>\") names what this names with `descriptions: \"whole\"` and a limit past `total` — the bridge is a naming rule, not a second implementation.",
   "call": {},
   "expect": {
-    "fields": ["nodes"],
+    "fields": ["nodes", "returned", "total", "next_offset"],
     "nonEmpty": ["nodes"],
     "each": { "nodes": ["id", "class", "label", "description"] }
   }
