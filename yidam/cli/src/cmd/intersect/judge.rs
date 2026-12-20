@@ -31,7 +31,7 @@ use crate::parse::CorpusLink;
 use crate::policy::Policies;
 
 use super::reduct::{self, Order, View, SEEDS};
-use super::{class_of, strip_yml, Edges, Layer, Node, RoleFile};
+use super::{class_of, strip_yml, Edges, Layer, Node, RoleFile, RoleFiles};
 
 /// The package a `judges` module declares.
 const PACKAGE: &str = "data.norm";
@@ -51,16 +51,16 @@ pub(super) struct RuleFile {
 
 impl RuleFile {
     /// Read `file` from a role's directory. `None` is a file that is not there.
-    pub(super) fn read(dir: &Path, role: &str, file: &str) -> anyhow::Result<Option<Self>> {
+    pub(super) fn read(files: &RoleFiles, role: &str, file: &str) -> anyhow::Result<Option<Self>> {
         let rel = format!(".yidam/roles/{role}/{file}");
-        match std::fs::read(dir.join(file)) {
-            Ok(bytes) => Ok(Some(Self {
+        match files.read(role, file) {
+            Ok(Some(bytes)) => Ok(Some(Self {
                 name: file.to_string(),
                 rel,
                 sha256: crate::deps::sha256_hex(&bytes),
                 source: String::from_utf8_lossy(&bytes).into_owned(),
             })),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Ok(None) => Ok(None),
             Err(e) => Err(anyhow::Error::new(e).context(format!("reading {rel}"))),
         }
     }
@@ -79,7 +79,7 @@ pub(super) struct Judge {
 /// its own directory for a rule, and not a `_test.rego`, which is the test of a module and not
 /// one. A missing file is a load error, as a norm with no `selects` is: the role says this
 /// norm is judged, and there is no judge.
-pub(super) fn load(dir: &Path, role: &str, norm: &str, name: &str) -> anyhow::Result<Judge> {
+pub(super) fn load(files: &RoleFiles, role: &str, norm: &str, name: &str) -> anyhow::Result<Judge> {
     let bare = !name.contains('/') && !name.contains('\\') && name != ".." && name != ".";
     if !bare || !name.ends_with(".rego") || name.ends_with("_test.rego") {
         anyhow::bail!(
@@ -87,7 +87,7 @@ pub(super) fn load(dir: &Path, role: &str, norm: &str, name: &str) -> anyhow::Re
              `.rego` module beside role.toml, not a path and not a `_test.rego`"
         );
     }
-    let read = |file: &str| RuleFile::read(dir, role, file);
+    let read = |file: &str| RuleFile::read(files, role, file);
     let Some(module) = read(name)? else {
         anyhow::bail!(
             "norm `{norm}` of role `{role}` is judged by `{name}`, and \

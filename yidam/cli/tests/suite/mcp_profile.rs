@@ -294,11 +294,125 @@ fn a_configured_public_base_is_read_and_the_flag_overrides_it() {
     assert_eq!(hit["url"], format!("{BASE}/node/concept/knowledge-graph"));
 }
 
-/// A server started without `--profile` is the canonical one: it declares `profile: null`.
+/// A server started without `--profile` or `--tools` is the canonical one: it declares
+/// `profile: null` and `tools: null`.
 #[test]
 fn the_canonical_server_declares_no_profile() {
     let repo = stage_corpus("corpus");
     let mut client = McpClient::spawn(repo.path());
     let capabilities = client.initialize();
     assert_eq!(capabilities["profile"], Value::Null, "{capabilities}");
+    assert_eq!(capabilities["tools"], Value::Null, "{capabilities}");
+}
+
+/// The names `tools/list` serves, in order.
+fn listed_names(client: &mut McpClient) -> Vec<String> {
+    client.request("tools/list", json!({}))["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// `--tools` serves a subset of the canonical tools, and the handshake says which (#2442).
+///
+/// Named out of the contract's order, so the test also holds the server to that order. Every
+/// other canonical tool refuses with `not-in-profile`, before its tier is consulted, and a
+/// name that is no tool at all is still `unknown-tool`.
+#[test]
+fn tools_serves_only_the_named_canonical_tools() {
+    let repo = stage_corpus("corpus");
+    let mut client = McpClient::spawn_with(
+        repo.path(),
+        &["--tools", "open_questions,retrieve,get_node"],
+    );
+    let init = client.request("initialize", json!({"protocolVersion": "2024-11-05"}));
+    let served = ["retrieve", "get_node", "open_questions"];
+    assert_eq!(
+        init["capabilities"]["yidam"]["tools"],
+        json!(served),
+        "{init}"
+    );
+    assert_eq!(init["capabilities"]["yidam"]["profile"], Value::Null);
+    let instructions = init["instructions"].as_str().unwrap();
+    assert!(
+        instructions.starts_with(contract()["instructions"].as_str().unwrap()),
+        "the contract's own string is no longer the start of the handshake's"
+    );
+    assert!(
+        instructions.ends_with(
+            "This server was started to serve only `retrieve`, `get_node` and \
+             `open_questions`, which `capabilities.yidam.tools` lists: every other tool named \
+             here is refused with `not-in-profile`."
+        ),
+        "{instructions}"
+    );
+
+    assert_eq!(listed_names(&mut client), served);
+    client.tool_json("retrieve", json!({"query": "knowledge graph"}));
+
+    let refused = client.tool_refusal("claims", json!({}));
+    assert!(
+        refused.starts_with("not-in-profile: `claims` is a canonical tool")
+            && refused.contains("`retrieve`, `get_node` and `open_questions`"),
+        "{refused}"
+    );
+    let unknown = client.tool_refusal("no_such_tool", json!({}));
+    assert!(unknown.starts_with("unknown-tool:"), "{unknown}");
+}
+
+/// `[serve] tools` is read from the corpus's config, and `--tools` overrides it for one run.
+#[test]
+fn a_configured_tool_list_is_read_and_the_flag_overrides_it() {
+    let repo = stage_corpus("corpus");
+    let config = repo.path().join(".yidam/config.toml");
+    let existing = std::fs::read_to_string(&config).unwrap_or_default();
+    let with_key = match existing.contains("[serve]") {
+        true => existing.replacen("[serve]", "[serve]\ntools = [\"get_node\"]", 1),
+        false => format!("{existing}\n[serve]\ntools = [\"get_node\"]\n"),
+    };
+    std::fs::write(&config, with_key).unwrap();
+
+    let mut configured = McpClient::spawn(repo.path());
+    assert_eq!(configured.initialize()["tools"], json!(["get_node"]));
+    assert_eq!(listed_names(&mut configured), ["get_node"]);
+
+    let mut flagged = McpClient::spawn_with(repo.path(), &["--tools", "retrieve"]);
+    assert_eq!(flagged.initialize()["tools"], json!(["retrieve"]));
+    assert_eq!(listed_names(&mut flagged), ["retrieve"]);
+}
+
+/// A name that is not a canonical tool refuses the server at the command, naming the name, and
+/// `--tools` beside `--profile` is refused, because a profile's tools replace the canonical ones.
+#[test]
+fn tools_refuses_an_unknown_name_and_a_profile() {
+    let repo = stage_corpus("corpus");
+    let run = |args: &[&str]| {
+        let out = crate::common::yidam()
+            .args(["serve", "--mcp"])
+            .args(args)
+            .current_dir(repo.path())
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} started");
+        String::from_utf8_lossy(&out.stderr).to_string()
+    };
+    let unknown = run(&["--tools", "retrieve,search"]);
+    assert!(
+        unknown.contains("`search`, which is not a canonical tool"),
+        "{unknown}"
+    );
+    let empty = run(&["--tools", ","]);
+    assert!(empty.contains("names no tool"), "{empty}");
+    let both = run(&[
+        "--tools",
+        "retrieve",
+        "--profile",
+        "openai",
+        "--public-base",
+        BASE,
+    ]);
+    assert!(both.contains("cannot be used with"), "{both}");
 }

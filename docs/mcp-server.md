@@ -123,6 +123,9 @@ the project's git toplevel. The rest of the environment reaches the server uncha
 `FASTEMBED_CACHE_DIR` and the `HF_*` variables need nothing more. The model cache follows the
 corpus root by default.
 
+**A project can be served fewer tools.** Set `YIDAM_SERVE_TOOLS` for it, such as
+`retrieve,get_node,open_questions`. The launcher passes it as [`--tools`](#serving-fewer-tools).
+
 **It refuses to serve a directory that is not a corpus.** A plugin is installed once, and
 Claude Code starts its servers in every project you open. So the launcher checks for `.yidam/`
 before spawning anything. `serve` itself refuses too. The launcher says it in the plugin's
@@ -419,6 +422,32 @@ write tool is listed. A write would have no branch to land on. No flag turns tha
 
 The commit and the domain come from the bundle's manifest. `initialize` reports the commit the
 bundle was made at, not an unknown one.
+
+### Serving fewer tools
+
+A client is sent every tool definition with every request. A tool it never calls still costs tokens
+on each one. `--tools` serves only the canonical tools it names:
+
+```sh
+yidam serve --mcp --tools retrieve,get_node,open_questions
+```
+
+The same list can live in the corpus, as [`[serve] tools`](configuration.md#serve-tools). The flag
+overrides it for one run. The plugin's launcher passes `YIDAM_SERVE_TOOLS` as `--tools`. Set it for
+a project that reads a shared corpus, so its sessions are served the small list.
+
+| Repository | Tools |
+|---|---|
+| Consults a corpus | `retrieve`, `get_node`, `open_questions` |
+| Maintains one | those, plus `check_subject`, `licensed_edges` and `claim_tags` |
+
+Add `covers` or `claims` to the first list where an agent asks what the corpus can answer. An
+authoring repository with `act` declared adds `propose` and `doubt`.
+
+**Every other canonical tool refuses** with `not-in-profile`, as it does under a profile. The
+handshake lists the served tools as `capabilities.yidam.tools`. Its `instructions` end with a
+sentence naming them. A named tool whose tier is false is still refused with
+`capability-not-supported`. A name that is not a canonical tool refuses the server at startup.
 
 ### As two tools, for ChatGPT deep research
 
@@ -925,7 +954,7 @@ tool-not-found errors:
  "retrieve": {"vector": false, "reason": "no_index"},
  "graph": true, "ontology": true, "dependencies": false,
  "phases": false, "sangha": false, "act": false, "sources": false,
- "resources": true, "profile": null}
+ "resources": true, "profile": null, "tools": null}
 ```
 
 `corpus` is the banner, in the protocol (contract 0.13.0). Every other key here says what this
@@ -970,6 +999,11 @@ passage, since `get_node` cannot open it.
 colon. The contract's top-level `refusals` map lists each one with its meaning. A client
 branches on the code and shows the words after it. A tool name the server lacks is
 `unknown-tool`, and a source pack that cannot answer is `source-failed`.
+
+**`tools` lists what this server was started to serve** (contract 0.57.0). It is null when it
+serves every tool its tiers back. Otherwise it holds the names from
+[`--tools`](#serving-fewer-tools) or `[serve] tools`. A canonical tool missing from it refuses with
+`not-in-profile`.
 
 **`list_nodes` answers a page** (contract 0.55.0). It returns `limit` nodes (default 50) from
 `offset`, in corpus order. `total` counts every match, and `next_offset` starts the next page or

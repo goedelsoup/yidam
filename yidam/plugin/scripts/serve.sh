@@ -115,4 +115,11 @@ else
         "  Already installed somewhere else? Set YIDAM_BIN to its path."
 fi
 
+# A non-empty `YIDAM_SERVE_TOOLS` narrows what this session is served, as `--tools` (#2442).
+# A client is sent every tool definition with every request, so a project that only consults
+# a corpus pays on each one for the authoring tools it never calls. It is the session's
+# choice, not the corpus's: `[serve] tools` would narrow every project a shared corpus serves.
+if [ -n "${YIDAM_SERVE_TOOLS:-}" ]; then
+    exec "$bin" serve --mcp --tools "$YIDAM_SERVE_TOOLS" "$@"
+fi
 exec "$bin" serve --mcp "$@"

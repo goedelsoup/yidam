@@ -632,6 +632,191 @@
           }
         }
       }
+    },
+    "intersect_diff_seat": {
+      "type": "object",
+      "required": [
+        "seat",
+        "moved"
+      ],
+      "description": "`intersect diff` only. One seat of the binding, read at both commits (RFC-0085 §2): the binding file itself, the subject, and each layer in the binding's order.",
+      "properties": {
+        "seat": {
+          "type": "string",
+          "enum": [
+            "binding",
+            "subject",
+            "layer"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "A layer's name. Absent for the binding and the subject."
+        },
+        "corpus": {
+          "type": "string",
+          "description": "`.` for the host's own corpus, otherwise the dependency's name. Absent for the binding."
+        },
+        "role": {
+          "type": "string",
+          "description": "A layer's role. Absent for the binding and the subject."
+        },
+        "moved": {
+          "type": "boolean",
+          "description": "Whether the seat differs between the two commits: the binding's bytes; for a local seat the host's corpus, and a local layer's role files with it; for a dependency seat its pin. The first version refuses a dependency seat whose pin moved, so it reports none."
+        },
+        "pin": {
+          "type": "object",
+          "required": [
+            "base",
+            "head"
+          ],
+          "description": "A dependency seat's pin at each commit, as each commit's tonpa.lock names it: the locked commit of a pinned path, or the sha256 of a fetched bundle. Absent for a local seat, which is read at the commit itself.",
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "head": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "intersect_diff_layer": {
+      "type": "object",
+      "required": [
+        "name",
+        "nodes"
+      ],
+      "description": "`intersect diff` only. One layer's change, seen through its binding, in the binding's order.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The layer's name, as `seats[].name` gives it."
+        },
+        "nodes": {
+          "$ref": "#/$defs/intersect_diff_nodes"
+        }
+      }
+    },
+    "intersect_diff_nodes": {
+      "type": "object",
+      "required": [
+        "entered",
+        "left",
+        "moved",
+        "carried",
+        "unresolved_moves"
+      ],
+      "description": "The subject nodes the layer binds at each commit, joined on identity (RFC-0085 §3): a node is the same node at both when its `class/name` is, or when its `moved-from:` resolves to a node that was at `base` and is not at `head`, and no other node claims it. A node is bound at a commit when its class is one the layer binds there.",
+      "properties": {
+        "entered": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "node",
+              "reason"
+            ],
+            "properties": {
+              "node": {
+                "type": "string",
+                "description": "`class/name` at `head`."
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "added",
+                  "bound"
+                ],
+                "description": "`added`: no node at `base` is this node. `bound`: it was a node at `base`, of a class the layer did not bind there."
+              }
+            }
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "node",
+              "reason"
+            ],
+            "properties": {
+              "node": {
+                "type": "string",
+                "description": "`class/name` at `base`."
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "removed",
+                  "unbound"
+                ],
+                "description": "`removed`: no node at `head` is this node. `unbound`: it is a node at `head`, of a class the layer does not bind there."
+              }
+            }
+          }
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to"
+            ],
+            "description": "A node bound at both commits under two paths: a resolved move.",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "`class/name` at `base`."
+              },
+              "to": {
+                "type": "string",
+                "description": "`class/name` at `head`."
+              }
+            }
+          }
+        },
+        "carried": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Nodes bound at both commits under one path."
+        },
+        "unresolved_moves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "node",
+              "moved_from",
+              "reason"
+            ],
+            "description": "A `moved-from:` on a node that entered this layer and pairs nothing. The node is listed under `entered` as well.",
+            "properties": {
+              "node": {
+                "type": "string",
+                "description": "`class/name` at `head` of the node carrying the line."
+              },
+              "moved_from": {
+                "type": "string",
+                "description": "The `class/name` the line resolves to."
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "not-at-base",
+                  "still-at-head",
+                  "claimed-twice"
+                ],
+                "description": "`not-at-base`: the named node is not at `base`, which a move of two hops inside the range also gives. `still-at-head`: the named node is still at `head`, so this is a copy. `claimed-twice`: another node that entered names it too."
+              }
+            }
+          }
+        }
+      }
     }
   },
   "properties": {
@@ -981,7 +1166,7 @@
     },
     "head": {
       "type": "string",
-      "description": "`propose` only. The commit the proposals were drafted against and built on."
+      "description": "`propose`: the commit the proposals were drafted against and built on. `intersect diff`: the commit `head` resolved to."
     },
     "proposals": {
       "type": "array",
@@ -2377,14 +2562,32 @@
     },
     "intersection": {
       "type": "string",
-      "description": "`intersect run` only. The binding's name: `.yidam/intersections/<name>.toml`."
+      "description": "`intersect run` and `intersect diff`. The binding's name: `.yidam/intersections/<name>.toml`."
+    },
+    "base": {
+      "type": "string",
+      "description": "`intersect diff` only. The commit `base` resolved to."
+    },
+    "seats": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_diff_seat"
+      },
+      "description": "`intersect diff` only."
     },
     "layers": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/intersect_layer"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/intersect_layer"
+          },
+          {
+            "$ref": "#/$defs/intersect_diff_layer"
+          }
+        ]
       },
-      "description": "`intersect run` only."
+      "description": "Two commands, two shapes, told apart by their required fields: `intersect run`'s layer carries `corpus`, `role`, `pin` and `files`, and `intersect diff`'s carries `nodes`."
     },
     "norms": {
       "type": "array",

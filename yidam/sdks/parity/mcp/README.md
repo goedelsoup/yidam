@@ -50,7 +50,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
     "retrieve": { "vector": false, "reason": "no_index" },
     "graph": true, "ontology": true, "dependencies": true,
     "phases": false, "sangha": false, "act": false, "sources": false,
-    "resources": true, "profile": null
+    "resources": true, "profile": null, "tools": null
   }
 }
 ```

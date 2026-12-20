@@ -1086,6 +1086,21 @@ pub struct ServeConfig {
     /// ```
     #[serde(default)]
     pub offline_sources: bool,
+    /// The canonical tools a server started against this corpus serves, or every tool its
+    /// tiers back when absent (#2442).
+    ///
+    /// **For a repository that only consults a corpus.** A client is sent every tool
+    /// definition with every request, so a tool it never calls is paid for on each one. Every
+    /// other canonical tool refuses with `not-in-profile`, and `capabilities.yidam.tools` lists
+    /// these. It narrows and never widens: a named tool whose tier is not backed is still
+    /// refused. `serve --mcp --tools` overrides it for one run, and a profile ignores it.
+    ///
+    /// ```toml
+    /// [serve]
+    /// tools = ["retrieve", "get_node", "open_questions"]
+    /// ```
+    #[serde(default)]
+    pub tools: Option<Vec<String>>,
     /// `[serve.oauth]`: what this corpus says about the people an OAuth subject names (#427).
     ///
     /// Only the corpus half. The identity provider a deployment trusts — its issuer, its keys,

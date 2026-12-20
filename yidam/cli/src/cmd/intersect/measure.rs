@@ -24,7 +24,6 @@
 //! runs it.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use serde_json::Value as Json;
 
@@ -42,7 +41,12 @@ pub(super) struct Measure {
 /// A bare file name ending `.glu`, for the reason a judge's is bare: a role does not reach
 /// outside its own directory for a rule. A missing file is a load error in every build, so a
 /// light build and a full one agree on which roles load.
-pub(super) fn load(dir: &Path, role: &str, norm: &str, name: &str) -> anyhow::Result<Measure> {
+pub(super) fn load(
+    files: &super::RoleFiles,
+    role: &str,
+    norm: &str,
+    name: &str,
+) -> anyhow::Result<Measure> {
     let bare = !name.contains('/') && !name.contains('\\') && name != ".." && name != ".";
     if !bare || !name.ends_with(".glu") {
         anyhow::bail!(
@@ -50,7 +54,7 @@ pub(super) fn load(dir: &Path, role: &str, norm: &str, name: &str) -> anyhow::Re
              `.glu` script beside role.toml, not a path"
         );
     }
-    match RuleFile::read(dir, role, name)? {
+    match RuleFile::read(files, role, name)? {
         Some(script) => Ok(Measure { script }),
         None => anyhow::bail!(
             "norm `{norm}` of role `{role}` is measured by `{name}`, and \

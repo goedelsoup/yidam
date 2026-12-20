@@ -78,6 +78,11 @@ pub(crate) struct ServerState {
     /// Decided once, at startup, from `--profile` and the public base, like `act`; a reload
     /// re-reads the corpus and keeps it.
     pub profile: Option<profile::Profile>,
+    /// The canonical tools this server was started to serve, in the contract's order, or `None`
+    /// for every tool its tiers back (#2442): `--tools`, or `[serve] tools`.
+    ///
+    /// Decided once, at startup, like `profile`; a reload keeps it.
+    pub tools: Option<Vec<String>>,
     /// The operational record of what this server was asked, or `None` where the corpus
     /// declared none — [`record`].
     ///
@@ -318,10 +323,12 @@ impl ServerState {
         // re-reads the corpus, not the permission. `serve_mcp_http` withholds `act` off
         // loopback after `load`, and a reload that re-derived it would grant it back.
         let (act, withheld, profile) = (self.act, self.act_withheld.take(), self.profile.take());
+        let tools = self.tools.take();
         *self = Self::load(&self.root.clone())?;
         self.act = act;
         self.act_withheld = withheld;
         self.profile = profile;
+        self.tools = tools;
         Ok(())
     }
 
@@ -451,6 +458,7 @@ impl ServerState {
             act,
             act_withheld,
             profile: None,
+            tools: None,
             record,
             domain: model.provenance.domain,
             commit: model.provenance.commit,
@@ -839,6 +847,13 @@ fn banner(state: &ServerState) {
             profile.base
         );
     }
+    if let Some(tools) = &state.tools {
+        eprintln!(
+            "tools: {} only — `tools/list` serves no other, and every other canonical tool \
+             refuses with `not-in-profile`",
+            profile::names_sentence(tools)
+        );
+    }
     if let Some(why) = &state.act_withheld {
         eprintln!("act: WITHHELD — {why} Only the read tools are served.");
     }
@@ -900,9 +915,11 @@ pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()>
     let root = resolve_root(root)?;
     // Before the corpus, for `act_declared`'s reason: a refusal belongs at the command.
     let config = crate::config::Config::at(&root);
+    let tools = profile::served_tools(&root, &config, profile.name, profile.tools)?;
     let profile = profile::declared(&root, &config, profile.name, profile.public_base)?;
     let mut state = ServerState::load(&root)?;
     adopt_profile(&mut state, profile);
+    state.tools = tools;
     banner(&state);
     eprintln!("serving MCP over stdio");
 
@@ -967,6 +984,7 @@ pub fn serve_mcp_http(
     // The profile before `act`: a corpus declaring `act = true` under a read-only profile is
     // refused for the profile's reason, which is the one that names both settings.
     let config = crate::config::Config::at(&root);
+    let tools = profile::served_tools(&root, &config, profile.name, profile.tools)?;
     let profile = profile::declared(&root, &config, profile.name, profile.public_base)?;
     let act = act_declared(&root, &config, Some(bind), auth.oauth().is_some())?;
     let identity = unpacked
@@ -978,6 +996,7 @@ pub fn serve_mcp_http(
         state.act = act.act;
         state.act_withheld = act.withheld.clone();
         adopt_profile(&mut state, profile.clone());
+        state.tools = tools.clone();
         // What the bundle says it is, over what scratch says — see [`bundle`].
         if let Some((commit, domain)) = identity {
             state.commit = commit.unwrap_or(state.commit);
@@ -1026,12 +1045,13 @@ pub fn serve_mcp_http(
     served
 }
 
-/// What `--profile` and `--public-base` asked for, before [`profile::declared`] has read the
-/// configuration and decided.
+/// What `--profile`, `--public-base` and `--tools` asked for, before [`profile::declared`] and
+/// [`profile::served_tools`] have read the configuration and decided.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ProfileRequest<'a> {
     pub name: Option<profile::ProfileName>,
     pub public_base: Option<&'a str>,
+    pub tools: Option<&'a [String]>,
 }
 
 /// Put a decided profile on a loaded state. A corpus that asked for `act` conditionally has it
@@ -1193,8 +1213,8 @@ fn handle_as(
                 // contract rather than written here, so the one test that holds the contract's
                 // tool names holds the names this string uses.
                 "instructions": match &state.profile {
-                    Some(profile) => profile::instructions(profile),
-                    None => tools::instructions(),
+                    Some(profile) => profile::instructions(profile).to_string(),
+                    None => tools::instructions_served(state),
                 },
             }))
         }
@@ -1256,6 +1276,19 @@ pub struct ServeArgs {
     /// `http://localhost:8787` is accepted, so a tunnel or a local test needs no deployment.
     #[arg(long, value_name = "URL", requires = "profile")]
     public_base: Option<String>,
+    /// Serve only these canonical tools, comma-separated, for this run (#2442).
+    ///
+    /// Every other canonical tool refuses with `not-in-profile`, and the handshake lists the
+    /// ones served. Overrides `[serve] tools` in `.yidam/config.toml`. A consulting repository
+    /// needs only `retrieve,get_node,open_questions`.
+    #[arg(
+        long,
+        value_name = "NAMES",
+        value_delimiter = ',',
+        requires = "mcp",
+        conflicts_with = "profile"
+    )]
+    tools: Option<Vec<String>>,
     /// Serve MCP over HTTP instead of stdio — the remote agent surface (#423).
     ///
     /// Every platform that reaches a corpus by URL needs this; none of them can spawn a
@@ -1380,6 +1413,7 @@ impl ServeArgs {
         let profile = ProfileRequest {
             name: self.profile,
             public_base: self.public_base.as_deref(),
+            tools: self.tools.as_deref(),
         };
         match transport {
             Transport::Lsp => crate::cmd::serve_lsp(root),
@@ -1549,6 +1583,7 @@ mod tests {
             act: false,
             act_withheld: None,
             profile: None,
+            tools: None,
             // Recording nothing, which is every server that has not written the key. What a
             // record holds is exercised against a real repository in `tests/suite/mcp_serve.rs`, where
             // the lines it appends can be read back — a hand-built snapshot has no root to

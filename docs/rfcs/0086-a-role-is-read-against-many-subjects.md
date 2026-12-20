@@ -94,10 +94,10 @@ values. It runs no rule, so it gives no verdict and no quantity.
 paper the same way, and the two that do spell it `submission` did not agree to.
 
 `intersect` already has what the question needs. Its
-[`translate`](../../yidam/cli/src/cmd/intersect.rs#L1180) binds a count through a layer's
+[`translate`](../../yidam/cli/src/cmd/intersect.rs#L1279) binds a count through a layer's
 relationships:
 *"A degree predicate names a relationship, so it is bound the way a hop is"*
-([`intersect.rs:1235`](../../yidam/cli/src/cmd/intersect.rs#L1235)). So
+([`intersect.rs:1334`](../../yidam/cli/src/cmd/intersect.rs#L1334)). So
 `paper[#reviewed_by<3]` is a `selects` a role can carry today. What is missing is a way to
 ask it of ten subjects in one run and get one table back.
 
@@ -235,7 +235,7 @@ report.
 
 A seat's three maps are a layer's three maps (RFC-0079 §3), with nothing added and nothing
 removed. In the code they are the fields of
-[`LayerDecl`](../../yidam/cli/src/cmd/intersect.rs#L230):
+[`LayerDecl`](../../yidam/cli/src/cmd/intersect.rs#L250):
 
 - `classes` gives each role class a set of the seat's classes.
 - `properties` gives a role property its name in the seat, per pair of role class and seat
@@ -265,7 +265,7 @@ Three things are refused when the file is loaded, each with a message that names
 - A seat whose corpus is the template's corpus. RFC-0079 refuses the same for a layer and its
   subject:
   *"are read against another corpus"*
-  ([`intersect.rs:1801`](../../yidam/cli/src/cmd/intersect.rs#L1801)).
+  ([`intersect.rs:1926`](../../yidam/cli/src/cmd/intersect.rs#L1926)).
 - Two seats with one name.
 - A seat with no `classes` at all, which could be asked nothing.
 
@@ -277,7 +277,7 @@ role twice, through two sets of maps. §7 uses this in a test.
 A collation over `k` seats is `k` RFC-0079 evaluations. Each is the evaluation `intersect run`
 would make of a binding whose subject is that seat's corpus and whose one layer is the
 template with that seat's maps. It goes through the function `run` uses,
-[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L1760), or through what that
+[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L1859), or through what that
 function is split into.
 
 Everything about one evaluation is RFC-0079's and is not restated here: how a `selects` is
@@ -499,9 +499,9 @@ optional, because an id does not say where it is from: `submission/0417` is a no
 name one node. Neither does alone.
 
 **A cell is `intersect run`'s norm row.** It has that row's fields
-([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1335)), with `seat` where that row has
+([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1434)), with `seat` where that row has
 `layer`, and `counts` added. A gap is RFC-0079's gap
-([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1411)) with `seat` where that one has `layer`.
+([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1510)) with `seat` where that one has `layer`.
 A tool that reads one report can read the other's rows.
 
 **Every norm has a cell for every seat.** A cell that was withheld says which of the two
