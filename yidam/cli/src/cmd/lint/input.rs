@@ -379,7 +379,9 @@ impl<'a> Input<'a> {
         self.catalog_ages.get_or_init(|| {
             ttl::ages(
                 self.sources(),
-                &ttl::committed_dates(self.root, self.corpus.catalog_dir()),
+                self.opts
+                    .history
+                    .dates(self.root, self.corpus.catalog_dir()),
                 self.config().catalog.ttl_days,
                 &super::today_iso(),
             )

@@ -129,6 +129,9 @@ pub struct Options {
     pub init_baseline: bool,
     /// Output format. `text` is what this command has always printed.
     pub format: crate::report::Format,
+    /// The catalog's commit history, shared with whoever else in this run dates the catalog.
+    /// A clone shares it. `Default` is a handle nobody else holds.
+    pub history: std::sync::Arc<ttl::History>,
 }
 
 /// Run every check against the repository at `root`.

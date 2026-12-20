@@ -427,11 +427,17 @@ fn in_flight(rows: &[crate::cmd::phases::PhaseRow]) -> Vec<InFlight> {
 ///
 /// `graph-check` has no ratchet and needs none: it gates on `passed`, and every issue it
 /// lists is one.
-fn blocked(root: &Path) -> (Vec<Blocked>, Vec<Finding>) {
+fn blocked(
+    root: &Path,
+    history: &std::sync::Arc<crate::cmd::lint::ttl::History>,
+) -> (Vec<Blocked>, Vec<Finding>) {
     let mut out = Vec::new();
     let mut findings = Vec::new();
 
-    let opts = crate::cmd::lint::Options::default();
+    let opts = crate::cmd::lint::Options {
+        history: history.clone(),
+        ..Default::default()
+    };
     let checks = crate::cmd::lint::run_checks(root, &opts);
     // `lint`'s own gate, so the two cannot disagree about one baseline (#1613). A baseline
     // that does not parse fails `yidam lint`, so it blocks here too. Reading it as an empty
@@ -682,6 +688,8 @@ pub(crate) fn read_cycle_with(
     // dependency as introduced, and a round would record findings the corpus does not have.
     crate::cmd::lint::refuse_unloadable(root, &config)?;
     let phases = crate::cmd::phases::collect_phases(root).unwrap_or_default();
+    // One `git log` over the catalog for the `due` half and the lint half both (#2256).
+    let history = std::sync::Arc::<crate::cmd::lint::ttl::History>::default();
     let owed = crate::cmd::due::read_clocks_with_phases(
         root,
         cfg,
@@ -689,11 +697,12 @@ pub(crate) fn read_cycle_with(
         &crate::env::Env::process(),
         &phases,
         origin,
+        &history,
     )?;
     let due = owed.iter().filter(|c| c.state == State::Due).count();
     let (stale_steps, stale_steps_unread) = stale_steps(root);
     let in_flight = in_flight(&phases);
-    let (blocked, findings) = blocked(root);
+    let (blocked, findings) = blocked(root, &history);
     let practice = Practice::read(root);
     let next = next_acts(&blocked, &owed, &stale_steps, &in_flight, &practice);
 

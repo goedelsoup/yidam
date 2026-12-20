@@ -36,6 +36,7 @@ mod catalog_diff_args;
 mod catalog_extract;
 mod catalog_extract_members;
 mod catalog_fetch;
+mod catalog_history;
 mod class_derivation;
 mod class_of_a_nested_node;
 mod claude_plugin;
