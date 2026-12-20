@@ -86,6 +86,7 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
         &["HEAD~1", "--format", "json"],
         Tell::Envelope,
     ),
+    ("claims", &["--format", "json"], Tell::Envelope),
     ("cohort", &[CORPUS, "--format", "json"], Tell::Envelope),
     ("count", &["concept", "--format", "json"], Tell::Envelope),
     ("covers", &["low-flow", "--format", "json"], Tell::Envelope),
@@ -193,6 +194,11 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     // with no corpus it refuses before serving, which is the behaviour quickstart §5 promises
     // a client configured to launch it from the wrong place.
     ("serve", &["--mcp"], Tell::Names),
+    (
+        "show",
+        &["concept/low-flow", "--format", "json"],
+        Tell::Envelope,
+    ),
     ("signal", &["finding/x", "share"], Tell::Names),
     ("skills-index", &[], Tell::Stale(".yidam/skills/README.md")),
     ("source", &["check", "--format", "json"], Tell::Envelope),

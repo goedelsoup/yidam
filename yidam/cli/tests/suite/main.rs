@@ -130,6 +130,7 @@ mod schema_ownership;
 mod score_range;
 mod serve_http;
 mod session_journeys;
+mod show_cli;
 mod signal;
 mod source_add;
 mod source_check;

@@ -189,6 +189,10 @@ pub const GROUPS: &[Group] = &[
         commands: &[
             r("graph").short(),
             r("neighbors"),
+            // Beside `neighbors`: each prints one known node's part of the graph. These two are
+            // the shell's `get_node` and `claims` (#2443) — the read an agent did with `cat`.
+            r("show"),
+            r("claims"),
             // Before `query` because it is the one a reader reaches for first: `retrieve`
             // finds where a subject is written about, and `query` walks from there. It had
             // no terminal route at all until #835 — the tool an agent uses before it knows
