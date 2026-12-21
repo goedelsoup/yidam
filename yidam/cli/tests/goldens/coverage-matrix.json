@@ -11,7 +11,7 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 186,
+    "covered": 192,
     "of": 648,
     "rows": [
       {
@@ -148,7 +148,7 @@
       },
       {
         "name": "init",
-        "cells": "x-----x-x"
+        "cells": "xxxxxxxxx"
       },
       {
         "name": "intersect",
