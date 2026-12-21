@@ -96,8 +96,8 @@ const fn renamed_from(mut v: Var, old: &'static str) -> Var {
 
 // --- Names renamed in cli/v0.32.0 (#2247) ---
 //
-// Each old name is still read, with a warning on stderr, and is set beside the new one on a
-// child. Both stop in cli/v0.33.0. One place per name, so a gate can find them.
+// Each old name is read with a warning, and reaches a child beside the new one (the cache when
+// `pass_env` names either). Both stop in cli/v0.33.0. One place per name, so a gate can find them.
 
 /// [`CACHE_DIR`]'s name before cli/v0.32.0.
 pub const OLD_VAULT_CACHE: &str = "YIDAM_VAULT_CACHE";
