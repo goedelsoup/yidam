@@ -413,6 +413,53 @@ pub fn materialize(
     })
 }
 
+/// Hold the sibling at `locked`'s commit to `locked`, as [`materialize`] holds a commit to the
+/// entry already locked for it, and return its roles. Writes nothing: what reads a pin in
+/// place of its installed copy (RFC-0085 §2, a seat read at two pins) reads it from here.
+///
+/// The corpus digest, each role's digest when the entry hashes roles, and the export's hash
+/// when the entry locked one, each against the bytes at the commit.
+pub fn verify_at(name: &str, sibling: &Path, locked: &LockedPackage) -> Result<RoleTrees> {
+    let Some(sha) = locked.rev.as_deref() else {
+        bail!("{name} is not a pinned path dependency: its tonpa.lock entry names no rev");
+    };
+    let digest = crate::deps::tree_digest(&read_corpus_at(sibling, sha)?);
+    if digest != locked.sha256 {
+        bail!(
+            "{name} at {sha} does not match tonpa.lock\n  expected: {}\n  got:      {digest}",
+            locked.sha256
+        );
+    }
+    let roles = read_roles_at(sibling, sha)?;
+    if !locked.roles.is_empty() {
+        let got: std::collections::BTreeMap<String, String> = roles
+            .iter()
+            .map(|(role, files)| (role.clone(), crate::deps::tree_digest(files)))
+            .collect();
+        for role in locked.roles.keys().chain(got.keys()) {
+            let (want, got) = (locked.roles.get(role), got.get(role));
+            if want != got {
+                bail!(
+                    "{name}'s role {role} at {sha} does not match tonpa.lock\n  expected: {}\n  \
+                     got:      {}",
+                    want.map_or("no such role", String::as_str),
+                    got.map_or("no such role", String::as_str)
+                );
+            }
+        }
+    }
+    if let (Some(path), Some(want)) = (&locked.export, &locked.export_sha256) {
+        let hash = crate::deps::sha256_hex(&read_export_at(sibling, sha, path)?);
+        if hash != *want {
+            bail!(
+                "{name}'s export {path} at {sha} does not match tonpa.lock\n  expected: \
+                 {want}\n  got:      {hash}"
+            );
+        }
+    }
+    Ok(roles)
+}
+
 /// Write `files` under `dir`, refusing a path that would land outside it.
 fn write_tree(
     dir: &Path,

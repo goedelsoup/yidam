@@ -11,9 +11,11 @@
 //! each norm's transitions, the gaps and the failures (Phase 3, #2340). Bound links and
 //! values (#2341) are read in `links`, on [`LayerChange`].
 //!
-//! **Dependency seats are held still.** A seat whose pin differs between the two states is
-//! refused by name: reading it means a copy of the dependency at each pin, and one is
-//! installed (Phase 6, #2343). A live path seat is refused as `--land` refuses one.
+//! **A dependency seat is read at each state's pin.** The installed copy serves a state whose
+//! lock pins it. A pinned path seat it does not serve is read at its sibling, at the rev that
+//! state's lock names, held to that lock (Phase 6, #2343), so a seat whose pin moved is read
+//! at both pins and listed as `moved`. A fetched bundle it does not serve is refused, naming
+//! the archive that is missing. A live path seat is refused as `--land` refuses one.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -152,9 +154,9 @@ pub(crate) fn diff(root: &Path, name: &str, range: &str) -> Result<DiffReport> {
     let mut base = State::read(root, name, at::resolve(root, base_rev)?, &mut blobs)?;
     let mut head = State::read(root, name, at::resolve(root, head_rev)?, &mut blobs)?;
     require_same_seats(&base, &head)?;
-    let pins = hold_dependencies(&base, &head)?;
-    base.open_dependencies(root)?;
-    head.open_dependencies(root)?;
+    let pins = pins(&base, &head)?;
+    base.open_dependencies(root, &mut blobs)?;
+    head.open_dependencies(root, &mut blobs)?;
 
     let seats = seat_rows(&base, &head, &pins);
     let (Some(at_base), Some(at_head)) = (
@@ -324,29 +326,16 @@ fn require_same_seats(base: &State, head: &State) -> Result<()> {
     Ok(())
 }
 
-/// Each dependency seat's pin at both states, by corpus. A seat whose pin differs is refused
-/// by name (RFC-0085 §2), as is a live path seat at either state.
-fn hold_dependencies(base: &State, head: &State) -> Result<BTreeMap<String, PinPair>> {
+/// Each dependency seat's pin at both states, by corpus. A live path seat at either state,
+/// and a seat a lock does not name, is refused by name (RFC-0085 §2).
+fn pins(base: &State, head: &State) -> Result<BTreeMap<String, PinPair>> {
     let mut pins = BTreeMap::new();
     for (kind, name, _) in base.dependency_seats() {
-        let at_base = base.locked(kind, name)?.pin().to_string();
-        let at_head = head.locked(kind, name)?.pin().to_string();
-        if at_base != at_head {
-            bail!(
-                "the {} `{name}` is pinned at {at_base} at {} and at {at_head} at {}: a \
-                 dependency seat that moved is read at each pin, and the first version holds \
-                 every dependency seat still (RFC-0085 §2). Reading a moved seat is a later \
-                 phase (#2343); diff a range over which `{name}`'s pin does not move",
-                kind.as_str(),
-                base.short(),
-                head.short()
-            );
-        }
         pins.insert(
             name.to_string(),
             PinPair {
-                base: at_base,
-                head: at_head,
+                base: base.locked(kind, name)?.pin().to_string(),
+                head: head.locked(kind, name)?.pin().to_string(),
             },
         );
     }
@@ -357,7 +346,7 @@ fn hold_dependencies(base: &State, head: &State) -> Result<BTreeMap<String, PinP
 ///
 /// The binding moved when its bytes did. A local seat moved when anything it rests on did:
 /// the host's corpus, and for a local layer its role's files too. A dependency seat moved
-/// when its pin did, which the first version refuses before this is reached.
+/// when its pin did.
 fn seat_rows(base: &State, head: &State, pins: &BTreeMap<String, PinPair>) -> Vec<SeatRow> {
     let local_moved = |prefixes: &[&str]| base.local_under(prefixes) != head.local_under(prefixes);
     let seat = |seat: &'static str, name: Option<&str>, corpus: &str, role: Option<&str>| {

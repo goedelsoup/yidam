@@ -154,20 +154,30 @@ working tree:
 follow that rule today, so a host below the git top level reads an empty corpus at a past
 commit (#2338). Phase 2 depends on that being fixed.
 
-**A dependency seat is held still in the first version.** The code that builds a past graph
-says why a dependency is harder:
+**A dependency seat is read at the pin each state's lock names.** The code that builds a past
+graph says why a dependency is harder:
 *"A dependency's state at a past commit is not reconstructible from here"*
 ([`at.rs:411`](../../yidam/cli/src/cmd/query/at.rs#L411)), because the host has
 *"whatever bundle is unpacked now, and a bundle carries no history"*
-([`at.rs:412-413`](../../yidam/cli/src/cmd/query/at.rs#L412-L413)). So in Phases 2 to 5 a
-dependency seat is served by the installed copy, and only when
-[`verify_installed`](../../yidam/cli/src/deps.rs#L662) says it is the copy that state's lock
-pins. A dependency seat whose pin differs between `base` and `head` is refused by name. The
-message says that a moved dependency seat is Phase 6.
+([`at.rs:412-413`](../../yidam/cli/src/cmd/query/at.rs#L412-L413)). So a dependency seat is
+served by the installed copy when [`verify_installed`](../../yidam/cli/src/deps.rs#L662) says
+it is the copy that state's lock pins. Phases 2 to 5 stopped there, and refused a seat whose
+pin differs between `base` and `head`.
 
-This covers the case #2127 describes. The host is the standing state's owner, the pull
-request is a commit of the host, and the rules are a dependency the pull request does not
-move. Phase 6 covers the other case, where the rules are what changed.
+Phase 6 reads that seat. A pinned path dependency has a history: its sibling holds every
+commit. A state the installed copy does not serve reads the sibling at the rev its own lock
+names, by tree, as the host's corpus is read at a commit. That read is held to the state's
+own lock entry: the corpus digest, each role's digest, and the export's hash when one was
+locked. Nothing under `.yidam/tonpa/` is written. A fetched bundle has no such history, and
+a bundle pin the installed copy does not serve is refused, naming the archive that is missing
+(open question 6).
+
+The first version covers the case #2127 describes. The host is the standing state's owner, the
+pull request is a commit of the host, and the rules are a dependency the pull request does not
+move. Phase 6 covers the other case, where the rules are what changed. A norm added, removed
+or rewritten between the two pins gives transitions with no change to the subject, and the
+seat listing names the layer as the seat that moved. A subject that is a dependency, moved
+between two pins, is the same reading with the seats swapped.
 
 **A live path seat is refused.** A live path dependency is the sibling's working tree, and
 it has no state at `base`. `intersect run --land` refuses it in these words:
@@ -617,7 +627,7 @@ Each phase is one change with its own tests. Phases 1 to 5 are the first version
 | 3 | #2340 | Transitions: the two evaluations, the join, the three reasons, the exit status and the two planted cases. |
 | 4 | #2341 | The change through the role: links lost and gained, and values. |
 | 5 | #2342 | The reference case: the scratch pair and its commit asserted in the suite, and the walkthrough. The RFC moves to Implemented. |
-| 6 | #2343 | Dependency seats that moved: a pinned path at two revisions, then a bundle at two pins. |
+| 6 | #2343 | Dependency seats that moved: a pinned path read at two revisions, and a bundle at two pins refused by the archive it is missing (open question 6). |
 
 The status follows the two header lines, as RFC-0079's did. This RFC is a Draft while nothing
 its header declares exists. Phase 2 builds the one declared command, and a Draft may declare
@@ -641,15 +651,33 @@ Phases 3 and 4 both depend on Phase 2 and not on each other.
    reports the pair and lets a reader, or a gate over the JSON, decide. A rule form over two
    reducts would need the pair law tested on the rule, and tokens that agree across states
    for the same node, which is the one thing §4 rules out.
-4. **How is a transition attributed when several seats moved?** The first version lists the
-   seats and attributes nothing. Evaluating the intermediate pairs, one seat moved at a
-   time, would attribute it, at the cost of more evaluations and an order to choose.
+4. **How is a transition attributed when several seats moved?** The report lists the seats
+   and attributes nothing, and Phase 6 keeps it so. With the rules able to move, a transition
+   can have two causes, a subject change and a rule change, and the listing says which seats
+   moved. Evaluating the intermediate pairs, one seat moved at a time, would attribute it, at
+   the cost of more evaluations and an order to choose. A reader who wants one cause can diff
+   a range over which one seat moved.
 5. **Should `intersect diff` be able to fail on a newly `violated` row?** Not in the first
    version. It is the natural gate for a pull request, and it is RFC-0079's open question 1
    in a form that is easier to defend: a host would be gating on what its own change did.
    The position is the same config key, absent by default.
-6. **How is a moved bundle pin read?** A bundle carries no history and one copy is installed.
-   Phase 6 decides between the cache, a fetch and a refusal that names what is missing.
+6. **How is a moved bundle pin read?** *Resolved in Phase 6 (#2343): it is refused, and the
+   refusal names what is missing.* A bundle carries no history and one copy is installed. The
+   state the installed copy does not serve is refused with its pin, the lock's commit, and
+   the archive it needs by URL and sha256. The other options were weighed and set aside:
+   - *The cache.* There is none to read. `.yidam/tonpa/<name>/bundle.yiz` is the installed
+     copy's own archive, one per dependency, replaced on every install. A store of past
+     archives would be a new surface with its own eviction rule, for one reader.
+   - *A fetch.* The archive's integrity is checkable against the lock's sha256, so a fetch
+     would be safe. But it would make a read-only comparison of two commits depend on the
+     network, and on a URL that an old lock names and that may no longer serve. §9 says the
+     command writes nothing, and a fetch needs somewhere to put the archive.
+   - *The refusal* costs a reader one step. A pinned path dependency is read at any pin, so a
+     host that wants its rule changes diffed can pin the rules by path. A range over which
+     the bundle pin holds still reads as before.
+
+   A cache can be added later without changing the report: a state served from it reads as
+   one served by the installed copy.
 7. **Should a diff be landed, or run as a cluster step?** §9 says no.
 8. **Can an in-repository live path dependency be read at the host's commit?** When the
    sibling is inside the host's own repository, the host's commit holds the sibling's tree
