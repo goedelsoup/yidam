@@ -25,6 +25,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value as Json};
 
+#[cfg(feature = "calculators-gluon")]
+use super::ParameterRow;
 use super::{class_of, node_id, Direction, Edges, Layer, Node, RoleFile};
 
 /// The two seeds a reduct's tokens are drawn from. The first is the baseline, the second is
@@ -99,9 +101,14 @@ impl Reduct {
     /// arm already reads: a node's `id` is its token, its `class` the role class, and a link's
     /// `resolved` the token it lands on. A label, a description, a link's written target and a
     /// reference are empty, because the reduct holds none. The selection arrives as
-    /// `signals`: one row per selected token, carrying `selected = true`.
+    /// `signals`: one row per selected token, carrying `selected = true` and then each of
+    /// the norm's `parameters` (RFC-0087 §3), an integer as `Int` and a decimal as `Number`.
     #[cfg(feature = "calculators-gluon")]
-    pub fn to_corpus(&self, role: &RoleFile) -> crate::gluon_arm::marshal::Corpus {
+    pub fn to_corpus(
+        &self,
+        role: &RoleFile,
+        parameters: &[ParameterRow],
+    ) -> crate::gluon_arm::marshal::Corpus {
         use crate::gluon_arm::marshal;
         marshal::Corpus {
             nodes: self
@@ -157,10 +164,15 @@ impl Reduct {
                 .iter()
                 .map(|t| marshal::Row {
                     node: t.clone(),
-                    values: vec![marshal::Signal {
-                        name: "selected".to_string(),
+                    values: std::iter::once(marshal::Signal {
+                        name: super::SELECTED.to_string(),
                         value: marshal::Value::Flag(true),
-                    }],
+                    })
+                    .chain(parameters.iter().map(|p| marshal::Signal {
+                        name: p.name.clone(),
+                        value: marshal::signal_read(&p.value),
+                    }))
+                    .collect(),
                 })
                 .collect(),
         }
@@ -543,7 +555,7 @@ mod tests {
 
         for order in [Order::First, Order::Second] {
             let (r, j) = reduct(SEEDS[0], order);
-            let c = r.to_corpus(&role());
+            let c = r.to_corpus(&role(), &[]);
             let nodes = j["nodes"].as_array().expect("nodes");
             assert_eq!(c.nodes.len(), nodes.len());
             for (view, json) in c.nodes.iter().zip(nodes) {
@@ -584,21 +596,49 @@ mod tests {
         }
     }
 
-    /// The selection reaches a measure as `signals`, and as nothing else.
+    /// The selection and the norm's parameters reach a measure as `signals`, and as nothing
+    /// else: each selected token's row carries `selected` and then each parameter, an integer
+    /// as `Int` and a decimal as `Number` (RFC-0087 §3).
     #[cfg(feature = "calculators-gluon")]
     #[test]
-    fn the_signals_a_measure_reads_are_exactly_the_selection() {
+    fn the_signals_a_measure_reads_are_exactly_the_selection_and_the_parameters() {
+        use crate::cmd::intersect::ParameterRow;
         use crate::gluon_arm::marshal::Value;
 
+        let parameters = [
+            ParameterRow {
+                name: "ceiling".to_string(),
+                value: json!(5),
+            },
+            ParameterRow {
+                name: "rate".to_string(),
+                value: json!(1.5),
+            },
+        ];
         let (r, _) = reduct(SEEDS[0], Order::First);
-        let c = r.to_corpus(&role());
-        let rows: Vec<&str> = c.signals.iter().map(|row| row.node.as_str()).collect();
-        assert_eq!(rows, r.selected());
-        assert_eq!(rows, [token(SEEDS[0], "asset/mill")]);
-        for row in &c.signals {
-            assert_eq!(row.values.len(), 1);
-            assert_eq!(row.values[0].name, "selected");
-            assert_eq!(row.values[0].value, Value::Flag(true));
+        for (passed, expected) in [
+            (&parameters[..0], vec![("selected", Value::Flag(true))]),
+            (
+                &parameters[..],
+                vec![
+                    ("selected", Value::Flag(true)),
+                    ("ceiling", Value::Int(5)),
+                    ("rate", Value::Number(1.5)),
+                ],
+            ),
+        ] {
+            let c = r.to_corpus(&role(), passed);
+            let rows: Vec<&str> = c.signals.iter().map(|row| row.node.as_str()).collect();
+            assert_eq!(rows, r.selected());
+            assert_eq!(rows, [token(SEEDS[0], "asset/mill")]);
+            for row in &c.signals {
+                let said: Vec<(&str, Value)> = row
+                    .values
+                    .iter()
+                    .map(|v| (v.name.as_str(), v.value.clone()))
+                    .collect();
+                assert_eq!(said, expected);
+            }
         }
     }
 }

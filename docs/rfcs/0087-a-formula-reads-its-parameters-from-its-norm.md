@@ -1,6 +1,6 @@
 # RFC-0087 — A formula reads its parameters from its norm
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Surface:** `path examples/site-controls`, `path docs/walkthroughs/two-ceilings-over-one-inventory.md`
 - **Track:** I70
 - **Relates to:**
@@ -59,13 +59,13 @@ subject wrote, is a value crosswalk, and that stays where #2116 has it.
 ### A norm cannot hand its script anything
 
 A norm is read for its rule forms and the rest of its node is dropped.
-[`NormsDecl`](../../yidam/cli/src/cmd/intersect.rs#L156-L165) names the properties that are rule
-forms: `selects`, `judges` and `measures`. [`Norm`](../../yidam/cli/src/cmd/intersect.rs#L572-L586)
+[`NormsDecl`](../../yidam/cli/src/cmd/intersect.rs#L156-L169) names the properties that are rule
+forms: `selects`, `judges` and `measures`. [`Norm`](../../yidam/cli/src/cmd/intersect.rs#L582-L599)
 keeps the node's id, its file, its hash, the parsed `selects`, and the two files the other
 forms name. No other property of the node is kept.
 
 What a script is told is written in one place.
-[`to_corpus`](../../yidam/cli/src/cmd/intersect/reduct.rs#L104) builds the script's argument from
+[`to_corpus`](../../yidam/cli/src/cmd/intersect/reduct.rs#L107) builds the script's argument from
 the reduct: the bound nodes, the role's classes, and one signal row per selected token with
 one signal, `selected`. A test holds that to be all of it:
 `the_signals_a_measure_reads_are_exactly_the_selection`.
@@ -80,8 +80,8 @@ number in the norm's prose, where the reader subtracts by hand.
 
 RFC-0079 §10 lets a host bind several rule corpora over one subject and declare, with
 `[[precedence]]`, which it follows where two disagree. That annotation reaches verdicts
-only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L2536-L2538) reads each norm's verdicts
-and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1458-L1464)
+only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L2641-L2643) reads each norm's verdicts
+and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1547-L1553)
 has a node, a name and a value, and no field the annotation could go in.
 
 So a group that allows three assets per owner and a site that allows one give one account
@@ -126,7 +126,7 @@ description = "The most assets one owner may answer for. A count."
 
 Each key under `[norms.parameters]` is a parameter's name, and it is also the name of the
 property that holds it on a norm. An entry has the shape a role class's property already
-has, [`RolePropDecl`](../../yidam/cli/src/cmd/intersect.rs#L178-L182): a `type`, and a
+has, [`RolePropDecl`](../../yidam/cli/src/cmd/intersect.rs#L188-L192): a `type`, and a
 `description` that may be left out.
 
 Two things are load errors, and each message names the parameter:

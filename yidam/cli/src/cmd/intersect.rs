@@ -162,7 +162,17 @@ struct NormsDecl {
     /// The property naming each norm's `measures` script, a `.glu` file beside `role.toml`.
     #[serde(default)]
     measures: Option<String>,
+    /// The parameters a norm may hold, by name: each the name of a property on the norm's
+    /// node, whose value its `measures` script reads beside `selected` (RFC-0087 §1).
+    #[serde(default)]
+    parameters: BTreeMap<String, RolePropDecl>,
 }
+
+/// The one parameter type the first version carries (RFC-0087, open question 2).
+const PARAMETER_TYPE: &str = "number";
+
+/// The signal a script's selection already arrives as, so no parameter may take its name.
+const SELECTED: &str = "selected";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -583,6 +593,9 @@ struct Norm {
     judge: Option<judge::Judge>,
     /// The script that measures what it selects, where the norm names one.
     measure: Option<measure::Measure>,
+    /// The role's declared parameters this norm holds a value for, by name. What its
+    /// `measures` script is passed, and nothing else of the node.
+    parameters: Vec<ParameterRow>,
 }
 
 impl Norm {
@@ -726,6 +739,22 @@ fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
     let file: RoleFile = toml::from_str(&String::from_utf8_lossy(&bytes))
         .with_context(|| format!("{toml_rel} in `{}` does not load", corpus.name))?;
 
+    for (parameter, decl) in &file.norms.parameters {
+        if parameter == SELECTED {
+            bail!(
+                "{toml_rel}: parameter `{SELECTED}` is the signal a measure's selection already \
+                 arrives as; name the parameter something else"
+            );
+        }
+        if decl.r#type != PARAMETER_TYPE {
+            bail!(
+                "{toml_rel}: parameter `{parameter}` is of type `{}`; the first version carries \
+                 numbers only, so a parameter's type is `{PARAMETER_TYPE}`",
+                decl.r#type
+            );
+        }
+    }
+
     for (rel, decl) in &file.relationships {
         for end in [&decl.from, &decl.to] {
             if !file.classes.contains_key(end) {
@@ -846,6 +875,7 @@ fn load_norms(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Norm>>
             },
             None => None,
         };
+        let parameters = norm_parameters(node, &id, role, file)?;
         norms.push(Norm {
             id,
             rel: format!("{}{}", corpus.rel_prefix, node.rel),
@@ -854,10 +884,56 @@ fn load_norms(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Norm>>
             query,
             judge,
             measure,
+            parameters,
         });
     }
     norms.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(norms)
+}
+
+/// The values a norm holds for the role's declared parameters, in the order of their names.
+///
+/// A declared name the node does not carry, or carries as null, is passed nothing. A value
+/// that is not a finite number is a load error in every build, whether or not this one runs
+/// the script. A property the role does not declare is not read at all.
+fn norm_parameters(
+    node: &Node,
+    id: &str,
+    role: &str,
+    file: &RoleFile,
+) -> Result<Vec<ParameterRow>> {
+    let mut out = Vec::new();
+    for name in file.norms.parameters.keys() {
+        let Some(value) = node
+            .inst
+            .properties
+            .as_ref()
+            .and_then(|m| m.get(yidam_core::yaml::Value::String(name.clone())))
+        else {
+            continue;
+        };
+        let number = match value {
+            yidam_core::yaml::Value::Null => continue,
+            yidam_core::yaml::Value::Number(n) => match (n.as_i64(), n.as_f64()) {
+                (Some(i), _) => Some(serde_json::Number::from(i)),
+                (None, Some(f)) => serde_json::Number::from_f64(f),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(number) = number else {
+            bail!(
+                "norm `{id}` of role `{role}` holds a `{name}` that is not a number; the role \
+                 declares `{name}` a parameter of type `{PARAMETER_TYPE}`, and its value is an \
+                 integer or a finite decimal"
+            );
+        };
+        out.push(ParameterRow {
+            name: name.clone(),
+            value: serde_json::Value::Number(number),
+        });
+    }
+    Ok(out)
 }
 
 fn load_fixtures(files: &RoleFiles, role: &str, file: &RoleFile) -> Result<Vec<Fixture>> {
@@ -1439,6 +1515,10 @@ pub struct NormRow {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unasked: Vec<String>,
     pub applies_to: Vec<String>,
+    /// The declared parameters the norm holds, each passed to its `measures` script. Absent
+    /// where it holds none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<ParameterRow>,
     /// One row per selected node, where the norm has a `judges` module and it obeyed the law.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdicts: Option<Vec<VerdictRow>>,
@@ -1451,6 +1531,15 @@ pub struct NormRow {
     /// Why this binary did not evaluate the norm's `measures` script. Not a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub declined: Option<String>,
+}
+
+/// One parameter a norm holds: a property its role declares, and the number it holds
+/// (RFC-0087 §2).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ParameterRow {
+    pub name: String,
+    /// An integer or a finite decimal.
+    pub value: serde_json::Value,
 }
 
 /// One named quantity a `measures` script gives a selected node (RFC-0079 §7).
@@ -1662,6 +1751,9 @@ pub struct FixtureRow {
 #[derive(Debug, Serialize)]
 pub struct RoleNormRow {
     pub norm: String,
+    /// As [`NormRow::parameters`]: what the norm's script is passed over each fixture.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<ParameterRow>,
     pub fixtures: Vec<FixtureRow>,
 }
 
@@ -1800,6 +1892,7 @@ fn evaluate_role(role: &Role) -> RoleRow {
                     let unbound_ids = judge::select(&plan, view);
                     measure::measure(
                         m,
+                        &norm.parameters,
                         &identity,
                         &role.file,
                         judge::Selected {
@@ -1831,6 +1924,7 @@ fn evaluate_role(role: &Role) -> RoleRow {
         }
         norms.push(RoleNormRow {
             norm: norm.id.clone(),
+            parameters: norm.parameters.clone(),
             fixtures,
         });
     }
@@ -2182,6 +2276,7 @@ fn evaluate_layer(
                     alignment: "unaligned",
                     unasked: Vec::new(),
                     applies_to: Vec::new(),
+                    parameters: norm.parameters.clone(),
                     verdicts: None,
                     quantities: None,
                     summary: Vec::new(),
@@ -2249,7 +2344,14 @@ fn evaluate_layer(
                         }
                     }
                     if let Some(m) = &norm.measure {
-                        match measure::measure(m, &layer, &role.file, at, unbound_at) {
+                        match measure::measure(
+                            m,
+                            &norm.parameters,
+                            &layer,
+                            &role.file,
+                            at,
+                            unbound_at,
+                        ) {
                             Ok(outcome) => measure = measured(outcome),
                             Err(refusal) => failures.push(Failure::ruled(
                                 Some(layer.name.clone()),
@@ -2299,6 +2401,7 @@ fn evaluate_layer(
                     },
                     unasked: unasked.into_iter().collect(),
                     applies_to: selected.into_iter().collect(),
+                    parameters: norm.parameters.clone(),
                     verdicts,
                     quantities,
                     summary,
@@ -2718,6 +2821,17 @@ fn print_selected(
     }
 }
 
+/// The parameters a norm holds, on a line of their own.
+fn print_parameters(indent: &str, parameters: &[ParameterRow]) {
+    if !parameters.is_empty() {
+        let held: Vec<String> = parameters
+            .iter()
+            .map(|p| format!("{}={}", p.name, plain(&p.value)))
+            .collect();
+        println!("{indent}parameters: {}", held.join(", "));
+    }
+}
+
 /// A declined measure, on a line of its own.
 fn print_declined(indent: &str, declined: Option<&str>) {
     if let Some(reason) = declined {
@@ -2752,6 +2866,7 @@ fn print_run(report: &RunReport) {
                 norm.unasked.join(", ")
             ),
         }
+        print_parameters("    ", &norm.parameters);
         if norm.applies_to.is_empty() && norm.alignment != "unaligned" {
             println!("    (applies to nothing)");
         }
@@ -2811,6 +2926,7 @@ fn print_check(report: &CheckReport) {
         println!("role `{}`: {}", role.role, role.description);
         for norm in &role.norms {
             println!("  {}", norm.norm);
+            print_parameters("    ", &norm.parameters);
             for fixture in &norm.fixtures {
                 let ruled = fixture.verdicts.is_some()
                     || fixture.quantities.is_some()
