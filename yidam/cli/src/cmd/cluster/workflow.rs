@@ -104,6 +104,9 @@ struct Settings {
     /// The `intersect/<name>` steps among `steps` whose binding has a dependency seat, so
     /// their pod may fetch a bundle the vault lacks by its lock url (#2286).
     fetching: BTreeSet<String>,
+    /// The `intersect/<name>` steps among `steps` that are collations, each with its seats in
+    /// the file's order: each seat is its own pod before the step (RFC-0086, Phase 6).
+    collations: BTreeMap<String, Vec<String>>,
     /// Each binding that is not a step: a seat no pod can install. The header names it, and
     /// `run` warns on stderr (#2326).
     skipped: Vec<super::intersect::Skipped>,
@@ -335,6 +338,7 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
     let gathers = gathers(root);
     let intersections = super::intersect::intersections(root)?;
     let mut fetching = BTreeSet::new();
+    let mut collations = BTreeMap::new();
     let mut skipped = Vec::new();
     let mut runnable = Vec::new();
     for name in &intersections {
@@ -342,6 +346,10 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
             super::intersect::OnACluster::Runs { fetches } => {
                 if fetches {
                     fetching.insert(super::intersect::step_name(name));
+                }
+                let seats = super::intersect::seats(root, name)?;
+                if seats.is_collation() {
+                    collations.insert(super::intersect::step_name(name), seats.seat_names);
                 }
                 runnable.push(name.clone());
             }
@@ -452,6 +460,7 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
             .collect(),
         gathers,
         fetching,
+        collations,
         skipped,
         pod,
         step_pods,
@@ -631,6 +640,18 @@ fn header(s: &Settings) -> String {
              # bundle by its lock url when the vault does not hold it.\n",
         );
     }
+    if !s.collations.is_empty() {
+        let _ = writeln!(
+            h,
+            "# collations: {} — each seat read in its own pod at the pin, then one pod that\n\
+             # collates the columns into the record, and a land.",
+            s.collations
+                .keys()
+                .map(|k| k.trim_start_matches(super::intersect::PREFIX))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
     for k in &s.skipped {
         let _ = writeln!(
             h,
@@ -759,19 +780,23 @@ fn spec(s: &Settings) -> String {
     }
     for step in &s.steps {
         let task = task_name(step);
-        let template = match s.step_pods.contains_key(step) || s.reaches_the_world(step) {
-            true => format!("step-{task}"),
-            false => "step".to_string(),
-        };
-        let _ = writeln!(
-            y,
-            "        - name: step-{task}\n          template: {template}\n          depends: {previous}.Succeeded\n          \
-             arguments:\n            parameters:\n              - name: step\n                \
-             value: {}\n              - name: bundle\n                \
-             value: \"{{{{=jsonpath({}, '{previous_bundle}')}}}}\"",
-            quote(step),
-            output_of(&previous)
-        );
+        if let Some(seats) = s.collations.get(step) {
+            collation_tasks(&mut y, step, seats, &previous, previous_bundle);
+        } else {
+            let template = match s.step_pods.contains_key(step) || s.reaches_the_world(step) {
+                true => format!("step-{task}"),
+                false => "step".to_string(),
+            };
+            let _ = writeln!(
+                y,
+                "        - name: step-{task}\n          template: {template}\n          depends: {previous}.Succeeded\n          \
+                 arguments:\n            parameters:\n              - name: step\n                \
+                 value: {}\n              - name: bundle\n                \
+                 value: \"{{{{=jsonpath({}, '{previous_bundle}')}}}}\"",
+                quote(step),
+                output_of(&previous)
+            );
+        }
         let _ = writeln!(
             y,
             "        - name: land-{task}\n          template: land\n          depends: step-{task}.Succeeded\n          \
@@ -807,9 +832,29 @@ fn spec(s: &Settings) -> String {
     }
     // A built-in that reads the world gets its own template, so the internet reaches no
     // calculator's pod (#1232). Never one of `step_pods`: a manifest cannot declare a built-in.
-    for step in s.steps.iter().filter(|n| s.reaches_the_world(n)) {
+    for step in s
+        .steps
+        .iter()
+        .filter(|n| s.reaches_the_world(n) && !s.collations.contains_key(*n))
+    {
         let name = format!("step-{}", task_name(step));
         y.push_str(&template(s, &step_pod(&name, &s.pod, Egress::Internet)));
+    }
+    // A collation's two pods, which may fetch a seat's bundle as a binding's step may.
+    for step in s.collations.keys() {
+        let task = task_name(step);
+        let egress = match s.fetching.contains(step) {
+            true => Egress::Internet,
+            false => Egress::Vault,
+        };
+        y.push_str(&template(
+            s,
+            &seat_pod(&format!("seat-{task}"), &s.pod, egress),
+        ));
+        y.push_str(&template(
+            s,
+            &collate_pod(&format!("collate-{task}"), &s.pod, egress),
+        ));
     }
     let push_args = s.push.land_args();
     let land_args: Vec<&str> = ["--step-output", "{{inputs.parameters.step-output}}"]
@@ -875,6 +920,88 @@ fn step_pod<'a>(name: &'a str, bounds: &'a Bounds, egress: Egress) -> Pod<'a> {
         retry: true,
         bounds,
     }
+}
+
+/// A collation's seat pod: one seat, evaluated at the pin, its column put in the vault.
+/// Repeatable as a step is: a second run reads the same bundle and puts the same column.
+fn seat_pod<'a>(name: &'a str, bounds: &'a Bounds, egress: Egress) -> Pod<'a> {
+    Pod {
+        name,
+        inputs: &["step", "bundle", "seat"],
+        command: &["cluster", "step", "{{inputs.parameters.step}}"],
+        args: &[
+            "--bundle",
+            "{{inputs.parameters.bundle}}",
+            "--seat",
+            "{{inputs.parameters.seat}}",
+        ],
+        cred: Credential::None,
+        egress,
+        vault: true,
+        retry: true,
+        bounds,
+    }
+}
+
+/// A collation's step pod: the seats' columns, collated into the record on the pin.
+fn collate_pod<'a>(name: &'a str, bounds: &'a Bounds, egress: Egress) -> Pod<'a> {
+    Pod {
+        name,
+        inputs: &["step", "bundle", "columns"],
+        command: &["cluster", "step", "{{inputs.parameters.step}}"],
+        args: &[
+            "--bundle",
+            "{{inputs.parameters.bundle}}",
+            "--columns",
+            "{{inputs.parameters.columns}}",
+            "--image",
+            "{{workflow.parameters.image}}",
+        ],
+        cred: Credential::None,
+        egress,
+        vault: true,
+        retry: true,
+        bounds,
+    }
+}
+
+/// A collation's step: one seat pod per seat, all reading the same pin, then the step that
+/// collates their columns. A seat pod that fails stops the step, since a table without that
+/// seat's column is refused (RFC-0086, the Phase 6 amendment). The lander follows, as for
+/// every step.
+fn collation_tasks(
+    y: &mut String,
+    step: &str,
+    seats: &[String],
+    previous: &str,
+    previous_bundle: &str,
+) {
+    let task = task_name(step);
+    let items: String = seats
+        .iter()
+        .map(|seat| format!("            - {}\n", quote(seat)))
+        .collect();
+    let _ = write!(
+        y,
+        "        - name: seat-{task}\n          template: seat-{task}\n          depends: {previous}.Succeeded\n          \
+         withItems:\n{items}          \
+         arguments:\n            parameters:\n              - name: step\n                \
+         value: {}\n              - name: bundle\n                \
+         value: \"{{{{=jsonpath({}, '{previous_bundle}')}}}}\"\n              - name: seat\n                \
+         value: \"{{{{item}}}}\"\n",
+        quote(step),
+        output_of(previous)
+    );
+    let _ = writeln!(
+        y,
+        "        - name: step-{task}\n          template: collate-{task}\n          depends: seat-{task}.Succeeded\n          \
+         arguments:\n            parameters:\n              - name: step\n                \
+         value: {}\n              - name: bundle\n                \
+         value: \"{{{{=jsonpath({}, '{previous_bundle}')}}}}\"\n              - name: columns\n                \
+         value: \"{{{{tasks.seat-{task}.outputs.parameters.output}}}}\"",
+        quote(step),
+        output_of(previous)
+    );
 }
 
 /// Whether `step` is a built-in that fetches from outside the corpus, so its pod needs the
@@ -1374,6 +1501,7 @@ mod tests {
             steps: vec!["a".into(), "b".into()],
             gathers: vec![],
             fetching: BTreeSet::new(),
+            collations: BTreeMap::new(),
             skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
@@ -1439,6 +1567,7 @@ mod tests {
             steps: vec!["a".into()],
             gathers: vec!["g".into()],
             fetching: BTreeSet::new(),
+            collations: BTreeMap::new(),
             skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
@@ -1570,6 +1699,7 @@ mod tests {
             steps: vec!["a".into()],
             gathers: vec![],
             fetching: BTreeSet::new(),
+            collations: BTreeMap::new(),
             skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
@@ -1616,6 +1746,7 @@ mod tests {
             steps: vec!["a".into()],
             gathers: vec!["units".into()],
             fetching: BTreeSet::new(),
+            collations: BTreeMap::new(),
             skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
@@ -1717,6 +1848,103 @@ mod tests {
         assert!(header(&s).contains("intersect/<name> step"));
     }
 
+    /// A collation is a step with one pod per seat before it (RFC-0086, the Phase 6
+    /// amendment): every seat pod reads the pin the step reads, the step waits for all of them
+    /// and is handed their outputs, and the lander follows it as it follows every step.
+    #[test]
+    fn a_collation_reads_each_seat_in_its_own_pod_before_its_step() {
+        let mut s = every_template();
+        s.fetching.insert("intersect/reviewing".into());
+        let doc: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&spec(&s)).expect("the spec parses");
+        let tasks = doc["templates"][0]["dag"]["tasks"].as_sequence().unwrap();
+        let names: Vec<&str> = tasks.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        let at = |n: &str| names.iter().position(|t| *t == n).unwrap();
+        assert!(
+            at("land-intersect-own") < at("seat-intersect-reviewing"),
+            "{names:?}"
+        );
+        assert!(
+            at("seat-intersect-reviewing") < at("step-intersect-reviewing"),
+            "{names:?}"
+        );
+        let task = |n: &str| tasks.iter().find(|t| t["name"] == n).unwrap();
+        let seats = task("seat-intersect-reviewing");
+        assert_eq!(
+            seats["depends"].as_str(),
+            Some("land-intersect-own.Succeeded")
+        );
+        let items: Vec<&str> = seats["withItems"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|i| i.as_str().unwrap())
+            .collect();
+        assert_eq!(items, ["harbor", "ridgeline"]);
+        let param = |t: &yidam_core::yaml::Value, name: &str| {
+            t["arguments"]["parameters"]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .find(|p| p["name"] == name)
+                .and_then(|p| p["value"].as_str().map(str::to_string))
+                .unwrap_or_else(|| panic!("no parameter {name}"))
+        };
+        let step = task("step-intersect-reviewing");
+        assert_eq!(
+            step["template"].as_str(),
+            Some("collate-intersect-reviewing")
+        );
+        assert_eq!(
+            step["depends"].as_str(),
+            Some("seat-intersect-reviewing.Succeeded")
+        );
+        assert_eq!(param(seats, "bundle"), param(step, "bundle"));
+        assert_eq!(param(seats, "seat"), "{{item}}");
+        assert_eq!(
+            param(step, "columns"),
+            "{{tasks.seat-intersect-reviewing.outputs.parameters.output}}"
+        );
+        assert_eq!(
+            task("land-intersect-reviewing")["depends"].as_str(),
+            Some("step-intersect-reviewing.Succeeded")
+        );
+        let template = |n: &str| {
+            doc["templates"]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == n)
+                .unwrap_or_else(|| panic!("no template {n}"))
+                .clone()
+        };
+        for name in ["seat-intersect-reviewing", "collate-intersect-reviewing"] {
+            let t = template(name);
+            assert_eq!(
+                t["metadata"]["labels"][EGRESS_LABEL].as_str(),
+                Some(Egress::Internet.label()),
+                "{name}"
+            );
+        }
+        let args = |n: &str| -> Vec<String> {
+            template(n)["container"]["args"]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .map(|a| a.as_str().unwrap().to_string())
+                .collect()
+        };
+        assert!(args("seat-intersect-reviewing").contains(&"--seat".to_string()));
+        assert!(args("collate-intersect-reviewing").contains(&"--columns".to_string()));
+        // No `step-` template is written for it: its step runs from `collate-`.
+        assert!(doc["templates"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .all(|t| t["name"] != "step-intersect-reviewing"));
+        assert!(header(&s).contains("# collations: reviewing"));
+    }
+
     /// Every pod the workflow starts is one a namespace enforcing the `restricted` Pod Security
     /// Standard admits, and every path it writes is a volume, since its root is read-only
     /// (#1230). The templates are walked, not named, so one added later is held to this without
@@ -1737,9 +1965,17 @@ mod tests {
             namespace: None,
             cron: Some("0 6 * * *".into()),
             on_push: None,
-            steps: vec!["catalog-fetch".into(), "a".into()],
+            steps: vec![
+                "catalog-fetch".into(),
+                "a".into(),
+                "intersect/reviewing".into(),
+            ],
             gathers: vec!["units".into()],
             fetching: BTreeSet::new(),
+            collations: BTreeMap::from([(
+                "intersect/reviewing".into(),
+                vec!["harbor".into(), "ridgeline".into()],
+            )]),
             skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
@@ -1913,11 +2149,16 @@ mod tests {
                 "b".into(),
                 "intersect/evidence".into(),
                 "intersect/own".into(),
+                "intersect/reviewing".into(),
             ],
             gathers: vec!["units".into()],
             // Empty, so the fixture writes one template per call site: a fetching
             // intersection is a second world-reaching `step` template, as `catalog-fetch` is.
             fetching: BTreeSet::new(),
+            collations: BTreeMap::from([(
+                "intersect/reviewing".into(),
+                vec!["harbor".into(), "ridgeline".into()],
+            )]),
             skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),
@@ -1969,10 +2210,13 @@ mod tests {
             }
         }
         assert_eq!(landers, 1);
-        // The overridden step and the fetch are second and third `step` templates, and they
-        // retry too.
+        // The overridden step and the fetch are second and third `step` templates, and a
+        // collation's seat and collate pods a fourth and a fifth, and they retry too.
         retried.sort();
-        assert_eq!(retried, ["pin", "step", "step", "step", "survey"]);
+        assert_eq!(
+            retried,
+            ["pin", "step", "step", "step", "step", "step", "survey"]
+        );
     }
 
     /// Every pod requests, is limited and has a deadline, and the workflow cleans up after
@@ -2207,7 +2451,8 @@ mod tests {
                 .to_string()
         };
         let tasks = doc["templates"][0]["dag"]["tasks"].as_sequence().unwrap();
-        let mut steps = 0;
+        // A collation's seat pods name its step too, so a step is counted once by name.
+        let mut steps = BTreeSet::new();
         for t in tasks {
             let Some(step) = t["arguments"]["parameters"]
                 .as_sequence()
@@ -2216,7 +2461,7 @@ mod tests {
             else {
                 continue;
             };
-            steps += 1;
+            steps.insert(step.to_string());
             let want = match every_template().reaches_the_world(step) {
                 true => Egress::Internet,
                 false => Egress::Vault,
@@ -2227,7 +2472,7 @@ mod tests {
                 "step {step}"
             );
         }
-        assert_eq!(steps, every_template().steps.len());
+        assert_eq!(steps.len(), every_template().steps.len());
         assert!(super::super::builtin::BUILTINS
             .iter()
             .any(|b| b.op.reaches_the_world()));
@@ -2317,6 +2562,7 @@ mod tests {
             steps: vec!["a".into()],
             gathers: vec![],
             fetching: BTreeSet::new(),
+            collations: BTreeMap::new(),
             skipped: vec![],
             names: Names::derived("corpus"),
             pod: Bounds::builtin(),

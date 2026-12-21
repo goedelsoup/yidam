@@ -38,6 +38,7 @@ use crate::vault::Store;
 pub(super) fn run(
     name: &str,
     digest: &str,
+    columns: Option<&str>,
     image: Option<&str>,
     vault: &VaultArgs,
     out: Option<&Path>,
@@ -52,14 +53,25 @@ pub(super) fn run(
     bundle::clone(&file, &branch, &root)?;
     super::commits_as_the_pod(&root)?;
     let image_digest = image.and_then(receipt::image_digest);
-    let record = step_in(
-        &root,
-        name,
-        &input,
-        image_digest,
-        store.as_ref(),
-        scratch.path(),
-    )?;
+    let record = match columns {
+        Some(columns) => super::intersect::collate_in(
+            &root,
+            name,
+            &input,
+            columns,
+            store.as_ref(),
+            scratch.path(),
+            &super::gather::fetch_url,
+        )?,
+        None => step_in(
+            &root,
+            name,
+            &input,
+            image_digest,
+            store.as_ref(),
+            scratch.path(),
+        )?,
+    };
     deliver(&root, format, out, record, render)
 }
 

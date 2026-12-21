@@ -182,7 +182,7 @@ between two pins, is the same reading with the seats swapped.
 **A live path seat is refused.** A live path dependency is the sibling's working tree, and
 it has no state at `base`. `intersect run --land` refuses it in these words:
 *"a working tree is not a pin"*
-([`land.rs:96`](../../yidam/cli/src/cmd/intersect/land.rs#L96)). `intersect diff` refuses it
+([`land.rs:101`](../../yidam/cli/src/cmd/intersect/land.rs#L101)). `intersect diff` refuses it
 through the same test, [`is_live_path`](../../yidam/cli/src/deps.rs#L74), and names the seat.
 
 The in-repository reference pair is a live path, and its walkthrough says why it stays one:

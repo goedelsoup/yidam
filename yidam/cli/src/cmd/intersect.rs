@@ -49,7 +49,7 @@ use crate::corpus::{Class, Edges, Node};
 use crate::report::Format;
 use crate::universal::Universal;
 
-mod collate;
+pub(crate) mod collate;
 pub(crate) mod diff;
 mod judge;
 pub(crate) mod land;
@@ -106,10 +106,15 @@ pub enum IntersectCommand {
     /// Reads a collation, `[template]` and `[[seats]]`, and evaluates the template once per
     /// seat as `run` would evaluate a binding with that seat as its subject. Exits nonzero on
     /// a load error, a seat that could not be read, or a norm that could not be evaluated,
-    /// and not on a gap. Writes nothing.
+    /// and not on a gap. Writes nothing unless `--land` is given.
     Collate {
         /// A collation under `.yidam/intersections/`, without `.toml`
         name: String,
+        /// Commit the table as `.yidam/runs/intersect/<name>/record.json`, a row per cell with
+        /// the files and pins it rests on. Refused unless every seat is pinned or committed,
+        /// and every cell was evaluated
+        #[arg(long)]
+        land: bool,
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
     },
@@ -146,7 +151,12 @@ pub fn run(root: Option<&Path>, sub: IntersectCommand) -> Result<()> {
             range,
             format,
         } => diff::run(&root, &name, &range, format),
-        IntersectCommand::Collate { name, format } => {
+        IntersectCommand::Collate {
+            name,
+            land: true,
+            format,
+        } => land::run_collation(&root, &name, format),
+        IntersectCommand::Collate { name, format, .. } => {
             let report = collate::evaluate(&root, &name)?;
             let passed = report.failures.is_empty();
             crate::report::gate(&root, format, report, passed, collate::print)
@@ -1155,40 +1165,58 @@ impl Layer {
     }
 }
 
-/// The seats a binding names, by corpus: what a landing pins or holds to `HEAD`, and what a
-/// cluster pod has to install before it can evaluate (#2286).
+/// The seats a binding or a collation names, by corpus: what a landing pins or holds to
+/// `HEAD`, and what a cluster pod has to install before it can evaluate (#2286, #2355).
 pub(crate) struct Seats {
-    /// The subject's corpus: `.` or a dependency's name.
-    pub subject: String,
-    /// Each layer's `(corpus, role)`, in the binding's order.
+    /// The corpora read as subjects, each `.` or a dependency's name: a binding's one subject,
+    /// or a collation's seats in the file's order.
+    pub subjects: Vec<String>,
+    /// Each rule corpus's `(corpus, role)`: a binding's layers in its order, or a collation's
+    /// one template.
     pub layers: Vec<(String, String)>,
+    /// A collation's seat names, in the file's order. Empty for a binding.
+    pub seat_names: Vec<String>,
 }
 
 impl Seats {
-    /// Read off a binding's text, without evaluating it.
+    /// Read off a binding's or a collation's text, without evaluating it.
     pub(crate) fn of(file: &str, text: &str) -> Result<Self> {
         if shape(file, text)? == Some(Shape::Collation) {
-            bail!(
-                "{file} is a collation, and a collation is not landed and is not a cluster step \
-                 (RFC-0086 §10); read it with `yidam intersect collate`"
-            );
+            return collate::seats_of(file, text);
         }
         let binding: BindingFile =
             toml::from_str(text).with_context(|| format!("{file} does not load"))?;
         Ok(Self {
-            subject: binding.subject.corpus,
+            subjects: vec![binding.subject.corpus],
             layers: binding
                 .layers
                 .into_iter()
                 .map(|l| (l.corpus, l.role))
                 .collect(),
+            seat_names: Vec::new(),
         })
     }
 
-    /// The dependencies among them, each once, subject first.
+    /// Whether these are a collation's.
+    pub(crate) fn is_collation(&self) -> bool {
+        !self.seat_names.is_empty()
+    }
+
+    /// The command that lands this record from a checkout.
+    pub(crate) fn land_command(&self, name: &str) -> String {
+        match self.is_collation() {
+            true => format!("yidam intersect collate {name} --land"),
+            false => format!("yidam intersect run {name} --land"),
+        }
+    }
+
+    /// The dependencies among them, each once, subjects first.
     pub(crate) fn dependencies(&self) -> Vec<&str> {
         let mut deps: Vec<&str> = Vec::new();
-        let corpora = std::iter::once(self.subject.as_str())
+        let corpora = self
+            .subjects
+            .iter()
+            .map(String::as_str)
             .chain(self.layers.iter().map(|(corpus, _)| corpus.as_str()));
         for corpus in corpora {
             if corpus != "." && !deps.contains(&corpus) {
@@ -1231,7 +1259,7 @@ pub(crate) fn binding_names(root: &Path) -> Result<Vec<String>> {
 }
 
 /// Every collation the host authors, by name.
-fn collation_names(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn collation_names(root: &Path) -> Result<Vec<String>> {
     Ok(intersection_names(root)?
         .into_iter()
         .filter(|n| shape_on_disk(root, n) == Some(Shape::Collation))
@@ -1493,7 +1521,7 @@ pub struct NormRow {
 
 /// One parameter a norm holds: a property its role declares, and the number it holds
 /// (RFC-0087 §2).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParameterRow {
     pub name: String,
     /// An integer or a finite decimal.
@@ -1501,7 +1529,7 @@ pub struct ParameterRow {
 }
 
 /// One named quantity a `measures` script gives a selected node (RFC-0079 §7).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct QuantityRow {
     pub node: String,
     /// The signal's name, which is the norm's own and claims nothing corpus-wide.
@@ -1510,32 +1538,33 @@ pub struct QuantityRow {
     pub value: serde_json::Value,
     /// The other side's norms the host's `[[precedence]]` follows over this one on this node,
     /// where they measure it too. The row stands: precedence changes no value.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preempted_by: Vec<PreemptionRow>,
 }
 
 /// One entry of a `measures` script's summary.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct SummaryRow {
     pub name: String,
     pub value: serde_json::Value,
 }
 
 /// What a `judges` module says of one selected node (RFC-0079 §6).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct VerdictRow {
     pub node: String,
     /// `satisfied`, `violated` or `undetermined`.
-    pub verdict: &'static str,
+    #[serde(deserialize_with = "verdict_word")]
+    pub verdict: Word,
     /// The other side's verdicts the host's `[[precedence]]` follows over this one. The row
     /// stands: precedence changes no verdict.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preempted_by: Vec<PreemptionRow>,
 }
 
 /// A norm on the `by` side of a `[[precedence]]` entry that judges, or measures, the node an
 /// `over` row judges, or measures.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct PreemptionRow {
     pub layer: String,
     pub norm: String,
@@ -1627,6 +1656,31 @@ impl Failure {
             row: refusal.row,
         }
     }
+}
+
+/// A closed report word. Spelled through this alias where a row is read back, since serde
+/// would borrow a field it sees written as `&str` from the input.
+pub(crate) type Word = &'static str;
+
+/// One of a closed set of report words, read back as the `&'static str` the report holds.
+/// A collation's seat pod writes its column as JSON, and the pod that collates reads it back
+/// (RFC-0086, Phase 6).
+pub(crate) fn report_word<'de, D: serde::Deserializer<'de>>(
+    d: D,
+    words: &[&'static str],
+) -> std::result::Result<&'static str, D::Error> {
+    let got = String::deserialize(d)?;
+    words
+        .iter()
+        .find(|w| **w == got)
+        .copied()
+        .ok_or_else(|| serde::de::Error::unknown_variant(&got, &[]))
+}
+
+fn verdict_word<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<&'static str, D::Error> {
+    report_word(d, &["satisfied", "violated", "undetermined"])
 }
 
 fn verdict_rows(rows: BTreeMap<String, judge::Verdict>) -> Vec<VerdictRow> {

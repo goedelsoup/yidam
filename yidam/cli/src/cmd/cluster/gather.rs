@@ -388,7 +388,7 @@ pub(crate) fn read_asked(arg: &str) -> Result<Vec<AskOutput>> {
 // ── shared ────────────────────────────────────────────────────────────────────
 
 /// The pin's bundle, cloned into `scratch/corpus`: the root and its tip.
-fn checkout(
+pub(super) fn checkout(
     store: &dyn Store,
     digest: &str,
     scratch: &Path,

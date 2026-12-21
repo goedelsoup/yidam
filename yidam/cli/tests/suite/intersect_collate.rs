@@ -98,7 +98,7 @@ fn host(host: &Path) {
 
 /// A venue that writes `reviewed-by` from the paper, as the role does. `links` gives each
 /// submission's reviewers.
-fn harbor_like(dir: &Path, links: &[(&str, &[&str])]) {
+pub(crate) fn harbor_like(dir: &Path, links: &[(&str, &[&str])]) {
     write(
         dir,
         ".yidam/corpus/submission.ont.yml",
@@ -137,7 +137,8 @@ fn harbor_like(dir: &Path, links: &[(&str, &[&str])]) {
 }
 
 /// Three submissions: one with three reviewers, one with one, one with none and no outcome.
-const HARBOR: &[(&str, &[&str])] = &[("s1", &["r1", "r2", "r3"]), ("s2", &["r1"]), ("s3", &[])];
+pub(crate) const HARBOR: &[(&str, &[&str])] =
+    &[("s1", &["r1", "r2", "r3"]), ("s2", &["r1"]), ("s3", &[])];
 
 /// Ridgeline's three classes: two kinds of paper, and referees who write `reviews` from their
 /// side.
@@ -204,7 +205,7 @@ fn tidewater(dir: &Path) {
     );
 }
 
-const HARBOR_SEAT: &str = r#"[[seats]]
+pub(crate) const HARBOR_SEAT: &str = r#"[[seats]]
 name = "harbor"
 corpus = "harbor-2026"
 
@@ -220,7 +221,7 @@ relationship = "reviewed-by"
 direction = "same"
 "#;
 
-const RIDGELINE_SEAT: &str = r#"[[seats]]
+pub(crate) const RIDGELINE_SEAT: &str = r#"[[seats]]
 name = "ridgeline"
 corpus = "ridgeline-2026"
 
@@ -237,7 +238,7 @@ relationship = "reviews"
 direction = "reversed"
 "#;
 
-const TIDEWATER_SEAT: &str = r#"[[seats]]
+pub(crate) const TIDEWATER_SEAT: &str = r#"[[seats]]
 name = "tidewater"
 corpus = "tidewater-2026"
 
@@ -249,7 +250,7 @@ decision = "status"
 "#;
 
 /// A seat over a corpus shaped like harbor's, under `name`.
-fn harbor_seat(name: &str, corpus: &str) -> String {
+pub(crate) fn harbor_seat(name: &str, corpus: &str) -> String {
     HARBOR_SEAT
         .replace("name = \"harbor\"", &format!("name = \"{name}\""))
         .replace(
@@ -261,7 +262,7 @@ fn harbor_seat(name: &str, corpus: &str) -> String {
 const TEMPLATE: &str = "[template]\ncorpus = \".\"\nrole = \"submission\"\n\n";
 
 /// The collation file `name` with `seats` under the template.
-fn collation(root: &Path, name: &str, seats: &[&str]) {
+pub(crate) fn collation(root: &Path, name: &str, seats: &[&str]) {
     write(
         root,
         &format!(".yidam/intersections/{name}.toml"),
@@ -271,7 +272,7 @@ fn collation(root: &Path, name: &str, seats: &[&str]) {
 
 /// The host and its five venues, side by side, with `reviewing` collating the three of
 /// RFC-0086's example. Returns the directory holding them all.
-fn world() -> tempfile::TempDir {
+pub(crate) fn world() -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
     let at = |d: &str| tmp.path().join(d);
     host(&at("host"));
@@ -498,7 +499,7 @@ fn the_text_table_has_a_row_per_norm_and_a_column_per_seat() {
 
 /// `alpha` and `beta` both number their submissions `s1` to `s3` and their reviewers `r1` to
 /// `r3`. Beta's links are `beta_links`.
-fn twins(tmp: &Path, beta_links: &[(&str, &[&str])]) -> std::path::PathBuf {
+pub(crate) fn twins(tmp: &Path, beta_links: &[(&str, &[&str])]) -> std::path::PathBuf {
     harbor_like(&tmp.join("alpha"), HARBOR);
     harbor_like(&tmp.join("beta"), beta_links);
     let root = tmp.join("host");
@@ -567,7 +568,7 @@ fn one_corpus_under_two_names_gives_two_columns_equal_but_for_the_key() {
 }
 
 /// A seat whose corpus is a fetched dependency with no lock entry.
-const SUMMIT_SEAT: &str = r#"[[seats]]
+pub(crate) const SUMMIT_SEAT: &str = r#"[[seats]]
 name = "summit"
 corpus = "summit-2026"
 
@@ -1060,6 +1061,373 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
     expected.sort();
     let missing: Vec<&&str> = expected.iter().filter(|p| !emitted.contains(**p)).collect();
     assert!(missing.is_empty(), "not emitted: {missing:?}\n{full:#}");
+}
+
+// ── landing (RFC-0086, the Phase 6 amendment; #2355) ─────────────────────────
+
+const LANDED: &str = ".yidam/runs/intersect/reviewing/record.json";
+
+/// The three venues of `reviewing`, each a committed repository the host pins at its commit
+/// and installs, and the host a committed repository that declares RFC-0079's mapping. Every
+/// seat is pinned, so a landing is not refused. Returns the world, the host and each venue's
+/// pin.
+fn landable_world() -> (tempfile::TempDir, std::path::PathBuf, Vec<(String, String)>) {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let mut pins = Vec::new();
+    let mut config = String::new();
+    for venue in ["harbor-2026", "ridgeline-2026", "tidewater-2026"] {
+        let sha = crate::intersect::commit_rules(&tmp.path().join(venue));
+        let _ = write!(
+            config,
+            "[dependencies.{venue}]\npath = \"../{venue}\"\nrev = \"{sha}\"\n\n"
+        );
+        pins.push((venue.to_string(), sha));
+    }
+    write(&root, ".yidam/tonpa.toml", &config);
+    let r = run(&root, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    write(&root, ".gitignore", ".yidam/tonpa/*/\n");
+    write(&root, ".yidam/config.toml", crate::intersect::HELD);
+    crate::common::git::init(&root, "fixture@yidam.test", "Fixture");
+    commit(&root, "genesis: host");
+    (tmp, root, pins)
+}
+
+fn commit(root: &Path, subject: &str) {
+    crate::common::git::git(root, &["add", "-A"]);
+    crate::common::git::git_at(
+        root,
+        &["commit", "-q", "--no-gpg-sign", "-m", subject],
+        crate::common::git::FIXTURE_DATE,
+    );
+}
+
+fn head(root: &Path) -> String {
+    crate::common::git::out(root, &["rev-parse", "HEAD"])
+}
+
+fn land(root: &Path, name: &str) -> Run {
+    intersect(root, &["collate", name, "--land", "--format", "json"])
+}
+
+fn record_at(root: &Path, path: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(root.join(path)).unwrap()).unwrap()
+}
+
+/// Every `derive-record-stale` message `derive check` reports. Panics on any other finding.
+fn stale(root: &Path) -> Vec<String> {
+    let out = run(root, &["derive", "check", "--format", "json"]);
+    let doc = out.json();
+    let mut messages = Vec::new();
+    for d in doc["derivations"].as_array().unwrap() {
+        for f in d["findings"].as_array().unwrap() {
+            assert_eq!(f["check"], "derive-record-stale", "{doc:#}");
+            messages.push(f["message"].as_str().unwrap().to_string());
+        }
+    }
+    assert_eq!(out.code == 0, messages.is_empty(), "{doc:#}");
+    messages
+}
+
+/// `(norm, seat) → the row with its packages taken off`, for comparing a record's cells with
+/// a report's.
+fn record_cells(record: &Value) -> Vec<(String, Value)> {
+    record["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let mut cell = r.clone();
+            let o = cell.as_object_mut().unwrap();
+            o.remove("rests_on");
+            let norm = o.remove("norm").unwrap().as_str().unwrap().to_string();
+            (norm, cell)
+        })
+        .collect()
+}
+
+fn report_cells(report: &Value) -> Vec<(String, Value)> {
+    report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|n| {
+            let norm = n["norm"].as_str().unwrap().to_string();
+            n["cells"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(move |c| (norm.clone(), c.clone()))
+        })
+        .collect()
+}
+
+/// The landing is one operational commit of one file. It names the template and every seat at
+/// its pin, and holds a row per cell, each resting on the collation file, its own seat's pin
+/// and the template's files for its norm. `derive check` holds every row, and landing again
+/// commits nothing.
+#[test]
+fn a_collation_lands_a_row_per_cell_and_derive_check_holds_each() {
+    let (_tmp, root, pins) = landable_world();
+    let before = head(&root);
+    let report = land(&root, "reviewing").ok().json();
+
+    assert_eq!(report["landed"]["path"], LANDED, "{report:#}");
+    let landed = report["landed"]["commit"].as_str().expect("a commit");
+    assert!(head(&root).starts_with(landed), "{report:#}");
+    assert_eq!(
+        crate::common::git::out(&root, &["rev-parse", "HEAD~1"]),
+        before
+    );
+    assert_eq!(
+        crate::common::git::out(&root, &["log", "-1", "--format=%an|%s"]),
+        "yidam intersect|compute: intersect collate reviewing — 9 cell(s) landed"
+    );
+    assert_eq!(
+        crate::common::git::out(&root, &["show", "--name-only", "--format=", "HEAD"]),
+        LANDED
+    );
+    let body = crate::common::git::out(&root, &["log", "-1", "--format=%b"]);
+    for (venue, sha) in &pins {
+        assert!(body.contains(&format!("`{venue}` at {sha}")), "{body}");
+    }
+
+    let record = record_at(&root, LANDED);
+    assert_eq!(record["format_version"], 1);
+    assert_eq!(record["collation"], "reviewing");
+    assert_eq!(
+        record["template"],
+        serde_json::json!({ "corpus": ".", "role": "submission", "pin": "local" })
+    );
+    let seats: Vec<(&str, &str, &str)> = record["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["seat"].as_str().unwrap(),
+                s["corpus"].as_str().unwrap(),
+                s["pin"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seats,
+        [
+            ("harbor", "harbor-2026", pins[0].1.as_str()),
+            ("ridgeline", "ridgeline-2026", pins[1].1.as_str()),
+            ("tidewater", "tidewater-2026", pins[2].1.as_str()),
+        ]
+    );
+    assert_eq!(record["gaps"], report["gaps"]);
+    // A row is the report's cell, with its norm beside it.
+    assert_eq!(record_cells(&record), report_cells(&report));
+
+    for row in record["rows"].as_array().unwrap() {
+        let rests_on = row["rests_on"].as_array().unwrap();
+        assert_eq!(rests_on.len(), 3, "{row:#}");
+        let (host, seat, template) = (&rests_on[0], &rests_on[1], &rests_on[2]);
+        assert_eq!(host["corpus"], ".");
+        assert!(host.get("digest").is_none(), "no seat is local: {host:#}");
+        assert_eq!(
+            host["files"][0]["path"],
+            ".yidam/intersections/reviewing.toml"
+        );
+        let (_, corpus, pin) = seats.iter().find(|s| s.0 == row["seat"]).unwrap();
+        assert_eq!(seat["corpus"], *corpus, "{row:#}");
+        assert_eq!(seat["pin"], *pin, "{row:#}");
+        assert_eq!(seat["files"], serde_json::json!([]));
+        assert_eq!(template["corpus"], ".");
+        let files: Vec<&str> = template["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["path"].as_str().unwrap())
+            .collect();
+        let node = format!(".yidam/corpus/{}.yml", row["norm"].as_str().unwrap());
+        assert_eq!(
+            files[..2],
+            [".yidam/roles/submission/role.toml", node.as_str()]
+        );
+    }
+
+    assert_eq!(stale(&root), Vec::<String>::new());
+    let again = land(&root, "reviewing").ok().json();
+    assert_eq!(again["landed"]["commit"], Value::Null, "{again:#}");
+    assert_eq!(head(&root).get(..landed.len()), Some(landed));
+
+    // `landed` is the report schema's, as `intersect run --land` emits it.
+    let schema: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            crate::common::repo_root()
+                .join("yidam/sdks/parity/fixtures/reports/report.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for path in ["landed", "landed.path", "landed.commit"] {
+        assert!(crate::common::declares(&schema, path), "{path}");
+    }
+}
+
+/// A row rests on its own seat's pin and no other, so a venue that moves makes its own
+/// column stale and leaves the others current.
+#[test]
+fn a_moved_seat_makes_its_own_column_stale() {
+    let (tmp, root, pins) = landable_world();
+    land(&root, "reviewing").ok();
+    let harbor = tmp.path().join("harbor-2026");
+    write(&harbor, "README.md", "# Harbor\n");
+    let moved = crate::intersect::commit_rules_again(&harbor, "revise: a readme");
+    let config = std::fs::read_to_string(root.join(".yidam/tonpa.toml"))
+        .unwrap()
+        .replace(&pins[0].1, &moved);
+    write(&root, ".yidam/tonpa.toml", &config);
+    let r = run(&root, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+
+    let messages = stale(&root);
+    assert_eq!(
+        messages.len(),
+        3,
+        "one per norm of harbor's column: {messages:#?}"
+    );
+    for m in &messages {
+        assert!(m.contains("`harbor-2026`"), "{messages:#?}");
+    }
+}
+
+/// Decision 2. A live path seat refuses the whole landing, by name, and writes nothing. The
+/// other side: the file without that seat, committed, lands the other columns, and they are
+/// the columns the three-seat table gave.
+#[test]
+fn an_unpinned_seat_refuses_the_landing_and_the_file_without_it_lands_the_rest() {
+    let (_tmp, root, pins) = landable_world();
+    // Every pin but tidewater's, which is read where it sits.
+    let mut fixed = String::new();
+    for (venue, sha) in &pins[..2] {
+        let _ = write!(
+            fixed,
+            "[dependencies.{venue}]\npath = \"../{venue}\"\nrev = \"{sha}\"\n\n"
+        );
+    }
+    fixed.push_str("[dependencies.tidewater-2026]\npath = \"../tidewater-2026\"\n");
+    write(&root, ".yidam/tonpa.toml", &fixed);
+    let r = run(&root, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    commit(&root, "revise: read tidewater in place");
+    let three = collate(&root, "reviewing").ok().json();
+    let before = head(&root);
+
+    let refused = land(&root, "reviewing").failed().stderr.clone();
+    assert!(refused.contains("`tidewater`"), "{}", refused);
+    assert!(refused.contains("live path dependency"), "{}", refused);
+    assert_eq!(head(&root), before);
+    assert!(!root.join(LANDED).exists());
+
+    collation(&root, "reviewing", &[HARBOR_SEAT, RIDGELINE_SEAT]);
+    commit(
+        &root,
+        "revise: tidewater is read in place, so it is not collated",
+    );
+    let report = land(&root, "reviewing").ok().json();
+    assert!(report["landed"]["commit"].is_string(), "{report:#}");
+    let record = record_at(&root, LANDED);
+    let seats: Vec<&str> = record["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["seat"].as_str().unwrap())
+        .collect();
+    assert_eq!(seats, ["harbor", "ridgeline"]);
+    let kept: Vec<(String, Value)> = report_cells(&three)
+        .into_iter()
+        .filter(|(_, c)| c["seat"] != "tidewater")
+        .collect();
+    assert_eq!(record_cells(&record), kept);
+    assert_eq!(stale(&root), Vec::<String>::new());
+}
+
+/// A pinned seat whose maps name a class its corpus does not declare.
+const GHOST_SEAT: &str = r#"[[seats]]
+name = "ghost"
+corpus = "harbor-2026"
+
+[seats.classes]
+paper = ["manuscript"]
+"#;
+
+/// Decision 3. A table with a withheld column is printed, and not landed. The other side: the
+/// file without that seat lands.
+#[test]
+fn a_seat_that_was_not_read_refuses_the_landing() {
+    let (_tmp, root, _) = landable_world();
+    collation(
+        &root,
+        "reviewing",
+        &[HARBOR_SEAT, RIDGELINE_SEAT, TIDEWATER_SEAT, GHOST_SEAT],
+    );
+    commit(&root, "revise: a fourth seat");
+    let printed = collate(&root, "reviewing").failed().json();
+    assert_eq!(printed["failures"][0]["code"], "seat-not-read");
+    let before = head(&root);
+
+    let refused = land(&root, "reviewing").failed().stderr.clone();
+    assert!(refused.contains("could not be read (ghost)"), "{}", refused);
+    assert!(refused.contains("nothing was landed"), "{}", refused);
+    assert_eq!(head(&root), before);
+    assert!(!root.join(LANDED).exists());
+
+    collation(
+        &root,
+        "reviewing",
+        &[HARBOR_SEAT, RIDGELINE_SEAT, TIDEWATER_SEAT],
+    );
+    commit(&root, "revise: the ghost seat is not collated");
+    land(&root, "reviewing").ok();
+    assert_eq!(
+        record_at(&root, LANDED)["rows"].as_array().unwrap().len(),
+        9
+    );
+}
+
+/// A cell withheld for its rule refuses the landing too.
+#[test]
+fn a_cell_whose_rule_failed_refuses_the_landing() {
+    let (_tmp, root, _) = landable_world();
+    write(
+        &root,
+        ".yidam/roles/submission/recorded.rego",
+        "package norm\nviolated := [1]\nsatisfied := set()\n",
+    );
+    commit(&root, "revise: a broken rule");
+    let refused = land(&root, "reviewing").failed().stderr.clone();
+    assert!(
+        refused.contains("cell(s) could not be evaluated"),
+        "{}",
+        refused
+    );
+    assert!(
+        refused.contains("standard/decision-recorded for `harbor`"),
+        "{}",
+        refused
+    );
+    assert!(!root.join(LANDED).exists());
+}
+
+/// A collation file that differs from `HEAD` is refused, as a binding is.
+#[test]
+fn an_uncommitted_collation_is_not_landed() {
+    let (_tmp, root, _) = landable_world();
+    collation(&root, "reviewing", &[RIDGELINE_SEAT, HARBOR_SEAT]);
+    let refused = land(&root, "reviewing").failed().stderr.clone();
+    assert!(refused.contains("differ from HEAD"), "{}", refused);
+    assert!(
+        refused.contains(".yidam/intersections/reviewing.toml"),
+        "{}",
+        refused
+    );
 }
 
 // ── the reference case (RFC-0086 Phase 5) ────────────────────────────────────
