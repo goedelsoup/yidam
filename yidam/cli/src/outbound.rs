@@ -29,6 +29,15 @@
 //!   `SSL_CERT_FILE` and `SSL_CERT_DIR` before the platform store. See [`roots`].
 //! - **ALPN:** `h2` then `http/1.1`. A preconfigured config is used as given, so this module
 //!   sets what reqwest would have set; without it every connection would speak HTTP/1.1.
+//!
+//! # What it adds
+//!
+//! One key exchange, offered first: `X25519MLKEM768` (#2213, RFC-0081 §4), built in [`hybrid`]
+//! from `ring`'s X25519 and RustCrypto's ML-KEM-768. Every cipher suite, signature algorithm
+//! and classical group is still `ring`'s, in `ring`'s order, after it. A server with the hybrid
+//! negotiates it; a server without it picks the X25519 share sent beside it, which reuses the
+//! hybrid's own X25519 key pair, and the connection completes as it did before. Nothing fails
+//! for want of the hybrid: `api.github.com` turns it down and the GitHub App path still works.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,6 +45,8 @@ use std::time::Duration;
 use anyhow::{bail, Result};
 use rustls::crypto::CryptoProvider;
 use rustls::RootCertStore;
+
+mod hybrid;
 
 /// What a call site decides about its client. Every field left `None` is reqwest's default.
 #[derive(Default)]
@@ -77,11 +88,14 @@ fn build(options: Options, roots: RootCertStore) -> Result<reqwest::Client> {
 
 /// The crypto provider every outbound connection uses.
 ///
-/// `ring`'s default, so the groups offered are X25519, P-256 and P-384, in that order: the ones
-/// offered before #2212. RFC-0081 §4's hybrid group is prepended to `kx_groups` here, and only
-/// here, when it lands (#2211).
+/// `ring`'s default with RFC-0081 §4's hybrid group prepended, so the groups offered are
+/// `X25519MLKEM768`, then `ring`'s X25519, P-256 and P-384, the ones offered before #2213. The
+/// first `ClientHello` carries two key shares, the hybrid's and its X25519 half, about 1.2 kB
+/// more than before.
 fn provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    let mut provider = rustls::crypto::ring::default_provider();
+    provider.kx_groups.insert(0, hybrid::X25519MLKEM768);
+    Arc::new(provider)
 }
 
 fn tls(roots: RootCertStore) -> Result<rustls::ClientConfig> {
@@ -143,11 +157,12 @@ mod tests {
     }
 
     #[test]
-    fn the_offered_groups_are_rings_defaults() {
+    fn the_hybrid_is_offered_first_then_rings_defaults() {
         let names: Vec<_> = provider().kx_groups.iter().map(|g| g.name()).collect();
         assert_eq!(
             names,
             [
+                rustls::NamedGroup::X25519MLKEM768,
                 rustls::NamedGroup::X25519,
                 rustls::NamedGroup::secp256r1,
                 rustls::NamedGroup::secp384r1
@@ -174,5 +189,185 @@ mod tests {
     fn an_empty_store_is_not_an_error() {
         let loaded = rustls_native_certs::CertificateResult::default();
         assert!(roots(loaded).unwrap().is_empty());
+    }
+
+    /// A local rustls server, in memory, for the handshakes below: the committed loopback leaf
+    /// from `tests/fixtures/private-ca`, and only the key exchanges named.
+    fn server(
+        groups: Vec<&'static dyn rustls::crypto::SupportedKxGroup>,
+        versions: &[&'static rustls::SupportedProtocolVersion],
+    ) -> rustls::ServerConnection {
+        use rustls::pki_types::pem::PemObject;
+        use rustls::pki_types::PrivateKeyDer;
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/private-ca");
+        let chain = vec![CertificateDer::from_pem_file(dir.join("leaf.pem")).unwrap()];
+        let key = PrivateKeyDer::from_pem_file(dir.join("leaf.key")).unwrap();
+        let mut provider = rustls::crypto::ring::default_provider();
+        provider.kx_groups = groups;
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(versions)
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(chain, key)
+            .unwrap();
+        rustls::ServerConnection::new(Arc::new(config)).unwrap()
+    }
+
+    /// What a handshake between this module's config and `server` settled on.
+    #[derive(Debug, PartialEq)]
+    struct Handshake {
+        group: rustls::NamedGroup,
+        version: rustls::ProtocolVersion,
+        /// How many flights the client sent: 2 is `ClientHello` then `Finished`; 3 means the
+        /// server asked for another key share with a `HelloRetryRequest`.
+        client_flights: usize,
+    }
+
+    fn handshake(mut server: rustls::ServerConnection) -> Handshake {
+        let loaded = rustls_native_certs::load_certs_from_paths(Some(&private_ca()), None);
+        let config = Arc::new(tls(roots(loaded).unwrap()).unwrap());
+        let name = rustls::pki_types::ServerName::try_from("127.0.0.1").unwrap();
+        let mut client = rustls::ClientConnection::new(config, name).unwrap();
+
+        fn deliver(
+            from: &mut impl std::ops::DerefMut<Target = rustls::ConnectionCommon<impl Sized>>,
+            to: &mut impl std::ops::DerefMut<Target = rustls::ConnectionCommon<impl Sized>>,
+        ) -> bool {
+            let mut bytes = Vec::new();
+            while from.wants_write() {
+                from.write_tls(&mut bytes).unwrap();
+            }
+            let mut rest = &bytes[..];
+            while !rest.is_empty() {
+                to.read_tls(&mut rest).unwrap();
+                to.process_new_packets().unwrap();
+            }
+            !bytes.is_empty()
+        }
+
+        let mut client_flights = 0;
+        for _ in 0..8 {
+            if !client.is_handshaking() && !server.is_handshaking() {
+                break;
+            }
+            if deliver(&mut client, &mut server) {
+                client_flights += 1;
+            }
+            deliver(&mut server, &mut client);
+        }
+        assert!(
+            !client.is_handshaking() && !server.is_handshaking(),
+            "handshake did not finish"
+        );
+        Handshake {
+            group: client.negotiated_key_exchange_group().unwrap().name(),
+            version: client.protocol_version().unwrap(),
+            client_flights,
+        }
+    }
+
+    fn rings_groups() -> Vec<&'static dyn rustls::crypto::SupportedKxGroup> {
+        rustls::crypto::ring::ALL_KX_GROUPS.to_vec()
+    }
+
+    #[test]
+    fn a_server_with_the_hybrid_negotiates_it() {
+        let mut groups = vec![hybrid::X25519MLKEM768];
+        groups.extend(rings_groups());
+        assert_eq!(
+            handshake(server(groups, rustls::ALL_VERSIONS)),
+            Handshake {
+                group: rustls::NamedGroup::X25519MLKEM768,
+                version: rustls::ProtocolVersion::TLSv1_3,
+                client_flights: 2,
+            }
+        );
+    }
+
+    /// The probe RFC-0081 §3 made, from the server's side: a server offering the hybrid alone.
+    #[test]
+    fn a_server_with_only_the_hybrid_negotiates_it() {
+        let h = handshake(server(vec![hybrid::X25519MLKEM768], rustls::ALL_VERSIONS));
+        assert_eq!(h.group, rustls::NamedGroup::X25519MLKEM768);
+    }
+
+    /// The fallback RFC-0081 §1 requires, and the reuse RFC-0081 §4 left to confirm: a server
+    /// without the hybrid takes the X25519 share sent beside it, with no `HelloRetryRequest`.
+    #[test]
+    fn a_classical_server_completes_on_the_reused_x25519_share() {
+        assert_eq!(
+            handshake(server(rings_groups(), rustls::ALL_VERSIONS)),
+            Handshake {
+                group: rustls::NamedGroup::X25519,
+                version: rustls::ProtocolVersion::TLSv1_3,
+                client_flights: 2,
+            }
+        );
+    }
+
+    /// A server whose only group was not among the shares sent asks for it, and gets it.
+    #[test]
+    fn a_server_with_only_p256_completes_after_a_retry() {
+        let groups = vec![rustls::crypto::ring::kx_group::SECP256R1];
+        assert_eq!(
+            handshake(server(groups, rustls::ALL_VERSIONS)),
+            Handshake {
+                group: rustls::NamedGroup::secp256r1,
+                version: rustls::ProtocolVersion::TLSv1_3,
+                client_flights: 3,
+            }
+        );
+    }
+
+    /// The hybrid is TLS 1.3's; a TLS 1.2 server, even one that has it, negotiates X25519.
+    #[test]
+    fn a_tls_1_2_server_completes_on_x25519() {
+        let mut groups = vec![hybrid::X25519MLKEM768];
+        groups.extend(rings_groups());
+        let h = handshake(server(groups, &[&rustls::version::TLS12]));
+        assert_eq!(h.group, rustls::NamedGroup::X25519);
+        assert_eq!(h.version, rustls::ProtocolVersion::TLSv1_2);
+    }
+
+    /// The interoperability check: rustls agreeing with itself shows the glue is consistent,
+    /// and only an independent implementation shows it is RFC 10024's. Needs the network, so
+    /// it runs only when asked:
+    ///
+    /// ```sh
+    /// cargo test --lib outbound::tests::live -- --ignored
+    /// ```
+    ///
+    /// Probed with OpenSSL on 2026-12-04 (RFC-0081 §3): S3, STS and S3 Vectors take the hybrid;
+    /// `api.github.com` turns it down, and must still complete.
+    #[test]
+    #[ignore = "reaches AWS and GitHub over the network"]
+    fn live_endpoints_negotiate_the_hybrid_or_fall_back() {
+        fn negotiate(host: &str) -> rustls::NamedGroup {
+            let config =
+                Arc::new(tls(roots(rustls_native_certs::load_native_certs()).unwrap()).unwrap());
+            let name = rustls::pki_types::ServerName::try_from(host.to_string()).unwrap();
+            let mut conn = rustls::ClientConnection::new(config, name).unwrap();
+            let mut sock = std::net::TcpStream::connect((host, 443)).unwrap();
+            sock.set_read_timeout(Some(Duration::from_secs(20)))
+                .unwrap();
+            while conn.is_handshaking() {
+                conn.complete_io(&mut sock)
+                    .unwrap_or_else(|e| panic!("{host}: {e}"));
+            }
+            conn.negotiated_key_exchange_group().unwrap().name()
+        }
+        for host in [
+            "s3.us-east-1.amazonaws.com",
+            "sts.amazonaws.com",
+            "s3vectors.us-east-1.api.aws",
+        ] {
+            assert_eq!(
+                negotiate(host),
+                rustls::NamedGroup::X25519MLKEM768,
+                "{host}"
+            );
+        }
+        assert_eq!(negotiate("api.github.com"), rustls::NamedGroup::X25519);
     }
 }

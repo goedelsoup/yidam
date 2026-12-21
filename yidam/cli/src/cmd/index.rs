@@ -2,8 +2,8 @@
 //!
 //! The four commands were `index-build`, `index-push`, `index-verify` and `index-status`,
 //! hyphenated at the top level while `vault`, `source`, `policy` and `model` were groups. A
-//! reader could not predict which spelling a command had. The hyphenated names stay one
-//! release as hidden aliases, each saying on stderr what it is now called.
+//! reader could not predict which spelling a command had. The hyphenated names are gone as of
+//! cli/v0.33.0 (#2453).
 //!
 //! Each arm's arguments are the ones the top-level command took, unchanged, so a script that
 //! moves from `index-build --model m` to `index build --model m` changes only the space.
@@ -49,18 +49,6 @@ impl IndexArgs {
             IndexCommand::Status(args) => args.run(),
         }
     }
-}
-
-/// Say on stderr that `yidam <old>` is now `yidam <new>`.
-///
-/// For the hidden aliases the hyphenated names survive as (#2446). On stderr, so a report on
-/// stdout is unchanged and a guard parsing it keeps passing; the alias runs the command
-/// either way.
-pub fn note_renamed(old: &str, new: &str) {
-    eprintln!(
-        "note: `yidam {old}` is now `yidam {new}`. The hyphenated name still runs, and the \
-         next release removes it."
-    );
 }
 
 #[cfg(test)]

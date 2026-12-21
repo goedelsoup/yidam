@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.60.0",
+    "contract": "0.61.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -488,7 +488,7 @@ anchor. Each entry carries `origin`, and a dependency's is qualified `pkg::class
 
 A degraded spanning anchor is answered: every corpus falls back to keyword scoring over its own
 candidates, under one `degraded` flag. `anchor-across` remains for an index with no row for a
-dependency the step could enter. That is a remote index, which `index-push` fills with this
+dependency the step could enter. That is a remote index, which `index push` fills with this
 corpus's rows alone, or a local one built without that dependency's rows. The message names
 which.
 

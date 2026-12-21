@@ -82,11 +82,11 @@ the opposite shape, several rule corpora over one subject.
 **`gather`.** It is the command built to ask many peers one thing, and its doc comment says
 where it stops:
 *"No hop and no anchor"*
-([`mod.rs:146`](../../yidam/cli/src/cmd/gather/mod.rs#L146)). The question needs a count of
+([`mod.rs:147`](../../yidam/cli/src/cmd/gather/mod.rs#L147)). The question needs a count of
 links, and gather's translator refuses one:
 *"counts links, and a correspondence maps properties only"*
-([`mod.rs:443`](../../yidam/cli/src/cmd/gather/mod.rs#L443)). Its
-[`Correspondence`](../../yidam/cli/src/cmd/gather/mod.rs#L170) maps a class to one class, so
+([`mod.rs:494`](../../yidam/cli/src/cmd/gather/mod.rs#L494)). Its
+[`Correspondence`](../../yidam/cli/src/cmd/gather/mod.rs#L174) maps a class to one class, so
 `ridgeline-2026`'s two kinds of paper cannot both be asked. And a gather lands citations of
 values. It runs no rule, so it gives no verdict and no quantity.
 
@@ -94,10 +94,10 @@ values. It runs no rule, so it gives no verdict and no quantity.
 paper the same way, and the two that do spell it `submission` did not agree to.
 
 `intersect` already has what the question needs. Its
-[`translate`](../../yidam/cli/src/cmd/intersect.rs#L1356) binds a count through a layer's
+[`translate`](../../yidam/cli/src/cmd/intersect/maps.rs#L102) binds a count through a layer's
 relationships:
 *"A degree predicate names a relationship, so it is bound the way a hop is"*
-([`intersect.rs:1411`](../../yidam/cli/src/cmd/intersect.rs#L1411)). So
+([`maps.rs:153`](../../yidam/cli/src/cmd/intersect/maps.rs#L153)). So
 `paper[#reviewed_by<3]` is a `selects` a role can carry today. What is missing is a way to
 ask it of ten subjects in one run and get one table back.
 
@@ -234,8 +234,8 @@ report.
 ### 2. A seat's maps
 
 A seat's three maps are a layer's three maps (RFC-0079 §3), with nothing added and nothing
-removed. In the code they are the fields of
-[`LayerDecl`](../../yidam/cli/src/cmd/intersect.rs#L261):
+removed. In the code they are one type,
+[`Maps`](../../yidam/cli/src/cmd/intersect/maps.rs#L29):
 
 - `classes` gives each role class a set of the seat's classes.
 - `properties` gives a role property its name in the seat, per pair of role class and seat
@@ -265,7 +265,7 @@ Three things are refused when the file is loaded, each with a message that names
 - A seat whose corpus is the template's corpus. RFC-0079 refuses the same for a layer and its
   subject:
   *"are read against another corpus"*
-  ([`intersect.rs:2031`](../../yidam/cli/src/cmd/intersect.rs#L2031)).
+  ([`intersect.rs:1896`](../../yidam/cli/src/cmd/intersect.rs#L1896)).
 - Two seats with one name.
 - A seat with no `classes` at all, which could be asked nothing.
 
@@ -277,7 +277,7 @@ role twice, through two sets of maps. §7 uses this in a test.
 A collation over `k` seats is `k` RFC-0079 evaluations. Each is the evaluation `intersect run`
 would make of a binding whose subject is that seat's corpus and whose one layer is the
 template with that seat's maps. It goes through the function `run` uses,
-[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L1964), or through what that
+[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L1829), or through what that
 function is split into.
 
 Everything about one evaluation is RFC-0079's and is not restated here: how a `selects` is
@@ -499,9 +499,9 @@ optional, because an id does not say where it is from: `submission/0417` is a no
 name one node. Neither does alone.
 
 **A cell is `intersect run`'s norm row.** It has that row's fields
-([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1511)), with `seat` where that row has
+([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1376)), with `seat` where that row has
 `layer`, and `counts` added. A gap is RFC-0079's gap
-([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1605)) with `seat` where that one has `layer`.
+([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1470)) with `seat` where that one has `layer`.
 A tool that reads one report can read the other's rows.
 
 **Every norm has a cell for every seat.** A cell that was withheld says which of the two
@@ -551,7 +551,7 @@ peer that does not is `unaligned`, the outcome a missing class has today.
 
 **What does not change for a gather.** An anchor stays refused, because a peer did not
 compute the embedding it would rank by. A live path dependency stays refused
-([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L709)), because a gather lands
+([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L761)), because a gather lands
 citations and a citation needs a commit. The six outcomes, the quoted span, the disagreement
 node and what is landed are RFC-0026 §8's. RFC-0026 §8 is amended in Phase 3 to say what a
 peer's maps may hold.

@@ -218,7 +218,7 @@ export type PhasesReport = Envelope & {
 }
 
 /**
- * `index-status`. Carries `built_at` and no age string, deliberately: an age is a function
+ * `index status`. Carries `built_at` and no age string, deliberately: an age is a function
  * of when you ask, so the CLI reports the stamp and the client renders the age. `row_count`
  * (RFC-0060) is absent from a CLI older than it.
  */
@@ -255,7 +255,7 @@ export type RegenReport = Envelope &
 type SchemaSourceRow = Row<'sources'>
 
 /**
- * A `catalog-audit` row — the provenance layer, and the one report that names both ends of
+ * A `catalog audit` row — the provenance layer, and the one report that names both ends of
  * an edge.
  *
  * `cited_by` is what makes a source placeable under the node that draws on it; without it a
@@ -272,7 +272,7 @@ export type SourceRow = Pick<
 > &
   Older<SchemaSourceRow, 'cited_by' | 'used_by' | 'drift'>
 
-/** `catalog-audit`. */
+/** `catalog audit`. */
 export type CatalogAuditReport = Envelope & { sources: SourceRow[] }
 
 /**

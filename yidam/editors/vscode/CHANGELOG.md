@@ -76,7 +76,7 @@ one a repository pins, the entry says which.
 ## 0.2.0
 
 - **A node's sources, under the node.** The Corpus view had no surface for the provenance
-  layer, so asking what a node rests on meant leaving the view. `yidam catalog-audit` gained
+  layer, so asking what a node rests on meant leaving the view. `yidam catalog audit` gained
   a `cited_by` field naming the instances that cite each entry — plus the entry's declared
   `used-by` and a `drift` field for how the two disagree, computed by the same function
   `catalog-used-by-drift` gates on. Report contract: still **1**; adding a field is not a

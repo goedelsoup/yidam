@@ -96,7 +96,7 @@ impl Read {
         Ok(Self {
             nodes,
             links,
-            relationships: layer.relationships.keys().cloned().collect(),
+            relationships: layer.maps.relationships.keys().cloned().collect(),
             values,
         })
     }

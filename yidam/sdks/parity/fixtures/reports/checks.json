@@ -88,6 +88,10 @@
     "rationale": "An edge is licensed by the class that authors it, and `edge_policy:` says whether that list bounds the vocabulary or describes it. `exhaustive` closes it and makes anything outside an error; `characteristic` says an undeclared relationship is a deliberate coinage, and none are reported. A class that has said neither is warned about but not gated — a relationship in no declaration is worth seeing, because a traversal that walks by relationship will not find it, but a non-empty `edges:` on its own never claimed to be complete. Only links landing on another instance are read: a link to the class file or into the catalog is a citation, not a relationship. A class that declares no `edges:` has said nothing and is not checked."
   },
   {
+    "id": "edge-key-undeclared",
+    "rationale": "An edge may carry `target`, `relationship`, `note`, `claim_tag` and `source`, and nothing else is read: no check grades an extra key, `query` cannot select it, and the export drops it. A key written on an edge is therefore unchecked and unreadable by every tool, which is the silence an undeclared node property is an error for. This is a warning because the class contract cannot yet declare an edge qualifier, so there is nowhere to move the key to but a node of its own."
+  },
+  {
     "id": "edge-target-class",
     "rationale": "`dangling-edge` catches an edge to nothing. This catches an edge to the wrong thing — which resolves, traverses, and exports, and is simply false. The class names the target class for each relationship it declares; a declaration that names none licenses any target."
   },
