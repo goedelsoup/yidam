@@ -146,7 +146,7 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"
 tar = "0.4"
-walkdir = "2"
+walkdir = "3"
 # Property-name patterns in `.yidam/corpus/universal.yml`, written in the same regex
 # dialect as JSON Schema's `patternProperties`, so a pattern the gate honours is one
 # the published schema carries unchanged. Pure Rust — the light build stays free of
@@ -238,7 +238,7 @@ arrow-ipc = { version = "60", optional = true }
 
 # ── optional: `export-sqlite` — `export --format sqlite`. `bundled` compiles
 #    SQLite from C source. ──────────────────────────────────────────────────
-rusqlite = { version = "0.43", features = ["bundled"], optional = true }
+rusqlite = { version = "0.44", features = ["bundled"], optional = true }
 sqlite-vec = { version = "0.1.9", optional = true }
 
 # ── optional: `export-graph` — `export --format rdf`. Pure Rust. ───────────
@@ -370,7 +370,7 @@ rustls-native-certs = { version = "0.8", optional = true }
 # `default-features = false` drops `alloc`, which nothing here needs; `zeroize` wipes the
 # decapsulation key on drop; `hazmat` documents `encapsulate_deterministic`, the call that takes
 # `ring`'s randomness rather than a second RNG through `getrandom`.
-ml-kem = { version = "=0.3.7", default-features = false, features = ["zeroize", "hazmat"], optional = true }
+ml-kem = { version = "=0.3.8", default-features = false, features = ["zeroize", "hazmat"], optional = true }
 # Wipes the seed and the encapsulation randomness once ML-KEM has consumed them. Already in the
 # graph through rustls's `pki-types`, so it adds no package.
 zeroize = { version = "1", optional = true }
@@ -678,7 +678,7 @@ full = [
 # `index` is `vector-read`, so `full` carries it without naming it.
 
 [dev-dependencies]
-walkdir = "2"
+walkdir = "3"
 # The skip marker, and the tool that counts it. A dev-dependency so that `cargo install
 # yidam` neither builds nor installs it — a second binary in this package would land in the
 # PATH of everyone using that channel — while the tests that announce a skip and the reporter
@@ -693,7 +693,7 @@ ci-report = { path = "../tests/harness/ci-report" }
 toml = "1.1"
 quick-xml = "0.42"
 tempfile = "3"
-jsonschema = { version = "0.64.0", default-features = false }
+jsonschema = { version = "0.66.1", default-features = false }
 # Derives the JSON Schema of `.yidam/config.toml` (#2251) under `cfg(test)` only. The schema is
 # a committed file, `sadhana/config.schema.json`, that a golden test regenerates; nothing the
 # binary does needs it, so the release build carries no copy of the crate.
