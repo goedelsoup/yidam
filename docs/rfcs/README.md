@@ -115,7 +115,7 @@ re-deriving it.
 | [0082](0082-a-child-is-handed-an-allowlisted-environment.md) | I65 | A step or elector is handed an allowlisted environment (`pass_env`) | Implemented |
 | [0084](0084-a-step-counts-its-links.md) | I67 | A step counts its links (`#rel` and `#^rel` in a query step) | Implemented |
 | [0085](0085-a-change-is-read-at-two-revisions.md) | I68 | A change is read through a role at two revisions (`intersect diff`) | Implemented |
-| [0086](0086-a-role-is-read-against-many-subjects.md) | I69 | A role is read against many subjects and collated (`intersect collate`) | Accepted |
+| [0086](0086-a-role-is-read-against-many-subjects.md) | I69 | A role is read against many subjects and collated (`intersect collate`) | Implemented |
 | [0087](0087-a-formula-reads-its-parameters-from-its-norm.md) | I70 | A formula reads its parameters from its norm, and precedence annotates a quantity as it annotates a verdict | Implemented |
 | [0088](0088-a-reader-records-a-doubt.md) | I71 | A reader records a doubt against a node (the MCP `doubt` tool) | Implemented |
 | [0089](0089-an-edge-declares-it-never-loops.md) | I72 | An edge declares it never loops | Implemented |

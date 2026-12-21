@@ -73,6 +73,15 @@ const PAGES: &str = "docs/walkthroughs/";
 /// The site's root page, which records one transcript and is not a walkthrough.
 const LANDING: &str = "docs/index.md";
 
+/// Pages whose transcripts another suite test re-runs, against a set it builds rather than an
+/// example, as ```text fences so the runner here does not try to.
+///
+/// `one-role-over-many-corpora.md` reads RFC-0086's reference case, four scratch corpora kept
+/// out of `examples/` (its open question 4). `intersect_collate` re-runs each of its `$ yidam`
+/// blocks. [`every_recorded_command_is_found_by_the_parser`] still counts those lines, so a
+/// `$ ` line on such a page that is in neither kind of fence fails as it would anywhere.
+const HELD_ELSEWHERE: &[&str] = &[crate::intersect_collate::PAGE];
+
 /// The marker that makes a `sh` fence executable rather than illustrative.
 ///
 /// Explicit because both kinds appear on one page: `property-research.md` introduces a query
@@ -470,6 +479,15 @@ fn every_recorded_command_is_found_by_the_parser() {
         scanned += page.lines().filter(|l| l.starts_with("$ ")).count();
         for f in fences(&page).iter().filter(|f| f.lang == "console") {
             parsed += transcripts(&f.text).len();
+        }
+        if HELD_ELSEWHERE.contains(&rel.as_str()) {
+            for f in fences(&page).iter().filter(|f| f.lang == "text") {
+                // `intersect_collate` runs a block whose first line is the command, and
+                // requires it to hold no other `$ ` line.
+                if f.text.starts_with("$ yidam ") {
+                    parsed += 1;
+                }
+            }
         }
     }
     assert!(

@@ -139,8 +139,9 @@ fn harbor_like(dir: &Path, links: &[(&str, &[&str])]) {
 /// Three submissions: one with three reviewers, one with one, one with none and no outcome.
 const HARBOR: &[(&str, &[&str])] = &[("s1", &["r1", "r2", "r3"]), ("s2", &["r1"]), ("s3", &[])];
 
-/// A venue with two kinds of paper, whose referees write `reviews` from their side.
-fn ridgeline(dir: &Path) {
+/// Ridgeline's three classes: two kinds of paper, and referees who write `reviews` from their
+/// side.
+fn ridgeline_schema(dir: &Path) {
     write(
         dir,
         ".yidam/corpus/main-track-paper.ont.yml",
@@ -156,6 +157,11 @@ fn ridgeline(dir: &Path) {
         ".yidam/corpus/referee.ont.yml",
         "class: referee\nlabel: Referee\ndescription: A referee.\nedges:\n  - relationship: reviews\n    target: main-track-paper\n    direction: out\n  - relationship: reviews\n    target: position-paper\n    direction: out\nedge_policy: exhaustive\n",
     );
+}
+
+/// A venue with two kinds of paper, whose referees write `reviews` from their side.
+fn ridgeline(dir: &Path) {
+    ridgeline_schema(dir);
     write(
         dir,
         ".yidam/corpus/main-track-paper/m1.yml",
@@ -179,13 +185,18 @@ fn ridgeline(dir: &Path) {
     }
 }
 
-/// A venue that keeps no reviewers.
-fn tidewater(dir: &Path) {
+/// Tidewater's one class, which records a `status` and links to nothing.
+fn tidewater_schema(dir: &Path) {
     write(
         dir,
         ".yidam/corpus/submission.ont.yml",
         "class: submission\nlabel: Submission\ndescription: A submission.\nproperties:\n  - name: status\n    type: string\nedge_policy: exhaustive\n",
     );
+}
+
+/// A venue that keeps no reviewers.
+fn tidewater(dir: &Path) {
+    tidewater_schema(dir);
     write(
         dir,
         ".yidam/corpus/submission/t1.yml",
@@ -1049,4 +1060,281 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
     expected.sort();
     let missing: Vec<&&str> = expected.iter().filter(|p| !emitted.contains(**p)).collect();
     assert!(missing.is_empty(), "not emitted: {missing:?}\n{full:#}");
+}
+
+// ── the reference case (RFC-0086 Phase 5) ────────────────────────────────────
+//
+// The set `docs/walkthroughs/one-role-over-many-corpora.md` reads. It is built here as scratch
+// repositories, not kept under `examples/` (RFC-0086 open question 4): four more example
+// corpora would be four more corpora every example gate walks, for one page. The page is held
+// to the set instead. Every ```text block on it that starts `$ yidam` is re-run here, and
+// every ```toml, ```yaml or ```rego block whose first line is `# <path>` is the file at that path.
+
+/// The walkthrough this set is the reference case for. `walkthrough_transcripts` counts its
+/// ```text transcripts as held, because the test below re-runs them.
+pub(crate) const PAGE: &str = "docs/walkthroughs/one-role-over-many-corpora.md";
+
+/// A node of `class` named `id`, with `properties` and links out of it.
+fn node(dir: &Path, class: &str, id: &str, properties: &[(&str, &str)], links: &[(&str, &str)]) {
+    let mut body = format!("class: {class}\nlabel: {id}\ndescription: {id}.\n");
+    if !properties.is_empty() {
+        body.push_str("properties:\n");
+        for (k, v) in properties {
+            let _ = writeln!(body, "  {k}: {v}");
+        }
+    }
+    if !links.is_empty() {
+        body.push_str("links:\n");
+        for (relationship, target) in links {
+            let _ = write!(
+                body,
+                "  - target: ../{target}.yml\n    relationship: {relationship}\n"
+            );
+        }
+    }
+    write(dir, &format!(".yidam/corpus/{class}/{id}.yml"), &body);
+}
+
+/// The office's corpus, `review-standards`: the role, its two norms, and the three venues.
+fn review_standards(dir: &Path) {
+    write(
+        dir,
+        ".yidam/corpus/standard.ont.yml",
+        "class: standard\nlabel: Standard\ndescription: A standard.\nproperties:\n  - name: selects\n    type: string\n    required: true\n  - name: judges\n    type: string\nedge_policy: exhaustive\n",
+    );
+    standard(dir, "under-reviewed", "paper[#reviewed_by<3]", None);
+    standard(dir, "decision-recorded", "paper", Some("recorded.rego"));
+    write(dir, ".yidam/roles/submission/role.toml", ROLE);
+    write(dir, ".yidam/roles/submission/recorded.rego", RECORDED);
+    write(
+        dir,
+        ".yidam/tonpa.toml",
+        "[dependencies.harbor-2026]\npath = \"../harbor-2026\"\n\n\
+         [dependencies.ridgeline-2026]\npath = \"../ridgeline-2026\"\n\n\
+         [dependencies.tidewater-2026]\npath = \"../tidewater-2026\"\n",
+    );
+    collation(
+        dir,
+        "reviewing",
+        &[HARBOR_SEAT, RIDGELINE_SEAT, TIDEWATER_SEAT],
+    );
+}
+
+/// Harbor's vocabulary is the role's, one class to one: a `submission` is `reviewed-by` a
+/// `pc-member`, and records an `outcome`.
+fn harbor_2026(dir: &Path) {
+    harbor_like(dir, &[]);
+    for (id, outcome, reviewers) in [
+        ("h-101", Some("accept"), &["r1", "r2", "r3"][..]),
+        ("h-102", Some("reject"), &["r1"][..]),
+        ("h-103", None, &[][..]),
+        ("h-104", Some("accept"), &["r1", "r2", "r3"][..]),
+    ] {
+        let links: Vec<(&str, String)> = reviewers
+            .iter()
+            .map(|r| ("reviewed-by", format!("pc-member/{r}")))
+            .collect();
+        let links: Vec<(&str, &str)> = links.iter().map(|(k, t)| (*k, t.as_str())).collect();
+        let properties: Vec<(&str, &str)> = outcome.map(|o| ("outcome", o)).into_iter().collect();
+        node(dir, "submission", id, &properties, &links);
+    }
+}
+
+/// Ridgeline's vocabulary splits a paper in two, and its `referee` writes `reviews` from the
+/// reviewer's end.
+fn ridgeline_2026(dir: &Path) {
+    ridgeline_schema(dir);
+    node(
+        dir,
+        "main-track-paper",
+        "m-7",
+        &[("verdict", "accepted")],
+        &[],
+    );
+    node(
+        dir,
+        "main-track-paper",
+        "m-8",
+        &[("verdict", "rejected")],
+        &[],
+    );
+    node(
+        dir,
+        "position-paper",
+        "p-2",
+        &[("verdict", "accepted")],
+        &[],
+    );
+    let reviews = |p: &'static str| ("reviews", p);
+    node(
+        dir,
+        "referee",
+        "f-1",
+        &[],
+        &[
+            reviews("main-track-paper/m-7"),
+            reviews("main-track-paper/m-8"),
+            reviews("position-paper/p-2"),
+        ],
+    );
+    node(
+        dir,
+        "referee",
+        "f-2",
+        &[],
+        &[
+            reviews("main-track-paper/m-7"),
+            reviews("main-track-paper/m-8"),
+        ],
+    );
+    node(
+        dir,
+        "referee",
+        "f-3",
+        &[],
+        &[reviews("main-track-paper/m-7")],
+    );
+}
+
+/// Tidewater's vocabulary keeps a `status` on each `submission`, and no reviewers.
+fn tidewater_2026(dir: &Path) {
+    tidewater_schema(dir);
+    node(dir, "submission", "t-31", &[("status", "accept")], &[]);
+    node(dir, "submission", "t-32", &[("status", "desk-reject")], &[]);
+    node(dir, "submission", "t-33", &[], &[]);
+}
+
+/// The reference set, four repositories side by side. Returns the directory holding them.
+fn reference() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let at = |d: &str| tmp.path().join(d);
+    review_standards(&at("review-standards"));
+    harbor_2026(&at("harbor-2026"));
+    ridgeline_2026(&at("ridgeline-2026"));
+    tidewater_2026(&at("tidewater-2026"));
+    tmp
+}
+
+#[test]
+fn the_reference_case_collates_three_vocabularies_into_one_table() {
+    let tmp = reference();
+    let root = tmp.path().join("review-standards");
+    let report = collate(&root, "reviewing").ok().json();
+    assert_eq!(seat_names(&report), ["harbor", "ridgeline", "tidewater"]);
+    assert_eq!(report["failures"], serde_json::json!([]));
+
+    // The office's question, answered once per venue in the venue's own ids.
+    let under = |seat: &str| cell(&report, "standard/under-reviewed", seat)["applies_to"].clone();
+    assert_eq!(
+        under("harbor"),
+        serde_json::json!(["submission/h-102", "submission/h-103"])
+    );
+    assert_eq!(
+        under("ridgeline"),
+        serde_json::json!(["main-track-paper/m-8", "position-paper/p-2"])
+    );
+
+    // The venue that keeps no reviewers is not asked. Its cell holds the alignment and
+    // nothing else: no count, no names, so nothing a reader could take for a zero.
+    let tidewater = cell(&report, "standard/under-reviewed", "tidewater");
+    assert_eq!(
+        tidewater,
+        &serde_json::json!({ "seat": "tidewater", "alignment": "unaligned" })
+    );
+    for absent in ["counts", "applies_to", "verdicts", "unasked"] {
+        assert!(tidewater.get(absent).is_none(), "{absent}: {tidewater:#}");
+    }
+}
+
+/// The page's blocks, in order: `(language, body, byte range of the body)`.
+fn blocks(page: &str) -> Vec<(String, String, std::ops::Range<usize>)> {
+    let mut out = Vec::new();
+    let mut open: Option<(String, usize)> = None;
+    let mut at = 0;
+    for line in page.split_inclusive('\n') {
+        let bare = line.trim_end_matches('\n');
+        match &open {
+            None => {
+                if let Some(lang) = bare.strip_prefix("```") {
+                    open = Some((lang.to_string(), at + line.len()));
+                }
+            }
+            Some((lang, start)) if bare == "```" => {
+                out.push((lang.clone(), page[*start..at].to_string(), *start..at));
+                open = None;
+            }
+            Some(_) => {}
+        }
+        at += line.len();
+    }
+    assert!(open.is_none(), "{PAGE} has a fence that is never closed");
+    out
+}
+
+/// What `$ yidam <args>` prints in the office's corpus, stdout then stderr, with the
+/// scratch directory written as `/tmp`.
+fn recorded(set: &Path, command: &str) -> String {
+    let args: Vec<&str> = command
+        .strip_prefix("$ yidam ")
+        .unwrap_or_else(|| panic!("not a `$ yidam` line: {command}"))
+        .split_whitespace()
+        .collect();
+    let out = run(&set.join("review-standards"), &args);
+    let text = format!("{}{}", out.stdout, out.stderr);
+    let mut text = text.replace(&set.display().to_string(), "/tmp");
+    if let Ok(real) = set.canonicalize() {
+        text = text.replace(&real.display().to_string(), "/tmp");
+    }
+    format!("{command}\n{text}")
+}
+
+#[test]
+fn the_walkthrough_records_what_the_reference_case_prints() {
+    let path = crate::common::repo_root().join(PAGE);
+    let page = std::fs::read_to_string(&path).unwrap();
+    let tmp = reference();
+    let mut rewritten = page.clone();
+    let (mut commands, mut files) = (0, 0);
+    // Back to front, so a rewritten block leaves the earlier ranges where they were.
+    for (lang, body, range) in blocks(&page).into_iter().rev() {
+        let first = body.lines().next().unwrap_or_default();
+        if lang == "text" && first.starts_with("$ yidam ") {
+            commands += 1;
+            assert_eq!(
+                body.lines().filter(|l| l.starts_with("$ ")).count(),
+                1,
+                "one command per block on {PAGE}:\n{body}"
+            );
+            let fresh = recorded(tmp.path(), first);
+            if crate::common::golden::updating() {
+                rewritten.replace_range(range, &fresh);
+            } else {
+                assert!(
+                    body == fresh,
+                    "{PAGE} no longer records what `{first}` prints \
+                     (UPDATE_GOLDENS=1 rewrites it):\n{}",
+                    crate::common::golden::diff(&body, &fresh)
+                );
+            }
+        } else if matches!(lang.as_str(), "toml" | "yaml" | "rego") {
+            if let Some(file) = first.strip_prefix("# ") {
+                files += 1;
+                let on_disk = std::fs::read_to_string(tmp.path().join(file))
+                    .unwrap_or_else(|e| panic!("{PAGE} shows `{file}`, which the set lacks: {e}"));
+                let shown = &body[first.len() + 1..];
+                assert!(
+                    shown == on_disk,
+                    "{PAGE} shows `{file}` as something the set does not hold:\n{}",
+                    crate::common::golden::diff(shown, &on_disk)
+                );
+            }
+        }
+    }
+    assert!(
+        commands >= 2 && files >= 2,
+        "{PAGE} holds {commands} commands and {files} files"
+    );
+    if rewritten != page {
+        std::fs::write(&path, rewritten).unwrap();
+    }
 }
