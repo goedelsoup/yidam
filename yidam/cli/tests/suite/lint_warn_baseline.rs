@@ -68,7 +68,7 @@ fn warn_json_reports_over_a_baseline_that_does_not_parse() {
     let unreadable = gate.remove("baseline_unreadable").expect("named");
     assert_eq!(unreadable["path"], ".yidam/lint-baseline.yml");
     let reason = unreadable["reason"].as_str().unwrap();
-    assert!(reason.contains("did not find expected"), "{reason}");
+    assert!(reason.contains("unclosed bracket"), "{reason}");
     assert!(
         !reason.contains(&*root.to_string_lossy()),
         "no machine path: {reason}"
@@ -92,19 +92,11 @@ fn without_warn_a_baseline_that_does_not_parse_still_fails() {
     assert_eq!(json.code, 1, "{}", json.said());
     assert_eq!(json.stdout, "", "no report");
     assert!(json.stderr.contains("lint-baseline.yml"), "{}", json.stderr);
-    assert!(
-        json.stderr.contains("did not find expected"),
-        "{}",
-        json.stderr
-    );
+    assert!(json.stderr.contains("unclosed bracket"), "{}", json.stderr);
 
     let text = common::run(root, &["lint"]);
     assert_eq!(text.code, 1, "{}", text.said());
-    assert!(
-        text.stderr.contains("did not find expected"),
-        "{}",
-        text.stderr
-    );
+    assert!(text.stderr.contains("unclosed bracket"), "{}", text.stderr);
 
     // The text route under `--warn` is #1623's, and says nothing about the baseline.
     let warn = common::run(root, &["lint", "--warn"]);

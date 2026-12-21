@@ -24,8 +24,9 @@ pub(crate) fn property_type_violation(
         yidam_core::yaml::Value::Null => Err("is empty".to_string()),
         yidam_core::yaml::Value::Sequence(_) => Err("is a list".to_string()),
         yidam_core::yaml::Value::Mapping(_) => Err("is a mapping".to_string()),
-        // The classic YAML surprise: `parameter: 00060` is the number 60, and the code the
-        // corpus meant is gone by the time anything reads it.
+        // The classic YAML surprise: an unquoted `1e3`, `0x3C` or `true` is not the text the
+        // corpus meant. (`00060` and `1_000` are read as the text they are, by the options of
+        // `yidam_core::yaml`, so a code with a leading zero survives unquoted.)
         other => Err(format!(
             "is {}, not text — quote it",
             match other {

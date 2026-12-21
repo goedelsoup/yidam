@@ -165,7 +165,7 @@ fn read_instance(path: &Path, rel: &Path) -> Instance {
         };
     };
     let lines = text.lines().count();
-    match serde_yaml::from_str::<InstanceDoc>(&text) {
+    match yidam_core::yaml::from_str::<InstanceDoc>(&text) {
         Ok(doc) => {
             let parent = rel.parent().unwrap_or(Path::new(""));
             let links = doc

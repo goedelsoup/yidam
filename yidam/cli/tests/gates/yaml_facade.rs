@@ -1,36 +1,34 @@
 //! YAML is read and written through `yidam_core::yaml`, and one file names the library (#991).
 //!
-//! The parser under every `.ont.yml`, corpus node, receipt and frontmatter block sits on an
-//! archived scanner, and `deny.toml` ignores its advisory until a date. Replacing it meant
-//! 616 mentions in 107 files, because every call site named the library. They name
-//! `yidam_core::yaml` now, and the library is named in `src/yaml/backend.rs` of that crate.
-//! This gate holds that, so the replacement stays a change to one file.
+//! The parser under every `.ont.yml`, corpus node, receipt and frontmatter block sat on an
+//! archived scanner. Replacing it meant 616 mentions in 107 files, because every call site
+//! named the library. They name `yidam_core::yaml` now, the library is named in
+//! `src/yaml/backend.rs` of that crate, and the replacement was a change to that file. This gate
+//! holds that, so the next one is too.
 //!
 //! **What is held:**
 //!
-//! - no `.rs` under `yidam/cli` or `yidam/sdks/rust` writes a path into a YAML library,
-//!   outside `yidam/sdks/rust/src/yaml/`;
-//! - inside that directory, only `backend.rs`, `backend_saphyr.rs` and `tests.rs` do — the
-//!   tests compare the facade against the library, which is the reason they may, and
-//!   `backend_saphyr.rs` is the second backend that only tests build (change 3 of #991);
-//! - `yidam/cli/Cargo.toml` declares no YAML library in any dependency table.
+//! - no `.rs` under `yidam/cli`, `yidam/sdks/rust` or `yidam/tests/harness` writes a path into a
+//!   YAML library, outside `yidam/sdks/rust/src/yaml/`;
+//! - inside that directory, only `backend.rs` does;
+//! - `yidam/cli/Cargo.toml` and the harness's manifests declare no YAML library in any
+//!   dependency table, and `yidam-core` declares one, once.
 //!
 //! **What is counted as naming one:** a line holding `<crate>::`, `use <crate>` or
 //! `extern crate <crate>` for a crate in [`LIBRARIES`]. A code path, and not the bare word:
 //! twenty comments say what `serde_yaml` does with `00060`, and they are right to.
 //!
-//! **What this does not hold:** `yidam/tests/harness` still declares the library for three
-//! typed reads and has no `yidam-core` dependency; it moves when the parser does. A library
-//! that is not in [`LIBRARIES`] is not seen, which is why `backend.rs` is required to match:
-//! a backend under a new name fails here until the list knows it.
+//! **What this does not hold:** a library that is not in [`LIBRARIES`] is not seen, which is
+//! why `backend.rs` is required to match: a backend under a new name fails here until the list
+//! knows it.
 
 use std::path::{Path, PathBuf};
 
 use crate::common;
 use crate::common::repo_root;
 
-/// The YAML libraries a call site could reach for: the one in use, the one it forked from,
-/// and the one #991 names as its replacement.
+/// The YAML libraries a call site could reach for: the one in use since #991, and the two it
+/// replaced.
 ///
 /// Spelled in halves so this file is not a finding of its own scan.
 const LIBRARIES: &[&str] = &[
@@ -42,15 +40,12 @@ const LIBRARIES: &[&str] = &[
 /// The facade, relative to the repository root.
 const FACADE: &str = "yidam/sdks/rust/src/yaml";
 
-/// The files of the facade that may name a library.
-///
-/// `backend_saphyr.rs` is `#[cfg(test)]` and its crate is a dev-dependency, so the shipped
-/// build still has one parser. It is here, and not behind a looser rule, so that a third file
-/// naming a library fails this gate the way a call site does.
-const MAY_NAME_IT: &[&str] = &["backend.rs", "backend_saphyr.rs", "tests.rs"];
+/// The files of the facade that may name a library. One, so that a second file naming it fails
+/// this gate the way a call site does.
+const MAY_NAME_IT: &[&str] = &["backend.rs"];
 
-/// The two crates whose YAML goes through the facade.
-const CRATES: &[&str] = &["yidam/cli", "yidam/sdks/rust"];
+/// The crates whose YAML goes through the facade.
+const CRATES: &[&str] = &["yidam/cli", "yidam/sdks/rust", "yidam/tests/harness"];
 
 /// Whether a line of Rust reaches into a YAML library.
 fn names_a_library(line: &str) -> bool {
@@ -142,7 +137,7 @@ fn no_call_site_names_a_yaml_library() {
 }
 
 #[test]
-fn inside_the_facade_only_the_backend_and_its_tests_name_the_library() {
+fn inside_the_facade_only_the_backend_names_the_library() {
     let (found, scanned) = naming_lines(&repo_root().join(FACADE));
     assert!(
         scanned >= MAY_NAME_IT.len(),
@@ -234,27 +229,29 @@ fn the_cli_declares_no_yaml_library() {
         found.join("\n")
     );
 
-    // The other half: the crate holding the facade does declare them, so the scan above is
-    // looking for something that exists. One in `[dependencies]`, which is what ships, and
-    // one in `[dev-dependencies]`, which only the tests of `backend_saphyr.rs` build. A
-    // second under `[dependencies]` is a second parser in the shipped binary.
+    for harness in [
+        "yidam/tests/harness/yidam-harness",
+        "yidam/tests/harness/ci-report",
+    ] {
+        let found = yaml_libraries_in(&manifest_of(harness));
+        assert!(
+            found.is_empty(),
+            "{harness}/Cargo.toml declares a YAML library:\n{}\n\nThe harness reads YAML \
+             through `yidam_core::yaml`, so it reads a file as the CLI does (#991).",
+            found.join("\n")
+        );
+    }
+
+    // The other half: the crate holding the facade does declare one, so the scan above is
+    // looking for something that exists. In `[dependencies]`, once: a second is a second
+    // parser in the shipped binary.
     let core = yaml_libraries_in(&manifest_of("yidam/sdks/rust"));
-    let in_table = |table: &str| -> Vec<&String> {
-        core.iter()
-            .filter(|line| line.starts_with(&format!("  [{table}] ")))
-            .collect()
-    };
     assert_eq!(
-        in_table("dependencies").len(),
+        core.len(),
         1,
         "yidam-core declares exactly the facade's backend, and declares it once: {core:?}"
     );
-    assert_eq!(
-        in_table("dev-dependencies").len(),
-        1,
-        "yidam-core declares exactly the test-only backend, and declares it once: {core:?}"
-    );
-    assert_eq!(core.len(), 2, "a YAML library in another table: {core:?}");
+    assert!(core[0].starts_with("  [dependencies] "), "{core:?}");
 }
 
 #[test]

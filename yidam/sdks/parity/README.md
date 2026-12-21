@@ -185,11 +185,11 @@ reads them as text. What *is* in contract is every string value, the key sets of
 and `extra`, and the difference between an absent key and a present empty one.
 
 **`serde_yaml` above is a name, not a crate.** The Rust SDK reads YAML through its own
-`yaml` module, and the crate under it is `serde_yaml_ng`, because dtolnay archived the
-original and published it as `0.9.34+deprecated` (#931). The fork's parse path is
-byte-identical to `0.9.34`, so the scalar resolution pinned here is the same code and not a
-second reading of it. A parser that scanned differently would be a new contract rather than
-a maintenance bump, which is the bar the replacement in #991 has to meet.
+`yaml` module. The crate under it was `serde_yaml_ng` until #991 and is `serde-saphyr` now, a
+YAML 1.2 parser in safe Rust. The options in `yidam/sdks/rust/src/yaml/backend.rs` keep the
+answers above: `010` and `no` stay strings. The switch was a new scanner and so a new contract,
+and `VERSION` moved with it. Every fixture reads as it did. What moved is out of contract: a
+custom tag is dropped, and an integer past 64 bits is a float.
 
 **Sorted means code-point order.** Rust sorts a `String` by UTF-8 bytes and Python by code
 point, and those two agree everywhere. JavaScript's default comparator orders by UTF-16 code

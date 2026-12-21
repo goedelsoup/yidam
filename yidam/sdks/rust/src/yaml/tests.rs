@@ -1,17 +1,17 @@
-//! The tree and functions of `yaml`, held against the parser underneath.
+//! The tree and functions of `yaml`, held to what they read, write and refuse.
 //!
-//! Every call site used the backend's own `Value` before this module existed, and moving
-//! them here was meant to change nothing. These tests are that claim. For one battery of
-//! documents, what this module reads, prints, orders and writes is what the backend's own
-//! tree reads, prints, orders and writes.
+//! These were held against `serde_yaml_ng`, the parser underneath until #991, document for
+//! document. With it gone, what it read is recorded instead: `battery.golden` holds every
+//! document of [`DOCUMENTS`] as it read under the old parser, and the switch regenerated it, so
+//! the switch's diff of that file is the whole of what changed. [`decided`] holds each
+//! difference the switch made on purpose, one test each.
 
-use super::backend::{lift, lower};
 use super::*;
-use serde_yaml_ng as lib;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 
-/// Documents the backend reads. Between them: every scalar resolution the parity contract
+/// Documents this module reads. Between them: every scalar resolution the parity contract
 /// names, keys that are not strings, tags, anchors, merge keys, and block scalars.
 const DOCUMENTS: &[&str] = &[
     "",
@@ -74,7 +74,7 @@ const DOCUMENTS: &[&str] = &[
     "nested: [[1, [2, [3]]], {a: {b: {c: ~}}}]\n",
 ];
 
-/// Text the backend refuses, each for a different reason.
+/// Text this module refuses, each for a different reason.
 const REFUSED: &[&str] = &[
     "a: [1, 2",
     "a: 1\n b: 2\n",
@@ -88,18 +88,11 @@ const REFUSED: &[&str] = &[
     "\"unterminated",
     "a:\n\t- tab\n",
     "x: !!int text\n",
-    // Past 64 bits and within 128, an integer is refused, not rounded to a float.
-    "123456789012345678901234567890",
-    "-123456789012345678901234567890",
     "- [\n",
 ];
 
 fn ours(text: &str) -> Value {
     from_str(text).unwrap_or_else(|e| panic!("{text:?} does not read: {e}"))
-}
-
-fn theirs(text: &str) -> lib::Value {
-    lib::from_str(text).unwrap_or_else(|e| panic!("{text:?} does not read: {e}"))
 }
 
 fn hash_of<T: Hash>(value: &T) -> u64 {
@@ -108,13 +101,52 @@ fn hash_of<T: Hash>(value: &T) -> u64 {
     hasher.finish()
 }
 
-#[test]
-fn a_document_reads_to_the_tree_the_backend_reads() {
-    for text in DOCUMENTS {
-        let (mine, backend) = (ours(text), theirs(text));
-        assert_eq!(mine, lift(backend.clone()), "{text:?}");
-        assert_eq!(lower(mine), backend, "{text:?}");
+// ── the battery, recorded ─────────────────────────────────────────────────────
+//
+// What each document of [`DOCUMENTS`] reads to, and what that tree writes back as, in
+// `battery.golden` beside this file. The parser changed under this module once (#991), and the
+// golden is how that change was reviewed: it was recorded under the old parser first, then
+// regenerated under the new one, and the diff between the two is every difference the switch
+// made to these documents. `UPDATE_GOLDENS=1` rewrites it.
+
+fn battery() -> String {
+    let mut out = String::new();
+    for (i, text) in DOCUMENTS.iter().enumerate() {
+        let read = from_str::<Value>(text);
+        let tree = match &read {
+            Ok(value) => format!("{value:?}"),
+            Err(error) => format!("refused: {error}"),
+        };
+        let written = match read.map(|value| to_string(&value)) {
+            Ok(Ok(text)) => format!("{text:?}"),
+            Ok(Err(error)) => format!("unwritable: {error}"),
+            Err(_) => "-".to_string(),
+        };
+        out.push_str(&format!(
+            "--- {}\ntext:    {text:?}\nread:    {tree}\nwritten: {written}\n",
+            i + 1
+        ));
     }
+    out
+}
+
+#[test]
+fn every_document_reads_and_writes_as_recorded() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/yaml/battery.golden");
+    let now = battery();
+    // The CLI suite's one golden variable (`yidam/cli/tests/common/golden.rs`).
+    const UPDATE: &str = "UPDATE_GOLDENS";
+    if std::env::var_os(UPDATE).is_some() {
+        std::fs::write(&path, &now).unwrap();
+        return;
+    }
+    let recorded = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        now == recorded,
+        "a document of the battery reads or writes differently from {}; rerun with \
+         UPDATE_GOLDENS=1 and review the diff:\n{now}",
+        path.display()
+    );
 }
 
 #[test]
@@ -123,65 +155,28 @@ fn bytes_read_as_the_text_does() {
         let from_bytes: Value = from_slice(text.as_bytes()).unwrap();
         assert_eq!(from_bytes, ours(text), "{text:?}");
     }
-    let error = from_slice::<Value>(&[0xff, 0xfe]).unwrap_err();
-    let backend = lib::from_slice::<lib::Value>(&[0xff, 0xfe]).unwrap_err();
-    assert_eq!(error.to_string(), backend.to_string());
-}
-
-#[test]
-fn a_tree_prints_as_the_backends_does() {
-    for text in DOCUMENTS {
-        let (mine, backend) = (ours(text), theirs(text));
-        assert_eq!(format!("{mine:?}"), format!("{backend:?}"), "{text:?}");
-        assert_eq!(format!("{mine:#?}"), format!("{backend:#?}"), "{text:?}");
-    }
-}
-
-#[test]
-fn a_tree_is_written_to_the_bytes_the_backend_writes() {
-    let mut refused = Vec::new();
-    for text in DOCUMENTS {
-        let (mine, backend) = (ours(text), theirs(text));
-        let written = to_string(&mine).map_err(|e| e.to_string());
-        assert_eq!(
-            written,
-            lib::to_string(&backend).map_err(|e| e.to_string()),
-            "{text:?}"
-        );
-        if written.is_err() {
-            refused.push(*text);
-        }
-    }
-    // The emitter has one tree it reads and cannot write: a mapping used as a key.
-    assert_eq!(refused, ["? {k: v}\n: nested key\n"]);
+    assert!(from_slice::<Value>(&[0xff, 0xfe]).is_err());
 }
 
 #[test]
 fn what_is_written_reads_back_equal() {
     for text in DOCUMENTS {
         let mine = ours(text);
-        let Ok(written) = to_string(&mine) else {
-            continue;
-        };
+        let written = to_string(&mine).unwrap_or_else(|e| panic!("{text:?} does not write: {e}"));
         assert_eq!(ours(&written), mine, "{text:?} wrote {written:?}");
     }
 }
 
+/// Every refusal is a refusal, and where the text itself is malformed it says where.
 #[test]
-fn refused_text_is_refused_with_the_backends_message_and_position() {
+fn refused_text_is_refused_and_a_scan_error_has_a_position() {
     for text in REFUSED {
-        let mine = from_str::<Value>(text).expect_err(text);
-        let backend = lib::from_str::<lib::Value>(text).expect_err(text);
-        assert_eq!(mine.to_string(), backend.to_string(), "{text:?}");
-        assert_eq!(format!("{mine:?}"), format!("{backend:?}"), "{text:?}");
-        assert_eq!(
-            mine.location()
-                .map(|at| (at.index(), at.line(), at.column())),
-            backend
-                .location()
-                .map(|at| (at.index(), at.line(), at.column())),
-            "{text:?}"
-        );
+        let error = from_str::<Value>(text).expect_err(text);
+        assert!(!error.to_string().is_empty(), "{text:?}");
+    }
+    for text in ["a: [1, 2", "a: 1\n b: 2\n", "\"unterminated", "- [\n"] {
+        let error = from_str::<Value>(text).expect_err(text);
+        assert!(error.location().is_some(), "{text:?}: {error}");
     }
 }
 
@@ -189,76 +184,81 @@ fn refused_text_is_refused_with_the_backends_message_and_position() {
 fn an_error_says_where() {
     let error = from_str::<Value>("a: 1\nb: [1, 2\nc: 3\n").unwrap_err();
     let at = error.location().expect("a scan error has a position");
+    // The flow sequence runs on into line 3, and `c: 3` is where it stops making sense.
     assert_eq!((at.line(), at.column()), (3, 2));
-    assert!(error.to_string().contains("line 3 column 2"), "{error}");
+    assert!(error.to_string().contains("line 3, column 2"), "{error}");
+    assert_eq!(&"a: 1\nb: [1, 2\nc: 3\n"[at.index()..=at.index()], ":");
 }
 
 #[test]
 fn a_repeated_key_is_named_in_the_error() {
     for (text, named) in [
-        ("a: 1\na: 2\n", "duplicate entry with key \"a\""),
-        ("1: x\n1: y\n", "duplicate entry with key 1"),
-        ("true: x\ntrue: y\n", "duplicate entry with key `true`"),
-        ("~: x\n~: y\n", "duplicate entry with null key"),
-        ("[a]: x\n[a]: y\n", "duplicate entry in YAML map"),
+        ("a: 1\na: 2\n", "duplicate mapping key: a"),
+        ("1: x\n1: y\n", "duplicate mapping key: 1"),
+        ("true: x\ntrue: y\n", "duplicate mapping key: true"),
     ] {
-        let mine = from_str::<Value>(text).unwrap_err().to_string();
-        let backend = lib::from_str::<lib::Value>(text).unwrap_err().to_string();
-        assert_eq!(mine, backend, "{text:?}");
-        assert!(mine.contains(named), "{text:?} said {mine:?}");
+        let error = from_str::<Value>(text).unwrap_err().to_string();
+        assert!(error.contains(named), "{text:?} said {error:?}");
+    }
+    for text in ["~: x\n~: y\n", "[a]: x\n[a]: y\n"] {
+        assert!(from_str::<Value>(text).is_err(), "{text:?}");
     }
 }
 
+/// Equality, order and hashing agree with each other over the whole battery.
 #[test]
-fn two_trees_order_as_the_backends_do() {
+fn two_trees_order_and_hash_consistently() {
     let mine: Vec<Value> = DOCUMENTS.iter().map(|text| ours(text)).collect();
-    let backend: Vec<lib::Value> = DOCUMENTS.iter().map(|text| theirs(text)).collect();
     for (i, a) in mine.iter().enumerate() {
         for (j, b) in mine.iter().enumerate() {
             let pair = (DOCUMENTS[i], DOCUMENTS[j]);
-            assert_eq!(a == b, backend[i] == backend[j], "{pair:?}");
-            assert_eq!(
-                a.partial_cmp(b),
-                backend[i].partial_cmp(&backend[j]),
-                "{pair:?}"
-            );
             if a == b {
                 assert_eq!(hash_of(a), hash_of(b), "{pair:?}");
+                assert_eq!(
+                    a.partial_cmp(b),
+                    Some(std::cmp::Ordering::Equal),
+                    "{pair:?}"
+                );
+            } else {
+                assert_ne!(
+                    a.partial_cmp(b),
+                    Some(std::cmp::Ordering::Equal),
+                    "{pair:?}"
+                );
             }
         }
     }
+}
+
+fn stream(text: &str) -> Vec<Result<Value, ()>> {
+    documents(text).map(|d| d.map_err(|_| ())).collect()
 }
 
 #[test]
 fn every_document_of_a_stream_is_read_in_order() {
-    for text in [
-        "",
-        "a: 1\n",
-        "---\na: 1\n---\nb: 2\n---\n- c\n",
-        "a: 1\n---\n---\nb: 2\n",
-        "---\na: 1\n...\n---\nb: 2\n",
-        "---\na: 1\n---\nb: [\n",
-        "---\na: 1\n---\nb: 2\nb: 3\n---\nc: 4\n",
-        "---\na: 1\n---\nb: *missing\nc: 2\n---\nd: 3\n",
-    ] {
-        let mine: Vec<Result<Value, String>> = documents(text)
-            .map(|document| document.map_err(|e| e.to_string()))
-            .collect();
-        // The backend's stream, up to and including its first error. Past a scan error it
-        // repeats that error without end, so it cannot be collected whole.
-        let mut backend: Vec<Result<Value, String>> = Vec::new();
-        for document in lib::Deserializer::from_str(text) {
-            let read = lib::Value::deserialize(document)
-                .map(lift)
-                .map_err(|e| e.to_string());
-            let failed = read.is_err();
-            backend.push(read);
-            if failed {
-                break;
-            }
-        }
-        assert_eq!(mine, backend, "{text:?}");
-    }
+    let a = ours("a: 1");
+    let b = ours("b: 2");
+    assert_eq!(stream(""), [Ok(Value::Null)]);
+    assert_eq!(stream("a: 1\n"), [Ok(a.clone())]);
+    assert_eq!(
+        stream("---\na: 1\n---\nb: 2\n---\n- c\n"),
+        [Ok(a.clone()), Ok(b.clone()), Ok(ours("[c]"))]
+    );
+    assert_eq!(
+        stream("---\na: 1\n...\n---\nb: 2\n"),
+        [Ok(a.clone()), Ok(b.clone())]
+    );
+    // A document that is only null between two others is not yielded (#991).
+    assert_eq!(stream("a: 1\n---\n---\nb: 2\n"), [Ok(a.clone()), Ok(b)]);
+    assert_eq!(stream("---\na: 1\n---\nb: [\n"), [Ok(a.clone()), Err(())]);
+    assert_eq!(
+        stream("---\na: 1\n---\nb: 2\nb: 3\n---\nc: 4\n"),
+        [Ok(a.clone()), Err(())]
+    );
+    assert_eq!(
+        stream("---\na: 1\n---\nb: *missing\nc: 2\n---\nd: 3\n"),
+        [Ok(a), Err(())]
+    );
 }
 
 #[test]
@@ -267,12 +267,7 @@ fn a_stream_ends_at_the_first_document_that_does_not_read() {
     assert_eq!(read.len(), 2);
     assert_eq!(read[0].as_ref().unwrap(), &ours("a: 1"));
     let error = read[1].as_ref().unwrap_err();
-    assert_eq!(error.location().map(|at| at.line()), Some(5));
-
-    // A document that scans but does not read ends the stream too.
-    let read: Vec<_> = documents("---\na: 1\na: 2\n---\nb: 2\n").collect();
-    assert_eq!(read.len(), 1);
-    assert!(read[0].is_err());
+    assert_eq!(error.location().map(|at| at.line()), Some(4));
 }
 
 #[test]
@@ -283,7 +278,6 @@ fn empty_text_is_one_null_document() {
 }
 
 /// A node as the corpus types read one: named fields, and every other key kept in order.
-/// `M` is this module's mapping or the backend's, so both sides read the same struct.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Node<M> {
     id: String,
@@ -297,8 +291,6 @@ struct Node<M> {
     extra: M,
 }
 
-type BackendNode = Node<lib::Mapping>;
-
 const NODES: &[&str] = &[
     "id: a\n",
     "id: a\ncount: 3\nlinks: [b, c]\nnote: hello\n",
@@ -308,35 +300,35 @@ const NODES: &[&str] = &[
 ];
 
 #[test]
-fn a_struct_with_flattened_extra_reads_and_writes_as_before() {
+fn a_struct_with_flattened_extra_reads_and_writes_back() {
     for text in NODES {
         let mine: Node<Mapping> = from_str(text).unwrap();
-        let backend: BackendNode = lib::from_str(text).unwrap();
+        let tree = ours(text);
+        assert_eq!(mine.id, tree["id"].as_str().unwrap(), "{text:?}");
+        for (key, value) in &mine.extra {
+            assert_eq!(&tree[key], value, "{text:?}");
+        }
+        let written = to_string(&mine).unwrap();
         assert_eq!(
-            (&mine.id, mine.count, &mine.links, &mine.note),
-            (&backend.id, backend.count, &backend.links, &backend.note),
-            "{text:?}"
-        );
-        assert_eq!(
-            Value::Mapping(mine.extra.clone()),
-            lift(lib::Value::Mapping(backend.extra.clone())),
-            "{text:?}"
-        );
-        assert_eq!(
-            to_string(&mine).unwrap(),
-            lib::to_string(&backend).unwrap(),
+            from_str::<Node<Mapping>>(&written).unwrap(),
+            mine,
             "{text:?}"
         );
     }
+    let mine: Node<Mapping> = from_str(NODES[3]).unwrap();
+    assert_eq!(
+        to_string(&mine).unwrap(),
+        "id: a\ncount: 0\nlinks: []\nnote: null\nsite: \"00060\"\nflag: \"yes\"\nratio: .inf\nwhen: \"2024-01-02\"\n"
+    );
 }
 
+/// `to_value` is the tree of what `to_string` writes, read back.
 #[test]
-fn a_struct_becomes_the_value_the_backend_makes_of_it() {
+fn a_struct_becomes_the_value_its_text_reads_as() {
     for text in NODES {
         let mine: Node<Mapping> = from_str(text).unwrap();
-        let backend: BackendNode = lib::from_str(text).unwrap();
         let value = to_value(&mine).unwrap();
-        assert_eq!(value, lift(lib::to_value(&backend).unwrap()), "{text:?}");
+        assert_eq!(value, ours(&to_string(&mine).unwrap()), "{text:?}");
         assert_eq!(
             from_value::<Node<Mapping>>(value).unwrap(),
             mine,
@@ -344,12 +336,46 @@ fn a_struct_becomes_the_value_the_backend_makes_of_it() {
         );
     }
     let error = from_value::<Node<Mapping>>(Value::from("not a node")).unwrap_err();
-    let backend = lib::from_value::<BackendNode>(lib::Value::from("not a node")).unwrap_err();
-    assert_eq!(error.to_string(), backend.to_string());
+    assert_eq!(
+        error.to_string(),
+        "invalid type: string \"not a node\", expected struct Node"
+    );
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+enum Shape {
+    Unit,
+    Newtype(u32),
+    Tuple(u32, String),
+    Struct { side: u32 },
+}
+
+/// A variant with data is `{Variant: data}`, written, read and converted alike.
+#[test]
+fn an_enum_round_trips_through_text_and_tree() {
+    for shape in [
+        Shape::Unit,
+        Shape::Newtype(3),
+        Shape::Tuple(1, "a".into()),
+        Shape::Struct { side: 2 },
+    ] {
+        let text = to_string(&shape).unwrap();
+        let value = to_value(&shape).unwrap();
+        assert_eq!(value, ours(&text), "{shape:?} wrote {text:?}");
+        assert_eq!(from_str::<Shape>(&text).unwrap(), shape);
+        assert_eq!(from_value::<Shape>(value).unwrap(), shape);
+    }
+    assert_eq!(to_string(&Shape::Newtype(3)).unwrap(), "Newtype: 3\n");
+    // The old writer's shape, a tag, still converts.
+    let tagged = Value::Tagged(Box::new(TaggedValue {
+        tag: Tag::new("Newtype"),
+        value: Value::from(3),
+    }));
+    assert_eq!(from_value::<Shape>(tagged).unwrap(), Shape::Newtype(3));
 }
 
 #[test]
-fn a_typed_read_refuses_what_the_backend_refuses() {
+fn a_typed_read_refuses_what_does_not_fit() {
     for text in [
         "count: 3\n",
         "id: a\ncount: many\n",
@@ -358,53 +384,13 @@ fn a_typed_read_refuses_what_the_backend_refuses() {
         "- id: a\n",
         "id: a\nid: b\n",
     ] {
-        let mine = from_str::<Node<Mapping>>(text).expect_err(text);
-        let backend = lib::from_str::<BackendNode>(text).expect_err(text);
-        assert_eq!(mine.to_string(), backend.to_string(), "{text:?}");
+        assert!(from_str::<Node<Mapping>>(text).is_err(), "{text:?}");
     }
-}
-
-#[test]
-fn a_number_prints_as_the_backends_does() {
-    for text in [
-        "0",
-        "42",
-        "-7",
-        "18446744073709551615",
-        "-9223372036854775808",
-        "1.0",
-        "1.5",
-        "-0.0",
-        "1e21",
-        "1.5e-7",
-        "1234567890123456789012345678901234567890123",
-        ".inf",
-        "-.inf",
-        ".nan",
-    ] {
-        let (Value::Number(mine), lib::Value::Number(backend)) = (ours(text), theirs(text)) else {
-            panic!("{text:?} is not a number");
-        };
-        assert_eq!(mine.to_string(), backend.to_string(), "{text:?}");
-        assert_eq!(format!("{mine:?}"), format!("{backend:?}"), "{text:?}");
-        assert_eq!(mine.is_i64(), backend.is_i64(), "{text:?}");
-        assert_eq!(mine.is_u64(), backend.is_u64(), "{text:?}");
-        assert_eq!(mine.is_f64(), backend.is_f64(), "{text:?}");
-        assert_eq!(mine.as_i64(), backend.as_i64(), "{text:?}");
-        assert_eq!(mine.as_u64(), backend.as_u64(), "{text:?}");
-        assert_eq!(mine.is_nan(), backend.is_nan(), "{text:?}");
-        assert_eq!(mine.is_infinite(), backend.is_infinite(), "{text:?}");
-        assert_eq!(mine.is_finite(), backend.is_finite(), "{text:?}");
-    }
-}
-
-#[test]
-fn an_integer_and_the_same_float_are_different_numbers() {
-    assert_ne!(ours("1"), ours("1.0"));
-    assert_eq!(ours(".nan"), ours(".NaN"));
-    assert_eq!(Number::from(f64::NAN), Number::from(-f64::NAN));
-    assert_eq!(Number::from(7_u8), Number::from(7_i64));
-    assert!(Number::from(-1_i32) < Number::from(0_u64));
+    let error = from_str::<Node<Mapping>>("id: a\ncount: many\n").unwrap_err();
+    assert!(
+        error.location().is_some(),
+        "a typed error keeps its position: {error}"
+    );
 }
 
 #[test]
@@ -500,21 +486,16 @@ fn a_mapping_is_edited_in_place() {
 }
 
 #[test]
-fn mapping_edits_match_the_backends() {
+fn mapping_edits_write_in_order() {
     let mut mine = Mapping::new();
-    let mut backend = lib::Mapping::new();
     for key in ["z", "a", "m", "q", "b"] {
         mine.insert(key.into(), Value::from(key.len()));
-        backend.insert(key.into(), lib::Value::from(key.len()));
     }
     mine.remove("a");
-    backend.remove("a");
     mine.insert(Value::from(3), Value::Null);
-    backend.insert(lib::Value::from(3), lib::Value::Null);
     mine.remove(Value::from("z"));
-    backend.remove(lib::Value::from("z"));
-    assert_eq!(to_string(&mine).unwrap(), lib::to_string(&backend).unwrap());
-    assert_eq!(format!("{mine:?}"), format!("{backend:?}"));
+    // `remove` moves the last entry into the gap, as `swap_remove` does.
+    assert_eq!(to_string(&mine).unwrap(), "3: null\nb: 1\nm: 1\nq: 1\n");
 }
 
 #[test]
@@ -537,12 +518,7 @@ fn writing_through_an_index_makes_the_mapping() {
         to_string(&value).unwrap(),
         "a:\n  b: 1\n  c:\n  - first\n  - 2\n"
     );
-
-    let mut backend = lib::Value::Null;
-    backend["a"]["b"] = lib::Value::from(1);
-    backend["a"]["c"] = lib::Value::from(vec![1, 2]);
-    backend["a"]["c"][0] = lib::Value::from("first");
-    assert_eq!(value, lift(backend));
+    assert_eq!(value, ours("a: {b: 1, c: [first, 2]}"));
 }
 
 #[test]
@@ -563,9 +539,7 @@ fn writing_a_key_into_a_scalar_panics() {
 fn writing_a_position_into_a_mapping_adds_a_number_key() {
     let mut value = ours("a: 1");
     value[0] = Value::from("zero");
-    let mut backend = theirs("a: 1");
-    backend[0] = lib::Value::from("zero");
-    assert_eq!(value, lift(backend));
+    assert_eq!(value, ours("a: 1\n0: zero\n"));
     assert_eq!(to_string(&value).unwrap(), "a: 1\n0: zero\n");
 }
 
@@ -576,51 +550,23 @@ fn writing_a_position_into_a_scalar_panics() {
     value[0] = Value::Null;
 }
 
+/// A tag built in code is kept on the tree, and the accessors look through it.
 #[test]
-fn a_tag_is_kept_and_the_value_under_it_is_still_read() {
-    let value = ours("thing: !unit\n  amount: 3\nplain: !label text\n");
+fn a_tag_is_kept_on_the_tree_and_the_value_under_it_is_still_read() {
+    let mut value = Value::Mapping(Mapping::new());
+    value["thing"] = Value::Tagged(Box::new(TaggedValue {
+        tag: Tag::new("!unit"),
+        value: ours("amount: 3"),
+    }));
     let Value::Tagged(tagged) = &value["thing"] else {
-        panic!("a custom tag is kept: {value:?}");
+        panic!("the tag is kept: {value:?}");
     };
     assert_eq!(tagged.tag, "!unit");
     assert_eq!(tagged.tag, "unit");
     assert_eq!(tagged.tag, Tag::new("unit"));
     assert_eq!(tagged.tag.to_string(), "!unit");
-    assert_eq!(tagged.value["amount"], 3);
-    // The accessors look through the tag, as the backend's do.
     assert_eq!(value["thing"]["amount"], 3);
     assert!(value["thing"].is_mapping());
-    assert_eq!(value["plain"].as_str(), Some("text"));
-    assert_eq!(
-        to_string(&value).unwrap(),
-        "thing: !unit\n  amount: 3\nplain: !label text\n"
-    );
-}
-
-#[test]
-fn accessors_answer_as_the_backends_do() {
-    for text in DOCUMENTS {
-        let (mine, backend) = (ours(text), theirs(text));
-        assert_eq!(mine.is_null(), backend.is_null(), "{text:?}");
-        assert_eq!(mine.as_bool(), backend.as_bool(), "{text:?}");
-        assert_eq!(mine.as_i64(), backend.as_i64(), "{text:?}");
-        assert_eq!(mine.as_u64(), backend.as_u64(), "{text:?}");
-        assert_eq!(mine.is_f64(), backend.is_f64(), "{text:?}");
-        assert_eq!(mine.is_number(), backend.is_number(), "{text:?}");
-        assert_eq!(mine.as_str(), backend.as_str(), "{text:?}");
-        assert_eq!(mine.is_sequence(), backend.is_sequence(), "{text:?}");
-        assert_eq!(mine.is_mapping(), backend.is_mapping(), "{text:?}");
-        assert_eq!(
-            mine.as_sequence().map(Vec::len),
-            backend.as_sequence().map(Vec::len),
-            "{text:?}"
-        );
-        assert_eq!(
-            mine.as_mapping().map(Mapping::len),
-            backend.as_mapping().map(lib::Mapping::len),
-            "{text:?}"
-        );
-    }
 }
 
 #[test]
@@ -638,48 +584,211 @@ fn a_value_is_made_from_plain_rust() {
     assert_eq!(Value::default(), Value::Null);
 }
 
-// ── the battery, recorded ─────────────────────────────────────────────────────
-//
-// What each document of [`DOCUMENTS`] reads to, and what that tree writes back as, in
-// `battery.golden` beside this file. The parser changed under this module once (#991), and the
-// golden is how that change was reviewed: it was recorded under the old parser first, then
-// regenerated under the new one, and the diff between the two is every difference the switch
-// made to these documents. `UPDATE_GOLDENS=1` rewrites it.
-
-fn battery() -> String {
-    let mut out = String::new();
-    for (i, text) in DOCUMENTS.iter().enumerate() {
-        let read = from_str::<Value>(text);
-        let tree = match &read {
-            Ok(value) => format!("{value:?}"),
-            Err(error) => format!("refused: {error}"),
+/// What each number reads as and prints as, recorded under the old parser and unchanged.
+#[test]
+fn a_number_reads_and_prints_as_it_did() {
+    for (text, shown, i64_, u64_) in [
+        ("0", "0", Some(0), Some(0)),
+        ("42", "42", Some(42), Some(42)),
+        ("-7", "-7", Some(-7), None),
+        (
+            "18446744073709551615",
+            "18446744073709551615",
+            None,
+            Some(u64::MAX),
+        ),
+        (
+            "-9223372036854775808",
+            "-9223372036854775808",
+            Some(i64::MIN),
+            None,
+        ),
+        ("1.0", "1.0", None, None),
+        ("1.5", "1.5", None, None),
+        ("-0.0", "-0.0", None, None),
+        ("1e21", "1e21", None, None),
+        ("1.5e-7", "1.5e-7", None, None),
+        (
+            "1234567890123456789012345678901234567890123",
+            "1.2345678901234567e42",
+            None,
+            None,
+        ),
+        (".inf", ".inf", None, None),
+        ("-.inf", "-.inf", None, None),
+        (".nan", ".nan", None, None),
+    ] {
+        let Value::Number(n) = ours(text) else {
+            panic!("{text:?} is not a number");
         };
-        let written = match read.map(|value| to_string(&value)) {
-            Ok(Ok(text)) => format!("{text:?}"),
-            Ok(Err(error)) => format!("unwritable: {error}"),
-            Err(_) => "-".to_string(),
-        };
-        out.push_str(&format!(
-            "--- {}\ntext:    {text:?}\nread:    {tree}\nwritten: {written}\n",
-            i + 1
-        ));
+        assert_eq!(n.to_string(), shown, "{text:?}");
+        assert_eq!(format!("{n:?}"), format!("Number({shown})"), "{text:?}");
+        assert_eq!((n.as_i64(), n.as_u64()), (i64_, u64_), "{text:?}");
+        assert_eq!(n.is_f64(), i64_.is_none() && u64_.is_none(), "{text:?}");
+        assert_eq!(n.is_nan(), text == ".nan", "{text:?}");
+        assert_eq!(n.is_infinite(), text.ends_with(".inf"), "{text:?}");
     }
-    out
 }
 
 #[test]
-fn every_document_reads_and_writes_as_recorded() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/yaml/battery.golden");
-    let now = battery();
-    if std::env::var_os("UPDATE_GOLDENS").is_some() {
-        std::fs::write(&path, &now).unwrap();
-        return;
+fn an_integer_and_the_same_float_are_different_numbers() {
+    assert_ne!(ours("1"), ours("1.0"));
+    assert_eq!(ours(".nan"), ours(".NaN"));
+    assert_eq!(Number::from(f64::NAN), Number::from(-f64::NAN));
+    assert_eq!(Number::from(7_u8), Number::from(7_i64));
+    assert!(Number::from(-1_i32) < Number::from(0_u64));
+}
+
+// ── what the switch decided ───────────────────────────────────────────────────
+//
+// `parser_comparison`'s probes held each typed difference between `serde_yaml_ng` and
+// `serde-saphyr` that no tracked file exercised, as both backends answered it. #991's change 4
+// decided each one, and these hold the decision. "As before" is the old parser's answer, kept
+// by an option or by `backend::from_str`'s fallback through the tree; "new" is the new parser's,
+// accepted.
+mod decided {
+    use super::*;
+
+    fn text(s: &str) -> Value {
+        Value::String(s.to_string())
     }
-    let recorded = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(
-        now == recorded,
-        "a document of the battery reads or writes differently from {}; rerun with \
-         UPDATE_GOLDENS=1 and review the diff:\n{now}",
-        path.display()
-    );
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Header {
+        #[serde(default)]
+        name: Option<String>,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Text {
+        name: String,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Links {
+        links: Vec<String>,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Properties {
+        properties: BTreeMap<String, String>,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Count {
+        n: u32,
+    }
+
+    /// New: a tag the schema does not know is read through and dropped. The old parser kept it
+    /// as a [`Value::Tagged`]. No tracked document in 20 repositories carries one.
+    #[test]
+    fn a_custom_tag_is_dropped() {
+        assert_eq!(ours("!custom value\n"), text("value"));
+        assert_eq!(ours("tagged: !thing\n  a: 1\n"), ours("tagged:\n  a: 1\n"));
+    }
+
+    /// As before: `!!binary` is the text written, not the bytes it encodes, in a tree and in a
+    /// `String` (`ignore_binary_tag_for_string`).
+    #[test]
+    fn a_binary_tag_is_the_text_written() {
+        assert_eq!(ours("!!binary aGVsbG8=\n"), text("aGVsbG8="));
+        assert_eq!(
+            from_str::<Text>("name: !!binary aGVsbG8=\n").unwrap(),
+            Text {
+                name: "aGVsbG8=".into()
+            }
+        );
+    }
+
+    /// New: an integer past 64 bits is a float. The old parser refused one between 64 and 128
+    /// bits and rounded one past 128 to a float; now both round.
+    #[test]
+    fn an_integer_past_64_bits_is_a_float() {
+        assert_eq!(
+            ours("123456789012345678901234567890\n"),
+            Value::Number(Number::from(1.2345678901234568e29))
+        );
+        assert_eq!(
+            ours("-123456789012345678901234567890\n"),
+            Value::Number(Number::from(-1.2345678901234568e29))
+        );
+    }
+
+    /// New: a float past `f64` is infinity. The old parser read `1e400` as the text `"1e400"`.
+    #[test]
+    fn a_float_past_f64_is_infinite() {
+        assert_eq!(ours("1e400\n"), Value::Number(Number::from(f64::INFINITY)));
+    }
+
+    /// As before: `name:` with nothing after it is the empty string (`null_as_string`).
+    #[test]
+    fn null_into_a_string_is_empty() {
+        assert_eq!(
+            from_str::<Text>("name:\n").unwrap(),
+            Text {
+                name: String::new()
+            }
+        );
+    }
+
+    /// As before: `links:` with nothing after it is an empty list, through the fallback.
+    #[test]
+    fn null_into_a_list_is_empty() {
+        assert_eq!(
+            from_str::<Links>("links:\n").unwrap(),
+            Links { links: vec![] }
+        );
+        assert_eq!(
+            from_value::<Links>(ours("links:\n")).unwrap(),
+            Links { links: vec![] }
+        );
+    }
+
+    /// As before: the same, into a map.
+    #[test]
+    fn null_into_a_map_is_empty() {
+        assert_eq!(
+            from_str::<Properties>("properties:\n").unwrap(),
+            Properties {
+                properties: BTreeMap::new()
+            }
+        );
+    }
+
+    /// As before: a document that is only `---` is a struct with every field absent.
+    #[test]
+    fn a_document_that_is_only_a_separator_is_an_empty_struct() {
+        assert_eq!(from_str::<Header>("---\n").unwrap(), Header { name: None });
+        assert_eq!(from_str::<Header>("").unwrap(), Header { name: None });
+        assert_eq!(ours("---\n"), Value::Null);
+    }
+
+    /// New, for a typed field only: `"7"`, quoted, reads into a `u32`. Read as a tree it is
+    /// still the string `"7"`, which is what `property-type` checks.
+    #[test]
+    fn a_quoted_number_reads_into_an_integer_field() {
+        assert_eq!(from_str::<Count>("n: \"7\"\n").unwrap(), Count { n: 7 });
+        assert_eq!(ours("n: \"7\"\n")["n"], text("7"));
+        // Converting a tree stays strict, as before.
+        assert!(from_value::<Count>(ours("n: \"7\"\n")).is_err());
+    }
+
+    /// New: a tab is accepted where it indents a whole document or follows a sequence's dash.
+    /// A tab indenting a nested block is still refused.
+    #[test]
+    fn tab_indentation() {
+        assert_eq!(ours("\ta: 1\n"), ours("a: 1\n"));
+        assert_eq!(
+            ours("- a\n-\tb\n"),
+            Value::Sequence(vec![text("a"), text("b")])
+        );
+        assert!(from_str::<Value>("a:\n\tb: 1\n").is_err());
+    }
+
+    /// New: a mapping used as a key can be written. The old writer refused it.
+    #[test]
+    fn a_mapping_key_is_written() {
+        let value = ours("? {k: v}\n: nested key\n");
+        assert_eq!(ours(&to_string(&value).unwrap()), value);
+    }
 }

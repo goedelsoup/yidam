@@ -39,7 +39,7 @@
 //!
 //! | | reads it as |
 //! |---|---|
-//! | Rust, `serde_yaml` | `"1886-07-04"` |
+//! | Rust, `serde-saphyr` (YAML 1.2 core schema) | `"1886-07-04"` |
 //! | TypeScript, `yaml` (YAML 1.2 core schema) | `"1886-07-04"` |
 //! | Python, `pyyaml` (YAML 1.1) | `datetime.date(1886, 7, 4)` — which `json.dumps` refuses |
 //!

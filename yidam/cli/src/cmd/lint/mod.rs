@@ -2062,9 +2062,9 @@ decision := {"allow": true, "deny": []}
         assert_eq!(c.violations.len(), 1, "{:?}", c.violations);
         assert_eq!(c.violations[0].node, rel);
         // The parser's own reason, which is what makes the finding actionable: it names
-        // line 2 column 8, where the quote was opened.
+        // line 2, column 8, where the quote was opened.
         assert!(
-            c.violations[0].detail.contains("line 2 column 8"),
+            c.violations[0].detail.contains("line 2, column 8"),
             "{}",
             c.violations[0].detail
         );
@@ -2204,7 +2204,7 @@ decision := {"allow": true, "deny": []}
 
     /// A file with nothing in it has not contradicted anything.
     ///
-    /// `serde_yaml` reads no bytes as the absent value rather than as a failure, and this pins
+    /// `yidam_core::yaml` reads no bytes as the absent value rather than as a failure, and this pins
     /// that: `missing-class` and its siblings already describe an empty file correctly, and
     /// reporting it as unparseable would additionally suppress them. It is also what keeps
     /// `Overlay::read`'s unreadable-file-as-`""` out of this check's scope.
@@ -2860,7 +2860,8 @@ decision := {"allow": true, "deny": []}
         let unreadable = gate.remove("baseline_unreadable").unwrap();
         assert_eq!(unreadable["path"], ".yidam/lint-baseline.yml");
         let reason = unreadable["reason"].as_str().unwrap();
-        assert!(reason.contains("line 2 column 1"), "{reason}");
+        // Where the unclosed bracket opened.
+        assert!(reason.contains("line 1, column 10"), "{reason}");
         assert!(!reason.contains(&*root.to_string_lossy()), "{reason}");
         assert_eq!(gate.remove("passed"), Some(false.into()));
         // Everything else is the report over no baseline at all.

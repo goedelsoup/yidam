@@ -238,7 +238,7 @@ pub(crate) fn tree_under(root: &Path, commit: &str, paths: &[&str]) -> Result<Ve
             let (meta, path) = record.split_once('\t')?;
             let f: Vec<&str> = meta.split_whitespace().collect();
             // **On the mode, not the type.** A symlink is mode `120000` and type `blob`, and
-            // its content is the link target — which `serde_yaml` parses into a class-less,
+            // its content is the link target — which the YAML reader parses into a class-less,
             // link-less node that exists at every revision and at no point in the working
             // tree, because `walk_corpus_instances` filters on `is_file()` and walkdir does
             // not follow links. Reading the type alone made `--at HEAD` on a clean tree

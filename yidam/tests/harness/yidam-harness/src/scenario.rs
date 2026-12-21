@@ -43,7 +43,7 @@ pub fn parse(content: &str, stem: &str) -> Result<Scenario> {
     let yaml =
         extract_frontmatter(content).with_context(|| "scenario file has no YAML frontmatter")?;
     let scenario: Scenario =
-        serde_yaml::from_str(yaml).with_context(|| "parsing scenario frontmatter")?;
+        yidam_core::yaml::from_str(yaml).with_context(|| "parsing scenario frontmatter")?;
 
     if scenario.id != stem {
         bail!(

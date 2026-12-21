@@ -1242,10 +1242,10 @@ enum Requote {
 /// 1. The new type admits it, by [`super::lint::checks::property_type_violation`] — the
 ///    predicate that gates, for the reason the refusal in [`plan_property_retype`] gives.
 ///    Whether dropping a pair of quotes produces a number is a question about YAML and not
-///    about quotes: serde_yaml reads `00060` and `1__0` as text, so unquoting either would
+///    about quotes: `yidam_core::yaml` reads `00060` and `1__0` as text, so unquoting either would
 ///    leave `property-type` reporting the instance it reported before.
-/// 2. It still says what the corpus wrote. `"0x1A"` unquoted is the number **26** — serde_yaml
-///    reads bases the gate's own parser does not — and a retype that turned a code into 26
+/// 2. It still says what the corpus wrote. `"0x1A"` unquoted is the number **26** — the YAML
+///    reader reads bases the gate's own parser does not — and a retype that turned a code into 26
 ///    while reporting success would be the invention this module exists to refuse.
 fn requote(new_type: &str, value: &yidam_core::yaml::Value, written: &str) -> Requote {
     use yidam_core::yaml::Value;
@@ -3115,7 +3115,7 @@ mod tests {
         // A `date` refuses a bare year for the reason a `string` refuses a bare number, and
         // 71 instances in one derived corpus write one.
         assert_eq!(tried("date", "1985"), Ok("\"1985\"".to_string()));
-        // Byte for byte: serde_yaml reads `0x1A` as 26, and the corpus wrote the hex.
+        // Byte for byte: the YAML reader reads `0x1A` as 26, and the corpus wrote the hex.
         assert_eq!(tried("string", "0x1A"), Ok("\"0x1A\"".to_string()));
     }
 
@@ -3140,7 +3140,7 @@ mod tests {
     }
 
     /// The first guard, and the reason it is a parse rather than an argument: dropping the
-    /// quotes is not the same thing as producing a number. `00060` is text to serde_yaml, so
+    /// quotes is not the same thing as producing a number. `00060` is text to the YAML reader, so
     /// unquoting it would leave `property-type` reporting the instance it reported before.
     #[test]
     fn an_unquoted_candidate_that_is_still_not_a_number_is_refused() {
@@ -3148,12 +3148,12 @@ mod tests {
             tried("number", "\"00060\""),
             Err("unquoting it gives `00060`, which `number` does not accept either".to_string())
         );
-        // `1__0` likewise, and `.inf` is a number serde_yaml reads and the gate will not admit.
+        // `1__0` likewise, and `.inf` is a number the YAML reader reads and the gate will not admit.
         assert!(tried("number", "\"1__0\"").is_err());
         assert!(tried("number", "\".inf\"").is_err());
     }
 
-    /// The second guard. serde_yaml reads bases the gate's own parser does not, so unquoting
+    /// The second guard. The YAML reader reads bases the gate's own parser does not, so unquoting
     /// `"0x1A"` produces a valid number that is not the value the corpus wrote.
     #[test]
     fn an_unquoted_candidate_that_changes_the_value_is_refused() {

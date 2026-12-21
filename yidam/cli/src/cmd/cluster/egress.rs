@@ -960,7 +960,7 @@ mod tests {
         let own = [
             "- toFQDNs:\n  - matchName: github.com\n",
             "",
-            "- toCIDRSet:\n  - cidr: 0.0.0.0/0\n    except:\n    - 198.51.100.0/24\n  - cidr: ::/0\n",
+            "- toCIDRSet:\n  - cidr: 0.0.0.0/0\n    except:\n    - 198.51.100.0/24\n  - cidr: \"::/0\"\n",
         ];
         for ((d, &kind), own) in docs[1..].iter().zip(Egress::ALL).zip(own) {
             assert_eq!(
@@ -987,7 +987,7 @@ mod tests {
         );
         assert_eq!(
             yidam_core::yaml::to_string(&docs[3]["spec"]["egress"]).unwrap(),
-            "- toCIDRSet:\n  - cidr: 0.0.0.0/0\n  - cidr: ::/0\n"
+            "- toCIDRSet:\n  - cidr: 0.0.0.0/0\n  - cidr: \"::/0\"\n"
         );
         let named = Named::of(REMOTE, None, &vault("file:///v", None, None)).unwrap();
         let text = policies(&Settings::cilium("c".into(), None, vec![], named.clone()).unwrap());
