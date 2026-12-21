@@ -49,6 +49,7 @@ use crate::corpus::{Class, Edges, Node};
 use crate::report::Format;
 use crate::universal::Universal;
 
+mod collate;
 pub(crate) mod diff;
 mod judge;
 pub(crate) mod land;
@@ -60,12 +61,13 @@ pub(crate) use maps::{translate, Direction, Maps, RelBinding, Translation};
 
 #[derive(Debug, Subcommand)]
 pub enum IntersectCommand {
-    /// Check every role against its fixtures and every binding against its subject
+    /// Check every role against its fixtures, every binding against its subject, and every
+    /// collation against each of its seats
     ///
-    /// With a name, checks that one binding. Exits nonzero on a load error, a norm the role
-    /// or the subject refuses, or any gap.
+    /// With a name, checks that one binding or collation. Exits nonzero on a load error, a
+    /// norm the role or a subject refuses, a seat that could not be read, or any gap.
     Check {
-        /// A binding under `.yidam/intersections/`, without `.toml`
+        /// A binding or a collation under `.yidam/intersections/`, without `.toml`
         name: Option<String>,
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
@@ -95,6 +97,19 @@ pub enum IntersectCommand {
         name: String,
         /// Two commits of the host, `<base>..<head>`
         range: String,
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
+    /// Read one role against many seats and print one table: a row per norm, a column per
+    /// seat
+    ///
+    /// Reads a collation, `[template]` and `[[seats]]`, and evaluates the template once per
+    /// seat as `run` would evaluate a binding with that seat as its subject. Exits nonzero on
+    /// a load error, a seat that could not be read, or a norm that could not be evaluated,
+    /// and not on a gap. Writes nothing.
+    Collate {
+        /// A collation under `.yidam/intersections/`, without `.toml`
+        name: String,
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
     },
@@ -131,6 +146,11 @@ pub fn run(root: Option<&Path>, sub: IntersectCommand) -> Result<()> {
             range,
             format,
         } => diff::run(&root, &name, &range, format),
+        IntersectCommand::Collate { name, format } => {
+            let report = collate::evaluate(&root, &name)?;
+            let passed = report.failures.is_empty();
+            crate::report::gate(&root, format, report, passed, collate::print)
+        }
         IntersectCommand::Run { name, format, .. } => {
             let (report, _) = evaluate_binding(&root, &name)?;
             let passed = report.failures.is_empty();
@@ -1147,6 +1167,12 @@ pub(crate) struct Seats {
 impl Seats {
     /// Read off a binding's text, without evaluating it.
     pub(crate) fn of(file: &str, text: &str) -> Result<Self> {
+        if shape(file, text)? == Some(Shape::Collation) {
+            bail!(
+                "{file} is a collation, and a collation is not landed and is not a cluster step \
+                 (RFC-0086 §10); read it with `yidam intersect collate`"
+            );
+        }
         let binding: BindingFile =
             toml::from_str(text).with_context(|| format!("{file} does not load"))?;
         Ok(Self {
@@ -1173,6 +1199,18 @@ impl Seats {
     }
 }
 
+/// `intersect run` reads a binding, and refuses a collation by naming the command that reads
+/// one (RFC-0086 §1).
+fn refuse_collation(file: &str, name: &str, text: &str) -> Result<()> {
+    if shape(file, text)? == Some(Shape::Collation) {
+        bail!(
+            "{file} is a collation, `[template]` and `[[seats]]`, and not a binding; read it \
+             with `yidam intersect collate {name}`"
+        );
+    }
+    Ok(())
+}
+
 /// The binding file `name` is read from, from the repository's root.
 pub(crate) fn binding_file(name: &str) -> String {
     format!(".yidam/intersections/{name}.toml")
@@ -1184,8 +1222,62 @@ fn binding_path(root: &Path, name: &str) -> PathBuf {
         .join(format!("{name}.toml"))
 }
 
-/// Every binding the host authors, by name.
+/// Every binding the host authors, by name. A collation beside them is not one (RFC-0086 §1).
 pub(crate) fn binding_names(root: &Path) -> Result<Vec<String>> {
+    Ok(intersection_names(root)?
+        .into_iter()
+        .filter(|n| shape_on_disk(root, n) != Some(Shape::Collation))
+        .collect())
+}
+
+/// Every collation the host authors, by name.
+fn collation_names(root: &Path) -> Result<Vec<String>> {
+    Ok(intersection_names(root)?
+        .into_iter()
+        .filter(|n| shape_on_disk(root, n) == Some(Shape::Collation))
+        .collect())
+}
+
+/// The two shapes a file under `.yidam/intersections/` may have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// `[subject]` and `[[layers]]`: one subject read against layered rule corpora.
+    Binding,
+    /// `[template]` and `[[seats]]`: one role read against many subjects (RFC-0086).
+    Collation,
+}
+
+/// The shape `text` is written in, read off its top-level tables. `None` where it does not
+/// parse as TOML or names neither, so the typed read gives the error. A file with both is
+/// refused: each command reads one shape of file and writes one report.
+fn shape(file: &str, text: &str) -> Result<Option<Shape>> {
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return Ok(None);
+    };
+    match (
+        table.contains_key("subject"),
+        table.contains_key("template"),
+    ) {
+        (true, true) => bail!(
+            "{file} has both `[subject]` and `[template]`: a binding is a subject and its \
+             layers, read by `intersect run`, and a collation is a template and its seats, read \
+             by `intersect collate`; a file is one or the other"
+        ),
+        (true, false) => Ok(Some(Shape::Binding)),
+        (false, true) => Ok(Some(Shape::Collation)),
+        (false, false) => Ok(None),
+    }
+}
+
+/// The shape of `.yidam/intersections/<name>.toml` as the working tree holds it, where it
+/// reads as one.
+fn shape_on_disk(root: &Path, name: &str) -> Option<Shape> {
+    let text = std::fs::read_to_string(binding_path(root, name)).ok()?;
+    shape(&binding_file(name), &text).ok().flatten()
+}
+
+/// Every `.toml` under `.yidam/intersections/`, binding or collation, by name.
+fn intersection_names(root: &Path) -> Result<Vec<String>> {
     let dir = root.join(".yidam").join("intersections");
     let mut names: Vec<String> = match std::fs::read_dir(&dir) {
         Ok(entries) => entries
@@ -1647,6 +1739,10 @@ pub struct RoleRow {
 pub struct CheckReport {
     pub roles: Vec<RoleRow>,
     pub intersections: Vec<RunReport>,
+    /// Every collation, each as `intersect collate` would report it (RFC-0086 §7). Absent
+    /// where the host authors none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub collations: Vec<collate::CollateReport>,
     /// The gate's verdict: no failure and no gap anywhere.
     pub passed: bool,
 }
@@ -1814,12 +1910,56 @@ fn evaluate_role(role: &Role) -> RoleRow {
     }
 }
 
-/// The roles in the steps and hops of a query: `(classes, relationships)`.
+/// The role terms a query names: `(classes, relationships)`. A relationship is named by a hop
+/// and by a degree predicate, which counts its links.
 fn terms(query: &lang::Query) -> (BTreeSet<&str>, BTreeSet<&str>) {
     (
         query.steps.iter().map(|s| s.class.as_str()).collect(),
-        query.hops.iter().map(|h| h.relationship.as_str()).collect(),
+        query
+            .hops
+            .iter()
+            .map(|h| h.relationship.as_str())
+            .chain(degrees(query))
+            .collect(),
     )
+}
+
+/// The relationships a query's degree predicates count.
+fn degrees(query: &lang::Query) -> impl Iterator<Item = &str> {
+    query
+        .steps
+        .iter()
+        .flat_map(|s| &s.filter)
+        .filter(|p| p.degree.is_some())
+        .map(|p| p.prop.as_str())
+}
+
+/// A norm's `selects` in the subject's names. A degree predicate over a relationship the maps
+/// do not bind leaves the norm `unaligned`, as a hop over one does: a count of links no
+/// relationship carries is not asked, and is not read as a zero (RFC-0086 §6).
+///
+/// [`translate`] drops such a combination and lists its class as unasked, which `gather` reads
+/// as a correspondence that maps no relationship; so the refusal is made here, before it.
+fn translate_norm(query: &lang::Query, maps: &Maps) -> Translation {
+    let mut unbound: Vec<String> = Vec::new();
+    for rel in degrees(query) {
+        if !maps.relationships.contains_key(rel) && !unbound.iter().any(|u| u == rel) {
+            unbound.push(rel.to_string());
+        }
+    }
+    match (unbound.is_empty(), translate(query, maps)) {
+        (true, translation) => translation,
+        (false, Translation::Unaligned(mut terms)) => {
+            terms.extend(
+                unbound
+                    .into_iter()
+                    .filter(|u| !terms.contains(u))
+                    .collect::<Vec<_>>(),
+            );
+            Translation::Unaligned(terms)
+        }
+        (false, Translation::Translated { .. }) => Translation::Unaligned(unbound),
+    }
 }
 
 /// Load one binding, evaluate its layer's norms against its subject, and report.
@@ -1869,6 +2009,7 @@ impl Binding {
     /// The binding `name` from `text`, wherever it was read.
     pub(crate) fn parse(name: &str, text: String) -> Result<Self> {
         let file = binding_file(name);
+        refuse_collation(&file, name, &text)?;
         let decl: BindingFile =
             toml::from_str(&text).with_context(|| format!("{file} does not load"))?;
         if decl.layers.is_empty() {
@@ -2064,12 +2205,19 @@ fn role_and_layer(
     subject: &Opened,
     rules: &Opened,
 ) -> Result<(Role, Layer)> {
+    let role = role_in(file, rules, &decl.role)?;
+    let layer = check_layer(decl, &role, subject, file)?;
+    Ok((role, layer))
+}
+
+/// The role `name`, loaded from the corpus `rules` carrying it, beside every other role it
+/// carries.
+fn role_in(file: &str, rules: &Opened, name: &str) -> Result<Role> {
     let mut roles = load_roles(rules)?;
-    let Some(at) = roles.iter().position(|r| r.name == decl.role) else {
+    let Some(at) = roles.iter().position(|r| r.name == name) else {
         bail!(
-            "{file}: `{}` carries no role `{}`{}",
-            decl.corpus,
-            decl.role,
+            "{file}: `{}` carries no role `{name}`{}",
+            rules.name,
             match roles.is_empty() {
                 true => String::new(),
                 false => format!(
@@ -2083,9 +2231,7 @@ fn role_and_layer(
             }
         );
     };
-    let role = roles.swap_remove(at);
-    let layer = check_layer(decl, &role, subject, file)?;
-    Ok((role, layer))
+    Ok(roles.swap_remove(at))
 }
 
 /// One layer of a binding, evaluated over `subject` with the rules `rules` holds.
@@ -2095,10 +2241,14 @@ fn evaluate_layer(
     subject: &Opened,
     rules: &Opened,
 ) -> Result<LayerOutcome> {
-    let file = file.to_string();
-    let corpus = decl.corpus.clone();
-    let (role, layer) = role_and_layer(&file, decl, subject, rules)?;
-    let role = &role;
+    let (role, layer) = role_and_layer(file, decl, subject, rules)?;
+    Ok(evaluate_checked(&role, &layer, subject, rules))
+}
+
+/// A layer already checked against `role` and `subject`, evaluated over `subject`. A
+/// collation's seat is evaluated here too, as the one layer of its own binding (RFC-0086 §4).
+fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened) -> LayerOutcome {
+    let corpus = rules.name.clone();
 
     let subject_schema = subject.schema();
     let by_id: BTreeMap<String, &Node> = subject
@@ -2125,7 +2275,7 @@ fn evaluate_layer(
         .norms
         .iter()
         .any(Norm::has_rule)
-        .then(|| judge::with_unbound_nodes(view, &layer));
+        .then(|| judge::with_unbound_nodes(view, layer));
 
     for norm in &role.norms {
         let query = match role_checked(role, norm) {
@@ -2136,7 +2286,7 @@ fn evaluate_layer(
                 continue;
             }
         };
-        match translate(&query, &layer.maps) {
+        match translate_norm(&query, &layer.maps) {
             Translation::Unaligned(terms) => {
                 unaligned_gaps.push(Gap {
                     kind: "unaligned-norm",
@@ -2206,7 +2356,7 @@ fn evaluate_layer(
                     };
                     if let Some(j) = &norm.judge {
                         let judged = judge::compile(j).and_then(|mut policies| {
-                            judge::lawful(&mut policies, &layer, &role.file, at, unbound_at)
+                            judge::lawful(&mut policies, layer, &role.file, at, unbound_at)
                         });
                         match judged {
                             Ok(rows) => verdicts = Some(verdict_rows(rows)),
@@ -2223,7 +2373,7 @@ fn evaluate_layer(
                         match measure::measure(
                             m,
                             &norm.parameters,
-                            &layer,
+                            layer,
                             &role.file,
                             at,
                             unbound_at,
@@ -2385,10 +2535,10 @@ fn evaluate_layer(
             .map(|n| (n.id.clone(), n.files()))
             .collect(),
     };
-    Ok(LayerOutcome {
+    LayerOutcome {
         row: LayerRow {
             name: layer.name.clone(),
-            corpus: corpus.clone(),
+            corpus,
             role: role.name.clone(),
             pin: rules.pin.clone(),
             files: role.files(false),
@@ -2397,7 +2547,7 @@ fn evaluate_layer(
         gaps,
         failures,
         basis,
-    })
+    }
 }
 
 // ── precedence and overlaps (RFC-0079 §10) ─────────────────────────────────────
@@ -2626,14 +2776,18 @@ fn overlaps(norms: &[NormRow], precedence: &[Precedence]) -> Vec<OverlapRow> {
 }
 
 fn check_command(root: &Path, name: Option<&str>, format: Format) -> Result<()> {
-    let (roles, names) = match name {
-        Some(name) => (Vec::new(), vec![name.to_string()]),
+    let (roles, names, collations) = match name {
+        Some(name) if shape_on_disk(root, name) == Some(Shape::Collation) => {
+            (Vec::new(), Vec::new(), vec![name.to_string()])
+        }
+        Some(name) => (Vec::new(), vec![name.to_string()], Vec::new()),
         None => {
             let host = Opened::host(root);
             let roles = load_roles(&host)?;
             (
                 roles.iter().map(evaluate_role).collect(),
                 binding_names(root)?,
+                collation_names(root)?,
             )
         }
     };
@@ -2641,13 +2795,21 @@ fn check_command(root: &Path, name: Option<&str>, format: Format) -> Result<()> 
         .iter()
         .map(|n| evaluate_binding(root, n).map(|(report, _)| report))
         .collect::<Result<Vec<_>>>()?;
+    let collations = collations
+        .iter()
+        .map(|n| collate::evaluate(root, n))
+        .collect::<Result<Vec<_>>>()?;
     let passed = roles.iter().all(|r: &RoleRow| r.failures.is_empty())
         && intersections
             .iter()
-            .all(|r| r.failures.is_empty() && r.gaps.is_empty());
+            .all(|r| r.failures.is_empty() && r.gaps.is_empty())
+        && collations
+            .iter()
+            .all(|c| c.failures.is_empty() && c.gaps.is_empty());
     let report = CheckReport {
         roles,
         intersections,
+        collations,
         passed,
     };
     crate::report::gate(root, format, report, passed, print_check)
@@ -2830,7 +2992,7 @@ fn print_run(report: &RunReport) {
 }
 
 fn print_check(report: &CheckReport) {
-    if report.roles.is_empty() && report.intersections.is_empty() {
+    if report.roles.is_empty() && report.intersections.is_empty() && report.collations.is_empty() {
         println!("No roles under .yidam/roles/ and no bindings under .yidam/intersections/.");
         return;
     }
@@ -2876,11 +3038,17 @@ fn print_check(report: &CheckReport) {
         print_run(run);
         println!();
     }
+    for collation in &report.collations {
+        collate::print(collation);
+        println!();
+    }
     println!(
         "{}",
-        match report.passed {
-            true => "passed",
-            false => "failed: a norm was refused, or the binding left a gap",
+        match (report.passed, report.collations.is_empty()) {
+            (true, _) => "passed",
+            (false, true) => "failed: a norm was refused, or the binding left a gap",
+            (false, false) =>
+                "failed: a norm was refused, a seat was not read, or a map left a gap",
         }
     );
 }
@@ -2904,14 +3072,14 @@ mod args_tests {
     }
 
     #[test]
-    fn intersect_declares_root_and_three_subcommands_one_of_which_is_required() {
+    fn intersect_declares_root_and_four_subcommands_one_of_which_is_required() {
         assert_eq!(
             crate::cmd::args::declared::<Harness>(),
             [crate::cmd::args::ROOT_DECLARED]
         );
         let (required, names) = crate::cmd::args::subcommands::<Harness>();
         assert!(required);
-        assert_eq!(names, ["check", "run", "diff"]);
+        assert_eq!(names, ["check", "run", "diff", "collate"]);
     }
 
     #[test]

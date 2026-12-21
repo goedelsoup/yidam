@@ -1001,29 +1001,34 @@ export interface YidamReportEnvelope {
    */
   intersection?: string;
   /**
+   * `intersect collate` only. The collation's name: `.yidam/intersections/<name>.toml`, with `[template]` and `[[seats]]` (RFC-0086).
+   */
+  collation?: string;
+  template?: IntersectCollateTemplate;
+  /**
    * `intersect diff` only. The commit `base` resolved to.
    */
   base?: string;
   /**
-   * `intersect diff` only.
+   * Two commands, two shapes, told apart by their required fields: `intersect diff`'s seat carries `moved`, and `intersect collate`'s carries `status`.
    */
-  seats?: IntersectDiffSeat[];
+  seats?: (IntersectDiffSeat | IntersectCollateSeat)[];
   /**
    * Two commands, two shapes, told apart by their required fields: `intersect run`'s layer carries `corpus`, `role`, `pin` and `files`, and `intersect diff`'s carries `nodes`.
    */
   layers?: (IntersectLayer | IntersectDiffLayer)[];
   /**
-   * Two commands, two shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, and `intersect diff`'s carries `applies`.
+   * Three commands, three shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, `intersect diff`'s carries `applies`, and `intersect collate`'s carries `cells`.
    */
-  norms?: (IntersectNorm | IntersectDiffNorm)[];
+  norms?: (IntersectNorm | IntersectDiffNorm | IntersectCollateNorm)[];
   /**
-   * `intersect run`'s is a list, and `intersect diff`'s an object. Never affects the exit status: that is `intersect check`'s verdict.
+   * `intersect run`'s and `intersect collate`'s are lists, whose gaps carry `layer` and `seat`, and `intersect diff`'s an object. Never affects the exit status: that is `intersect check`'s verdict.
    */
-  gaps?: IntersectGap[] | IntersectDiffGaps;
+  gaps?: (IntersectGap | IntersectCollateGap)[] | IntersectDiffGaps;
   /**
-   * `intersect run`, and `intersect diff`, whose failures carry `state`. Non-empty fails the command.
+   * `intersect run`; `intersect diff`, whose failures carry `state`; and `intersect collate`, whose failures carry `seat`. Non-empty fails the command.
    */
-  failures?: (IntersectFailure | IntersectDiffFailure)[];
+  failures?: (IntersectFailure | IntersectDiffFailure | IntersectCollateFailure)[];
   /**
    * `intersect run` only. Nodes selected by norms of more than one layer, with no `[[precedence]]` between them. Listed, never judged, and never affects the exit status of either command.
    */
@@ -1049,6 +1054,10 @@ export interface YidamReportEnvelope {
    * `intersect check` only. Every binding under `.yidam/intersections/`, each as `intersect run` would report it.
    */
   intersections?: IntersectRun[];
+  /**
+   * `intersect check` only. Every collation under `.yidam/intersections/`, each as `intersect collate` would report it. Absent where the repository authors none.
+   */
+  collations?: IntersectCollation[];
   /**
    * `corpus-index`, `fit`, `graph`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` — the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`.
    */
@@ -3324,6 +3333,40 @@ export interface AnIntersectSubjectCorpus {
   pin: string;
 }
 /**
+ * `intersect collate` only. The role every seat was read against, and the corpus that carries it. Listed once, since every seat was read through the same files (RFC-0086 §8).
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_collate_template".
+ */
+export interface IntersectCollateTemplate {
+  /**
+   * `.` for the host's own corpus, otherwise the dependency's name.
+   */
+  corpus: string;
+  /**
+   * The role: `.yidam/roles/<role>/` in the template's corpus.
+   */
+  role: string;
+  /**
+   * As a layer's `pin`: `local`, `unpinned`, or the locked commit or sha256.
+   */
+  pin: string;
+  files: IntersectFile[];
+}
+/**
+ * One role file the evaluation read, and its content hash. With the pins, enough to say which bytes the rows were computed from.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_file".
+ */
+export interface IntersectFile {
+  /**
+   * Relative to the role's corpus root.
+   */
+  path: string;
+  sha256: string;
+}
+/**
  * `intersect diff` only. One seat of the binding, read at both commits (RFC-0085 §2): the binding file itself, the subject, and each layer in the binding's order.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -3356,6 +3399,30 @@ export interface IntersectDiffSeat {
   };
 }
 /**
+ * `intersect collate` only. One seat of the collation, in the file's order.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_collate_seat".
+ */
+export interface IntersectCollateSeat {
+  /**
+   * The seat's `name` in the collation, or its corpus where it gives none. Every other `seat` field in the report is this name.
+   */
+  seat: string;
+  /**
+   * `.` for the host's own corpus, otherwise the dependency's name.
+   */
+  corpus: string;
+  /**
+   * As a subject's `pin`: `local`, `unpinned`, or the locked commit or sha256. Absent on a seat whose corpus could not be opened.
+   */
+  pin?: string;
+  /**
+   * `failed`: the seat could not be read, every cell of it is withheld, and a failure names it.
+   */
+  status: "read" | "failed";
+}
+/**
  * The rule corpus a binding reads its norms from, through one role. A binding's layers are listed in the order it declares them, which is the report's order and decides nothing else.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -3379,19 +3446,6 @@ export interface IntersectLayer {
    */
   pin: string;
   files: IntersectFile[];
-}
-/**
- * One role file the evaluation read, and its content hash. With the pins, enough to say which bytes the rows were computed from.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_file".
- */
-export interface IntersectFile {
-  /**
-   * Relative to the role's corpus root.
-   */
-  path: string;
-  sha256: string;
 }
 /**
  * `intersect diff` only. One layer's change, seen through its binding, in the binding's order.
@@ -3793,6 +3847,68 @@ export interface IntersectDiffApplied {
   reason: "absent" | "not-selected" | "not-evaluated" | "no-value";
 }
 /**
+ * `intersect collate` only. One norm of the template, with a cell for every seat in the collation's order.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_collate_norm".
+ */
+export interface IntersectCollateNorm {
+  norm: string;
+  cells: IntersectCollateCell[];
+}
+/**
+ * `intersect collate` only. What one norm says of one seat: `intersect run`'s norm row with `seat` where that row has `layer`, and `counts` added. A withheld cell carries `withheld` and nothing else, and an `unaligned` cell its alignment and nothing else: a norm not asked is never a zero.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_collate_cell".
+ */
+export interface IntersectCollateCell {
+  seat: string;
+  /**
+   * `seat`: the seat could not be read. `rule`: the norm could not be evaluated for this seat. A failure names either. Absent on a cell that was evaluated or not asked.
+   */
+  withheld?: "seat" | "rule";
+  /**
+   * As a norm row's `alignment`, for this seat's maps.
+   */
+  alignment?: "aligned" | "partial" | "unaligned";
+  /**
+   * `partial` only: the seat's classes a predicate could not be put to, since the property it names has no binding there.
+   */
+  unasked?: string[];
+  counts?: IntersectCollateCounts;
+  /**
+   * This seat's node ids, sorted. An id names one node only beside its `seat`.
+   */
+  applies_to?: string[];
+  parameters?: IntersectParameter[];
+  verdicts?: IntersectVerdict[];
+  quantities?: IntersectQuantity[];
+  /**
+   * About this seat alone. No number is computed across seats.
+   */
+  summary?: IntersectSummary[];
+  declined?: string;
+}
+/**
+ * `intersect collate` only. What an evaluated cell counts, beside the names it counts.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_collate_counts".
+ */
+export interface IntersectCollateCounts {
+  /**
+   * The number of nodes in `applies_to`.
+   */
+  applies: number;
+  /**
+   * Where the norm has a `judges` module that obeyed the law: its verdicts of each kind. Absent otherwise.
+   */
+  satisfied?: number;
+  violated?: number;
+  undetermined?: number;
+}
+/**
  * Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -3822,6 +3938,27 @@ export interface IntersectGap {
   norms: string[];
   /**
    * `missing-property` only: the selected nodes that carry no value for the property. Absent otherwise.
+   */
+  nodes?: string[];
+}
+/**
+ * `intersect collate` only. RFC-0079's gap, in one seat's maps, with `seat` where that one has `layer`. A gap does not fail `intersect collate`, and fails `intersect check`.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_collate_gap".
+ */
+export interface IntersectCollateGap {
+  seat: string;
+  kind:
+    "unbound-term" | "unaligned-norm" | "missing-property" | "unbound-subject-class" | "empty-norm";
+  term: string | null;
+  /**
+   * The seat's class at issue, or null.
+   */
+  subject_class: string | null;
+  norms: string[];
+  /**
+   * `missing-property` only.
    */
   nodes?: string[];
 }
@@ -3909,6 +4046,31 @@ export interface IntersectFailure {
   /**
    * `intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict or quantity differed, or `summary` where a measure's summary did.
    */
+  row?: string;
+}
+/**
+ * `intersect collate` only. A seat that could not be read, code `seat-not-read`, whose every cell is withheld; or a norm that could not be evaluated for one seat, as `intersect run` reports it, whose one cell is withheld. Either fails the command.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_collate_failure".
+ */
+export interface IntersectCollateFailure {
+  seat: string;
+  /**
+   * The norm whose cell is withheld. Absent where the whole seat was.
+   */
+  norm?: string;
+  /**
+   * As a run's failure's `query`. Absent where the whole seat was withheld.
+   */
+  query?: string;
+  /**
+   * `seat-not-read`, or a code a run's failure carries.
+   */
+  code: string;
+  message: string;
+  rule?: string;
+  variation?: "tokens" | "order" | "unbound-nodes";
   row?: string;
 }
 /**
@@ -4028,6 +4190,20 @@ export interface IntersectSubject {
    * `local` for the repository's own corpus, `unpinned` for a path dependency or for a fetched one with no lock entry, otherwise the locked commit or sha256.
    */
   pin: string;
+}
+/**
+ * One collation evaluated: the shape `intersect collate` emits at the top level, and each item of `intersect check`'s `collations`.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_collation".
+ */
+export interface IntersectCollation {
+  collation: string;
+  template: IntersectCollateTemplate;
+  seats: IntersectCollateSeat[];
+  norms: IntersectCollateNorm[];
+  gaps: IntersectCollateGap[];
+  failures: IntersectCollateFailure[];
 }
 /**
  * Links from the artifact into `.yidam/`.

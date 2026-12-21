@@ -675,6 +675,321 @@
         }
       }
     },
+    "intersect_collate_template": {
+      "type": "object",
+      "required": [
+        "corpus",
+        "role",
+        "pin",
+        "files"
+      ],
+      "description": "`intersect collate` only. The role every seat was read against, and the corpus that carries it. Listed once, since every seat was read through the same files (RFC-0086 \u00a78).",
+      "properties": {
+        "corpus": {
+          "type": "string",
+          "description": "`.` for the host's own corpus, otherwise the dependency's name."
+        },
+        "role": {
+          "type": "string",
+          "description": "The role: `.yidam/roles/<role>/` in the template's corpus."
+        },
+        "pin": {
+          "type": "string",
+          "description": "As a layer's `pin`: `local`, `unpinned`, or the locked commit or sha256."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_file"
+          }
+        }
+      }
+    },
+    "intersect_collate_seat": {
+      "type": "object",
+      "required": [
+        "seat",
+        "corpus",
+        "status"
+      ],
+      "description": "`intersect collate` only. One seat of the collation, in the file's order.",
+      "properties": {
+        "seat": {
+          "type": "string",
+          "description": "The seat's `name` in the collation, or its corpus where it gives none. Every other `seat` field in the report is this name."
+        },
+        "corpus": {
+          "type": "string",
+          "description": "`.` for the host's own corpus, otherwise the dependency's name."
+        },
+        "pin": {
+          "type": "string",
+          "description": "As a subject's `pin`: `local`, `unpinned`, or the locked commit or sha256. Absent on a seat whose corpus could not be opened."
+        },
+        "status": {
+          "enum": [
+            "read",
+            "failed"
+          ],
+          "description": "`failed`: the seat could not be read, every cell of it is withheld, and a failure names it."
+        }
+      }
+    },
+    "intersect_collate_counts": {
+      "type": "object",
+      "required": [
+        "applies"
+      ],
+      "description": "`intersect collate` only. What an evaluated cell counts, beside the names it counts.",
+      "properties": {
+        "applies": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The number of nodes in `applies_to`."
+        },
+        "satisfied": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Where the norm has a `judges` module that obeyed the law: its verdicts of each kind. Absent otherwise."
+        },
+        "violated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "undetermined": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "intersect_collate_cell": {
+      "type": "object",
+      "required": [
+        "seat"
+      ],
+      "description": "`intersect collate` only. What one norm says of one seat: `intersect run`'s norm row with `seat` where that row has `layer`, and `counts` added. A withheld cell carries `withheld` and nothing else, and an `unaligned` cell its alignment and nothing else: a norm not asked is never a zero.",
+      "properties": {
+        "seat": {
+          "type": "string"
+        },
+        "withheld": {
+          "enum": [
+            "seat",
+            "rule"
+          ],
+          "description": "`seat`: the seat could not be read. `rule`: the norm could not be evaluated for this seat. A failure names either. Absent on a cell that was evaluated or not asked."
+        },
+        "alignment": {
+          "enum": [
+            "aligned",
+            "partial",
+            "unaligned"
+          ],
+          "description": "As a norm row's `alignment`, for this seat's maps."
+        },
+        "unasked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`partial` only: the seat's classes a predicate could not be put to, since the property it names has no binding there."
+        },
+        "counts": {
+          "$ref": "#/$defs/intersect_collate_counts"
+        },
+        "applies_to": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "This seat's node ids, sorted. An id names one node only beside its `seat`."
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_parameter"
+          }
+        },
+        "verdicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_verdict"
+          }
+        },
+        "quantities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_quantity"
+          }
+        },
+        "summary": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_summary"
+          },
+          "description": "About this seat alone. No number is computed across seats."
+        },
+        "declined": {
+          "type": "string"
+        }
+      }
+    },
+    "intersect_collate_norm": {
+      "type": "object",
+      "required": [
+        "norm",
+        "cells"
+      ],
+      "description": "`intersect collate` only. One norm of the template, with a cell for every seat in the collation's order.",
+      "properties": {
+        "norm": {
+          "type": "string"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_collate_cell"
+          }
+        }
+      }
+    },
+    "intersect_collate_gap": {
+      "type": "object",
+      "required": [
+        "seat",
+        "kind",
+        "term",
+        "subject_class",
+        "norms"
+      ],
+      "description": "`intersect collate` only. RFC-0079's gap, in one seat's maps, with `seat` where that one has `layer`. A gap does not fail `intersect collate`, and fails `intersect check`.",
+      "properties": {
+        "seat": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "unbound-term",
+            "unaligned-norm",
+            "missing-property",
+            "unbound-subject-class",
+            "empty-norm"
+          ]
+        },
+        "term": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subject_class": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The seat's class at issue, or null."
+        },
+        "norms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`missing-property` only."
+        }
+      }
+    },
+    "intersect_collate_failure": {
+      "type": "object",
+      "required": [
+        "seat",
+        "code",
+        "message"
+      ],
+      "description": "`intersect collate` only. A seat that could not be read, code `seat-not-read`, whose every cell is withheld; or a norm that could not be evaluated for one seat, as `intersect run` reports it, whose one cell is withheld. Either fails the command.",
+      "properties": {
+        "seat": {
+          "type": "string"
+        },
+        "norm": {
+          "type": "string",
+          "description": "The norm whose cell is withheld. Absent where the whole seat was."
+        },
+        "query": {
+          "type": "string",
+          "description": "As a run's failure's `query`. Absent where the whole seat was withheld."
+        },
+        "code": {
+          "type": "string",
+          "description": "`seat-not-read`, or a code a run's failure carries."
+        },
+        "message": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "variation": {
+          "enum": [
+            "tokens",
+            "order",
+            "unbound-nodes"
+          ]
+        },
+        "row": {
+          "type": "string"
+        }
+      }
+    },
+    "intersect_collation": {
+      "type": "object",
+      "required": [
+        "collation",
+        "template",
+        "seats",
+        "norms",
+        "gaps",
+        "failures"
+      ],
+      "description": "One collation evaluated: the shape `intersect collate` emits at the top level, and each item of `intersect check`'s `collations`.",
+      "properties": {
+        "collation": {
+          "type": "string"
+        },
+        "template": {
+          "$ref": "#/$defs/intersect_collate_template"
+        },
+        "seats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_collate_seat"
+          }
+        },
+        "norms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_collate_norm"
+          }
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_collate_gap"
+          }
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_collate_failure"
+          }
+        }
+      }
+    },
     "intersect_diff_reason": {
       "type": "string",
       "enum": [
@@ -3007,6 +3322,13 @@
       "type": "string",
       "description": "`intersect run` and `intersect diff`. The binding's name: `.yidam/intersections/<name>.toml`."
     },
+    "collation": {
+      "type": "string",
+      "description": "`intersect collate` only. The collation's name: `.yidam/intersections/<name>.toml`, with `[template]` and `[[seats]]` (RFC-0086)."
+    },
+    "template": {
+      "$ref": "#/$defs/intersect_collate_template"
+    },
     "base": {
       "type": "string",
       "description": "`intersect diff` only. The commit `base` resolved to."
@@ -3014,9 +3336,16 @@
     "seats": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/intersect_diff_seat"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/intersect_diff_seat"
+          },
+          {
+            "$ref": "#/$defs/intersect_collate_seat"
+          }
+        ]
       },
-      "description": "`intersect diff` only."
+      "description": "Two commands, two shapes, told apart by their required fields: `intersect diff`'s seat carries `moved`, and `intersect collate`'s carries `status`."
     },
     "layers": {
       "type": "array",
@@ -3041,24 +3370,34 @@
           },
           {
             "$ref": "#/$defs/intersect_diff_norm"
+          },
+          {
+            "$ref": "#/$defs/intersect_collate_norm"
           }
         ]
       },
-      "description": "Two commands, two shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, and `intersect diff`'s carries `applies`."
+      "description": "Three commands, three shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, `intersect diff`'s carries `applies`, and `intersect collate`'s carries `cells`."
     },
     "gaps": {
       "oneOf": [
         {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/intersect_gap"
+            "oneOf": [
+              {
+                "$ref": "#/$defs/intersect_gap"
+              },
+              {
+                "$ref": "#/$defs/intersect_collate_gap"
+              }
+            ]
           }
         },
         {
           "$ref": "#/$defs/intersect_diff_gaps"
         }
       ],
-      "description": "`intersect run`'s is a list, and `intersect diff`'s an object. Never affects the exit status: that is `intersect check`'s verdict."
+      "description": "`intersect run`'s and `intersect collate`'s are lists, whose gaps carry `layer` and `seat`, and `intersect diff`'s an object. Never affects the exit status: that is `intersect check`'s verdict."
     },
     "failures": {
       "type": "array",
@@ -3069,10 +3408,13 @@
           },
           {
             "$ref": "#/$defs/intersect_diff_failure"
+          },
+          {
+            "$ref": "#/$defs/intersect_collate_failure"
           }
         ]
       },
-      "description": "`intersect run`, and `intersect diff`, whose failures carry `state`. Non-empty fails the command."
+      "description": "`intersect run`; `intersect diff`, whose failures carry `state`; and `intersect collate`, whose failures carry `seat`. Non-empty fails the command."
     },
     "overlaps": {
       "type": "array",
@@ -3115,6 +3457,13 @@
         "$ref": "#/$defs/intersect_run"
       },
       "description": "`intersect check` only. Every binding under `.yidam/intersections/`, each as `intersect run` would report it."
+    },
+    "collations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_collation"
+      },
+      "description": "`intersect check` only. Every collation under `.yidam/intersections/`, each as `intersect collate` would report it. Absent where the repository authors none."
     },
     "corpus_dir": {
       "type": "string",

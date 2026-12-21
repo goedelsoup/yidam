@@ -1,0 +1,1052 @@
+//! `yidam intersect collate`, end to end (RFC-0086 Phase 4, #2353).
+//!
+//! One role, `submission`, is kept by the host. Three venue corpora fill it in three
+//! vocabularies, each a live path dependency beside the host: `harbor-2026` writes the
+//! relationship the role's way round, `ridgeline-2026` writes it reversed and splits a paper
+//! into two classes, and `tidewater-2026` keeps no reviewers at all. A collation reads the role
+//! against all three and prints one table.
+//!
+//! The tests hold the binary to RFC-0086 §7: a column is what its seat gives alone, whatever
+//! the other seats are, whether they could be read, and in whatever order they are listed.
+//! Each planted case has a control, so a test that cannot fail is noticed.
+
+use crate::common::{run, Run};
+use crate::intersect::write;
+use serde_json::Value;
+use std::fmt::Write as _;
+use std::path::Path;
+
+const ROLE: &str = r#"description = "A submission to a reviewed venue, and who reviewed it."
+
+[norms]
+class = "standard"
+selects = "selects"
+judges = "judges"
+
+[classes.paper]
+description = "Something submitted for review."
+[classes.paper.properties]
+decision = { type = "string", description = "What the venue decided." }
+
+[classes.reviewer]
+description = "Whoever wrote a review of a paper."
+
+[relationships.reviewed_by]
+from = "paper"
+to = "reviewer"
+description = "The reviewer reviewed the paper."
+"#;
+
+/// Says `satisfied` of a paper with a decision and `violated` of one without.
+const RECORDED: &str = r#"package norm
+
+import rego.v1
+
+decided(t) if {
+	some n in input.nodes
+	n.id == t
+	n.properties.decision
+}
+
+satisfied contains t if {
+	some t in input.selected
+	decided(t)
+}
+
+violated contains t if {
+	some t in input.selected
+	not decided(t)
+}
+"#;
+
+/// A norm node of the host's.
+fn standard(host: &Path, name: &str, selects: &str, judges: Option<&str>) {
+    let judged = judges
+        .map(|j| format!("  judges: {j}\n"))
+        .unwrap_or_default();
+    write(
+        host,
+        &format!(".yidam/corpus/standard/{name}.yml"),
+        &format!(
+            "class: standard\nlabel: {name}\ndescription: {name}\nproperties:\n  selects: '{selects}'\n{judged}"
+        ),
+    );
+}
+
+/// The host: the `submission` role, its three norms, and the venues it depends on.
+fn host(host: &Path) {
+    write(
+        host,
+        ".yidam/corpus/standard.ont.yml",
+        "class: standard\nlabel: Standard\ndescription: A standard.\nproperties:\n  - name: selects\n    type: string\n    required: true\n  - name: judges\n    type: string\nedge_policy: exhaustive\n",
+    );
+    standard(host, "under-reviewed", "paper[#reviewed_by<3]", None);
+    standard(host, "decision-recorded", "paper", Some("recorded.rego"));
+    standard(host, "accepted", r#"paper[decision = "accept"]"#, None);
+    write(host, ".yidam/roles/submission/role.toml", ROLE);
+    write(host, ".yidam/roles/submission/recorded.rego", RECORDED);
+    write(
+        host,
+        ".yidam/tonpa.toml",
+        "[dependencies.harbor-2026]\npath = \"../harbor-2026\"\n\n\
+         [dependencies.ridgeline-2026]\npath = \"../ridgeline-2026\"\n\n\
+         [dependencies.tidewater-2026]\npath = \"../tidewater-2026\"\n\n\
+         [dependencies.alpha]\npath = \"../alpha\"\n\n\
+         [dependencies.beta]\npath = \"../beta\"\n",
+    );
+}
+
+/// A venue that writes `reviewed-by` from the paper, as the role does. `links` gives each
+/// submission's reviewers.
+fn harbor_like(dir: &Path, links: &[(&str, &[&str])]) {
+    write(
+        dir,
+        ".yidam/corpus/submission.ont.yml",
+        "class: submission\nlabel: Submission\ndescription: A submission.\nproperties:\n  - name: outcome\n    type: string\nedges:\n  - relationship: reviewed-by\n    target: pc-member\n    direction: out\nedge_policy: exhaustive\n",
+    );
+    write(
+        dir,
+        ".yidam/corpus/pc-member.ont.yml",
+        "class: pc-member\nlabel: PC member\ndescription: A reviewer.\nedges:\n  - relationship: reviewed-by\n    target: submission\n    direction: in\nedge_policy: exhaustive\n",
+    );
+    for r in ["r1", "r2", "r3"] {
+        write(
+            dir,
+            &format!(".yidam/corpus/pc-member/{r}.yml"),
+            &format!("class: pc-member\nlabel: {r}\ndescription: {r}.\n"),
+        );
+    }
+    for (i, (id, reviewers)) in links.iter().enumerate() {
+        let outcome = match i {
+            0 => "properties:\n  outcome: accept\n",
+            1 => "properties:\n  outcome: reject\n",
+            _ => "",
+        };
+        let mut body = format!("class: submission\nlabel: {id}\ndescription: {id}.\n{outcome}");
+        if !reviewers.is_empty() {
+            body.push_str("links:\n");
+            for r in *reviewers {
+                let _ = write!(
+                    body,
+                    "  - target: ../pc-member/{r}.yml\n    relationship: reviewed-by\n"
+                );
+            }
+        }
+        write(dir, &format!(".yidam/corpus/submission/{id}.yml"), &body);
+    }
+}
+
+/// Three submissions: one with three reviewers, one with one, one with none and no outcome.
+const HARBOR: &[(&str, &[&str])] = &[("s1", &["r1", "r2", "r3"]), ("s2", &["r1"]), ("s3", &[])];
+
+/// A venue with two kinds of paper, whose referees write `reviews` from their side.
+fn ridgeline(dir: &Path) {
+    write(
+        dir,
+        ".yidam/corpus/main-track-paper.ont.yml",
+        "class: main-track-paper\nlabel: Main-track paper\ndescription: A paper.\nproperties:\n  - name: verdict\n    type: string\nedges:\n  - relationship: reviews\n    target: referee\n    direction: in\nedge_policy: exhaustive\n",
+    );
+    write(
+        dir,
+        ".yidam/corpus/position-paper.ont.yml",
+        "class: position-paper\nlabel: Position paper\ndescription: A position.\nproperties:\n  - name: verdict\n    type: string\nedges:\n  - relationship: reviews\n    target: referee\n    direction: in\nedge_policy: exhaustive\n",
+    );
+    write(
+        dir,
+        ".yidam/corpus/referee.ont.yml",
+        "class: referee\nlabel: Referee\ndescription: A referee.\nedges:\n  - relationship: reviews\n    target: main-track-paper\n    direction: out\n  - relationship: reviews\n    target: position-paper\n    direction: out\nedge_policy: exhaustive\n",
+    );
+    write(
+        dir,
+        ".yidam/corpus/main-track-paper/m1.yml",
+        "class: main-track-paper\nlabel: m1\ndescription: m1.\nproperties:\n  verdict: accept\n",
+    );
+    write(
+        dir,
+        ".yidam/corpus/position-paper/p1.yml",
+        "class: position-paper\nlabel: p1\ndescription: p1.\n",
+    );
+    for (r, papers) in [
+        ("f1", &["main-track-paper/m1", "position-paper/p1"][..]),
+        ("f2", &["main-track-paper/m1"][..]),
+        ("f3", &["main-track-paper/m1"][..]),
+    ] {
+        let mut body = format!("class: referee\nlabel: {r}\ndescription: {r}.\nlinks:\n");
+        for p in papers {
+            let _ = write!(body, "  - target: ../{p}.yml\n    relationship: reviews\n");
+        }
+        write(dir, &format!(".yidam/corpus/referee/{r}.yml"), &body);
+    }
+}
+
+/// A venue that keeps no reviewers.
+fn tidewater(dir: &Path) {
+    write(
+        dir,
+        ".yidam/corpus/submission.ont.yml",
+        "class: submission\nlabel: Submission\ndescription: A submission.\nproperties:\n  - name: status\n    type: string\nedge_policy: exhaustive\n",
+    );
+    write(
+        dir,
+        ".yidam/corpus/submission/t1.yml",
+        "class: submission\nlabel: t1\ndescription: t1.\nproperties:\n  status: accept\n",
+    );
+}
+
+const HARBOR_SEAT: &str = r#"[[seats]]
+name = "harbor"
+corpus = "harbor-2026"
+
+[seats.classes]
+paper = ["submission"]
+reviewer = ["pc-member"]
+
+[seats.properties.paper.submission]
+decision = "outcome"
+
+[seats.relationships.reviewed_by]
+relationship = "reviewed-by"
+direction = "same"
+"#;
+
+const RIDGELINE_SEAT: &str = r#"[[seats]]
+name = "ridgeline"
+corpus = "ridgeline-2026"
+
+[seats.classes]
+paper = ["main-track-paper", "position-paper"]
+reviewer = ["referee"]
+
+[seats.properties.paper.main-track-paper]
+decision = "verdict"
+
+# The role writes `reviewed_by` from the paper. This venue writes `reviews` from the referee.
+[seats.relationships.reviewed_by]
+relationship = "reviews"
+direction = "reversed"
+"#;
+
+const TIDEWATER_SEAT: &str = r#"[[seats]]
+name = "tidewater"
+corpus = "tidewater-2026"
+
+[seats.classes]
+paper = ["submission"]
+
+[seats.properties.paper.submission]
+decision = "status"
+"#;
+
+/// A seat over a corpus shaped like harbor's, under `name`.
+fn harbor_seat(name: &str, corpus: &str) -> String {
+    HARBOR_SEAT
+        .replace("name = \"harbor\"", &format!("name = \"{name}\""))
+        .replace(
+            "corpus = \"harbor-2026\"",
+            &format!("corpus = \"{corpus}\""),
+        )
+}
+
+const TEMPLATE: &str = "[template]\ncorpus = \".\"\nrole = \"submission\"\n\n";
+
+/// The collation file `name` with `seats` under the template.
+fn collation(root: &Path, name: &str, seats: &[&str]) {
+    write(
+        root,
+        &format!(".yidam/intersections/{name}.toml"),
+        &format!("{TEMPLATE}{}", seats.join("\n")),
+    );
+}
+
+/// The host and its five venues, side by side, with `reviewing` collating the three of
+/// RFC-0086's example. Returns the directory holding them all.
+fn world() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let at = |d: &str| tmp.path().join(d);
+    host(&at("host"));
+    harbor_like(&at("harbor-2026"), HARBOR);
+    ridgeline(&at("ridgeline-2026"));
+    tidewater(&at("tidewater-2026"));
+    collation(
+        &at("host"),
+        "reviewing",
+        &[HARBOR_SEAT, RIDGELINE_SEAT, TIDEWATER_SEAT],
+    );
+    tmp
+}
+
+fn intersect(root: &Path, args: &[&str]) -> Run {
+    let mut argv = vec!["intersect", "--root", root.to_str().unwrap()];
+    argv.extend_from_slice(args);
+    run(root, &argv)
+}
+
+fn collate(root: &Path, name: &str) -> Run {
+    intersect(root, &["collate", name, "--format", "json"])
+}
+
+/// Every row of `report` whose seat is `seat`, with the key taken off: `column(n)` in §7's
+/// notation, and the seat's own row.
+fn column(report: &Value, seat: &str) -> Value {
+    let unkeyed = |v: &Value| {
+        let mut v = v.clone();
+        v.as_object_mut().unwrap().remove("seat");
+        v
+    };
+    let of = |list: &Value| -> Vec<Value> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["seat"] == seat)
+            .map(unkeyed)
+            .collect()
+    };
+    let cells: Vec<Value> = report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            let cell = n["cells"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["seat"] == seat)
+                .unwrap_or_else(|| panic!("no cell for `{seat}` under {}", n["norm"]));
+            serde_json::json!({ "norm": n["norm"], "cell": unkeyed(cell) })
+        })
+        .collect();
+    serde_json::json!({
+        "seat": of(&report["seats"]),
+        "cells": cells,
+        "gaps": of(&report["gaps"]),
+        "failures": of(&report["failures"]),
+    })
+}
+
+fn seat_names(report: &Value) -> Vec<String> {
+    report["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["seat"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn cell<'a>(report: &'a Value, norm: &str, seat: &str) -> &'a Value {
+    report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["norm"] == norm)
+        .unwrap_or_else(|| panic!("no norm {norm}"))["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["seat"] == seat)
+        .unwrap_or_else(|| panic!("no cell for {seat} under {norm}"))
+}
+
+// ── the table ────────────────────────────────────────────────────────────────
+
+#[test]
+fn collate_reads_one_role_against_three_vocabularies() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let report = collate(&root, "reviewing").ok().json();
+
+    assert_eq!(report["collation"], "reviewing");
+    assert_eq!(report["template"]["corpus"], ".");
+    assert_eq!(report["template"]["role"], "submission");
+    assert_eq!(report["template"]["pin"], "local");
+    assert!(report["template"]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["path"] == ".yidam/roles/submission/role.toml"));
+    assert_eq!(seat_names(&report), ["harbor", "ridgeline", "tidewater"]);
+    for seat in report["seats"].as_array().unwrap() {
+        assert_eq!(seat["status"], "read");
+        assert_eq!(seat["pin"], "unpinned");
+    }
+
+    // Each venue's own ids, counted through its own maps. Ridgeline's link is written the
+    // other way round, and still counts.
+    let under = cell(&report, "standard/under-reviewed", "harbor");
+    assert_eq!(under["alignment"], "aligned");
+    assert_eq!(under["counts"]["applies"], 2);
+    assert_eq!(
+        under["applies_to"],
+        serde_json::json!(["submission/s2", "submission/s3"])
+    );
+    let under = cell(&report, "standard/under-reviewed", "ridgeline");
+    assert_eq!(
+        under["applies_to"],
+        serde_json::json!(["position-paper/p1"])
+    );
+
+    // A seat that keeps no reviewers is not asked, and is never a zero.
+    let under = cell(&report, "standard/under-reviewed", "tidewater");
+    assert_eq!(
+        under,
+        &serde_json::json!({ "seat": "tidewater", "alignment": "unaligned" })
+    );
+
+    // The judged norm counts its verdicts.
+    let recorded = cell(&report, "standard/decision-recorded", "harbor");
+    assert_eq!(
+        recorded["counts"],
+        serde_json::json!({ "applies": 3, "satisfied": 2, "violated": 1, "undetermined": 0 })
+    );
+    assert_eq!(recorded["verdicts"].as_array().unwrap().len(), 3);
+
+    // A property one of ridgeline's two paper classes does not bind leaves the cell partial,
+    // naming the class it could not be put to.
+    let accepted = cell(&report, "standard/accepted", "ridgeline");
+    assert_eq!(accepted["alignment"], "partial");
+    assert_eq!(accepted["unasked"], serde_json::json!(["position-paper"]));
+    assert_eq!(
+        accepted["applies_to"],
+        serde_json::json!(["main-track-paper/m1"])
+    );
+
+    // Every gap carries its seat, and tidewater's are the role terms it leaves unbound.
+    let tidewater: Vec<(&str, &str)> = report["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| g["seat"] == "tidewater")
+        .map(|g| {
+            (
+                g["kind"].as_str().unwrap(),
+                g["term"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+    assert!(
+        tidewater.contains(&("unbound-term", "reviewer")),
+        "{tidewater:?}"
+    );
+    assert!(
+        tidewater.contains(&("unbound-term", "reviewed_by")),
+        "{tidewater:?}"
+    );
+    assert!(
+        tidewater.contains(&("unaligned-norm", "reviewed_by")),
+        "{tidewater:?}"
+    );
+    assert!(report["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|g| g["seat"].is_string()));
+    assert_eq!(report["failures"], serde_json::json!([]));
+}
+
+#[test]
+fn the_text_table_has_a_row_per_norm_and_a_column_per_seat() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let out = intersect(&root, &["collate", "reviewing"])
+        .ok()
+        .stdout
+        .clone();
+    let header = out
+        .lines()
+        .find(|l| l.trim_start().starts_with("norm "))
+        .unwrap_or_else(|| panic!("no header:\n{out}"));
+    let at = |w: &str| header.find(w).unwrap_or_else(|| panic!("no `{w}`:\n{out}"));
+    assert!(at("harbor") < at("ridgeline") && at("ridgeline") < at("tidewater"));
+    let row = |norm: &str| {
+        out.lines()
+            .find(|l| l.trim_start().starts_with(norm))
+            .unwrap_or_else(|| panic!("no row for {norm}:\n{out}"))
+            .to_string()
+    };
+    assert!(
+        row("standard/under-reviewed").contains("not asked"),
+        "{out}"
+    );
+    assert!(
+        row("standard/under-reviewed").contains("applies to 2"),
+        "{out}"
+    );
+    assert!(
+        row("standard/decision-recorded").contains("2 of 3 satisfied, 1 violated"),
+        "{out}"
+    );
+    // A partial cell's count is never printed without the word beside it.
+    assert!(
+        row("standard/accepted").contains("applies to 1, partial (unasked: position-paper)"),
+        "{out}"
+    );
+    assert!(out.contains("  tidewater:"), "{out}");
+    assert!(out.contains("unaligned-norm  reviewed_by"), "{out}");
+}
+
+// ── the four planted cases (RFC-0086 §7) ─────────────────────────────────────
+
+/// `alpha` and `beta` both number their submissions `s1` to `s3` and their reviewers `r1` to
+/// `r3`. Beta's links are `beta_links`.
+fn twins(tmp: &Path, beta_links: &[(&str, &[&str])]) -> std::path::PathBuf {
+    harbor_like(&tmp.join("alpha"), HARBOR);
+    harbor_like(&tmp.join("beta"), beta_links);
+    let root = tmp.join("host");
+    collation(
+        &root,
+        "twins",
+        &[&harbor_seat("alpha", "alpha"), &harbor_seat("beta", "beta")],
+    );
+    collation(&root, "alpha-alone", &[&harbor_seat("alpha", "alpha")]);
+    collation(&root, "beta-alone", &[&harbor_seat("beta", "beta")]);
+    root
+}
+
+#[test]
+fn two_seats_sharing_ids_each_give_the_column_they_give_alone() {
+    let tmp = world();
+    // Beta's links are the other way about: s1 has one reviewer, s2 three.
+    let root = twins(
+        tmp.path(),
+        &[("s1", &["r1"]), ("s2", &["r1", "r2", "r3"]), ("s3", &[])],
+    );
+    let both = collate(&root, "twins").ok().json();
+    let alpha = collate(&root, "alpha-alone").ok().json();
+    let beta = collate(&root, "beta-alone").ok().json();
+    assert_eq!(column(&both, "alpha"), column(&alpha, "alpha"));
+    assert_eq!(column(&both, "beta"), column(&beta, "beta"));
+    // The columns differ, so the test could have caught one seat's answer in the other's.
+    assert_ne!(column(&both, "alpha"), column(&both, "beta"));
+    assert_eq!(
+        cell(&both, "standard/under-reviewed", "beta")["applies_to"],
+        serde_json::json!(["submission/s1", "submission/s3"])
+    );
+}
+
+#[test]
+fn two_seats_sharing_ids_and_links_give_equal_columns() {
+    let tmp = world();
+    let root = twins(tmp.path(), HARBOR);
+    let both = collate(&root, "twins").ok().json();
+    // Equal but for the corpus each seat names.
+    let without_corpus = |seat: &str| {
+        let mut c = column(&both, seat);
+        c["seat"][0].as_object_mut().unwrap().remove("corpus");
+        c
+    };
+    assert_eq!(without_corpus("alpha"), without_corpus("beta"));
+}
+
+#[test]
+fn one_corpus_under_two_names_gives_two_columns_equal_but_for_the_key() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    collation(
+        &root,
+        "twice",
+        &[
+            &harbor_seat("first", "harbor-2026"),
+            &harbor_seat("second", "harbor-2026"),
+        ],
+    );
+    let report = collate(&root, "twice").ok().json();
+    assert_eq!(seat_names(&report), ["first", "second"]);
+    let first = column(&report, "first");
+    assert_eq!(first, column(&report, "second"));
+    assert_eq!(first["seat"][0]["corpus"], "harbor-2026");
+}
+
+/// A seat whose corpus is a fetched dependency with no lock entry.
+const SUMMIT_SEAT: &str = r#"[[seats]]
+name = "summit"
+corpus = "summit-2026"
+
+[seats.classes]
+paper = ["submission"]
+"#;
+
+#[test]
+fn a_seat_that_cannot_be_read_is_withheld_and_leaves_the_others_as_they_were() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let config = std::fs::read_to_string(root.join(".yidam/tonpa.toml")).unwrap();
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        &format!("{config}\n[dependencies.summit-2026]\ngithub = \"example/summit-2026\"\ntag = \"v1\"\n"),
+    );
+    let without = collate(&root, "reviewing").ok().json();
+    collation(
+        &root,
+        "with-summit",
+        &[HARBOR_SEAT, RIDGELINE_SEAT, TIDEWATER_SEAT, SUMMIT_SEAT],
+    );
+    let with = collate(&root, "with-summit").failed().json();
+
+    for seat in ["harbor", "ridgeline", "tidewater"] {
+        assert_eq!(column(&with, seat), column(&without, seat), "{seat}");
+    }
+    let summit = &with["seats"][3];
+    assert_eq!(summit["seat"], "summit");
+    assert_eq!(summit["status"], "failed");
+    assert!(summit.get("pin").is_none(), "{summit}");
+    for norm in with["norms"].as_array().unwrap() {
+        let last = norm["cells"].as_array().unwrap().last().unwrap();
+        assert_eq!(
+            last,
+            &serde_json::json!({ "seat": "summit", "withheld": "seat" })
+        );
+    }
+    let failures = with["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0]["seat"], "summit");
+    assert_eq!(failures[0]["code"], "seat-not-read");
+    assert!(
+        failures[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("summit-2026"),
+        "{failures:?}"
+    );
+    // The text format names it too.
+    let text = intersect(&root, &["collate", "with-summit"])
+        .failed()
+        .stdout
+        .clone();
+    assert!(
+        text.contains("seat `summit` (`summit-2026`)  failed"),
+        "{text}"
+    );
+    assert!(text.contains("withheld (seat)"), "{text}");
+}
+
+#[test]
+fn a_seat_listed_later_gives_the_same_column() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    collation(
+        &root,
+        "reversed",
+        &[TIDEWATER_SEAT, RIDGELINE_SEAT, HARBOR_SEAT],
+    );
+    let forward = collate(&root, "reviewing").ok().json();
+    let backward = collate(&root, "reversed").ok().json();
+    assert_eq!(seat_names(&backward), ["tidewater", "ridgeline", "harbor"]);
+    for seat in ["harbor", "ridgeline", "tidewater"] {
+        assert_eq!(column(&forward, seat), column(&backward, seat), "{seat}");
+    }
+}
+
+// ── a column is a run ────────────────────────────────────────────────────────
+
+#[test]
+fn a_column_is_what_intersect_run_says_of_the_seat_alone() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let collated = collate(&root, "reviewing").ok().json();
+    // The binding that reads ridgeline as its subject, with the template as its one layer,
+    // run from ridgeline's own repository with the host as its dependency.
+    let ridgeline = tmp.path().join("ridgeline-2026");
+    write(
+        &ridgeline,
+        ".yidam/tonpa.toml",
+        "[dependencies.host]\npath = \"../host\"\n",
+    );
+    let layer = RIDGELINE_SEAT
+        .replace(
+            "[[seats]]\nname = \"ridgeline\"\ncorpus = \"ridgeline-2026\"",
+            "",
+        )
+        .replace("[seats.", "[layers.");
+    write(
+        &ridgeline,
+        ".yidam/intersections/submission.toml",
+        &format!(
+            "[subject]\ncorpus = \".\"\n\n[[layers]]\nname = \"ridgeline\"\ncorpus = \"host\"\nrole = \"submission\"\n{layer}"
+        ),
+    );
+    let ran = intersect(&ridgeline, &["run", "submission", "--format", "json"])
+        .ok()
+        .json();
+    for norm in ran["norms"].as_array().unwrap() {
+        let c = cell(&collated, norm["norm"].as_str().unwrap(), "ridgeline");
+        for field in ["alignment", "applies_to", "verdicts", "unasked"] {
+            assert_eq!(c.get(field), norm.get(field), "{field} of {}", norm["norm"]);
+        }
+    }
+    let gaps = |list: &Value, key: &str| -> Vec<Value> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .filter(|g| g[key] == "ridgeline")
+            .map(|g| {
+                let mut g = g.clone();
+                g.as_object_mut().unwrap().remove(key);
+                g
+            })
+            .collect()
+    };
+    assert_eq!(gaps(&collated["gaps"], "seat"), gaps(&ran["gaps"], "layer"));
+}
+
+// ── what is refused ──────────────────────────────────────────────────────────
+
+fn refused(root: &Path, args: &[&str], needle: &str) {
+    let out = intersect(root, args).failed().stderr.clone();
+    assert!(out.contains(needle), "expected `{needle}` in:\n{out}");
+}
+
+#[test]
+fn run_refuses_a_collation_and_names_collate() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    refused(
+        &root,
+        &["run", "reviewing"],
+        "read it with `yidam intersect collate reviewing`",
+    );
+    refused(
+        &root,
+        &["run", "reviewing", "--land"],
+        "read it with `yidam intersect collate reviewing`",
+    );
+}
+
+#[test]
+fn collate_refuses_a_binding_and_names_run() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/intersections/one.toml",
+        "[subject]\ncorpus = \"harbor-2026\"\n\n[[layers]]\ncorpus = \".\"\nrole = \"submission\"\n",
+    );
+    refused(
+        &root,
+        &["collate", "one"],
+        "read it with `yidam intersect run one`",
+    );
+}
+
+#[test]
+fn a_file_with_a_subject_and_a_template_is_refused_by_both() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/intersections/both.toml",
+        &format!("[subject]\ncorpus = \"harbor-2026\"\n\n{TEMPLATE}{HARBOR_SEAT}"),
+    );
+    for command in ["run", "collate"] {
+        refused(
+            &root,
+            &[command, "both"],
+            "has both `[subject]` and `[template]`",
+        );
+    }
+}
+
+#[test]
+fn a_seat_reading_the_templates_corpus_is_refused_by_name() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    collation(&root, "self", &[&harbor_seat("home", ".")]);
+    refused(
+        &root,
+        &["collate", "self"],
+        "the seat `home` and the template are both `.`",
+    );
+}
+
+#[test]
+fn two_seats_with_one_name_are_refused() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    collation(
+        &root,
+        "twice",
+        &[HARBOR_SEAT, &harbor_seat("harbor", "ridgeline-2026")],
+    );
+    refused(&root, &["collate", "twice"], "two seats are named `harbor`");
+    // A seat is named by its corpus where it gives no name.
+    collation(
+        &root,
+        "unnamed",
+        &[
+            &HARBOR_SEAT.replace("name = \"harbor\"\n", ""),
+            &HARBOR_SEAT.replace("name = \"harbor\"\n", ""),
+        ],
+    );
+    refused(
+        &root,
+        &["collate", "unnamed"],
+        "two seats are named `harbor-2026`",
+    );
+}
+
+#[test]
+fn a_seat_with_no_classes_is_refused_by_name() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    collation(
+        &root,
+        "classless",
+        &["[[seats]]\nname = \"bare\"\ncorpus = \"harbor-2026\"\n"],
+    );
+    refused(
+        &root,
+        &["collate", "classless"],
+        "the seat `bare` binds no class",
+    );
+}
+
+#[test]
+fn a_collation_that_does_not_exist_is_refused_by_name() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    refused(
+        &root,
+        &["collate", "nowhere"],
+        "no collation `nowhere`: .yidam/intersections/nowhere.toml does not exist \
+         (this repository authors reviewing)",
+    );
+}
+
+#[test]
+fn a_template_that_does_not_load_stops_the_run() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/intersections/reviewing.toml",
+        &format!(
+            "{}{HARBOR_SEAT}",
+            TEMPLATE.replace("\"submission\"", "\"nothing\"")
+        ),
+    );
+    let out = collate(&root, "reviewing");
+    out.failed();
+    assert!(out.stdout.is_empty(), "{}", out.stdout);
+    assert!(
+        out.stderr.contains("carries no role `nothing`"),
+        "{}",
+        out.stderr
+    );
+}
+
+// ── a rule failure, and `check` ──────────────────────────────────────────────
+
+#[test]
+fn a_rule_that_fails_withholds_its_cells_and_fails_the_run() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/roles/submission/recorded.rego",
+        "package norm\nviolated := [1]\nsatisfied := set()\n",
+    );
+    let report = collate(&root, "reviewing").failed().json();
+    for seat in ["harbor", "ridgeline", "tidewater"] {
+        assert_eq!(
+            cell(&report, "standard/decision-recorded", seat),
+            &serde_json::json!({ "seat": seat, "withheld": "rule" })
+        );
+        // The norms with no rule are evaluated as before.
+        assert!(cell(&report, "standard/accepted", seat)
+            .get("withheld")
+            .is_none());
+    }
+    let failures = report["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 3, "{failures:?}");
+    assert!(failures
+        .iter()
+        .all(|f| f["norm"] == "standard/decision-recorded" && f["seat"].is_string()));
+}
+
+#[test]
+fn check_with_no_argument_reads_a_collation_and_names_a_seat_whose_maps_are_wrong() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    // The control: the collation alone leaves tidewater's gaps, and nothing else fails.
+    let checked = intersect(&root, &["check", "--format", "json"])
+        .failed()
+        .json();
+    let collations = checked["collations"].as_array().unwrap();
+    assert_eq!(collations.len(), 1);
+    assert_eq!(collations[0]["collation"], "reviewing");
+    assert_eq!(collations[0]["failures"], serde_json::json!([]));
+    assert!(!collations[0]["gaps"].as_array().unwrap().is_empty());
+    assert_eq!(checked["intersections"], serde_json::json!([]));
+
+    // A class ridgeline's corpus does not declare.
+    collation(
+        &root,
+        "reviewing",
+        &[
+            HARBOR_SEAT,
+            &RIDGELINE_SEAT.replace("\"position-paper\"]", "\"short-paper\"]"),
+            TIDEWATER_SEAT,
+        ],
+    );
+    let checked = intersect(&root, &["check", "--format", "json"])
+        .failed()
+        .json();
+    let failures = checked["collations"][0]["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0]["seat"], "ridgeline");
+    assert_eq!(failures[0]["code"], "seat-not-read");
+    assert!(
+        failures[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("`short-paper` is not a class"),
+        "{failures:?}"
+    );
+    // By name too.
+    let one = intersect(&root, &["check", "reviewing", "--format", "json"])
+        .failed()
+        .json();
+    assert_eq!(
+        one["collations"][0]["failures"],
+        checked["collations"][0]["failures"]
+    );
+    let text = intersect(&root, &["check", "reviewing"])
+        .failed()
+        .stdout
+        .clone();
+    assert!(text.contains("  ridgeline:"), "{text}");
+    assert!(text.contains("seat-not-read"), "{text}");
+}
+
+#[test]
+fn check_passes_a_collation_whose_seats_leave_no_gap() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    // Harbor binds every term and every class it declares. With a decision on every
+    // submission it leaves no gap, and the collation passes.
+    write(
+        &tmp.path().join("harbor-2026"),
+        ".yidam/corpus/submission/s3.yml",
+        "class: submission\nlabel: s3\ndescription: s3.\nproperties:\n  outcome: withdrawn\n",
+    );
+    collation(&root, "reviewing", &[HARBOR_SEAT]);
+    let report = intersect(&root, &["check", "reviewing", "--format", "json"]).json();
+    let gaps = &report["collations"][0]["gaps"];
+    let kinds: Vec<&str> = gaps
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, Vec::<&str>::new(), "{gaps:#}");
+    assert_eq!(report["passed"], true);
+}
+
+// ── the report contract ──────────────────────────────────────────────────────
+
+/// `report_goldens` reaches none of this, for `intersect run`'s reason. So every path the
+/// report emits is held to report.schema.json here, both ways.
+#[test]
+fn every_emitted_collate_field_is_declared_in_the_schema() {
+    let schema: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            crate::common::repo_root()
+                .join("yidam/sdks/parity/fixtures/reports/report.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let config = std::fs::read_to_string(root.join(".yidam/tonpa.toml")).unwrap();
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        &format!("{config}\n[dependencies.summit-2026]\ngithub = \"example/summit-2026\"\ntag = \"v1\"\n"),
+    );
+    collation(
+        &root,
+        "with-summit",
+        &[HARBOR_SEAT, RIDGELINE_SEAT, TIDEWATER_SEAT, SUMMIT_SEAT],
+    );
+    let full = collate(&root, "with-summit").failed().json();
+    let checked = intersect(&root, &["check", "--format", "json"])
+        .failed()
+        .json();
+    write(
+        &root,
+        ".yidam/roles/submission/recorded.rego",
+        "package norm\nviolated := [1]\nsatisfied := set()\n",
+    );
+    let ruled = collate(&root, "reviewing").failed().json();
+
+    let mut emitted = std::collections::BTreeSet::new();
+    for (command, report) in [
+        ("intersect collate", &full),
+        ("intersect check", &checked),
+        ("intersect collate", &ruled),
+    ] {
+        let mut mine = std::collections::BTreeSet::new();
+        crate::common::paths_of(report, "", &mut mine);
+        for path in &mine {
+            assert!(
+                crate::common::declares(&schema, path),
+                "`{command}` emits `{path}`, which report.schema.json does not declare"
+            );
+        }
+        emitted.extend(mine);
+    }
+    let mut expected = vec![
+        "collation",
+        "template",
+        "template.corpus",
+        "template.role",
+        "template.pin",
+        "template.files",
+        "template.files[].path",
+        "template.files[].sha256",
+        "seats",
+        "seats[].seat",
+        "seats[].corpus",
+        "seats[].pin",
+        "seats[].status",
+        "norms",
+        "norms[].norm",
+        "norms[].cells",
+        "norms[].cells[].seat",
+        "norms[].cells[].withheld",
+        "norms[].cells[].alignment",
+        "norms[].cells[].unasked",
+        "norms[].cells[].counts",
+        "norms[].cells[].counts.applies",
+        "norms[].cells[].counts.satisfied",
+        "norms[].cells[].counts.violated",
+        "norms[].cells[].counts.undetermined",
+        "norms[].cells[].applies_to",
+        "norms[].cells[].verdicts",
+        "norms[].cells[].verdicts[].node",
+        "norms[].cells[].verdicts[].verdict",
+        "gaps",
+        "gaps[].seat",
+        "gaps[].kind",
+        "gaps[].term",
+        "gaps[].subject_class",
+        "gaps[].norms",
+        "failures",
+        "failures[].seat",
+        "failures[].norm",
+        "failures[].query",
+        "failures[].code",
+        "failures[].message",
+        "failures[].rule",
+        "collations",
+        "collations[].collation",
+        "collations[].seats[].status",
+        "collations[].norms[].cells[].counts.applies",
+        "collations[].gaps[].seat",
+        "collations[].failures[].seat",
+    ];
+    expected.sort();
+    let missing: Vec<&&str> = expected.iter().filter(|p| !emitted.contains(**p)).collect();
+    assert!(missing.is_empty(), "not emitted: {missing:?}\n{full:#}");
+}

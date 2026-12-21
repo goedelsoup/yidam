@@ -60,7 +60,7 @@ subject wrote, is a value crosswalk, and that stays where #2116 has it.
 
 A norm is read for its rule forms and the rest of its node is dropped.
 [`NormsDecl`](../../yidam/cli/src/cmd/intersect.rs#L160-L173) names the properties that are rule
-forms: `selects`, `judges` and `measures`. [`Norm`](../../yidam/cli/src/cmd/intersect.rs#L583-L600)
+forms: `selects`, `judges` and `measures`. [`Norm`](../../yidam/cli/src/cmd/intersect.rs#L603-L620)
 keeps the node's id, its file, its hash, the parsed `selects`, and the two files the other
 forms name. No other property of the node is kept.
 
@@ -80,8 +80,8 @@ number in the norm's prose, where the reader subtracts by hand.
 
 RFC-0079 §10 lets a host bind several rule corpora over one subject and declare, with
 `[[precedence]]`, which it follows where two disagree. That annotation reaches verdicts
-only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L2515-L2519) reads each norm's verdicts
-and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1413-L1423)
+only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L2665-L2669) reads each norm's verdicts
+and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1505-L1515)
 has a node, a name and a value, and no field the annotation could go in.
 
 So a group that allows three assets per owner and a site that allows one give one account
@@ -433,7 +433,7 @@ and its report is byte for byte the same.
 Two things are worth knowing.
 
 A role that declares `[norms.parameters]` is refused by a CLI from before Phase 2. The role
-file admits no unknown key ([`RoleFile`](../../yidam/cli/src/cmd/intersect.rs#L147-L148)), so
+file admits no unknown key ([`RoleFile`](../../yidam/cli/src/cmd/intersect.rs#L167-L168)), so
 the older binary stops at the table and says so. A rule corpus that adds a parameter is
 therefore asking its hosts for the newer CLI, and Phase 2's upgrade note says that.
 
