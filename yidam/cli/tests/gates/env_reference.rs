@@ -105,7 +105,7 @@ fn rows() -> Vec<Row> {
 }
 
 /// Every name the tables document, with the subsection it is in.
-fn documented() -> BTreeMap<String, String> {
+pub(crate) fn documented() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let mut twice = Vec::new();
     for row in rows() {
@@ -124,7 +124,7 @@ fn documented() -> BTreeMap<String, String> {
     out
 }
 
-fn registered() -> BTreeMap<&'static str, &'static Var> {
+pub(crate) fn registered() -> BTreeMap<&'static str, &'static Var> {
     let out: BTreeMap<&str, &Var> = REGISTRY.iter().map(|v| (v.name, *v)).collect();
     assert!(out.len() >= 30, "the registry lists only {}", out.len());
     out
@@ -224,11 +224,19 @@ impl Scans {
     }
 }
 
-/// Every name a tracked file reads, with the first place it does.
-fn read_in_code() -> BTreeMap<String, String> {
+/// One read the scan saw.
+pub(crate) struct Read {
+    pub file: String,
+    pub line: usize,
+    pub language: &'static str,
+    pub name: String,
+}
+
+/// Every read in the tracked tree, in file order.
+pub(crate) fn all_reads() -> Vec<Read> {
     let root = repo_root();
     let scans = Scans::new();
-    let mut out = BTreeMap::new();
+    let mut out = Vec::new();
     for file in tracked_under(&root, ".") {
         if file == SELF || file.starts_with("docs/") || file.starts_with(".changes/") {
             continue;
@@ -241,10 +249,24 @@ fn read_in_code() -> BTreeMap<String, String> {
         };
         for (i, line) in text.lines().enumerate() {
             for name in scans.reads(lang, line) {
-                out.entry(name)
-                    .or_insert_with(|| format!("{file}:{}", i + 1));
+                out.push(Read {
+                    file: file.clone(),
+                    line: i + 1,
+                    language: lang,
+                    name,
+                });
             }
         }
+    }
+    out
+}
+
+/// Every name a tracked file reads, with the first place it does.
+pub(crate) fn read_in_code() -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for r in all_reads() {
+        out.entry(r.name)
+            .or_insert_with(|| format!("{}:{}", r.file, r.line));
     }
     let ours = out.keys().filter(|n| n.starts_with("YIDAM_")).count();
     assert!(
