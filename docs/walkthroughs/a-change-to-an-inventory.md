@@ -235,7 +235,8 @@ would, pays nothing.
 ## What this example does not show
 
 - **A change to the rules.** Here the rule corpus held still. A change that moves the pin is
-  refused by name in the first version; reading it is Phase 6 of RFC-0085.
+  read at both pins, from the sibling, and the seat listing names the rules as the seat that
+  moved. That is suite-tested over a scratch pair, not shown here.
 - **A changed binding.** The binding seat is unchanged here. A pure rename that renames a
   bound class, with the binding following, is suite-tested over a scratch pair, and reports
   only moves.

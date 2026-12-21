@@ -356,44 +356,238 @@ fn a_live_path_seat_is_refused_by_name() {
     );
 }
 
-/// A dependency seat whose pin differs between the two states is refused by name, pointing
-/// at the phase that reads one.
+/// The rules are what changed (Phase 6, #2343): the host's lock moves the pinned `rules`
+/// layer to a commit where three norms are judged, and the subject does not change. The layer
+/// is the one seat that moved, each state reads `rules` at its own pin, and every transition
+/// is one the new rules cause. With no copy installed at all, both pins are read from the
+/// sibling and the report is the same.
 #[test]
-fn a_dependency_seat_whose_pin_moved_is_refused_by_name() {
+fn a_rules_pin_that_moved_reports_the_transitions_the_new_rules_cause() {
     let (tmp, root) = diff_world();
     let rules = tmp.path().join("rules");
     let before = crate::common::git::out(&rules, &["rev-parse", "HEAD"]);
+    judge_all(tmp.path(), &root, SOURCED);
+    let after = crate::common::git::out(&rules, &["rev-parse", "HEAD"]);
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    let moved: Vec<(&str, bool)> = report["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["seat"].as_str().unwrap(), s["moved"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(
+        moved,
+        [("binding", false), ("subject", false), ("layer", true)],
+        "{report:#}"
+    );
+    assert_eq!(report["seats"][2]["pin"]["base"], before.as_str());
+    assert_eq!(report["seats"][2]["pin"]["head"], after.as_str());
+    // The subject did not change: no node entered, left or moved.
+    assert!(rows(&report, "entered").is_empty() && rows(&report, "left").is_empty());
+    assert_eq!(carried(&report), 3, "{report:#}");
+    // Every transition is the rules': a norm judged at `head` that `base` did not evaluate.
+    assert_eq!(
+        verdict_rows(&report, "norm/claims"),
+        [
+            "filing/brief: null -> violated (not-evaluated)",
+            "filing/motion: null -> satisfied (not-evaluated)"
+        ],
+        "{report:#}"
+    );
+    assert_eq!(
+        verdict_rows(&report, "norm/sourced"),
+        ["exhibit/deed: null -> violated (not-evaluated)"]
+    );
+    assert_eq!(
+        verdict_rows(&report, "norm/settled"),
+        ["filing/motion: null -> satisfied (not-evaluated)"]
+    );
+    let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
+    assert!(
+        text.contains(&before[..7]) && text.contains(&after[..7]),
+        "{text}"
+    );
+
+    // No copy installed: both pins are read at the sibling, and nothing is written there.
+    std::fs::remove_dir_all(root.join(".yidam/tonpa/rules")).unwrap();
+    let again = diff_json(&root, "HEAD~1..HEAD");
+    assert_eq!(again, report);
+    assert!(!root.join(".yidam/tonpa/rules").exists());
+}
+
+/// Each state's read is held to that state's own lock. A lock whose export hash is not the
+/// export at its pin fails the state that names it, and so does one whose corpus digest is
+/// not the corpus at its pin; each message names the lock's commit.
+#[test]
+fn each_state_is_read_against_its_own_lock() {
+    let (tmp, root) = diff_world();
+    let rules = tmp.path().join("rules");
+    write(&rules, "export.json", "{\"norms\": 6}\n");
     write(
         &rules,
         ".yidam/corpus/norm/unsourced.yml",
         "class: norm\nlabel: unsourced\ndescription: unsourced\nproperties:\n  selects: 'claim'\n",
     );
-    let after = commit_rules_again(&rules, "feat: a norm");
-    repin(&root, &after);
-    commit(&root, "chore: rules moved");
+    let after = commit_rules_again(&rules, "feat: a norm, and its export");
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        &format!(
+            "[dependencies.rules]\npath = \"../rules\"\nrev = \"{after}\"\nexport = \"export.json\"\n"
+        ),
+    );
+    let r = run(&root, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    commit(&root, "chore: rules moved, with an export");
+    // The control: both states read.
+    diff_json(&root, "HEAD~1..HEAD");
+
+    // An export hash that is not the export at the pin.
+    let lock_path = root.join(".yidam/tonpa/tonpa.lock");
+    let lock = std::fs::read_to_string(&lock_path).unwrap();
+    let want = yidam::deps::sha256_hex(b"{\"norms\": 6}\n");
+    assert!(lock.contains(&want), "{lock}");
+    std::fs::write(&lock_path, lock.replace(&want, &"0".repeat(64))).unwrap();
+    commit(&root, "chore: a tampered export hash");
+    let tampered = crate::common::git::out(&root, &["rev-parse", "--short=7", "HEAD"]);
+    let out = diff(&root, "HEAD~2..HEAD", &[]);
+    out.failed();
+    assert!(
+        out.stderr.contains(&format!(
+            "reading the layer `rules` at {after}, the pin tonpa.lock at HEAD ({tampered})"
+        )) && out.stderr.contains("rules's export export.json at")
+            && out.stderr.contains("does not match tonpa.lock"),
+        "{}",
+        out.stderr
+    );
+
+    // A corpus digest that is not the corpus at the pin, at `base` this time.
+    let genesis_lock = crate::common::git::out(&root, &["show", "HEAD~2:.yidam/tonpa/tonpa.lock"]);
+    let digest = genesis_lock
+        .lines()
+        .find_map(|l| l.strip_prefix("sha256 = \""))
+        .map(|l| l.trim_end_matches('"').to_string())
+        .unwrap_or_else(|| panic!("no sha256 in {genesis_lock}"));
+    std::fs::write(
+        &lock_path,
+        genesis_lock.replace(&digest, &"0".repeat(64)) + "\n",
+    )
+    .unwrap();
+    let toml = crate::common::git::out(&root, &["show", "HEAD~2:.yidam/tonpa.toml"]);
+    std::fs::write(root.join(".yidam/tonpa.toml"), toml + "\n").unwrap();
+    commit(&root, "chore: a tampered corpus digest");
+    let tampered = crate::common::git::out(&root, &["rev-parse", "--short=7", "HEAD"]);
+    let out = diff(&root, "HEAD..HEAD~2", &[]);
+    out.failed();
+    assert!(
+        out.stderr
+            .contains(&format!("the pin tonpa.lock at HEAD ({tampered})"))
+            && out.stderr.contains("does not match tonpa.lock"),
+        "{}",
+        out.stderr
+    );
+}
+
+/// A subject that is a dependency, moved between two pins, is the same reading with the
+/// seats swapped: the subject seat moved, and its nodes are joined across the two pins.
+#[test]
+fn a_subject_pin_that_moved_is_read_at_both_pins() {
+    let (tmp, root) = diff_world();
+    let court = tmp.path().join("court");
+    crate::common::copy_tree(&root.join(".yidam/corpus"), &court.join(".yidam/corpus"));
+    let first = crate::intersect::commit_rules(&court);
+    let rules = crate::common::git::out(&tmp.path().join("rules"), &["rev-parse", "HEAD"]);
+    let pin = |court_rev: &str| {
+        write(
+            &root,
+            ".yidam/tonpa.toml",
+            &format!(
+                "[dependencies.rules]\npath = \"../rules\"\nrev = \"{rules}\"\n\n\
+                 [dependencies.court]\npath = \"../court\"\nrev = \"{court_rev}\"\n"
+            ),
+        );
+        let r = run(&root, &["tonpa", "install"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    };
+    pin(&first);
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    std::fs::write(
+        &binding,
+        text.replacen("corpus = \".\"", "corpus = \"court\"", 1),
+    )
+    .unwrap();
+    commit(&root, "chore: the subject is court");
+
+    add_and_remove(&court);
+    let second = commit_rules_again(&court, "feat: a reply");
+    pin(&second);
+    commit(&root, "chore: court moved");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    let subject = &report["seats"][1];
+    assert_eq!(subject["corpus"], "court", "{report:#}");
+    assert_eq!(subject["moved"], true, "{report:#}");
+    assert_eq!(subject["pin"]["base"], first.as_str());
+    assert_eq!(subject["pin"]["head"], second.as_str());
+    assert_eq!(report["seats"][2]["moved"], false, "{report:#}");
+    assert_eq!(rows(&report, "entered"), ["filing/reply (added)"]);
+    assert_eq!(rows(&report, "left"), ["exhibit/deed (removed)"]);
+}
+
+/// A fetched bundle carries no history, and one copy is installed: a bundle pin that moved is
+/// refused at the state the installed copy is not, naming the archive that is missing (RFC-0085
+/// open question 6). The state the copy is still reads.
+#[test]
+fn a_moved_bundle_pin_is_refused_naming_the_archive_it_is_missing() {
+    let (_tmp, root) = diff_world();
+    let copy = root.join(".yidam/tonpa/court");
+    crate::common::copy_tree(&root.join(".yidam/corpus"), &copy.join("corpus"));
+    crate::common::lock_bundle(&root, "court", "abc1234");
+    let lock = |root: &Path| {
+        let text = std::fs::read_to_string(root.join(".yidam/tonpa/tonpa.lock")).unwrap();
+        let sha = text
+            .split("name = \"court\"")
+            .nth(1)
+            .and_then(|t| t.lines().find_map(|l| l.strip_prefix("sha256 = \"")))
+            .map(|l| l.trim_end_matches('"').to_string())
+            .unwrap_or_else(|| panic!("no court entry in {text}"));
+        sha
+    };
+    let archive = lock(&root);
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    std::fs::write(
+        &binding,
+        text.replacen("corpus = \".\"", "corpus = \"court\"", 1),
+    )
+    .unwrap();
+    commit(&root, "chore: the subject is a bundle");
+
+    write(
+        &copy,
+        "corpus/filing/reply.yml",
+        "class: filing\nlabel: Reply\ndescription: A reply.\n",
+    );
+    crate::common::lock_bundle(&root, "court", "def5678");
+    commit(&root, "chore: the bundle moved");
+    let base = crate::common::git::out(&root, &["rev-parse", "--short=7", "HEAD~1"]);
 
     let out = diff(&root, "HEAD~1..HEAD", &[]);
     out.failed();
     assert!(
-        out.stderr
-            .contains(&format!("the layer `rules` is pinned at {before} at"))
-            && out.stderr.contains(&format!("and at {after} at"))
-            && out.stderr.contains("#2343"),
+        out.stderr.contains(&format!(
+            "the subject `court` is a fetched bundle pinned at abc1234 by tonpa.lock at HEAD~1 \
+             ({base})"
+        )) && out.stderr.contains(&format!(
+            "Missing: the archive http://127.0.0.1:1/court.yiz with sha256 {archive}"
+        )),
         "{}",
         out.stderr
     );
-
-    // The head alone, against itself, is read from the copy now installed.
+    // `head` is the installed copy, and reads.
     diff_json(&root, "HEAD..HEAD");
-    // The base alone is not: its lock pins a copy no longer installed.
-    let out = diff(&root, "HEAD~1..HEAD~1", &[]);
-    out.failed();
-    assert!(
-        out.stderr.contains("the layer `rules` is pinned at")
-            && out.stderr.contains("is not that pin"),
-        "{}",
-        out.stderr
-    );
 }
 
 /// A range that is not `<base>..<head>`, and a binding absent at one end, are refused.

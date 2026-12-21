@@ -964,7 +964,7 @@
         },
         "moved": {
           "type": "boolean",
-          "description": "Whether the seat differs between the two commits: the binding's bytes; for a local seat the host's corpus, and a local layer's role files with it; for a dependency seat its pin. The first version refuses a dependency seat whose pin moved, so it reports none."
+          "description": "Whether the seat differs between the two commits: the binding's bytes; for a local seat the host's corpus, and a local layer's role files with it; for a dependency seat its pin. A pinned path seat whose pin moved is read at each pin. A fetched bundle whose pin moved is refused, so a bundle seat reports none."
         },
         "pin": {
           "type": "object",

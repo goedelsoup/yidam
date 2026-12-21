@@ -6,7 +6,8 @@
 //! | `tonpa.toml` and `tonpa.lock` | the commit's tree |
 //! | the host's own corpus | the commit's tree, by [`Graph::at_with`] |
 //! | the host's own roles | the commit's tree |
-//! | a dependency seat | the installed copy, held to the pin that commit's lock names |
+//! | a dependency seat | the installed copy, when it is the pin that commit's lock names |
+//! | a pinned path seat the installed copy is not | its sibling at the lock's rev, by tree |
 //!
 //! Nothing is checked out. Every tree is listed from the root, which need not be the top of
 //! the repository (#2338), so a host below the git top level reads its own files.
@@ -21,6 +22,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::cmd::query::at::{self, Blobs, Revision};
 use crate::cmd::query::Graph;
+use crate::cmd::tonpa::pinned;
 use crate::deps::{LockFile, LockedPackage, TonpaConfig};
 
 use super::super::{binding_file, Binding, Corpora, Opened, RoleFiles};
@@ -62,8 +64,8 @@ pub(crate) struct State {
 
 impl State {
     /// The binding `name`, its declarations and the host's own corpus and roles, at
-    /// `revision`. Dependency seats are not opened here: whether one can be read at all
-    /// depends on the other state's pin, so [`super::run`] compares the two locks first.
+    /// `revision`. Dependency seats are opened by [`State::open_dependencies`], once
+    /// [`super::diff`] has checked that both states' bindings name the same seats.
     pub(crate) fn read(
         root: &Path,
         name: &str,
@@ -179,16 +181,23 @@ impl State {
         Ok(locked)
     }
 
-    /// Open each dependency seat from its installed copy, which must be the one this state's
-    /// lock pins. A dependency seat is held still (RFC-0085 §2): the caller has refused a
-    /// seat whose pin differs between the two states, so the copy serves both or neither.
-    pub(crate) fn open_dependencies(&mut self, root: &Path) -> Result<()> {
+    /// Open each dependency seat at the pin this state's lock names (RFC-0085 §2).
+    ///
+    /// The installed copy serves a state whose lock pins it, as [`verify_installed`] says. A
+    /// pinned path dependency it does not serve is read at its sibling, at the commit the lock
+    /// names, by tree, and held to that lock entry by [`pinned::verify_at`]; so a seat whose
+    /// pin moved is read at each pin, and nothing under `.yidam/tonpa/` is written. A fetched
+    /// bundle it does not serve is refused, naming the archive that is missing: a bundle
+    /// carries no history, and one copy is installed (open question 6).
+    ///
+    /// [`verify_installed`]: crate::deps::verify_installed
+    pub(crate) fn open_dependencies(&mut self, root: &Path, blobs: &mut Blobs) -> Result<()> {
         let tonpa = crate::paths::tonpa_dir(root);
         let mut opened: Vec<Opened> = Vec::new();
         for (kind, name, role) in self.dependency_seats() {
             let locked = self.locked(kind, name)?;
             let seat = kind.as_str();
-            let short = self.short();
+            let (rev, short) = (&self.revision.rev, self.short());
             if let Some(role) = role {
                 if locked.rev.is_some() && !locked.roles.contains_key(role) {
                     bail!(
@@ -197,23 +206,45 @@ impl State {
                     );
                 }
             }
-            if !crate::deps::verify_installed(name, &tonpa, locked)? {
-                bail!(
-                    "the {seat} `{name}` is pinned at {} by tonpa.lock at {short}, and the copy \
-                     installed under .yidam/tonpa/ is not that pin; run `yidam tonpa install` \
-                     at a checkout of {short}, or diff a range whose lock names the installed \
-                     copy",
-                    locked.pin()
-                );
+            if self.corpora.get(name).is_some() || opened.iter().any(|o| o.name == name) {
+                continue;
             }
-            if role.is_some() && locked.rev.is_none() && !tonpa.join(name).join("roles").is_dir() {
-                bail!(
-                    "the layer `{name}` is a bundle with no roles/; it was built before rule \
-                     files travelled in a bundle (RFC-0079 §11), so rebuild it with this CLI"
-                );
-            }
-            if self.corpora.get(name).is_none() && !opened.iter().any(|o| o.name == name) {
+            if crate::deps::verify_installed(name, &tonpa, locked)? {
+                if role.is_some()
+                    && locked.rev.is_none()
+                    && !tonpa.join(name).join("roles").is_dir()
+                {
+                    bail!(
+                        "the layer `{name}` is a bundle with no roles/; it was built before \
+                         rule files travelled in a bundle (RFC-0079 §11), so rebuild it with \
+                         this CLI"
+                    );
+                }
                 opened.push(Opened::installed(root, name, locked.pin().to_string()));
+            } else if let Some(sha) = locked.rev.as_deref() {
+                let read = at_pin(root, name, sha, locked, blobs).with_context(|| {
+                    format!(
+                        "reading the {seat} `{name}` at {sha}, the pin tonpa.lock at {rev} \
+                         ({short}) names, from its sibling {}: the copy installed under \
+                         .yidam/tonpa/ is another pin",
+                        locked.url
+                    )
+                })?;
+                opened.push(read);
+            } else {
+                bail!(
+                    "the {seat} `{name}` is a fetched bundle pinned at {} by tonpa.lock at {rev} \
+                     ({short}), and the copy installed under .yidam/tonpa/ is not that pin. A \
+                     bundle carries no history, so `intersect diff` reads one only from its \
+                     installed copy, and it fetches nothing (RFC-0085 open question 6). \
+                     Missing: the archive {} with sha256 {}. Run `yidam tonpa install` at a \
+                     checkout of {short} to read that state, diff a range whose locks both pin \
+                     the installed copy, or pin `{name}` as a path dependency, which is read \
+                     at any commit",
+                    locked.pin(),
+                    locked.url,
+                    locked.sha256
+                );
             }
         }
         for o in opened {
@@ -234,6 +265,40 @@ impl State {
             .map(|(p, b)| (p.as_str(), b.as_str()))
             .collect()
     }
+}
+
+/// A pinned path dependency at `sha`, read from its sibling's object store as a host's own
+/// corpus is read at a commit, after the bytes there are held to `locked`. The roles are read
+/// as a tree, like a host's roles at a commit. Nothing is written.
+fn at_pin(
+    root: &Path,
+    name: &str,
+    sha: &str,
+    locked: &LockedPackage,
+    blobs: &mut Blobs,
+) -> Result<Opened> {
+    let sibling = root.join(&locked.url);
+    let roles = pinned::verify_at(name, &sibling, locked)?;
+    let graph = Graph::at_with(&sibling, sha, blobs)?;
+    let roles = roles
+        .into_iter()
+        .flat_map(|(role, files)| {
+            files
+                .into_iter()
+                .map(move |(rel, bytes)| (format!("{role}/{rel}"), bytes))
+        })
+        .collect();
+    Ok(Opened {
+        name: name.to_string(),
+        roles: RoleFiles::Tree(roles),
+        nodes: graph.nodes,
+        edges: graph.edges,
+        classes: graph.classes,
+        universal: graph.universal,
+        corpus_dir: graph.corpus_dir,
+        rel_prefix: "",
+        pin: locked.pin().to_string(),
+    })
 }
 
 /// A role of the host's own, from the root: what a local layer seat rests on with the corpus.
