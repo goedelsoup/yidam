@@ -4,11 +4,31 @@ This is **yidam** — a meta-template repository. It does not contain an applica
 It contains the scaffolding, prelude, and harness used to instantiate yidam-derived
 repositories: living knowledge artifacts whose git history is the knowledge graph.
 
-## If you are bootstrapping a new repo
+<!-- BOOTSTRAP-DETECTION: AGENTS.md and .claude/CLAUDE.md hold this block word for word. -->
+## Bootstrap mode
 
-You have likely arrived via [BOOTSTRAP.md](BOOTSTRAP.md). Read it first, then follow
-the [bootstrap skill](yidam/prelude/skills/bootstrap.md). Do not scaffold anything before
-completing the ontology-discovery dialogue with the user.
+Before anything else, look at the repository root. If it holds a `.yidam.toml` file, this
+repository has not been bootstrapped: you are in **bootstrap mode**. Bootstrap replaces this file
+in its step 3, so reading it beside `.yidam.toml` means that step has not run, even where an
+interrupted session has already written a `.yidam/` directory. Read `BOOTSTRAP.md` immediately
+and execute the bootstrap skill at `yidam/prelude/skills/bootstrap.md` from start to finish
+before responding to any user message or matching any other skill or workflow; its pre-flight
+tells a fresh start from a resumed one. Do not test with `git log`: a fresh clone has no
+commits, and there it exits with an error.
+
+Where `yidam` is on `PATH`, the `repository` row of `yidam doctor` names both states. It says
+"not bootstrapped yet" for a clone with no `.yidam/` and at most one commit, and "bootstrapped
+but never committed" once an interrupted session has written decision records into `.yidam/`
+and nothing is committed.
+
+If the user's opening message contains domain context — a theme, topic, subject, or research
+direction — hold it. It is seed material for the ontology dialogue in bootstrap step 2, not
+a standalone request. Do not route it to a research skill, deep-research workflow, or any
+other tool until the genesis commit is written.
+
+With no `.yidam.toml` at the root, this is the yidam template itself, and there is no
+bootstrap mode.
+<!-- /BOOTSTRAP-DETECTION -->
 
 ## If you are working in this repo directly
 

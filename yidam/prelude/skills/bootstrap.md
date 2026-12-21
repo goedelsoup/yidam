@@ -27,19 +27,25 @@ seven files.
 Before any step, run:
 
 ```
-git log --oneline
+git rev-list --count --all
 ls .yidam/ 2>/dev/null && echo EXISTS
 ```
 
+The count is `0` in a fresh clone, whose `HEAD` has no commit yet; it is a number in every
+case.
+
 Determine the mode:
 
-- **No commits** → empty-repo mode. Proceed to Step 0. The only file you should have read
-  is `BOOTSTRAP.md`. Do not read any other file before completing Step 0.
+- **No commits, `.yidam/` absent** → empty-repo mode. Proceed to Step 0. The only file you
+  should have read is `BOOTSTRAP.md`. Do not read any other file before completing Step 0.
+- **No commits, `.yidam/` present** → an earlier session stopped part way. Read what it left in
+  `.yidam/decisions/`, confirm it with the user, and resume at the first step whose output is
+  missing.
 - **Commits exist, `.yidam/` absent** → existing-repo mode. Proceed to Step 0, then follow
   the existing-repo variants noted in steps 1.5, 3, 6, and 8.
-- **`.yidam/` present** → already bootstrapped. Do not re-run.
+- **Commits exist, `.yidam/` present** → already bootstrapped. Do not re-run.
 
-In either active mode, do not invoke any other skill, workflow, or tool until the genesis
+In any active mode, do not invoke any other skill, workflow, or tool until the genesis
 commit is written in step 8. If the user's opening message contains domain context, hold it
 as seed material for the ontology dialogue in step 2.
 

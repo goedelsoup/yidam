@@ -345,16 +345,25 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// the two *re-run `yidam index build`* instructions. The corpus-boundary route's is **2 words
 /// in `directories.md`**: `yidam catalog extract` and `yidam catalog audit` in the catalog
 /// section. Each of the six moved by the same 2.
+///
+/// **Raised by 217 on every occasion of the template's `AGENTS.md`, when it took over bootstrap
+/// detection from `.claude/CLAUDE.md` alone (#2276).** The delta is **217 words in that file**:
+/// the bootstrap-detection block, held word for word to `.claude/CLAUDE.md`'s by
+/// `entry_files`, replacing the three-sentence *If you are bootstrapping* section that detected
+/// nothing. 68 of them route a session that stopped after bootstrap step 2 wrote `.yidam/` back
+/// to the skill, and quote both of `yidam doctor`'s states with their conditions. Every harness
+/// but Claude Code reads only this file. All five moved by the same 217;
+/// `sadhana/root/AGENTS.md` is untouched.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_437),
-    ("AGENTS.md", "Before you run a phase", 4_710),
+    ("AGENTS.md", "Before you write or revise a node", 7_654),
+    ("AGENTS.md", "Before you run a phase", 4_927),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
-        4_759,
+        4_976,
     ),
-    ("AGENTS.md", "Before you change a class", 5_655),
-    ("AGENTS.md", "Before you retrieve", 3_099),
+    ("AGENTS.md", "Before you change a class", 5_872),
+    ("AGENTS.md", "Before you retrieve", 3_316),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
@@ -700,7 +709,15 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// instructions, where `index-build` had been one word, and the same 2 the node and class routes
 /// moved by; and **1 in `directories.md`**, `catalog audit` in the *See* list that closes the
 /// generated-blocks bullet. 21,836 + 3 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 21_839;
+///
+/// **Raised to 22,041 when the entry files stopped testing with `git log` (#2276).** The delta
+/// is **143 words in `.claude/CLAUDE.md`**: the bootstrap-detection block it now shares word for
+/// word with `AGENTS.md`, which keys on `.yidam.toml` rather than a command that exits 128 in a
+/// fresh clone, routes a session that stopped after step 2 back to the skill, and quotes both
+/// of `yidam doctor`'s states; and **59 in `skills/bootstrap.md`**, whose pre-flight counts
+/// commits with `git rev-list` and gains the resume branch. 21,839 + 143 + 59 is this figure
+/// exactly.
+const BOOTSTRAP_CEILING: usize = 22_041;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

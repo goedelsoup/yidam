@@ -201,8 +201,9 @@ corpus is not one, nor an empty directory. It copies what git tracks there, pins
 came from in `.yidam.toml`, and runs `git init`. It does **not** copy yidam's own `docs/` or
 `examples/` — a new repository starts with its own ontology, not another domain's nodes.
 
-Then open the repository with an agent and tell it what the domain is. It reads
-`.claude/CLAUDE.md`, finds an empty `git log`, and enters bootstrap mode — a ten-step
+Then open the repository with an agent and tell it what the domain is. It reads `AGENTS.md`,
+or `.claude/CLAUDE.md` in Claude Code, which says the same. It finds `.yidam.toml` and no
+`.yidam/`, and enters bootstrap mode — a ten-step
 sequence whose substance is step 2, an **ontology dialogue**. It will ask what the
 irreducible kinds in your domain are, what relates them, and what is out of scope. The corpus
 you get is only as good as those answers, so this is the part to spend time on.
@@ -219,8 +220,8 @@ A seed set seeds the dialogue; it does not stand in for it. Copy the seeds that 
 your work and delete the rest — one you did not mean is worse than one you did not write,
 because the dialogue will argue for it and you will have to argue back.
 
-The sequence ends in a **genesis commit**. From that point the repository has a history, and
-`CLAUDE.md` stops routing to bootstrap.
+The sequence ends in a **genesis commit**. It writes `.yidam/` and replaces both entry files
+with the corpus's own, and neither routes to bootstrap.
 
 ```sh
 yidam graph-check
