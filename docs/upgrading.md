@@ -30,6 +30,340 @@ is to run the filing task and commit.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
 
+## cli/v0.32.0
+
+### Every MCP tool error begins with a code from the contract's `refusals` map
+
+The contract has a new top-level `refusals` map, from each code to what it means.
+Every tool error's text begins with one of its codes and a colon.
+
+These refusals were free text and now carry a code:
+
+- An unknown tool name begins `unknown-tool:`. It began `unknown tool:`.
+- `neighbors` on a dependency's node begins `crosses-corpus:`.
+- `licensed_edges` on a class it cannot find begins `unknown-class:`, and on one it cannot parse `class-unreadable:`.
+- `search_sources` and `resolve_source` failures begin `source-failed:`.
+- Under the OpenAI profile, `fetch` of an unknown notice begins `unknown-node:`.
+
+A client matching on `unknown tool` must match `unknown-tool:`.
+The MCP contract is 0.56.0.
+
+### MCP `list_nodes` answers a page, with descriptions cut to their first paragraph
+
+`list_nodes` returns at most 50 nodes unless `limit` says otherwise.
+`offset` skips that many matching nodes, in corpus order.
+The answer adds `returned`, `total` and `next_offset`, which is null on the last page.
+
+Each description is now its first paragraph, folded to one line.
+Pass `descriptions: "whole"` for the description as written, or read the node with `get_node`.
+
+A client that read every node in one call must now page with `next_offset`.
+A `limit` of at least `total` also returns every node.
+The `yidam://corpus/<class>` resource is unchanged and still lists every node in full.
+The MCP contract is 0.55.0.
+
+### MCP refusals of an argument or a node id say how to recover
+
+Every argument refusal now begins `invalid-argument:`, where it began `invalid argument:`.
+A missing argument reads `invalid-argument: id is required`.
+An undeclared argument also lists the arguments the tool takes.
+
+`get_node` and `neighbors` refuse an unknown id with text beginning `unknown-node:`.
+It began `node not found:`.
+The refusal names every id one edit from the one written.
+A bare name, such as `traversal`, is answered with the ids that carry it.
+`paths` and `yidam query --paths` add the same hint to their `unknown-node` rejection.
+
+A client matching on the old prefixes must match the new ones.
+A string of digits is still refused where an integer is declared.
+The MCP contract is 0.54.0.
+
+### Every MCP tool lists `annotations`
+
+`tools/list` now carries MCP's four behaviour hints on every tool.
+A client reads `readOnlyHint` to decide whether a call needs a person's approval.
+Before, no tool carried them, so a client treated every `retrieve` as a possible write.
+
+`readOnlyHint` is false on `propose` and `doubt`, and true on the other 18 tools.
+Neither write is destructive, and both are idempotent.
+`openWorldHint` is true on `search_sources` and `resolve_source` only.
+Under `--profile openai`, `search` and `fetch` carry the hints of `retrieve` and `get_node`.
+
+The MCP contract is 0.53.0.
+
+### The index and catalog commands are subcommand groups
+
+**`yidam index` and `yidam catalog` are groups, like `vault` and `source` (#2446).**
+Each command keeps its arguments, and only the hyphen becomes a space.
+
+| Was | Is |
+|---|---|
+| `index-build` | `index build` |
+| `index-push` | `index push` |
+| `index-verify` | `index verify` |
+| `index-status` | `index status` |
+| `catalog-audit` | `catalog audit` |
+| `catalog-fetch` | `catalog fetch` |
+| `catalog-extract` | `catalog extract` |
+| `catalog-profile` | `catalog profile` |
+
+The hyphenated names still run for this release, and `--help-all` no longer lists them.
+Each one says on stderr what it is called now, and its report on stdout is unchanged.
+The next release removes them, so move CI steps, mise tasks and scripts now.
+
+The REGEN blocks keep their names, so `yidam regen index-status` still refreshes that block.
+The built-in cluster steps also keep theirs, `catalog-fetch` and `catalog-extract`.
+
+**`catalog-reconcile` is removed.** It has written nothing since an entry stopped storing `used-by:`.
+A guard that still runs it fails now, so delete that step.
+Its report field, `reconciled`, is gone from the report schema.
+
+### Report commands only read, and `yidam regen` is the one writer
+
+**`yidam status` and the other REGEN generators no longer write their block when run (#2445).**
+That covers `status`, `open-questions`, `corpus-index`, `catalog-audit` and `index-status`.
+It covers the five `-index` and `-status` commands, `gates` and `routes`.
+It covers `decisions-log`, `practice`, bare `kuten`, and `count` and `signal` with no argument.
+
+Each one prints its report as before and leaves the file alone.
+A block it finds stale is named on stderr, with the command that refreshes it.
+
+`yidam regen` writes every block, and `yidam regen <name>` writes one generator's.
+`--check`, `--commit` and `--fold` take the name too.
+A script that ran `yidam status` to refresh the README should run `yidam regen status`.
+`yidam regen --check` and `mise run regen` are unchanged.
+
+### `yidam show` and `yidam claims` read one node from a shell
+
+**Two commands answer what an agent read with `cat` (#2443).**
+`yidam show <class>/<slug>` prints one node, as the MCP `get_node` tool answers it.
+`--select` narrows it to the fields you name, such as `links`, `properties.<name>` or `body`.
+`yidam claims` lists claims and their standing, as the MCP `claims` tool does.
+It takes `--node`, `--standing`, `--class` and `--k`. See [the CLI reference](cli-reference.md).
+
+A new repository's `AGENTS.md` now names both as the way to read a node.
+`init` never rewrites an `AGENTS.md` that is already there.
+To give your agents the same guidance, add this paragraph to yours:
+
+```markdown
+To read a node, use the command line rather than the file. `yidam show <class>/<slug>`
+prints its label, description and links, and `--select` narrows it to the
+fields you name, such as `properties.<name>` or `body`. `yidam claims --node
+<class>/<slug>` lists what it asserts and at which standing. Open the YAML
+to edit it.
+```
+
+### `serve --mcp --tools` serves a subset of the canonical tools
+
+`serve --mcp --tools retrieve,get_node,open_questions` serves only the named tools.
+A corpus can set the same list as `[serve] tools` in `.yidam/config.toml`, and the flag overrides it.
+The plugin's launcher passes `YIDAM_SERVE_TOOLS` as `--tools`.
+Every other canonical tool refuses with `not-in-profile`.
+
+The handshake gains `capabilities.yidam.tools`, null when every tool is served.
+Its `instructions` end with a sentence naming the tools, when there is a list.
+The MCP contract is 0.57.0.
+
+Nothing changes for a server started without the flag or the key.
+
+### MCP `retrieve` and `yidam retrieve` answer each hit with a snippet
+
+Each hit's `text` is now about 320 characters around the first query word it contains.
+Every row carries `snippet`, true where its text was cut.
+Pass `text: "passage"`, or `yidam retrieve --text passage`, for the whole passage as before.
+A hit from another corpus sharing the index keeps its whole passage.
+
+A client that quoted a hit's `text` as the node's content should read the node with `get_node` or `yidam show`.
+The MCP contract is 0.58.0.
+
+### The MCP `claims` tool names the decision records a claim rests on
+
+Each `claims` item gains an always-present `decisions` array.
+It holds the ids of the decision records the claim's node rests on.
+It is `[]` when the node rests on none.
+A claim that rests on a record alone has `sources: []` and a non-empty `decisions`.
+`sources` still holds catalog entries only.
+The MCP contract is 0.60.0.
+
+### An anchored `yidam query --across` answers
+
+`yidam query 'concept~"…"' --across`, and the MCP `query` tool with `across: true`, was refused `anchor-across`.
+It now enters each corpus through that corpus's own nodes, and each corpus's walk starts from its own entries.
+`--anchor-k` counts per corpus, so a spanning anchor can open on more entries than `k`.
+
+The `anchor` report carries `k_per: "corpus"`, on every anchor.
+Each entry carries `origin`: null for this repository, the package name for a dependency.
+A dependency's entry is qualified `pkg::class/name.yml`.
+Without an index, every corpus is entered by keyword, and `degraded` says so once.
+
+`anchor-across` remains for an index that holds no rows for a dependency the anchor could enter.
+That is a remote index (`[index.remote]`), or a local index built before the dependency was installed or with `merge_imported_index` off.
+For the local case, run `yidam embed && yidam index build`.
+
+A client that read `anchor.entries` as one corpus's entries should read each entry's `origin`.
+The MCP contract is 0.59.0.
+
+### `[[precedence]]` marks a quantity as it marks a verdict
+
+A binding's `[[precedence]]` now reaches quantities too ([RFC-0087](rfcs/0087-a-formula-reads-its-parameters-from-its-norm.md)).
+Where both sides measure one node, the `over` side's quantity rows there gain `preempted_by`.
+Matching is by node, not by quantity name. A verdict marks no quantity, and a quantity no verdict.
+
+No row is removed and no value changes.
+A binding with precedence between two measured layers gains the field in its report and its landed record.
+A consumer that compares reports byte for byte sees it, and a landed record lands once more.
+
+### A `measures` script reads the parameters its norm holds
+
+A role may declare `[norms.parameters.<name>]` with `type = "number"`.
+A norm's property of that name is then passed to its `measures` script.
+The script reads it on each selected node's signal row, beside `selected`.
+
+`intersect run` and `intersect check` reports gain `parameters` on a norm's row.
+A landed record carries the field with the row.
+
+An older CLI refuses a role that declares parameters, because `role.toml` admits no unknown key.
+A rule corpus that adds one asks its hosts to upgrade the CLI.
+
+### `yidam intersect diff` reads links and values through the role
+
+**Each layer of `intersect diff` now lists the links and values a change touched (#2341).**
+`links.lost` and `links.gained` name a link in the role's relationship and direction.
+A lost link says `endpoint-left`, `link-removed` or `relationship-unbound`.
+A gained link says `endpoint-entered`, `link-added` or `relationship-bound`.
+`values` lists a carried node whose bound property changed, with its term in the role's name.
+A link whose only change is a renamed end is not listed.
+Only what the binding binds is read: an unbound relationship or property never appears.
+Both fields are new on a layer, so a consumer that reads only `nodes` is unaffected.
+Nothing is owed on upgrade. See [RFC-0085](rfcs/0085-a-change-is-read-at-two-revisions.md).
+
+### `yidam intersect diff` reports what each norm said at both commits
+
+**`intersect diff` now evaluates each commit as `intersect run` does, and joins the two (#2340).**
+Each norm lists the nodes it applies to at one commit only, as `entered` and `left`.
+It lists each verdict and each quantity that differs, with `was` on a node that moved.
+A side with no value says why: `absent`, `not-selected`, `not-evaluated` or `no-value`.
+The gaps are listed as `opened` and `closed`, and the carried ones are counted.
+A norm that fails at either commit is listed under `failures` with that commit, and has no rows.
+The command exits non-zero on a load error or a failure at either commit.
+A transition to `violated` leaves the exit status at zero.
+Nothing is owed on upgrade.
+
+### `yidam intersect diff` reads a binding at two commits
+
+**`intersect diff <name> <base>..<head>` says which bound nodes a change touched (#2339).**
+It reads both commits from their trees and checks neither out.
+It lists each seat, and whether it moved between the two commits.
+Each layer lists its bound nodes as `entered`, `left`, `moved` and `carried`.
+A node renamed with `yidam rename` is one node, through its `moved-from:` line.
+A `moved-from:` that pairs nothing is listed under `unresolved_moves`, with the reason.
+It refuses a live path seat, and a dependency seat whose pin moved between the commits.
+See [RFC-0085](rfcs/0085-a-change-is-read-at-two-revisions.md).
+Nothing is owed on upgrade.
+
+### RDF export renders locators when `public_base` is declared
+
+`export --format rdf` now names each node `<public_base>/node/<class>/<name>` when `.yidam/config.toml` declares a top-level `public_base`.
+Without one, subjects stay `urn:yidam:` names, byte for byte as before.
+
+A corpus that declares `public_base` gets new subjects on its next export.
+Triples already loaded into a store under the old `urn:yidam:` names no longer match.
+Reload the store, or add `owl:sameAs` links, if anything points at them.
+
+A dependency's node keeps its `urn:yidam:` name, because the lock records no base for it.
+The corpus's own dataset subject also stays a `urn:yidam:` name.
+A `public_base` that is not an absolute `http` or `https` URL now refuses the export.
+See [Configuration](configuration.md#public_base).
+
+### The hooks ask the template's origin at most once a day
+
+`yidam hook` no longer runs `git ls-remote` on every turn that changed something.
+It keeps the origin's release listing in `.yidam/loop/template.releases`, which git ignores.
+It asks again once that listing is a day old, and gives the read two seconds.
+A stalled network cost a stop up to ten seconds of its 30 s timeout before.
+
+A read that fails keeps the last listing, so the `template` row does not flip each turn.
+`yidam due` and `yidam cycle` still read the origin live. Nothing is owed.
+
+### Three environment variables are renamed
+
+| Old name | New name | Where |
+|---|---|---|
+| `YIDAM_VAULT_CACHE` | `YIDAM_CACHE_DIR` | the CLI's vault cache |
+| `YIDAM_CONFIG` | `YIDAM_CONFIG_DIGEST` | what an elector is handed |
+| `YIDAM_EDIT_ROOT` | `YIDAM_ROOT` | the web editor's server |
+
+Each old name still works until cli/v0.33.0.
+Reading `YIDAM_VAULT_CACHE` or `YIDAM_EDIT_ROOT` prints a warning on stderr that names the new one.
+The new name wins when both are set.
+An elector gets `YIDAM_CONFIG` beside `YIDAM_CONFIG_DIGEST`, with the same value.
+An elector script should read `YIDAM_CONFIG_DIGEST` before cli/v0.33.0.
+
+`YIDAM_CACHE_DIR` keeps the old value's meaning: the directory that holds `sha256/`.
+The old name sat among a vault's own credential names, `YIDAM_VAULT_<NAME>_*`.
+`yidam-edit` now also defaults `--root` to `YIDAM_ROOT`, as every CLI command does.
+
+`YIDAM_VERSION` in `install.sh` now takes `1.2.3` or `v1.2.3` as well as `cli/v1.2.3`.
+
+Test and CI names changed with no fallback.
+`YIDAM_S3_TEST` is `YIDAM_TEST_S3`, and `YIDAM_S3VECTORS_*` is `YIDAM_TEST_S3VECTORS_*`.
+`YIDAM_STS_EMULATOR_TEST` is `YIDAM_TEST_STS_EMULATOR`.
+`cluster/e2e/run.sh` reads `YIDAM_E2E_CNI`, `YIDAM_E2E_RUN_SECS` and `YIDAM_E2E_STALL_SECS`.
+These test switches and `YIDAM_REQUIRE_CONTRACT` now take `1`, `true`, `0` or `false`.
+A value of `0` turns them off.
+See [Environment variables](configuration.md#environment-variables).
+
+### Every committed receipt re-records once
+
+**Receipts are now `format_version: 3`** (#991).
+The input state is hashed over JSON, and before it was hashed over YAML.
+The YAML library under yidam changes in this release, and its writer gives other bytes.
+So no input state recorded by an older yidam can be computed again.
+
+**What changes for you: each step runs once more.**
+`run --dry-run` and `doctor` show each format-2 receipt as stale.
+They say it was recorded under format 2, and they do not say that its inputs moved.
+The next `run` runs the step again and commits a format-3 receipt.
+It commits even where the outputs have the same bytes.
+After that, the step is fresh until something it reads changes.
+
+**Every elector seat registers its `Config` again.**
+The dispatch `Config` digest is now hashed over JSON in the same way.
+`dispatch` refuses a seat whose registered `Config` is an older digest.
+Write the digest from that refusal into the registry row, and commit it.
+
+An older CLI reads a format-3 receipt as stale and runs the step again.
+
+### yidam reads and writes YAML with a new parser
+
+**The YAML library under yidam is now `serde-saphyr`** (#991).
+It is safe Rust, and it replaces `serde_yaml_ng` and the archived C scanner under it.
+Its options were measured over 17,935 tracked documents in 20 repositories.
+Every document read to the same tree as before.
+
+**What changes for you: files yidam writes may quote differently.**
+A string is quoted with `"` where it used to be quoted with `'`.
+A string that a YAML 1.1 reader takes for something else is now quoted too.
+That covers `yes`, `no`, `on`, `y`, a date such as `2024-01-02`, and `<<`.
+Each file reads back as the same values, so a rewritten file is a change of bytes only.
+`.yidam/computed/` and similar files change once, the next time they are written.
+
+**A few rare documents read differently:**
+
+- A custom tag such as `!thing` is dropped, and the value under it is read as usual.
+- An integer past 64 bits is read as a float. The old parser refused some of these.
+- A float past the range of `f64`, such as `1e400`, is infinity. It used to be text.
+- A quoted number such as `"7"` reads into a field that wants a number.
+  As a property value it is still text, which `property-type` checks.
+- A tab that indents a whole document is accepted.
+- Nesting deeper than 64 levels is refused. The old parser allowed 128.
+
+No tracked document in those 20 repositories uses any of these.
+
+**Error messages are worded differently.**
+A position is written `line 2, column 8` where it was `line 2 column 8`.
+A script that matches yidam's YAML errors by their text needs a look.
+
 ## cli/v0.31.0
 
 ### `yidam diff` reports an edge whose `claim_tag` changed
