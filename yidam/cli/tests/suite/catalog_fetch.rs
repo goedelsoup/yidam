@@ -15,7 +15,7 @@
 //!
 //! # The cache is redirected, always
 //!
-//! Every test sets `YIDAM_VAULT_CACHE` into its own temp directory. Without it these would
+//! Every test sets `YIDAM_CACHE_DIR` into its own temp directory. Without it these would
 //! write into the developer's real `~/.cache/yidam/vault` and, worse, would pass or fail
 //! depending on what was already in it — `Obtained::cached` is one of the things asserted.
 
@@ -70,7 +70,7 @@ impl Staged {
             .env_remove("YIDAM_CONTACT")
             .envs(env.iter().copied())
             .env("NO_PROXY", "127.0.0.1")
-            .env("YIDAM_VAULT_CACHE", self.cache())
+            .env("YIDAM_CACHE_DIR", self.cache())
             .env("GIT_AUTHOR_DATE", "@1700000000 +0000")
             .env("GIT_COMMITTER_DATE", "@1700000000 +0000")
             .output()

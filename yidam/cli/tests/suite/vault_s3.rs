@@ -18,10 +18,10 @@
 //!   -e MINIO_ROOT_USER=yidamtest -e MINIO_ROOT_PASSWORD=yidamtest123 \
 //!   quay.io/minio/minio:latest server /data
 //!
-//! YIDAM_S3_TEST=1 cargo test --test suite vault_s3:: -- --ignored --test-threads=1
+//! YIDAM_TEST_S3=1 cargo test --test suite vault_s3:: -- --ignored --test-threads=1
 //! ```
 //!
-//! Without `YIDAM_S3_TEST` they skip loudly rather than failing, so `-- --ignored` on a
+//! Without `YIDAM_TEST_S3` set to `1` or `true` they skip loudly rather than failing, so `-- --ignored` on a
 //! machine with no server reports a skip instead of a red suite.
 
 use std::path::Path;
@@ -35,9 +35,9 @@ const SECRET: &str = "yidamtest123";
 const BUCKET: &str = "yidam-vault-test";
 
 fn enabled() -> bool {
-    if std::env::var("YIDAM_S3_TEST").is_err() {
+    if !common::flag("YIDAM_TEST_S3", std::env::var("YIDAM_TEST_S3").ok()) {
         ci_report::skipped(&format!(
-            "set YIDAM_S3_TEST=1 and run a MinIO on {ENDPOINT}"
+            "set YIDAM_TEST_S3=1 and run a MinIO on {ENDPOINT}"
         ));
         return false;
     }
@@ -47,7 +47,7 @@ fn enabled() -> bool {
 fn run(dir: &Path, cache: &Path, args: &[&str]) -> (String, String, i32) {
     let out = crate::common::yidam()
         .current_dir(dir)
-        .env("YIDAM_VAULT_CACHE", cache)
+        .env("YIDAM_CACHE_DIR", cache)
         .env("YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID", ACCESS)
         .env("YIDAM_VAULT_DEFAULT_SECRET_ACCESS_KEY", SECRET)
         .args(args)
@@ -196,7 +196,7 @@ fn a_bad_secret_is_reported_as_the_server_reported_it() {
     let cache = tmp.path().join("cache");
     let out = crate::common::yidam()
         .current_dir(tmp.path())
-        .env("YIDAM_VAULT_CACHE", &cache)
+        .env("YIDAM_CACHE_DIR", &cache)
         .env("YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID", ACCESS)
         .env("YIDAM_VAULT_DEFAULT_SECRET_ACCESS_KEY", "wrong-on-purpose")
         .args(["vault", "get", &"8".repeat(64)])

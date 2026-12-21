@@ -43,7 +43,7 @@ pub const MARKER: &str = "YIDAM-SKIP:";
 ///
 /// ```
 /// let endpoint = "http://127.0.0.1:9000";
-/// ci_report::skipped(&format!("set YIDAM_S3_TEST=1 and run a MinIO on {endpoint}"));
+/// ci_report::skipped(&format!("set YIDAM_TEST_S3=1 and run a MinIO on {endpoint}"));
 /// ```
 ///
 /// Written to stdout, which nextest captures into the JUnit report under the `ci` profile.

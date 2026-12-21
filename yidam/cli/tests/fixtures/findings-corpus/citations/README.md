@@ -41,7 +41,7 @@ The supporting files are sound: `concept/cited.yml` is the local cite target,
 dependencies, and `.yidam/catalog/` holds the two quoted entries.
 
 quotation-span-drift needs the quoted bytes in a vault cache. `vault-cache/`
-holds them; the run must set `YIDAM_VAULT_CACHE` to that directory, or the node
+holds them; the run must set `YIDAM_CACHE_DIR` to that directory, or the node
 reports quotation-unchecked instead.
 
 ## Incidental findings

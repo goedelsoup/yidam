@@ -34,7 +34,7 @@ yidam vault put ~/Downloads/pearl-2009.pdf   # prints the content address
 yidam vault verify                           # re-hashes everything cached
 ```
 
-The cache lives at `$XDG_CACHE_HOME/yidam/vault` (or `YIDAM_VAULT_CACHE`) and is deliberately
+The cache lives at `$XDG_CACHE_HOME/yidam/vault` (or `YIDAM_CACHE_DIR`) and is deliberately
 **not** partitioned by vault or by repository — two corpora citing the same paper store it
 once. A cache hit answers *do I have these bytes*, never *may I send them*.
 

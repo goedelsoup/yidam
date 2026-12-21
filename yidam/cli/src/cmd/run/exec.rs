@@ -427,9 +427,18 @@ fn passed(names: impl Iterator<Item = String>, pass_env: &[String]) -> Vec<Strin
         .filter(|n| {
             env::CHILD_BASE.contains(&n.as_str())
                 || env::CHILD_BASE_PREFIXES.iter().any(|p| n.starts_with(p))
-                || pass_env.iter().any(|d| d == n)
+                || pass_env.iter().any(|d| d == n || renamed_pair(d, n))
         })
         .collect()
+}
+
+/// Whether `declared` and `name` are the vault cache's new and old names, either way round.
+///
+/// Until cli/v0.33.0 a declaration naming either hands on both, so a corpus that still declares
+/// `YIDAM_VAULT_CACHE` keeps its cache when the caller sets only `YIDAM_CACHE_DIR` (#2247).
+fn renamed_pair(declared: &str, name: &str) -> bool {
+    let pair = [env::CACHE_DIR.name, env::OLD_VAULT_CACHE];
+    declared != name && pair.contains(&declared) && pair.contains(&name)
 }
 
 /// What a step wrote, and what it said while doing it.
@@ -748,6 +757,19 @@ mod passed_tests {
                 "PYTHONPATH",
             ]
         );
+    }
+
+    /// Either cache name in `pass_env` hands on both until cli/v0.33.0 (#2247).
+    #[test]
+    fn a_declared_cache_name_hands_on_the_other_name_too() {
+        for declared in ["YIDAM_VAULT_CACHE", "YIDAM_CACHE_DIR"] {
+            let got = passed(
+                names(&["YIDAM_CACHE_DIR", "YIDAM_VAULT_CACHE", "YIDAM_SERVE_TOKEN"]),
+                &[declared.to_string()],
+            );
+            assert_eq!(got, ["YIDAM_CACHE_DIR", "YIDAM_VAULT_CACHE"], "{declared}");
+        }
+        assert!(passed(names(&["YIDAM_CACHE_DIR", "YIDAM_VAULT_CACHE"]), &[]).is_empty());
     }
 
     #[test]

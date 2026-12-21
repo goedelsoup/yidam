@@ -299,6 +299,17 @@ export function contractRefusal(bin: string, outputs: Record<string, string>): s
 const verdicts = new Map<string, string | null>()
 
 /**
+ * A flag the way the CLI reads one: `1` or `true`, `0` or `false`, and blank is unset (#2247).
+ * Anything else throws, so `=0` no longer turns a check on by being set.
+ */
+export function flag(name: string, value: string | undefined): boolean {
+  const v = (value ?? '').trim()
+  if (v === '' || v === '0' || v === 'false') return false
+  if (v === '1' || v === 'true') return true
+  throw new Error(`${name} is ${JSON.stringify(v)}; set it to 1, true, 0 or false, or unset it`)
+}
+
+/**
  * A binary whose answers about this fixture mean something, or `null`.
  *
  * Resolution is not enough, and neither is the handshake. A yidam that resolves and emits a
@@ -316,9 +327,9 @@ const verdicts = new Map<string, string | null>()
  * output. That fails the Rust goldens first, which is where it belongs.
  */
 export async function contractBinary(cwd: string): Promise<string | null> {
-  const required = (process.env.YIDAM_REQUIRE_CONTRACT ?? '') !== ''
+  const required = flag('YIDAM_REQUIRE_CONTRACT', process.env.YIDAM_REQUIRE_CONTRACT)
   const refuse = (why: string): null => {
-    if (required) throw new Error(`YIDAM_REQUIRE_CONTRACT is set and ${why}`)
+    if (required) throw new Error(`YIDAM_REQUIRE_CONTRACT is true and ${why}`)
     return null
   }
 

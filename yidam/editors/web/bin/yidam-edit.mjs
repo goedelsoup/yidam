@@ -24,7 +24,9 @@ import { claimPort } from './listen.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const ENTRY = path.join(here, '..', 'dist', 'server', 'entry.mjs')
 
-const parsed = parseArgs(process.argv.slice(2), process.cwd())
+// `--root` defaults to `YIDAM_ROOT`, as it does for the CLI, and then to the working directory.
+const fallback = process.env.YIDAM_ROOT?.trim() || process.cwd()
+const parsed = parseArgs(process.argv.slice(2), fallback)
 if (!parsed.ok) {
   const stream = parsed.usage ? process.stdout : process.stderr
   stream.write(`${parsed.message}\n`)
@@ -53,12 +55,12 @@ if (busy) {
   process.exit(1)
 }
 
-process.env.YIDAM_EDIT_ROOT = path.resolve(root)
+process.env.YIDAM_ROOT = path.resolve(root)
 process.env.HOST = HOST
 process.env.PORT = String(port)
 
 const url = `http://${HOST}:${port}/`
-process.stdout.write(`yidam-edit — ${process.env.YIDAM_EDIT_ROOT}\n${url}\n`)
+process.stdout.write(`yidam-edit — ${process.env.YIDAM_ROOT}\n${url}\n`)
 
 await import(ENTRY)
 

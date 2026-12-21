@@ -23,6 +23,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { spawnReport, refusalOf } from '../src/lib/cli.ts'
 import { describeRootMismatch, describeUnavailable } from '../src/lib/messages.ts'
+import { requestedRoot } from '../src/lib/session.ts'
 
 const ENVELOPE = (root) =>
   JSON.stringify({
@@ -161,4 +162,18 @@ test('it is a plain comparison, so canonicalisation stays session.ts’s job', (
   // If this ever returns null, somebody has papered over the symlink case here instead of in
   // `session.ts`, and the real-path handling has two homes.
   assert.ok(describeRootMismatch('/tmp/corpus', '/private/tmp/corpus', 'flag'))
+})
+
+// The root is asked for under the CLI's own name; the old one answers, with a warning, until
+// cli/v0.33.0 (#2247).
+test('YIDAM_ROOT names the corpus, and the old name still answers with a warning', () => {
+  const warned = []
+  const warn = (m) => warned.push(m)
+  assert.equal(requestedRoot('/srv/a', '/srv/b', '/cwd', warn), '/srv/a')
+  assert.deepEqual(warned, [])
+  assert.equal(requestedRoot('  ', '/srv/b', '/cwd', warn), '/srv/b')
+  assert.equal(warned.length, 1)
+  assert.match(warned[0], /YIDAM_EDIT_ROOT is renamed YIDAM_ROOT/)
+  assert.equal(requestedRoot(undefined, undefined, '/cwd', warn), '/cwd')
+  assert.equal(warned.length, 1)
 })

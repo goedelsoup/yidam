@@ -107,7 +107,7 @@ jobs:
 
       - name: mise run cluster-e2e
         env:
-          CNI: ${{ matrix.cni }}
+          YIDAM_E2E_CNI: ${{ matrix.cni }}
           YIDAM_E2E_ARTIFACTS: ${{ runner.temp }}/cluster-e2e
         run: mise run cluster-e2e
 

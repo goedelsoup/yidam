@@ -6,7 +6,9 @@
  * answer change under a reader mid-session — the editor disagreeing with itself, which is a
  * smaller version of the disagreement `binary.ts` exists to prevent.
  *
- * The root arrives through `YIDAM_EDIT_ROOT`, set by `bin/yidam-edit.mjs`. It is a candidate
+ * The root arrives through `YIDAM_ROOT`, set by `bin/yidam-edit.mjs` and read by the CLI under
+ * the same name. `YIDAM_EDIT_ROOT`, its name before cli/v0.32.0, is read with a warning until
+ * cli/v0.33.0 (#2247). It is a candidate
  * rather than a validated path: the rule for what counts as a corpus root is #549's and it
  * lives in the binary, so the first spawn is what refuses.
  */
@@ -48,8 +50,39 @@ function canonical(dir: string): string {
   }
 }
 
+/** The name `YIDAM_ROOT` had here before cli/v0.32.0. */
+const OLD_ROOT_NAME = 'YIDAM_EDIT_ROOT'
+
+/**
+ * The corpus asked for: `YIDAM_ROOT`, else the old name with a warning, else `cwd`.
+ * A value that is blank after trimming is unset, as the CLI reads it.
+ */
+export function requestedRoot(
+  root: string | undefined,
+  oldRoot: string | undefined,
+  cwd: string,
+  warn: (message: string) => void,
+): string {
+  const set = (v: string | undefined) => (v !== undefined && v.trim() !== '' ? v.trim() : null)
+  const current = set(root)
+  if (current !== null) return current
+  const old = set(oldRoot)
+  if (old !== null) {
+    warn(
+      `warning: ${OLD_ROOT_NAME} is renamed YIDAM_ROOT, and cli/v0.33.0 stops reading ` +
+        `${OLD_ROOT_NAME}. Set YIDAM_ROOT instead.`,
+    )
+    return old
+  }
+  return cwd
+}
+
 async function resolve(): Promise<Session> {
-  const root = canonical(process.env.YIDAM_EDIT_ROOT ?? process.cwd())
+  const root = canonical(
+    requestedRoot(process.env.YIDAM_ROOT, process.env.YIDAM_EDIT_ROOT, process.cwd(), (m) =>
+      process.stderr.write(`${m}\n`),
+    ),
+  )
   // `configured` is empty: this surface has no settings store. The extension reads
   // `yidam.path` from the editor's configuration, and the equivalent here would be a flag
   // this design has deliberately not added — see `bin/args.mjs` on the two missing flags.

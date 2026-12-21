@@ -32,7 +32,7 @@ fn layout(ignore: Option<&str>) -> tempfile::TempDir {
 
 fn materialize(dir: &Path, cache: &Path, root: Option<&str>, env_root: Option<&str>) -> Run {
     let mut cmd = yidam();
-    cmd.current_dir(dir).env("YIDAM_VAULT_CACHE", cache);
+    cmd.current_dir(dir).env("YIDAM_CACHE_DIR", cache);
     cmd.arg("vault");
     if let Some(r) = root {
         cmd.args(["--root", r]);

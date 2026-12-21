@@ -43,15 +43,15 @@
 //! ```sh
 //! aws s3vectors create-vector-bucket --vector-bucket-name my-yidam-test
 //!
-//! YIDAM_S3VECTORS_TEST=1 \
-//! YIDAM_S3VECTORS_BUCKET=my-yidam-test \
+//! YIDAM_TEST_S3VECTORS=1 \
+//! YIDAM_TEST_S3VECTORS_BUCKET=my-yidam-test \
 //! YIDAM_INDEX_ACCESS_KEY_ID=… YIDAM_INDEX_SECRET_ACCESS_KEY=… \
 //!   cargo test --test suite s3vectors_live:: -- --ignored --test-threads=1
 //! ```
 //!
 //! `--test-threads=1` is not optional: every test here writes to one index.
 //!
-//! Without `YIDAM_S3VECTORS_TEST` they skip rather than failing, so `-- --ignored` on a machine
+//! Without `YIDAM_TEST_S3VECTORS` set to `1` or `true` they skip rather than failing, so `-- --ignored` on a machine
 //! with no account reports a skip instead of a red suite.
 //!
 //! **That skip is quiet, and it reads as success.** cargo captures stdout for a passing test, so
@@ -89,9 +89,12 @@ const CORPUS: &str = "livetest0001";
 const OTHER: &str = "0123456789ab";
 
 fn enabled() -> bool {
-    if std::env::var("YIDAM_S3VECTORS_TEST").is_err() {
+    if !crate::common::flag(
+        "YIDAM_TEST_S3VECTORS",
+        std::env::var("YIDAM_TEST_S3VECTORS").ok(),
+    ) {
         ci_report::skipped(
-            "set YIDAM_S3VECTORS_TEST=1, YIDAM_S3VECTORS_BUCKET=<a vector bucket> and \
+            "set YIDAM_TEST_S3VECTORS=1, YIDAM_TEST_S3VECTORS_BUCKET=<a vector bucket> and \
              credentials — there is no S3 Vectors emulator, so this needs a real account",
         );
         return false;
@@ -100,9 +103,10 @@ fn enabled() -> bool {
 }
 
 fn client() -> (Client, RemoteIndex) {
-    let bucket = std::env::var("YIDAM_S3VECTORS_BUCKET")
-        .expect("YIDAM_S3VECTORS_BUCKET names the vector bucket to test against");
-    let region = std::env::var("YIDAM_S3VECTORS_REGION").unwrap_or_else(|_| "us-east-1".into());
+    let bucket = std::env::var("YIDAM_TEST_S3VECTORS_BUCKET")
+        .expect("YIDAM_TEST_S3VECTORS_BUCKET names the vector bucket to test against");
+    let region =
+        std::env::var("YIDAM_TEST_S3VECTORS_REGION").unwrap_or_else(|_| "us-east-1".into());
     let index = RemoteIndex::resolve(&RemoteIndexConfig {
         kind: KIND.to_string(),
         bucket,

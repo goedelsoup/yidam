@@ -92,7 +92,7 @@ impl Staged {
         let out = yidam()
             .current_dir(&self.root)
             .args(args)
-            .env("YIDAM_VAULT_CACHE", self.cache())
+            .env("YIDAM_CACHE_DIR", self.cache())
             .env("GIT_AUTHOR_DATE", "@1700000000 +0000")
             .env("GIT_COMMITTER_DATE", "@1700000000 +0000")
             .output()

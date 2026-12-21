@@ -15,6 +15,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// A test knob read as the CLI reads a flag: `1` or `true`, `0` or `false`, blank is unset.
+///
+/// Anything else panics naming the variable, so `YIDAM_TEST_S3=0` is off rather than on for
+/// being set (#2247). The caller passes `std::env::var(name).ok()` so the read stays where
+/// the env reference gate can see it.
+pub fn flag(name: &str, value: Option<String>) -> bool {
+    match value.as_deref().map(str::trim) {
+        None | Some("" | "0" | "false") => false,
+        Some("1" | "true") => true,
+        Some(other) => panic!("{name} is {other:?}; set it to 1, true, 0 or false, or unset it"),
+    }
+}
+
 pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }

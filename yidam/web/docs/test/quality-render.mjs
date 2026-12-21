@@ -103,7 +103,7 @@ console.log('a fully-skipped suite does not render as a passing one');
   );
   check(
     'the skip reason survives to the page',
-    text(skipped).includes('YIDAM_S3_TEST'),
+    text(skipped).includes('YIDAM_TEST_S3'),
     'a skip nobody can act on is a skip nobody counted',
   );
 }

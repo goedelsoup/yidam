@@ -1008,7 +1008,7 @@ fn http_command(dir: &Path, cache: &Path, token: Option<&str>, args: &[&str]) ->
         Some(t) => c.env(TOKEN_VAR, t),
         None => c.env_remove(TOKEN_VAR),
     };
-    c.env("YIDAM_VAULT_CACHE", cache)
+    c.env("YIDAM_CACHE_DIR", cache)
         .current_dir(dir)
         .args(["serve", "--mcp", "--http", "--port", "0"])
         .args(args);
@@ -1221,7 +1221,7 @@ fn journey_smoke_an_http_session_over_a_bundle_in_a_vault_applies_origin_token_a
     // A directory that is not a corpus: the server's cwd, so a bundle is the only corpus it has.
     let elsewhere = tempfile::tempdir().unwrap();
     let vault_url = format!("file://{}", vault.path().display());
-    let cache_env = [("YIDAM_VAULT_CACHE", cache.path())];
+    let cache_env = [("YIDAM_CACHE_DIR", cache.path())];
 
     // ── export: bundle, vault, digest ────────────────────────────────────────────────────
     j.act("point the corpus at a file vault", |root| {

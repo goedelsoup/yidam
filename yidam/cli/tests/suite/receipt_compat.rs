@@ -85,8 +85,12 @@ fn the_released_cli_reads_a_v2_receipt_as_the_answer_it_records() {
     let (version, _, code) = run(&prev, Path::new("."), &["--version"]);
     assert_eq!(code, 0);
     if let Ok(want) = std::env::var("YIDAM_PREVIOUS_VERSION") {
+        // A tag or a bare version, as `scripts/receipt-compat.sh` takes it.
+        let want = want.trim();
+        let want = want.strip_prefix("cli/").unwrap_or(want);
+        let want = want.strip_prefix('v').unwrap_or(want);
         assert!(
-            version.contains(&want),
+            version.contains(want),
             "YIDAM_PREVIOUS_BIN is {version:?}, not {want}"
         );
     }

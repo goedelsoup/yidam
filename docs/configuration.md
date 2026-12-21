@@ -1387,16 +1387,17 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 
 | Variable | Type | Default | Empty | Read by | Effect |
 |---|---|---|---|---|---|
-| `YIDAM_ROOT` | path | — | unset | every command that reads a corpus, and the Claude Code plugin's launcher | The corpus to act on when `--root` is not passed. The flag wins. The launcher serves it in place of the project's git toplevel |
+| `YIDAM_ROOT` | path | — | unset | every command that reads a corpus, the Claude Code plugin's launcher, `yidam-edit` | The corpus to act on when `--root` is not passed. The flag wins. The launcher serves it in place of the project's git toplevel. `bin/yidam-edit.mjs` sets it from `--root` for the editor's server |
 | `YIDAM_SERVE_TOKEN` | string | — | refused | `serve --mcp --http` | The bearer token every request must carry. Setting it beside `--token-file` is refused. A secret: never printed |
 | `YIDAM_FETCH_IDLE_SECS` | secs | `30` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when no bytes arrive for this long. Whole seconds, positive; anything else is refused before a request is sent |
 | `YIDAM_FETCH_TOTAL_SECS` | secs | `300` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when it is not complete within this long. Validated as `YIDAM_FETCH_IDLE_SECS` is |
 | `YIDAM_GITHUB_URL` | string | `https://github.com` | unset | `tonpa add`, `install`, `update` | The host an `org/repo` dependency resolves against: its latest release is read from the redirect at `<host>/org/repo/releases/latest/download/bundle.yiz`. Set it for a GitHub Enterprise host |
-| `YIDAM_VAULT_CACHE` | path | `$XDG_CACHE_HOME/yidam/vault` | unset | every vault command, `catalog`, `source` | Where vault artifacts are cached on this machine. It wins outright; a step sees it only through `pass_env` |
+| `YIDAM_CACHE_DIR` | path | `$XDG_CACHE_HOME/yidam/vault` | unset | every vault command, `catalog`, `source` | Where vault artifacts are cached on this machine. It wins outright; a step sees it only through `pass_env` |
+| `YIDAM_VAULT_CACHE` | path | — | unset | as `YIDAM_CACHE_DIR` | Its name before cli/v0.32.0. Read with a warning when `YIDAM_CACHE_DIR` is unset, until cli/v0.33.0 |
 | `YIDAM_BUDGET_ROUNDS` | count | — | unset | `hook session-start`, `cycle --record` | How many rounds an unattended run of the loop may take. Read once, when the session opens. Told in the brief, not enforced |
 | `YIDAM_BUDGET_MINUTES` | count | — | unset | `hook session-start`, `cycle --record` | How many minutes an unattended run of the loop may take. Read as `YIDAM_BUDGET_ROUNDS` is |
 | `YIDAM_CONTACT` | string | — | unset | `catalog fetch`, `source` | Appended to the fetcher's user agent as `(+<contact>)`. A pack declaring `contact = "required"` is refused without it |
-| `XDG_CACHE_HOME` | path | `$HOME/.cache` | unset | the vault cache | The base of the vault cache when `YIDAM_VAULT_CACHE` is unset |
+| `XDG_CACHE_HOME` | path | `$HOME/.cache` | unset | the vault cache | The base of the vault cache when `YIDAM_CACHE_DIR` is unset |
 | `HOME` | path | — | unset | the vault cache; a step's process | The last fallback for the vault cache. Handed to every step and elector |
 | `PATH` | string | — | unset | `doctor`; a step's process | Searched for tools. Handed to every step and elector |
 | `FASTEMBED_CACHE_DIR` | path | — | unset | `index build`, `retrieve`, `model fetch` | The model cache when `[index] cache_dir` is unset |
@@ -1443,7 +1444,8 @@ step contract, an elector the elector contract. Both also get `PATH`, `HOME`, `T
 | `YIDAM_QUESTION` | string | — | unset | an elector | The question it answers |
 | `YIDAM_POSITION` | string | — | unset | an elector | Where its position is expected, under `YIDAM_OUT` |
 | `YIDAM_MODEL`, `YIDAM_MODEL_VERSION` | string | — | unset | an elector | The model and version the seat's registry row records |
-| `YIDAM_CONFIG` | string | — | unset | an elector | The config hash that row records |
+| `YIDAM_CONFIG_DIGEST` | string | — | unset | an elector | The digest of the seat's declaration that row records. Not a config path |
+| `YIDAM_CONFIG` | string | — | unset | an elector | Its name before cli/v0.32.0, set beside it with the same value until cli/v0.33.0 |
 
 [`dispatch`](cli-reference.md#dispatch-runs-an-agent-seat-and-proposes-what-it-wrote) and
 [`run`](cli-reference.md#run-is-a-plan-and-only-an-operational-commit-advances-your-branch)
@@ -1454,7 +1456,7 @@ say what each process may write.
 | Variable | Type | Default | Empty | Read by | Effect |
 |---|---|---|---|---|---|
 | `YIDAM_BIN_DIR` | path | `~/.local/bin` | unset | `install.sh` | Where the binary is installed |
-| `YIDAM_VERSION` | string | the newest release | unset | `install.sh` | Install this tag rather than the newest |
+| `YIDAM_VERSION` | string | the newest release | unset | `install.sh` | Install this release rather than the newest: a tag, `cli/v1.2.3`, or a bare `1.2.3` or `v1.2.3` |
 | `YIDAM_REPO` | string | `goedelsoup/yidam` | unset | `install.sh`, `render-formula.sh` | Resolve releases from a fork |
 | `YIDAM_API` | string | `https://api.github.com` | unset | `install.sh` | The GitHub API origin, for an Enterprise host |
 | `GITHUB_TOKEN`, `GH_TOKEN` | string | — | unset | `install.sh` | Raises the release-listing rate limit, `GITHUB_TOKEN` first. The anonymous limit is 60 an hour per IP |
@@ -1463,7 +1465,7 @@ say what each process may write.
 | `YIDAM_BIN` | path | `yidam` on `PATH` | unset | the Claude Code plugin's launcher; the extension tests | The binary to run. The launcher refuses one that is not executable |
 | `YIDAM_SERVE_TOOLS` | string | every tool | unset | the Claude Code plugin's launcher | Passed to `serve --mcp` as `--tools`, a comma-separated list of the canonical tools to serve. See [`[serve] tools`](#serve-tools) |
 | `YIDAM_CODE` | string | `code` | unset | `ext-dev` | The editor CLI |
-| `YIDAM_EDIT_ROOT` | path | the working directory | unset | `yidam-edit` | The corpus the editor serves. `bin/yidam-edit.mjs` sets it from `--root` |
+| `YIDAM_EDIT_ROOT` | path | — | unset | `yidam-edit` | `YIDAM_ROOT`'s name in the editor before cli/v0.32.0. Read with a warning when `YIDAM_ROOT` is unset, until cli/v0.33.0 |
 | `YIDAM_EDIT_PORT` | number | the editor's own | unset | `edit-dev` | Passed to `yidam-edit` as `--port` |
 | `YIDAM_BUILD_COMMIT` | string | the checkout's `HEAD` | unset | `build.rs` | The commit `yidam --version` reports |
 
@@ -1473,25 +1475,27 @@ These matter only inside this repository.
 
 | Variable | Type | Default | Empty | Read by | Effect |
 |---|---|---|---|---|---|
-| `YIDAM_REQUIRE_CONTRACT` | string | — | unset | the extension tests | Turns a missing or stale binary from a skip into a failure. CI sets it |
+| `YIDAM_REQUIRE_CONTRACT` | flag | — | unset | the extension tests | `1` or `true` turns a missing or stale binary from a skip into a failure. CI sets it |
 | `YIDAM_PACK_OUT` | path | — | unset | `editors/web/scripts/check-package.mjs` | Keeps the checked tarball at this path, so the publish job ships what was inspected |
 | `YIDAM_QUALITY_REPORT` | path | — | unset | the docs build | The quality report `/quality/` renders. Unset, the page says none was available |
 | `YIDAM_QUALITY_SERIES` | path | — | unset | the docs build | The history behind the quality trend. Unset, the series is empty |
 | `YIDAM_EMBED_PARITY` | string | — | unset | the embed parity tests | `1` runs the cross-SDK embedding parity check; anything else skips it |
-| `YIDAM_S3_TEST` | string | — | set | `vault_s3` | Runs the vault tests against a local MinIO |
-| `YIDAM_S3VECTORS_TEST` | string | — | set | `s3vectors_live` | Runs the remote index tests against real S3 Vectors |
-| `YIDAM_S3VECTORS_BUCKET` | string | — | unset | `s3vectors_live` | The bucket those tests use. They fail without it |
-| `YIDAM_S3VECTORS_REGION` | string | `us-east-1` | unset | `s3vectors_live` | Its region |
-| `YIDAM_STS_EMULATOR_TEST` | string | — | set | `vault_web_identity` | Runs the web identity tests against an STS emulator |
-| `YIDAM_PREVIOUS_VERSION` | string | — | unset | `receipt-compat` | The released CLI to check receipts against. The task sets it |
+| `YIDAM_TEST_S3` | flag | — | unset | `vault_s3` | `1` or `true` runs the vault tests against a local MinIO |
+| `YIDAM_TEST_S3VECTORS` | flag | — | unset | `s3vectors_live` | `1` or `true` runs the remote index tests against real S3 Vectors |
+| `YIDAM_TEST_S3VECTORS_BUCKET` | string | — | unset | `s3vectors_live` | The bucket those tests use. They fail without it |
+| `YIDAM_TEST_S3VECTORS_REGION` | string | `us-east-1` | unset | `s3vectors_live` | Its region |
+| `YIDAM_TEST_STS_EMULATOR` | flag | — | unset | `vault_web_identity` | `1` or `true` runs the web identity tests against an STS emulator |
+| `YIDAM_PREVIOUS_VERSION` | string | — | unset | `receipt-compat` | The released CLI to check receipts against, as `0.17.0` or `cli/v0.17.0`. The task sets it |
 | `YIDAM_PREVIOUS_BIN` | path | — | unset | `receipt_compat` | That release's binary. The task downloads it; the test fails without it |
-| `YIDAM_JOURNEY_TRANSCRIPT` | string | — | set | the session journeys | Prints a passing journey's transcript too |
+| `YIDAM_JOURNEY_TRANSCRIPT` | flag | — | unset | the session journeys | `1` or `true` prints a passing journey's transcript too |
+| `YIDAM_E2E_CNI` | string | `calico` | unset | `cluster/e2e/run.sh` | `calico` or `cilium`: the CNI that enforces the egress policy |
 | `YIDAM_E2E_IMAGE` | string | built | unset | `cluster/e2e/run.sh` | An image already built from `yidam/cluster/Dockerfile` |
-| `YIDAM_E2E_KEEP` | string | — | unset | `cluster/e2e/run.sh` | `1` leaves the cluster up afterwards |
+| `YIDAM_E2E_KEEP` | flag | — | unset | `cluster/e2e/run.sh` | `1` or `true` leaves the cluster up afterwards |
 | `YIDAM_E2E_ARTIFACTS` | path | a temporary directory | unset | `cluster/e2e/run.sh` | Where diagnostics go on failure |
 | `YIDAM_E2E_BREAK` | string | — | unset | `cluster/e2e/run.sh` | A deliberate defect, to show the job can go red |
-| `YIDAM_E2E_RUN_TIMEOUT` | secs | `1800` | unset | `cluster/e2e/run.sh` | How long the run may take |
-| `YIDAM_E2E_STALL_SECONDS` | secs | `180` | unset | `cluster/e2e/run.sh` | How long the run may go without progress |
+| `YIDAM_E2E_RUN_SECS` | secs | `1800` | unset | `cluster/e2e/run.sh` | How long the run may take |
+| `YIDAM_E2E_STALL_SECS` | secs | `180` | unset | `cluster/e2e/run.sh` | How long the run may go without progress |
+| `YIDAM_LINT_INSTALL_PAUSE_SECS` | secs | `5` | unset | `scripts/mise-install-lint-tools.sh` | The pause between attempts to install the lint tools |
 
 ## Editor settings
 

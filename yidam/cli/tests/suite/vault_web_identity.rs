@@ -58,14 +58,14 @@
 //! ```sh
 //! docker run -d --rm --name yidam-moto -p 4599:5000 motoserver/moto:5.2.6
 //!
-//! YIDAM_STS_EMULATOR_TEST=1 \
+//! YIDAM_TEST_STS_EMULATOR=1 \
 //!   cargo test --test suite vault_web_identity:: -- --ignored --test-threads=1
 //! ```
 //!
 //! Port 4599, not moto's 5000: macOS answers 5000 itself, for AirPlay, with a 403.
 //! `--test-threads=1` is not optional: moto's action count is one counter for the server.
 //!
-//! Without `YIDAM_STS_EMULATOR_TEST` they skip. **That skip reads as success**: an unarmed run
+//! Without `YIDAM_TEST_STS_EMULATOR` they skip. **That skip reads as success**: an unarmed run
 //! prints `ok` in 0.00s, and the notice shows only under `--nocapture`. An armed run takes a
 //! second or two.
 
@@ -80,9 +80,12 @@ const ROLE: &str = "yidam-vault";
 const ROLE_ARN: &str = "arn:aws:iam::123456789012:role/yidam-vault";
 
 fn enabled() -> bool {
-    if std::env::var("YIDAM_STS_EMULATOR_TEST").is_err() {
+    if !common::flag(
+        "YIDAM_TEST_STS_EMULATOR",
+        std::env::var("YIDAM_TEST_STS_EMULATOR").ok(),
+    ) {
         ci_report::skipped(&format!(
-            "set YIDAM_STS_EMULATOR_TEST=1 and run a moto server on {ENDPOINT}"
+            "set YIDAM_TEST_STS_EMULATOR=1 and run a moto server on {ENDPOINT}"
         ));
         return false;
     }
@@ -228,7 +231,7 @@ fn run(dir: &Path, cache: &Path, args: &[&str]) -> common::Run {
     common::Run::of(
         common::yidam()
             .current_dir(dir)
-            .env("YIDAM_VAULT_CACHE", cache)
+            .env("YIDAM_CACHE_DIR", cache)
             .env("AWS_ROLE_ARN", ROLE_ARN)
             .env("AWS_WEB_IDENTITY_TOKEN_FILE", dir.join("token"))
             .env("AWS_ENDPOINT_URL_STS", ENDPOINT)

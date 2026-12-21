@@ -25,7 +25,7 @@ fn yidam_in(dir: &Path, args: &[&str], cache: Option<&Path>) -> (String, String,
     let mut cmd = common::yidam();
     cmd.current_dir(dir).args(args);
     if let Some(cache) = cache {
-        cmd.env("YIDAM_VAULT_CACHE", cache);
+        cmd.env("YIDAM_CACHE_DIR", cache);
     }
     let o = cmd.output().unwrap();
     (

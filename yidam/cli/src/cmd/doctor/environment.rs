@@ -27,7 +27,7 @@ pub(super) fn check_env(
             first_set(
                 env,
                 &[
-                    &crate::env::VAULT_CACHE,
+                    &crate::env::CACHE_DIR,
                     &crate::env::XDG_CACHE_HOME,
                     &crate::env::HOME
                 ]
@@ -93,7 +93,7 @@ pub(super) fn check_env(
     match warning {
         Some(w) => Answer::warn(
             format!("{w}; {}", settings.join("; ")),
-            Some("Set YIDAM_VAULT_CACHE to say where artifacts should live."),
+            Some("Set YIDAM_CACHE_DIR to say where artifacts should live."),
         ),
         None => Answer::ok(settings.join("; ")),
     }
@@ -101,7 +101,7 @@ pub(super) fn check_env(
 
 /// The first of `vars` that is set, by name.
 fn first_set(env: &Env, vars: &[&Var]) -> Option<&'static str> {
-    vars.iter().find(|v| env.path(v).is_some()).map(|v| v.name)
+    vars.iter().find_map(|v| env.source(v))
 }
 
 /// A seconds variable as `30s (default)` or `45s (YIDAM_FETCH_IDLE_SECS)`.
@@ -165,7 +165,7 @@ mod tests {
         let tmp = repo();
         let env = Env::of(&[
             ("HOME", "/home/you"),
-            ("YIDAM_VAULT_CACHE", "/scratch/vault"),
+            ("YIDAM_CACHE_DIR", "/scratch/vault"),
             ("YIDAM_FETCH_IDLE_SECS", "45"),
             ("FASTEMBED_CACHE_DIR", "/models"),
         ]);
@@ -178,7 +178,7 @@ mod tests {
         assert!(a.detail.contains("root from YIDAM_ROOT"), "{}", a.detail);
         assert!(
             a.detail
-                .contains("vault cache /scratch/vault (YIDAM_VAULT_CACHE)"),
+                .contains("vault cache /scratch/vault (YIDAM_CACHE_DIR)"),
             "{}",
             a.detail
         );
@@ -226,7 +226,26 @@ mod tests {
             &Env::default(),
         );
         assert_eq!(a.verdict, Verdict::Warn, "{}", a.detail);
-        assert!(a.detail.contains("YIDAM_VAULT_CACHE"), "{}", a.detail);
+        assert!(a.detail.contains("YIDAM_CACHE_DIR"), "{}", a.detail);
+    }
+
+    /// The old name still answers until cli/v0.33.0, and the report names it (#2247).
+    #[test]
+    fn the_old_cache_name_is_named_where_it_is_what_is_read() {
+        let tmp = repo();
+        let env = Env::of(&[("HOME", "/home/you"), ("YIDAM_VAULT_CACHE", "/scratch/old")]);
+        let a = check_env(
+            tmp.path(),
+            &crate::config::Config::at(tmp.path()),
+            "the working directory",
+            &env,
+        );
+        assert!(
+            a.detail
+                .contains("vault cache /scratch/old (YIDAM_VAULT_CACHE)"),
+            "{}",
+            a.detail
+        );
     }
 
     /// A credential is named by its variable, and its value never reaches the report.

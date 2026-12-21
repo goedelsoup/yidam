@@ -117,7 +117,7 @@ fn run(install: &Install, tasks: &[(&str, String); 3]) -> Outcome {
         .current_dir(root)
         .env("PATH", path)
         .env("MISE_DATA_DIR", &data)
-        .env("LINT_INSTALL_PAUSE", "0")
+        .env("YIDAM_LINT_INSTALL_PAUSE_SECS", "0")
         .env("STUB_DIR", &stub)
         .output()
         .expect("bash runs mise-install-lint-tools.sh");

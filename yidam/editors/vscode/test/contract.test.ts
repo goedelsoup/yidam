@@ -23,6 +23,7 @@ import {
   contractBinary,
   contractRefusal,
   FIXTURE_DIR,
+  flag,
   SKIP,
   stageFixture,
 } from './stage.ts'
@@ -284,4 +285,11 @@ test('an expired baseline entry reaches the reader with its cause stated', async
 
   const conditions = fromLint(report).conditions
   assert.deepEqual(conditions.map((c) => c.kind), ['expired-baseline', 'stale-baseline'])
+})
+
+// `YIDAM_REQUIRE_CONTRACT=0` once turned the requirement on, by being set at all (#2247).
+test('the requirement is a flag: 0 and false leave it off, and a stray word is refused', () => {
+  for (const off of [undefined, '', ' ', '0', 'false']) assert.equal(flag('X', off), false, `${off}`)
+  for (const on of ['1', 'true', ' 1 ']) assert.equal(flag('X', on), true, on)
+  for (const bad of ['yes', 'TRUE', '2']) assert.throws(() => flag('X', bad), /X is/)
 })

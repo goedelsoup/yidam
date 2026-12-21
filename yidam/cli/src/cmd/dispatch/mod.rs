@@ -649,7 +649,9 @@ fn run(
             (crate::env::ELECTOR_POSITION.name, &position),
             (crate::env::ELECTOR_MODEL.name, &decl.model),
             (crate::env::ELECTOR_MODEL_VERSION.name, &decl.version),
-            (crate::env::ELECTOR_CONFIG.name, &digest),
+            (crate::env::ELECTOR_CONFIG_DIGEST.name, &digest),
+            // Until cli/v0.33.0, for an elector written against the old name (#2247).
+            (crate::env::OLD_ELECTOR_CONFIG, &digest),
         ],
         &decl.pass_env,
     ) {

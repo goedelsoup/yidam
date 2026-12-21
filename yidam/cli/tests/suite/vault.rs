@@ -5,7 +5,7 @@
 //! the code a corpus on a mounted archive actually runs. Nothing is mocked and nothing is
 //! skipped when a server is absent, because no server is involved.
 //!
-//! **Each test gets its own cache.** `YIDAM_VAULT_CACHE` is set per invocation, so no test
+//! **Each test gets its own cache.** `YIDAM_CACHE_DIR` is set per invocation, so no test
 //! touches the developer's real cache and no two tests can see each other's artifacts —
 //! which matters more than usual here, because the cache is machine-wide by design and
 //! `cargo test` runs these in parallel.
@@ -23,7 +23,7 @@ fn run(dir: &Path, cache: &Path, args: &[&str]) -> common::Run {
     common::Run::of(
         yidam()
             .current_dir(dir)
-            .env("YIDAM_VAULT_CACHE", cache)
+            .env("YIDAM_CACHE_DIR", cache)
             .args(args),
     )
 }
@@ -2142,7 +2142,7 @@ fn doctor_says_when_two_vaults_are_running_on_one_account() {
     let doctor = |pairs: &[(&str, &str)]| -> String {
         let mut c = yidam();
         c.current_dir(tmp.path())
-            .env("YIDAM_VAULT_CACHE", &cache)
+            .env("YIDAM_CACHE_DIR", &cache)
             .arg("doctor");
         for (k, v) in pairs {
             c.env(k, v);
@@ -2205,7 +2205,7 @@ fn doctor_names_each_vaults_credential_source_and_compares_roles() {
     let doctor = |pairs: &[(&str, &str)]| -> String {
         let mut c = yidam();
         c.current_dir(tmp.path())
-            .env("YIDAM_VAULT_CACHE", &cache)
+            .env("YIDAM_CACHE_DIR", &cache)
             // An STS that answers nothing: reaching it would fail the run, not pass it.
             .env("AWS_ENDPOINT_URL_STS", "http://127.0.0.1:9")
             .arg("doctor");

@@ -57,7 +57,10 @@ spec:
               cpu: "2"
               memory: "2Gi"
           env:
-            # The digest of the bundle to serve. The overlay sets it.
+            # The digest of the bundle to serve. The overlay sets it. A Kubernetes placeholder,
+            # not a yidam variable: `$(YIDAM_SERVE_BUNDLE)` in `args` above substitutes it into
+            # `--bundle`, and nothing in yidam reads it. `kubectl set env` moves it without an
+            # edit to the manifest (docs/cluster-runs.md).
             - name: YIDAM_SERVE_BUNDLE
               value: "unset"
             - name: TMPDIR
