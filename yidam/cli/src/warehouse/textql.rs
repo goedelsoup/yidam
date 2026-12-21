@@ -380,6 +380,8 @@ struct LinkRow<'a> {
     /// This class's own declared bound for the row's group, as the cell shows it; empty when
     /// it declares none for this row.
     bound: String,
+    /// Whether this class declares the row's group loop-free, as the cell shows it (#2381).
+    acyclic: String,
 }
 
 /// `## Links`: one row per link table this class appears in, at either end.
@@ -394,6 +396,12 @@ fn links(out: &mut String, class: &Class, table: &Table, contract: &Contract) {
     let own = |relationship: &str, direction: &str| {
         table
             .cardinality
+            .iter()
+            .find(|b| b.relationship == relationship && b.direction == direction)
+    };
+    let own_acyclic = |relationship: &str, direction: &str| {
+        table
+            .acyclic
             .iter()
             .find(|b| b.relationship == relationship && b.direction == direction)
     };
@@ -423,12 +431,28 @@ fn links(out: &mut String, class: &Class, table: &Table, contract: &Contract) {
                 }
                 None => String::new(),
             };
+            let acyclic = match own_acyclic(relationship, "out") {
+                Some(a) => {
+                    let covered: Vec<&String> =
+                        targets.iter().filter(|n| a.targets.contains(*n)).collect();
+                    if covered.is_empty() {
+                        String::new()
+                    } else if covered.len() == targets.len() {
+                        "yes".to_string()
+                    } else {
+                        let to: Vec<String> = covered.iter().map(|n| format!("`{n}`")).collect();
+                        format!("yes (to {})", to.join(", "))
+                    }
+                }
+                None => String::new(),
+            };
             rows.push(LinkRow {
                 relationship,
                 direction: "out",
                 others: targets.iter().collect(),
                 table: &t.name,
                 bound,
+                acyclic,
             });
         }
         if targets.contains(&class.name) {
@@ -436,12 +460,17 @@ fn links(out: &mut String, class: &Class, table: &Table, contract: &Contract) {
                 .filter(|b| b.targets.contains(author))
                 .map(|b| format!("`{}`", b.cardinality))
                 .unwrap_or_default();
+            let acyclic = own_acyclic(relationship, "in")
+                .filter(|a| a.targets.contains(author))
+                .map(|_| "yes".to_string())
+                .unwrap_or_default();
             rows.push(LinkRow {
                 relationship,
                 direction: "in",
                 others: vec![author],
                 table: &t.name,
                 bound,
+                acyclic,
             });
         }
     }
@@ -459,40 +488,54 @@ fn links(out: &mut String, class: &Class, table: &Table, contract: &Contract) {
         "## Links\n\n\
          `out`: this class's `id` is the link table's `src_id`. `in`: it is the `dst_id`.\n\n",
     );
-    if table.cardinality.is_empty() {
+    let (bounded, loops) = (!table.cardinality.is_empty(), !table.acyclic.is_empty());
+    if bounded {
         out.push_str(
-            "| Relationship | Direction | Other class | Link table |\n|---|---|---|---|\n",
+            "**Bound** is how many links each row of this class has through the relationship in \
+             that direction, as the class declares it: `one` is exactly one, `zero-or-one` at most \
+             one, `one-or-more` at least one, and `many` any number. `(to …)` limits it to the links \
+             to those classes. A row with no bound is unchecked, and a join along it may fan out.\n\n",
         );
-        for r in &rows {
-            let _ = writeln!(
-                out,
-                "| {} | {} | {} | `{}` |",
-                cell(r.relationship),
-                r.direction,
-                names(&r.others),
-                r.table
-            );
-        }
-        out.push('\n');
-        return;
     }
-    out.push_str(
-        "**Bound** is how many links each row of this class has through the relationship in \
-         that direction, as the class declares it: `one` is exactly one, `zero-or-one` at most \
-         one, `one-or-more` at least one, and `many` any number. `(to …)` limits it to the links \
-         to those classes. A row with no bound is unchecked, and a join along it may fan out.\n\n\
-         | Relationship | Direction | Other class | Link table | Bound |\n|---|---|---|---|---|\n",
-    );
+    if loops {
+        out.push_str(
+            "**Loop-free** is `yes` where the class declares the relationship acyclic in that \
+             direction: following it from a node never comes back to the node, so a recursive query \
+             over the link table terminates. `(to …)` limits it to the links to those classes. A \
+             row without it is unchecked: such a query needs a depth limit or a visited set.\n\n",
+        );
+    }
+    let mut head = String::from("| Relationship | Direction | Other class | Link table |");
+    let mut rule = String::from("|---|---|---|---|");
+    if bounded {
+        head.push_str(" Bound |");
+        rule.push_str("---|");
+    }
+    if loops {
+        head.push_str(" Loop-free |");
+        rule.push_str("---|");
+    }
+    let _ = writeln!(out, "{head}\n{rule}");
     for r in &rows {
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "| {} | {} | {} | `{}` | {} |",
+            "| {} | {} | {} | `{}` |",
             cell(r.relationship),
             r.direction,
             names(&r.others),
             r.table,
-            r.bound
         );
+        if bounded {
+            let _ = write!(out, " {} |", r.bound);
+        }
+        if loops {
+            let _ = write!(out, " {} |", r.acyclic);
+        }
+        out.push('\n');
+    }
+    if !bounded {
+        out.push('\n');
+        return;
     }
     out.push('\n');
     // An `in` group spans one link table per target, and its bound counts their rows together.

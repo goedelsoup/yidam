@@ -90,6 +90,13 @@ pub(crate) enum Breaking {
         from: String,
         to: Option<String>,
     },
+    /// A group declared loop-free that no longer is (#2381). A recursive query over its link
+    /// tables that dropped its depth guard may now not terminate.
+    AcyclicRemoved {
+        table: String,
+        relationship: String,
+        direction: String,
+    },
 }
 
 impl Additive {
@@ -153,6 +160,13 @@ impl Breaking {
                 from,
                 to,
             } => format!("metric `{table}.{metric}` changes from `{from}` to `{to}`"),
+            Self::AcyclicRemoved {
+                table,
+                relationship,
+                direction,
+            } => format!(
+                "edge `{relationship}` ({direction}) of `{table}` no longer declares acyclic"
+            ),
             Self::BoundLoosened {
                 table,
                 relationship,
@@ -238,6 +252,7 @@ pub(crate) fn diff(old: &Contract, new: &Contract) -> Diff {
         values(prev, table, &mut d);
         metrics(prev, table, &mut d);
         bounds(prev, table, &mut d);
+        acyclic(prev, table, &mut d);
     }
     for table in &old.tables {
         if !after.contains_key(table.name.as_str()) {
@@ -363,6 +378,24 @@ fn bounds(prev: &Table, table: &Table, d: &mut Diff) {
                 direction: old.direction.clone(),
                 from: old.cardinality.clone(),
                 to,
+            });
+        }
+    }
+}
+
+/// #2381: a group is matched by relationship and direction, and only the removal of its
+/// declaration is reported. Adding one is not compared, as adding a bound is not.
+fn acyclic(prev: &Table, table: &Table, d: &mut Diff) {
+    for old in &prev.acyclic {
+        let kept = table
+            .acyclic
+            .iter()
+            .any(|n| n.relationship == old.relationship && n.direction == old.direction);
+        if !kept {
+            d.breaking.push(Breaking::AcyclicRemoved {
+                table: table.name.clone(),
+                relationship: old.relationship.clone(),
+                direction: old.direction.clone(),
             });
         }
     }
@@ -641,6 +674,39 @@ mod tests {
             ("region", "{}\n"),
             ("country", "{}\n"),
         ])
+    }
+
+    /// A `unit` class whose `requires` group, out to `unit`, declares `acyclic` (none when
+    /// empty).
+    fn looping(acyclic: &str) -> Contract {
+        let key = if acyclic.is_empty() {
+            String::new()
+        } else {
+            format!("    acyclic: {acyclic}\n")
+        };
+        contract(&[(
+            "unit",
+            &format!("edges:\n  - relationship: requires\n    target: unit\n{key}"),
+        )])
+    }
+
+    #[test]
+    fn removing_an_acyclic_declaration_is_breaking_and_adding_one_is_not_compared() {
+        for from in ["true", "prerequisite"] {
+            let d = diff(&looping(from), &looping(""));
+            assert!(d.additive.is_empty(), "{d:?}");
+            assert_eq!(
+                described(&d).1,
+                ["edge `requires` (out) of `unit` no longer declares acyclic"]
+            );
+        }
+        for (from, to) in [("", "true"), ("true", "true"), ("true", "prerequisite")] {
+            let d = diff(&looping(from), &looping(to));
+            assert!(
+                d.additive.is_empty() && d.breaking.is_empty(),
+                "{from}: {d:?}"
+            );
+        }
     }
 
     /// Every row of RFC-0072 §7's table: each pair of bounds, absence included, and whether

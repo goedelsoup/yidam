@@ -105,6 +105,25 @@ pub(crate) struct Bound {
     pub cardinality: String,
 }
 
+/// A group of a class's edges declared loop-free (RFC-0089, carried by #2381).
+///
+/// Placed as [`Bound`] is, for the same reason: a group is a relationship and a direction,
+/// so it can span link tables, and a loop is a path that may cross its targets. A consumer
+/// walking `relationship` with a recursive query over the link tables may rely on it
+/// terminating, for the links this class's declaration covers.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Acyclic {
+    pub relationship: String,
+    /// `out` or `in`. A declaration with no direction is recorded as `out`.
+    pub direction: String,
+    pub targets: BTreeSet<String>,
+    /// The acyclic groups the group's entries name, sorted. Relationships naming one group
+    /// are walked as one order, so a query across them needs the name. Empty where the
+    /// declaration is `true`, which walks the relationship alone.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub groups: BTreeSet<String>,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Table {
     pub name: String,
@@ -123,6 +142,11 @@ pub(crate) struct Table {
     /// RFC-0072.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cardinality: Vec<Bound>,
+    /// The class's edge groups declared acyclic, in order of first declaration. Empty on every
+    /// other kind of table, and absent from a contract written before #2381, which reads as
+    /// declaring none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acyclic: Vec<Acyclic>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -397,6 +421,7 @@ fn class_table(class: &Class, refusals: &mut Vec<String>) -> (Table, Vec<Table>)
         primary_key: vec!["id".into(), "_origin".into()],
         metrics: metrics(class),
         cardinality: bounds(class),
+        acyclic: acyclic(class),
     };
     (table, vocabs)
 }
@@ -441,6 +466,29 @@ fn bounds(class: &Class) -> Vec<Bound> {
                 cardinality: c.as_str().to_string(),
             }),
             _ => None,
+        })
+        .collect()
+}
+
+/// The groups any entry of which declares its relationship loop-free, by `true` or by naming a
+/// group: one entry is enough, as `edge-cycle` reads it (RFC-0089 §1).
+fn acyclic(class: &Class) -> Vec<Acyclic> {
+    class
+        .edge_groups()
+        .into_iter()
+        .filter(|g| !g.relationship.is_empty() && g.entries.iter().any(|e| e.declares_acyclic()))
+        .map(|g| Acyclic {
+            relationship: g.relationship.to_string(),
+            direction: g.direction.as_str().to_string(),
+            targets: g.entries.iter().map(|e| e.target.clone()).collect(),
+            groups: g
+                .entries
+                .iter()
+                .filter_map(|e| match e.acyclic_declared() {
+                    Some(crate::corpus::class::Acyclic::Group(n)) => Some(n.to_string()),
+                    _ => None,
+                })
+                .collect(),
         })
         .collect()
 }
@@ -526,6 +574,7 @@ fn vocab_table(class: &Class, property: &ClassProperty, name: &str) -> Table {
         primary_key: vec!["value".into()],
         metrics: Vec::new(),
         cardinality: Vec::new(),
+        acyclic: Vec::new(),
     }
 }
 
@@ -603,6 +652,7 @@ fn edge_tables(
                 primary_key: vec!["src_id".into(), "dst_id".into(), "_origin".into()],
                 metrics: Vec::new(),
                 cardinality: Vec::new(),
+                acyclic: Vec::new(),
                 kind: TableKind::Edge {
                     class,
                     relationship,
@@ -646,6 +696,42 @@ pub(crate) mod tests {
             &format!("properties:\n  - name: p\n    type: {ty}\n"),
         )])
         .unwrap()
+    }
+
+    #[test]
+    fn a_group_declared_acyclic_is_recorded_and_one_declaring_nothing_is_not() {
+        let declared = |edges: &str| {
+            let c = Class::parse(
+                ".yidam/corpus/unit.ont.yml",
+                format!("name: unit\nedges:\n{edges}"),
+            );
+            let course = Class::parse(".yidam/corpus/course.ont.yml", "name: course\n");
+            serde_json::to_value(
+                &derive(&[c, course])
+                    .unwrap()
+                    .tables
+                    .iter()
+                    .find(|t| t.name == "unit")
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        let json = declared(
+            "  - relationship: requires\n    target: unit\n    acyclic: true\n\
+             \x20 - relationship: requires\n    target: course\n\
+             \x20 - relationship: builds-on\n    target: unit\n    direction: in\n    acyclic: prerequisite\n\
+             \x20 - relationship: same-as\n    target: unit\n    acyclic: false\n",
+        );
+        assert_eq!(
+            json["acyclic"],
+            serde_json::json!([
+                {"relationship": "requires", "direction": "out", "targets": ["course", "unit"]},
+                {"relationship": "builds-on", "direction": "in", "targets": ["unit"],
+                 "groups": ["prerequisite"]},
+            ])
+        );
+        let none = declared("  - relationship: requires\n    target: unit\n");
+        assert!(none.get("acyclic").is_none(), "{none}");
     }
 
     #[test]

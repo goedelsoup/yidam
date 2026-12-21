@@ -152,9 +152,8 @@ The LSP reports `edge-cycle` as a diagnostic, as it reports every lint check.
 
 ### 5. Not in v1
 
-- **The warehouse export.** `contract.json` and the TextQL pages carry no `acyclic`. A loop
-  changes nothing about how a link table joins. It does change whether a recursive query over
-  one terminates, and #2381 asks whether the export should say so.
+- **The warehouse export.** Left out here, and carried since #2381. See the amendment at the
+  end.
 - **A loop across relationships, unless they are grouped.** A loop that goes out by `requires`
   and back by `part-of` is reported only when both name one acyclic group. Each `true` still
   bounds its own relationship. The amendment below records how #2382 settled it.
@@ -271,3 +270,26 @@ MCP case, `an-acyclic-group-is-named.json`, holds the field.
   field as a boolean meets a string, so this is a minor bump, 0.51.0 to 0.52.0.
 - **The bump.** Minor for the CLI and for each SDK. No authored file has to change. Every
   `acyclic: true` and `acyclic: false` reads as it did.
+
+## Amendment — the warehouse export says it (2026-12-21)
+
+§5 left the warehouse export out because a loop does not change how a link table joins. It
+changes whether a recursive query over one terminates, and #2381 asked for the export to say
+so.
+
+**1. `contract.json`.** A class table gains `acyclic`, one item per group the class declares
+loop-free, in order of first declaration: `relationship`, `direction`, `targets`, and `groups`
+when an entry names an acyclic group. It is placed as `cardinality` is (RFC-0072 §5): a group
+spans link tables, and a path may cross its targets. The key is omitted when the class
+declares nothing, and it is read with `serde(default)`, so `format_version` stays 1.
+
+**2. What it promises.** The links the declaring class's group covers, as §3 says which links
+are walked. A corpus that reads another through a role writes rows the declaring class did not
+author, and the declaration does not cover them.
+
+**3. Evolution.** Removing a group's declaration is breaking, refused unless `--allow-breaking`
+is passed, as RFC-0072 §7 refuses a lost bound. Adding one, or changing the group a
+declaration names, is not compared.
+
+**4. TextQL.** `## Links` gains a Loop-free column on a class that declares one, as it gains a
+Bound column for a bound. A page whose class declares neither is unchanged.
