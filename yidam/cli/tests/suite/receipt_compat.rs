@@ -1,22 +1,22 @@
-//! The shipped CLI reads the receipt this one writes (#475, amended 2026-09-30).
+//! The released CLI and this one, each reading the other's receipts (#475, #991).
 //!
-//! `receipt::FORMAT_VERSION` 2 added four optional fields — what produced the output — and the
-//! claim that makes that bump additive is about a binary this crate is not: the last release,
-//! already installed in every derived corpus, reading a receipt the next one commits. A unit test
-//! over this crate's own `Landed` would only show that *today's* reader skips the fields, which is
-//! the reader that was written knowing about them.
+//! `receipt::FORMAT_VERSION` 3 is not additive. It hashes the input state over JSON where format 2
+//! hashed it over the YAML emitter's bytes, and the YAML library changed (#991), so no format-2
+//! input state can be recomputed. The claims are about two binaries, and only one of them is this
+//! crate, so this runs the other: the last release that wrote format 2.
 //!
-//! So this runs the released binary. `mise run receipt-compat` downloads it for the host, checks
-//! it against the release's `SHA256SUMS`, and hands it here as `YIDAM_PREVIOUS_BIN`; CI runs that
-//! task as its own job. The test is `#[ignore]` so that `cargo test` on a laptop does not reach the
-//! network, and it **fails** rather than skips when run without the binary: an ignored test that
-//! passed with nothing to run would be the job going green having compared nothing.
+//! - **Upgrading.** A corpus the released CLI ran is read by this build as recorded under the old
+//!   format: stale, and saying why, not "what it reads moved". One `run` re-records every receipt
+//!   in format 3, even where the outputs are byte-identical, and after it every step is fresh and
+//!   a second `run` commits nothing.
+//! - **Downgrading.** The released CLI reads a format-3 receipt as stale and exits 0. It runs the
+//!   step again, which is the conservative direction.
 //!
-//! Both of the released binary's receipt readers are exercised, and each is held to an answer
-//! only a successful parse can give. `run --dry-run` reads through `Receipt::committed_state`,
-//! and a receipt it cannot parse is *stale*, not an error — so "exit 0" would pass a reader that
-//! failed. The assertion is **fresh**. `doctor` reads through `Receipt::landed`, and is held to
-//! the same: no step reported as computed from something else.
+//! `mise run receipt-compat` downloads the release for the host, checks it against the release's
+//! `SHA256SUMS`, and hands it here as `YIDAM_PREVIOUS_BIN`; CI runs that task as its own job. The
+//! test is `#[ignore]` so that `cargo test` on a laptop does not reach the network, and it
+//! **fails** rather than skips when run without the binary: an ignored test that passed with
+//! nothing to run would be the job going green having compared nothing.
 
 use crate::common;
 
@@ -25,13 +25,6 @@ use std::process::Command;
 
 use common::git::out as git;
 use common::Example;
-
-/// The four fields v2 added, written into every committed receipt whether or not the step that
-/// wrote it had them — a shell step records none — so the reader is shown all of them.
-const V2_FIELDS: &str = "model: an-elector-model\n\
-version: 0.18.0\n\
-config: 0000000000000000000000000000000000000000000000000000000000000000\n\
-image_digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
 
 fn previous() -> PathBuf {
     let bin = std::env::var_os("YIDAM_PREVIOUS_BIN").unwrap_or_else(|| {
@@ -47,11 +40,11 @@ fn previous() -> PathBuf {
 }
 
 fn run(bin: &Path, root: &Path, args: &[&str]) -> (String, String, i32) {
-    let o = Command::new(bin)
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
+    output(Command::new(bin), root, args)
+}
+
+fn output(mut command: Command, root: &Path, args: &[&str]) -> (String, String, i32) {
+    let o = command.current_dir(root).args(args).output().unwrap();
     (
         String::from_utf8_lossy(&o.stdout).to_string(),
         String::from_utf8_lossy(&o.stderr).to_string(),
@@ -59,9 +52,9 @@ fn run(bin: &Path, root: &Path, args: &[&str]) -> (String, String, i32) {
     )
 }
 
-/// The released binary's dry-run verdict for every step, by name.
-fn verdicts(bin: &Path, root: &Path) -> Vec<(String, String)> {
-    let (out, err, code) = run(bin, root, &["run", "--dry-run", "--format", "json"]);
+/// Every step's freshness, and the reasons, as `command` reports them on a dry run.
+fn reasons(command: Command, root: &Path) -> Vec<(String, String, String)> {
+    let (out, err, code) = output(command, root, &["run", "--dry-run", "--format", "json"]);
     assert_eq!(code, 0, "{out}{err}");
     let v: serde_json::Value =
         serde_json::from_str(&out).unwrap_or_else(|x| panic!("not JSON: {x}\n{out}{err}"));
@@ -73,14 +66,19 @@ fn verdicts(bin: &Path, root: &Path) -> Vec<(String, String)> {
             (
                 s["step"].as_str().unwrap().to_string(),
                 s["freshness"].as_str().unwrap_or_default().to_string(),
+                serde_json::to_string(s).unwrap(),
             )
         })
         .collect()
 }
 
+fn head(root: &Path) -> String {
+    git(root, &["rev-parse", "HEAD"]).trim().to_string()
+}
+
 #[test]
 #[ignore = "runs the released CLI: `mise run receipt-compat` downloads it"]
-fn the_released_cli_reads_a_v2_receipt_as_the_answer_it_records() {
+fn a_format_2_receipt_is_re_recorded_once_and_the_released_cli_reruns_a_format_3_one() {
     let prev = previous();
     let (version, _, code) = run(&prev, Path::new("."), &["--version"]);
     assert_eq!(code, 0);
@@ -95,20 +93,79 @@ fn the_released_cli_reads_a_v2_receipt_as_the_answer_it_records() {
         );
     }
 
+    // The released CLI runs the corpus, and commits format-2 receipts.
     let e = Example::materialize_runnable("streamflow");
     let root = e.path();
-    let (out, err, code) = e.run(&["run"]);
-    assert_eq!(code, 0, "this build's run failed:\n{out}{err}");
-
-    // Every receipt this build committed is v2, and gets every v2 field.
-    let receipts: Vec<String> = git(&root, &["ls-tree", "--name-only", "HEAD", ".yidam/runs/"])
-        .lines()
-        .map(str::to_string)
-        .collect();
+    let (out, err, code) = run(&prev, &root, &["run"]);
+    assert_eq!(code, 0, "the released run failed:\n{out}{err}");
+    let receipts: Vec<String> = git(
+        &root,
+        &["ls-tree", "-r", "--name-only", "HEAD", ".yidam/runs/"],
+    )
+    .lines()
+    .map(str::to_string)
+    .collect();
     assert!(
         !receipts.is_empty(),
-        "the run committed no receipt, so there is nothing for the released CLI to read"
+        "the released run committed no receipt"
     );
+    for path in &receipts {
+        let text = git(&root, &["show", &format!("HEAD:{path}")]);
+        assert!(
+            text.starts_with("format_version: 2\n"),
+            "{path} is not a format-2 receipt:\n{text}"
+        );
+    }
+
+    // This build: stale, for the format, and not for moved inputs. A step that waits on another
+    // is `unknown` on a dry run, since its input state does not exist until the first runs.
+    let seen = reasons(common::yidam(), &root);
+    assert!(!seen.is_empty());
+    let mut stale = 0;
+    for (step, freshness, row) in &seen {
+        assert_ne!(freshness, "fresh", "`{step}`: {row}");
+        if freshness == "stale" {
+            stale += 1;
+            assert!(
+                row.contains("receipt format 2"),
+                "`{step}` does not say why: {row}"
+            );
+        }
+    }
+    assert!(
+        stale > 0,
+        "no step was read as recorded under format 2: {seen:?}"
+    );
+
+    // One run re-records every receipt, and then the corpus is fresh and stays put.
+    let before = head(&root);
+    let (out, err, code) = e.run(&["run"]);
+    assert_eq!(code, 0, "this build's run failed:\n{out}{err}");
+    assert_ne!(
+        head(&root),
+        before,
+        "the re-recording run committed nothing"
+    );
+    for path in &receipts {
+        let text = git(&root, &["show", &format!("HEAD:{path}")]);
+        assert!(
+            text.starts_with("format_version: 3\n"),
+            "{path} was not re-recorded:\n{text}"
+        );
+    }
+    for (step, freshness, row) in reasons(common::yidam(), &root) {
+        assert_eq!(freshness, "fresh", "`{step}` after re-recording: {row}");
+    }
+    let settled = head(&root);
+    let (out, err, code) = e.run(&["run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(
+        head(&root),
+        settled,
+        "a second run committed again:\n{out}{err}"
+    );
+
+    // The released CLI: a format-3 receipt is stale to it, and it says so with exit 0.
     git(
         &root,
         &[
@@ -120,85 +177,9 @@ fn the_released_cli_reads_a_v2_receipt_as_the_answer_it_records() {
             ".yidam/",
         ],
     );
-    for path in &receipts {
-        let file = root.join(path);
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(
-            text.starts_with("format_version: 2\n"),
-            "{path} is not a v2 receipt:\n{text}"
-        );
-        let mut kept: String = text
-            .lines()
-            .filter(|l| {
-                !["model:", "version:", "config:", "image_digest:"]
-                    .iter()
-                    .any(|k| l.starts_with(k))
-            })
-            .map(|l| format!("{l}\n"))
-            .collect();
-        kept.push_str(V2_FIELDS);
-        std::fs::write(&file, kept).unwrap();
+    let theirs = reasons(Command::new(&prev), &root);
+    assert!(theirs.iter().any(|(_, f, _)| f == "stale"), "{theirs:?}");
+    for (step, freshness, row) in &theirs {
+        assert_ne!(freshness, "fresh", "the released CLI on `{step}`: {row}");
     }
-    git(&root, &["add", "-A", ".yidam/runs/"]);
-    git(
-        &root,
-        &[
-            "commit",
-            "-q",
-            "-m",
-            "compute: every v2 field, for the released reader",
-        ],
-    );
-
-    // `run --dry-run`: through `committed_state`. Fresh is the answer only a parse gives.
-    let seen = verdicts(&prev, &root);
-    assert!(!seen.is_empty());
-    for (step, freshness) in &seen {
-        assert_eq!(
-            freshness, "fresh",
-            "the released CLI reads `{step}`'s v2 receipt as {freshness}: {seen:?}"
-        );
-    }
-
-    // `doctor`: through `Landed`. Its exit code is a gate over every finding, so the question is
-    // asked of the text.
-    let (out, err, _) = run(&prev, &root, &["doctor", "--format", "json"]);
-    let v: serde_json::Value =
-        serde_json::from_str(&out).unwrap_or_else(|x| panic!("not JSON: {x}\n{out}{err}"));
-    let text = serde_json::to_string(&v).unwrap();
-    assert!(
-        !text.contains("is not what its receipt was computed from"),
-        "the released `doctor` does not read the v2 receipt's input state:\n{out}"
-    );
-
-    // The control: the same binary, the same receipts, one input state wrong. A reader that had
-    // failed to parse would say stale here too, and it must — otherwise `fresh` above could be
-    // an answer this binary gives regardless.
-    let first = root.join(&receipts[0]);
-    let text = std::fs::read_to_string(&first).unwrap();
-    let bent: String = text
-        .lines()
-        .map(|l| {
-            if l.starts_with("input_state:") {
-                format!("input_state: {}\n", "0".repeat(64))
-            } else {
-                format!("{l}\n")
-            }
-        })
-        .collect();
-    assert_ne!(bent, text);
-    std::fs::write(&first, bent).unwrap();
-    git(
-        &root,
-        &["commit", "-q", "-am", "compute: a wrong input state"],
-    );
-    let step = receipts[0]
-        .trim_start_matches(".yidam/runs/")
-        .trim_end_matches(".yml");
-    let after = verdicts(&prev, &root);
-    assert!(
-        after.iter().any(|(s, f)| s == step && f != "fresh"),
-        "the released CLI calls `{step}` fresh with an input state that is not its own, so \
-         `fresh` above proved nothing: {after:?}"
-    );
 }

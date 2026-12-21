@@ -486,10 +486,10 @@ fn the_pipeline_lands_every_step_with_its_receipt_and_then_owes_nothing() {
             "`{step}`'s receipt is on the branch — the receipt is the provenance, not the log"
         );
     }
-    // A tag is not a digest and a shell step's program is not this binary: the v2 receipt
+    // A tag is not a digest and a shell step's program is not this binary: the receipt
     // records neither, rather than a claim the next push to `latest` would falsify.
     let receipt = committed_receipt(&c, "travel-tier");
-    assert_eq!(receipt["format_version"].as_u64(), Some(2));
+    assert_eq!(receipt["format_version"].as_u64(), Some(3));
     for absent in ["image_digest", "version", "model", "config"] {
         assert!(
             receipt.get(absent).is_none(),
@@ -1725,7 +1725,7 @@ fn a_catalog_fetch_step_run_as_a_pod_lands_a_refresh_commit_with_its_receipt() {
     );
 
     let receipt = committed_receipt(&c, "catalog-fetch");
-    assert_eq!(receipt["format_version"].as_u64(), Some(2));
+    assert_eq!(receipt["format_version"].as_u64(), Some(3));
     assert_eq!(receipt["step"].as_str(), Some("catalog-fetch"));
     // What produced it: this binary, in the image the pod was started from, by digest.
     assert_eq!(receipt["version"].as_str(), Some(env!("CARGO_PKG_VERSION")));
@@ -3061,7 +3061,7 @@ fn a_gather_runs_as_pods_and_lands_on_its_own_proposal_branch() {
         &c.remote(),
         &["show", &format!("{tip}:.yidam/runs/gather/units/alpha.yml")],
     );
-    assert!(receipt.contains("format_version: 2"), "{receipt}");
+    assert!(receipt.contains("format_version: 3"), "{receipt}");
     assert!(receipt.contains("commit: aaa1111"), "{receipt}");
 
     // The same pins again: the same tree, and the lander writes nothing.

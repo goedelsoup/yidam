@@ -251,7 +251,9 @@ pub(crate) fn config_digest(decl: &Declaration, files: &[File]) -> Result<String
                 .any(|g| crate::kuten::glob_covers(g, &f.path))
         })
         .collect();
-    let text = yidam_core::yaml::to_string(&Operative {
+    // JSON, as a receipt's input state is since format 3 (#991): the bytes are not a YAML
+    // emitter's to change, so a later YAML library does not re-register every seat.
+    let text = serde_json::to_string(&Operative {
         run: &decl.run,
         files: selected,
         pass_env: &decl.pass_env,
@@ -288,7 +290,10 @@ pub(crate) fn row_disagrees(row: &ElectorRow, decl: &Declaration, digest: &str) 
         ));
     } else if !config_matches(cell, digest) {
         why.push(format!(
-            "`Config` is `{cell}` and the declaration hashes to `{digest}`"
+            "`Config` is `{cell}` and the declaration hashes to `{digest}` (a `Config` \
+             registered by yidam 0.31 or earlier was hashed in the old digest format, \
+             receipt format 2, and is registered again once even where the configuration \
+             did not change)"
         ));
     }
     (!why.is_empty()).then(|| {

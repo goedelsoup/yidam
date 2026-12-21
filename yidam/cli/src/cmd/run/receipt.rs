@@ -41,8 +41,16 @@ use crate::capabilities::{Capability, Run};
 /// [`Receipt::config`] and [`Receipt::image_digest`] (#475, amended 2026-09-30). Every one is
 /// optional and skipped when absent, so the bump is additive: a v1 reader ([`Landed`], and
 /// [`Receipt::committed_state`] before it) names the fields it reads and ignores the rest, and
-/// the shipped 0.17.0 binary reading a v2 receipt is a test (`receipt_compat`), not a claim.
-pub const FORMAT_VERSION: u32 = 2;
+/// the shipped 0.17.0 binary reading a v2 receipt was a test (`receipt_compat`), not a claim.
+///
+/// **3** takes [`Receipt::input_state`] over the JSON bytes of what it hashes, where 1 and 2
+/// took it over the YAML emitter's (#991). The YAML library underneath changed, and its emitter
+/// writes the same tree in different bytes, so a format-2 input state cannot be recomputed by
+/// this binary. Not additive, and on purpose: a format-2 receipt is read as recorded under the
+/// old format ([`Receipt::older_format`]) and re-recorded once by the next run, rather than
+/// reported as a step whose inputs moved. JSON because its bytes are not a YAML library's to
+/// change: the next emitter does not move the digest again.
+pub const FORMAT_VERSION: u32 = 3;
 
 /// One file, by repository-relative path and content digest.
 ///
@@ -271,10 +279,23 @@ impl Receipt {
             writes: &cap.writes,
         };
         Ok(sha256(
-            yidam_core::yaml::to_string(&id)
+            serde_json::to_string(&id)
                 .context("serializing the input state")?
                 .as_bytes(),
         ))
+    }
+
+    /// The committed receipt's format, where it is older than the one this binary hashes its
+    /// input state in ([`FORMAT_VERSION`] 3).
+    ///
+    /// A format-2 input state was taken over another YAML emitter's bytes, so it cannot equal
+    /// one taken here even when nothing the step reads has moved. Reporting that as moved inputs
+    /// would be the wrong reason; this is the right one, and the run that follows re-records the
+    /// receipt in the current format. A receipt with no `format_version` is older than any.
+    /// `None` for a current or later receipt, and for one that does not parse, which the
+    /// readers already treat as never run.
+    pub fn older_format(text: &str) -> Option<u32> {
+        Self::landed(text)?.older_format()
     }
 
     /// The digest of a typed calculator's program, out of the inputs the step resolved to.
@@ -375,6 +396,9 @@ impl Receipt {
 /// A committed receipt, as a reader of it needs it. See [`Receipt::landed`].
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct Landed {
+    /// The record format it was written in. Absent only in a receipt no yidam wrote.
+    #[serde(default)]
+    pub format_version: Option<u32>,
     /// The digest of everything that determined the recorded result.
     #[serde(default)]
     pub input_state: Option<String>,
@@ -384,6 +408,27 @@ pub struct Landed {
     /// The part of [`Input`] a reader asks about: which commit the inputs came from.
     #[serde(default)]
     pub input: Option<LandedInput>,
+}
+
+impl Landed {
+    /// See [`Receipt::older_format`].
+    pub fn older_format(&self) -> Option<u32> {
+        let v = self.format_version.unwrap_or(0);
+        (v < FORMAT_VERSION).then_some(v)
+    }
+
+    /// Why this receipt does not stand, when the reason is its format rather than its inputs.
+    pub fn older_format_because(&self) -> Option<String> {
+        self.older_format().map(older_format_because)
+    }
+}
+
+/// The reason a receipt recorded under an older format is stale, worded once for every reader.
+pub fn older_format_because(v: u32) -> String {
+    format!(
+        "its receipt was recorded under receipt format {v}, whose input state this yidam cannot \
+         recompute; the next run re-records it once in format {FORMAT_VERSION}"
+    )
 }
 
 /// A committed receipt's `input`, as far as a reader needs it. See [`Landed`].
@@ -493,6 +538,43 @@ mod tests {
             y.starts_with(&format!("format_version: {FORMAT_VERSION}\n")),
             "{y}"
         );
+    }
+
+    /// Format 3's input state is the digest of these JSON bytes, written out here rather than
+    /// produced by the code under test, so that no serializer change moves it unseen (#991).
+    #[test]
+    fn the_input_state_is_a_digest_of_json_bytes() {
+        let json = format!(
+            "{{\"kind\":\"calculator\",\"verb\":\"compute\",\"run\":[\"sh\",\"x.sh\"],\
+             \"manifest_sha256\":\"{m}\",\"config_sha256\":\"{c}\",\
+             \"reads\":[\".yidam/corpus/**\"],\
+             \"files\":[{{\"path\":\".yidam/corpus/a.yml\",\"sha256\":\"{a}\"}}],\
+             \"resolved_graph_sha256\":\"{g}\",\"writes\":[\".yidam/computed/**\"]}}",
+            m = sha256(b"manifest"),
+            c = sha256(b""),
+            a = sha256(b"a"),
+            g = sha256(b"graph"),
+        );
+        assert_eq!(receipt().input_state, sha256(json.as_bytes()));
+    }
+
+    /// A receipt older than format 3 is named as such, and the readers say so rather than
+    /// comparing an input state they cannot recompute (#991).
+    #[test]
+    fn a_receipt_before_format_3_is_an_older_format() {
+        let current = receipt().to_yaml().unwrap();
+        assert_eq!(Receipt::older_format(&current), None);
+        let v2 = current.replacen("format_version: 3\n", "format_version: 2\n", 1);
+        assert_ne!(v2, current);
+        assert_eq!(Receipt::older_format(&v2), Some(2));
+        // Its own input state is still read, so nothing but the format makes it stale.
+        assert_eq!(Receipt::committed_state(&v2), Some(receipt().input_state));
+        let none = current.replacen("format_version: 3\n", "", 1);
+        assert_eq!(Receipt::older_format(&none), Some(0));
+        let later = current.replacen("format_version: 3\n", "format_version: 4\n", 1);
+        assert_eq!(Receipt::older_format(&later), None);
+        assert_eq!(Receipt::older_format("[: not yaml"), None);
+        assert!(older_format_because(2).contains("receipt format 2"));
     }
 
     #[test]
