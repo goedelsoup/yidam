@@ -22,6 +22,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::cmd::query::at::{self, Blobs, Revision};
 use crate::cmd::query::Graph;
+#[cfg(feature = "tonpa")]
 use crate::cmd::tonpa::pinned;
 use crate::deps::{LockFile, LockedPackage, TonpaConfig};
 
@@ -185,7 +186,7 @@ impl State {
     ///
     /// The installed copy serves a state whose lock pins it, as [`verify_installed`] says. A
     /// pinned path dependency it does not serve is read at its sibling, at the commit the lock
-    /// names, by tree, and held to that lock entry by [`pinned::verify_at`]; so a seat whose
+    /// names, by tree, and held to that lock entry by `pinned::verify_at`; so a seat whose
     /// pin moved is read at each pin, and nothing under `.yidam/tonpa/` is written. A fetched
     /// bundle it does not serve is refused, naming the archive that is missing: a bundle
     /// carries no history, and one copy is installed (open question 6).
@@ -267,6 +268,7 @@ impl State {
     }
 }
 
+#[cfg(feature = "tonpa")]
 /// A pinned path dependency at `sha`, read from its sibling's object store as a host's own
 /// corpus is read at a commit, after the bytes there are held to `locked`. The roles are read
 /// as a tree, like a host's roles at a commit. Nothing is written.
@@ -299,6 +301,22 @@ fn at_pin(
         rel_prefix: "",
         pin: locked.pin().to_string(),
     })
+}
+
+/// A build without `tonpa` has no reader for a sibling at a pin: the seat is refused, naming
+/// the feature.
+#[cfg(not(feature = "tonpa"))]
+fn at_pin(
+    _root: &Path,
+    name: &str,
+    sha: &str,
+    _locked: &LockedPackage,
+    _blobs: &mut Blobs,
+) -> Result<Opened> {
+    bail!(
+        "`{name}` at {sha} is read from its sibling, and this build has no `tonpa` feature to \
+         read a pinned path dependency with; use a build with `tonpa`, the default"
+    )
 }
 
 /// A role of the host's own, from the root: what a local layer seat rests on with the corpus.
