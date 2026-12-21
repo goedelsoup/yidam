@@ -102,7 +102,7 @@ pub enum SourceCommand {
         /// One or more `scheme:local-id`.
         #[arg(required = true)]
         identifiers: Vec<String>,
-        /// Then run `catalog-fetch` on each new entry, as a second commit.
+        /// Then run `catalog fetch` on each new entry, as a second commit.
         #[arg(long, conflicts_with = "dry_run")]
         fetch: bool,
         /// Answer each describe from the pack's recorded `[fixtures]`, and ask nothing.

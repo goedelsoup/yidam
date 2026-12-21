@@ -205,7 +205,7 @@ pub use cmd::TEMPLATE_MARKERS;
 #[doc(hidden)]
 pub use cmd::{
     citation_label_not_cited, citation_range_stated_twice, collect_line_citations,
-    dead_line_citation, label_range, label_symbols, note_renamed, parse_bench_goals, relocate,
+    dead_line_citation, label_range, label_symbols, parse_bench_goals, relocate,
     slid_line_citation, unverified_line_citation, AgentsIndexArgs, BackfillArgs, BenchArgs,
     BenchGoal, BenchGoalSet, BundleArgs, BundleStatusArgs, CatalogArgs, CatalogAuditArgs,
     CatalogExtractArgs, CatalogFetchArgs, CatalogProfileArgs, CheckDiffArgs, ClaimsArgs, CloneArgs,

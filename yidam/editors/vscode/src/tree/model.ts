@@ -269,7 +269,7 @@ function classOf(index: CorpusIndexReport | null, node: string): string | undefi
 }
 
 /**
- * Node → the sources it draws on, inverted from `catalog-audit`.
+ * Node → the sources it draws on, inverted from `catalog audit`.
  *
  * The report is indexed by source because that is the question the audit asks — *who draws
  * on this*. A reader in a corpus view asks the other one, *what does this rest on*, and the
@@ -278,7 +278,7 @@ function classOf(index: CorpusIndexReport | null, node: string): string | undefi
  * function the gate reads; deriving it here from links would be the re-implementation the
  * whole contract exists to prevent.
  *
- * Keyed on the node path as `catalog-audit` spells it — repository-relative — while
+ * Keyed on the node path as `catalog audit` spells it — repository-relative — while
  * `corpus-index` spells its rows relative to the corpus. Matched on suffix, the same way
  * `openSet` reconciles the same two roots, so a repository that moves its corpus keeps its
  * provenance.
@@ -875,7 +875,7 @@ export function sanghaTree(s: SanghaReport): TreeNode[] {
  * The status bar line.
  *
  * `index N stale` rather than the RFC's "index 3 commits stale": staleness is counted in
- * corpus files modified since the build, which is what `index-status` measures and what a
+ * corpus files modified since the build, which is what `index status` measures and what a
  * rebuild would actually re-embed. Commits are the wrong unit — one commit can touch fifty
  * nodes or none.
  */

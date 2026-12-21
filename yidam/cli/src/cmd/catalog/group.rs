@@ -2,7 +2,7 @@
 //!
 //! They were `catalog-audit`, `catalog-fetch`, `catalog-extract` and `catalog-profile`,
 //! hyphenated at the top level while `vault` and `source` beside them were groups. The
-//! hyphenated names stay one release as hidden aliases. `catalog-reconcile`, retired since
+//! hyphenated names are gone as of cli/v0.33.0 (#2453). `catalog-reconcile`, retired since
 //! RFC-0053 §2.4, is gone rather than moved, as its help had promised.
 //!
 //! The built-in cluster steps keep their names, `catalog-fetch` and `catalog-extract`: a step

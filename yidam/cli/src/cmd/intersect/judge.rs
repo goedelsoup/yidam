@@ -489,14 +489,20 @@ pub(super) fn with_unbound_nodes(view: View<'_>, layer: &Layer) -> Unbound {
         .nodes
         .iter()
         .map(class_of)
-        .chain(layer.classes.values().flatten().cloned())
+        .chain(layer.maps.classes.values().flatten().cloned())
         .collect();
     let relationships: BTreeSet<String> = view
         .nodes
         .iter()
         .flat_map(|n| n.inst.links.iter().flatten())
         .filter_map(|l| l.relationship.clone())
-        .chain(layer.relationships.values().map(|b| b.relationship.clone()))
+        .chain(
+            layer
+                .maps
+                .relationships
+                .values()
+                .map(|b| b.relationship.clone()),
+        )
         .collect();
     let class = free_name("yidam-unbound", &classes);
     let relationship = free_name("yidam-unbound-to", &relationships);
@@ -505,7 +511,7 @@ pub(super) fn with_unbound_nodes(view: View<'_>, layer: &Layer) -> Unbound {
     let mut added = Vec::new();
     for (i, n) in view.nodes.iter().enumerate() {
         let mut copy = Node::parse(n.path.clone(), n.rel.clone(), n.text.clone());
-        let bound = layer.role_class_of(&class_of(n)).is_some();
+        let bound = layer.maps.role_class_of(&class_of(n)).is_some();
         let file = n
             .path
             .file_name()

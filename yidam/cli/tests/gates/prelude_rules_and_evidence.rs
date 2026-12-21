@@ -354,20 +354,23 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// to the skill, and quote both of `yidam doctor`'s states with their conditions. Every harness
 /// but Claude Code reads only this file. All five moved by the same 217;
 /// `sadhana/root/AGENTS.md` is untouched.
+/// **Raised by 20 on the node and class occasions of both routes, when `yidam lint` warned on
+/// an edge key outside the edge shape (#2440).** The delta is **20 words in `GRAPH.md`**: the
+/// `edge-key-undeclared` row of the class-contract table. Each of the four moved by the same 20.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_654),
+    ("AGENTS.md", "Before you write or revise a node", 7_674),
     ("AGENTS.md", "Before you run a phase", 4_927),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_976,
     ),
-    ("AGENTS.md", "Before you change a class", 5_872),
+    ("AGENTS.md", "Before you change a class", 5_892),
     ("AGENTS.md", "Before you retrieve", 3_316),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_433,
+        8_453,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_706),
     (
@@ -375,7 +378,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_755,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_651),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_671),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_095),
 ];
 
@@ -722,14 +725,18 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// is **6 words in `directories.md`**, *the parameters a norm may hold,* in what the
 /// `.yidam/roles/` section says `role.toml` names. 22,041 + 6 is this figure exactly.
 ///
-/// **Raised to 22,218 when bootstrap checked its corpus before the genesis commit and asked the
+/// **Raised to 22,067 when `yidam lint` warned on an edge key outside the edge shape (#2440).**
+/// The delta is **20 words in `GRAPH.md`**: the `edge-key-undeclared` row of the class-contract
+/// table, the same 20 the node and class routes moved by. 22,047 + 20 is this figure exactly.
+///
+/// **Raised to 22,238 when bootstrap checked its corpus before the genesis commit and asked the
 /// settings after the sketch in one message (#2281).** The delta is **171 words in
 /// `skills/bootstrap.md`**: the `graph-check` closing step 4 and the `graph-check` with `lint
 /// --warn` closing step 7, each run only when a binary is on `PATH`; the paragraph that asks the
 /// alignment, seed count, governance and kuten together; and the alignment prompt with its
-/// `none` default. 22,047 + 171 is this figure exactly. The arguments are in
+/// `none` default. 22,067 + 171 is this figure exactly. The arguments are in
 /// `bootstrap.evidence.md` and charged to [`PAIR_FLOOR`].
-const BOOTSTRAP_CEILING: usize = 22_218;
+const BOOTSTRAP_CEILING: usize = 22_238;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

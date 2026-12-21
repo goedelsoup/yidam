@@ -52,8 +52,11 @@ use crate::universal::Universal;
 pub(crate) mod diff;
 mod judge;
 pub(crate) mod land;
+pub(crate) mod maps;
 mod measure;
 mod reduct;
+
+pub(crate) use maps::{translate, Direction, Maps, RelBinding, Translation};
 
 #[derive(Debug, Subcommand)]
 pub enum IntersectCommand {
@@ -266,27 +269,24 @@ struct LayerDecl {
     role: String,
     /// Role class → the subject classes under it.
     #[serde(default)]
-    classes: BTreeMap<String, Vec<String>>,
+    classes: maps::ClassMap,
     /// Role class → subject class → role property → subject property.
     #[serde(default)]
-    properties: BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>>,
+    properties: maps::PropertyMap,
     /// Role relationship → the subject relationship, and which way it is written.
     #[serde(default)]
-    relationships: BTreeMap<String, RelBinding>,
+    relationships: maps::RelationshipMap,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RelBinding {
-    relationship: String,
-    direction: Direction,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Direction {
-    Same,
-    Reversed,
+impl LayerDecl {
+    /// The layer's three maps, as written.
+    fn maps(&self) -> Maps {
+        Maps {
+            classes: self.classes.clone(),
+            properties: self.properties.clone(),
+            relationships: self.relationships.clone(),
+        }
+    }
 }
 
 // ── a corpus, opened ──────────────────────────────────────────────────────────
@@ -1087,34 +1087,16 @@ fn strip_yml(id: String) -> String {
 struct Layer {
     /// The layer's name: its `name`, or its corpus.
     name: String,
-    classes: BTreeMap<String, Vec<String>>,
-    properties: BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>>,
-    relationships: BTreeMap<String, RelBinding>,
+    maps: Maps,
 }
 
 impl Layer {
-    fn subject_classes(&self, role_class: &str) -> &[String] {
-        self.classes
-            .get(role_class)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-    }
-
-    fn property(&self, role_class: &str, subject_class: &str, role_prop: &str) -> Option<&str> {
-        self.properties
-            .get(role_class)?
-            .get(subject_class)?
-            .get(role_prop)
-            .map(String::as_str)
-    }
-
     /// The layer a role's fixtures are read through: every role class bound to itself, every
     /// property to itself, every relationship to itself the same way round. A fixture is
     /// written in the role's vocabulary, so this is the binding it already is, and it lets
     /// one [`reduct::build`] serve `check` on fixtures and `run` on a subject.
     fn identity(role: &RoleFile) -> Self {
-        Self {
-            name: ".".to_string(),
+        let maps = Maps {
             classes: role
                 .classes
                 .keys()
@@ -1145,15 +1127,11 @@ impl Layer {
                     )
                 })
                 .collect(),
+        };
+        Self {
+            name: ".".to_string(),
+            maps,
         }
-    }
-
-    /// The role class a subject class sits under, if any.
-    fn role_class_of(&self, subject_class: &str) -> Option<&str> {
-        self.classes
-            .iter()
-            .find(|(_, v)| v.iter().any(|s| s == subject_class))
-            .map(|(k, _)| k.as_str())
     }
 }
 
@@ -1333,122 +1311,9 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
     }
 
     Ok(Layer {
+        maps: decl.maps(),
         name: decl.name.unwrap_or(decl.corpus),
-        classes: decl.classes,
-        properties: decl.properties,
-        relationships: decl.relationships,
     })
-}
-
-// ── translation ───────────────────────────────────────────────────────────────
-
-enum Translation {
-    /// The role terms with no binding at all. Nothing is evaluated.
-    Unaligned(Vec<String>),
-    Translated {
-        queries: Vec<lang::Query>,
-        /// Subject classes a predicate could not be put to.
-        unasked: BTreeSet<String>,
-    },
-}
-
-/// `selects`, in the subject's names: one query per combination of subject classes.
-fn translate(query: &lang::Query, layer: &Layer) -> Translation {
-    let mut unbound: Vec<String> = Vec::new();
-    for step in &query.steps {
-        if layer.subject_classes(&step.class).is_empty() && !unbound.contains(&step.class) {
-            unbound.push(step.class.clone());
-        }
-    }
-    for hop in &query.hops {
-        if !layer.relationships.contains_key(&hop.relationship)
-            && !unbound.contains(&hop.relationship)
-        {
-            unbound.push(hop.relationship.clone());
-        }
-    }
-    if !unbound.is_empty() {
-        return Translation::Unaligned(unbound);
-    }
-
-    let mut combinations: Vec<Vec<&String>> = vec![Vec::new()];
-    for step in &query.steps {
-        combinations = combinations
-            .into_iter()
-            .flat_map(|c| {
-                layer.subject_classes(&step.class).iter().map(move |s| {
-                    let mut c = c.clone();
-                    c.push(s);
-                    c
-                })
-            })
-            .collect();
-    }
-
-    let hops: Vec<lang::Hop> = query
-        .hops
-        .iter()
-        .filter_map(|h| {
-            let b = layer.relationships.get(&h.relationship)?;
-            Some(lang::Hop {
-                relationship: b.relationship.clone(),
-                direction: match (b.direction, h.direction) {
-                    (Direction::Same, d) => d,
-                    (Direction::Reversed, lang::Dir::Out) => lang::Dir::In,
-                    (Direction::Reversed, lang::Dir::In) => lang::Dir::Out,
-                },
-            })
-        })
-        .collect();
-
-    let mut queries = Vec::new();
-    let mut unasked = BTreeSet::new();
-    'combination: for combination in combinations {
-        let mut steps = Vec::new();
-        for (step, subject_class) in query.steps.iter().zip(&combination) {
-            let mut filter = Vec::new();
-            for pred in &step.filter {
-                // A degree predicate names a relationship, so it is bound the way a hop is:
-                // through the layer's relationships, direction and all (#2298).
-                if let Some(direction) = pred.degree {
-                    let Some(b) = layer.relationships.get(&pred.prop) else {
-                        unasked.insert((*subject_class).clone());
-                        continue 'combination;
-                    };
-                    filter.push(lang::Pred {
-                        prop: b.relationship.clone(),
-                        degree: Some(match (b.direction, direction) {
-                            (Direction::Same, d) => d,
-                            (Direction::Reversed, lang::Dir::Out) => lang::Dir::In,
-                            (Direction::Reversed, lang::Dir::In) => lang::Dir::Out,
-                        }),
-                        ..pred.clone()
-                    });
-                    continue;
-                }
-                match layer.property(&step.class, subject_class, &pred.prop) {
-                    Some(prop) => filter.push(lang::Pred {
-                        prop: prop.to_string(),
-                        ..pred.clone()
-                    }),
-                    None => {
-                        unasked.insert((*subject_class).clone());
-                        continue 'combination;
-                    }
-                }
-            }
-            steps.push(lang::Step {
-                class: (*subject_class).clone(),
-                anchor: None,
-                filter,
-            });
-        }
-        queries.push(lang::Query {
-            steps,
-            hops: hops.clone(),
-        });
-    }
-    Translation::Translated { queries, unasked }
 }
 
 /// A query as it would be written.
@@ -2271,7 +2136,7 @@ fn evaluate_layer(
                 continue;
             }
         };
-        match translate(&query, &layer) {
+        match translate(&query, &layer.maps) {
             Translation::Unaligned(terms) => {
                 unaligned_gaps.push(Gap {
                     kind: "unaligned-norm",
@@ -2377,10 +2242,10 @@ fn evaluate_layer(
                 for id in &selected {
                     let Some(node) = by_id.get(id) else { continue };
                     let sc = class_of(node);
-                    let Some(rc) = layer.role_class_of(&sc) else {
+                    let Some(rc) = layer.maps.role_class_of(&sc) else {
                         continue;
                     };
-                    let Some(bound) = layer.properties.get(rc).and_then(|m| m.get(&sc)) else {
+                    let Some(bound) = layer.maps.properties.get(rc).and_then(|m| m.get(&sc)) else {
                         continue;
                     };
                     for (role_prop, subject_prop) in bound {
@@ -2433,7 +2298,7 @@ fn evaluate_layer(
             .collect()
     };
     for (role_class, decl) in &role.file.classes {
-        let subject_classes = layer.subject_classes(role_class);
+        let subject_classes = layer.maps.subject_classes(role_class);
         if subject_classes.is_empty() {
             gaps.push(Gap {
                 kind: "unbound-term",
@@ -2447,7 +2312,7 @@ fn evaluate_layer(
         }
         for sc in subject_classes {
             for role_prop in decl.properties.keys() {
-                if layer.property(role_class, sc, role_prop).is_none() {
+                if layer.maps.property(role_class, sc, role_prop).is_none() {
                     gaps.push(Gap {
                         kind: "unbound-term",
                         layer: layer.name.clone(),
@@ -2468,7 +2333,7 @@ fn evaluate_layer(
         }
     }
     for role_rel in role.file.relationships.keys() {
-        if !layer.relationships.contains_key(role_rel) {
+        if !layer.maps.relationships.contains_key(role_rel) {
             gaps.push(Gap {
                 kind: "unbound-term",
                 layer: layer.name.clone(),
@@ -2494,7 +2359,7 @@ fn evaluate_layer(
     subject_classes.sort();
     subject_classes.dedup();
     for sc in subject_classes {
-        if layer.role_class_of(sc).is_none() {
+        if layer.maps.role_class_of(sc).is_none() {
             gaps.push(Gap {
                 kind: "unbound-subject-class",
                 layer: layer.name.clone(),

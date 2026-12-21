@@ -697,7 +697,7 @@ test('a warning setup is not rendered as a failure, and a failing one is', () =>
       warned: 1,
       checks: [
         ...DOCTOR.checks,
-        { id: 'index', question: 'Is the index built?', verdict: 'warn', detail: 'no index', remedy: 'yidam index-build' },
+        { id: 'index', question: 'Is the index built?', verdict: 'warn', detail: 'no index', remedy: 'yidam index build' },
       ],
     },
   })
@@ -1206,7 +1206,7 @@ test('every view builds from the real binary’s own JSON', async (t) => {
 
   // The provenance layer, from the binary's own JSON. `cited_by` is a field only the real
   // report can prove is spelled and rooted the way this inversion assumes.
-  const catalog = read<CatalogAuditReport>(['catalog-audit'])
+  const catalog = read<CatalogAuditReport>(['catalog', 'audit'])
   const cited = catalog.sources.find((s) => (s.cited_by?.length ?? 0) > 0)
   assert.ok(cited, 'the fixture has a source some node draws on')
   // The type permits absence, because a CLI older than 0.6.0 omits the field. This test
@@ -1307,7 +1307,7 @@ test('every view builds from the real binary’s own JSON', async (t) => {
   const health = healthTree({
     lint: read<LintReport>(['lint']),
     graph: read<GraphCheckReport>(['graph-check']),
-    index: read<IndexStatusReport>(['index-status']),
+    index: read<IndexStatusReport>(['index', 'status']),
     regen: read<RegenReport>(['regen', '--check']),
     doctor: read<DoctorReport>(['doctor']),
   })
@@ -1326,6 +1326,6 @@ test('every view builds from the real binary’s own JSON', async (t) => {
   // stale — and `--check` says so without rewriting the fixture the rest of this test reads.
   assert.equal(find(health, 'health:regen')!.icon, 'warning')
 
-  const line = statusLine(read<StatusReport>(['status']), read<IndexStatusReport>(['index-status']))
+  const line = statusLine(read<StatusReport>(['status']), read<IndexStatusReport>(['index', 'status']))
   assert.match(line!, /^\d+ nodes · \d+ open · no index$/)
 })

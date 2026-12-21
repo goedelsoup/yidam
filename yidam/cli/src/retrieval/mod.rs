@@ -698,7 +698,7 @@ pub(crate) fn load(
 ) -> Result<(Retrieval, Option<String>)> {
     match &model.index {
         // An index is on disk and this build cannot read it. Not `NoIndex`: the repair is
-        // a different one, and telling a user to run `index-build` against an index they
+        // a different one, and telling a user to run `index build` against an index they
         // already have is the kind of advice that costs an afternoon.
         Some(idx) => Ok((Retrieval::NoVectorSupport, indexed_commit(idx))),
         None => Ok((Retrieval::NoIndex, None)),

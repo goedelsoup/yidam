@@ -40,7 +40,7 @@ use crate::common;
 use crate::common::yidam;
 use std::path::{Path, PathBuf};
 
-use common::journey::Journey;
+use common::journey::{Journey, Scratch};
 use common::{examples, examples_on_disk, path_dependencies, repo_root, tracked_under, Example};
 
 /// The example this repository ships to teach from, and the one two tests below know the
@@ -405,11 +405,18 @@ fn every_example_has_live_open_questions() {
     }
 }
 
-/// The quickstart's central loop, run end to end. If this breaks, the document is lying.
+/// The quickstart's steps 2 and 3, run end to end as the page writes them. If this breaks, the
+/// document is lying.
 ///
 /// Renaming a node by hand severs every edge into it — the failure `information-architecture`
 /// warns about in one line and which nobody believes until they have seen the gate go red.
 /// `yidam rename` is the repair, and it is the reason the warning is survivable.
+///
+/// **Over the corpus `yidam init --example streamflow` writes**, from nothing but the binary,
+/// because that is the command the page gives (#2271). It used to start from a clone of the
+/// template; `walkthrough_transcripts.rs` holds the written corpus equal to the materialised
+/// one, so this reads the same nodes either way. Each line the page quotes as output is
+/// asserted here, and the page is held to carry the command.
 ///
 /// **Deliberately pinned to streamflow, and not generalised over [`examples`] (#448).** This
 /// checks a *document*, not an example: `docs/quickstart.md` names `concept/low-flow` and
@@ -419,48 +426,93 @@ fn every_example_has_live_open_questions() {
 /// A smoke journey (#2139): it ran on every pull request before it was one, and it still does.
 #[test]
 fn journey_smoke_the_quickstart_break_and_fix_loop_behaves_as_documented() {
-    let mut j = Journey::example(STREAMFLOW);
-
-    // The example must start clean.
-    j.ok(&["graph-check"]);
-
-    // Break it exactly the way the quickstart says to.
-    j.act(
-        "rename concept/low-flow.yml to low-flow-statistics.yml by hand",
-        |root| {
-            let corpus = root.join(".yidam/corpus/concept");
-            std::fs::rename(
-                corpus.join("low-flow.yml"),
-                corpus.join("low-flow-statistics.yml"),
-            )
-            .unwrap();
-        },
+    let mut j = Journey::over(
+        Scratch::empty(),
+        "an empty repository, as quickstart step 2 makes",
     );
 
-    // A severed edge must fail the gate, and the failure must name the broken links.
+    let page = std::fs::read_to_string(common::repo_root().join("docs/quickstart.md")).unwrap();
+    j.expect(
+        page.lines()
+            .any(|l| l.trim() == "yidam init --example streamflow"),
+        "docs/quickstart.md writes the example with `yidam init --example streamflow`",
+    );
+
+    j.git(&["init", "-q", "-b", "main"]);
+    j.git(&["config", "user.name", "Quickstart"]);
+    j.git(&["config", "user.email", "quickstart@example.invalid"]);
+    j.ok(&["init", "--example", "streamflow"]);
+    let subject = j.git(&["log", "-1", "--format=%s"]).stdout;
+    j.expect(
+        subject.trim() == "genesis: the streamflow example",
+        "the example is committed under a genesis subject naming it",
+    );
+    let status = j.git(&["status", "--porcelain"]).stdout;
+    j.expect(status.trim().is_empty(), "nothing is left uncommitted");
+
+    // Step 2: read it.
+    let r = j.ok(&["graph-check"]);
+    j.expect(
+        r.stdout
+            .contains("Checked 8 instances across 3 classes — all clean."),
+        "graph-check over the example prints the line the quickstart shows",
+    );
+    let r = j.ok(&["lint"]);
+    j.expect(
+        r.stdout.contains("lint: 0 finding(s), no errors"),
+        "lint over the example prints the line the quickstart shows",
+    );
+    let r = j.ok(&["open-questions"]);
+    j.expect(
+        r.stdout.lines().filter(|l| l.starts_with("- [")).count() == 4
+            && r.stdout
+                .contains("(.yidam/corpus/concept/base-flow-separation.yml)"),
+        "open-questions lists the four the quickstart shows",
+    );
+    j.ok(&["lint", "--commits"]);
+
+    // Step 3: rename a node the obvious way, and the gate stops it.
+    j.act("rename low-flow.yml by hand", |root| {
+        let dir = root.join(".yidam/corpus/concept");
+        std::fs::rename(
+            dir.join("low-flow.yml"),
+            dir.join("low-flow-statistics.yml"),
+        )
+        .unwrap();
+    });
     let r = j.fails(&["graph-check"]);
     j.expect(
-        r.stdout.contains("broken link"),
-        "the failure must name the broken links",
+        r.stdout.contains("5 clean, 3 with issues")
+            && r.stdout.contains("broken link: ./low-flow.yml"),
+        "graph-check names the three edges the hand rename broke",
+    );
+    let r = j.fails(&["lint"]);
+    j.expect(
+        r.said().contains("not in the baseline") && r.said().contains("[dangling-edge]"),
+        "lint says the dangling edges are new",
     );
 
-    // Undo, and do it the supported way.
-    j.act("move it back by hand", |root| {
-        let corpus = root.join(".yidam/corpus/concept");
+    // And the supported repair.
+    j.act("put the file back", |root| {
+        let dir = root.join(".yidam/corpus/concept");
         std::fs::rename(
-            corpus.join("low-flow-statistics.yml"),
-            corpus.join("low-flow.yml"),
+            dir.join("low-flow-statistics.yml"),
+            dir.join("low-flow.yml"),
         )
         .unwrap();
     });
     let r = j.ok(&["rename", "concept/low-flow", "concept/low-flow-statistics"]);
     j.expect(
-        r.stdout.contains("link(s) rewritten"),
-        "rename must report the edges it repaired",
+        r.stdout
+            .contains("3 inbound link(s) rewritten across 3 file(s)"),
+        "rename rewrites the three inbound links",
     );
-
-    // The gate must pass again after rename.
-    j.ok(&["graph-check"]);
+    let r = j.ok(&["graph-check"]);
+    j.expect(
+        r.stdout
+            .contains("Checked 8 instances across 3 classes — all clean."),
+        "the gate passes again after the rename",
+    );
 }
 
 /// A catalog rename repairs the `target:` edges that name the entry (#1692).

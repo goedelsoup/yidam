@@ -2290,7 +2290,7 @@ the report to one class, and the totals with it.
 
 | Command | What it does |
 |---|---|
-| `init` * | Write the smallest runnable corpus into the repository you are standing in. `--class` (repeatable) |
+| `init` * | Write the smallest runnable corpus into the repository you are standing in. `--class` (repeatable), or `--example <name>` for a worked corpus, committed |
 | `clone <target>` * | Copy the template into a new directory and `git init` it. Target must not exist |
 | `overlay <target>` * | Add yidam infrastructure to an existing git repo. `--backfill`, `--backfill-ref` |
 | `backfill` * | Write a decision record for each epistemic commit in history. `--since` |
@@ -2315,6 +2315,12 @@ you know the domain.
 It refuses a tree that already holds a `.yidam/`, the way `clone` and `overlay` do. To add a
 class to a corpus that exists, write its `.ont.yml` beside the others.
 [first-corpus-by-hand.md](first-corpus-by-hand.md) explains the shape `init` writes.
+
+`init --example <name>` writes one of the worked corpora under `examples/` instead. The binary
+carries them, so no clone of the template is needed (#2271). It needs a repository with no
+commits, and it commits the corpus, because an example's domain is known. An example with a
+`history.toml` gets that history, dates included. The rest get one `genesis:` commit. Only the
+example's own files are staged. An unknown name is refused with the names the binary carries.
 
 `clone` copies everything except the top-level paths `NOT_INHERITED` names in `cmd/clone.rs`.
 Two of them are `docs/` and `examples/`. The documentation here describes yidam itself. An example
