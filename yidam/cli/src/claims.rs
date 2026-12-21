@@ -971,9 +971,16 @@ pub(crate) fn edge_statement(link: &crate::parse::CorpusLink) -> String {
 /// standing written there means nothing. `edge-verified-unsourced` fires on a structural edge
 /// for the same reason — an edge that wrote a tag opted in by writing it.
 pub fn edge_claims(text: &str) -> Vec<ServedClaim> {
-    let inst = crate::parse::parse_instance(text);
+    edge_claims_of(&crate::parse::parse_instance(text))
+}
+
+/// [`edge_claims`] of a node already parsed, for a reader that holds the instance anyway.
+///
+/// The history replay parses each revision once and asks several things of it (#2255). A
+/// second parse here was a fifth of the questions clock.
+pub fn edge_claims_of(inst: &crate::parse::CorpusInstance) -> Vec<ServedClaim> {
     let mut out = Vec::new();
-    for (i, link) in inst.links.unwrap_or_default().iter().enumerate() {
+    for (i, link) in inst.links.iter().flatten().enumerate() {
         for spelling in link_tag_spellings(link.claim_tag.as_ref()) {
             let Some(parsed) = parse_tag(&spelling) else {
                 continue;
@@ -2065,11 +2072,45 @@ impl Terminal {
 /// entries by node path, so the age it reads must hold exactly while one of them does. An
 /// age read off [`has_open_claim`] would count the commits a node spent wholly terminal, and
 /// an edge question would have no age at all.
-pub fn owes(label: &str, text: &str, fields: &[String]) -> bool {
+///
+/// `inst` is `text` as [`crate::parse::parse_instance`] reads it. The caller parsed it already
+/// and the edges are read from it rather than from a second parse.
+pub fn owes(
+    label: &str,
+    text: &str,
+    inst: &crate::parse::CorpusInstance,
+    fields: &[String],
+) -> bool {
+    if !could_owe(label, text) {
+        return false;
+    }
     open_claim_state(&open_claims(label, text, fields)) == OpenClaimState::Open
-        || edge_claims(text)
+        || edge_claims_of(inst)
             .iter()
             .any(|c| c.standing == "open" && c.unanswerable.is_none())
+}
+
+/// Whether [`owes`] could be true of this text at all. False only where it cannot be.
+///
+/// The questions clock asks [`owes`] of every revision of every node in history, and most
+/// of them hold no question (#2255). Every route to an owed entry needs one of four things,
+/// so a text with none of them is answered without reading it:
+///
+/// - **A `?` label.** [`is_question_node`], the one arm that reads no standing.
+/// - **The word `open`.** Every standing is matched as written and in lower case: a prose
+///   tag by [`OPEN`] and [`detail_tags`], a declared value or an edge's `claim_tag` by
+///   [`parse_tag`], which tests [`STANDING_WORDS`] by prefix, and a finding by its
+///   `standing:`. YAML folds a line break into a space, so a plain or block scalar cannot
+///   join `op` and `en` into the word.
+/// - **The word `yidam`.** A finding with no `standing:` is open by default, so a `yidam:`
+///   block can owe a question without spelling the word.
+/// - **A backslash.** A double-quoted scalar can spell either word by escape (`"\x6fpen"`)
+///   or join a line without a space. Such a text is read in full.
+fn could_owe(label: &str, text: &str) -> bool {
+    is_question_node(label)
+        || text.contains("open")
+        || text.contains("yidam")
+        || text.contains('\\')
 }
 
 /// Whether the node **is** a question the corpus has not closed, rather than a node that
@@ -3905,5 +3946,57 @@ links:
             0
         );
         assert_eq!(count_in_edges("class: [unterminated\n").total(), 0);
+    }
+
+    /// `owes` without its shortcut: the predicate as it read before #2255.
+    fn owes_in_full(label: &str, text: &str, fields: &[String]) -> bool {
+        open_claim_state(&open_claims(label, text, fields)) == OpenClaimState::Open
+            || edge_claims(text)
+                .iter()
+                .any(|c| c.standing == "open" && c.unanswerable.is_none())
+    }
+
+    /// The shortcut in [`owes`] skips only texts the full reading finds owe nothing.
+    ///
+    /// Each case is a route to an owed question that does or does not spell `open`, and
+    /// the escaped and the defaulted ones are the routes a word scan alone would miss.
+    #[test]
+    fn owes_skips_reading_only_a_text_that_cannot_owe() {
+        let fields = vec!["claim_tag".to_string()];
+        let cases: &[(&str, bool)] = &[
+            ("label: A\ndescription: settled `[verified]`\n", false),
+            (
+                "label: A\ndescription: an opened matter, `[verified]`\n",
+                false,
+            ),
+            (
+                "label: A\ndescription: whether it holds is `[open]`\n",
+                true,
+            ),
+            ("label: A\nproperties:\n  claim_tag: open\n", true),
+            // `\x6f` is `o`: the parse reads `open` where the text never spells it.
+            ("label: A\nproperties:\n  claim_tag: \"\\x6fpen\"\n", true),
+            ("label: A\nproperties:\n  claim_tag: \"[\\x6fpen]\"\n", true),
+            // A finding is open unless it says otherwise.
+            (
+                "label: A\nyidam:\n  findings:\n    - id: abc\n      check: x\n      detail: y\n",
+                true,
+            ),
+            ("label: '?does it hold'\n", true),
+            (
+                "label: A\nlinks:\n  - target: b.yml\n    relationship: r\n    claim_tag: open\n",
+                true,
+            ),
+        ];
+        for (text, owed) in cases {
+            let inst = crate::parse::parse_instance(text);
+            let label = inst.label.clone().unwrap_or_default();
+            assert_eq!(
+                owes_in_full(&label, text, &fields),
+                *owed,
+                "full reading of {text:?}"
+            );
+            assert_eq!(owes(&label, text, &inst, &fields), *owed, "{text:?}");
+        }
     }
 }
