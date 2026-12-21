@@ -214,6 +214,12 @@ pub fn parse_reporting(text: &str) -> (Vec<Finding>, Option<String>) {
         return (Vec::new(), None);
     };
     let yaml = &text[r.start..r.end];
+    // A block needs its key, and the key is spelled out unless a double-quoted key escapes
+    // it. A text with neither holds no block to read or to report, so it is not parsed: the
+    // questions clock asks this of every revision in history (#2255).
+    if !yaml.contains(CONTAINER) && !yaml.contains('\\') {
+        return (Vec::new(), None);
+    }
     match yidam_core::yaml::from_str::<Document>(yaml) {
         Ok(doc) => (doc.yidam.map(|c| c.findings).unwrap_or_default(), None),
         Err(e) => (Vec::new(), declares_container(yaml).then(|| e.to_string())),
@@ -773,5 +779,17 @@ mod tests {
     fn the_mask_reads_an_unclosed_header_as_yaml() {
         let text = "---\nname: a\nyidam:\n  findings:\n    - detail: '[verified]'\n";
         assert!(!mask(text).contains("[verified]"));
+    }
+
+    /// A text that never spells the container key is read as having no block, and one that
+    /// spells it only by escape is still read (#2255).
+    #[test]
+    fn a_block_is_found_by_its_key_or_by_an_escape() {
+        assert_eq!(parse_reporting("label: a\nopen: 1\n"), (Vec::new(), None));
+        let escaped = "label: a\n\"yid\\x61m\":\n  findings:\n    - id: abc\n      check: x\n      detail: y\n";
+        let (found, error) = parse_reporting(escaped);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].standing, "open");
+        assert_eq!(error, None);
     }
 }

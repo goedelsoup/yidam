@@ -81,17 +81,14 @@ fn targets_of(links: &[(String, String)]) -> HashSet<String> {
 /// The target is resolved as [`targets_of`] describes. A link that names no relationship
 /// carries an empty one, which is how the live corpus reads it. A link with no `target:` is
 /// dropped, as [`crate::corpus::Edges::build`] drops it.
-fn links_of(path: &str, content: &str) -> Vec<(String, String)> {
-    let inst: crate::parse::CorpusInstance = match yidam_core::yaml::from_str(content) {
-        Ok(i) => i,
-        // A revision that does not parse contributes no edges. It was committed and the
-        // corpus survived it; refusing to replay the history because one blob is malformed
-        // would lose every date after it.
-        Err(_) => return Vec::new(),
-    };
+///
+/// A revision that does not parse is the default instance and contributes no edges. It was
+/// committed and the corpus survived it; refusing to replay the history because one blob is
+/// malformed would lose every date after it.
+fn links_of(path: &str, inst: &crate::parse::CorpusInstance) -> Vec<(String, String)> {
     inst.links
-        .unwrap_or_default()
         .iter()
+        .flatten()
         .filter_map(|l| {
             let target = l.target.as_ref()?;
             Some((
@@ -339,11 +336,25 @@ pub(crate) struct Frame<'a> {
     /// [`open_question_age`] asks a question of the *text* — a `[open]` tag in prose — that
     /// no reduction of the edges can answer.
     pub text: &'a HashMap<String, &'a str>,
+    /// Every instance node present, as [`crate::parse::parse_instance`] read it at this commit.
+    ///
+    /// The one parse of each revision (#2255). The edges above come from it, and a fold that
+    /// asks about a node's label, class or `moved-from:` reads it here rather than parsing
+    /// the text again.
+    pub instances: &'a HashMap<String, crate::parse::CorpusInstance>,
     /// The instance nodes this commit wrote: added, or given new content.
     ///
     /// A fold that asks something of a node's text need not ask again while the text stands,
     /// and without this it cannot tell. A deleted node is not here. It is absent from `text`.
     pub changed: &'a HashSet<&'a str>,
+    /// The instance nodes this commit deleted. Each was in the previous frame's `text`,
+    /// unless it entered the tree by a commit the walk does not see, such as a merge.
+    pub removed: &'a HashSet<&'a str>,
+    /// Whether this commit wrote or deleted a class file.
+    ///
+    /// The fields below that are read off the ontology are carried from the previous frame
+    /// when it is false, and so is anything a fold derived from them.
+    pub ontology_changed: bool,
     /// Which properties carried an evidence tag **at this commit**, not today.
     ///
     /// A class that grew a `type: claim` property last month did not make last year's
@@ -352,8 +363,12 @@ pub(crate) struct Frame<'a> {
     /// frame from the class blobs, through the same parser
     /// [`crate::claims::ClaimFields::load`] uses.
     pub claim_fields: &'a crate::claims::ClaimFields,
-    /// Every node something points at.
-    pub cited: HashSet<&'a String>,
+    /// Every node something points at, and how many nodes do.
+    ///
+    /// Kept as a count and updated by each commit's edges, where it was the union of every
+    /// node's targets rebuilt per frame: a fifth of the questions clock, which never reads it
+    /// (#2255). A node no longer pointed at leaves the map, so `contains_key` is "cited".
+    pub cited: &'a HashMap<String, usize>,
     /// Classes that declare no inbound edge, whose instances are orphans by design.
     pub source_classes: &'a HashSet<String>,
     /// What each class declares about being pointed at, for the classes that say anything.
@@ -367,7 +382,7 @@ impl Frame<'_> {
     /// Nodes nothing points at, excluding those the ontology says nothing should.
     pub fn orphans(&self) -> impl Iterator<Item = &String> {
         self.out.keys().filter(move |n| {
-            !self.cited.contains(*n) && !self.source_classes.contains(&class_of(n))
+            !self.cited.contains_key(*n) && !self.source_classes.contains(&class_of(n))
         })
     }
 }
@@ -404,6 +419,19 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
     let mut text: HashMap<String, &str> = HashMap::new();
     // And their links with the relationship kept; `out` is this with it dropped.
     let mut links: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    // And the parse those came from, kept for the folds.
+    let mut instances: HashMap<String, crate::parse::CorpusInstance> = HashMap::new();
+    // How many live nodes point at each target: `out` inverted, and kept in step with it.
+    let mut cited: HashMap<String, usize> = HashMap::new();
+    let cite = |cited: &mut HashMap<String, usize>, targets: &HashSet<String>, by: isize| {
+        for t in targets {
+            let n = cited.entry(t.clone()).or_default();
+            *n = n.saturating_add_signed(by);
+            if *n == 0 {
+                cited.remove(t);
+            }
+        }
+    };
     // The ontology as it stands, class by class, keyed by the `.ont.yml` stem — which is
     // what an instance's class resolves to, live and here.
     //
@@ -423,27 +451,46 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
     // described by two readers that the live corpus had replaced with one. `Class::parse` is
     // the live parse, given a blob instead of a file.
     let mut classes: BTreeMap<String, crate::corpus::Class> = BTreeMap::new();
+    // What the frames read off `classes`, derived again only in a frame that changed it.
+    let mut ontology: Option<(
+        HashSet<String>,
+        HashMap<String, Expectation>,
+        crate::claims::ClaimFields,
+    )> = None;
 
     for c in &commits {
         let mut touched = false;
+        let mut ontology_changed = false;
         let mut changed: HashSet<&str> = HashSet::new();
+        let mut removed: HashSet<&str> = HashSet::new();
         for ch in &c.changes {
             let content = || blobs.get(&ch.blob).map(String::as_str).unwrap_or("");
             if is_instance(&ch.path) {
                 touched = true;
                 if ch.status == b'D' {
-                    out.remove(&ch.path);
+                    if let Some(was) = out.remove(&ch.path) {
+                        cite(&mut cited, &was, -1);
+                    }
                     text.remove(&ch.path);
                     links.remove(&ch.path);
+                    instances.remove(&ch.path);
+                    removed.insert(&ch.path);
                 } else {
-                    let written = links_of(&ch.path, content());
-                    out.insert(ch.path.clone(), targets_of(&written));
+                    let inst = crate::parse::parse_instance(content());
+                    let written = links_of(&ch.path, &inst);
+                    let targets = targets_of(&written);
+                    cite(&mut cited, &targets, 1);
+                    if let Some(was) = out.insert(ch.path.clone(), targets) {
+                        cite(&mut cited, &was, -1);
+                    }
                     links.insert(ch.path.clone(), written);
                     text.insert(ch.path.clone(), content());
+                    instances.insert(ch.path.clone(), inst);
                     changed.insert(&ch.path);
                 }
             } else if is_class(&ch.path) {
                 touched = true;
+                ontology_changed = true;
                 // The stem, from the one place that derives it — the same answer
                 // `Class::parse` gives the record inserted just below (#1116).
                 let name = crate::corpus::Class::name_of(&ch.path);
@@ -463,19 +510,26 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
         if !touched {
             continue;
         }
-        let cited: HashSet<&String> = out.values().flatten().collect();
-        // Derived per frame rather than maintained incrementally: one class's edit can
-        // change another class's exemption, so there is nothing to update in place.
-        let view: Vec<crate::corpus::EdgeView<'_>> = classes
-            .iter()
-            .map(|(name, c)| crate::corpus::EdgeView {
-                name,
-                edges: &c.edges,
-            })
-            .collect();
-        let source_classes = crate::corpus::source_classes(&view);
-        let expectations = expectations_of(&view);
-        let claim_fields = crate::claims::ClaimFields::from_classes(classes.values());
+        // Derived whole rather than maintained incrementally: one class's edit can change
+        // another class's exemption, so there is nothing to update in place. But only when a
+        // class changed, which few commits do.
+        if ontology_changed || ontology.is_none() {
+            let view: Vec<crate::corpus::EdgeView<'_>> = classes
+                .iter()
+                .map(|(name, c)| crate::corpus::EdgeView {
+                    name,
+                    edges: &c.edges,
+                })
+                .collect();
+            ontology = Some((
+                crate::corpus::source_classes(&view),
+                expectations_of(&view),
+                crate::claims::ClaimFields::from_classes(classes.values()),
+            ));
+        }
+        let Some((source_classes, expectations, claim_fields)) = &ontology else {
+            continue;
+        };
         frame(Frame {
             sha: &c.sha,
             ts: c.ts,
@@ -483,11 +537,14 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
             links: &links,
             classes: &classes,
             text: &text,
+            instances: &instances,
             changed: &changed,
-            claim_fields: &claim_fields,
-            cited,
-            source_classes: &source_classes,
-            expectations: &expectations,
+            removed: &removed,
+            ontology_changed,
+            claim_fields,
+            cited: &cited,
+            source_classes,
+            expectations,
         });
     }
 }
@@ -547,7 +604,7 @@ pub struct Age {
 /// later orphaned dates from the commit that removed the last edge into it, which is the
 /// distinction node age cannot draw.
 pub fn uncited_age(root: &Path) -> HashMap<String, Age> {
-    age_while(root, |f, node, _| !f.cited.contains(node))
+    age_while(root, |f, node, _| !f.cited.contains_key(node), |_| true)
 }
 
 /// Whether a node's content at one commit owes an open question.
@@ -569,21 +626,24 @@ pub fn uncited_age(root: &Path) -> HashMap<String, Age> {
 ///
 /// The answer comes back with what it was read against, so [`open_question_age`] can tell
 /// when it still stands.
-fn read_open(path: &str, content: &str, fields: &crate::claims::ClaimFields) -> Standing {
+fn read_open(
+    path: &str,
+    content: &str,
+    inst: &crate::parse::CorpusInstance,
+    fields: &crate::claims::ClaimFields,
+) -> Standing {
     #[cfg(test)]
     READS.with(|n| n.set(n.get() + 1));
-    let (inst, _malformed): (crate::parse::CorpusInstance, _) =
-        crate::corpus::parse_or_default(content);
-    let label = inst.label.unwrap_or_default();
+    let label = inst.label.as_deref().unwrap_or_default();
     // The node's declared class, then its directory. `ClaimFields` is keyed by the
     // `<class>.ont.yml` stem (#1116) and `class_of` reads the directory, which is the same
     // name; the declared field is tried first because that is the lookup `status` and
     // `open-questions` make, and asking differently here would date a condition those
     // reports do not agree is holding. The fallback is this reader's own: a historical node
     // that named no class still lived in a class directory.
-    let class = inst.class.unwrap_or_else(|| class_of(path));
+    let class = inst.class.clone().unwrap_or_else(|| class_of(path));
     let fields = fields.for_class(&class).to_vec();
-    let open = crate::claims::owes(&label, content, &fields);
+    let open = crate::claims::owes(label, content, inst, &fields);
     Standing {
         class,
         fields,
@@ -638,29 +698,46 @@ struct Standing {
 /// The fields are compared per class, not the ontology as a whole. Most `.ont.yml` commits
 /// leave every class's claim fields as they were, and each would otherwise cost a full
 /// re-read of the corpus.
+///
+/// **Asked per frame only of what could have changed** (#2255). With the answer carried, a
+/// node the commit did not write gives the answer it gave last frame unless a class changed,
+/// so [`age_while`] asks only the written nodes in any other frame. A read parses nothing:
+/// the replay's one parse of the revision is handed to it, and [`crate::claims::owes`]
+/// answers a text that cannot hold a question without reading it.
 pub fn open_question_age(root: &Path) -> HashMap<String, Age> {
     let mut standing: HashMap<String, Standing> = HashMap::new();
-    age_while(root, |f, node, content| {
-        if !f.changed.contains(node.as_str()) {
-            if let Some(s) = standing.get(node) {
-                if f.claim_fields.for_class(&s.class) == s.fields.as_slice() {
-                    return s.open;
+    age_while(
+        root,
+        |f, node, content| {
+            if !f.changed.contains(node) {
+                if let Some(s) = standing.get(node) {
+                    if f.claim_fields.for_class(&s.class) == s.fields.as_slice() {
+                        return s.open;
+                    }
                 }
             }
-        }
-        let read = read_open(node, content, f.claim_fields);
-        let open = read.open;
-        standing.insert(node.clone(), read);
-        open
-    })
+            let parsed;
+            let inst = match f.instances.get(node) {
+                Some(inst) => inst,
+                None => {
+                    parsed = crate::parse::parse_instance(content);
+                    &parsed
+                }
+            };
+            let read = read_open(node, content, inst, f.claim_fields);
+            let open = read.open;
+            standing.insert(node.to_string(), read);
+            open
+        },
+        |f| f.ontology_changed,
+    )
 }
 
 /// The node a path's content says it continues, resolved as a `target:` is.
 ///
 /// `yidam rename` writes it. Read from `extra` rather than a field of its own, because
-/// nothing but this fold reads it.
-fn moved_from(path: &str, content: &str) -> Option<String> {
-    let inst: crate::parse::CorpusInstance = yidam_core::yaml::from_str(content).ok()?;
+/// nothing but this fold reads it. A revision that did not parse declares nothing.
+fn moved_from(path: &str, inst: &crate::parse::CorpusInstance) -> Option<String> {
     let from = inst.extra.get("moved-from")?.as_str()?;
     Some(crate::paths::slash(&resolve_target(Path::new(path), from)))
 }
@@ -683,9 +760,15 @@ fn moved_from(path: &str, content: &str) -> Option<String> {
 /// **Only on arrival.** The declaration is read in the frame where a path first appears.
 /// A `moved-from:` left in the file after that says where the node came from and nothing
 /// more, so a later node that reuses the old path is not mistaken for it.
+///
+/// **`holds` is asked of the nodes the commit wrote, and of every node when `ask_all` says
+/// so.** After a frame, a present node has an entry exactly when the condition held of it,
+/// so a node whose answer has not changed needs nothing done. A fold whose answer can change
+/// for a node no commit touched, as a citation can, passes `|_| true` (#2255).
 fn age_while(
     root: &Path,
-    mut holds: impl FnMut(&Frame<'_>, &String, &str) -> bool,
+    mut holds: impl FnMut(&Frame<'_>, &str, &str) -> bool,
+    mut ask_all: impl FnMut(&Frame<'_>) -> bool,
 ) -> HashMap<String, Age> {
     // Value is (sha, ts, index of the frame at which the condition began). The index becomes
     // a count once the walk is over and the total is known; it cannot be a count while the
@@ -697,33 +780,50 @@ fn age_while(
     let mut frames = 0usize;
     replay(root, |f| {
         // Departures first, so an arrival in the same commit finds the entry it continues.
-        for gone in present.iter().filter(|n| !f.text.contains_key(*n)) {
-            if let Some(entry) = since.remove(gone) {
-                departed.insert(gone.clone(), entry);
+        for gone in f.removed {
+            if present.remove(*gone) {
+                if let Some(entry) = since.remove(*gone) {
+                    departed.insert(gone.to_string(), entry);
+                }
             }
         }
-        for (node, content) in f.text {
-            if present.contains(node) {
+        // An arrival is a path this commit wrote that the last frame did not hold.
+        for node in f.changed {
+            if present.contains(*node) {
                 continue;
             }
-            let Some(from) = moved_from(node, content).filter(|p| !f.text.contains_key(p)) else {
+            present.insert(node.to_string());
+            let Some(from) = f
+                .instances
+                .get(*node)
+                .and_then(|inst| moved_from(node, inst))
+                .filter(|p| !f.text.contains_key(p))
+            else {
                 continue;
             };
             if let Some(entry) = departed.remove(&from) {
-                since.insert(node.clone(), entry);
+                since.insert(node.to_string(), entry);
             }
         }
-        for (node, content) in f.text {
+        let asked: Vec<(&str, &str)> = if ask_all(&f) {
+            f.text.iter().map(|(n, c)| (n.as_str(), *c)).collect()
+        } else {
+            f.changed
+                .iter()
+                .filter_map(|n| f.text.get_key_value(*n))
+                .map(|(n, c)| (n.as_str(), *c))
+                .collect()
+        };
+        for (node, content) in asked {
             if holds(&f, node, content) {
                 // Keep the earliest commit at which the condition held.
-                since
-                    .entry(node.clone())
-                    .or_insert((f.sha.to_string(), f.ts, frames));
+                if !since.contains_key(node) {
+                    since.insert(node.to_string(), (f.sha.to_string(), f.ts, frames));
+                }
             } else {
                 since.remove(node);
             }
         }
-        present = f.text.keys().cloned().collect();
         frames += 1;
     });
     since
@@ -767,7 +867,9 @@ mod tests {
     fn targets_resolve_relative_to_the_declaring_node() {
         let t = targets_of(&links_of(
             ".yidam/corpus/person/mick.yml",
-            "class: person\nlinks:\n  - target: ../band/napalm.yml\n  - target: ../person.ont.yml\n",
+            &crate::parse::parse_instance(
+                "class: person\nlinks:\n  - target: ../band/napalm.yml\n  - target: ../person.ont.yml\n",
+            ),
         ));
         assert!(t.contains(".yidam/corpus/band/napalm.yml"), "{t:?}");
         assert!(t.contains(".yidam/corpus/person.ont.yml"), "{t:?}");
@@ -775,7 +877,8 @@ mod tests {
 
     #[test]
     fn an_unparseable_revision_contributes_no_edges() {
-        assert!(links_of(".yidam/corpus/a/b.yml", "\tnot: [valid").is_empty());
+        let inst = crate::parse::parse_instance("\tnot: [valid");
+        assert!(links_of(".yidam/corpus/a/b.yml", &inst).is_empty());
     }
 
     // ── the replay ────────────────────────────────────────────────────────────
@@ -1716,5 +1819,323 @@ mod tests {
 
     fn rev_parse(dir: &Path, rev: &str) -> String {
         crate::git::fixture::git_out(dir, &["rev-parse", rev])
+    }
+
+    /// The fold as it stood before #2255, kept as the answer the fast one is held to.
+    ///
+    /// Every live node is asked in every frame, each reader parses the text for itself, and
+    /// nothing is carried from one frame to the next. Slow, and plainly the definition.
+    fn reference_age(
+        root: &Path,
+        mut holds: impl FnMut(&Frame<'_>, &String, &str) -> bool,
+    ) -> HashMap<String, Age> {
+        fn moved_from_text(path: &str, content: &str) -> Option<String> {
+            let inst: crate::parse::CorpusInstance = yidam_core::yaml::from_str(content).ok()?;
+            let from = inst.extra.get("moved-from")?.as_str()?;
+            Some(crate::paths::slash(&resolve_target(Path::new(path), from)))
+        }
+        let mut since: HashMap<String, (String, i64, usize)> = HashMap::new();
+        let mut departed: HashMap<String, (String, i64, usize)> = HashMap::new();
+        let mut present: HashSet<String> = HashSet::new();
+        let mut frames = 0usize;
+        replay(root, |f| {
+            for gone in present.iter().filter(|n| !f.text.contains_key(*n)) {
+                if let Some(entry) = since.remove(gone) {
+                    departed.insert(gone.clone(), entry);
+                }
+            }
+            for (node, content) in f.text {
+                if present.contains(node) {
+                    continue;
+                }
+                let Some(from) = moved_from_text(node, content).filter(|p| !f.text.contains_key(p))
+                else {
+                    continue;
+                };
+                if let Some(entry) = departed.remove(&from) {
+                    since.insert(node.clone(), entry);
+                }
+            }
+            for (node, content) in f.text {
+                if holds(&f, node, content) {
+                    since
+                        .entry(node.clone())
+                        .or_insert((f.sha.to_string(), f.ts, frames));
+                } else {
+                    since.remove(node);
+                }
+            }
+            present = f.text.keys().cloned().collect();
+            frames += 1;
+        });
+        since
+            .into_iter()
+            .map(|(node, (sha, ts, first))| {
+                let commits = frames - first;
+                (node, Age { sha, ts, commits })
+            })
+            .collect()
+    }
+
+    /// [`open_question_age`] by [`reference_age`]: the whole predicate, read from the text
+    /// in every frame, with no shortcut for a text that cannot owe.
+    fn reference_open_question_age(root: &Path) -> HashMap<String, Age> {
+        reference_age(root, |f, node, content| {
+            let (inst, _): (crate::parse::CorpusInstance, _) =
+                crate::corpus::parse_or_default(content);
+            let label = inst.label.unwrap_or_default();
+            let class = inst.class.unwrap_or_else(|| class_of(node));
+            let fields = f.claim_fields.for_class(&class);
+            crate::claims::open_claim_state(&crate::claims::open_claims(&label, content, fields))
+                == crate::claims::OpenClaimState::Open
+                || crate::claims::edge_claims(content)
+                    .iter()
+                    .any(|c| c.standing == "open" && c.unanswerable.is_none())
+        })
+    }
+
+    /// [`uncited_age`] by [`reference_age`], with "cited" read off every node's targets.
+    fn reference_uncited_age(root: &Path) -> HashMap<String, Age> {
+        reference_age(root, |f, node, _| {
+            !f.out.values().any(|targets| targets.contains(node))
+        })
+    }
+
+    /// The bodies a history is written from: every route to an owed question, and texts
+    /// that owe nothing with and without the word `open` in them.
+    fn body(class: &str, label: &str, kind: usize, cites: &str) -> String {
+        let links = format!("links:\n  - target: ../{cites}\n    relationship: requires\n");
+        let rest = match kind % 10 {
+            0 => "description: settled `[verified]`\n".to_string(),
+            1 => "description: whether it holds is `[open]`\n".to_string(),
+            2 => "description: it is `[open — unanswerable: superseded]`\n".to_string(),
+            3 => format!("{links}    claim_tag: open\n"),
+            4 => "properties:\n  claim_tag: open\n".to_string(),
+            // Owes only through the escape: the prose scan sees no tag, the parse does.
+            5 => "properties:\n  claim_tag: \"\\x6fpen\"\n".to_string(),
+            // A finding with no `standing:` is open, and the text never says so.
+            6 => "yidam:\n  findings:\n    - id: abc123\n      check: x\n      detail: y\n"
+                .to_string(),
+            7 => "description: an opened and reopening matter, `[verified]`\n".to_string(),
+            8 => format!("{links}    claim_tag: verified\n"),
+            _ => return format!("class: {class}\nlabel: '?does {label} hold'\n"),
+        };
+        format!("class: {class}\nlabel: {label}\n{rest}")
+    }
+
+    const UNTYPED: &str = "class: lead\nproperties:\n  - name: claim_tag\n    type: string\n";
+    const TYPED: &str = "class: lead\nproperties:\n  - name: claim_tag\n    type: claim\n";
+
+    /// Both ages, fast and reference, over a history a seed writes.
+    ///
+    /// Nodes in two classes are written, rewritten, deleted, written again at a path that
+    /// was used before, and moved with `moved-from:` in one commit or across two. `lead`
+    /// types its `claim_tag` as a claim and stops, so a node nobody wrote opens and closes.
+    fn assert_ages_match_the_reference(seed: u64, commits: usize) {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        let mut state = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let mut next = |n: usize| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((state >> 33) as usize) % n
+        };
+        let corpus = root.join(".yidam/corpus");
+        node(root, "concept.ont.yml", "class: concept\n");
+        node(root, "lead.ont.yml", TYPED);
+        let mut typed = true;
+        let mut live: Vec<String> = Vec::new();
+        let mut gone: Vec<String> = Vec::new();
+        let mut fresh = 0usize;
+        for i in 0..commits {
+            for _ in 0..=next(3) {
+                let op = if live.len() < 3 { 0 } else { next(10) };
+                match op {
+                    // Write a new node, or one at a path a deleted node used.
+                    0 | 1 => {
+                        let rel = if op == 1 && !gone.is_empty() {
+                            gone.remove(next(gone.len()))
+                        } else {
+                            fresh += 1;
+                            let class = ["concept", "lead"][next(2)];
+                            format!("{class}/n{fresh}.yml")
+                        };
+                        if live.contains(&rel) {
+                            continue;
+                        }
+                        let class = rel.split('/').next().unwrap_or_default().to_string();
+                        let cites = live
+                            .get(next(live.len().max(1)))
+                            .cloned()
+                            .unwrap_or_default();
+                        node(root, &rel, &body(&class, &rel, next(10), &cites));
+                        live.push(rel);
+                    }
+                    // Rewrite a node in place.
+                    2..=5 => {
+                        let rel = live[next(live.len())].clone();
+                        let class = rel.split('/').next().unwrap_or_default().to_string();
+                        let cites = live[next(live.len())].clone();
+                        node(root, &rel, &body(&class, &rel, next(10), &cites));
+                    }
+                    // Delete one.
+                    6 => {
+                        let rel = live.remove(next(live.len()));
+                        std::fs::remove_file(corpus.join(&rel)).unwrap();
+                        gone.push(rel);
+                    }
+                    // Move one, declaring where it came from, keeping its text or not.
+                    7 | 8 => {
+                        let rel = live.remove(next(live.len()));
+                        let old = std::fs::read_to_string(corpus.join(&rel)).unwrap();
+                        std::fs::remove_file(corpus.join(&rel)).unwrap();
+                        let class = rel.split('/').next().unwrap_or_default().to_string();
+                        fresh += 1;
+                        let to = format!("{class}/m{fresh}.yml");
+                        let kept = if next(2) == 0 {
+                            old
+                        } else {
+                            body(&class, &to, next(10), &rel)
+                        };
+                        if op == 8 {
+                            commit(
+                                root,
+                                &format!("2025-{:02}-{:02}", 1 + i / 28, 1 + i % 28),
+                                "withdraw",
+                            );
+                        }
+                        node(root, &to, &format!("{kept}moved-from: ../{rel}\n"));
+                        live.push(to);
+                        gone.push(rel);
+                    }
+                    // Type the claim field, or stop typing it.
+                    _ => {
+                        typed = !typed;
+                        node(root, "lead.ont.yml", if typed { TYPED } else { UNTYPED });
+                    }
+                }
+            }
+            commit(
+                root,
+                &format!("2026-{:02}-{:02}", 1 + i / 28, 1 + i % 28),
+                "revise",
+            );
+        }
+
+        let slow = reference_open_question_age(root);
+        assert!(
+            !slow.is_empty(),
+            "seed {seed}: a history with no question tests nothing"
+        );
+        assert_eq!(
+            open_question_age(root),
+            slow,
+            "seed {seed}: open_question_age"
+        );
+        assert_eq!(
+            uncited_age(root),
+            reference_uncited_age(root),
+            "seed {seed}: uncited_age"
+        );
+    }
+
+    /// The faster fold gives the slow fold's answer, age for age (#2255).
+    ///
+    /// The replay parses a revision once, the fold asks only what a commit could have
+    /// changed, and [`crate::claims::owes`] answers a text with no question in it unread.
+    /// Each is an argument that the answer did not move. This is the check that it did not,
+    /// over histories that open, answer, reopen, edit, delete, reuse and move questions.
+    #[test]
+    fn the_fast_fold_gives_the_reference_answer() {
+        for seed in 0..4 {
+            assert_ages_match_the_reference(seed, 24);
+        }
+    }
+
+    /// The same, over one history written out by hand, so each named case is in it whatever
+    /// a seed happens to draw.
+    #[test]
+    fn a_scripted_history_gives_the_reference_answer() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        let corpus = root.join(".yidam/corpus");
+        node(root, "concept.ont.yml", "class: concept\n");
+        node(root, "lead.ont.yml", TYPED);
+        node(
+            root,
+            "concept/b.yml",
+            &body("concept", "B", 0, "concept/a.yml"),
+        );
+        for (n, kind) in [("a", 1), ("c", 1), ("d", 1), ("e", 9), ("f", 3), ("g", 6)] {
+            node(
+                root,
+                &format!("concept/{n}.yml"),
+                &body("concept", n, kind, "concept/b.yml"),
+            );
+        }
+        node(root, "lead/x.yml", &body("lead", "X", 4, "concept/b.yml"));
+        node(root, "lead/y.yml", &body("lead", "Y", 5, "concept/b.yml"));
+        commit(root, "2026-01-01", "open: questions");
+        // Answered, and edited while still open.
+        node(
+            root,
+            "concept/c.yml",
+            &body("concept", "C", 0, "concept/b.yml"),
+        );
+        node(
+            root,
+            "concept/d.yml",
+            &body("concept", "D", 7, "concept/b.yml"),
+        );
+        node(
+            root,
+            "concept/a.yml",
+            "class: concept\nlabel: A\ndescription: still `[open]`, restated\n",
+        );
+        commit(root, "2026-02-01", "answer: c; revise: a, d");
+        // Reopened; and moved, declaring it.
+        node(
+            root,
+            "concept/c.yml",
+            &body("concept", "C", 1, "concept/b.yml"),
+        );
+        let a = std::fs::read_to_string(corpus.join("concept/a.yml")).unwrap();
+        std::fs::remove_file(corpus.join("concept/a.yml")).unwrap();
+        node(
+            root,
+            "concept/a2.yml",
+            &format!("{a}moved-from: ../concept/a.yml\n"),
+        );
+        commit(root, "2026-03-01", "reopen: c; rename: a");
+        // The ontology stops typing the claim, then types it again.
+        node(root, "lead.ont.yml", UNTYPED);
+        commit(root, "2026-04-01", "revise: lead");
+        node(root, "lead.ont.yml", TYPED);
+        commit(root, "2026-05-01", "revise: lead, again");
+
+        let fast = open_question_age(root);
+        for key in [
+            "concept/a2.yml",
+            "concept/c.yml",
+            "concept/e.yml",
+            "concept/g.yml",
+            "lead/y.yml",
+        ] {
+            assert!(
+                fast.contains_key(&format!(".yidam/corpus/{key}")),
+                "{key}: {fast:?}"
+            );
+        }
+        assert_eq!(
+            fast[".yidam/corpus/concept/a2.yml"].commits, 5,
+            "carried across the move"
+        );
+        assert_eq!(fast, reference_open_question_age(root));
+        assert_eq!(uncited_age(root), reference_uncited_age(root));
     }
 }

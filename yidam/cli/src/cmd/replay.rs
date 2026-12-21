@@ -69,13 +69,13 @@ pub(crate) fn collect(root: &std::path::Path) -> Vec<ReplayRow> {
     let mut rows = Vec::new();
     super::lint::history::replay(root, |f| {
         let mut by_class: BTreeMap<String, ClassRow> = BTreeMap::new();
-        let cited = &f.cited;
+        let cited = f.cited;
         for node in f.out.keys() {
             let row = by_class
                 .entry(super::lint::history::class_of(node))
                 .or_default();
             row.nodes += 1;
-            if !cited.contains(node) {
+            if !cited.contains_key(node) {
                 row.uncited += 1;
             }
         }
