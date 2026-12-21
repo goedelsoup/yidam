@@ -109,10 +109,11 @@ pub fn exchange(w: &WebIdentity) -> Result<Lease> {
     let body = request_body(&w.role_arn, &w.session_name, &token);
     let url = format!("{}/", w.sts_endpoint);
     retry::Policy::default().run(|| -> Attempt<Lease> {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("yidam-vault/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .context("building the HTTP client")?;
+        let client = crate::outbound::client(crate::outbound::Options {
+            user_agent: Some(concat!("yidam-vault/", env!("CARGO_PKG_VERSION"))),
+            ..Default::default()
+        })
+        .context("building the HTTP client")?;
         let body = body.clone();
         let (status, text) = crate::runtime::block_on(async {
             let resp = client

@@ -61,6 +61,7 @@ mod local_ci;
 mod main_links;
 mod mcp_contract_digest;
 mod mutation_residue;
+mod outbound_client;
 mod packaging;
 mod parity_implementations;
 mod path_separators;

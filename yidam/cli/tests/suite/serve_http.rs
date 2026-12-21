@@ -95,11 +95,22 @@ fn start(repo: &Path, extra: &[&str]) -> Server {
 /// [`start`], with `YIDAM_SERVE_TOKEN` set to `token` — or removed, so a token in the
 /// environment running the suite cannot turn every other test here into a 401.
 fn start_with_token(repo: &Path, extra: &[&str], token: Option<&str>) -> Server {
+    start_with_env(repo, extra, token, &[])
+}
+
+/// [`start_with_token`], with `env` set on the binary as well.
+fn start_with_env(
+    repo: &Path,
+    extra: &[&str],
+    token: Option<&str>,
+    env: &[(&str, &Path)],
+) -> Server {
     let mut command = crate::common::yidam();
     match token {
         Some(t) => command.env(TOKEN_VAR, t),
         None => command.env_remove(TOKEN_VAR),
     };
+    command.envs(env.iter().copied());
     let mut child = command
         .current_dir(repo)
         .args(["serve", "--mcp", "--http", "--port", "0"])
@@ -978,6 +989,64 @@ fn jwks_server() -> String {
     format!("http://{addr}/keys")
 }
 
+/// The private CA in `tests/fixtures/private-ca`: a deployer's internal CA, which no operating
+/// system's trust store holds.
+fn private_ca() -> PathBuf {
+    repo_root().join("yidam/cli/tests/fixtures/private-ca")
+}
+
+/// [`jwks_server`] over TLS, with a certificate for `127.0.0.1` that only the private CA signed.
+///
+/// A connection whose client does not trust the CA fails its handshake, and the server moves on
+/// to the next one.
+fn jwks_server_behind_a_private_ca() -> String {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    let dir = private_ca();
+    let chain = vec![CertificateDer::from_pem_file(dir.join("leaf.pem")).unwrap()];
+    let key = PrivateKeyDer::from_pem_file(dir.join("leaf.key")).unwrap();
+    let config = std::sync::Arc::new(
+        rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(chain, key)
+        .unwrap(),
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let body = oauth_fixture("jwks.json");
+    std::thread::spawn(move || {
+        for tcp in listener.incoming() {
+            let Ok(tcp) = tcp else { continue };
+            let conn = rustls::ServerConnection::new(config.clone()).unwrap();
+            let mut tls = rustls::StreamOwned::new(conn, tcp);
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                match tls.read(&mut byte) {
+                    Ok(1) => head.push(byte[0]),
+                    _ => break,
+                }
+            }
+            if !head.ends_with(b"\r\n\r\n") {
+                continue;
+            }
+            let _ = write!(
+                tls,
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+                 connection: close\r\n\r\n{body}",
+                body.len()
+            );
+            tls.conn.send_close_notify();
+            let _ = tls.flush();
+        }
+    });
+    format!("https://{addr}/keys")
+}
+
 /// The `--oauth` file for the fixture tokens, naming `jwks_uri` as the key set.
 fn oauth_file(dir: &Path, jwks_uri: &str) -> PathBuf {
     let path = dir.join("oauth.toml");
@@ -1176,6 +1245,42 @@ fn an_unreachable_key_set_refuses_to_start() {
     assert!(
         err.contains(&uri),
         "the refusal must name the key set:\n{err}"
+    );
+}
+
+/// A key set behind a private CA is fetched when `SSL_CERT_FILE` names the CA, and refused when
+/// nothing does (#2212).
+///
+/// Every outbound client is built by `src/outbound.rs`, which hands reqwest a TLS config of its
+/// own rather than the one reqwest's `rustls-tls-native-roots` assembled. That config has to load
+/// the same native roots, or a private CA an operator trusts today stops working. The refusal is
+/// the control: without it, a client that trusted any certificate would pass the first half.
+#[test]
+fn a_key_set_behind_a_private_ca_is_fetched_once_ssl_cert_file_names_the_ca() {
+    let repo = fixture_repo();
+    let conf = tempfile::TempDir::new().unwrap();
+    let uri = jwks_server_behind_a_private_ca();
+    let file = oauth_file(conf.path(), &uri);
+
+    let err = refuses_to_start(repo.path(), &["--oauth", file.to_str().unwrap()], None);
+    assert!(
+        err.contains(&uri),
+        "the refusal must name the key set:\n{err}"
+    );
+
+    let ca = private_ca().join("ca.pem");
+    let server = start_with_env(
+        repo.path(),
+        &["--oauth", file.to_str().unwrap()],
+        None,
+        &[("SSL_CERT_FILE", ca.as_path())],
+    );
+    assert!(
+        server
+            .banner
+            .contains("auth: OAuth access token for https://corpus.example/mcp"),
+        "{}",
+        server.banner
     );
 }
 

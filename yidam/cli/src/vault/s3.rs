@@ -168,10 +168,11 @@ impl S3Store {
     }
 
     fn client(&self) -> Result<reqwest::Client> {
-        reqwest::Client::builder()
-            .user_agent(concat!("yidam-vault/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .context("building the HTTP client")
+        crate::outbound::client(crate::outbound::Options {
+            user_agent: Some(concat!("yidam-vault/", env!("CARGO_PKG_VERSION"))),
+            ..Default::default()
+        })
+        .context("building the HTTP client")
     }
 }
 

@@ -54,12 +54,13 @@ async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
 }
 
 fn client(idle: Duration, redirect: reqwest::redirect::Policy) -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent("yidam-tonpa/0.1")
-        .read_timeout(idle)
-        .redirect(redirect)
-        .build()
-        .context("building HTTP client")
+    crate::outbound::client(crate::outbound::Options {
+        user_agent: Some("yidam-tonpa/0.1"),
+        read_timeout: Some(idle),
+        redirect: Some(redirect),
+        ..Default::default()
+    })
+    .context("building HTTP client")
 }
 
 // ── latest release ────────────────────────────────────────────────────────────

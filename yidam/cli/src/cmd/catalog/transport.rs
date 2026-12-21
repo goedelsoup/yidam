@@ -568,9 +568,9 @@ impl Session {
 #[cfg(feature = "catalog-fetch")]
 fn client(credentialed: bool) -> Result<reqwest::Client> {
     use anyhow::Context;
-    let mut b = reqwest::Client::builder();
+    let mut options = crate::outbound::Options::default();
     if credentialed {
-        b = b.redirect(reqwest::redirect::Policy::custom(|attempt| {
+        options.redirect = Some(reqwest::redirect::Policy::custom(|attempt| {
             let from = attempt
                 .previous()
                 .first()
@@ -584,7 +584,7 @@ fn client(credentialed: bool) -> Result<reqwest::Client> {
             }
         }));
     }
-    b.build().context("building HTTP client")
+    crate::outbound::client(options).context("building HTTP client")
 }
 
 /// Copy a file the repository already holds into `dest`.

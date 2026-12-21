@@ -340,6 +340,17 @@ reqwest = { version = "0.12", default-features = false, features = [
   # `tests/gates/dependency_holds.rs` keeps these four off.
 ], optional = true }
 
+# ── The outbound TLS config (#2212, RFC-0081 §2). ────────────────────────────
+#
+# **It resolves zero new packages.** Both are already here through reqwest's
+# `rustls-tls-native-roots`, at these versions. Naming them is what lets `src/outbound.rs`
+# build the `rustls::ClientConfig` it hands reqwest, rather than leave reqwest to infer the
+# provider: `ring` is named, as rustls's crypto provider, and no default feature is taken, so
+# `aws_lc_rs` stays out of the graph. `use_preconfigured_tls` recognises a config only from
+# the rustls reqwest itself links, so this has to stay the major reqwest resolves.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"], optional = true }
+rustls-native-certs = { version = "0.8", optional = true }
+
 # ── `github-app` — the App's JWT (#1233). ─────────────────────────────────────
 #
 # Both already in the build through reqwest: `ring` is rustls's crypto provider and signs the
@@ -529,7 +540,7 @@ source-transforms = ["calculators-gluon", "dep:quick-xml"]
 symbol-pins = ["dep:tree-sitter", "dep:tree-sitter-rust", "dep:tree-sitter-python", "dep:tree-sitter-typescript"]
 # `tonpa` bundle dependency manager — async network fetch via reqwest. In the
 # default set; see the note there and on the reqwest dependency above.
-tonpa = ["dep:reqwest", "dep:tokio", "tokio/time"]
+tonpa = ["dep:reqwest", "dep:tokio", "tokio/time", "dep:rustls", "dep:rustls-native-certs"]
 # The S3 transport for `yidam vault`. **In the default set, deliberately.**
 #
 # Not because it is small — though it is, see the `hmac` note — but because PR CI never
@@ -539,7 +550,7 @@ tonpa = ["dep:reqwest", "dep:tokio", "tokio/time"]
 #
 # The rest of the vault — addressing, the cache, the `file://` backend — is ungated and stays
 # that way. This feature buys the network and nothing else.
-vault-s3 = ["dep:hmac", "dep:reqwest", "dep:tokio", "dep:tokio-util"]
+vault-s3 = ["dep:hmac", "dep:reqwest", "dep:tokio", "dep:tokio-util", "dep:rustls", "dep:rustls-native-certs"]
 # The S3 Vectors transport (RFC-0033) — `yidam index push`, and the remote arm of the MCP
 # server's `retrieve`. **In the default set, deliberately**, and for the reason `vault-s3`,
 # `export-graph`, `serve-http` and `catalog-fetch` each give rather than a new one: PR CI never
@@ -556,7 +567,7 @@ vault-s3 = ["dep:hmac", "dep:reqwest", "dep:tokio", "dep:tokio-util"]
 # Note what this feature does NOT buy: a remote index is still only queryable by a build that
 # can embed the query, which is `vector-read`. This feature is the network, and a build
 # carrying it without `vector-read` still answers `no_vector_support`.
-s3-vectors = ["dep:hmac", "dep:reqwest", "dep:tokio"]
+s3-vectors = ["dep:hmac", "dep:reqwest", "dep:tokio", "dep:rustls", "dep:rustls-native-certs"]
 # `serve --mcp --http` — MCP over a transport a URL can reach. **In the default set,
 # deliberately**, and for the reason `vault-s3` and `export-graph` give rather than a new one:
 # anything outside `default` ships code no pull request compiled, and this is the one command
@@ -573,7 +584,7 @@ s3-vectors = ["dep:hmac", "dep:reqwest", "dep:tokio"]
 # verifying a JWT against it. All three are already in the default build through other
 # features, so the default build resolves no new package; only a build that asks for
 # `serve-http` alone gains any.
-serve-http = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", "dep:reqwest", "dep:ring", "dep:base64"]
+serve-http = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", "dep:reqwest", "dep:ring", "dep:base64", "dep:rustls", "dep:rustls-native-certs"]
 # `yidam catalog fetch` against a `url` or `url_template` location. **In the default set,
 # deliberately**, and for the reason `vault-s3`, `export-graph` and `serve-http` each give
 # rather than a new one: anything outside `default` ships code no pull request has compiled.
@@ -592,7 +603,7 @@ serve-http = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", 
 # be fetched* — an unbound template slot, a path escaping the repository, a kind nothing can
 # follow — is ungated in `cmd/catalog/location.rs`, which is #460's stated mitigation:
 # anything gated takes gated facts as arguments.
-catalog-fetch = ["dep:reqwest", "dep:tokio"]
+catalog-fetch = ["dep:reqwest", "dep:tokio", "dep:rustls", "dep:rustls-native-certs"]
 # A text reading of a PDF artifact (#1172), taken by `yidam catalog extract`.
 #
 # In the default set, measured rather than assumed. It adds 35 packages to the
@@ -620,7 +631,7 @@ pdf-text = ["dep:pdf-extract"]
 # links no signer and makes no request. What decides *what* is asked for (the repository read
 # off the remote, the one permission, the api url's scheme) is ungated in
 # `cmd/cluster/github_app.rs`.
-github-app = ["dep:reqwest", "dep:tokio", "dep:ring", "dep:base64"]
+github-app = ["dep:reqwest", "dep:tokio", "dep:ring", "dep:base64", "dep:rustls", "dep:rustls-native-certs"]
 # Everything — reproduces the pre-partition monolith (`cargo install --features full`).
 full = [
   "reports",
