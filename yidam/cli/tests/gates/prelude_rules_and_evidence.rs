@@ -717,7 +717,11 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// of `yidam doctor`'s states; and **59 in `skills/bootstrap.md`**, whose pre-flight counts
 /// commits with `git rev-list` and gains the resume branch. 21,839 + 143 + 59 is this figure
 /// exactly.
-const BOOTSTRAP_CEILING: usize = 22_041;
+///
+/// **Raised to 22,047 when a norm's parameters were declared in the role (#2345).** The delta
+/// is **6 words in `directories.md`**, *the parameters a norm may hold,* in what the
+/// `.yidam/roles/` section says `role.toml` names. 22,041 + 6 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_047;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
