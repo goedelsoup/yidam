@@ -98,6 +98,10 @@ pub(crate) struct Skipped {
 pub(crate) fn on_a_cluster(root: &Path, name: &str) -> Result<OnACluster> {
     let seats = seats(root, name)?;
     let land = seats.land_command(name);
+    let verb = match seats.is_collation() {
+        true => "collate",
+        false => "run",
+    };
     let deps = seats.dependencies();
     if deps.is_empty() {
         return Ok(OnACluster::Runs { fetches: false });
@@ -121,8 +125,8 @@ pub(crate) fn on_a_cluster(root: &Path, name: &str) -> Result<OnACluster> {
             return skipped(
                 format!("`{dep}` is a live path dependency, which has no pin"),
                 format!(
-                    "`--land` refuses it too. Pin it with `yidam tonpa add <path>@<commit>` to \
-                     land the record from a checkout with `{land}`, or depend on a fetched \
+                    "`intersect {verb} --land` refuses it too. Pin it with `yidam tonpa add \
+                     <path>@<commit>` to land the record from a checkout, or depend on a fetched \
                      bundle to land it from a cluster run"
                 ),
             );
