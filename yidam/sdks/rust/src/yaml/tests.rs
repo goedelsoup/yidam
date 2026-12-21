@@ -637,3 +637,49 @@ fn a_value_is_made_from_plain_rust() {
     assert_eq!(Value::from(Mapping::new()), ours("{}"));
     assert_eq!(Value::default(), Value::Null);
 }
+
+// ── the battery, recorded ─────────────────────────────────────────────────────
+//
+// What each document of [`DOCUMENTS`] reads to, and what that tree writes back as, in
+// `battery.golden` beside this file. The parser changed under this module once (#991), and the
+// golden is how that change was reviewed: it was recorded under the old parser first, then
+// regenerated under the new one, and the diff between the two is every difference the switch
+// made to these documents. `UPDATE_GOLDENS=1` rewrites it.
+
+fn battery() -> String {
+    let mut out = String::new();
+    for (i, text) in DOCUMENTS.iter().enumerate() {
+        let read = from_str::<Value>(text);
+        let tree = match &read {
+            Ok(value) => format!("{value:?}"),
+            Err(error) => format!("refused: {error}"),
+        };
+        let written = match read.map(|value| to_string(&value)) {
+            Ok(Ok(text)) => format!("{text:?}"),
+            Ok(Err(error)) => format!("unwritable: {error}"),
+            Err(_) => "-".to_string(),
+        };
+        out.push_str(&format!(
+            "--- {}\ntext:    {text:?}\nread:    {tree}\nwritten: {written}\n",
+            i + 1
+        ));
+    }
+    out
+}
+
+#[test]
+fn every_document_reads_and_writes_as_recorded() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/yaml/battery.golden");
+    let now = battery();
+    if std::env::var_os("UPDATE_GOLDENS").is_some() {
+        std::fs::write(&path, &now).unwrap();
+        return;
+    }
+    let recorded = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        now == recorded,
+        "a document of the battery reads or writes differently from {}; rerun with \
+         UPDATE_GOLDENS=1 and review the diff:\n{now}",
+        path.display()
+    );
+}
