@@ -19,7 +19,9 @@
 //! `.yidam.toml`'s recorded commit date, which answers "how old is what I am running"
 //! without asking an origin anything. Whether the origin has *moved* is a different
 //! question, it costs a fetch, and `yidam-vendor-status` remains the place to ask it —
-//! named as the remedy rather than performed here.
+//! named as the remedy rather than performed here. The one exception is asked for by name:
+//! under `--remote`, [`Check::VAULT_KX`] opens a TLS handshake to each S3 vault (#2215), and
+//! is reported `skipped` without it.
 //!
 //! # Two levels of wrong
 //!
@@ -310,6 +312,7 @@ impl Check {
     const CATALOG: &'static str = "catalog";
     const CORPORA: &'static str = "corpora";
     const VAULT: &'static str = "vault";
+    const VAULT_KX: &'static str = "vault-kx";
     const REMOTE_INDEX: &'static str = "remote-index";
     const POLICY: &'static str = "policy";
     const GOVERNANCE: &'static str = "governance";
@@ -541,6 +544,8 @@ struct Subject {
     env: crate::env::Env,
     /// Where the root came from: `--root`, `YIDAM_ROOT`, or the working directory.
     root_from: &'static str,
+    /// Whether `--remote` was given: the checks that open a connection are asked only then.
+    remote: bool,
 }
 
 /// Whether a question can be answered about a directory that is not a derived repository.
@@ -742,6 +747,12 @@ const ROSTER: &[Question] = &[
         answer: |s| check_vault(&s.root, &s.config),
     },
     Question {
+        id: Check::VAULT_KX,
+        text: "Which key exchange does each vault connection negotiate?",
+        asked: Asked::OfARepository,
+        answer: |s| check_vault_kx(&s.root, &s.config, s.remote),
+    },
+    Question {
         id: Check::REMOTE_INDEX,
         text: "Is the declared remote vector index usable from here?",
         asked: Asked::OfARepository,
@@ -815,6 +826,7 @@ fn diagnose(
         config,
         env: crate::env::Env::process(),
         root_from: "the working directory",
+        remote: false,
     };
     ask_all(&subject, only)
 }
@@ -984,6 +996,7 @@ pub fn doctor(
     root: Option<&std::path::Path>,
     strict: bool,
     only: &[String],
+    remote: bool,
     format: crate::report::Format,
 ) -> Result<()> {
     let only = selected(only)?;
@@ -1006,6 +1019,7 @@ pub fn doctor(
         config,
         env,
         root_from,
+        remote,
     };
     let checks = ask_all(&subject, &only);
     // Under `--only` no selected check owns an unknown key, so only a full run judges one:
@@ -1034,6 +1048,10 @@ pub struct DoctorArgs {
     /// Report only this check, by its id. Repeat to name more than one.
     #[arg(long, value_name = "ID")]
     only: Vec<String>,
+    /// Also ask the questions that open a connection: the key exchange each `s3://` vault
+    /// negotiates. Without it `doctor` makes no network call.
+    #[arg(long)]
+    remote: bool,
     #[command(flatten)]
     format: crate::cmd::FormatArg,
 }
@@ -1045,6 +1063,7 @@ impl DoctorArgs {
             self.root.as_deref(),
             self.strict,
             &self.only,
+            self.remote,
             self.format.value,
         )
     }
@@ -1074,6 +1093,7 @@ mod args_tests {
         assert!(a.root.as_deref().is_none());
         assert!(!a.strict);
         assert!(a.only.is_empty());
+        assert!(!a.remote);
         assert!(!a.format.value.is_json());
     }
 
@@ -1081,8 +1101,9 @@ mod args_tests {
     fn every_check_named_is_kept_in_order_and_each_flag_lands_in_its_field() {
         let a = parse(&[
             "--only", "pin", "--strict", "--only", "contract", "--root", "there", "--format",
-            "json",
+            "json", "--remote",
         ]);
+        assert!(a.remote);
         assert_eq!(a.only, ["pin", "contract"]);
         assert!(a.strict);
         assert_eq!(a.root.as_deref(), Some(Path::new("there")));
@@ -1112,6 +1133,7 @@ mod tests {
             declines: Declines::default(),
             env: crate::env::Env::default(),
             root_from: "the working directory",
+            remote: false,
         };
         ROSTER
             .iter()
@@ -1323,6 +1345,7 @@ mod tests {
             declines: Declines::default(),
             env: crate::env::Env::default(),
             root_from: "the working directory",
+            remote: false,
         };
         let authored = check_mode(tmp.path());
         assert_eq!(authored.verdict, Verdict::Ok);

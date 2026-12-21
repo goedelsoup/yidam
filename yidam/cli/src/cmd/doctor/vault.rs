@@ -163,3 +163,197 @@ pub(super) fn check_vault(root: &Path, config: &crate::config::Config) -> Answer
 pub(super) fn first_line(s: &str) -> String {
     s.lines().next().unwrap_or_default().trim().to_string()
 }
+
+/// Which key exchange does each `s3://` vault's connection negotiate? A fact and not a verdict
+/// (#2215, RFC-0081 §7).
+///
+/// The only `doctor` question that opens a connection, so it is asked under `--remote` and
+/// reported `skipped` without it: the "no network" rule in this module's header stands for the
+/// default run. It answers `ok` whatever it finds. A store without the hybrid group is a fact
+/// about the store's operator, not a defect here and not one the reader can fix from this
+/// repository, so it is not a `warn` (which `--strict` would turn into a failure), and a store
+/// that cannot be reached is `vault status --remote`'s question, so it is not one either.
+pub(super) fn check_vault_kx(root: &Path, config: &crate::config::Config, remote: bool) -> Answer {
+    if !remote {
+        return Answer::skipped("opens a connection to each vault; pass `--remote` to ask");
+    }
+    #[cfg(feature = "vault-s3")]
+    {
+        kx_report(root, config, &|host, port| {
+            crate::outbound::negotiated_group(host, port, std::time::Duration::from_secs(10))
+        })
+    }
+    #[cfg(not(feature = "vault-s3"))]
+    {
+        let _ = (root, config);
+        Answer::skipped("this build has no S3 transport (feature `vault-s3`)")
+    }
+}
+
+/// The report, over `probe` so a test can stand in for the network.
+#[cfg(any(feature = "vault-s3", test))]
+fn kx_report(
+    root: &Path,
+    config: &crate::config::Config,
+    probe: &dyn Fn(&str, u16) -> anyhow::Result<crate::outbound::Negotiated>,
+) -> Answer {
+    let config = config.lenient();
+    // A vault that does not resolve is `vault`'s finding, and is not repeated here.
+    let Ok(vaults) = crate::vault::resolve(&config.vault, root) else {
+        return Answer::ok("no vault resolves; see `vault`");
+    };
+    let mut lines = Vec::new();
+    for (name, cfg) in vaults.iter() {
+        let Some(rest) = cfg.url.trim().strip_prefix("s3://") else {
+            continue;
+        };
+        let bucket = rest.split('/').next().unwrap_or_default();
+        lines.push(format!("`{name}` {}", describe_kx(cfg, bucket, probe)));
+    }
+    match lines.is_empty() {
+        true => Answer::ok("no s3:// vault declared"),
+        false => Answer::ok(lines.join("; ")),
+    }
+}
+
+#[cfg(any(feature = "vault-s3", test))]
+fn describe_kx(
+    cfg: &crate::vault::VaultConfig,
+    bucket: &str,
+    probe: &dyn Fn(&str, u16) -> anyhow::Result<crate::outbound::Negotiated>,
+) -> String {
+    let place = cfg.s3_place();
+    let (scheme, authority) = match place.authority(bucket) {
+        Ok(a) => a,
+        Err(e) => return format!("endpoint unreadable: {}", first_line(&e.to_string())),
+    };
+    if scheme == "http" {
+        return format!("{authority}: plain http, so no key exchange to report");
+    }
+    let (host, port) = split_host_port(&authority);
+    match probe(&host, port) {
+        Err(e) => format!(
+            "{authority}: no handshake ({}); `yidam vault status --remote` asks whether the store answers",
+            first_line(&format!("{e:#}"))
+        ),
+        Ok(n) if n.hybrid => format!("{authority}: {} (hybrid)", n.group),
+        Ok(n) if !n.tls13 => format!(
+            "{authority}: {} (classical; TLS 1.2, which the hybrid group does not cover)",
+            n.group
+        ),
+        Ok(n) => format!(
+            "{authority}: {} (classical fallback; this store offers no hybrid group)",
+            n.group
+        ),
+    }
+}
+
+/// `host`, `host:port` or `[v6]:port` as the endpoint's authority spells it; 443 when no port.
+#[cfg(any(feature = "vault-s3", test))]
+fn split_host_port(authority: &str) -> (String, u16) {
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    if let Some(rest) = authority.strip_prefix('[') {
+        if let Some((host, tail)) = rest.split_once(']') {
+            let port = tail.strip_prefix(':').and_then(|p| p.parse().ok());
+            return (host.to_string(), port.unwrap_or(443));
+        }
+    }
+    match authority
+        .rsplit_once(':')
+        .and_then(|(h, p)| Some((h, p.parse::<u16>().ok()?)))
+    {
+        Some((h, port)) => (h.to_string(), port),
+        None => (authority.to_string(), 443),
+    }
+}
+
+#[cfg(test)]
+mod kx_tests {
+    use super::*;
+    use crate::outbound::Negotiated;
+
+    fn config(toml: &str) -> (tempfile::TempDir, crate::config::Config) {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(tmp.path().join(".yidam")).unwrap();
+        std::fs::write(tmp.path().join(".yidam/config.toml"), toml).unwrap();
+        let config = crate::config::Config::at(tmp.path());
+        (tmp, config)
+    }
+
+    fn n(group: &str, hybrid: bool, tls13: bool) -> anyhow::Result<Negotiated> {
+        Ok(Negotiated {
+            group: group.into(),
+            hybrid,
+            tls13,
+        })
+    }
+
+    fn report(toml: &str, probe: &dyn Fn(&str, u16) -> anyhow::Result<Negotiated>) -> Answer {
+        let (tmp, config) = config(toml);
+        kx_report(tmp.path(), &config, probe)
+    }
+
+    const TWO: &str = "[vault.default]\nurl = \"s3://b/p\"\naudience = \"x\"\nholds = [\"catalog\"]\n\
+        [vault.old]\nurl = \"s3://c\"\naudience = \"y\"\nholds = [\"index\"]\nendpoint = \"https://minio.local:9000\"\n";
+
+    #[test]
+    fn it_is_skipped_without_remote_so_doctor_stays_offline() {
+        let a = {
+            let (t, c) = config(TWO);
+            check_vault_kx(t.path(), &c, false)
+        };
+        assert_eq!(a.verdict, Verdict::Skipped);
+        assert!(a.detail.contains("--remote"));
+    }
+
+    #[test]
+    fn a_vault_with_the_hybrid_and_one_without_are_each_named() {
+        let a = report(TWO, &|host, port| match (host, port) {
+            ("b.s3.us-east-1.amazonaws.com", 443) => n("X25519MLKEM768", true, true),
+            ("minio.local", 9000) => n("X25519", false, true),
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(a.verdict, Verdict::Ok);
+        assert!(a.remedy.is_none());
+        assert!(a
+            .detail
+            .contains("`default` b.s3.us-east-1.amazonaws.com: X25519MLKEM768 (hybrid)"));
+        assert!(a.detail.contains(
+            "`old` minio.local:9000: X25519 (classical fallback; this store offers no hybrid group)"
+        ));
+    }
+
+    #[test]
+    fn a_tls_1_2_server_is_a_clear_row() {
+        let a = report(TWO, &|_, _| n("X25519", false, false));
+        assert!(a
+            .detail
+            .contains("TLS 1.2, which the hybrid group does not cover"));
+    }
+
+    #[test]
+    fn a_plain_http_endpoint_has_no_group_and_is_not_probed() {
+        let t =
+            "[vault.d]\nurl = \"s3://b\"\naudience = \"x\"\nendpoint = \"http://localhost:9000\"\n";
+        let a = report(t, &|_, _| panic!("probed a plain http endpoint"));
+        assert_eq!(a.verdict, Verdict::Ok);
+        assert!(a
+            .detail
+            .contains("localhost:9000: plain http, so no key exchange to report"));
+    }
+
+    #[test]
+    fn an_unreachable_store_is_a_row_and_not_a_failure() {
+        let a = report(TWO, &|_, _| Err(anyhow::anyhow!("connection refused")));
+        assert_eq!(a.verdict, Verdict::Ok);
+        assert!(a.detail.contains("no handshake (connection refused)"));
+    }
+
+    #[test]
+    fn authorities_split_into_host_and_port() {
+        assert_eq!(split_host_port("a.b"), ("a.b".into(), 443));
+        assert_eq!(split_host_port("a.b:9000"), ("a.b".into(), 9000));
+        assert_eq!(split_host_port("[::1]:9000"), ("::1".into(), 9000));
+        assert_eq!(split_host_port("[::1]"), ("::1".into(), 443));
+    }
+}

@@ -39,6 +39,8 @@
 //! hybrid's own X25519 key pair, and the connection completes as it did before. Nothing fails
 //! for want of the hybrid: `api.github.com` turns it down and the GitHub App path still works.
 
+use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -105,6 +107,66 @@ fn tls(roots: RootCertStore) -> Result<rustls::ClientConfig> {
         .with_no_client_auth();
     config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     Ok(config)
+}
+
+/// What one handshake settled on (#2215, RFC-0081 §7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Negotiated {
+    /// The key exchange group's name as rustls spells it: `X25519MLKEM768`, `X25519`, `secp256r1`.
+    pub group: String,
+    /// Whether it is the hybrid, `X25519MLKEM768` (0x11ec).
+    pub hybrid: bool,
+    /// Whether the connection is TLS 1.3. The hybrid is defined for 1.3 alone, so a 1.2 server
+    /// reports a classical group however it is configured.
+    pub tls13: bool,
+}
+
+/// Open a connection to `host:port` and complete a TLS handshake with the config every client
+/// here uses, then report the key exchange it settled on. Nothing is sent after the handshake.
+///
+/// reqwest does not expose the rustls connection, so a request cannot say. The roots are the
+/// native store, as [`client`] loads them: a server whose certificate does not verify has no
+/// answer to give and the error says why.
+pub fn negotiated_group(host: &str, port: u16, timeout: Duration) -> Result<Negotiated> {
+    let config = Arc::new(tls(roots(rustls_native_certs::load_native_certs())?)?);
+    probe(config, host, port, timeout)
+}
+
+fn probe(
+    config: Arc<rustls::ClientConfig>,
+    host: &str,
+    port: u16,
+    timeout: Duration,
+) -> Result<Negotiated> {
+    let addr = (host, port)
+        .to_socket_addrs()?
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("{host} resolves to no address"))?;
+    let mut sock = TcpStream::connect_timeout(&addr, timeout)?;
+    sock.set_read_timeout(Some(timeout))?;
+    sock.set_write_timeout(Some(timeout))?;
+    handshake_over(config, host, &mut sock)
+}
+
+fn handshake_over(
+    config: Arc<rustls::ClientConfig>,
+    host: &str,
+    io: &mut (impl Read + Write),
+) -> Result<Negotiated> {
+    let name = rustls::pki_types::ServerName::try_from(host.to_string())?;
+    let mut conn = rustls::ClientConnection::new(config, name)?;
+    while conn.is_handshaking() {
+        conn.complete_io(io)?;
+    }
+    let group = conn
+        .negotiated_key_exchange_group()
+        .map(|g| g.name())
+        .ok_or_else(|| anyhow::anyhow!("the handshake settled on no key exchange group"))?;
+    Ok(Negotiated {
+        group: format!("{group:?}"),
+        hybrid: group == rustls::NamedGroup::X25519MLKEM768,
+        tls13: conn.protocol_version() == Some(rustls::ProtocolVersion::TLSv1_3),
+    })
 }
 
 /// The root store, from what `rustls-native-certs` found.
@@ -328,6 +390,62 @@ mod tests {
         let h = handshake(server(groups, &[&rustls::version::TLS12]));
         assert_eq!(h.group, rustls::NamedGroup::X25519);
         assert_eq!(h.version, rustls::ProtocolVersion::TLSv1_2);
+    }
+
+    /// `negotiated_group` over a real loopback socket against the local server: what `doctor`
+    /// reports (#2215), without the network.
+    fn probed(server: rustls::ServerConnection) -> Negotiated {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let thread = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut server = server;
+            while server.is_handshaking() {
+                if server.complete_io(&mut sock).is_err() {
+                    break;
+                }
+            }
+        });
+        let loaded = rustls_native_certs::load_certs_from_paths(Some(&private_ca()), None);
+        let config = Arc::new(tls(roots(loaded).unwrap()).unwrap());
+        let got = probe(config, "127.0.0.1", port, Duration::from_secs(10)).unwrap();
+        thread.join().unwrap();
+        got
+    }
+
+    #[test]
+    fn a_probe_names_the_hybrid_a_server_negotiated() {
+        let mut groups = vec![hybrid::X25519MLKEM768];
+        groups.extend(rings_groups());
+        assert_eq!(
+            probed(server(groups, rustls::ALL_VERSIONS)),
+            Negotiated {
+                group: "X25519MLKEM768".into(),
+                hybrid: true,
+                tls13: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_probe_names_the_classical_group_a_server_fell_back_to() {
+        assert_eq!(
+            probed(server(rings_groups(), rustls::ALL_VERSIONS)),
+            Negotiated {
+                group: "X25519".into(),
+                hybrid: false,
+                tls13: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_probe_of_a_tls_1_2_server_says_so() {
+        let mut groups = vec![hybrid::X25519MLKEM768];
+        groups.extend(rings_groups());
+        let got = probed(server(groups, &[&rustls::version::TLS12]));
+        assert_eq!((got.hybrid, got.tls13), (false, false));
+        assert_eq!(got.group, "X25519");
     }
 
     /// The interoperability check: rustls agreeing with itself shows the glue is consistent,

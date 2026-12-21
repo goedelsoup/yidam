@@ -219,9 +219,9 @@ is the one regression to watch for on release.
 
 ## Open questions
 
-- **Does a classical fallback get reported?** Silent fallback is what browsers do. A line in
-  `doctor` per vault is cheap and is the only way an operator learns their store has no
-  hybrid group.
+- **Does a classical fallback get reported?** Answered on 2026-12-21: yes, as a fact, never a
+  warning (amendment below). Silent fallback is what browsers do. A line in `doctor` per vault
+  is cheap and is the only way an operator learns their store has no hybrid group.
 - **Is one unaudited crate acceptable in the handshake path?** §4 argues the hybrid bounds
   it. An elector may weigh that differently, and §5 is the answer if so.
 - **Does the `aws-lc-sys` build hold on the release matrix without CMake?** Answered on
@@ -363,3 +363,27 @@ appendix, no hex values, and no pointer to a vector file. The glue is held inste
   implementation agreeing on the secret is what settles the encoding and the combiner.
 
 The ML-KEM primitive itself is `ml-kem`'s to test against FIPS 203's vectors, and it does.
+
+## Amendment, 2026-12-21: the fallback is reported, as `ok` (#2215)
+
+§7 left open whether `doctor` reports a classical fallback. It does: `yidam doctor --remote`
+answers a new question, `vault-kx`, naming the group each `s3://` vault's connection
+negotiated (`X25519MLKEM768`, or `X25519`, `secp256r1`, `secp384r1`).
+
+- **Severity: `ok`, always.** §7 says "a fact and not a verdict". A `warn` would make
+  `--strict` fail a repository over a store whose operator it does not control and cannot ask
+  to change from here, and would read as a defect in a normal, working setup. RFC-0023's rule
+  that unknown is not proof of protected is met by the line existing, so an operator can tell
+  "hybrid" from "classical" from "not looked": the last is `skip`. Whether an operator treats a
+  classical line as a finding is theirs to decide.
+- **Opt-in, `--remote`.** `doctor` is documented as doing no network, and a handshake is a
+  connection. Without `--remote` the check is `skip`, so the default run is as offline as before.
+  The handshake sends nothing after it and uses no credentials.
+- **Rows that are not a group.** A TLS 1.2 server always reads classical, since the hybrid is
+  TLS 1.3's, and the row says so. A plain `http://` endpoint has no key exchange and is not
+  connected to. A store that does not answer, or whose certificate does not verify, is a row
+  that says why, and not a failure: reachability is `vault status --remote`'s.
+- **How.** reqwest does not expose the rustls connection, so `outbound::negotiated_group` makes
+  its own handshake with the same `ClientConfig` every client uses and reads
+  `negotiated_key_exchange_group()`. Only the vault's S3 endpoint is asked; STS and S3 Vectors
+  negotiated the hybrid when measured (§ above) and are not per-vault.
