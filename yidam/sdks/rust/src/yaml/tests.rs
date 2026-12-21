@@ -744,6 +744,98 @@ mod decided {
         );
     }
 
+    /// The second read that lets a null list through reads every scalar as the first does:
+    /// `name: ~` is `~` beside `links:` with nothing after it, as it is without it.
+    #[test]
+    fn a_null_list_does_not_change_how_a_string_beside_it_reads() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Node {
+            name: String,
+            links: Vec<String>,
+            #[serde(default)]
+            nested: Option<Links>,
+        }
+        assert_eq!(
+            from_str::<Node>("name: ~\nlinks:\nnested:\n  links:\n").unwrap(),
+            Node {
+                name: "~".into(),
+                links: vec![],
+                nested: Some(Links { links: vec![] }),
+            }
+        );
+        assert_eq!(from_str::<Text>("name: ~\n").unwrap().name, "~");
+    }
+
+    /// Where a document has a null list and something really wrong, the error is about the
+    /// thing that is wrong, with its position.
+    #[test]
+    fn a_null_list_does_not_hide_the_error_beside_it() {
+        #[derive(Debug, Deserialize)]
+        #[allow(dead_code)]
+        struct Node {
+            links: Vec<String>,
+            n: u32,
+        }
+        let error = from_str::<Node>("links:\nn: abc\n").unwrap_err();
+        assert_eq!(error.location().map(|at| at.line()), Some(2), "{error}");
+    }
+
+    /// A tree cannot tell `name:` from `name: ~`, so a null does not convert to a string, as it
+    /// did not under `serde_yaml_ng`. Lists and maps still convert to empty ones.
+    #[test]
+    fn a_null_tree_does_not_convert_to_a_string() {
+        assert!(from_value::<String>(Value::Null).is_err());
+        assert!(from_value::<Text>(ours("name:\n")).is_err());
+        assert_eq!(
+            from_value::<Vec<String>>(Value::Null).unwrap(),
+            Vec::<String>::new()
+        );
+    }
+
+    /// As before: the parser's default budget does not cap a document's size. A computed table
+    /// over a large corpus is past its 250,000 nodes, and a stream past its 1,024 documents.
+    #[test]
+    fn a_large_document_reads() {
+        let rows = 100_000;
+        let text: String = (0..rows)
+            .map(|i| format!("- id: n{i}\n  score: {i}\n"))
+            .collect();
+        let read: Value = from_str(&text).unwrap();
+        assert_eq!(read.as_sequence().map(Vec::len), Some(rows));
+        let stream: String = (0..2_000).map(|i| format!("---\na: {i}\n")).collect();
+        assert_eq!(documents(&stream).filter(Result::is_ok).count(), 2_000);
+    }
+
+    /// New: nesting past 64 levels is refused, where `serde_yaml_ng` allowed 128. It is
+    /// refused, and does not overflow the stack: the process goes on.
+    #[test]
+    fn nesting_past_64_levels_is_refused() {
+        let nested = |depth: usize| format!("{}1{}", "[".repeat(depth), "]".repeat(depth));
+        assert!(from_str::<Value>(&nested(60)).is_ok());
+        assert!(from_str::<Value>(&nested(200)).is_err());
+        let block: String = (0..200)
+            .map(|i| format!("{}a:\n", "  ".repeat(i)))
+            .collect();
+        assert!(from_str::<Value>(&block).is_err());
+    }
+
+    /// As before: the location's index is a byte offset, after characters wider than a byte,
+    /// whether the text is read as one document or as a stream.
+    #[test]
+    fn an_error_index_is_a_byte_offset() {
+        let text = "title: caf\u{e9} \u{1f600}\nb: [1, 2\nc: 3\n";
+        let error = from_str::<Value>(text).unwrap_err();
+        let at = error.location().expect("a scan error has a position");
+        assert_eq!(text.get(at.index()..=at.index()), Some(":"), "{at:?}");
+
+        let stream = format!("---\na: 1\n---\n{text}");
+        let error = documents(&stream)
+            .find_map(Result::err)
+            .expect("the second document is refused");
+        let at = error.location().expect("a scan error has a position");
+        assert_eq!(stream.get(at.index()..=at.index()), Some(":"), "{at:?}");
+    }
+
     /// As before: the same, into a map.
     #[test]
     fn null_into_a_map_is_empty() {

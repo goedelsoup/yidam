@@ -6,9 +6,9 @@
 //! the one-entry mapping `{Variant: data}`, because that is what [`super::to_string`] writes and
 //! [`super::from_str`] reads back. `to_value(x)` is the tree of `to_string(x)`, read again.
 //!
-//! A null converts to an empty sequence, an empty mapping, a struct with no fields, and an empty
-//! string. That is what `links:` with nothing after it has always meant in a corpus file, and
-//! [`super::backend`] reads through here when the parser itself refuses one of those.
+//! A null converts to an empty sequence, an empty mapping and a struct with no fields, as
+//! `serde_yaml_ng`'s did. It does not convert to a string: a tree cannot tell `name:` from
+//! `name: ~`, which read as `""` and `"~"` from text.
 
 use super::{Mapping, Number, Sequence, TaggedValue, Value};
 use serde::de::value::StrDeserializer;
@@ -472,11 +472,9 @@ impl<'de> Deserializer<'de> for De {
     fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         self.deserialize_string(visitor)
     }
-    /// A null is the empty string, as `name:` with nothing after it reads.
     fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         match self.0.untagged() {
             Value::String(s) => visitor.visit_string(s),
-            Value::Null => visitor.visit_str(""),
             other => Err(other.invalid_type(&visitor)),
         }
     }
