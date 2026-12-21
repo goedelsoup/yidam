@@ -230,7 +230,8 @@ RFC-0079 left three questions for this example to answer, or to say it could not
 ## What this example does not show
 
 - **Two layers, and precedence between them.** The binding has one layer. Two rule corpora
-  read against one inventory are tested over scratch repositories in the CLI suite.
+  read against one inventory are tested over scratch repositories in the CLI suite. So is
+  precedence between two layers' quantities on one node, which marks the `over` side's rows.
 - **A pinned rule corpus.** The dependency is a live path, so the layer reports `unpinned`. A
   pinned layer, its lock field and a fetched bundle are also suite-tested. A live path inside
   this repository cannot be pinned to a commit of its own.

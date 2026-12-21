@@ -3629,7 +3629,7 @@ export interface IntersectVerdict {
   preempted_by?: IntersectPreemption[];
 }
 /**
- * A verdict the host follows over this one: the `by` side of a `[[precedence]]` entry, judging the same node.
+ * A verdict, or a quantity, the host follows over this one: the `by` side of a `[[precedence]]` entry, judging, or measuring, the same node.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_preemption".
@@ -3640,7 +3640,7 @@ export interface IntersectPreemption {
    */
   layer: string;
   /**
-   * The `by` side's norm, which also has a verdict on this node.
+   * The `by` side's norm, which also has a verdict on this node, where this row is a verdict, or a quantity, where this row is a quantity.
    */
   norm: string;
   /**
@@ -3667,6 +3667,10 @@ export interface IntersectQuantity {
    * Text, an integer, a number or a flag. A text that named a node is written as that node's id, in the subject's own names.
    */
   value: string | number | boolean;
+  /**
+   * `intersect run` only, under a binding with `[[precedence]]`: the norms whose quantities on this node the host follows over this one (RFC-0087 §5). Matched by node, not by name, and only against another quantity: a verdict preempts no quantity. This row still stands; precedence changes no value. Absent when nothing preempts it.
+   */
+  preempted_by?: IntersectPreemption[];
 }
 /**
  * One entry of a `measures` script's summary: about the norm's whole selection and no one node.

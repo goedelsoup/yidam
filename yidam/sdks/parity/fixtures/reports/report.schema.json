@@ -220,6 +220,13 @@
             "boolean"
           ],
           "description": "Text, an integer, a number or a flag. A text that named a node is written as that node's id, in the subject's own names."
+        },
+        "preempted_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_preemption"
+          },
+          "description": "`intersect run` only, under a binding with `[[precedence]]`: the norms whose quantities on this node the host follows over this one (RFC-0087 \u00a75). Matched by node, not by name, and only against another quantity: a verdict preempts no quantity. This row still stands; precedence changes no value. Absent when nothing preempts it."
         }
       }
     },
@@ -364,7 +371,7 @@
         "norm",
         "because"
       ],
-      "description": "A verdict the host follows over this one: the `by` side of a `[[precedence]]` entry, judging the same node.",
+      "description": "A verdict, or a quantity, the host follows over this one: the `by` side of a `[[precedence]]` entry, judging, or measuring, the same node.",
       "properties": {
         "layer": {
           "type": "string",
@@ -372,7 +379,7 @@
         },
         "norm": {
           "type": "string",
-          "description": "The `by` side's norm, which also has a verdict on this node."
+          "description": "The `by` side's norm, which also has a verdict on this node, where this row is a verdict, or a quantity, where this row is a quantity."
         },
         "because": {
           "type": "string",
