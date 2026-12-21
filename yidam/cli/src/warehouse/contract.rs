@@ -707,7 +707,7 @@ pub(crate) mod tests {
             );
             let course = Class::parse(".yidam/corpus/course.ont.yml", "name: course\n");
             serde_json::to_value(
-                &derive(&[c, course])
+                derive(&[c, course])
                     .unwrap()
                     .tables
                     .iter()
