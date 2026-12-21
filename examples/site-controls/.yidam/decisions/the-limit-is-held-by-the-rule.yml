@@ -1,0 +1,15 @@
+id: the-limit-is-held-by-the-rule
+summary: The limit is a property of `custody-limit`, declared as a parameter in the `site` role, and not a number in `spare.glu`.
+context: |
+  The first draft of `spare.glu` subtracted from the literal `1`. It worked, and it put the
+  site's one number where a reviewer reads code: untagged, unsourced, and changed by editing a
+  script that is otherwise the same arithmetic any limit would need.
+decision: |
+  `custody-limit` holds `limit: 1` as a property of its node. `role.toml` declares `limit`
+  under `[norms.parameters]` as a number, so `spare.glu` is handed it on each selected
+  custodian's signal row, beside `selected`, and reads it from there.
+rationale: |
+  The limit is the site's claim, and a claim belongs on a node, where it carries a tag and a
+  source link like any other. A script that reads it is reviewed once. A site that lowers its
+  limit edits one property, and an inventory read against this corpus sees the node's hash
+  move and nothing else.

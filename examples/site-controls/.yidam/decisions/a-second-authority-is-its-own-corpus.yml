@@ -1,0 +1,16 @@
+id: a-second-authority-is-its-own-corpus
+summary: The site's rule is a rule corpus of its own, with its own role, and not a control added to the group's policy corpus.
+context: |
+  The group's policy corpus already has a control with a ceiling on what one owner holds. The
+  site's rule could have been a second control there, with a lower ceiling, or a property on
+  the inventory it is read against.
+decision: |
+  It is a corpus of its own, written in its own words: a `site` role with `custodian`,
+  `resource` and `keeps`, and one rule. An inventory reads it as a second layer, beside the
+  group's, and says in its binding which of the two it follows.
+rationale: |
+  The two are different authorities. The group's corpus restates the group's policy, and a
+  site's rule added to it would claim the policy said something it does not. The inventory
+  cannot hold the rule either: a corpus is not a layer over itself, and an inventory that
+  wrote the site's rule would be writing someone else's claim. Two corpora keep each number
+  where the authority that sets it can be cited.

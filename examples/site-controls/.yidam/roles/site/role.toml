@@ -1,0 +1,22 @@
+description = "A site's resources, each kept by a custodian."
+
+[norms]
+class = "rule"
+selects = "selects"
+measures = "measures"
+
+# The site's limit is a number its rule holds, and `spare.glu` reads it (RFC-0087).
+[norms.parameters.limit]
+type = "number"
+description = "The most resources one custodian may keep at this site. A count."
+
+[classes.resource]
+description = "Something kept at the site."
+
+[classes.custodian]
+description = "Whoever keeps a resource at the site."
+
+[relationships.keeps]
+from = "custodian"
+to = "resource"
+description = "The custodian keeps the resource."

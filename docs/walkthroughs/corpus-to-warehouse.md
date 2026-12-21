@@ -4,7 +4,7 @@
 an organization already queries — and let its pipelines fill it, instead of the corpus.*
 
 The corpus is [`examples/cloud-inventory/`](../../examples/cloud-inventory/README.md) — six
-instances across three classes, and the only example that declares **warehouse feeds**. Every
+resources across three classes, one ruling in a fourth, and the only example that declares **warehouse feeds**. Every
 transcript is output from a run against it. The design is
 [RFC-0049](../rfcs/0049-warehouse-contract.md); this page is the route through it.
 
@@ -22,7 +22,7 @@ pipelines and the semantic layer can be held to.
 
 ## The ontology is the schema of record
 
-That decision is what a corpus already contains. Its ontology is three classes —
+That decision is what a corpus already contains. Its ontology has three classes of resource —
 `account`, `network`, `compute-instance` — and
 [`decisions/one-class-per-kind-not-per-cloud`](../../examples/cloud-inventory/.yidam/decisions/one-class-per-kind-not-per-cloud.yml)
 records why they are not six:
@@ -30,6 +30,10 @@ records why they are not six:
 > The classes become warehouse tables and the tables become what an analyst asks questions
 > of. Per-cloud classes would have made "how many machines do we run" a union the analyst has
 > to know to write, and every new cloud a new set of tables.
+
+A fourth class, `ruling`, is not a resource. It records which of two rule corpora the
+inventory goes by, and the [two-ceilings walkthrough](two-ceilings-over-one-inventory.md) is
+about it.
 
 The export turns the ontology into a **contract**: one BigQuery table per class, one link table
 per declared edge, a value table per closed value set, and the DDL to create them.
@@ -39,7 +43,11 @@ $ yidam export --format warehouse --out warehouse
 Warehouse contract written → warehouse: 14 written, 0 unchanged, 0 removed
   migration: ddl/bigquery/0001_init.sql
   feeds: aws-config, gcp-cai
+  classes no feed maps: ruling
 ```
+
+No feed maps `ruling`, and the export says so. No inventory reports a ruling. It is written by
+hand, and its table is filled by the corpus alone, as below.
 
 Every class table carries five provenance columns beside the properties: `id`, `_origin`
 (which feed wrote the row), `_loaded_at`, `_source` (a catalog slug) and `_corpus_commit`. Rows
@@ -185,21 +193,22 @@ exist.
 
 ## The corpus as one more origin
 
-The six nodes are rows too, and `--with-corpus` writes them as a feed named `corpus` — NDJSON
+The seven nodes are rows too, and `--with-corpus` writes them as a feed named `corpus` — NDJSON
 beside a BigQuery schema for each table, the same `MERGE` scripts, and a `load.sh` that stages
 each file with `bq load` before running its script.
 
 ```console
 $ yidam export --format warehouse --out warehouse --with-corpus
-Warehouse contract written → warehouse: 19 written, 13 unchanged, 0 removed
+Warehouse contract written → warehouse: 25 written, 13 unchanged, 0 removed
   migration: none, the contract is unchanged
   feeds: aws-config, gcp-cai
-  corpus: 12 rows across 6 tables, loaded by feeds/corpus/load.sh
-    not carried: 6 link(s) whose relationship their class does not declare as an edge
+  classes no feed maps: ruling
+  corpus: 15 rows across 8 tables, loaded by feeds/corpus/load.sh
+    not carried: 7 link(s) whose relationship their class does not declare as an edge
 ```
 
 A node's `id` is its `yidam://` reference, so a hand-written row never collides with an
-inventoried one and says which corpus it came from. The six links not carried are the
+inventoried one and says which corpus it came from. The seven links not carried are the
 `instance-of` links, which the class tables already say. Without the flag nothing from the
 nodes is written, and a re-export without it removes what an earlier one wrote.
 
@@ -211,9 +220,9 @@ value set.
 
 ```console
 $ yidam export --format textql --out textql
-TextQL folder written → textql: 8 written, 0 unchanged, 0 removed
+TextQL folder written → textql: 9 written, 0 unchanged, 0 removed
   ANA.md is not written; it is loaded into every chat, so adding to it is the TextQL owner's call. The row to add:
-  | Account, Compute instance, Network | `textql/README.md` |
+  | Account, Compute instance, Network, Ruling | `textql/README.md` |
 ```
 
 Commit the folder to the repository TextQL syncs. The class pages carry each class's

@@ -96,6 +96,7 @@ const sidebar = [
       { slug: 'walkthroughs/corpus-to-warehouse', label: 'Corpus to warehouse' },
       { slug: 'walkthroughs/controls-over-an-inventory', label: 'Controls over an inventory' },
       { slug: 'walkthroughs/a-change-to-an-inventory', label: 'A change to an inventory' },
+      { slug: 'walkthroughs/two-ceilings-over-one-inventory', label: 'Two ceilings over one inventory' },
       { slug: 'walkthroughs/genealogy', label: 'Genealogy' },
       { slug: 'walkthroughs/museum-provenance', label: 'Museum provenance (sketch)' },
       { slug: 'walkthroughs/language-documentation', label: 'Language documentation' },

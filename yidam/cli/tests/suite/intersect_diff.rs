@@ -1367,8 +1367,10 @@ fn reference_pair() -> (crate::common::Example, PathBuf) {
 ///
 /// `single-owner` goes `satisfied` to `violated` on the two assets whose owner left, though
 /// the commit edits neither. The renamed network is one `moved` row, one of the two unchanged
-/// verdicts, and in no link listing. `holdings`' quantities are asserted by
-/// [`the_reference_change_counts_what_workloads_prod_now_holds`], under the build that has them.
+/// verdicts, and in no link listing. The quantities of `holdings` and `holding-ceiling` are
+/// asserted by [`the_reference_change_counts_what_workloads_prod_now_holds`], under the build
+/// that has them. The third carried gap is `ruling`, a class of the inventory no role class
+/// fills.
 #[test]
 fn the_reference_change_reports_rfc_0085_section_8() {
     let (_example, root) = reference_pair();
@@ -1433,13 +1435,15 @@ fn the_reference_change_reports_rfc_0085_section_8() {
         "{report:#}"
     );
 
-    // `holdings`' quantities depend on the build, and are held by the next test.
-    let holdings = report["norms"][1].as_object_mut().unwrap();
-    assert_eq!(
-        holdings.remove("quantities").is_some(),
-        cfg!(feature = "calculators-gluon"),
-        "{holdings:#?}"
-    );
+    // The measured norms' quantities depend on the build, and are held by the next test.
+    for i in [1, 2] {
+        let measured = report["norms"][i].as_object_mut().unwrap();
+        assert_eq!(
+            measured.remove("quantities").is_some(),
+            cfg!(feature = "calculators-gluon"),
+            "{measured:#?}"
+        );
+    }
     assert_eq!(
         report["norms"],
         serde_json::json!([
@@ -1447,6 +1451,15 @@ fn the_reference_change_reports_rfc_0085_section_8() {
                 "layer": "fleet-controls",
                 "norm": "control/commissioning-review",
                 "applies": { "entered": [], "left": [], "carried": 2 }
+            },
+            {
+                "layer": "fleet-controls",
+                "norm": "control/holding-ceiling",
+                "applies": {
+                    "entered": [],
+                    "left": [{ "node": "account/platform-prod", "reason": "absent" }],
+                    "carried": 1
+                }
             },
             {
                 "layer": "fleet-controls",
@@ -1486,7 +1499,7 @@ fn the_reference_change_reports_rfc_0085_section_8() {
     );
     assert_eq!(
         report["gaps"],
-        serde_json::json!({ "opened": [], "closed": [], "carried": 2 }),
+        serde_json::json!({ "opened": [], "closed": [], "carried": 3 }),
         "{report:#}"
     );
     assert_eq!(report["failures"], serde_json::json!([]), "{report:#}");
@@ -1494,6 +1507,8 @@ fn the_reference_change_reports_rfc_0085_section_8() {
 
 /// Under the typed calculator arm, `holdings` counts three assets for `workloads-prod` where
 /// it counted two, and `platform-prod`'s count has no `head` side because the account left.
+/// `holding-ceiling` reads the same change against its ceiling of three: `workloads-prod`'s
+/// headroom goes from one to none.
 #[cfg(feature = "calculators-gluon")]
 #[test]
 fn the_reference_change_counts_what_workloads_prod_now_holds() {
@@ -1501,6 +1516,20 @@ fn the_reference_change_counts_what_workloads_prod_now_holds() {
     let report = diff_of(&root, "controls", "HEAD~1..HEAD", &["--format", "json"])
         .ok()
         .json();
+    assert_eq!(
+        norm(&report, "control/holding-ceiling")["quantities"],
+        serde_json::json!([
+            {
+                "node": "account/workloads-prod", "name": "headroom",
+                "before": 1, "after": 0
+            },
+            {
+                "node": "account/platform-prod", "name": "headroom",
+                "before": 1, "after": null, "reason": "absent"
+            }
+        ]),
+        "{report:#}"
+    );
     assert_eq!(
         norm(&report, "control/holdings")["quantities"],
         serde_json::json!([

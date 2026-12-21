@@ -23,3 +23,9 @@ reference = { type = "string", description = "How the owner is known outside the
 from = "owner"
 to = "asset"
 description = "The owner answers for the asset."
+
+# A number a control holds and its `measures` script reads (RFC-0087). The value is a property
+# of that name on the control's node, so it is reviewed, tagged and sourced with the control.
+[norms.parameters.ceiling]
+type = "number"
+description = "The most assets one owner may answer for. A count."

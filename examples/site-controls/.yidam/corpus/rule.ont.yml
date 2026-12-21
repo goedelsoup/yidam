@@ -1,0 +1,27 @@
+class: rule
+label: Rule
+description: |
+  A rule this site holds its custodians to. Each rule is written in the `site` role's
+  vocabulary — `custodian`, `resource`, `keeps` — and never in the vocabulary of any record of
+  what the site runs. A record meets a rule only through a binding the record's owner authors.
+properties:
+  - name: selects
+    type: string
+    required: true
+    description: A query over the role saying which custodians or resources the rule applies to.
+  - name: measures
+    type: string
+    required: false
+    description: The gluon calculator beside the role that gives each selected node a quantity.
+  - name: limit
+    type: number
+    required: false
+    description: The most resources one custodian may keep at this site. A count, read by the rule's `measures` script.
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges:
+  - relationship: protects
+    target: purpose
+    direction: out
+    description: The purpose this rule is one way of keeping.

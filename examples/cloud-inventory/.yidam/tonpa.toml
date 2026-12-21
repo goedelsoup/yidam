@@ -8,3 +8,7 @@
 # The path is relative to the repository root.
 [dependencies.fleet-controls]
 path = "../fleet-controls"
+
+# The site-controls rule corpus, read the same way, by `intersections/ceilings.toml`.
+[dependencies.site-controls]
+path = "../site-controls"

@@ -46,13 +46,15 @@ from = "owner"
 to = "asset"
 ```
 
-There are three controls, one for each rule form:
+There are four controls. Three are one for each rule form, and the fourth measures against a
+number it holds:
 
 | Control | `selects` | Also | Gives |
 |---|---|---|---|
 | `commissioning-review` | `asset[commissioned<2025-06-01]` | — | what is in scope |
 | `single-owner` | `asset` | `judges: single-owner.rego` | a verdict per asset |
 | `holdings` | `owner` | `measures: holdings.glu` | a count per owner |
+| `holding-ceiling` | `owner` | `measures: headroom.glu`, `ceiling: 3` | the headroom per owner |
 
 None of them names anything the inventory would recognise. The CLI suite checks that in both
 directions. No file under the role, and no control, contains a class, property or relationship
@@ -70,6 +72,11 @@ role `fleet`: A fleet of assets, each answered for by an owner.
   control/commissioning-review
     orphan: asset/a1
     shared: asset/a1
+  control/holding-ceiling
+    parameters: ceiling=3
+    orphan: owner/o1
+    shared: owner/o1, owner/o2
+    measures declined: The typed calculator arm is compiled out of this binary. It is evaluated by a build carrying `--features calculators-gluon`, which RFC-0042 keeps outside the default set because it costs 71 packages and +6.8 MB on the binary `install.sh` downloads — so this declaration is correct and this build is not the one that runs it
   control/holdings
     orphan: owner/o1
     shared: owner/o1, owner/o2
@@ -87,7 +94,8 @@ passed
 
 `orphan` has an asset nobody holds, and `single-owner` fails it. `shared` has an asset two
 owners claim, and fails that one. `holdings` gives a count only in a build with the typed
-calculator arm. In the default build it says so and is not a failure.
+calculator arm. In the default build it says so and is not a failure. So does
+`holding-ceiling`, which still prints the ceiling it holds, `ceiling=3`.
 
 ## The binding
 
@@ -98,7 +106,8 @@ The inventory reads the rules through one file it authors,
 ```console
 $ yidam tonpa status
   [linked]         fleet-controls  → ../fleet-controls  (path, unpinned)
-All 1 package(s) up to date.
+  [linked]         site-controls  → ../site-controls  (path, unpinned)
+All 2 package(s) up to date.
 ```
 
 The binding says which of the inventory's classes fill each role class, property by property,
@@ -146,6 +155,12 @@ controls: subject `.` (local), layer `fleet-controls` role `fleet` (unpinned)
     compute-instance/api-host
     compute-instance/build-runner
 
+  control/holding-ceiling  aligned
+    parameters: ceiling=3
+    account/platform-prod
+    account/workloads-prod
+    measures declined: The typed calculator arm is compiled out of this binary. It is evaluated by a build carrying `--features calculators-gluon`, which RFC-0042 keeps outside the default set because it costs 71 packages and +6.8 MB on the binary `install.sh` downloads — so this declaration is correct and this build is not the one that runs it
+
   control/holdings  aligned
     account/platform-prod
     account/workloads-prod
@@ -160,6 +175,7 @@ controls: subject `.` (local), layer `fleet-controls` role `fleet` (unpinned)
   gaps:
     unbound-term  asset.commissioned  on network  (control/commissioning-review)
     unbound-term  asset.placement  on network
+    unbound-subject-class  on ruling
 ```
 
 Read it control by control.
@@ -177,9 +193,16 @@ account, so each is satisfied. The verdict comes from a Rego module that has onl
 `holdings` selects both accounts. In a build with the typed arm it counts two assets each:
 one instance and one network. This build declines the count and says why.
 
+`holding-ceiling` selects the same accounts and prints its parameter. With the typed arm it
+gives each a headroom of one: the ceiling of three less the two assets held. The
+[two-ceilings walkthrough](two-ceilings-over-one-inventory.md) reads that number beside a
+site's lower one.
+
 The gaps say what the binding cost. `asset.placement` and `asset.commissioned` are unbound on
 `network`, and the report names the control each one cost. `placement` costs no control,
-because none asks about it yet.
+because none asks about it yet. `ruling` is a class of the inventory that no role class
+fills, so the report lists it as unbound. A ruling is the inventory's own record of which rule
+corpus it follows, and nothing in this binding reads it.
 
 `run` passes over gaps. `check` does not. A host that wants its binding to be complete can
 gate on it:
@@ -192,6 +215,12 @@ controls: subject `.` (local), layer `fleet-controls` role `fleet` (unpinned)
   control/commissioning-review  partial (unasked: network)
     compute-instance/api-host
     compute-instance/build-runner
+
+  control/holding-ceiling  aligned
+    parameters: ceiling=3
+    account/platform-prod
+    account/workloads-prod
+    measures declined: The typed calculator arm is compiled out of this binary. It is evaluated by a build carrying `--features calculators-gluon`, which RFC-0042 keeps outside the default set because it costs 71 packages and +6.8 MB on the binary `install.sh` downloads — so this declaration is correct and this build is not the one that runs it
 
   control/holdings  aligned
     account/platform-prod
@@ -207,6 +236,7 @@ controls: subject `.` (local), layer `fleet-controls` role `fleet` (unpinned)
   gaps:
     unbound-term  asset.commissioned  on network  (control/commissioning-review)
     unbound-term  asset.placement  on network
+    unbound-subject-class  on ruling
 
 failed: a norm was refused, or the binding left a gap
 ```
@@ -215,23 +245,25 @@ failed: a norm was refused, or the binding left a gap
 
 RFC-0079 left three questions for this example to answer, or to say it could not.
 
-- **Whether values need a crosswalk (open question 3).** None of the three controls compares
-  an enumerated value. They select by class and by a date, and judge and count links. That is
-  weak evidence that renaming terms is the feature and value crosswalks the follow-up. Three
-  controls from one policy is a small sample.
+- **Whether values need a crosswalk (open question 3).** None of the four controls compares
+  an enumerated value. They select by class and by a date, judge and count links, and
+  subtract a count from a number. That is weak evidence that renaming terms is the feature
+  and value crosswalks the follow-up. Four controls from one policy is a small sample.
 - **Whether a fixture should carry its expected rows (open question 6).** These fixtures do
   not. The verdicts have tests in `single-owner_test.rego`. The expected rows of the whole
   reference case, including the count, are asserted in the CLI suite. A rule corpus with no
   suite of its own would have no test of a measure's number, and that is the gap the question
   names.
-- **Whether the overlap listing is useful (open question 5).** This example cannot say. It
-  has one layer.
+- **Whether the overlap listing is useful (open question 5).** This binding cannot say. It
+  has one layer. The [two-ceilings walkthrough](two-ceilings-over-one-inventory.md) reads the
+  listing over a binding with two.
 
 ## What this example does not show
 
-- **Two layers, and precedence between them.** The binding has one layer. Two rule corpora
-  read against one inventory are tested over scratch repositories in the CLI suite. So is
-  precedence between two layers' quantities on one node, which marks the `over` side's rows.
+- **Two layers, and precedence between them.** This binding has one layer. A second binding
+  over the same inventory reads two rule corpora, and says which one it follows where both
+  measure an account. The [two-ceilings walkthrough](two-ceilings-over-one-inventory.md) reads
+  its run.
 - **A pinned rule corpus.** The dependency is a live path, so the layer reports `unpinned`. A
   pinned layer, its lock field and a fetched bundle are also suite-tested. A live path inside
   this repository cannot be pinned to a commit of its own.

@@ -187,7 +187,7 @@ through the same test, [`is_live_path`](../../yidam/cli/src/deps.rs#L74), and na
 
 The in-repository reference pair is a live path, and its walkthrough says why it stays one:
 *"A live path inside this repository cannot be pinned to a commit of its own."*
-([`controls-over-an-inventory.md:236-237`](../walkthroughs/controls-over-an-inventory.md#L236-L237))
+([`controls-over-an-inventory.md:268-269`](../walkthroughs/controls-over-an-inventory.md#L268-L269))
 So this RFC's reference case is a scratch pair with the rule corpus pinned (Phase 5). Open
 question 8 asks whether a sibling inside the host's own repository could be read at the
 host's commit instead.

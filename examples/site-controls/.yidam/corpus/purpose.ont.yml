@@ -1,0 +1,10 @@
+class: purpose
+label: Purpose
+description: |
+  What a site rule is for, stated without saying how it is checked. A rule protects a
+  purpose; a purpose is kept, or not, by whatever the site's rules together establish.
+properties:
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges: []

@@ -4102,6 +4102,11 @@ fn the_reference_case_yields_rows_for_every_control() {
                 s(&["compute-instance/api-host", "compute-instance/build-runner"]),
             ),
             (
+                "control/holding-ceiling".to_string(),
+                "aligned".to_string(),
+                s(&["account/platform-prod", "account/workloads-prod"]),
+            ),
+            (
                 "control/holdings".to_string(),
                 "aligned".to_string(),
                 s(&["account/platform-prod", "account/workloads-prod"]),
@@ -4117,6 +4122,11 @@ fn the_reference_case_yields_rows_for_every_control() {
                 ]),
             ),
         ],
+        "{report:#}"
+    );
+    assert_eq!(
+        norm_of(&report, "control/holding-ceiling")["parameters"],
+        serde_json::json!([{ "name": "ceiling", "value": 3 }]),
         "{report:#}"
     );
     assert_eq!(
@@ -4139,11 +4149,13 @@ fn the_reference_case_yields_rows_for_every_control() {
         .map(|g| {
             (
                 g["kind"].as_str().unwrap().to_string(),
-                g["term"].as_str().unwrap().to_string(),
+                g["term"].as_str().unwrap_or_default().to_string(),
                 g["subject_class"].as_str().unwrap_or_default().to_string(),
             )
         })
         .collect();
+    // `ruling` holds the inventory's own rulings between rule corpora (`ceilings.toml`), and
+    // no class of the `fleet` role is filled by it.
     assert_eq!(
         gaps,
         vec![
@@ -4157,20 +4169,50 @@ fn the_reference_case_yields_rows_for_every_control() {
                 "asset.placement".to_string(),
                 "network".to_string()
             ),
+            (
+                "unbound-subject-class".to_string(),
+                String::new(),
+                "ruling".to_string()
+            ),
         ],
         "{report:#}"
     );
 }
 
-/// In a build without the typed arm, `holdings` names its owners and declines the count.
+/// In a build without the typed arm, `holdings` and `holding-ceiling` name their owners and
+/// decline the number. `holding-ceiling` still reports the ceiling it holds.
 #[cfg(not(feature = "calculators-gluon"))]
 #[test]
 fn the_reference_measure_is_declined_without_the_typed_arm() {
     let example = inventory();
     let report = controls_json(&example.path());
-    let holdings = norm_of(&report, "control/holdings");
-    assert!(holdings["declined"].is_string(), "{holdings:#}");
-    assert!(holdings.get("quantities").is_none(), "{holdings:#}");
+    for name in ["control/holdings", "control/holding-ceiling"] {
+        let norm = norm_of(&report, name);
+        assert!(norm["declined"].is_string(), "{norm:#}");
+        assert!(norm.get("quantities").is_none(), "{norm:#}");
+    }
+    assert_eq!(
+        norm_of(&report, "control/holding-ceiling")["parameters"],
+        serde_json::json!([{ "name": "ceiling", "value": 3 }])
+    );
+}
+
+/// With it, `holding-ceiling` gives each account a headroom of one: its ceiling of three less
+/// the two assets the account holds. The one-layer binding has no precedence, so no row is
+/// marked.
+#[cfg(feature = "calculators-gluon")]
+#[test]
+fn the_reference_ceiling_leaves_each_owner_a_headroom_of_one() {
+    let example = inventory();
+    let report = controls_json(&example.path());
+    assert_eq!(
+        norm_of(&report, "control/holding-ceiling")["quantities"],
+        serde_json::json!([
+            { "node": "account/platform-prod", "name": "headroom", "value": 1 },
+            { "node": "account/workloads-prod", "name": "headroom", "value": 1 }
+        ]),
+        "{report:#}"
+    );
 }
 
 /// With it, each account answers for one instance and one network.
@@ -4254,6 +4296,9 @@ fn names_word(text: &str, word: &str) -> bool {
 /// skill on purpose. They are prose about the rules, and they name inventory terms to explain
 /// why the rules do not — `norms-name-the-role-not-the-inventory` quotes `compute-instance`,
 /// and the catalog weighs whether a network is an asset.
+///
+/// `examples/site-controls`, the second rule corpus `ceilings.toml` reads (RFC-0087 Phase 4),
+/// is held to the same, with its `rule` schema and nodes, and shares no term with `fleet`.
 #[test]
 fn the_reference_controls_name_no_inventory_term() {
     let root = crate::common::repo_root();
@@ -4270,42 +4315,62 @@ fn the_reference_controls_name_no_inventory_term() {
     assert!(inventory_terms.contains(&"compute-instance".to_string()));
     assert!(inventory_terms.contains(&"owned-by".to_string()));
 
-    let rule_files: Vec<String> =
-        crate::common::tracked_under(&root, "examples/fleet-controls/.yidam/")
-            .into_iter()
-            .filter(|f| f.contains("/.yidam/roles/") || f.contains("/.yidam/corpus/control"))
-            .collect();
-    assert!(rule_files.len() >= 8, "{rule_files:?}");
-    for file in &rule_files {
-        let text = read(file);
-        for term in &inventory_terms {
+    // Both rule corpora the inventory reads, each with its role and its norm class. Neither
+    // names the inventory, the inventory names neither, and the two roles share no term: the
+    // site's rule is a second authority in its own words, not a copy of the group's.
+    let mut seen_roles: Vec<(String, Vec<String>)> = Vec::new();
+    for (corpus, role_name, norms) in [
+        ("fleet-controls", "fleet", "control"),
+        ("site-controls", "site", "rule"),
+    ] {
+        let rule_files: Vec<String> =
+            crate::common::tracked_under(&root, &format!("examples/{corpus}/.yidam/"))
+                .into_iter()
+                .filter(|f| {
+                    f.contains("/.yidam/roles/") || f.contains(&format!("/.yidam/corpus/{norms}"))
+                })
+                .collect();
+        assert!(rule_files.len() >= 4, "{rule_files:?}");
+        for file in &rule_files {
+            let text = read(file);
+            for term in &inventory_terms {
+                assert!(
+                    !names_word(&text, term),
+                    "{file} names `{term}`, a term of the inventory it is read against: a \
+                     rule written in a subject's vocabulary is the failure RFC-0079's \
+                     Falsifier names"
+                );
+            }
+        }
+
+        let role: toml::Table = toml::from_str(&read(&format!(
+            "examples/{corpus}/.yidam/roles/{role_name}/role.toml"
+        )))
+        .unwrap();
+        let mut role_terms: Vec<String> = Vec::new();
+        for (class, decl) in role["classes"].as_table().unwrap() {
+            role_terms.push(class.clone());
+            if let Some(props) = decl.get("properties").and_then(|p| p.as_table()) {
+                role_terms.extend(props.keys().cloned());
+            }
+        }
+        role_terms.extend(role["relationships"].as_table().unwrap().keys().cloned());
+        for term in &role_terms {
             assert!(
-                !names_word(&text, term),
-                "{file} names `{term}`, a term of the inventory it is read against: a control \
-                 written in a subject's vocabulary is the failure RFC-0079's Falsifier names"
+                !inventory_terms.contains(term),
+                "the inventory's schema declares `{term}`, a term of the `{role_name}` role: \
+                 the binding was meant to be the only place the two vocabularies meet"
             );
         }
+        seen_roles.push((role_name.to_string(), role_terms));
     }
-
-    let role: toml::Table = toml::from_str(&read(
-        "examples/fleet-controls/.yidam/roles/fleet/role.toml",
-    ))
-    .unwrap();
-    let mut role_terms: Vec<String> = Vec::new();
-    for (class, decl) in role["classes"].as_table().unwrap() {
-        role_terms.push(class.clone());
-        if let Some(props) = decl.get("properties").and_then(|p| p.as_table()) {
-            role_terms.extend(props.keys().cloned());
-        }
-    }
-    role_terms.extend(role["relationships"].as_table().unwrap().keys().cloned());
-    for term in &role_terms {
-        assert!(
-            !inventory_terms.contains(term),
-            "the inventory's schema declares `{term}`, a term of the role: the binding was \
-             meant to be the only place the two vocabularies meet"
-        );
-    }
+    let [(_, fleet), (_, site)] = &seen_roles[..] else {
+        unreachable!()
+    };
+    assert!(
+        fleet.iter().all(|t| !site.contains(t)),
+        "the `fleet` and `site` roles share a term: {fleet:?} and {site:?}"
+    );
 }
 
 /// Every row of a report as one line: a norm's alignment and what it left unasked, each node
@@ -4410,4 +4475,311 @@ fn the_reference_rule_corpus_checks_its_fixtures() {
         ["asset/a1  violated", "asset/a2  satisfied"],
         "{said}"
     );
+}
+
+// ── The two-ceilings reference case (RFC-0087 Phase 4) ──────────────────────────────────
+//
+// `examples/cloud-inventory` read against `examples/fleet-controls` and
+// `examples/site-controls` at once, through `.yidam/intersections/ceilings.toml`. Each rule
+// corpus holds a ceiling as a parameter of one norm: the group's `ceiling: 3` per owner, the
+// site's `limit: 1` per custodian. The binding's one `[[precedence]]` entry follows the site's,
+// because of `ruling/site-limit-prevails`. `docs/walkthroughs/two-ceilings-over-one-inventory.md`
+// reads the same report, and `walkthrough_transcripts` re-runs it.
+
+fn ceilings_json(root: &Path) -> Value {
+    intersect(root, &["run", "ceilings", "--format", "json"])
+        .ok()
+        .json()
+}
+
+/// The rows every build gives: both layers, unpinned, each norm's selection and the parameters
+/// it holds, the overlaps the entry leaves, and the gaps. No row fails.
+#[test]
+fn the_two_ceilings_case_reads_both_layers_and_their_parameters() {
+    let example = inventory();
+    let report = ceilings_json(&example.path());
+
+    let layers: Vec<_> = report["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["corpus"].as_str().unwrap().to_string(),
+                l["role"].as_str().unwrap().to_string(),
+                l["pin"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        layers,
+        vec![
+            ("fleet-controls".into(), "fleet".into(), "unpinned".into()),
+            ("site-controls".into(), "site".into(), "unpinned".into()),
+        ],
+        "{report:#}"
+    );
+    assert!(
+        report["failures"].as_array().unwrap().is_empty(),
+        "{report:#}"
+    );
+
+    let accounts = s(&["account/platform-prod", "account/workloads-prod"]);
+    let selected: Vec<_> = report["norms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                format!(
+                    "{}:{}",
+                    n["layer"].as_str().unwrap(),
+                    n["norm"].as_str().unwrap()
+                ),
+                n["applies_to"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_str().unwrap().to_string())
+                    .collect::<Vec<_>>(),
+                n["parameters"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        selected,
+        vec![
+            (
+                "fleet-controls:control/commissioning-review".to_string(),
+                s(&["compute-instance/api-host", "compute-instance/build-runner"]),
+                Value::Null,
+            ),
+            (
+                "fleet-controls:control/holding-ceiling".to_string(),
+                accounts.clone(),
+                serde_json::json!([{ "name": "ceiling", "value": 3 }]),
+            ),
+            (
+                "fleet-controls:control/holdings".to_string(),
+                accounts.clone(),
+                Value::Null,
+            ),
+            (
+                "fleet-controls:control/single-owner".to_string(),
+                s(&[
+                    "compute-instance/api-host",
+                    "compute-instance/build-runner",
+                    "network/platform-default",
+                    "network/workloads-main",
+                ]),
+                Value::Null,
+            ),
+            (
+                "site-controls:rule/custody-limit".to_string(),
+                accounts.clone(),
+                serde_json::json!([{ "name": "limit", "value": 1 }]),
+            ),
+        ],
+        "{report:#}"
+    );
+
+    // The entry stands between the two ceilings only. `holdings` and the site's rule select
+    // the same accounts with nothing between them, so the pair is listed, and not judged.
+    let pair = serde_json::json!([
+        { "layer": "fleet-controls", "norm": "control/holdings" },
+        { "layer": "site-controls", "norm": "rule/custody-limit" }
+    ]);
+    assert_eq!(
+        report["overlaps"],
+        serde_json::json!([
+            { "node": "account/platform-prod", "norms": pair },
+            { "node": "account/workloads-prod", "norms": pair }
+        ]),
+        "{report:#}"
+    );
+
+    let gaps: Vec<_> = report["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| {
+            format!(
+                "{} {} {} {}",
+                g["layer"].as_str().unwrap(),
+                g["kind"].as_str().unwrap(),
+                g["term"].as_str().unwrap_or("-"),
+                g["subject_class"].as_str().unwrap_or("-"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        gaps,
+        [
+            "fleet-controls unbound-term asset.commissioned network",
+            "fleet-controls unbound-term asset.placement network",
+            "fleet-controls unbound-subject-class - ruling",
+            "site-controls unbound-subject-class - ruling",
+        ],
+        "{report:#}"
+    );
+}
+
+/// Each rule corpus checks its own fixtures with no inventory installed, passes, and prints the
+/// parameter its norm holds, in every build.
+#[test]
+fn each_reference_rule_corpus_checks_and_prints_its_parameter() {
+    for (corpus, norm, parameter) in [
+        ("fleet-controls", "control/holding-ceiling", "ceiling=3"),
+        ("site-controls", "rule/custody-limit", "limit=1"),
+    ] {
+        let example = crate::common::Example::materialize(corpus);
+        let said = intersect(&example.path(), &["check"]).ok().said();
+        assert!(said.trim_end().ends_with("passed"), "{said}");
+        assert!(
+            said.contains(&format!("  {norm}\n    parameters: {parameter}\n")),
+            "{corpus}: {said}"
+        );
+    }
+}
+
+/// Under the typed arm: the rows RFC-0087 §5 names, from the examples as they sit.
+#[cfg(feature = "calculators-gluon")]
+mod two_ceilings {
+    use super::*;
+
+    fn quantities(report: &Value, norm: &str) -> Value {
+        report["norms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["norm"] == norm)
+            .unwrap_or_else(|| panic!("no {norm} in {report:#}"))["quantities"]
+            .clone()
+    }
+
+    fn site_mark() -> Value {
+        serde_json::json!([{
+            "layer": "site-controls",
+            "norm": "rule/custody-limit",
+            "because": "ruling/site-limit-prevails"
+        }])
+    }
+
+    /// Two headrooms for each account: the group's `1`, marked as the one the host does not
+    /// follow, and the site's `-1`, unmarked. `holdings` counts the same assets and is not
+    /// marked, because the entry names `control/holding-ceiling` and not the layer.
+    #[test]
+    fn each_account_has_both_headrooms_and_the_group_s_is_preempted() {
+        let example = inventory();
+        let root = example.path();
+        let report = ceilings_json(&root);
+        assert_eq!(
+            quantities(&report, "control/holding-ceiling"),
+            serde_json::json!([
+                {
+                    "node": "account/platform-prod", "name": "headroom", "value": 1,
+                    "preempted_by": site_mark()
+                },
+                {
+                    "node": "account/workloads-prod", "name": "headroom", "value": 1,
+                    "preempted_by": site_mark()
+                }
+            ]),
+            "{report:#}"
+        );
+        assert_eq!(
+            quantities(&report, "rule/custody-limit"),
+            serde_json::json!([
+                { "node": "account/platform-prod", "name": "spare", "value": -1 },
+                { "node": "account/workloads-prod", "name": "spare", "value": -1 }
+            ]),
+            "{report:#}"
+        );
+        assert_eq!(
+            quantities(&report, "control/holdings"),
+            serde_json::json!([
+                { "node": "account/platform-prod", "name": "assets_held", "value": 2 },
+                { "node": "account/workloads-prod", "name": "assets_held", "value": 2 }
+            ]),
+            "{report:#}"
+        );
+
+        let said = intersect(&root, &["run", "ceilings"]).ok().said();
+        for account in ["platform-prod", "workloads-prod"] {
+            assert!(
+                said.contains(&format!(
+                    "    account/{account}  headroom=1  preempted by \
+                     site-controls:rule/custody-limit (because ruling/site-limit-prevails)\n"
+                )),
+                "{said}"
+            );
+            assert!(
+                said.contains(&format!("    account/{account}  spare=-1\n")),
+                "{said}"
+            );
+        }
+    }
+
+    /// RFC-0087's Falsifier, second paragraph, on the reference case: an entry over the whole
+    /// group layer marks `holdings`' count too, which answers a different question than the
+    /// site's limit, and leaves no overlap. Naming the norm, as the example does, is what
+    /// narrows it.
+    #[test]
+    fn an_entry_over_the_whole_layer_also_marks_the_count() {
+        let example = inventory();
+        let root = example.path();
+        let binding = root.join(".yidam/intersections/ceilings.toml");
+        let text = std::fs::read_to_string(&binding).unwrap();
+        let narrowed = "over = \"fleet-controls:control/holding-ceiling\"\n";
+        assert!(text.contains(narrowed), "{text}");
+        std::fs::write(
+            &binding,
+            text.replace(narrowed, "over = \"fleet-controls\"\n"),
+        )
+        .unwrap();
+
+        let report = ceilings_json(&root);
+        for norm in ["control/holding-ceiling", "control/holdings"] {
+            for q in quantities(&report, norm).as_array().unwrap() {
+                assert_eq!(q["preempted_by"], site_mark(), "{norm}: {report:#}");
+            }
+        }
+        assert_eq!(report["overlaps"], serde_json::json!([]), "{report:#}");
+    }
+
+    /// Each rule corpus's measure over its own fixtures, computed from the parameter it holds.
+    #[test]
+    fn each_reference_rule_corpus_measures_its_fixtures_from_its_parameter() {
+        for (corpus, norm, rows) in [
+            (
+                "fleet-controls",
+                "control/holding-ceiling",
+                &[
+                    "    orphan:",
+                    "      owner/o1  headroom=2",
+                    "    shared:",
+                    "      owner/o1  headroom=1",
+                    "      owner/o2  headroom=2",
+                ][..],
+            ),
+            (
+                "site-controls",
+                "rule/custody-limit",
+                &[
+                    "    handover:",
+                    "      custodian/c1  spare=0",
+                    "      custodian/c2  spare=-1",
+                ][..],
+            ),
+        ] {
+            let example = crate::common::Example::materialize(corpus);
+            let said = intersect(&example.path(), &["check"]).ok().said();
+            let after = said
+                .split(&format!("  {norm}\n"))
+                .nth(1)
+                .unwrap_or_else(|| panic!("{said}"));
+            let got: Vec<&str> = after.lines().skip(1).take(rows.len()).collect();
+            assert_eq!(got, rows, "{corpus}: {said}");
+        }
+    }
 }

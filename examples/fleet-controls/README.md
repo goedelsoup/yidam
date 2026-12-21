@@ -2,8 +2,8 @@
 
 *A worked yidam corpus: an ownership policy written as rules another corpus is read against.*
 
-Three controls, one objective, one catalog source, two decision records, one skill, and one
-**role**, `fleet`, with a Rego module, a gluon calculator and two fixtures. It is the rule
+Four controls, one objective, one catalog source, two decision records, one skill, and one
+**role**, `fleet`, with a Rego module, two gluon calculators and two fixtures. It is the rule
 corpus the [controls walkthrough](../../docs/walkthroughs/controls-over-an-inventory.md) reads
 against `examples/cloud-inventory`.
 
@@ -25,11 +25,13 @@ inventory reads them by binding its own classes to the role's, in a file it auth
       commissioning-review      accountability
       single-owner
       holdings
+      holding-ceiling
   roles/fleet/
     role.toml                 asset, owner, holds
     single-owner.rego         the verdict single-owner names
     single-owner_test.rego
     holdings.glu              the quantity holdings names
+    headroom.glu              the quantity holding-ceiling names, from its ceiling
     fixtures/orphan.toml      an asset nobody holds
     fixtures/shared.toml      an asset two owners hold
   catalog/fleet-ownership-policy.md
@@ -45,11 +47,15 @@ inventory reads them by binding its own classes to the role's, in a file it auth
 | `commissioning-review` | `asset[commissioned<2025-06-01]` | — | what is in scope |
 | `single-owner` | `asset` | `judges: single-owner.rego` | a verdict per asset |
 | `holdings` | `owner` | `measures: holdings.glu` | a count per owner |
+| `holding-ceiling` | `owner` | `measures: headroom.glu`, `ceiling: 3` | the headroom per owner |
 
 `yidam intersect check`, run here, evaluates each against both fixtures with no inventory
-installed. `holdings` needs a build with the typed calculator arm (`calculators-gluon`); in
-the default build it is reported as declined, which is not a failure.
+installed. `holding-ceiling` holds its ceiling as a property, which the role declares under
+`[norms.parameters]`, and its script reads it beside the selection. The two measures need a
+build with the typed calculator arm (`calculators-gluon`); in the default build each is
+reported as declined, which is not a failure.
 
 ## What is illustrative
 
-The policy. No organization's register is quoted, and the review date is a placeholder.
+The policy. No organization's register is quoted, and the review date and the ceiling are
+placeholders.

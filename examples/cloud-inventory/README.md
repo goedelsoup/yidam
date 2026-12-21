@@ -2,8 +2,9 @@
 
 *A worked yidam corpus: cloud resources across GCP and AWS, offboarded to a warehouse.*
 
-Six instances across three classes, two catalog sources, two decision records, one skill,
-two **warehouse feeds**, and one **calculator**. It is the example the
+Six resources across three classes and one ruling of a fourth, two catalog sources, two
+decision records, one skill, two **warehouse feeds**, one **calculator**, and two
+**bindings** to rule corpora. It is the example the
 [warehouse walkthrough](../../docs/walkthroughs/corpus-to-warehouse.md) runs against.
 
 ## The domain, in one paragraph
@@ -28,9 +29,9 @@ conventions so the shape of a real inventory row is legible.
 ```text
 .yidam/
   corpus/
-    account.ont.yml    network.ont.yml       compute-instance.ont.yml
-    account/           network/              compute-instance/
-      platform-prod      platform-default      build-runner
+    account.ont.yml    network.ont.yml       compute-instance.ont.yml   ruling.ont.yml
+    account/           network/              compute-instance/          ruling/
+      platform-prod      platform-default      build-runner               site-limit-prevails
       workloads-prod     workloads-main        api-host
   catalog/gcp-cloud-asset-inventory.md
   catalog/aws-config.md
@@ -41,8 +42,9 @@ conventions so the shape of a real inventory row is legible.
   warehouse/feeds/aws-config.yml
   capabilities.toml               declares the placement calculator
   capabilities/placement.sh
-  tonpa.toml                      fleet-controls, as a path dependency
+  tonpa.toml                      fleet-controls and site-controls, as path dependencies
   intersections/controls.toml     how this inventory fills its fleet role
+  intersections/ceilings.toml     both rule corpora, and which ceiling it follows
 ```
 
 ## A calculator over the inventory
@@ -63,7 +65,19 @@ The script reads only `$YIDAM_GRAPH`, the resolved corpus `yidam run` hands it, 
 inventory to the `fleet` role of `examples/fleet-controls`, which
 [`.yidam/tonpa.toml`](.yidam/tonpa.toml) declares as a path dependency. `compute-instance` and
 `network` fill `asset`, `account` fills `owner`, and `owned-by` read backwards is `holds`.
-`yidam intersect run controls` then evaluates that corpus's three controls over these nodes.
+`yidam intersect run controls` then evaluates that corpus's four controls over these nodes.
 No class and no node here changed to make that work; the
 [controls walkthrough](../../docs/walkthroughs/controls-over-an-inventory.md) shows the run
 and the gaps it reports.
+
+## Read against two rule corpora
+
+[`.yidam/intersections/ceilings.toml`](.yidam/intersections/ceilings.toml) reads the same
+nodes against `examples/fleet-controls` and `examples/site-controls` at once. Each sets a
+ceiling on what one account may answer for, as a number its rule holds: three under the
+group's policy, one under the site's rule. The binding has one `[[precedence]]` entry, which
+says this inventory goes by the site's limit. Its reason is a node of this corpus,
+`ruling/site-limit-prevails`, the one instance of the `ruling` class. No role binds `ruling`,
+so each layer reports it as an unbound subject class. The
+[two-ceilings walkthrough](../../docs/walkthroughs/two-ceilings-over-one-inventory.md) reads
+the run, both headrooms for each account, and the row the inventory does not follow.

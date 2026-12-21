@@ -1,6 +1,6 @@
 # RFC-0087 — A formula reads its parameters from its norm
 
-- **Status:** Accepted
+- **Status:** Implemented
 - **Surface:** `path examples/site-controls`, `path docs/walkthroughs/two-ceilings-over-one-inventory.md`
 - **Track:** I70
 - **Relates to:**
@@ -344,9 +344,9 @@ properties:
 The host binds both as layers, and says which it follows:
 
 ```toml
-# examples/cloud-inventory/.yidam/intersections/controls.toml
+# examples/cloud-inventory/.yidam/intersections/ceilings.toml
 [[precedence]]
-over = "fleet-controls"
+over = "fleet-controls:control/holding-ceiling"
 by = "site-controls:rule/custody-limit"
 because = "ruling/site-limit-prevails"
 ```
@@ -493,6 +493,24 @@ then matching by node is too coarse and an entry has to be able to name a quanti
 A weaker result would count against the first version's scope without sinking the design: if
 the first real formula wants its parameter in a `judges` module and not in a `measures`
 script, the rule form that got parameters first was the wrong one.
+
+**What Phase 4 found.** Neither thing, and not the weaker result. The walkthrough,
+[Two ceilings over one inventory](../walkthroughs/two-ceilings-over-one-inventory.md), reads
+the report line by line.
+
+- **The formula needed numbers and nothing else.** `headroom.glu` in `examples/fleet-controls`
+  and `spare.glu` in `examples/site-controls` each subtract a count of links from the one
+  parameter their norm holds. Neither policy states its ceiling as a word, a date or a table.
+  Neither wanted it in a `judges` module: each says what its ceiling is and not what follows
+  from passing it, so a headroom is what each can honestly report, and a verdict would have
+  been invented.
+- **Matching by node did mark rows that were not the same quantity, and naming the norm
+  narrowed it.** An entry with `over = "fleet-controls"` marks `holdings`' `assets_held` as
+  well as `holding-ceiling`'s `headroom`, because both measure the accounts the site's rule
+  measures. A count is not an answer to the site's question. The reference binding names
+  `fleet-controls:control/holding-ceiling`, and only the headroom rows are marked. The
+  walkthrough runs both entries. Since each reference norm returns one quantity, nothing here
+  needs open question 4's `<layer>:<norm>:<name>`.
 
 ## Roadmap
 

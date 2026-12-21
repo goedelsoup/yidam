@@ -90,11 +90,11 @@ commit closes, and both files still name it in their `owned-by` entry.
 <!-- transcript-default-build -->
 ```console
 $ yidam intersect diff controls HEAD~1..HEAD
-intersect diff controls  3556b95..e5532c2
+intersect diff controls  7fc0ccc..af1bd0f
 seats:
   binding  unchanged
   subject .  moved
-  layer fleet-controls (fleet-controls, role fleet)  unchanged  pin bcc98e951ea09ca3232b4e491eb197d463ff5e2e
+  layer fleet-controls (fleet-controls, role fleet)  unchanged  pin 4f56f15d977ab5a6782e36d3fdd72d6a6a9ec880
 layer fleet-controls:
   entered  compute-instance/batch-worker (added)
   left     account/platform-prod (removed)
@@ -106,6 +106,9 @@ layer fleet-controls:
   value    compute-instance/api-host  asset.placement  "eu-west-1b" -> "eu-west-1c"
 norms:
   fleet-controls control/commissioning-review  no transition, applies to 2 at both
+  fleet-controls control/holding-ceiling:
+    applies  left account/platform-prod (absent)
+    applies  carried 1
   fleet-controls control/holdings:
     applies  left account/platform-prod (absent)
     applies  carried 1
@@ -117,7 +120,7 @@ norms:
     verdict  network/platform-default  satisfied -> violated
     verdicts unchanged 2
 gaps:
-  carried  2
+  carried  3
 ```
 
 It reads in three parts.
@@ -145,20 +148,24 @@ are `api-host` and the renamed network. `commissioning-review` has nothing to sa
 on one line: the new host was commissioned after the review date, so it is not in scope at
 either end.
 
-`holdings` lost `platform-prod`. In a build with the typed calculator arm it also counts what
-each owner holds, and the report then has these two rows:
+`holdings` and `holding-ceiling` each lost `platform-prod`. In a build with the typed
+calculator arm each also gives a number for each owner, and the report then has these rows:
 
 ```text
+    quantity account/workloads-prod headroom  1 -> 0
+    quantity account/platform-prod headroom  1 -> - (absent)
     quantity account/workloads-prod assets_held  2 -> 3
     quantity account/platform-prod assets_held  2 -> - (absent)
 ```
 
-The default build declines the count at both ends, as `intersect run` does, so the block
-above prints no quantity. The CLI suite asserts these two rows under the typed arm, and every
-other row and count of this report under both builds, as JSON.
+`workloads-prod` now holds three assets, so it is at the ceiling of three with no headroom
+left. The default build declines both measures at both ends, as `intersect run` does, so the
+block above prints no quantity. The CLI suite asserts these four rows under the typed arm, and
+every other row and count of this report under both builds, as JSON.
 
-The two `unbound-term` gaps on `network` are carried. The binding was not changed, so it
-cost what it cost before.
+The three gaps are carried: the two `unbound-term` gaps on `network`, and `ruling`, a class of
+the inventory no role class fills. The binding was not changed, so it cost what it cost
+before.
 
 `intersect diff` exits zero here. A transition to `violated` is a row, not a failure, as a
 `violated` verdict is for `intersect run`. It exits non-zero only when a state could not be
@@ -172,11 +179,16 @@ working tree here:
 <!-- transcript-default-build -->
 ```console
 $ yidam intersect run controls
-controls: subject `.` (local), layer `fleet-controls` role `fleet` (bcc98e951ea09ca3232b4e491eb197d463ff5e2e)
+controls: subject `.` (local), layer `fleet-controls` role `fleet` (4f56f15d977ab5a6782e36d3fdd72d6a6a9ec880)
 
   control/commissioning-review  partial (unasked: network)
     compute-instance/api-host
     compute-instance/build-runner
+
+  control/holding-ceiling  aligned
+    parameters: ceiling=3
+    account/workloads-prod
+    measures declined: The typed calculator arm is compiled out of this binary. It is evaluated by a build carrying `--features calculators-gluon`, which RFC-0042 keeps outside the default set because it costs 71 packages and +6.8 MB on the binary `install.sh` downloads — so this declaration is correct and this build is not the one that runs it
 
   control/holdings  aligned
     account/workloads-prod
@@ -192,6 +204,7 @@ controls: subject `.` (local), layer `fleet-controls` role `fleet` (bcc98e951ea0
   gaps:
     unbound-term  asset.commissioned  on network  (control/commissioning-review)
     unbound-term  asset.placement  on network
+    unbound-subject-class  on ruling
 ```
 
 The run at the base is the [controls walkthrough](controls-over-an-inventory.md)'s, all four
@@ -220,7 +233,7 @@ diff adds is the identity of the renamed network, and the lost link that explain
 violations without opening the commit. A join of two `run` reports could carry the
 transitions. It could not carry those, because neither report holds the identity or the links.
 
-The case is small: six nodes, three controls and one layer. At this size the two runs fit on
+The case is small: six bound nodes, four controls and one layer. At this size the two runs fit on
 one screen, and the diff's report is longer than the answer it contains. The shape earns its
 length as the inventory grows, and this example does not show that.
 
@@ -240,5 +253,5 @@ would, pays nothing.
 - **A changed binding.** The binding seat is unchanged here. A pure rename that renames a
   bound class, with the binding following, is suite-tested over a scratch pair, and reports
   only moves.
-- **A measured quantity in this page's own transcript.** The shipped build declines the count,
-  so the two quantity rows above are quoted from the typed build, not re-run here.
+- **A measured quantity in this page's own transcript.** The shipped build declines both
+  measures, so the four quantity rows above are quoted from the typed build, not re-run here.
