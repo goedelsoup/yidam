@@ -568,6 +568,12 @@ bytes. A collation yields what a rule said. A corpus may want either of the same
 exist for `intersect run`, and both need a record whose shape a collation would change: one
 commit that depends on `k` pins. Phase 6 and open question 3 carry that.
 
+*Amended in Phase 6 (#2355):* `intersect collate <name> --land` commits a record, and a
+collation is a cluster step, one pod per seat. The
+[amendment](#amendment--a-collation-is-landed-whole-and-runs-one-pod-per-seat-2026-12-21)
+says what the record holds and what it refuses. Without `--land` the command still writes
+nothing.
+
 ## What this does not touch
 
 - **The role, the norm and its three rule forms.** RFC-0079's, unchanged. A role does not
@@ -685,6 +691,12 @@ Phases 3 and 4 both depend on Phase 2 and not on each other.
    or lands the other columns, is the question of §5 asked again where the answer is
    committed. A cluster could evaluate seats in parallel, one pod per seat, and §7's
    independence clause is what would make that safe. Phase 6 decides both.
+
+   *Decided in Phase 6 (#2355):* one unpinned seat refuses the whole landing, and so does a
+   withheld column or cell; a host lands the other columns by taking the seat out of the
+   file. On a cluster each seat is its own pod. The
+   [amendment](#amendment--a-collation-is-landed-whole-and-runs-one-pod-per-seat-2026-12-21)
+   says why.
 4. **Does the reference case belong under `examples/`?** Three more example corpora are three
    more corpora every gate walks. Phase 5 builds them in the suite as scratch repositories
    unless the walkthrough turns out to need them on disk.
@@ -705,3 +717,137 @@ Phases 3 and 4 both depend on Phase 2 and not on each other.
 7. **Should `intersect collate` be able to fail on a `violated` cell?** This is RFC-0079's
    open question 1. The position is the same: not by default, and by the same config key if
    one is added.
+
+## Amendment — a collation is landed whole, and runs one pod per seat (2026-12-21)
+
+§10 said a collation writes nothing, and open question 3 left two things to Phase 6: how a
+collation is landed, and how it runs on a cluster. This is the decision, taken on #2355. It
+adds `--land` to `intersect collate` and a collation to `cluster workflow`. It changes no
+column, no cell and no exit status of a collation that is not landed.
+
+**1. The record is RFC-0079's, with a row per cell.** `intersect collate <name> --land` commits
+`.yidam/runs/intersect/<name>/record.json`. A collation and a binding share a directory under
+`.yidam/intersections/`, so their names cannot collide there either. The record names the
+template at its pin and every seat at its own, once each, and then holds one row per cell,
+norm by norm and in the file's seat order within each norm:
+
+```json
+{
+  "format_version": 1,
+  "collation": "reviewing",
+  "version": "0.33.0",
+  "template": { "corpus": ".", "role": "submission", "pin": "local" },
+  "seats": [
+    { "seat": "harbor", "corpus": "harbor-2026", "pin": "4be19a0c…" },
+    { "seat": "ridgeline", "corpus": "ridgeline-2026", "pin": "77e2c1d0…" }
+  ],
+  "rows": [
+    {
+      "norm": "standard/under-reviewed",
+      "seat": "harbor",
+      "alignment": "aligned",
+      "counts": { "applies": 2 },
+      "applies_to": ["submission/0417", "submission/0533"],
+      "rests_on": [
+        {
+          "corpus": ".",
+          "pin": "local",
+          "files": [{ "path": ".yidam/intersections/reviewing.toml", "sha256": "c80b…" }]
+        },
+        { "corpus": "harbor-2026", "pin": "4be19a0c…", "files": [] },
+        {
+          "corpus": ".",
+          "pin": "local",
+          "files": [
+            { "path": ".yidam/roles/submission/role.toml", "sha256": "5d0c…" },
+            { "path": ".yidam/corpus/standard/under-reviewed.yml", "sha256": "a91e…" }
+          ]
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}
+```
+
+A row is one cell of the report (§8) with `norm` beside it and `rests_on` added. Its packages
+are the three RFC-0079's landed record gives a row: the host's, with the collation file, and
+with `digest` when the row's seat is the host; the seat's, with its lock pin, when the seat is
+a dependency; and the template's, with `role.toml` and the files this one norm used. A row's
+packages name its own seat and no other, so a moved pin makes that seat's rows stale and
+leaves the other columns current. `gaps` is the report's, each with its seat.
+
+The pointers are a binding's, `/rows/*` and `0/rests_on`, so the one `[[derive.records]]`
+mapping RFC-0079 gives holds a collation's record too, and `derive check` holds each row to
+its pins as it holds a binding's.
+
+**2. One unpinned seat refuses the landing.** `--land` refuses unless the template and every
+seat are pinned, or are the host at `HEAD`, as `intersect run --land` refuses. A live path
+seat, a seat not the copy `tonpa.lock` pins, and a collation file, `tonpa.toml`, `tonpa.lock`
+or local input that differs from `HEAD` each stop it, and nothing is written. The message
+names the seat.
+
+The other columns are not landed without it. A landed row is a receipt for named inputs, and
+a record that leaves out a seat the file lists reads as a record of every seat the file
+lists. That is the failure §5 quotes RFC-0026 on, made worse by a commit. A host that wants
+the other columns landed takes the seat out of the collation file and commits that. The
+record then rests on a file that lists only the seats it holds, by hash, and a reader sees
+the absence in the file's history. The Alternatives already leave an exempt venue out of
+the file in the same way.
+
+**3. A withheld cell refuses the landing.** A table with a withheld column, a seat that was
+not read (`seat-not-read`), may not be landed. Neither may one with a cell withheld for its
+rule, or a measure this build declined. This is RFC-0079's rule that a record with a row
+missing reads as a record of all of them, applied per cell. A seat that was not read differs
+from an unpinned one in one way that settles it. It supports no statement about any pinned
+input: it failed on the machine that ran it, because a copy was not installed or a map named
+a class its corpus does not declare. A record cannot rest on that, and `derive check` could
+never say when it went stale. The repair is the same as decision 2: read the seat, or take
+it out of the file.
+
+§5 still holds for printing. `intersect collate` without `--land` prints every column it can
+and withholds the rest by name. Only the commit is whole or nothing.
+
+**4. The independence clause is what makes a partial file safe, not a partial record.** §7
+says a column is the same whatever the other seats are and whether they could be read. So
+taking a seat out of the file leaves every remaining column as it was, and the record landed
+from the shorter file holds the same rows for them. The suite lands both and compares them.
+
+**5. A collation is a cluster step, one pod per seat.** `cluster workflow` adds a step
+`intersect/<name>` for each collation, as RFC-0079's second amendment adds one per binding,
+after every capability. A collation's step is three tasks where a binding's is two:
+
+| task | what it runs |
+|---|---|
+| one `seat` pod per seat | `cluster step intersect/<name> --seat <seat>`: installs the template and that seat from the vault or the lock url, evaluates the one seat at the pin, and puts its column in the vault |
+| the `collate` pod | `cluster step intersect/<name> --columns <outputs>`: reads every seat's column from the vault, collates them, refuses what `--land` refuses, and builds the record on the pin |
+| the `land` pod | the lander every intersection has, unchanged |
+
+A seat pod evaluates exactly what `intersect collate` evaluates for that seat, through the
+same function. Its column names its seat and nothing of the collation's other seats, so a
+seat over the same pin with the same maps gives the same column bytes in any collation, and
+the vault holds them once. The `collate` pod refuses a column built at another pin, a column
+for a seat the file does not list, two columns for one seat, and a seat with no column. A
+seat pod that fails stops the step, since its seat would have no column, and decision 3
+refuses a table without it.
+
+Without `--columns`, `cluster step intersect/<name>` evaluates every seat in its own pod and
+builds the same record. The suite holds the two paths, and `--land` from a checkout of the
+landed branch, to the same bytes.
+
+A collation with a seat or a template no pod can install is not a step, as a binding is not
+(RFC-0079, third amendment). The workflow's header names it, and its record lands from a
+checkout.
+
+**What this does not decide.**
+
+- **A seat pod is not landed on its own.** Its column is a vault object, not a commit, and
+  the lander refuses an `intersect/<name>` step record that is not one commit writing the
+  record. A landing per seat would be `k` records that each read as the table.
+- **Fewer pods.** A collation of many small seats might be cheaper in one pod. The workflow
+  always fans out; a host that wants one pod runs the step without `--columns`.
+
+**Falsifier.** This amendment is wrong if a record landed from the seat pods differs in a byte
+from one landed with `--land` from a checkout of the same pin, or if a column differs
+between a collation and the same seat collated alone. The cluster suite runs §7's four
+planted cases through the seat pods, compares the columns' digests, and lands the table.
