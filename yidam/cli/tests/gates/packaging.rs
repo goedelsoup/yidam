@@ -151,7 +151,7 @@ fn the_crate_root_indirections_are_symlinks() {
     let root = crate_root();
     let mut checked = 0;
 
-    for name in ["policy", "mcp-contract.json"] {
+    for name in ["policy", "mcp-contract.json", "example-corpora"] {
         let path = root.join(name);
         let meta = std::fs::symlink_metadata(&path)
             .unwrap_or_else(|e| panic!("yidam/cli/{name} is not present ({e})"));
@@ -164,7 +164,7 @@ fn the_crate_root_indirections_are_symlinks() {
         checked += 1;
     }
 
-    assert_eq!(checked, 2, "the symlink roster was not walked");
+    assert_eq!(checked, 3, "the symlink roster was not walked");
 }
 
 /// Anything compiled in from `OUT_DIR` is something a build script actually writes.
