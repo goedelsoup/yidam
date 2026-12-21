@@ -189,7 +189,7 @@ pub(super) fn token(seed: &str, id: &str) -> String {
 pub(super) fn role_classes<'a>(view: View<'_>, layer: &'a Layer) -> Vec<Option<&'a str>> {
     view.nodes
         .iter()
-        .map(|n| layer.role_class_of(&class_of(n)))
+        .map(|n| layer.maps.role_class_of(&class_of(n)))
         .collect()
 }
 
@@ -207,7 +207,7 @@ pub(super) fn properties(
     let mut properties = serde_json::Map::new();
     if let Some(decl) = role.classes.get(role_class) {
         for role_prop in decl.properties.keys() {
-            let Some(subject_prop) = layer.property(role_class, &sc, role_prop) else {
+            let Some(subject_prop) = layer.maps.property(role_class, &sc, role_prop) else {
                 continue;
             };
             let Some(value) = node
@@ -252,7 +252,7 @@ pub(super) fn links(
             let Some(written) = edge.written_as(node).relationship.as_deref() else {
                 continue;
             };
-            for (role_rel, binding) in &layer.relationships {
+            for (role_rel, binding) in &layer.maps.relationships {
                 if binding.relationship != written {
                     continue;
                 }
@@ -359,7 +359,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::cmd::intersect::RelBinding;
+    use crate::cmd::intersect::{Maps, RelBinding};
 
     fn node(rel: &str, text: &str) -> Node {
         Node::parse(PathBuf::from("/s").join(rel), rel, text.to_string())
@@ -387,24 +387,26 @@ mod tests {
     fn layer() -> Layer {
         Layer {
             name: "rules".into(),
-            classes: BTreeMap::from([
-                ("holder".into(), vec!["person".into()]),
-                ("thing".into(), vec!["asset".into()]),
-            ]),
-            properties: BTreeMap::from([(
-                "holder".into(),
-                BTreeMap::from([(
-                    "person".into(),
-                    BTreeMap::from([("kind".into(), "role".into())]),
+            maps: Maps {
+                classes: BTreeMap::from([
+                    ("holder".into(), vec!["person".into()]),
+                    ("thing".into(), vec!["asset".into()]),
+                ]),
+                properties: BTreeMap::from([(
+                    "holder".into(),
+                    BTreeMap::from([(
+                        "person".into(),
+                        BTreeMap::from([("kind".into(), "role".into())]),
+                    )]),
                 )]),
-            )]),
-            relationships: BTreeMap::from([(
-                "owns".into(),
-                RelBinding {
-                    relationship: "held-by".into(),
-                    direction: Direction::Reversed,
-                },
-            )]),
+                relationships: BTreeMap::from([(
+                    "owns".into(),
+                    RelBinding {
+                        relationship: "held-by".into(),
+                        direction: Direction::Reversed,
+                    },
+                )]),
+            },
         }
     }
 

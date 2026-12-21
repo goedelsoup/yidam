@@ -613,6 +613,11 @@ fn a_spec_the_local_corpus_cannot_ask_is_refused_before_any_peer_is_read() {
         ),
         (
             "query = \"gage\"",
+            "query = 'gage~\"floods\"'",
+            "takes no `~\"…\"` anchor",
+        ),
+        (
+            "query = \"gage\"",
             "query = \"widget\"",
             "not a question this corpus can ask",
         ),
@@ -687,4 +692,39 @@ fn a_value_only_a_finding_record_holds_is_not_quoted() {
         Some("station: Canyon Ferry"),
         "and the node's own text still is"
     );
+}
+
+/// A peer's maps are read from its table, and a query each cannot put is unaligned with the
+/// reason a gather gave before the maps were shared with `intersect` (#2351).
+#[test]
+fn a_peer_query_is_translated_through_the_shared_maps_and_says_what_is_missing() {
+    let spec: Spec = toml::from_str(SPEC).unwrap();
+    let ask = |peer: &str, query: &str| {
+        let q = lang::parse(query).unwrap();
+        translate(&q, &spec.peers[peer].maps(), &spec)
+    };
+
+    let (q, class, answer, key) = ask("alpha", "gage[peak_cfs>10]").unwrap();
+    assert_eq!(super::show(&q), "station[flood_peak>10]");
+    assert_eq!(
+        (class.as_str(), answer.as_str(), key.as_deref()),
+        ("station", "flood_peak", Some("usgs_id"))
+    );
+
+    for (peer, query, says) in [
+        ("alpha", "basin", "no class corresponds to `basin`"),
+        (
+            "alpha",
+            "gage[state=\"OH\"]",
+            "no property corresponds to `state`",
+        ),
+        (
+            "alpha",
+            "gage[#feeds>0,state=\"OH\"]",
+            "`#feeds>0` counts links, and a correspondence maps properties only",
+        ),
+        ("epsilon", "gage", "no property corresponds to `peak_cfs`"),
+    ] {
+        assert_eq!(ask(peer, query).unwrap_err(), says, "{peer}: {query}");
+    }
 }
