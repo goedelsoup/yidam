@@ -624,6 +624,13 @@ crosses between corpora. Two corpora sharing a class name is not agreement, so t
 inside whichever corpus it started in. `scope` on the response says what actually happened. Asking
 to span a repository with no dependencies installed answers `local`, and that is not an error.
 
+**An anchor spans too** (contract 0.59.0). `concept~"telemetry"` with `across: true` enters each
+corpus through its own nodes, and each walk starts from its own entries. `anchor_k` counts per
+corpus, so the anchor can open on more entries than `anchor_k`, and `anchor.k_per` reads
+`corpus`. Each entry carries `origin`, like a result. Without an index, every corpus is entered
+by keyword and `degraded` says so once. A remote index holds no dependency's rows, so it refuses
+the call `anchor-across`. So does a local index built before the dependency was installed.
+
 `pack` and `estimate` have no `across`, deliberately. A pack is what you write *from*. One mixing
 two corpora would put a dependency's prose under this repository's class names. The
 `omitted_by_class` receipt would then be arithmetic over a category nobody declared. Retrieve
@@ -947,7 +954,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.58.0",
+{"contract": "0.59.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

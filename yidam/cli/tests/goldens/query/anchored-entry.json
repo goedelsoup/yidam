@@ -39,12 +39,14 @@
     "step": 0,
     "text": "hydropeaking below a dam",
     "k": 1,
+    "k_per": "corpus",
     "degraded": true,
     "degraded_reason": "no_index",
     "repair": "run `yidam embed && yidam index build` to build one",
     "entries": [
       {
         "node": "concept/hydropeaking.yml",
+        "origin": null,
         "score": 3.9624584
       }
     ]

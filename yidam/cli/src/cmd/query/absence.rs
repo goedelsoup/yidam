@@ -129,8 +129,11 @@ fn entry(
     // retrieval that returned no entry node — and on the keyword path, which is where most
     // readers of this repository are, that happens whenever the query's words are not the
     // corpus's words.
+    //
+    // This corpus's entries, not the anchor's: a spanning anchor names a dependency's entries
+    // beside these (#2348), and this diagnosis is about the local corpus alone.
     if let Some(a) = anchor {
-        if a.entries.is_empty() {
+        if a.entries.iter().all(|e| e.origin.is_some()) {
             return Absence {
                 step: 0,
                 code: "anchor-empty",

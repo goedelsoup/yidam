@@ -288,16 +288,16 @@ fn step_holds(
 
 /// Run a checked query.
 ///
-/// `entry` is the resolved similarity anchor when the first step had one. It replaces the
-/// entry scan rather than filtering it: that substitution *is* hybrid anchoring, and it is
-/// where the cost difference the benchmark measures actually comes from.
+/// `entry` is the similarity anchor's entry set in this corpus when the first step had one.
+/// It replaces the entry scan rather than filtering it: that substitution *is* hybrid
+/// anchoring, and it is where the cost difference the benchmark measures actually comes from.
 pub fn execute(
     query: &Query,
     checked: &Checked,
     nodes: &[Node],
     resolved_edges: &Edges,
     corpus_dir: &str,
-    entry: Option<&super::anchor::Resolved>,
+    entry: Option<&super::anchor::Entered>,
 ) -> Outcome {
     let id = |n: &Node| id_of(n, corpus_dir);
 
