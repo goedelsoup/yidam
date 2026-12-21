@@ -4707,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "yidam"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "anyhow",
  "arrow-array",
@@ -4759,7 +4759,7 @@ dependencies = [
 
 [[package]]
 name = "yidam-core"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "indexmap 2.14.0",
  "itoa",
