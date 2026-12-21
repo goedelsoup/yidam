@@ -3,7 +3,7 @@
 ## Start with `yidam doctor`
 
 It answers, in one screen, the questions that were previously spread across a stderr warning, a
-CI step and three reports. It writes nothing and does no network, so it is safe against a
+CI step and three reports. It writes nothing and does no network unless you pass `--remote`, so it is safe against a
 checkout you only mean to inspect — which the rest of the reports are not.
 
 ```console
@@ -37,6 +37,7 @@ yidam doctor — /home/you/my-domain
   ok    corpus                         no corpus files yet
   ok    contract                       no classes yet
   ok    vault                          none declared
+  skip  vault-kx                       opens a connection to each vault; pass `--remote` to ask
   ok    remote-index                   no remote index declared
   ok    policy                         3 decision(s), all inherited
   ok    governance                     single-elector — no .yidam/sangha/electors.md
@@ -82,6 +83,7 @@ decision record under `[doctor.declined]` in `.yidam/config.toml`. The check the
 | `corpus` | Can every corpus file be read? |
 | `contract` | Has the ontology said what its classes require? |
 | `vault` | Can this repository reach its vaults, and where did each vault's credentials come from? |
+| `vault-kx` | Which key exchange does each vault connection negotiate? |
 | `remote-index` | Is the declared remote vector index usable from here? |
 | `policy` | Do this repository's own rules compile, and which are its own? |
 | `governance` | Is this repository's governance mode carrying its own weight? |
@@ -431,6 +433,28 @@ Fix the spelling, or remove a key this release no longer reads.
 That covers the root, the vault and model caches, the fetch limits, and each vault's credentials.
 Credentials are named by variable, never by value.
 A variable whose value does not read fails, naming the variable.
+
+## `vault-kx` names the key exchange each vault negotiated
+
+`doctor` stays offline, so `vault-kx` is `skip` until you pass `--remote`.
+With it, `doctor` opens a TLS handshake to each `s3://` vault's endpoint.
+It uses the client configuration every outbound connection uses (RFC-0081).
+It sends nothing after the handshake, and reports the group it settled on:
+
+```console
+$ yidam doctor --remote --only vault-kx
+  ok    vault-kx     `default` b.s3.us-east-1.amazonaws.com: X25519MLKEM768 (hybrid); `old` minio.local:9000: X25519 (classical fallback; this store offers no hybrid group)
+```
+
+It is a fact and not a verdict. It is always `ok`, and never changes the exit code, `--strict` included.
+`X25519MLKEM768` is the hybrid.
+`X25519`, `secp256r1` and `secp384r1` are classical.
+A classical row means the store's operator runs a server without the hybrid group.
+Nothing in this repository can change that.
+A store on TLS 1.2 always reads classical, since the hybrid is TLS 1.3's.
+A plain `http://` endpoint has no key exchange, and the row says so.
+A store that does not answer, or whose certificate does not verify, gets a row saying why.
+Whether the store is up is `yidam vault status --remote`'s question.
 
 ## `vault` names where credentials came from
 

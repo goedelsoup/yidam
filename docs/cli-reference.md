@@ -55,7 +55,7 @@ Read-only, and they exit nonzero on a problem — which is what makes them usabl
 
 | Command | What it answers |
 |---|---|
-| `doctor` | Is this setup sound? One verdict per check, and a remedy where something is owed. `--strict` makes warnings fail. `--only <id>` reports only that check. See [Troubleshooting](troubleshooting.md) |
+| `doctor` | Is this setup sound? One verdict per check, and a remedy where something is owed. `--strict` makes warnings fail. `--only <id>` reports only that check. `--remote` also asks which key exchange each S3 vault negotiates, the one question that opens a connection. See [Troubleshooting](troubleshooting.md) |
 | `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree |
 | `lint` | Corpus quality checks against the baseline ratchet |
 | `index verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
