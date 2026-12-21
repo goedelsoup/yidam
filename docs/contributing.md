@@ -250,3 +250,12 @@ every run has and nothing to configure.
 [Issues](https://github.com/goedelsoup/yidam/issues). For anything about a specific repository's
 behaviour, `yidam doctor` and `yidam --version` between them answer most of the first round of
 questions — see [Troubleshooting](troubleshooting.md).
+
+A first run that did not work has its own issue template, which asks for the install channel
+and the output of `yidam --version` and `yidam doctor`. A vulnerability goes through GitHub's
+private vulnerability reporting, as [SECURITY.md](https://github.com/goedelsoup/yidam/blob/main/.github/SECURITY.md)
+says, not the tracker.
+
+Discussions are off. Issues and their templates are the one support surface a single
+maintainer can keep, so there is no second place to watch. A code of conduct and a support
+commitment stay out of scope, as #231 and #420 set them.
