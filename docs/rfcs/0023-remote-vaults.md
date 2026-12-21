@@ -534,6 +534,14 @@ exists to refuse. It distinguishes vendored C that cc-rs builds with the cross-c
 present, which is fine, from a system dependency the build has to go and find, which is not.
 `aws-lc-sys` is the second kind wearing the first kind's clothes.
 
+> **Amended 2026-12-21 (#2214): this no longer holds.** `aws-lc-sys` 0.45.0 built on all six
+> rows of `release.yml` with the toolchain the workflow installs, and a release build of
+> `aarch64-apple-darwin` succeeded on a machine with no `cmake` or `nasm`. Its `build.rs`
+> compiles with `cc-rs` unless the build is FIPS, has no assembly, or has no prebuilt
+> bindings for the target. It is vendored C like `ring`'s. The numbers are in RFC-0081's
+> amendment of that date. This RFC chose hand-rolled SigV4 for the duplication, which that
+> amendment does not touch.
+
 ### Streaming the upload is free
 
 The RFC's claim that a PUT streams from disk rather than buffering a 500 MB index needed
