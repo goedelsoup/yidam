@@ -1356,9 +1356,10 @@ fn the_feature_gated_build_is_compiled_on_every_event() {
 ///
 /// Copied from the ruleset, because a test here does not reach GitHub to read it. A check added
 /// to the ruleset and not here is one this file does not hold.
-const REQUIRED_CHECKS: [(&str, &str, Option<&str>); 2] = [
+const REQUIRED_CHECKS: [(&str, &str, Option<&str>); 3] = [
     ("ci (cli)", "ci", Some("cli")),
     ("ci (quality report)", "quality", None),
+    ("ci (cli · full features)", "cli-full", None),
 ];
 
 fn ci_doc() -> yidam_core::yaml::Value {
@@ -1368,9 +1369,10 @@ fn ci_doc() -> yidam_core::yaml::Value {
 
 /// Why this job might not report on a `merge_group` event, or `None` when it always reports.
 ///
-/// Conservative: only the two shapes that report on every event pass. A job with no condition
-/// and no `needs` runs. A job whose condition is `always()` runs whatever its `needs` did. Any
-/// other condition is refused, even one that does hold on `merge_group`, because a queue whose
+/// Conservative: only the shapes known to report on a queue entry pass. A job with no condition
+/// and no `needs` runs. A job whose condition is `always()` runs whatever its `needs` did. A job
+/// that skips only pull requests runs, because a queue entry is not one. Any other condition is
+/// refused, even one that does hold on `merge_group`, because a queue whose
 /// required check is skipped waits for it until the entry times out.
 fn may_not_report_on_merge_group(job: &yidam_core::yaml::Value) -> Option<String> {
     let condition = job.get("if").map(|v| match v.as_str() {
@@ -1384,6 +1386,9 @@ fn may_not_report_on_merge_group(job: &yidam_core::yaml::Value) -> Option<String
     });
     match condition.as_deref() {
         Some("always()") => None,
+        // Holds on `merge_group`, whose event name is not `pull_request`. On a pull request
+        // the job is skipped, and a skipped job passes its required check.
+        Some("github.event_name != 'pull_request'") => None,
         Some(other) => Some(format!(
             "its condition `{other}` is not one this gate knows to hold on `merge_group`"
         )),
@@ -1398,8 +1403,8 @@ fn may_not_report_on_merge_group(job: &yidam_core::yaml::Value) -> Option<String
 
 /// `ci.yml` runs for a merge queue's entries (#1641).
 ///
-/// Without the trigger, a queue turned on in branch protection would wait on `ci (cli)` and
-/// `ci (quality report)` for every entry, and nothing would ever report them. The queue itself
+/// Without the trigger, a queue turned on in branch protection would wait on its required
+/// checks for every entry, and nothing would ever report them. The queue itself
 /// is a repository setting; this holds the half that lives in the file.
 #[test]
 fn the_workflow_runs_for_a_merge_queue() {
@@ -1422,7 +1427,7 @@ fn the_workflow_runs_for_a_merge_queue() {
 /// Each required check is reported on a `merge_group` event, by a job no condition skips there.
 ///
 /// A required check that is skipped on the queue's event is not reported at all, and the queue
-/// waits for it. The two jobs that report them are found by the check's name, so a renamed job
+/// waits for it. The jobs that report them are found by the check's name, so a renamed job
 /// or matrix row fails here rather than leaving the ruleset naming a check nothing reports.
 #[test]
 fn every_required_check_reports_on_a_merge_queue_entry() {
@@ -1476,6 +1481,9 @@ fn every_required_check_reports_on_a_merge_queue_entry() {
 }
 
 /// The rule reads the job's own condition and `needs`, and nothing else passes it.
+///
+/// `!= 'pull_request'` passes since #2197: `ci (cli · full features)` is a required check and
+/// reports on a queue entry. Its complement, `== 'pull_request'`, is refused.
 #[test]
 fn only_an_unconditioned_job_or_an_always_job_reports_on_every_entry() {
     let parse = |text: &str| -> yidam_core::yaml::Value {
@@ -1492,7 +1500,7 @@ fn only_an_unconditioned_job_or_an_always_job_reports_on_every_entry() {
     assert_eq!(may_not_report_on_merge_group(&always), None);
     assert_eq!(may_not_report_on_merge_group(&always_wrapped), None);
     assert!(may_not_report_on_merge_group(&pr_only).is_some());
-    assert!(may_not_report_on_merge_group(&not_pr).is_some());
+    assert_eq!(may_not_report_on_merge_group(&not_pr), None);
 }
 
 /// The pull-request check compiles exactly what the merge compiles.

@@ -142,7 +142,7 @@ runs:
       if: always() && inputs.lcov != ''
       shell: bash
       run: |
-        base="${{ github.event.pull_request.base.sha }}"
+        base="${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
         if [ -z "$base" ]; then base="$(git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)"; fi
         git diff -U0 "$base"...HEAD -- '*.rs' > "${RUNNER_TEMP}/change.diff" || true
 

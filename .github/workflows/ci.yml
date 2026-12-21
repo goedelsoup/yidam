@@ -25,21 +25,21 @@ on:
   # the run started, so two green pull requests that each add a line to the same hand-kept
   # list can merge to a red `main`. A queue entry is checked against `main` as it will be.
   #
-  # This trigger does not turn a queue on. The queue is a branch protection setting, and it is
-  # off until the owner turns it on; until then this key fires nothing. It is here first
-  # because a queue whose required checks never report on `merge_group` waits for them forever.
+  # The queue is on for `main` (#2197), and docs/contributing.md ("The merge queue") holds the
+  # ruleset it runs under. A queue whose required checks never report on `merge_group` waits
+  # for them until the entry times out, which is why this key was here before the queue was.
   #
-  # The ruleset requires `ci (cli)` and `ci (quality report)`. `ci` has no condition, and
-  # `quality` is `always()`, so both report on every queue entry. Neither is red because
-  # another job is. `quality` fails on its own inputs: no fragments to merge, fragments that
-  # disagree about `format_version`, or fragments measured at different commits.
+  # The ruleset requires `ci (cli)`, `ci (quality report)` and `ci (cli · full features)`.
+  # `ci` has no condition, `quality` is `always()`, and `cli-full` is `!= 'pull_request'`, which
+  # holds on `merge_group`, so all three report on every queue entry. On a pull request
+  # `cli-full` is skipped, and GitHub counts a skipped job as passing its required check.
+  # `quality` fails on its own inputs: no fragments to merge, fragments that disagree about
+  # `format_version`, or fragments measured at different commits.
   #
   # A queue run gets what a push to `main` gets, short of `series`: `cli-full` and
-  # `cli-full-coverage` run, and `cli-features` does not. Their results show on the entry, but
-  # a failure there does not hold it back. Neither is a required check, and `quality` is green
-  # whatever they concluded. They gate the queue only if the owner adds them to the ruleset's
-  # required checks. `quality` needs both, so on a queue entry it reports after them, as it
-  # does on a push to `main`.
+  # `cli-full-coverage` run, and `cli-features` does not. `cli-full` gates the entry, because
+  # it is a required check, and `quality` needs both, so on an entry it reports after them.
+  # `cli-full-coverage` is not required and does not hold the entry back.
   #
   # No path filter, because `merge_group` takes none. Its ref is
   # `refs/heads/gh-readonly-queue/main/pr-<n>-<sha>`, so it is not `main`: its runs restore
