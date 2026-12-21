@@ -20,6 +20,7 @@ Each file reads back as the same values, so a rewritten file is a change of byte
 - A quoted number such as `"7"` reads into a field that wants a number.
   As a property value it is still text, which `property-type` checks.
 - A tab that indents a whole document is accepted.
+- Nesting deeper than 64 levels is refused. The old parser allowed 128.
 
 No tracked document in those 20 repositories uses any of these.
 

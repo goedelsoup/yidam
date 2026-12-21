@@ -6,6 +6,7 @@
 //! no tree type, so [`super::convert`] holds the conversions to and from [`Value`].
 
 use super::convert::{self, ConvertError};
+use super::lenient::Lenient;
 use super::Value;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -15,7 +16,10 @@ use std::fmt::{self, Debug, Display};
 /// The backend's error: the parser's, the writer's, or a conversion's. `yaml::Error` wraps one
 /// and shows its text unchanged.
 pub(super) enum Error {
-    Read(lib::Error),
+    /// The parser's, with the byte offset of its position where that is known. The parser
+    /// gives a character offset where it has no byte offset, which is not one.
+    /// Boxed, because the parser's error is large and every read returns this.
+    Read(Box<lib::Error>, Option<usize>),
     Write(lib::SerializeError),
     Convert(ConvertError),
 }
@@ -29,7 +33,7 @@ impl From<ConvertError> for Error {
 impl Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Read(e) => Display::fmt(e, formatter),
+            Self::Read(e, _) => Display::fmt(e, formatter),
             Self::Write(e) => Display::fmt(e, formatter),
             Self::Convert(e) => Display::fmt(e, formatter),
         }
@@ -39,7 +43,7 @@ impl Display for Error {
 impl Debug for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Read(e) => Debug::fmt(e, formatter),
+            Self::Read(e, _) => Debug::fmt(e, formatter),
             Self::Write(e) => Debug::fmt(e, formatter),
             Self::Convert(e) => Debug::fmt(e, formatter),
         }
@@ -49,23 +53,61 @@ impl Debug for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Read(e) => e.source(),
+            Self::Read(e, _) => e.source(),
             Self::Write(e) => e.source(),
             Self::Convert(_) => None,
         }
     }
 }
 
-/// Byte offset, line and column of an error, where the parser knows them.
+impl Error {
+    /// A parser error over `text`, with its byte offset.
+    ///
+    /// The parser knows the byte offset when it reads from a `str`, and not when it reads from
+    /// a reader, as [`documents`] does. There it is counted from the line and the column, which
+    /// count characters, over the text the parser read.
+    fn read(error: lib::Error, text: &str) -> Self {
+        let index = error.location().and_then(|at| {
+            let span = at.span();
+            match span.byte_offset() {
+                Some(index) => usize::try_from(index).ok(),
+                None => byte_offset(
+                    text,
+                    usize::try_from(at.line()).ok()?,
+                    usize::try_from(at.column()).ok()?,
+                ),
+            }
+        });
+        Self::Read(Box::new(error), index)
+    }
+}
+
+/// The byte offset of a one-based line and a one-based column counted in characters, or
+/// `None` where `text` has no such place.
+fn byte_offset(text: &str, line: usize, column: usize) -> Option<usize> {
+    let start: usize = text
+        .split_inclusive('\n')
+        .take(line.checked_sub(1)?)
+        .map(str::len)
+        .sum();
+    let rest = text.get(start..)?;
+    let within = match rest.char_indices().nth(column.checked_sub(1)?) {
+        Some((at, _)) => at,
+        // One past the last character, where an error at the end of the text points.
+        None if rest.chars().count() == column - 1 => rest.len(),
+        None => return None,
+    };
+    Some(start + within)
+}
+
+/// Byte offset, line and column of an error, where the parser knows all three.
 pub(super) fn location(error: &Error) -> Option<(usize, usize, usize)> {
-    let Error::Read(error) = error else {
+    let Error::Read(error, index) = error else {
         return None;
     };
     let at = error.location()?;
-    let span = at.span();
-    let index = span.byte_offset().unwrap_or_else(|| span.offset());
     Some((
-        usize::try_from(index).ok()?,
+        (*index)?,
         usize::try_from(at.line()).ok()?,
         usize::try_from(at.column()).ok()?,
     ))
@@ -87,7 +129,12 @@ pub(super) fn location(error: &Error) -> Option<(usize, usize, usize)> {
 /// - `merge_keys: AsOrdinary`: `<<` is a key like any other;
 /// - `non_finite_float_policy: PassThrough`: `.inf` and `.nan` are read, so a file holding one
 ///   can be reported, as `corpus/value.rs` and lint do;
-/// - `with_snippet: false`: an error is one line, because tests and callers print it.
+/// - `with_snippet: false`: an error is one line, because tests and callers print it;
+/// - `budget`: the caps on size that `serde_yaml_ng` did not have are lifted. A computed table
+///   over a large corpus is past the default 250,000 nodes. The caps on aliases and anchors
+///   stay, which keep a document of nested aliases from expanding without end, and so does
+///   the cap of 64 levels of nesting: `serde_yaml_ng` allowed 128, and this parser overflows
+///   a test thread's stack well before that, which aborts the process instead of refusing.
 ///
 /// And two that the switch decided, for typed reads that no tracked file exercises:
 ///
@@ -108,7 +155,20 @@ pub(super) fn options() -> lib::Options {
     options.with_snippet = false;
     options.null_as_string = true;
     options.ignore_binary_tag_for_string = true;
+    options.budget = Some(budget());
     options
+}
+
+/// The parser's default budget, with the caps on size lifted.
+fn budget() -> lib::Budget {
+    // `Budget` is `#[non_exhaustive]` too.
+    let mut budget = lib::Budget::default();
+    budget.max_reader_input_bytes = None;
+    budget.max_events = usize::MAX;
+    budget.max_documents = usize::MAX;
+    budget.max_nodes = usize::MAX;
+    budget.max_total_scalar_bytes = usize::MAX;
+    budget
 }
 
 /// How every document is written.
@@ -125,21 +185,22 @@ fn write_options() -> lib::SerializerOptions {
 
 /// One document, into `T`.
 ///
-/// Through the parser directly, which keeps the error's position. Where the parser refuses a
-/// null that YAML files here have always used for "empty" (`links:` with nothing after it, a
-/// document that is only `---`), the document is read as a tree and converted, and
-/// [`convert`] reads those nulls as empty. If that fails too, the parser's own error is the
-/// one reported.
+/// Through the parser directly. Where it refuses, the document is read once more through the
+/// parser, with [`Lenient`] around it: a null where a list, a map or a struct is asked for is
+/// an empty one, which is what YAML files here have always meant by `links:` with nothing after
+/// it, or by a document that is only `---`. Everything else is the parser's own reading, so
+/// both reads agree on every scalar, and the second read's error is the one reported: it is
+/// the parser's, with its position, and it is about what is wrong once the nulls are not.
 pub(super) fn from_str<'de, T>(text: &'de str) -> Result<T, Error>
 where
     T: Deserialize<'de>,
 {
     match lib::from_str_with_options(text, options()) {
         Ok(value) => Ok(value),
-        Err(direct) => match lib::from_str_with_options::<Value>(text, options()) {
-            Ok(tree) => convert::from_value(tree).map_err(|_| Error::Read(direct)),
-            Err(_) => Err(Error::Read(direct)),
-        },
+        Err(_) => lib::with_deserializer_from_str_with_options(text, options(), |deserializer| {
+            T::deserialize(Lenient(deserializer))
+        })
+        .map_err(|error| Error::read(error, text)),
     }
 }
 
@@ -149,7 +210,9 @@ where
 {
     match std::str::from_utf8(bytes) {
         Ok(text) => from_str(text),
-        Err(_) => lib::from_slice_with_options(bytes, options()).map_err(Error::Read),
+        // Not UTF-8, so no position in it is a character's: the parser's own error, no offset.
+        Err(_) => lib::from_slice_with_options(bytes, options())
+            .map_err(|error| Error::Read(Box::new(error), None)),
     }
 }
 
@@ -177,7 +240,7 @@ pub(super) fn documents(text: &str) -> impl Iterator<Item = Result<Value, Error>
     let mut out = Vec::new();
     for document in lib::read_with_options::<_, Value>(&mut reader, options()) {
         let failed = document.is_err();
-        out.push(document.map_err(Error::Read));
+        out.push(document.map_err(|error| Error::read(error, text)));
         if failed {
             break;
         }
