@@ -30,7 +30,8 @@
 //! writes nothing.
 //!
 //! Phase 6 (#2122) reads a subject against several layers at once. Each layer is evaluated
-//! alone, and the host's `[[precedence]]` marks a preempted verdict without changing it.
+//! alone, and the host's `[[precedence]]` marks a preempted verdict, or quantity (RFC-0087
+//! §5), without changing it.
 //! Nodes that norms of two layers select with no precedence between them are listed under
 //! `overlaps`, and not judged.
 
@@ -1550,6 +1551,10 @@ pub struct QuantityRow {
     pub name: String,
     /// Text, an integer, a number or a flag. A text that named a node is its id.
     pub value: serde_json::Value,
+    /// The other side's norms the host's `[[precedence]]` follows over this one on this node,
+    /// where they measure it too. The row stands: precedence changes no value.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub preempted_by: Vec<PreemptionRow>,
 }
 
 /// One entry of a `measures` script's summary.
@@ -1571,8 +1576,9 @@ pub struct VerdictRow {
     pub preempted_by: Vec<PreemptionRow>,
 }
 
-/// A verdict on the `by` side of a `[[precedence]]` entry, on the node an `over` row judges.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// A norm on the `by` side of a `[[precedence]]` entry that judges, or measures, the node an
+/// `over` row judges, or measures.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct PreemptionRow {
     pub layer: String,
     pub norm: String,
@@ -1686,7 +1692,12 @@ fn measured(outcome: measure::Outcome) -> Measured {
             Some(
                 rows.quantities
                     .into_iter()
-                    .map(|((node, name), value)| QuantityRow { node, name, value })
+                    .map(|((node, name), value)| QuantityRow {
+                        node,
+                        name,
+                        value,
+                        preempted_by: Vec::new(),
+                    })
                     .collect(),
             ),
             rows.summary
@@ -2636,48 +2647,78 @@ fn resolve_precedence(
     Ok(resolved)
 }
 
-/// Where both sides of an entry judge one node, the `over` row gains `preempted_by`. No row
-/// is removed and no verdict changes.
+/// Where both sides of an entry judge one node, the `over` side's verdict there gains
+/// `preempted_by`; where both measure one node, each of its quantities there does (RFC-0087
+/// §5). A verdict is preempted only by a verdict and a quantity only by a quantity, and a
+/// quantity is matched by its node, not its name. No row is removed and nothing changes value.
 fn preempt(norms: &mut [NormRow], precedence: &[Precedence]) {
-    let mut marks: Vec<(usize, usize, PreemptionRow)> = Vec::new();
+    let judged = marks(norms, precedence, |n| {
+        n.verdicts
+            .iter()
+            .flatten()
+            .map(|v| v.node.clone())
+            .collect()
+    });
+    let measured = marks(norms, precedence, |n| {
+        n.quantities
+            .iter()
+            .flatten()
+            .map(|q| q.node.clone())
+            .collect()
+    });
+    for (i, node, mark) in judged {
+        let rows = norms.get_mut(i).and_then(|n| n.verdicts.as_mut());
+        for row in rows.into_iter().flatten().filter(|v| v.node == node) {
+            annotate(&mut row.preempted_by, mark.clone());
+        }
+    }
+    for (i, node, mark) in measured {
+        let rows = norms.get_mut(i).and_then(|n| n.quantities.as_mut());
+        for row in rows.into_iter().flatten().filter(|q| q.node == node) {
+            annotate(&mut row.preempted_by, mark.clone());
+        }
+    }
+}
+
+/// Each `(norm index, node, mark)` where an entry's `over` norm and a `by` norm both have a row
+/// of one kind on the node: `rows` names the nodes a norm has a row of that kind on.
+fn marks(
+    norms: &[NormRow],
+    precedence: &[Precedence],
+    rows: impl Fn(&NormRow) -> BTreeSet<String>,
+) -> Vec<(usize, String, PreemptionRow)> {
+    let mut found = Vec::new();
     for (i, over) in norms.iter().enumerate() {
-        let Some(verdicts) = &over.verdicts else {
+        let ours = rows(over);
+        if ours.is_empty() {
             continue;
-        };
+        }
         for entry in precedence
             .iter()
             .filter(|e| e.over.covers(&over.layer, &over.norm))
         {
             for by in norms.iter().filter(|b| entry.by.covers(&b.layer, &b.norm)) {
-                let Some(theirs) = &by.verdicts else {
-                    continue;
-                };
-                for (j, v) in verdicts.iter().enumerate() {
-                    if theirs.iter().any(|t| t.node == v.node) {
-                        marks.push((
-                            i,
-                            j,
-                            PreemptionRow {
-                                layer: by.layer.clone(),
-                                norm: by.norm.clone(),
-                                because: entry.because.clone(),
-                            },
-                        ));
-                    }
+                for node in ours.intersection(&rows(by)) {
+                    found.push((
+                        i,
+                        node.clone(),
+                        PreemptionRow {
+                            layer: by.layer.clone(),
+                            norm: by.norm.clone(),
+                            because: entry.because.clone(),
+                        },
+                    ));
                 }
             }
         }
     }
-    for (i, j, mark) in marks {
-        if let Some(row) = norms
-            .get_mut(i)
-            .and_then(|n| n.verdicts.as_mut())
-            .and_then(|v| v.get_mut(j))
-        {
-            if !row.preempted_by.contains(&mark) {
-                row.preempted_by.push(mark);
-            }
-        }
+    found
+}
+
+/// Add `mark` once, keeping the list in one order whatever the order of `[[layers]]`.
+fn annotate(list: &mut Vec<PreemptionRow>, mark: PreemptionRow) {
+    if let Err(at) = list.binary_search(&mark) {
+        list.insert(at, mark);
     }
 }
 
@@ -2795,13 +2836,7 @@ fn print_selected(
         let mut line = format!("{indent}{node}");
         if let Some(v) = by_node.get(node.as_str()) {
             let _ = write!(line, "  {}", v.verdict);
-            for p in &v.preempted_by {
-                let _ = write!(
-                    line,
-                    "  preempted by {}:{} (because {})",
-                    p.layer, p.norm, p.because
-                );
-            }
+            preempted(&mut line, &v.preempted_by);
         }
         for q in quantities
             .unwrap_or_default()
@@ -2809,6 +2844,7 @@ fn print_selected(
             .filter(|q| &q.node == node)
         {
             let _ = write!(line, "  {}={}", q.name, plain(&q.value));
+            preempted(&mut line, &q.preempted_by);
         }
         println!("{line}");
     }
@@ -2829,6 +2865,17 @@ fn print_parameters(indent: &str, parameters: &[ParameterRow]) {
             .map(|p| format!("{}={}", p.name, plain(&p.value)))
             .collect();
         println!("{indent}parameters: {}", held.join(", "));
+    }
+}
+
+/// A row's `preempted_by`, after the verdict or quantity it annotates.
+fn preempted(line: &mut String, by: &[PreemptionRow]) {
+    for p in by {
+        let _ = write!(
+            line,
+            "  preempted by {}:{} (because {})",
+            p.layer, p.norm, p.because
+        );
     }
 }
 

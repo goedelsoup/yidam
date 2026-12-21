@@ -733,6 +733,7 @@ mod tests {
             node: node.to_string(),
             name: "held".to_string(),
             value,
+            preempted_by: Vec::new(),
         }
     }
 

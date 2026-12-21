@@ -1900,6 +1900,19 @@ fn every_emitted_field_is_declared_in_the_schema() {
         .failed()
         .json();
 
+    // Two measured layers with an entry reach a quantity's `preempted_by`, in a build that
+    // evaluates the scripts.
+    let measured_layers_tmp = measured_layers();
+    let measured_layers_root = measured_layers_tmp.path().join("host");
+    bind(
+        &measured_layers_root,
+        &layered(&entry("rules", "more:norm/claims")),
+    );
+    let measured_layers_run = run_json(&measured_layers_root);
+    let measured_layers_checked = intersect(&measured_layers_root, &["check", "--format", "json"])
+        .failed()
+        .json();
+
     // A landing reaches `landed`, with a commit and, landed again, without one.
     let (_landed_tmp, landed_root, _) = landable_world();
     let landed = land(&landed_root).ok().json();
@@ -1909,6 +1922,8 @@ fn every_emitted_field_is_declared_in_the_schema() {
     for (command, report) in [
         ("intersect run", &layered_run),
         ("intersect check", &layered_checked),
+        ("intersect run", &measured_layers_run),
+        ("intersect check", &measured_layers_checked),
         ("intersect run", &landed),
         ("intersect run", &landed_again),
         ("intersect run", &measured_run),
@@ -1951,6 +1966,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "roles[].failures[].layer".to_string(),
         // A role's fixture is read through no binding, so through no precedence.
         "roles[].norms[].fixtures[].verdicts[].preempted_by".to_string(),
+        "roles[].norms[].fixtures[].quantities[].preempted_by".to_string(),
         // `intersect diff`'s layer, which `intersect_diff.rs` holds to this schema.
         "layers[].nodes".to_string(),
         "layers[].links".to_string(),
@@ -3656,6 +3672,381 @@ mod parameters {
             role_norm(&out, "norm/claims")["parameters"],
             serde_json::json!([{"name": "ceiling", "value": 5}, {"name": "position", "value": 1}])
         );
+    }
+}
+
+// ── precedence over quantities (RFC-0087 §5, Phase 3) ────────────────────────
+
+/// `more`'s count of what a claim rests on: [`SUPPORT`] under a name of its own, since two
+/// rule corpora agree on no name.
+fn spare() -> String {
+    SUPPORT.replace("\"sources\"", "\"spare\"")
+}
+
+/// `rules` measures `claims` and `settled` by [`SUPPORT`]; `more`, a second rule corpus,
+/// measures the same two by [`spare`]. `filing/motion` is the one settled claim, and
+/// `filing/brief` a claim `settled` does not select.
+fn two_measures(rules: &Path, more: &Path) {
+    for norm in ["claims", "settled"] {
+        let selects = if norm == "claims" {
+            "claim"
+        } else {
+            r#"claim[certainty = "settled"]"#
+        };
+        measured(rules, norm, selects, "support.glu", SUPPORT);
+        measured(more, norm, selects, "spare.glu", &spare());
+    }
+}
+
+/// `host`, `rules` and `more`, with the host binding both as live path layers.
+fn measured_layers() -> tempfile::TempDir {
+    let tmp = world();
+    let (rules, more) = (tmp.path().join("rules"), tmp.path().join("more"));
+    crate::common::copy_tree(&rules, &more);
+    two_measures(&rules, &more);
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        "[dependencies.rules]\npath = \"../rules\"\n\n[dependencies.more]\npath = \"../more\"\n",
+    );
+    bind(&root, &layered(""));
+    tmp
+}
+
+fn entry(over: &str, by: &str) -> String {
+    format!("[[precedence]]\nover = \"{over}\"\nby = \"{by}\"\nbecause = \"memo/note\"\n")
+}
+
+#[cfg(feature = "calculators-gluon")]
+mod preempted_quantities {
+    use super::*;
+
+    /// Every quantity as `(layer, norm, node, name, value)`, sorted, `preempted_by` left out.
+    fn quantity_set(report: &Value) -> Vec<(String, String, String, String, String)> {
+        let mut rows = Vec::new();
+        for n in report["norms"].as_array().unwrap() {
+            for q in n["quantities"].as_array().into_iter().flatten() {
+                rows.push((
+                    n["layer"].as_str().unwrap().to_string(),
+                    n["norm"].as_str().unwrap().to_string(),
+                    q["node"].as_str().unwrap().to_string(),
+                    q["name"].as_str().unwrap().to_string(),
+                    q["value"].to_string(),
+                ));
+            }
+        }
+        rows.sort();
+        rows
+    }
+
+    /// `node → preempted_by` for one norm's quantities: `None` where a row carries none.
+    fn marked(report: &Value, layer: &str, norm: &str) -> Vec<(String, Option<Value>)> {
+        let row = layer_row(report, layer, norm);
+        let quantities = row["quantities"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{layer}:{norm} measured nothing: {report:#}"));
+        assert!(!quantities.is_empty(), "{report:#}");
+        quantities
+            .iter()
+            .map(|q| {
+                (
+                    q["node"].as_str().unwrap().to_string(),
+                    q.get("preempted_by").cloned(),
+                )
+            })
+            .collect()
+    }
+
+    fn by(layer: &str, norm: &str) -> Option<Value> {
+        Some(serde_json::json!([{ "layer": layer, "norm": norm, "because": "memo/note" }]))
+    }
+
+    /// Every quantity row's annotation, keyed by `(layer, norm, node, name)`.
+    fn annotations(report: &Value) -> Vec<(String, Value)> {
+        let mut rows = Vec::new();
+        for n in report["norms"].as_array().unwrap() {
+            for q in n["quantities"].as_array().into_iter().flatten() {
+                rows.push((
+                    format!("{}:{} {} {}", n["layer"], n["norm"], q["node"], q["name"]),
+                    q.get("preempted_by").cloned().unwrap_or(Value::Null),
+                ));
+            }
+        }
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        rows
+    }
+
+    /// Both layers measure the motion and the brief. The host follows `more:norm/claims` over
+    /// `rules`, so each `rules` quantity on a node that norm measures carries it, under another
+    /// name than `more`'s. `more`'s rows carry nothing, and no row goes or changes value.
+    #[test]
+    fn precedence_marks_the_over_sides_quantities_and_changes_no_value() {
+        let tmp = measured_layers();
+        let root = tmp.path().join("host");
+        let plain = run_json(&root);
+        assert!(!quantity_set(&plain).is_empty(), "{plain:#}");
+        bind(&root, &layered(&entry("rules", "more:norm/claims")));
+        let ruled = run_json(&root);
+
+        assert_eq!(quantity_set(&plain), quantity_set(&ruled), "{ruled:#}");
+        assert_eq!(
+            marked(&ruled, "rules", "norm/claims"),
+            vec![
+                ("filing/brief".to_string(), by("more", "norm/claims")),
+                ("filing/motion".to_string(), by("more", "norm/claims")),
+            ],
+            "{ruled:#}"
+        );
+        assert_eq!(
+            marked(&ruled, "rules", "norm/settled"),
+            vec![("filing/motion".to_string(), by("more", "norm/claims"))],
+            "{ruled:#}"
+        );
+        for norm in ["norm/claims", "norm/settled"] {
+            for (node, mark) in marked(&ruled, "more", norm) {
+                assert_eq!(mark, None, "more:{norm} on {node}: {ruled:#}");
+            }
+        }
+
+        let text = intersect(&root, &["run", "evidence"]);
+        text.ok();
+        let brief = text
+            .stdout
+            .lines()
+            .find(|l| l.contains("filing/brief") && l.contains("sources="))
+            .unwrap_or_else(|| panic!("{}", text.stdout));
+        assert!(
+            brief.contains("preempted by more:norm/claims (because memo/note)"),
+            "{}",
+            text.stdout
+        );
+    }
+
+    /// Naming the norm on either side marks only that norm's rows; and a node only one side
+    /// measures is marked on neither.
+    #[test]
+    fn an_entry_narrowed_to_a_norm_marks_only_that_norms_rows() {
+        let tmp = measured_layers();
+        let root = tmp.path().join("host");
+
+        bind(&root, &layered(&entry("rules:norm/settled", "more")));
+        let over_one = run_json(&root);
+        assert_eq!(
+            marked(&over_one, "rules", "norm/claims"),
+            vec![
+                ("filing/brief".to_string(), None),
+                ("filing/motion".to_string(), None),
+            ],
+            "{over_one:#}"
+        );
+        let both = serde_json::json!([
+            { "layer": "more", "norm": "norm/claims", "because": "memo/note" },
+            { "layer": "more", "norm": "norm/settled", "because": "memo/note" },
+        ]);
+        assert_eq!(
+            marked(&over_one, "rules", "norm/settled"),
+            vec![("filing/motion".to_string(), Some(both))],
+            "{over_one:#}"
+        );
+
+        // `more:norm/settled` measures the motion and not the brief: the brief, which only
+        // the `over` side measures here, is marked on neither side.
+        bind(
+            &root,
+            &layered(&entry("rules:norm/claims", "more:norm/settled")),
+        );
+        let by_one = run_json(&root);
+        assert_eq!(
+            marked(&by_one, "rules", "norm/claims"),
+            vec![
+                ("filing/brief".to_string(), None),
+                ("filing/motion".to_string(), by("more", "norm/settled")),
+            ],
+            "{by_one:#}"
+        );
+        assert_eq!(
+            marked(&by_one, "rules", "norm/settled"),
+            vec![("filing/motion".to_string(), None)],
+            "{by_one:#}"
+        );
+        for norm in ["norm/claims", "norm/settled"] {
+            for (node, mark) in marked(&by_one, "more", norm) {
+                assert_eq!(mark, None, "more:{norm} on {node}: {by_one:#}");
+            }
+        }
+    }
+
+    /// `rules` measures the claims and `more` judges them. Either way round, a verdict marks
+    /// no quantity and a quantity marks no verdict: a verdict and a number are not two answers
+    /// to one question.
+    #[test]
+    fn a_verdict_marks_no_quantity_and_a_quantity_no_verdict() {
+        let tmp = world();
+        let (rules, more) = (tmp.path().join("rules"), tmp.path().join("more"));
+        crate::common::copy_tree(&rules, &more);
+        measured(&rules, "claims", "claim", "support.glu", SUPPORT);
+        judged(&more, "claims", "claim", "certainty.rego", CERTAINTY);
+        let root = tmp.path().join("host");
+        write(
+            &root,
+            ".yidam/tonpa.toml",
+            "[dependencies.rules]\npath = \"../rules\"\n\n[dependencies.more]\npath = \"../more\"\n",
+        );
+
+        bind(&root, &layered(&entry("rules", "more")));
+        let report = run_json(&root);
+        assert!(
+            layer_row(&report, "more", "norm/claims")["verdicts"]
+                .as_array()
+                .is_some_and(|v| !v.is_empty()),
+            "{report:#}"
+        );
+        for (node, mark) in marked(&report, "rules", "norm/claims") {
+            assert_eq!(mark, None, "{node}: {report:#}");
+        }
+
+        bind(&root, &layered(&entry("more", "rules")));
+        let report = run_json(&root);
+        assert!(!marked(&report, "rules", "norm/claims").is_empty());
+        for v in layer_row(&report, "more", "norm/claims")["verdicts"]
+            .as_array()
+            .unwrap()
+        {
+            assert!(v.get("preempted_by").is_none(), "{report:#}");
+        }
+    }
+
+    /// The order of `[[layers]]` decides nothing: reversed, every quantity carries the same
+    /// annotation, with two marks on one row in the same order.
+    #[test]
+    fn reversing_the_layers_changes_no_quantitys_annotation() {
+        let tmp = measured_layers();
+        let root = tmp.path().join("host");
+        let entries = format!(
+            "{}\n{}",
+            entry("rules", "more:norm/settled"),
+            entry("rules", "more:norm/claims")
+        );
+        bind(&root, &layered(&entries));
+        let first = run_json(&root);
+        bind(
+            &root,
+            &format!(
+                "[subject]\ncorpus = \".\"\n\n{}\n{}\n{entries}",
+                layer_section("more", None),
+                layer_section("rules", None)
+            ),
+        );
+        let second = run_json(&root);
+        assert_eq!(layer_names(&second), s(&["more", "rules"]), "{second:#}");
+        assert_eq!(annotations(&first), annotations(&second));
+        let motion = annotations(&first)
+            .into_iter()
+            .find(|(k, _)| k.contains("rules\":\"norm/claims\" \"filing/motion\""))
+            .unwrap_or_else(|| panic!("{first:#}"));
+        assert_eq!(motion.1.as_array().map(Vec::len), Some(2), "{first:#}");
+    }
+
+    /// A norm row can carry both phases' fields: its `parameters`, and quantities the host
+    /// preempts. Each layer's `claims` holds its own ceiling (the group's 3, the site's 1) and
+    /// is measured by [`HEADROOM`]. Under the entry, every `rules` quantity on a node `more`
+    /// measures is marked, and each row's parameters and values are those of the run without it.
+    #[test]
+    fn a_row_with_parameters_carries_preempted_quantities_beside_them() {
+        let tmp = world();
+        let (rules, more) = (tmp.path().join("rules"), tmp.path().join("more"));
+        crate::common::copy_tree(&rules, &more);
+        parametered(&rules, "3", HEADROOM);
+        parametered(&more, "1", HEADROOM);
+        let root = tmp.path().join("host");
+        write(
+            &root,
+            ".yidam/tonpa.toml",
+            "[dependencies.rules]\npath = \"../rules\"\n\n[dependencies.more]\npath = \"../more\"\n",
+        );
+        bind(&root, &layered(""));
+        let plain = run_json(&root);
+        bind(&root, &layered(&entry("rules", "more:norm/claims")));
+        let ruled = run_json(&root);
+
+        assert_eq!(quantity_set(&plain), quantity_set(&ruled), "{ruled:#}");
+        for (layer, ceiling) in [("rules", 3), ("more", 1)] {
+            let row = layer_row(&ruled, layer, "norm/claims");
+            assert_eq!(
+                row["parameters"],
+                layer_row(&plain, layer, "norm/claims")["parameters"],
+                "{ruled:#}"
+            );
+            assert_eq!(
+                row["parameters"],
+                serde_json::json!([{ "name": "ceiling", "value": ceiling }]),
+                "{ruled:#}"
+            );
+        }
+        let over = layer_row(&ruled, "rules", "norm/claims")["quantities"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{ruled:#}"));
+        assert!(over.iter().any(|q| q["name"] == "headroom"), "{ruled:#}");
+        for q in over {
+            assert_eq!(
+                q.get("preempted_by").cloned(),
+                by("more", "norm/claims"),
+                "{ruled:#}"
+            );
+        }
+        for (node, mark) in marked(&ruled, "more", "norm/claims") {
+            assert_eq!(mark, None, "more on {node}: {ruled:#}");
+        }
+    }
+
+    /// The record lands each row as the report writes it, so a quantity's annotation is
+    /// inside the row it marks.
+    #[test]
+    fn a_landed_record_carries_the_annotation_inside_the_row() {
+        let tmp = world();
+        let (rules, more) = (tmp.path().join("rules"), tmp.path().join("more"));
+        crate::common::copy_tree(&rules, &more);
+        two_measures(&rules, &more);
+        let (rules_sha, more_sha) = (commit_rules(&rules), commit_repo(&more, "genesis: more"));
+        let root = tmp.path().join("host");
+        write(
+            &root,
+            ".yidam/tonpa.toml",
+            &format!(
+                "[dependencies.rules]\npath = \"../rules\"\nrev = \"{rules_sha}\"\n\n\
+                 [dependencies.more]\npath = \"../more\"\nrev = \"{more_sha}\"\n"
+            ),
+        );
+        let r = run(&root, &["tonpa", "install"]);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        write(&root, ".gitignore", ".yidam/tonpa/*/\n");
+        write(&root, ".yidam/config.toml", HELD);
+        bind(&root, &layered(&entry("rules", "more:norm/claims")));
+        crate::common::git::init(&root, "fixture@yidam.test", "Fixture");
+        commit_host(&root, "genesis: host");
+
+        let report = land(&root).ok().json();
+        let record = record(&root);
+        let row = record["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["layer"] == "rules" && r["norm"] == "norm/claims")
+            .unwrap_or_else(|| panic!("{record:#}"));
+        assert_eq!(
+            row["quantities"],
+            layer_row(&report, "rules", "norm/claims")["quantities"],
+            "{record:#}"
+        );
+        for q in row["quantities"].as_array().unwrap() {
+            assert_eq!(
+                q.get("preempted_by").cloned(),
+                by("more", "norm/claims"),
+                "{record:#}"
+            );
+        }
+        assert_eq!(stale(&root), Vec::<String>::new());
     }
 }
 
