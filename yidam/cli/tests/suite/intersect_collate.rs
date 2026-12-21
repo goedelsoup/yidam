@@ -1070,8 +1070,9 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
 // to the set instead. Every ```text block on it that starts `$ yidam` is re-run here, and
 // every ```toml, ```yaml or ```rego block whose first line is `# <path>` is the file at that path.
 
-/// The walkthrough this set is the reference case for.
-const PAGE: &str = "docs/walkthroughs/one-role-over-many-corpora.md";
+/// The walkthrough this set is the reference case for. `walkthrough_transcripts` counts its
+/// ```text transcripts as held, because the test below re-runs them.
+pub(crate) const PAGE: &str = "docs/walkthroughs/one-role-over-many-corpora.md";
 
 /// A node of `class` named `id`, with `properties` and links out of it.
 fn node(dir: &Path, class: &str, id: &str, properties: &[(&str, &str)], links: &[(&str, &str)]) {
