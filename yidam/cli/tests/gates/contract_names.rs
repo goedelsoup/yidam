@@ -177,9 +177,8 @@ fn every_contract_name_has_a_row_in_the_contract_table() {
 
 #[test]
 fn the_vendored_python_kit_is_the_preludes() {
-    assert_eq!(
-        read(VENDORED_PY),
-        read(PRELUDE_PY),
+    assert!(
+        read(VENDORED_PY) == read(PRELUDE_PY),
         "{VENDORED_PY} differs from {PRELUDE_PY}. It is the same file, vendored; copy the \
          prelude's over it, so the example reads the names the CLI sets."
     );
