@@ -1280,4 +1280,31 @@ mod tests {
             assert!(!p.contains("| Bound |"), "{class} declares no bound:\n{p}");
         }
     }
+
+    #[test]
+    fn a_links_row_says_where_this_class_declared_the_relationship_loop_free() {
+        let classes = model(&[
+            (
+                "unit",
+                "edges:\n  - relationship: requires\n    target: unit\n    acyclic: true\n\
+                 \x20 - relationship: see-also\n    target: unit\n",
+            ),
+            (
+                "note",
+                "edges:\n  - relationship: cites\n    target: unit\n",
+            ),
+        ]);
+        let folder = render_textql(&classes, &no_feeds(), "ontology/units").unwrap();
+        let unit = page(&folder, "unit");
+        assert!(unit.contains("| Link table | Loop-free |"), "{unit}");
+        for row in [
+            "| requires | out | [unit](unit.md) | `edge_unit__requires` | yes |",
+            "| requires | in | [unit](unit.md) | `edge_unit__requires` |  |",
+            "| see-also | out | [unit](unit.md) | `edge_unit__see_also` |  |",
+        ] {
+            assert!(unit.contains(row), "missing {row:?} in\n{unit}");
+        }
+        let note = page(&folder, "note");
+        assert!(!note.contains("Loop-free"), "{note}");
+    }
 }

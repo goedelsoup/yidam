@@ -246,6 +246,14 @@ pub(crate) fn render_breaking(name: &str, breaking: &[Breaking]) -> String {
                      out,\n-- and a lost floor lets an inner join drop rows."
                 );
             }
+            Breaking::AcyclicRemoved { .. } => {
+                let _ = writeln!(
+                    out,
+                    "-- A declaration of no loops is not held by the table, so there is no \
+                     statement.\n-- Review the recursive queries that dropped their depth \
+                     guard because of it."
+                );
+            }
         }
     }
     out
