@@ -223,6 +223,27 @@
         }
       }
     },
+    "intersect_parameter": {
+      "type": "object",
+      "required": [
+        "name",
+        "value"
+      ],
+      "description": "One parameter a norm holds (RFC-0087 \u00a72): a property its role declares under `[norms.parameters]`, and the number the norm's node holds for it. Its `measures` script reads it on each selected node's signal row, beside `selected`.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The parameter's name, which is also the name of the property on the norm's node."
+        },
+        "value": {
+          "type": [
+            "integer",
+            "number"
+          ],
+          "description": "An integer or a finite decimal. The first version carries numbers only."
+        }
+      }
+    },
     "intersect_summary": {
       "type": "object",
       "required": [
@@ -451,6 +472,13 @@
           },
           "description": "Subject node ids, sorted. A consumer MUST NOT read an empty list on an `unaligned` norm as the norm selecting nothing."
         },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_parameter"
+          },
+          "description": "The parameters the role declares that this norm holds a value for, sorted by name: what its `measures` script is passed. Written in every build, whether or not this one evaluated the script. Absent when the norm holds none."
+        },
         "verdicts": {
           "type": "array",
           "items": {
@@ -573,6 +601,13 @@
             "properties": {
               "norm": {
                 "type": "string"
+              },
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/intersect_parameter"
+                },
+                "description": "As `norms[].parameters`: what the norm's script is passed over each fixture."
               },
               "fixtures": {
                 "type": "array",

@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use serde_json::Value as Json;
 
 use super::judge::{Refusal, RuleFile, Selected};
-use super::{Layer, RoleFile};
+use super::{Layer, ParameterRow, RoleFile};
 
 /// A norm's `measures` script.
 #[derive(Debug, Clone)]
@@ -84,9 +84,14 @@ pub(super) enum Outcome {
 }
 
 /// Evaluate `measure` over `baseline` and hold it to the law.
+///
+/// `parameters` are the norm's (RFC-0087 §3): written on every selected token's signal row,
+/// beside `selected`, the same under every variation, because the law's group does not act
+/// on the norm.
 #[cfg(feature = "calculators-gluon")]
 pub(super) fn measure(
     measure: &Measure,
+    parameters: &[ParameterRow],
     layer: &Layer,
     role: &RoleFile,
     baseline: Selected<'_>,
@@ -95,7 +100,7 @@ pub(super) fn measure(
     super::judge::law(
         baseline,
         unbound,
-        |at, seed, order| typed::once(&measure.script, layer, role, at, seed, order),
+        |at, seed, order| typed::once(&measure.script, parameters, layer, role, at, seed, order),
         typed::first_difference,
     )
     .map(Outcome::Measured)
@@ -105,6 +110,7 @@ pub(super) fn measure(
 #[cfg(not(feature = "calculators-gluon"))]
 pub(super) fn measure(
     _measure: &Measure,
+    _parameters: &[ParameterRow],
     _layer: &Layer,
     _role: &RoleFile,
     _baseline: Selected<'_>,
@@ -121,7 +127,7 @@ mod typed {
 
     use serde_json::Value as Json;
 
-    use super::{Layer, Refusal, RoleFile, Rows, RuleFile, Selected};
+    use super::{Layer, ParameterRow, Refusal, RoleFile, Rows, RuleFile, Selected};
     use crate::cmd::intersect::judge::code;
     use crate::cmd::intersect::reduct::{self, Order, Reduct};
     use crate::gluon_arm::{budget, marshal};
@@ -129,6 +135,7 @@ mod typed {
     /// The rows of `at` under one seed and one order.
     pub fn once(
         script: &RuleFile,
+        parameters: &[ParameterRow],
         layer: &Layer,
         role: &RoleFile,
         at: Selected<'_>,
@@ -140,7 +147,7 @@ mod typed {
         let outcome = crate::gluon_arm::evaluate(
             &script.name,
             &script.source,
-            reduct.to_corpus(role),
+            reduct.to_corpus(role, parameters),
             budget::DEFAULT_CALLS,
         )
         .map_err(|e| Refusal::new(code::EVALUATION_FAILED, format!("{e:#}").trim()))?;

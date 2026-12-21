@@ -1874,6 +1874,22 @@ fn every_emitted_field_is_declared_in_the_schema() {
     .failed()
     .json();
 
+    // A norm holding a declared parameter reaches `parameters`, in every build.
+    let parametered_tmp = parametered_world();
+    let parametered_run = run_json(&parametered_tmp.path().join("host"));
+    let parametered_check = intersect(
+        &parametered_tmp.path().join("rules"),
+        &["check", "--format", "json"],
+    )
+    .ok()
+    .json();
+    let parametered_checked = intersect(
+        &parametered_tmp.path().join("host"),
+        &["check", "--format", "json"],
+    )
+    .failed()
+    .json();
+
     // Two layers with a precedence entry reach `layers[].name`, `preempted_by` and
     // `overlaps[]`, under a run and under a check.
     let layered_tmp = layered_world();
@@ -1898,6 +1914,9 @@ fn every_emitted_field_is_declared_in_the_schema() {
         ("intersect run", &measured_run),
         ("intersect check", &measured_check),
         ("intersect check", &measured_checked),
+        ("intersect run", &parametered_run),
+        ("intersect check", &parametered_check),
+        ("intersect check", &parametered_checked),
         ("intersect check", &roles),
         ("intersect run", &full),
         ("intersect check", &checked),
@@ -3128,6 +3147,515 @@ mod typed {
             assert!(row.get(key).is_none(), "{report:#}");
         }
         assert!(norm_row(&report, "norm/settled").get("measure").is_none());
+    }
+}
+
+// ── parameters (RFC-0087 Phase 2) ────────────────────────────────────────────
+
+/// For each selected claim that is passed a `ceiling`: the ceiling less the sources it rests
+/// on, and how many signals its row carried. A claim passed no ceiling gets no row.
+const HEADROOM: &str = r#"\corpus ->
+    let same : String -> String -> Bool = \a b -> a == b
+
+    let ceiling : String -> { seen : Bool, n : Int } = \id ->
+        foldable.foldl
+            (\acc row ->
+                if same row.node id then
+                    foldable.foldl
+                        (\held v ->
+                            if same v.name "ceiling" then
+                                match v.value with
+                                | Int c -> { seen = True, n = c }
+                                | _ -> held
+                            else held)
+                        acc
+                        row.values
+                else acc)
+            { seen = False, n = 0 }
+            corpus.signals
+
+    let passed : String -> Int = \id ->
+        foldable.foldl
+            (\acc row -> if same row.node id then array.len row.values else acc)
+            0
+            corpus.signals
+
+    let sources node =
+        foldable.foldl
+            (\k link -> if same link.relationship "rests-on" then k + 1 else k)
+            0
+            node.links
+
+    let rows =
+        foldable.foldl
+            (\acc node ->
+                let c = ceiling node.id
+                if c.seen then
+                    array.append
+                        acc
+                        [{ node = node.id,
+                           values = [{ name = "headroom", value = Int (c.n - sources node) },
+                                     { name = "signals", value = Int (passed node.id) }] }]
+                else acc)
+            []
+            corpus.nodes
+
+    { signals = rows, summary = [] }
+"#;
+
+/// The scratch pair: the role declares `ceiling` under `[norms.parameters]`, and `norm/claims`,
+/// measured by `script`, holds `ceiling: <ceiling>` beside a `bonus` the role does not declare.
+pub(crate) fn parametered(rules: &Path, ceiling: &str, script: &str) {
+    measured(rules, "claims", "claim", "headroom.glu", script);
+    write(
+        rules,
+        ".yidam/corpus/norm.ont.yml",
+        "class: norm\nlabel: Norm\ndescription: A rule.\nproperties:\n  - name: selects\n    type: string\n    required: true\n  - name: measures\n    type: string\n  - name: ceiling\n    type: number\n  - name: bonus\n    type: number\nedge_policy: exhaustive\n",
+    );
+    let role = rules.join(".yidam/roles/evidence/role.toml");
+    let text = std::fs::read_to_string(&role).unwrap();
+    std::fs::write(
+        &role,
+        format!(
+            "{text}\n[norms.parameters.ceiling]\ntype = \"number\"\ndescription = \"The most sources a claim may rest on. A count.\"\n"
+        ),
+    )
+    .unwrap();
+    let node = rules.join(".yidam/corpus/norm/claims.yml");
+    let text = std::fs::read_to_string(&node).unwrap();
+    std::fs::write(&node, format!("{text}  ceiling: {ceiling}\n  bonus: 100\n")).unwrap();
+}
+
+/// [`world`], with `norm/claims` holding `ceiling: 5`, measured by [`HEADROOM`].
+fn parametered_world() -> tempfile::TempDir {
+    let tmp = world();
+    parametered(&tmp.path().join("rules"), "5", HEADROOM);
+    tmp
+}
+
+/// Set `norm/claims`'s ceiling to `value`, and nothing else.
+fn set_ceiling(rules: &Path, from: &str, to: &str) {
+    let node = rules.join(".yidam/corpus/norm/claims.yml");
+    let text = std::fs::read_to_string(&node).unwrap();
+    std::fs::write(
+        &node,
+        text.replace(&format!("ceiling: {from}\n"), &format!("ceiling: {to}\n")),
+    )
+    .unwrap();
+}
+
+/// What a role check or a run says when the pair is mutated: the one load error.
+#[track_caller]
+fn parameter_refused(mutate: impl Fn(&Path), needles: &[&str]) {
+    let tmp = parametered_world();
+    let rules = tmp.path().join("rules");
+    mutate(&rules);
+    for dir in [rules.clone(), tmp.path().join("host")] {
+        let args: &[&str] = match dir == rules {
+            true => &["check"],
+            false => &["run", "evidence"],
+        };
+        let said = intersect(&dir, args).failed().said();
+        for needle in needles {
+            assert!(said.contains(needle), "{args:?} lacks {needle:?}:\n{said}");
+        }
+    }
+}
+
+/// The three load errors, each naming what is wrong, in every build: a light build reads the
+/// declaration and each value though it runs no script.
+#[test]
+fn a_parameter_of_another_type_or_value_or_named_selected_is_a_load_error() {
+    parameter_refused(
+        |rules| {
+            let role = rules.join(".yidam/roles/evidence/role.toml");
+            let text = std::fs::read_to_string(&role).unwrap();
+            std::fs::write(
+                &role,
+                text.replace(
+                    "type = \"number\"\ndescription = \"The most",
+                    "type = \"string\"\ndescription = \"The most",
+                ),
+            )
+            .unwrap();
+        },
+        &["parameter `ceiling`", "of type `string`", "numbers only"],
+    );
+    parameter_refused(
+        |rules| set_ceiling(rules, "5", "'five'"),
+        &["norm `norm/claims`", "`ceiling` that is not a number"],
+    );
+    parameter_refused(
+        |rules| set_ceiling(rules, "5", "[5]"),
+        &["norm `norm/claims`", "`ceiling` that is not a number"],
+    );
+    parameter_refused(
+        |rules| {
+            let role = rules.join(".yidam/roles/evidence/role.toml");
+            let text = std::fs::read_to_string(&role).unwrap();
+            std::fs::write(
+                &role,
+                format!("{text}\n[norms.parameters.selected]\ntype = \"number\"\n"),
+            )
+            .unwrap();
+        },
+        &["parameter `selected`", "selection already arrives as"],
+    );
+}
+
+/// A role that declares no parameter writes no `parameters`, and a norm with no value for a
+/// declared one is passed nothing: its row has no `parameters` either.
+#[test]
+fn a_norm_holding_no_declared_value_writes_no_parameters() {
+    let tmp = parametered_world();
+    let report = run_json(&tmp.path().join("host"));
+    assert_eq!(
+        norm_row(&report, "norm/claims")["parameters"],
+        serde_json::json!([{"name": "ceiling", "value": 5}]),
+        "{report:#}"
+    );
+    for norm in ["norm/settled", "norm/sourced", "norm/witnessed"] {
+        assert!(
+            norm_row(&report, norm).get("parameters").is_none(),
+            "{report:#}"
+        );
+    }
+    let measured = measured_world();
+    let report = run_json(&measured.path().join("host"));
+    assert!(
+        norm_row(&report, "norm/claims").get("parameters").is_none(),
+        "{report:#}"
+    );
+}
+
+/// A light build reads the parameters, reports them, and still declines the measure.
+#[cfg(not(feature = "calculators-gluon"))]
+#[test]
+fn a_light_build_reports_the_parameters_and_declines_the_measure() {
+    let tmp = parametered_world();
+    let root = tmp.path().join("host");
+    let report = run_json(&root);
+    let row = norm_row(&report, "norm/claims");
+    assert!(
+        row["declined"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{report:#}"))
+            .contains("calculators-gluon"),
+        "{report:#}"
+    );
+    assert!(row.get("quantities").is_none(), "{report:#}");
+    assert_eq!(
+        row["parameters"],
+        serde_json::json!([{"name": "ceiling", "value": 5}]),
+        "{report:#}"
+    );
+    let said = intersect(&root, &["run", "evidence"]).ok().said();
+    assert!(said.contains("    parameters: ceiling=5\n"), "{said}");
+    assert!(said.contains("measures declined: "), "{said}");
+}
+
+#[cfg(feature = "calculators-gluon")]
+mod parameters {
+    use super::*;
+
+    /// `(node, name, value)` of one row's quantities.
+    fn rows(row: &Value) -> Vec<(String, String, Value)> {
+        row["quantities"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no quantities: {row:#}"))
+            .iter()
+            .map(|r| {
+                (
+                    r["node"].as_str().unwrap().to_string(),
+                    r["name"].as_str().unwrap().to_string(),
+                    r["value"].clone(),
+                )
+            })
+            .collect()
+    }
+
+    fn q(node: &str, name: &str, value: i64) -> (String, String, Value) {
+        (node.to_string(), name.to_string(), Value::from(value))
+    }
+
+    /// The quantity is computed from the norm's 5, in JSON and in text, under a run and under
+    /// the role's own check.
+    #[test]
+    fn a_quantity_is_computed_from_the_value_its_norm_holds() {
+        let tmp = parametered_world();
+        let root = tmp.path().join("host");
+        let report = run_json(&root);
+        let row = norm_row(&report, "norm/claims");
+        assert_eq!(
+            rows(row),
+            vec![
+                q("filing/brief", "headroom", 5),
+                q("filing/brief", "signals", 2),
+                q("filing/motion", "headroom", 4),
+                q("filing/motion", "signals", 2),
+            ],
+            "{report:#}"
+        );
+        assert_eq!(
+            row["parameters"],
+            serde_json::json!([{"name": "ceiling", "value": 5}]),
+            "{report:#}"
+        );
+        assert!(
+            report["failures"].as_array().unwrap().is_empty(),
+            "{report:#}"
+        );
+
+        let said = intersect(&root, &["run", "evidence"]).ok().said();
+        let block = said
+            .split("  norm/claims  aligned\n")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{said}"));
+        // The parameters above the quantities they were computed with.
+        assert!(
+            block.starts_with(
+                "    parameters: ceiling=5\n    filing/brief  headroom=5  signals=2\n    filing/motion  headroom=4  signals=2\n"
+            ),
+            "{said}"
+        );
+
+        let rules = tmp.path().join("rules");
+        let out = intersect(&rules, &["check", "--format", "json"])
+            .ok()
+            .json();
+        let norm = role_norm(&out, "norm/claims");
+        assert_eq!(
+            norm["parameters"],
+            serde_json::json!([{"name": "ceiling", "value": 5}]),
+            "{out:#}"
+        );
+        assert_eq!(
+            rows(&norm["fixtures"][0]),
+            vec![q("claim/a", "headroom", 4), q("claim/a", "signals", 2)],
+            "{out:#}"
+        );
+        let said = intersect(&rules, &["check"]).ok().said();
+        assert!(
+            said.contains("  norm/claims\n    parameters: ceiling=5\n"),
+            "{said}"
+        );
+        assert!(said.contains("claim/a  headroom=4  signals=2"), "{said}");
+    }
+
+    /// A decimal arrives as a `Number`, and is reported as the decimal it was.
+    #[test]
+    fn a_decimal_parameter_is_reported_as_written() {
+        let tmp = world();
+        let rules = tmp.path().join("rules");
+        parametered(&rules, "2.5", HEADROOM);
+        let report = run_json(&tmp.path().join("host"));
+        let row = norm_row(&report, "norm/claims");
+        assert_eq!(
+            row["parameters"],
+            serde_json::json!([{"name": "ceiling", "value": 2.5}]),
+            "{report:#}"
+        );
+        // HEADROOM reads only an `Int` ceiling, so a decimal one gives it no row.
+        assert_eq!(rows(row), vec![], "{report:#}");
+    }
+
+    /// Changing only the norm's value changes its quantities and no other row: every other
+    /// norm, gap and failure is as it was, and of the layer's files only the norm's hash moves.
+    #[test]
+    fn changing_only_the_value_changes_only_the_quantity() {
+        let tmp = parametered_world();
+        let root = tmp.path().join("host");
+        let rules = tmp.path().join("rules");
+        let mut before = run_json(&root);
+        set_ceiling(&rules, "5", "7");
+        let mut after = run_json(&root);
+
+        let changed = |report: &mut Value| -> (Value, Vec<(String, String, Value)>) {
+            let norms = report["norms"].as_array_mut().unwrap();
+            let i = norms
+                .iter()
+                .position(|n| n["norm"] == "norm/claims")
+                .unwrap();
+            let row = norms.remove(i);
+            (row["parameters"].clone(), rows(&row))
+        };
+        let (was, before_rows) = changed(&mut before);
+        let (now, after_rows) = changed(&mut after);
+        assert_eq!(was, serde_json::json!([{"name": "ceiling", "value": 5}]));
+        assert_eq!(now, serde_json::json!([{"name": "ceiling", "value": 7}]));
+        assert_eq!(
+            after_rows,
+            vec![
+                q("filing/brief", "headroom", 7),
+                q("filing/brief", "signals", 2),
+                q("filing/motion", "headroom", 6),
+                q("filing/motion", "signals", 2),
+            ]
+        );
+        assert_ne!(before_rows, after_rows);
+
+        // The norm's node file is the one input that moved.
+        let files = |report: &mut Value| report["layers"][0]["files"].take();
+        let (before_files, after_files) = (files(&mut before), files(&mut after));
+        let moved: Vec<&str> = before_files
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(after_files.as_array().unwrap())
+            .filter(|(a, b)| a != b)
+            .map(|(a, _)| a["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(moved, [".yidam/corpus/norm/claims.yml"]);
+        assert_eq!(before, after);
+    }
+
+    /// The law's group does not act on the norm: renaming a subject class and its binding
+    /// changes no quantity of a parametered norm but the renamed node ids.
+    #[test]
+    fn renaming_a_subject_class_and_its_binding_changes_no_parametered_quantity() {
+        let tmp = parametered_world();
+        let root = tmp.path().join("host");
+        let before = run_json(&root);
+        let want: Vec<_> = rows(norm_row(&before, "norm/claims"))
+            .into_iter()
+            .map(|(node, name, v)| (node.replace("filing/", "pleading/"), name, v))
+            .collect();
+        let corpus = root.join(".yidam/corpus");
+        std::fs::remove_file(corpus.join("filing.ont.yml")).unwrap();
+        std::fs::rename(corpus.join("filing"), corpus.join("pleading")).unwrap();
+        host_class_renamed(&root);
+        let after = run_json(&root);
+        let row = norm_row(&after, "norm/claims");
+        assert_eq!(rows(row), want, "{after:#}");
+        assert_eq!(
+            row["parameters"],
+            norm_row(&before, "norm/claims")["parameters"]
+        );
+    }
+
+    /// A property the role does not declare never reaches the script: `bonus` is on the norm
+    /// and each row carries two signals, `selected` and `ceiling`. Declared, it is a third.
+    #[test]
+    fn a_norm_property_the_role_does_not_declare_does_not_reach_the_script() {
+        let tmp = parametered_world();
+        let root = tmp.path().join("host");
+        let signals = |report: &Value| -> Vec<Value> {
+            rows(norm_row(report, "norm/claims"))
+                .into_iter()
+                .filter(|(_, name, _)| name == "signals")
+                .map(|(_, _, v)| v)
+                .collect()
+        };
+        let report = run_json(&root);
+        assert_eq!(signals(&report), [Value::from(2), Value::from(2)]);
+        assert_eq!(
+            norm_row(&report, "norm/claims")["parameters"],
+            serde_json::json!([{"name": "ceiling", "value": 5}])
+        );
+
+        let rules = tmp.path().join("rules");
+        let role = rules.join(".yidam/roles/evidence/role.toml");
+        let text = std::fs::read_to_string(&role).unwrap();
+        std::fs::write(
+            &role,
+            format!("{text}\n[norms.parameters.bonus]\ntype = \"number\"\n"),
+        )
+        .unwrap();
+        let report = run_json(&root);
+        assert_eq!(signals(&report), [Value::from(3), Value::from(3)]);
+        assert_eq!(
+            norm_row(&report, "norm/claims")["parameters"],
+            serde_json::json!([{"name": "bonus", "value": 100}, {"name": "ceiling", "value": 5}])
+        );
+    }
+
+    /// The planted formula: it reads its parameter as a position in `corpus.nodes` and answers
+    /// about the node there. Its two claims' tokens sort alike under both seeds, so a new seed
+    /// hands it the same node, and only `order` can catch it.
+    const AT_POSITION: &str = r#"\corpus ->
+    let same : String -> String -> Bool = \a b -> a == b
+
+    let equal : Int -> Int -> Bool = \a b -> a == b
+
+    let selected : String -> Bool = \id ->
+        foldable.foldl (\acc row -> if same row.node id then True else acc) False corpus.signals
+
+    let position : Int =
+        foldable.foldl
+            (\acc row ->
+                foldable.foldl
+                    (\p v ->
+                        if same v.name "position" then
+                            match v.value with
+                            | Int n -> n
+                            | _ -> p
+                        else p)
+                    acc
+                    row.values)
+            0
+            corpus.signals
+
+    let picked =
+        foldable.foldl
+            (\acc node ->
+                if equal acc.at position then { at = acc.at + 1, id = node.id }
+                else { at = acc.at + 1, id = acc.id })
+            { at = 0, id = "" }
+            corpus.nodes
+
+    { signals =
+        foldable.foldl
+            (\acc node ->
+                if selected node.id then
+                    array.append
+                        acc
+                        [{ node = node.id,
+                            values = [{ name = "picked", value = Flag (same node.id picked.id) }] }]
+                else acc)
+            []
+            corpus.nodes,
+      summary = [] }
+"#;
+
+    #[test]
+    fn a_formula_reading_its_parameter_as_a_position_fails_the_order_variation() {
+        let tmp = world();
+        let rules = tmp.path().join("rules");
+        parametered(&rules, "5", AT_POSITION);
+        let role = rules.join(".yidam/roles/evidence/role.toml");
+        let text = std::fs::read_to_string(&role).unwrap();
+        std::fs::write(
+            &role,
+            format!("{text}\n[norms.parameters.position]\ntype = \"number\"\n"),
+        )
+        .unwrap();
+        let node = rules.join(".yidam/corpus/norm/claims.yml");
+        let text = std::fs::read_to_string(&node).unwrap();
+        std::fs::write(&node, format!("{text}  position: 1\n")).unwrap();
+        write(
+            &rules,
+            ".yidam/roles/evidence/fixtures/small.toml",
+            "[[nodes]]\nid = \"c1\"\nclass = \"claim\"\n\n[[nodes]]\nid = \"c2\"\nclass = \"claim\"\n",
+        );
+        let out = intersect(&rules, &["check", "--format", "json"])
+            .failed()
+            .json();
+        let failures = out["roles"][0]["failures"].as_array().unwrap();
+        assert_eq!(
+            failures.len(),
+            1,
+            "the planted formula passed check:\n{out:#}"
+        );
+        let f = &failures[0];
+        assert_eq!(f["code"], "intersection-not-equivariant", "{f:#}");
+        assert_eq!(f["variation"], "order", "{f:#}");
+        assert_eq!(f["query"], ".yidam/roles/evidence/headroom.glu", "{f:#}");
+        assert!(f["row"].as_str().unwrap().starts_with("claim/"), "{f:#}");
+        // The parameters were present and unchanged under every variation it ran.
+        assert_eq!(
+            role_norm(&out, "norm/claims")["parameters"],
+            serde_json::json!([{"name": "ceiling", "value": 5}, {"name": "position", "value": 1}])
+        );
     }
 }
 

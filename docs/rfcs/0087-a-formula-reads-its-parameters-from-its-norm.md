@@ -1,6 +1,6 @@
 # RFC-0087 — A formula reads its parameters from its norm
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Surface:** `path examples/site-controls`, `path docs/walkthroughs/two-ceilings-over-one-inventory.md`
 - **Track:** I70
 - **Relates to:**

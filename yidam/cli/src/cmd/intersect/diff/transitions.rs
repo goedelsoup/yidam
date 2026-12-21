@@ -700,6 +700,7 @@ mod tests {
             alignment: "aligned",
             unasked: Vec::new(),
             applies_to: applies.iter().map(|s| s.to_string()).collect(),
+            parameters: Vec::new(),
             verdicts: None,
             quantities: None,
             summary: Vec::new(),

@@ -3572,6 +3572,10 @@ export interface IntersectNorm {
    */
   applies_to: string[];
   /**
+   * The parameters the role declares that this norm holds a value for, sorted by name: what its `measures` script is passed. Written in every build, whether or not this one evaluated the script. Absent when the norm holds none.
+   */
+  parameters?: IntersectParameter[];
+  /**
    * One row per node in `applies_to`, sorted, where the norm names a `judges` module and it obeyed the law. Absent on a norm with no `judges` module, and on one whose module failed: that norm is under `failures`.
    */
   verdicts?: IntersectVerdict[];
@@ -3587,6 +3591,22 @@ export interface IntersectNorm {
    * Why this binary did not evaluate the norm's `measures` script: it was built without the `calculators-gluon` feature, and the sentence names it. Not a failure, and it changes no exit code. Absent where the script was evaluated. A consumer MUST NOT read a declined norm as one with no quantities.
    */
   declined?: string;
+}
+/**
+ * One parameter a norm holds (RFC-0087 §2): a property its role declares under `[norms.parameters]`, and the number the norm's node holds for it. Its `measures` script reads it on each selected node's signal row, beside `selected`.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_parameter".
+ */
+export interface IntersectParameter {
+  /**
+   * The parameter's name, which is also the name of the property on the norm's node.
+   */
+  name: string;
+  /**
+   * An integer or a finite decimal. The first version carries numbers only.
+   */
+  value: number;
 }
 /**
  * What a norm's `judges` module said of one node the norm selected (RFC-0079 §6).
@@ -3938,6 +3958,10 @@ export interface IntersectRole {
   files: IntersectFile[];
   norms: {
     norm: string;
+    /**
+     * As `norms[].parameters`: what the norm's script is passed over each fixture.
+     */
+    parameters?: IntersectParameter[];
     fixtures: {
       /**
        * The fixture file's stem.

@@ -23,6 +23,11 @@ names a Rego module beside `role.toml` in `judges`. One that reports a number na
 script in `measures`. A policy sentence with no threshold is a measure: do not invent the
 threshold to make it a verdict.
 
+A number the policy sets, such as a ceiling, is a property of the control itself, declared
+under `[norms.parameters]` in `role.toml` with `type = "number"`. The script reads it on each
+selected node's signal row, beside `selected`. Any other property of the control never
+reaches the script.
+
 ## 3. Write the module against the reduct, and its tests beside it
 
 A judge sees selected ids and the reduct's nodes, each with a role class, role properties and
