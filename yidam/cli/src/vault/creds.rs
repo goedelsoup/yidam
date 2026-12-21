@@ -42,6 +42,7 @@ use super::web_identity::{Lease, WebIdentity};
 use crate::env::{self, Env};
 
 /// The vault whose name licenses the `AWS_*` fallback.
+#[cfg(feature = "vault-s3")]
 const AMBIENT_VAULT: &str = super::config::DEFAULT_VAULT;
 
 /// The environment variable prefix for a vault's own credentials.
@@ -49,6 +50,7 @@ const AMBIENT_VAULT: &str = super::config::DEFAULT_VAULT;
 /// `default` → `YIDAM_VAULT_DEFAULT_`. Hyphens become underscores, because a shell cannot
 /// export a variable with a hyphen in it and a vault named `licensed-sources` is otherwise
 /// unconfigurable.
+#[cfg(feature = "vault-s3")]
 pub fn env_prefix(vault: &str) -> String {
     format!(
         "{}{}_",
@@ -76,6 +78,7 @@ pub struct Scope {
 }
 
 /// The scope for one vault. `AWS_*` is honoured only for [`AMBIENT_VAULT`] — see the header.
+#[cfg(feature = "vault-s3")]
 pub fn vault_scope(vault: &str) -> Scope {
     Scope {
         prefix: env_prefix(vault),
@@ -107,6 +110,7 @@ pub fn vault_scope(vault: &str) -> Scope {
 /// configured for the account a corpus publishes to is exactly the common case. `YIDAM_INDEX_*`
 /// still wins where it is set, which is how a corpus whose vectors belong to a narrower
 /// audience than its shell says so.
+#[cfg(feature = "s3-vectors")]
 pub fn index_scope() -> Scope {
     Scope {
         prefix: env::INDEX_PREFIX.to_string(),
@@ -121,6 +125,7 @@ pub fn index_scope() -> Scope {
 /// `env` is passed rather than read so this is testable without setting process-wide
 /// variables, which parallel tests cannot do independently. Production hands it
 /// [`Env::process`].
+#[cfg(feature = "vault-s3")]
 pub fn resolve(vault: &str, env: &Env) -> Result<Provider> {
     resolve_scope(&vault_scope(vault), env)
 }
@@ -353,12 +358,14 @@ fn role(scope: &Scope, prefix: &str, env: &Env) -> Result<Option<WebIdentity>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "vault-s3")]
     use crate::vault::web_identity::REFRESH_BEFORE;
 
     fn env(pairs: &[(&str, &str)]) -> Env {
         Env::of(pairs)
     }
 
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn a_vaults_own_variables_are_used() {
         let c = resolve(
@@ -376,6 +383,7 @@ mod tests {
         assert_eq!(c.session_token.as_deref(), Some("tok"));
     }
 
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn a_hyphenated_vault_name_becomes_an_exportable_prefix() {
         assert_eq!(
@@ -395,6 +403,7 @@ mod tests {
         assert_eq!(c.access_key_id, "A");
     }
 
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn default_falls_back_to_the_ambient_aws_variables() {
         let c = resolve(
@@ -412,6 +421,7 @@ mod tests {
 
     /// A vault's own variables beat the ambient ones even for `default` — otherwise there
     /// would be no way to point `default` at something other than the shell's AWS identity.
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn a_vaults_own_variables_outrank_the_ambient_ones() {
         let c = resolve(
@@ -430,6 +440,7 @@ mod tests {
     }
 
     /// **The isolation rule.** A second vault must not pick up whatever is in the shell.
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn a_non_default_vault_does_not_inherit_the_ambient_variables() {
         let err = resolve(
@@ -451,6 +462,7 @@ mod tests {
 
     /// Half a pair is its own diagnosis. Falling through to `AWS_*` here would use
     /// credentials nobody chose and report a 403 that names nothing.
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn half_a_credential_pair_is_reported_rather_than_fallen_through() {
         let err = resolve(
@@ -469,6 +481,7 @@ mod tests {
 
     /// An exported-but-empty variable is not a credential. Treating `AWS_ACCESS_KEY_ID=""` as
     /// one produces a signature with an empty key id and a server error about nothing.
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn empty_variables_are_not_credentials() {
         let err = resolve(
@@ -481,6 +494,7 @@ mod tests {
         assert!(err.contains("no credentials"), "{err}");
     }
 
+    #[cfg(feature = "s3-vectors")]
     #[test]
     fn the_remote_index_uses_its_own_variables_first() {
         let c = resolve_scope(
@@ -502,6 +516,8 @@ mod tests {
 
     /// The asymmetry with a second vault, asserted rather than only argued: there is at most
     /// one remote index, so inheritance crosses no boundary.
+    #[cfg(feature = "s3-vectors")]
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn the_remote_index_may_inherit_the_ambient_variables() {
         let c = resolve_scope(
@@ -528,6 +544,7 @@ mod tests {
         .is_err());
     }
 
+    #[cfg(feature = "s3-vectors")]
     #[test]
     fn the_remote_index_names_its_own_variables_when_it_has_none() {
         let err = resolve_scope(&index_scope(), &env(&[]))
@@ -539,6 +556,7 @@ mod tests {
         assert!(err.contains("committed"), "{err}");
     }
 
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn with_nothing_set_the_message_names_both_variables_it_wants() {
         let err = resolve("default", &env(&[]))
@@ -573,6 +591,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "vault-s3")]
     fn keys_prefix(p: &Provider) -> &str {
         match p.source() {
             Source::Keys { prefix, .. } => prefix,
@@ -580,6 +599,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn a_vault_assumes_its_own_role() {
         let (_d, file) = token();
@@ -612,6 +632,7 @@ mod tests {
 
     /// **The isolation rule, for roles.** Every pod under a service account gets
     /// `AWS_ROLE_ARN`, and a second vault must not quietly become that role.
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn a_non_default_vault_does_not_inherit_the_ambient_role() {
         let (_d, file) = token();
@@ -629,6 +650,7 @@ mod tests {
         assert!(err.contains("`AWS_ROLE_ARN` included"), "{err}");
     }
 
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn default_assumes_the_ambient_role() {
         let (_d, file) = token();
@@ -645,6 +667,7 @@ mod tests {
 
     /// The whole order, one rung at a time: each environment holds everything below the rung
     /// it expects, so a resolver that skipped a rung picks the wrong one.
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn own_role_then_own_keys_then_ambient_keys_then_ambient_role() {
         let (_d, file) = token();
@@ -679,6 +702,7 @@ mod tests {
         assert_eq!(role_of(&p).1, "AWS_ROLE_ARN");
     }
 
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn a_vaults_own_role_and_own_keys_together_are_refused() {
         let (_d, file) = token();
@@ -699,6 +723,7 @@ mod tests {
 
     /// Half a role is its own diagnosis, like half a key pair, and is not fallen through:
     /// `default` would otherwise go on to whatever `AWS_*` holds.
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn half_a_role_is_reported_rather_than_fallen_through() {
         let err = resolve(
@@ -721,6 +746,7 @@ mod tests {
 
     /// Checked at resolution, so `doctor` reports it offline, rather than at the first
     /// request, where it would arrive as a failure to push.
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn a_token_file_that_is_not_there_is_reported_at_resolution() {
         let err = resolve(
@@ -737,6 +763,7 @@ mod tests {
         assert!(err.contains("no file there"), "{err}");
     }
 
+    #[cfg(feature = "s3-vectors")]
     #[test]
     fn the_remote_index_assumes_its_own_role_then_the_ambient_one() {
         let (_d, file) = token();
@@ -765,6 +792,7 @@ mod tests {
     /// A lease is reused while it is fresh and exchanged again inside the margin, which is
     /// what lets a push or a server outlive the hour. The clock and the exchange are
     /// injected; both are statics because the provider holds plain `fn`s.
+    #[cfg(feature = "vault-s3")]
     #[test]
     fn a_lease_is_reused_until_the_margin_and_then_exchanged_again() {
         use std::sync::atomic::{AtomicU64, Ordering};

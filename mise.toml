@@ -910,7 +910,30 @@ run = [
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked -- -D warnings",
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --all-features --locked -- -D warnings",
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --no-default-features --features reports --locked -- -D warnings",
+  # Then each remaining feature alone, which the task below says the reason for (#2470).
+  "mise run check-features-alone",
 ]
+
+# Every feature alone under `-D warnings` (#2470), run as the last leg of `check-features`.
+#
+# The legs there each turn several network features on together, so an item used under only one
+# of two features that share a module (`vault/creds.rs`: `vault-s3` and `s3-vectors`) is dead in
+# the build where it is the only one, and no leg compiled that build. The list is read from
+# `[features]` rather than written here, so a feature added tomorrow is compiled alone without
+# anyone remembering to. `default` and `full` are sets the legs above build; `reports` is the
+# third leg. Every failure is printed before the task exits, not only the first. It is a task of
+# its own because `tests/gates/feature_tests.rs` reads `check-features`' `cargo clippy` lines as
+# the legs a pull request tests, and a loop over `$f` is not a leg.
+[tasks.check-features-alone]
+description = "Clippy each CLI feature alone with -D warnings."
+run = '''
+fail=0
+for f in $(cargo metadata --manifest-path yidam/cli/Cargo.toml --no-deps --format-version 1 --locked | python3 -c 'import json,sys; print(" ".join(k for k in json.load(sys.stdin)["packages"][0]["features"] if k not in ("default", "full", "reports")))'); do
+  echo "== feature $f alone"
+  cargo clippy --manifest-path yidam/cli/Cargo.toml --no-default-features --features $f --locked -- -D warnings || { echo "feature $f fails alone" >&2; fail=1; }
+done
+exit $fail
+'''
 
 # The tests a non-default build adds, run on the pull request (#1639).
 #
