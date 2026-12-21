@@ -79,16 +79,17 @@ them. A venue whose run stopped on a load error is a report that is not there, a
 collating by hand has to notice the absence. A binding's `[[layers]]` does not help: it is
 the opposite shape, several rule corpora over one subject.
 
-**`gather`.** It is the command built to ask many peers one thing, and its doc comment says
-where it stops:
+**`gather`.** It is the command built to ask many peers one thing. Before Phase 3 its doc
+comment said where it stopped:
 *"No hop and no anchor"*
-([`mod.rs:147`](../../yidam/cli/src/cmd/gather/mod.rs#L147)). The question needs a count of
-links, and gather's translator refuses one:
+([`mod.rs:147` at `3eead35`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L147)). The question needs a count of
+links, and gather's translator refused one:
 *"counts links, and a correspondence maps properties only"*
-([`mod.rs:494`](../../yidam/cli/src/cmd/gather/mod.rs#L494)). Its
-[`Correspondence`](../../yidam/cli/src/cmd/gather/mod.rs#L174) maps a class to one class, so
-`ridgeline-2026`'s two kinds of paper cannot both be asked. And a gather lands citations of
-values. It runs no rule, so it gives no verdict and no quantity.
+([`mod.rs:494` at `3eead35`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L494)). Its
+[`Correspondence`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L174) mapped a class to one class, so
+`ridgeline-2026`'s two kinds of paper could not both be asked. Phase 3 lifts all three. A
+gather still lands citations of values. It runs no rule, so it gives no verdict and no
+quantity.
 
 **`query --across`.** It matches classes by spelling. No two of the three venues spell a
 paper the same way, and the two that do spell it `submission` did not agree to.
@@ -330,11 +331,11 @@ that. The run exits non-zero, for the reason RFC-0079 gives for a rule failure:
 The seat still has its column. `gather` set this rule for peers, and it is the right one
 here:
 *"Every peer has an outcome, and absence is one of them."*
-([`RFC-0026:974`](0026-orchestrator-layer.md#L974)) A table of nine venues, from a file that
+([`RFC-0026:985`](0026-orchestrator-layer.md#L985)) A table of nine venues, from a file that
 lists ten, would read as a survey of nine. RFC-0026 names that failure:
 *"A gather that silently asked fewer peers than it names would read as a consensus it does
 not have."*
-([`RFC-0026:980-981`](0026-orchestrator-layer.md#L980-L981))
+([`RFC-0026:991-992`](0026-orchestrator-layer.md#L991-L992))
 
 A mistake in the template is not a seat's failure. A role that does not load, or a rule that
 does not compile, stops the run before any seat is read, as it stops `intersect run`.
@@ -551,7 +552,7 @@ peer that does not is `unaligned`, the outcome a missing class has today.
 
 **What does not change for a gather.** An anchor stays refused, because a peer did not
 compute the embedding it would rank by. A live path dependency stays refused
-([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L761)), because a gather lands
+([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L949)), because a gather lands
 citations and a citation needs a commit. The six outcomes, the quoted span, the disagreement
 node and what is landed are RFC-0026 §8's. RFC-0026 §8 is amended in Phase 3 to say what a
 peer's maps may hold.

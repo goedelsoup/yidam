@@ -948,14 +948,25 @@ rather than landing anything a corpus keeps. `yidam gather <name>` is the surfac
 the one-machine slice — a cluster fan-out reuses §7 and is its own child.
 
 **The question is a query in the gatherer's own classes, translated per peer by a file a person
-wrote.** `.yidam/gathers/<name>.toml` names a question in words, one RFC-0018 step, the property
+wrote.** `.yidam/gathers/<name>.toml` names a question in words, an RFC-0018 query, the property
 whose value is the answer, an optional key, the local class to land as, and a `[peers.<name>]`
 correspondence per peer mapping local class and property names to the peer's. The query is
 checked against the local schema first, so a spec the gathering corpus could not ask itself is
-refused before any peer is read. The translation rewrites the step's class and each predicate's
+refused before any peer is read. The translation rewrites each step's class and each predicate's
 property, then runs through the same `check` and `execute` `--across` uses, once per peer and
-against that peer's own schema. One step only: a hop would need a *relationship*
-correspondence, and an anchor would rank by an embedding the peer did not compute.
+against that peer's own schema. No anchor: it would rank by an embedding the peer did not
+compute.
+
+**What a peer's maps may hold.** A correspondence is read into the three maps a binding's layer
+holds (RFC-0086 §9), and may be written either way. Written flat, a class maps to one class and
+a property holds for every pair of classes. Written as a layer is, a class may map to a list of
+the peer's classes, `properties` may be nested per pair of classes, and `relationships` may bind
+a local relationship to the peer's, with a `direction` of `same` or `reversed`. With a
+relationship bound, the query may hop over it and count it with `#rel` or `#^rel` (RFC-0084).
+The peer is asked one translated query per combination of its classes, and every one or none:
+a relationship the query names and the maps do not bind, a predicate one combination cannot
+carry, or a class the query lands on with no `answer` or `key` bound makes the peer
+`unaligned`. Two of one peer's classes answering under one key is still that peer's question.
 
 **An answer is a citation, never an import.** Each matched value becomes an RFC-0019 `cites:`
 entry — package, node, the bundle manifest's `commit`, and a span quoted from the node's own
@@ -972,7 +983,7 @@ given under it. Choosing between them is the resolution Article V confines to a 
 peer that disagrees with *itself* is that peer's question and is not compared.
 
 **Every peer has an outcome, and absence is one of them.** `answered`, `empty`, `unaligned` (a
-class or property the correspondence does not reach, or one the peer does not declare, or a
+class, property or relationship the correspondence does not reach, or one the peer does not declare, or a
 translated query the peer's schema rejects), `refused` (a path dependency — a working tree has no
 commit to cite — or a bundle whose manifest records none, or one that is not what `tonpa.lock`
 pins), `missing` (named, not installed) and `undeclared` (installed, not named). The report

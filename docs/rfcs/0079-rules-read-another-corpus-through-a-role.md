@@ -95,11 +95,11 @@ stated where the dependency's graph is built:
 every corpus, so it only asks what every corpus happens to spell alike.
 
 **`gather`** adds an authored map.
-[`Correspondence`](../../yidam/cli/src/cmd/gather/mod.rs#L174) carries two flat maps, class to
+[`Correspondence`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L174) carries two flat maps, class to
 class and property to property, and the loader stops at one step, because
 *"a hop would need a relationship correspondence nobody has authored"*
-([`mod.rs:147-148`](../../yidam/cli/src/cmd/gather/mod.rs#L147-L148)). A gather asks a peer a
-question. It does not evaluate a rule.
+([`mod.rs:147-148` at `3eead35`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L147-L148)). RFC-0086 later lifted that limit.
+A gather asks a peer a question. It does not evaluate a rule.
 
 **Rego** reads a document the binary builds from the local repository. Each family is
 declared in Rust, and its input is local. `cmd/lint/articles.rs`'s `input` hands a rule the
