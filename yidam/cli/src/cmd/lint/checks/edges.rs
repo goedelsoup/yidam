@@ -226,6 +226,70 @@ pub fn edge_target_class(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Ch
     Check::new(&EDGE_TARGET_CLASS, violations).spanning_links()
 }
 
+pub const EDGE_KEY_UNDECLARED: CheckSpec = CheckSpec {
+    id: "edge-key-undeclared",
+    title: "Edge key outside the edge shape",
+    severity: Severity::Warn,
+    rationale: "An edge may carry `target`, `relationship`, `note`, `claim_tag` and `source`, \
+         and nothing else is read: no check grades an extra key, `query` cannot select it, \
+         and the export drops it. A key written on an edge is therefore unchecked and \
+         unreadable by every tool, which is the silence an undeclared node property is an \
+         error for. This is a warning because the class contract cannot yet declare an \
+         edge qualifier, so there is nowhere to move the key to but a node of its own.",
+};
+
+/// The keys an instance's `links:` entry may carry: the set `corpus_node_schema` allows.
+const EDGE_KEYS: [&str; 5] = ["target", "relationship", "note", "claim_tag", "source"];
+
+/// Links carrying a key the edge shape does not name.
+///
+/// Read from the file's text rather than from [`crate::parse::CorpusLink`], which names four
+/// fields and drops the rest on parse: that is why the defect was silent in the first place,
+/// and widening the SDK struct to hold what it is being asked to refuse would move a public
+/// type in three languages for the sake of one check. A node that did not parse says
+/// nothing here; `malformed-yaml` has the file.
+pub fn edge_key_undeclared(nodes: &[Node]) -> Check {
+    use yidam_core::yaml::Value;
+    let mut violations = Vec::new();
+    for n in nodes {
+        if n.malformed.is_some() {
+            continue;
+        }
+        let Ok(Value::Mapping(doc)) = yidam_core::yaml::from_str::<Value>(n.prose()) else {
+            continue;
+        };
+        let Some(Value::Sequence(links)) = doc.get("links") else {
+            continue;
+        };
+        for link in links {
+            let Value::Mapping(entry) = link else {
+                continue;
+            };
+            let target = entry
+                .get("target")
+                .and_then(Value::as_str)
+                .unwrap_or("(none)");
+            for key in entry.keys() {
+                let key = key
+                    .as_str()
+                    .map_or_else(|| format!("{key:?}"), str::to_string);
+                if EDGE_KEYS.contains(&key.as_str()) {
+                    continue;
+                }
+                violations.push(Violation::new(
+                    &n.rel,
+                    format!(
+                        "the edge to `{target}` carries `{key}`, which no edge may: only {} \
+                         are read, so nothing checks or queries it",
+                        EDGE_KEYS.map(|k| format!("`{k}`")).join(", ")
+                    ),
+                ));
+            }
+        }
+    }
+    Check::new(&EDGE_KEY_UNDECLARED, violations).spanning_links()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -479,5 +543,26 @@ mod tests {
     fn a_file_named_with_a_backslash_cannot_be_linked_to() {
         assert_eq!(dangling_for_backslash_link(&["b\\x.yml"]), 1);
         assert_eq!(dangling_for_backslash_link(&["b\\x.yml", "b/x.yml"]), 0);
+    }
+
+    #[test]
+    fn an_edge_key_outside_the_shape_is_reported() {
+        let nodes = vec![node(
+            ".yidam/corpus/reach/alpha.yml",
+            "class: reach\nlinks:\n  - target: ../reach/beta.yml\n    relationship: permits\n    status: pending\n    note: fine\n",
+        )];
+        let c = edge_key_undeclared(&nodes);
+        assert_eq!(c.violations.len(), 1, "{c:#?}");
+        assert!(c.violations[0].detail.contains("`status`"), "{c:#?}");
+        assert_eq!(c.severity, Severity::Warn);
+    }
+
+    #[test]
+    fn every_key_the_schema_names_is_clean() {
+        let nodes = vec![node(
+            ".yidam/corpus/reach/alpha.yml",
+            "class: reach\nlinks:\n  - target: ../reach/beta.yml\n    relationship: permits\n    note: n\n    claim_tag: open\n    source: s\n",
+        )];
+        assert!(edge_key_undeclared(&nodes).passed());
     }
 }

@@ -435,6 +435,11 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::unlicensed_edge(i.nodes(), i.edges(), i.classes()),
     },
     Entry {
+        spec: &checks::EDGE_KEY_UNDECLARED,
+        asked: Asked::Always,
+        run: |i| checks::edge_key_undeclared(i.nodes()),
+    },
+    Entry {
         spec: &checks::EDGE_TARGET_CLASS,
         asked: Asked::Always,
         run: |i| checks::edge_target_class(i.nodes(), i.edges(), i.classes()),

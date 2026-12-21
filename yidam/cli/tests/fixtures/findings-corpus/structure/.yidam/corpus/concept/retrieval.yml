@@ -10,6 +10,8 @@ links:
     relationship: relates-to
   - target: ../concept/dangling-edge.yml
     relationship: relates-to
+  - target: ../concept/edge-key-undeclared.yml
+    relationship: relates-to
   - target: ../concept/findings-malformed.yml
     relationship: relates-to
   - target: ../concept/label-shared-a.yml

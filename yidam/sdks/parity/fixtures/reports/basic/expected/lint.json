@@ -237,6 +237,14 @@
       "violations": []
     },
     {
+      "id": "edge-key-undeclared",
+      "title": "Edge key outside the edge shape",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "edge-target-class",
       "title": "Edge that resolves to a node of the wrong class",
       "severity": "error",
