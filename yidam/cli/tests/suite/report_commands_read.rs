@@ -74,6 +74,14 @@ fn fixture() -> tempfile::TempDir {
     common::stage(src.path(), "genesis: every block stale")
 }
 
+/// The command line that runs a generator as itself: `index-status` is `index status` since #2453.
+fn command_of(name: &str) -> Vec<&str> {
+    match name.split_once('-') {
+        Some((group @ ("index" | "catalog"), sub)) => vec![group, sub],
+        _ => vec![name],
+    }
+}
+
 fn snapshot(root: &Path) -> BTreeMap<&'static str, String> {
     TARGETS
         .iter()
@@ -88,7 +96,7 @@ fn no_generator_writes_when_run_directly() {
     let before = snapshot(tmp.path());
     let mut wrote = Vec::new();
     for name in yidam::regen_generator_names() {
-        let r = run(tmp.path(), &[name]);
+        let r = run(tmp.path(), &command_of(name));
         assert_eq!(r.code, 0, "`yidam {name}` failed:\n{}", r.stderr);
         let after = snapshot(tmp.path());
         for (rel, text) in &after {
@@ -121,7 +129,7 @@ fn a_direct_run_names_its_stale_block_and_the_regen_that_refreshes_it() {
         if name == "signal" {
             continue;
         }
-        let r = run(tmp.path(), &[name]);
+        let r = run(tmp.path(), &command_of(name));
         let remedy = format!("`yidam regen {name}` refreshes it.");
         assert!(
             r.stderr.contains(&remedy),

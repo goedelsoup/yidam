@@ -11,7 +11,7 @@
  * `sangha` sits with the refs because it is mostly a question about branches, and its
  * files change on the order of once a resolution.
  *
- * `catalog-audit` and `doctor` joined the save group later and were timed before they did —
+ * `catalog audit` and `doctor` joined the save group later and were timed before they did —
  * 0.02s and 0.04s against `examples/streamflow`, beside 0.13s for `status` on the same
  * corpus. That corpus is small, so the numbers bound nothing; what they show is the
  * ordering, and the argument was never about absolute cost. Neither walks refs, which is
@@ -132,7 +132,7 @@ export interface CorpusViews {
    * The provenance layer. Here rather than on the ref path because a citation is a link in
    * a node, so it changes exactly when a file does.
    *
-   * Safe to run on every save for a reason worth stating: `catalog-audit` is a REGEN writer
+   * Safe to run on every save for a reason worth stating: `catalog audit` is a REGEN writer
    * in text mode, and `--format json` returns before it writes. An extension polling the
    * text path would rewrite a README in a repository the reader only meant to read.
    */
@@ -150,10 +150,10 @@ export async function runCorpusViews(bin: string, cwd: string, run: Spawn): Prom
       fetchReport<StatusReport>(bin, ['status'], cwd, run),
       fetchReport<CorpusIndexReport>(bin, ['corpus-index'], cwd, run),
       fetchReport<OpenQuestionsReport>(bin, ['open-questions'], cwd, run),
-      fetchReport<IndexStatusReport>(bin, ['index-status'], cwd, run),
+      fetchReport<IndexStatusReport>(bin, ['index', 'status'], cwd, run),
       fetchReport<GraphReport>(bin, ['graph'], cwd, run),
       fetchReport<RegenReport>(bin, ['regen', '--check'], cwd, run),
-      fetchReport<CatalogAuditReport>(bin, ['catalog-audit'], cwd, run),
+      fetchReport<CatalogAuditReport>(bin, ['catalog', 'audit'], cwd, run),
       fetchReport<DoctorReport>(bin, ['doctor'], cwd, run),
     ])
   return {

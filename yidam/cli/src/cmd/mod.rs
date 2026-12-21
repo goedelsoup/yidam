@@ -51,7 +51,7 @@ pub(crate) mod dispatch;
 pub(crate) mod gather;
 #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
 mod index_push;
-// Ungated: every build parses `index-push`, and the one without the push refuses it.
+// Ungated: every build parses `index push`, and the one without the push refuses it.
 mod index_push_args;
 pub(crate) mod intersect;
 pub(crate) mod kuten;
@@ -139,7 +139,7 @@ pub use fit::FitArgs;
 pub use gates::{gates, GatesArgs};
 pub use graph::{GraphArgs, NeighborsArgs};
 pub use hook::{HookArgs, HookEvent};
-pub use index::{note_renamed, IndexArgs};
+pub use index::IndexArgs;
 pub use index_build_args::IndexBuildArgs;
 pub use index_push_args::IndexPushArgs;
 pub use index_verify::IndexVerifyArgs;
