@@ -55,7 +55,7 @@ warns on stderr, with what to do instead. A pinned path's record lands from a ch
 `--land`. A live path's lands nowhere until you pin it. To land either from a cluster run,
 depend on a fetched bundle instead ([RFC-0079, third
 amendment](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--path-dependencies-stay-off-a-cluster-2026-12-06)).
-`examples/cloud-inventory` is such a binding on purpose.
+Both of `examples/cloud-inventory`'s bindings are such bindings, on purpose.
 
 The lander refuses an intersection commit
 that is not one `compute:` commit by `yidam intersect` writing that record alone. It refuses

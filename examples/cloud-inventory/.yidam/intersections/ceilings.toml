@@ -1,0 +1,53 @@
+# Two rule corpora read against this inventory at once, and which one it follows where both
+# give an account a number.
+#
+# `fleet-controls` is the group's policy, in the `fleet` role. `site-controls` is a site's own
+# rule, in the `site` role. Each sets a ceiling on how much one owner or custodian may answer
+# for, and each ceiling is a number its rule holds, not one written into a script. The two
+# corpora share no word, so each layer is bound on its own, from this inventory's classes.
+#
+# `controls.toml` reads the group's policy alone and is left as it is.
+
+[subject]
+corpus = "."
+
+[[layers]]
+corpus = "fleet-controls"
+role = "fleet"
+
+[layers.classes]
+asset = ["compute-instance", "network"]
+owner = ["account"]
+
+[layers.properties.asset.compute-instance]
+placement = "zone"
+commissioned = "created"
+
+[layers.properties.owner.account]
+reference = "account_id"
+
+[layers.relationships.holds]
+relationship = "owned-by"
+direction = "reversed"
+
+[[layers]]
+corpus = "site-controls"
+role = "site"
+
+# The site says custodian and resource. This inventory gives the same answer it gives the
+# group: an account answers for what is under it.
+[layers.classes]
+resource = ["compute-instance", "network"]
+custodian = ["account"]
+
+[layers.relationships.keeps]
+relationship = "owned-by"
+direction = "reversed"
+
+# Where both ceilings give an account a number, this inventory goes by the site's. The entry
+# names a norm on each side: the group's layer also counts what each owner holds, and that
+# count is not an answer to the question the site's limit answers.
+[[precedence]]
+over = "fleet-controls:control/holding-ceiling"
+by = "site-controls:rule/custody-limit"
+because = "ruling/site-limit-prevails"

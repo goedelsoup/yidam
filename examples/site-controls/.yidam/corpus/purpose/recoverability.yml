@@ -1,0 +1,17 @@
+class: purpose
+label: recoverability
+description: |
+  When the site loses a custodian, what that custodian kept can be handed to someone else
+  within a shift. The site's limit is set so that no handover is larger than one person can
+  take on. [verified]
+
+  Whether the limit should count what a custodian keeps or what it would take to hand it
+  over is unsettled. A small resource and a large one count the same, and the site's own
+  record of handovers is too short to say whether that matters. [open]
+properties:
+  claim_tag: open
+links:
+  - target: ../purpose.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/site-custody-rule.md
+    relationship: sourced-from

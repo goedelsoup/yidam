@@ -1,0 +1,18 @@
+class: rule
+label: custody-limit
+description: |
+  A custodian at this site keeps one resource. The quantity is what is spare: the limit less
+  the resources the custodian keeps, so a negative number is a custodian over the limit.
+  [verified]
+properties:
+  selects: custodian
+  measures: spare.glu
+  limit: 1
+  claim_tag: verified
+links:
+  - target: ../rule.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/site-custody-rule.md
+    relationship: sourced-from
+  - target: ../purpose/recoverability.yml
+    relationship: protects

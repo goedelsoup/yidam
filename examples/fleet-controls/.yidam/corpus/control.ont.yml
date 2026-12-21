@@ -17,6 +17,10 @@ properties:
     type: string
     required: false
     description: The gluon calculator beside the role that gives each selected node a quantity.
+  - name: ceiling
+    type: number
+    required: false
+    description: The most assets one owner may answer for, where the policy sets a ceiling. A count, read by the control's `measures` script.
   - name: claim_tag
     type: claim
     description: The evidence standing of this node, as a tag rather than as prose.

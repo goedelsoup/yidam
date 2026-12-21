@@ -997,6 +997,14 @@ non-zero on a `violated` verdict, and an MCP tool.
    Whether the list is useful, or only long, needs two real layers.
    Phase 6 built the list, as `overlaps`, with each node's norms. It is still open: the
    reference case has one layer, and scratch layers in a suite are not real ones.
+   RFC-0087's reference case read it over two real layers: `examples/cloud-inventory` bound to
+   `examples/fleet-controls` and `examples/site-controls`, in
+   [Two ceilings over one inventory](../walkthroughs/two-ceilings-over-one-inventory.md). With
+   one entry between the two ceilings, the list is two lines, one per account. Each names the
+   pair the host left unranked, a count and the site's spare, which answer different questions.
+   It reads as a record of where the binding said nothing, and it is short because the host
+   wrote the entry that mattered. With no entry it would list each account against three norms.
+   Whether it stays useful at six layers is still open.
 6. **Should a fixture carry its expected rows?** §1's fixtures are inputs only, and the law
    is what is tested on them. Expected rows would make a fixture a test of the norm as well.
    The `_test.rego` beside a module already does that for a verdict, and nothing does for a

@@ -89,6 +89,15 @@ const SETUP: &str = "<!-- transcript-setup -->";
 /// goes stale under the default build still fails there (#2431).
 const DEFAULT_BUILD: &str = "<!-- transcript-default-build -->";
 
+/// The other half of [`DEFAULT_BUILD`]: a `console` block that records a build carrying
+/// `calculators-gluon`, where a `measures` script runs and its quantities are printed.
+///
+/// Checked by a build with that feature and left alone by one without it. A page about a
+/// measure's numbers records them under this marker, and pairs it with a [`DEFAULT_BUILD`]
+/// block where the shipped binary's answer is worth reading too, so that each build checks
+/// something on the page.
+const GLUON_BUILD: &str = "<!-- transcript-gluon-build -->";
+
 // ── the page ──────────────────────────────────────────────────────────────────
 
 /// One `$ …` line and the output recorded under it.
@@ -108,6 +117,8 @@ struct Fence {
     marked_setup: bool,
     /// Whether [`DEFAULT_BUILD`] appears on the line before the opening fence.
     marked_default_build: bool,
+    /// Whether [`GLUON_BUILD`] appears on the line before the opening fence.
+    marked_gluon_build: bool,
 }
 
 /// Every fenced block on a page, in order.
@@ -141,6 +152,7 @@ fn fences(page: &str) -> Vec<Fence> {
                 text: page[body_start..close].to_string(),
                 marked_setup: prev_line.trim() == SETUP,
                 marked_default_build: prev_line.trim() == DEFAULT_BUILD,
+                marked_gluon_build: prev_line.trim() == GLUON_BUILD,
             });
             // Past the closing fence line, not onto it: `close` points at its first
             // backtick, and re-reading it would open a block with an empty language.
@@ -570,6 +582,17 @@ fn every_walkthrough_transcript_is_still_the_output() {
                     f.lang
                 );
                 if cfg!(feature = "calculators-gluon") {
+                    continue;
+                }
+            }
+            if f.marked_gluon_build {
+                assert_eq!(
+                    f.lang, "console",
+                    "{rel}: a `{GLUON_BUILD}` fence is `{}`, not `console` — only a recorded \
+                     run has a build to be the full one of",
+                    f.lang
+                );
+                if !cfg!(feature = "calculators-gluon") {
                     continue;
                 }
             }

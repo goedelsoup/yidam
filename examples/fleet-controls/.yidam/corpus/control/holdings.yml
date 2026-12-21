@@ -1,8 +1,9 @@
 class: control
 label: holdings
 description: |
-  How many assets each owner answers for. A quantity, not a verdict: the policy sets no
-  ceiling, and the number is for the reviewer to read. [verified]
+  How many assets each owner answers for. A quantity, not a verdict: the count the review
+  reports, whatever the ceiling. `holding-ceiling` reads the same count against the ceiling
+  the policy sets. [verified]
 properties:
   selects: owner
   measures: holdings.glu

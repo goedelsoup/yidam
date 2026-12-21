@@ -1,0 +1,23 @@
+# Two custodians, one keeping one resource and one keeping two, so `custody-limit` has a
+# custodian at the limit and one over it.
+[[nodes]]
+id = "r1"
+class = "resource"
+
+[[nodes]]
+id = "r2"
+class = "resource"
+
+[[nodes]]
+id = "r3"
+class = "resource"
+
+[[nodes]]
+id = "c1"
+class = "custodian"
+links = [{ relationship = "keeps", to = "r1" }]
+
+[[nodes]]
+id = "c2"
+class = "custodian"
+links = [{ relationship = "keeps", to = "r2" }, { relationship = "keeps", to = "r3" }]

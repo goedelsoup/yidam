@@ -1,0 +1,16 @@
+class: ruling
+label: Ruling
+description: |
+  A decision this inventory's owners took about which of two rule corpora they go by, where
+  both are read against the same resources. A ruling is the `because` of a `[[precedence]]`
+  entry in a binding: the host's reason, kept as a node so it is tagged and reviewed like any
+  other claim. It decides nothing in a report; both rule corpora's rows stand.
+properties:
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges:
+  - relationship: concerns
+    target: account
+    direction: out
+    description: An account whose resources the ruling decides between two rule corpora for.

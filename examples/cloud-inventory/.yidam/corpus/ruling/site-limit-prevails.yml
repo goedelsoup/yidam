@@ -1,0 +1,19 @@
+class: ruling
+label: site-limit-prevails
+description: |
+  Where the group's ceiling on what one owner answers for and the site's limit on what one
+  custodian keeps are both read against an account, this inventory goes by the site's. The
+  site is the one that has to hand an account's resources over when its custodian is lost,
+  and its limit is the one set for that. [inference]
+
+  The group's number is still reported, and still marked as the one not followed. Whether the
+  group's policy means to yield to a site at all is not this inventory's to say. [open]
+properties:
+  claim_tag: open
+links:
+  - target: ../ruling.ont.yml
+    relationship: instance-of
+  - target: ../account/platform-prod.yml
+    relationship: concerns
+  - target: ../account/workloads-prod.yml
+    relationship: concerns
