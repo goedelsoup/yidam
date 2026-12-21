@@ -11,10 +11,18 @@
 //! `AGENTS.md` (its prelude reading route included) onto the bootstrap path, where
 //! `BOOTSTRAP.md` says to read nothing before the skill.
 //!
-//! The test the block states is the CLI's own: `paths::is_unbootstrapped_clone` asks for the
-//! pin (`provenance::MANIFEST`) present and `.yidam/` absent, and `yidam doctor` reports that
-//! state in its `repository` row. Those two sources are read here too, so the block cannot keep
-//! naming a file or a phrase the CLI has stopped using.
+//! The block keys on the pin (`provenance::MANIFEST`) alone, not on `.yidam/` too: bootstrap
+//! writes `.yidam/decisions/` in step 2 and replaces both entry files only in step 3, so a
+//! session that stops between them leaves `.yidam/` beside this block, and it must still route
+//! to bootstrap. The skill's pre-flight tells that resume from a fresh start, and it counts
+//! commits without `git log` for the same reason the block does.
+//!
+//! The block also quotes `yidam doctor`'s `repository` row, which is narrower: "not bootstrapped
+//! yet" is `paths::is_unbootstrapped_clone` (the pin, no `.yidam/`, at most one commit), and
+//! "bootstrapped but never committed" needs decision records and an unborn `HEAD`. The block
+//! states those conditions, and both sources are read here, so it cannot keep quoting a phrase
+//! or a condition the CLI has dropped. Phrases are matched in production code only, since
+//! `doctor`'s own tests assert the same strings.
 
 use std::path::PathBuf;
 
@@ -80,18 +88,70 @@ fn the_bootstrap_test_is_the_clis_own() {
         "the pin is no longer `.yidam.toml`; the bootstrap-detection block names the old file"
     );
     let paths = read("yidam/cli/src/paths.rs");
+    for (must, what) in [
+        (
+            "crate::provenance::MANIFEST).is_file() || root.join(\".yidam\").is_dir()",
+            "the pin and no `.yidam/`",
+        ),
+        ("is_ok_and(|n| n <= 1)", "at most one commit"),
+    ] {
+        assert!(
+            paths.contains(must),
+            "`is_unbootstrapped_clone` no longer asks for {what}; the bootstrap-detection block \
+             states a condition the CLI does not"
+        );
+    }
     assert!(
-        paths.contains("crate::provenance::MANIFEST).is_file() || root.join(\".yidam\").is_dir()"),
-        "`is_unbootstrapped_clone` no longer asks for the pin and no `.yidam/`; the \
-         bootstrap-detection block states a test the CLI does not"
+        text.contains("at most one commit"),
+        "the bootstrap-detection block no longer states doctor's commit-count condition"
     );
-    let quoted = text
-        .split("says the same: \"")
+    let doctor_src = read("yidam/cli/src/cmd/doctor/mod.rs");
+    let doctor = production(&doctor_src);
+    let quoted: Vec<String> = text
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(|q| q.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    assert_eq!(
+        quoted,
+        ["not bootstrapped yet", "bootstrapped but never committed"],
+        "the bootstrap-detection block quotes `yidam doctor`'s two repository states"
+    );
+    for phrase in &quoted {
+        assert!(
+            doctor.contains(phrase.as_str()),
+            "`yidam doctor` no longer says {phrase:?} outside its tests"
+        );
+    }
+}
+
+#[test]
+fn the_bootstrap_skill_counts_commits_without_git_log() {
+    let skill = read("yidam/prelude/skills/bootstrap.md");
+    let preflight = skill
+        .split("## Pre-flight")
         .nth(1)
-        .and_then(|s| s.split('"').next())
-        .expect("the block quotes `yidam doctor`'s repository row");
+        .and_then(|s| s.split("\n## ").next())
+        .expect("bootstrap.md has a Pre-flight section");
     assert!(
-        read("yidam/cli/src/cmd/doctor/mod.rs").contains(quoted),
-        "`yidam doctor` no longer says {quoted:?} for an unbootstrapped clone"
+        !preflight.contains("git log"),
+        "the bootstrap skill's pre-flight runs `git log`, which exits 128 in the fresh clone the \
+         entry files route to it"
     );
+    assert!(
+        preflight.contains("git rev-list --count --all"),
+        "the bootstrap skill's pre-flight no longer counts commits"
+    );
+    assert!(
+        preflight.contains("No commits, `.yidam/` present"),
+        "the bootstrap skill's pre-flight no longer resumes a session that stopped after step 2"
+    );
+}
+
+/// `text` up to its first top-level `#[cfg(test)] mod`, so a phrase asserted only by a test is
+/// not found. Test-only functions above it stay in, which errs toward finding the phrase.
+fn production(text: &str) -> &str {
+    text.find("\n#[cfg(test)]\nmod ")
+        .map_or(text, |end| &text[..end])
 }
