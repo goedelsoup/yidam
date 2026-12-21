@@ -200,8 +200,12 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -r '.packages[] | select(.registryType == "cargo") | .version' server.json)
+          # crates.io answers curl's default User-Agent with 403, so without a named one this
+          # loop never sees the crate. cli/v0.32.0's registry job waited out its ten minutes
+          # twelve seconds after the crate was published. release.sh names itself the same way.
           for _ in $(seq 1 40); do
-            if curl --fail --silent --output /dev/null "https://crates.io/api/v1/crates/yidam/$version"; then exit 0; fi
+            if curl --fail --silent --output /dev/null -H 'User-Agent: yidam-release (github.com/goedelsoup/yidam)' \
+                 "https://crates.io/api/v1/crates/yidam/$version"; then exit 0; fi
             sleep 15
           done
           echo "::error::yidam $version is not on crates.io; the registry would refuse server.json"
