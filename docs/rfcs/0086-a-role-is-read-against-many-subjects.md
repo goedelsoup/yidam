@@ -1,6 +1,6 @@
 # RFC-0086 — A role is read against many subjects and collated (`intersect collate`)
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Commands:** `intersect collate`
 - **Surface:** `path docs/walkthroughs/one-role-over-many-corpora.md`
 - **Track:** I69
@@ -265,7 +265,7 @@ Three things are refused when the file is loaded, each with a message that names
 - A seat whose corpus is the template's corpus. RFC-0079 refuses the same for a layer and its
   subject:
   *"are read against another corpus"*
-  ([`intersect.rs:1896`](../../yidam/cli/src/cmd/intersect.rs#L1896)).
+  ([`intersect.rs:2037`](../../yidam/cli/src/cmd/intersect.rs#L2037)).
 - Two seats with one name.
 - A seat with no `classes` at all, which could be asked nothing.
 
@@ -277,7 +277,7 @@ role twice, through two sets of maps. §7 uses this in a test.
 A collation over `k` seats is `k` RFC-0079 evaluations. Each is the evaluation `intersect run`
 would make of a binding whose subject is that seat's corpus and whose one layer is the
 template with that seat's maps. It goes through the function `run` uses,
-[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L1829), or through what that
+[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L1969), or through what that
 function is split into.
 
 Everything about one evaluation is RFC-0079's and is not restated here: how a `selects` is
@@ -336,8 +336,10 @@ lists ten, would read as a survey of nine. RFC-0026 names that failure:
 not have."*
 ([`RFC-0026:980-981`](0026-orchestrator-layer.md#L980-L981))
 
-A mistake in the template is not a seat's failure. A role that does not load, or a rule that
-does not compile, stops the run before any seat is read, as it stops `intersect run`.
+A mistake in the template is not a seat's failure. A role that does not load stops the run
+before any seat is read, as it stops `intersect run`. A rule that does not compile fails on
+every seat it is asked of, as it fails on `intersect run`'s one subject, and each of its cells
+is withheld.
 
 A rule that fails on one seat's reduct, or breaks the law there, withholds that one cell. The
 failure names the seat and the norm.
@@ -499,9 +501,9 @@ optional, because an id does not say where it is from: `submission/0417` is a no
 name one node. Neither does alone.
 
 **A cell is `intersect run`'s norm row.** It has that row's fields
-([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1376)), with `seat` where that row has
+([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1468)), with `seat` where that row has
 `layer`, and `counts` added. A gap is RFC-0079's gap
-([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1470)) with `seat` where that one has `layer`.
+([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1562)) with `seat` where that one has `layer`.
 A tool that reads one report can read the other's rows.
 
 **Every norm has a cell for every seat.** A cell that was withheld says which of the two
@@ -694,6 +696,11 @@ Phases 3 and 4 both depend on Phase 2 and not on each other.
    reader who skims the counts can miss that. The first version prints the alignment in the
    cell and lists what was unasked. Whether the text format should refuse to print a count
    for a partial cell without its denominator is left to Phase 4.
+
+   *Decided in Phase 4 (#2353):* the text format prints the count, and never without the
+   word `partial` and the classes it could not ask beside it, as `applies to 1, partial
+   (unasked: position-paper)`. It cannot print a denominator, since the combinations an
+   unbound property dropped were not run.
 7. **Should `intersect collate` be able to fail on a `violated` cell?** This is RFC-0079's
    open question 1. The position is the same: not by default, and by the same config key if
    one is added.

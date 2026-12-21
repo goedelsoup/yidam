@@ -1984,6 +1984,11 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "norms[].quantities[].after".to_string(),
         "norms[].quantities[].reason".to_string(),
         "gaps.".to_string(),
+        // `intersect collate`'s norm, gap and failure, which `intersect_collate.rs` holds to
+        // this schema.
+        "norms[].cells".to_string(),
+        "gaps[].seat".to_string(),
+        "failures[].seat".to_string(),
     ];
     // Each build writes one side of a measure and cannot reach the other.
     let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {

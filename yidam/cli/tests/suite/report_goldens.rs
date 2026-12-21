@@ -674,6 +674,12 @@ const NO_REPORT: &[(&str, &str)] = &[
          `intersect_diff.rs` commits a host twice and holds every emitted path to this schema",
     ),
     (
+        "intersect collate",
+        "reads a collation, a role and the corpora that fill it, and this fixture holds none — \
+         see `intersect run`. `intersect_collate.rs` stages seats and holds every emitted path \
+         to this schema",
+    ),
+    (
         "covers",
         "emits the MCP contract's own `covers` response shape — one shape for one answer, \
          dispatched through the same `tools::call` an agent reaches, and declaring it again in \
@@ -2686,6 +2692,16 @@ const UNREACHED: &[(&str, &str)] = &[
         "`intersect run` is on NO_REPORT: it needs a role and a binding this fixture does not hold",
     ),
     (
+        "collation",
+        "`intersect collate` is on NO_REPORT, as `intersect run` is: it needs a role and a \
+         collation this fixture does not hold. `intersect_collate.rs` holds it to this schema",
+    ),
+    (
+        "template",
+        "`intersect collate` is on NO_REPORT, as `intersect run` is: it needs a role and a \
+         collation this fixture does not hold. `intersect_collate.rs` holds it to this schema",
+    ),
+    (
         "base",
         "`intersect diff` is on NO_REPORT, as `intersect run` is: it needs a binding at two \
          commits, which this fixture does not hold",
@@ -2730,6 +2746,11 @@ const UNREACHED: &[(&str, &str)] = &[
     (
         "intersections",
         "`intersect check` is on NO_REPORT — see `intersect run`",
+    ),
+    (
+        "collations",
+        "`intersect check` is on NO_REPORT — see `intersect run`. `intersect_collate.rs` \
+         checks a collation and holds every emitted path to this schema",
     ),
     (
         "search",
