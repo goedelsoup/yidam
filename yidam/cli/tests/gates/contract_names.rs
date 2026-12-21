@@ -54,8 +54,10 @@ fn code(text: &str) -> impl Iterator<Item = (usize, &str)> {
 /// Contract name by const identifier, from `env.rs`.
 fn contract_consts() -> BTreeMap<String, String> {
     let env = read("yidam/cli/src/env.rs");
-    let re = Regex::new(r#"(?s)pub const ([A-Z][A-Z0-9_]*): Var =\s*(?:renamed_from\(\s*)?var\(\s*"([A-Z0-9_]+)",\s*Kind::ChildContract"#)
-        .expect("valid regex");
+    let re = Regex::new(
+        r#"(?s)pub const ([A-Z][A-Z0-9_]*): Var =\s*var\(\s*"([A-Z0-9_]+)",\s*Kind::ChildContract"#,
+    )
+    .expect("valid regex");
     let out: BTreeMap<String, String> = re
         .captures_iter(&env)
         .map(|c| (c[1].to_string(), c[2].to_string()))

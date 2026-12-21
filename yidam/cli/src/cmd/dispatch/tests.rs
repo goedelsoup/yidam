@@ -11,10 +11,11 @@ use crate::git::fixture::{self, commit, git, git_out};
 const MODEL: &str = "claude-opus-4-8";
 
 /// An elector that writes a position naming what it was handed, and nothing else.
-const ELECTOR: &str = "#!/bin/sh\nset -eu\nmkdir -p \"$YIDAM_OUT/$(dirname \"$YIDAM_POSITION\")\"\n\
-                       printf '# %s on %s\\n\\nRan %s %s.\\nDigest %s %s.\\n' \"$YIDAM_SEAT\" \
+const ELECTOR: &str =
+    "#!/bin/sh\nset -eu\nmkdir -p \"$YIDAM_OUT/$(dirname \"$YIDAM_POSITION\")\"\n\
+                       printf '# %s on %s\\n\\nRan %s %s.\\nDigest %s.\\n' \"$YIDAM_SEAT\" \
                        \"$YIDAM_QUESTION\" \"$YIDAM_MODEL\" \"$YIDAM_MODEL_VERSION\" \
-                       \"$YIDAM_CONFIG_DIGEST\" \"$YIDAM_CONFIG\" > \"$YIDAM_OUT/$YIDAM_POSITION\"\n";
+                       \"$YIDAM_CONFIG_DIGEST\" > \"$YIDAM_OUT/$YIDAM_POSITION\"\n";
 
 const DECLARATION: &str = "model = \"claude-opus-4-8\"\nversion = \"1\"\nrun = [\"sh\", \
                            \"elector.sh\"]\nreads = [\"elector.sh\", \".yidam/corpus/**\"]\nconfig \
@@ -174,8 +175,7 @@ fn a_position_is_proposed_on_the_seats_tip_and_the_seat_does_not_move() {
         ],
     );
     assert!(position.contains("Ran claude-opus-4-8 1."), "{position}");
-    // The digest under its name and, until cli/v0.33.0, under the old one (#2247).
-    assert!(position.contains(&format!("Digest {d} {d}.")), "{position}");
+    assert!(position.contains(&format!("Digest {d}.")), "{position}");
 
     let receipt = git_out(
         root,

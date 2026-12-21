@@ -149,7 +149,7 @@ can disagree. A committed lock file costs one line and removes the question.
 <vault prefix>/sha256/<aa>/<64-hex>
 
 # local cache — machine-wide AND vault-blind
-${XDG_CACHE_HOME:-~/.cache}/yidam/vault/sha256/<aa>/<64-hex>   (YIDAM_VAULT_CACHE overrides)
+${XDG_CACHE_HOME:-~/.cache}/yidam/vault/sha256/<aa>/<64-hex>   (YIDAM_CACHE_DIR overrides)
 
 # working copy — hardlinked from the cache, gitignored, for when a person
 # or a connector needs a real file with a real name
