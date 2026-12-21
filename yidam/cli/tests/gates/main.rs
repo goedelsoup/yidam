@@ -40,6 +40,7 @@ mod docs_site;
 mod domain_parity_testkit;
 mod edit_publish;
 mod embed_parity;
+mod entry_files;
 mod env_reads;
 mod env_reference;
 mod feature_split;

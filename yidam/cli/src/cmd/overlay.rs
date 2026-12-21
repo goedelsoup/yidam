@@ -347,7 +347,10 @@ fn overlay_from(
         "                             includes = [\"mise.yidam.toml\", \"mise.overrides.toml\"]"
     );
     println!("  2. Open {} in your IDE", target.display());
-    println!("  3. The agent will read BOOTSTRAP.md and enter existing-repo mode");
+    // Not "the agent will read BOOTSTRAP.md" (#2276): overlay copies neither entry file, so the
+    // agent reads this repository's own AGENTS.md or CLAUDE.md, and nothing there names it.
+    println!("  3. Tell the agent to start at BOOTSTRAP.md, which enters existing-repo mode");
+    println!("     (overlay leaves your own AGENTS.md and CLAUDE.md unchanged)");
 
     if backfill {
         println!();
