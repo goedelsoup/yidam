@@ -57,7 +57,7 @@ impl YidamBlock {
         // build that can read an index can build one, and the `index` feature is an alias.
         //
         // `index` stays in the list as a capability, the way `reports` does: a client that keys
-        // on it is asking "can this binary run `index-build`", and the answer is now the same
+        // on it is asking "can this binary run `index build`", and the answer is now the same
         // as for `vector-read`. Reporting the *flag* instead would tell a `vector-read` build
         // it cannot do what it can.
         if cfg!(feature = "vector-read") {

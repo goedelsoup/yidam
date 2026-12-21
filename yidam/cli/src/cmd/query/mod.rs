@@ -404,7 +404,7 @@ pub fn run_at(
         graph: &graph,
         // No index. A similarity anchor at a past commit is refused inside `run_on`, with the
         // reason — not by handing it an absent index and letting it report `no_index`, which
-        // would be true of nothing and would send a reader off to run `index-build`.
+        // would be true of nothing and would send a reader off to run `index build`.
         retrieval: None,
         history: Some(History {
             revision: &revision,

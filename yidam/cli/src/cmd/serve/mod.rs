@@ -1845,7 +1845,7 @@ mod tests {
     fn a_light_build_says_why_it_cannot_use_an_index_that_exists() {
         // The whole point of the third state. Before this, a binary that could not read an
         // index and a corpus that had none both answered `degraded: true` and nothing else,
-        // and the advice for one ("run index-build") is wasted on the other.
+        // and the advice for one ("run index build") is wasted on the other.
         let mut state = test_state();
         state.retrieval = Retrieval::NoVectorSupport;
         let capabilities = tools::capabilities(&state);

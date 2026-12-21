@@ -23,7 +23,7 @@ mod help;
 /// report's JSON envelope, which is the wrong place to look and the wrong time to learn.
 ///
 /// The features matter as much as the commit. A light `reports` build does not carry
-/// `tonpa` or `index-build`, so "command not found" and "this binary cannot do that"
+/// `tonpa` or `index build`, so "command not found" and "this binary cannot do that"
 /// are different diagnoses that used to look identical.
 ///
 /// A `static` because clap wants a `&'static str` and the feature list is only knowable
@@ -111,14 +111,8 @@ enum Command {
     #[command(name = "corpus-index")]
     CorpusIndex(yidam::CorpusIndexArgs),
     /// The vector index: build it, push it, verify a provider against it, report its staleness
-    ///
-    /// `index-build`, `index-push`, `index-verify` and `index-status` before #2446; those names
-    /// still run, hidden, for one release.
     Index(yidam::IndexArgs),
     /// The catalog: audit what it holds, fetch and extract what it declares, profile a table
-    ///
-    /// `catalog-audit`, `catalog-fetch`, `catalog-extract` and `catalog-profile` before #2446;
-    /// those names still run, hidden, for one release.
     Catalog(yidam::CatalogArgs),
     /// The gate table, from `.github/workflows/ci.yml`.
     ///
@@ -624,33 +618,6 @@ enum Command {
     /// that gated would be a gate decided by one. The single refusal is a range spanning a
     /// kuten revision, where there is no one set of criteria to answer with.
     Score(yidam::ScoreArgs),
-    // The hyphenated names #2446 folded into `index` and `catalog`, hidden and kept one release
-    // so a derived repository's CI and mise tasks keep running while they move. Each says on
-    // stderr what it is called now; the next release removes them.
-    /// Renamed `yidam index build`
-    #[command(name = "index-build", hide = true)]
-    IndexBuild(yidam::IndexBuildArgs),
-    /// Renamed `yidam index push`
-    #[command(name = "index-push", hide = true)]
-    IndexPush(yidam::IndexPushArgs),
-    /// Renamed `yidam index verify`
-    #[command(name = "index-verify", hide = true)]
-    IndexVerify(yidam::IndexVerifyArgs),
-    /// Renamed `yidam index status`
-    #[command(name = "index-status", hide = true)]
-    IndexStatus(yidam::IndexStatusArgs),
-    /// Renamed `yidam catalog audit`
-    #[command(name = "catalog-audit", hide = true)]
-    CatalogAudit(yidam::CatalogAuditArgs),
-    /// Renamed `yidam catalog fetch`
-    #[command(name = "catalog-fetch", hide = true)]
-    CatalogFetch(yidam::CatalogFetchArgs),
-    /// Renamed `yidam catalog extract`
-    #[command(name = "catalog-extract", hide = true)]
-    CatalogExtract(yidam::CatalogExtractArgs),
-    /// Renamed `yidam catalog profile`
-    #[command(name = "catalog-profile", hide = true)]
-    CatalogProfile(yidam::CatalogProfileArgs),
 }
 
 /// The binary's exit code, and the only place this program calls [`std::process::exit`]
@@ -793,23 +760,5 @@ fn run() -> Result<()> {
         Command::Kuten(args) => args.run(),
         Command::Practice(args) => args.run(),
         Command::Score(args) => args.run(),
-        Command::IndexBuild(args) => renamed("index-build", "index build", || args.run()),
-        Command::IndexPush(args) => renamed("index-push", "index push", || args.run()),
-        Command::IndexVerify(args) => renamed("index-verify", "index verify", || args.run()),
-        Command::IndexStatus(args) => renamed("index-status", "index status", || args.run()),
-        Command::CatalogAudit(args) => renamed("catalog-audit", "catalog audit", || args.run()),
-        Command::CatalogFetch(args) => renamed("catalog-fetch", "catalog fetch", || args.run()),
-        Command::CatalogExtract(args) => {
-            renamed("catalog-extract", "catalog extract", || args.run())
-        }
-        Command::CatalogProfile(args) => {
-            renamed("catalog-profile", "catalog profile", || args.run())
-        }
     }
-}
-
-/// Run a hidden alias, after saying on stderr what the command is called now (#2446).
-fn renamed(old: &str, new: &str, run: impl FnOnce() -> Result<()>) -> Result<()> {
-    yidam::note_renamed(old, new);
-    run()
 }
