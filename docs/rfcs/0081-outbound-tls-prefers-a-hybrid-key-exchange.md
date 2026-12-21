@@ -151,8 +151,8 @@ RFC-0023 turned `aws-lc-sys` down because its build needed CMake. The aws-lc-rs 
 now lists a C compiler as the only requirement for a non-FIPS build on the Linux and Apple
 targets, with CMake "never" required. That would make it the same kind of dependency as
 `ring`: vendored C that `cc-rs` compiles with the cross-compiler `release.yml` already
-installs. It has not been built on this repository's matrix, and that build is the first step
-of this route. Taking it amends RFC-0023's dependency section, the TLS comment in
+installs. It had not been built on this repository's matrix when this was written; the
+amendment of 2026-12-21 below records that it has. Taking it amends RFC-0023's dependency section, the TLS comment in
 `yidam/cli/Cargo.toml`, `deny.toml` and `tests/gates/feature_split.rs`, and it leaves `ring`
 in the graph for JWT work until that moves too.
 
@@ -224,8 +224,95 @@ is the one regression to watch for on release.
   hybrid group.
 - **Is one unaudited crate acceptable in the handshake path?** §4 argues the hybrid bounds
   it. An elector may weigh that differently, and §5 is the answer if so.
-- **Does the `aws-lc-sys` build hold on the release matrix without CMake?** Unmeasured here.
-  Worth one `workflow_dispatch` run of `release.yml` on a branch whichever route is taken,
-  since it retires or confirms a claim RFC-0023 still makes.
-- **Binary size and package count.** Neither route is measured. RFC-0023 set the precedent of
-  counting against the real graph before deciding.
+- **Does the `aws-lc-sys` build hold on the release matrix without CMake?** Answered on
+  2026-12-21: yes, on all six rows (amendment below).
+- **Binary size and package count.** Answered on 2026-12-21 (amendment below).
+
+## Amendment, 2026-12-21: the fallback route, measured (#2214)
+
+§5 and the last two open questions rested on an unbuilt claim and two uncounted routes. Both
+are now counted. No route is chosen here: this records what the fallback costs, so that §4's
+first commit and the elector have the number in front of them.
+
+### What was run
+
+- **The `aws-lc-rs` route.** Branch `scratch/2214-aws-lc-rs`, never merged: `rustls` takes
+  `aws-lc-rs` and `prefer-post-quantum` in place of `ring`, `reqwest` takes
+  `rustls-tls-native-roots-no-provider`, and `outbound.rs::provider()` names
+  `rustls::crypto::aws_lc_rs::default_provider()`. `release.yml` was dispatched once on it, run
+  [50859427336](https://github.com/goedelsoup/yidam/actions/runs/50859427336). A branch
+  dispatch builds the six matrix rows and packs the spec asset; `publish`, `tap` and `image`
+  are gated on a `cli/v*` tag and were skipped.
+- **The `ring` + `ml-kem` route.** A local scratch commit on top of `main` adds `ml-kem` with its
+  `getrandom` feature and runs one keygen, encapsulate and decapsulate from `provider()`, so
+  that a release build links the whole algorithm. It carries none of §4's glue (the key-share
+  encoding, the combiner), so its size is a **lower bound** for that route and its package
+  count is exact.
+- **Baseline.** `main` at `eb3c6084`, `ring` only.
+
+### Does `aws-lc-sys` build on the matrix?
+
+| Matrix row | Runner | Result | Build step |
+|---|---|---|---|
+| `aarch64-apple-darwin` | macos-26-arm64 | built | 9m 52s |
+| `x86_64-apple-darwin` | macos-26-arm64 | built | 8m 07s |
+| `x86_64-unknown-linux-gnu` | ubuntu-24.04 | built | 6m 22s |
+| `aarch64-unknown-linux-gnu` | ubuntu-24.04 | built, cross-compiled | 6m 40s |
+| `x86_64-unknown-linux-gnu`, keyword | ubuntu-22.04 | built | 4m 39s |
+| `aarch64-unknown-linux-gnu`, keyword | ubuntu-22.04 | built, cross-compiled | 3m 14s |
+
+All six built with the toolchain the workflow installs today: the `gcc-aarch64-linux-gnu`
+package and the `CC_aarch64_unknown_linux_gnu` the aarch64 rows already set, and nothing added.
+No row needed NASM, a different cross toolchain or a change to `release.yml`. The cargo
+resolver chose `aws-lc-rs` 1.18.1, which takes `aws-lc-sys` 0.45.0, not the 0.47.0 §4's table
+names; 0.45.0 is what was built.
+
+What this does and does not show. The `cmake` crate is compiled on every row, because
+`aws-lc-sys` lists it as a build dependency, but the `cmake` program is not run on the `cc-rs` path: `build.rs`
+takes its `cc-rs` path unless the build is FIPS, has no assembly, uses a sanitizer or has no
+prebuilt bindings for the target, and falls back to CMake only then. Whether the hosted
+runner images carry CMake was not checked, so the green rows alone do not prove it went unused. The
+local build does: `aarch64-apple-darwin` release built on a machine with neither `cmake` nor
+`nasm` on its `PATH`. **RFC-0023's claim that `aws-lc-sys` needs CMake no longer holds for the
+non-FIPS, non-Windows build this matrix makes**, and it was written against 0.42.0.
+
+### Package count and size
+
+Packages are unique `name vX.Y.Z` pairs from `cargo tree --locked -e normal --prefix none`,
+the default feature set, counted as RFC-0023 counted. The size is a `--release --locked` build
+of `aarch64-apple-darwin` on one machine at one commit.
+
+| | Packages | Added | With build edges | Binary | Added |
+|---|---|---|---|---|---|
+| `main`, `ring` | 295 | | 305 | 63,109,584 B | |
+| `ring` + `ml-kem` 0.3.7 | 302 | +7 | 312 | 63,217,616 B | +108,032 B (+0.17%), lower bound |
+| `aws-lc-rs` 1.18.1 | 297 | +2 | 311 | 65,131,712 B | +2,022,128 B (+3.20%) |
+
+- **`ring` + `ml-kem`** adds seven packages (`ml-kem`, `kem`, `module-lattice`, `sha3`,
+  `keccak`, `shake`, `sponge-cursor`) and moves one, `ctutils`, from 0.4.5 to 0.4.9. All are
+  pure Rust. `ml-kem` resolved to 0.3.7, not 0.3.4.
+- **`aws-lc-rs`** adds `aws-lc-rs` and `aws-lc-sys` to the normal graph, and `cmake`, `dunce`,
+  `fs_extra` and `jobserver` to the build graph. **`ring` does not leave.** `serve-http` and
+  `github-app` name it for RS256, `rustls-webpki` depends on it, and `fastembed`'s `ureq`
+  switches on rustls's `ring` feature. The route compiles two crypto libraries side by side,
+  which is why `provider()` has to keep naming one.
+- **The matrix's own sizes agree.** Against the `cli/v0.31.0` assets, the compressed tarballs of the scratch run are 1.0 to 1.3 MB larger on every row. That baseline is a release a week older than `main`, so it supports
+  the local figure and does not replace it.
+- **The raw `sort -u` over `cargo tree` lines** reads 366, 377 and 369, because `(*)` and
+  `(proc-macro)` suffixes make one package two lines. The ratios do not change.
+
+### What the measurement says about §4 and §5
+
+- **The trade is packages and size against glue.** `aws-lc-rs` adds fewer packages (2 against
+  7) and about 2.0 MB of binary against 0.1 MB for a lower bound of the other route.
+- **The CMake objection to §5 is gone.** What remains against `aws-lc-rs` is a second C
+  crypto library beside `ring` and the size above.
+- **`aws-lc-rs` needs no glue.** With `prefer-post-quantum`, `provider()` offers
+  `X25519MLKEM768`, `X25519`, `secp256r1`, `secp384r1` in that order; `outbound.rs`'s group test
+  was changed to say so and passes. §4's open question about whether rustls's traits carry a
+  third-party hybrid is therefore not on this route's path.
+- **Not measured.** No handshake was made against a live endpoint, so §3's table is as it was.
+  Windows is not on the matrix and was not tried. `deny.toml` and `tests/gates/feature_split.rs` were not edited on the
+  scratch branch; §5 lists them for the route's real adoption.
+
+The scratch branches carry no decision and can be deleted once this amendment merges.
