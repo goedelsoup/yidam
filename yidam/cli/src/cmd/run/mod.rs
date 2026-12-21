@@ -91,8 +91,9 @@ use receipt::{sha256, File, Input, Receipt};
 /// Not `yidam propose`'s author, and the difference is the point of recording one at all: two
 /// tools write commits here now, they are licensed by different rules, and a log that called
 /// them the same author would have lost the only distinction the field exists to make.
-pub(crate) const AUTHOR_NAME: &str = "yidam run";
-pub(crate) const AUTHOR_EMAIL: &str = "run@yidam";
+pub(crate) fn who() -> crate::git::Author {
+    crate::git::author("run")
+}
 
 pub struct Options {
     pub format: crate::report::Format,
@@ -650,7 +651,7 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
                                 &blob,
                                 &receipt.input_state,
                                 &input,
-                                (AUTHOR_NAME, AUTHOR_EMAIL),
+                                who().pair(),
                             )?);
                         }
                     }
@@ -1026,7 +1027,7 @@ impl Batch {
                 &note.blob,
                 &note.input_state,
                 &note.commit,
-                (AUTHOR_NAME, AUTHOR_EMAIL),
+                who().pair(),
             )
             .with_context(|| match &landed {
                 Some(at) => format!(
@@ -1828,7 +1829,7 @@ fn build(
                 .join("\n")
         );
     }
-    let sha = commit_tree(root, &tree, parent, &message, (AUTHOR_NAME, AUTHOR_EMAIL))?;
+    let sha = commit_tree(root, &tree, parent, &message, who().pair())?;
     Ok(Some(Built {
         sha,
         subject,

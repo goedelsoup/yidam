@@ -100,8 +100,9 @@ use record::{Input, Record, Step};
 /// all: *a log that called them the same author would have lost the only distinction the
 /// field exists to make.* `propose` drafts what a person may merge, `run` advances the
 /// pipeline, and this opens and records a phase — three licences, three authors.
-const AUTHOR_NAME: &str = "yidam phase";
-const AUTHOR_EMAIL: &str = "phase@yidam";
+fn who() -> crate::git::Author {
+    crate::git::author("phase")
+}
 
 /// The namespace `PHASES.md` defines a phase in. One phase, one branch.
 const PHASE_PREFIX: &str = "phase/";
@@ -484,7 +485,7 @@ fn land(
         None,
     )?;
     let tree = git(root, Some(&index), &["write-tree"], None)?;
-    let sha = commit_tree(root, &tree, parent, message, (AUTHOR_NAME, AUTHOR_EMAIL))?;
+    let sha = commit_tree(root, &tree, parent, message, who().pair())?;
     git(
         root,
         None,
@@ -1282,8 +1283,8 @@ fn write_merge(root: &Path, r: &SettleReport, summary: Option<&str>) -> Result<M
     );
     let sha = crate::git::Git::new(root)
         .args(["commit-tree", &tree, "-p", &base_old, "-p", &tip, "-F", "-"])
-        .env("GIT_AUTHOR_NAME", AUTHOR_NAME)
-        .env("GIT_AUTHOR_EMAIL", AUTHOR_EMAIL)
+        .env("GIT_AUTHOR_NAME", who().name)
+        .env("GIT_AUTHOR_EMAIL", who().email)
         .stdin(message.into_bytes())
         .run()?;
     git(

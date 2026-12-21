@@ -22,25 +22,18 @@ use std::process::{Command, Stdio};
 use anyhow::{bail, Context, Result};
 
 use crate::env::{self, Env};
-use crate::git::Git;
+use crate::git::{Git, GIT_LOCATION_VARS};
 
 /// Git LFS's switch for leaving each LFS file as its pointer. `core.hooksPath` stops hooks, not
 /// filters, and a checkout that smudged would fetch LFS objects on every staged run and fail
 /// an offline commit. No corpus gate reads LFS content (RFC-0070 §2).
 const LFS_SKIP_SMUDGE: &str = "GIT_LFS_SKIP_SMUDGE";
 
-/// The variables git exports into a hook that would move the child off the scratch tree.
-/// [`Git`] strips the same set from every git call; the child is a `yidam`, not a git, so it
-/// is stripped here as well.
-const HOOK_LOCATION: &[&str] = &[
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_PREFIX",
-];
+/// What a hook exports that [`GIT_LOCATION_VARS`] does not: `GIT_PREFIX`, the hook's cwd below
+/// the top-level. git never reads it to locate a repository, so [`Git`] has no reason to strip
+/// it, but this child is a `yidam`, not a git, and would pass the prefix of the *real* tree on
+/// to a run over the scratch one.
+const HOOK_EXTRA: &str = "GIT_PREFIX";
 
 /// Run the command this process was invoked as over the staged tree of `root`'s repository.
 ///
@@ -77,7 +70,7 @@ pub fn rerun(root: Option<&Path>, args: Vec<OsString>, env: &Env) -> Result<()> 
         .current_dir(&scratch.path)
         .env_remove(env::ROOT.name)
         .stdin(Stdio::null());
-    for k in HOOK_LOCATION {
+    for k in GIT_LOCATION_VARS.iter().copied().chain([HOOK_EXTRA]) {
         cmd.env_remove(k);
     }
     let out = cmd

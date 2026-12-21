@@ -736,14 +736,9 @@ pub(crate) fn clone_branch_as(
 /// the clone's local config, which is gone with the clone. `GIT_COMMITTER_NAME` and
 /// `GIT_COMMITTER_EMAIL` in the pod's environment still win, which is how a deployment
 /// names its own.
-pub(crate) const COMMITTER_NAME: &str = "yidam cluster";
-pub(crate) const COMMITTER_EMAIL: &str = "cluster@yidam";
-
 pub(crate) fn commits_as_the_pod(root: &Path) -> Result<()> {
-    for (key, value) in [
-        ("user.name", COMMITTER_NAME),
-        ("user.email", COMMITTER_EMAIL),
-    ] {
+    let pod = crate::git::author("cluster");
+    for (key, value) in [("user.name", &pod.name), ("user.email", &pod.email)] {
         crate::git::Git::new(root)
             .args(["config", key, value])
             .run()

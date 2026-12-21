@@ -54,8 +54,9 @@ use crate::paths::require_yidam_repo;
 mod tests;
 
 /// The author every gathered commit carries — the tool drafted it; whoever ran it commits.
-const AUTHOR_NAME: &str = "yidam gather";
-const AUTHOR_EMAIL: &str = "gather@yidam";
+fn who() -> crate::git::Author {
+    crate::git::author("gather")
+}
 
 pub struct Options {
     /// The gather to run: `.yidam/gathers/<name>.toml`.
@@ -1273,7 +1274,7 @@ fn chain(
              commit.\n\nProposed-from: {short}\n",
             d.subject, d.path
         );
-        let sha = write::commit_tree(root, tree, &parent, &message, (AUTHOR_NAME, AUTHOR_EMAIL))?;
+        let sha = write::commit_tree(root, tree, &parent, &message, who().pair())?;
         commits.push(sha.clone());
         parent = sha;
     }

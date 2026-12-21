@@ -726,7 +726,7 @@ fn add(
             let (subject, body) = message(&entry, &r);
             commit = writer.commit(
                 root,
-                catalog::WHO,
+                catalog::who().pair(),
                 &subject,
                 &body,
                 &[(rel.clone(), entry_text(&entry, &r))],
@@ -1376,7 +1376,14 @@ fn land(
         branch: to.branch,
         force: to.force,
     };
-    crate::cmd::import::land(root, &proposal, catalog::WHO, &subject, &body, &files)
+    crate::cmd::import::land(
+        root,
+        &proposal,
+        catalog::who().pair(),
+        &subject,
+        &body,
+        &files,
+    )
 }
 
 fn render_import(r: &Imported, dry_run: bool) {

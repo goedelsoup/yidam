@@ -399,13 +399,7 @@ fn fold(
         None,
     )?;
     let tree = git(root, at, &["write-tree"], None)?;
-    commit_tree(
-        root,
-        &tree,
-        input,
-        &message,
-        (catalog::AUTHOR_NAME, catalog::AUTHOR_EMAIL),
-    )
+    commit_tree(root, &tree, input, &message, catalog::who().pair())
 }
 
 pub(super) fn render(s: &StepOutput) -> String {

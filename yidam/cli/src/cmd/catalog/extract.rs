@@ -485,7 +485,13 @@ pub(crate) fn extract_in(
         let mut written = None;
         if updated != text {
             let (subject, body) = message(&name, &read);
-            written = writer.commit(&root, super::WHO, &subject, &body, &[(rel, updated)])?;
+            written = writer.commit(
+                &root,
+                super::who().pair(),
+                &subject,
+                &body,
+                &[(rel, updated)],
+            )?;
         }
         out.push(EntryOutcome {
             entry: name,

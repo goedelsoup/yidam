@@ -57,7 +57,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::tally::Tally;
-use crate::cmd::operational::{Commit, Who, Writer};
+use crate::cmd::operational::{Commit, Writer};
 use crate::cmd::serve::record::PATH;
 use crate::report::Format;
 
@@ -68,7 +68,9 @@ use crate::report::Format;
 pub(crate) const COMMITTED: &str = ".yidam/consumption.json";
 
 /// The author of a fold's commit. The tool performed the act; whoever ran it is the committer.
-const WHO: Who<'static> = ("yidam record", "record@yidam");
+fn who() -> crate::git::Author {
+    crate::git::author("record")
+}
 
 /// What [`COMMITTED`] holds.
 ///
@@ -246,7 +248,13 @@ pub(crate) fn run(root: &Path) -> Result<Outcome> {
     json.push('\n');
     let (subject, body) = message(&step);
     let mut writer = Writer::WorkingTree;
-    out.commit = writer.commit(root, WHO, &subject, &body, &[(COMMITTED.to_string(), json)])?;
+    out.commit = writer.commit(
+        root,
+        who().pair(),
+        &subject,
+        &body,
+        &[(COMMITTED.to_string(), json)],
+    )?;
     out.calls = step.tally.calls;
     out.unreadable = step.tally.unreadable;
     (out.from, out.to) = (step.from, step.to);

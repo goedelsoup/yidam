@@ -25,8 +25,9 @@ use anyhow::{bail, Result};
 use super::draft::{Change, Proposal};
 
 /// The author every proposed commit carries.
-const AUTHOR_NAME: &str = "yidam propose";
-const AUTHOR_EMAIL: &str = "propose@yidam";
+fn who() -> crate::git::Author {
+    crate::git::author("propose")
+}
 
 /// What a run wrote.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -376,13 +377,7 @@ pub fn write(root: &Path, proposals: &[Proposal], force: bool) -> Result<Written
             }
         }
         let tree = git(root, Some(&index), &["write-tree"], None)?;
-        let sha = commit_tree(
-            root,
-            &tree,
-            &parent,
-            &p.message(&short),
-            (AUTHOR_NAME, AUTHOR_EMAIL),
-        )?;
+        let sha = commit_tree(root, &tree, &parent, &p.message(&short), who().pair())?;
         commits.push(short_of(root, &sha));
         parent = sha;
     }
@@ -678,7 +673,7 @@ mod tests {
             crate::git::fixture::FIXTURE_AUTHOR,
             crate::git::fixture::FIXTURE_EMAIL,
         );
-        assert_eq!(who, format!("{AUTHOR_NAME}|{AUTHOR_EMAIL}|{name}|{email}"));
+        assert_eq!(who, format!("yidam propose|propose@yidam|{name}|{email}"));
     }
 
     #[test]
@@ -781,7 +776,7 @@ mod tests {
     fn loose_commit(root: &Path, note: &str) -> String {
         let head = show(root, &["rev-parse", "HEAD"]);
         let tree = show(root, &["rev-parse", "HEAD^{tree}"]);
-        commit_tree(root, &tree, &head, note, (AUTHOR_NAME, AUTHOR_EMAIL)).unwrap()
+        commit_tree(root, &tree, &head, note, who().pair()).unwrap()
     }
 
     fn point(root: &Path, branch: &str, sha: &str) {

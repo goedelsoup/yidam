@@ -33,7 +33,9 @@ pub(super) fn chosen(index: bool, embeddings: bool, bundle: bool) -> Vec<vault::
 }
 
 /// Who an `index:` or `bundle:` commit is authored by. See [`crate::cmd::operational`].
-const WHO: crate::cmd::operational::Who<'static> = ("yidam vault", "vault@yidam");
+fn who() -> crate::git::Author {
+    crate::git::author("vault")
+}
 
 /// The lock's path relative to `root`, as a pathspec.
 fn lock_rel(root: &Path) -> String {
@@ -446,7 +448,7 @@ fn send_derived(
                     vault::save_lock(root, lock)?;
                     if let Some(c) = crate::cmd::operational::author(
                         root,
-                        WHO,
+                        who().pair(),
                         &lock_subject(root, d, &entry),
                         &lock_body(&entry),
                         &[lock_rel(root)],

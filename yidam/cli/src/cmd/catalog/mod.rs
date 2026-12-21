@@ -37,11 +37,9 @@ pub use audit::{catalog_audit, CatalogAuditArgs};
 /// borrowing an identity. It matters more here than there — an operational commit lands on
 /// the branch rather than on a proposal nobody has merged yet, so the record of what wrote it
 /// is the only thing distinguishing it from a person's own work.
-pub(crate) const AUTHOR_NAME: &str = "yidam catalog";
-pub(crate) const AUTHOR_EMAIL: &str = "catalog@yidam";
-
-/// [`AUTHOR_NAME`] and [`AUTHOR_EMAIL`], as the writer takes them.
-pub(crate) const WHO: crate::cmd::operational::Who<'static> = (AUTHOR_NAME, AUTHOR_EMAIL);
+pub(crate) fn who() -> crate::git::Author {
+    crate::git::author("catalog")
+}
 pub(crate) use extract::extract_in;
 pub use extract::{CatalogExtractArgs, ExtractOptions};
 pub use fetch::{fetch, FetchOptions};

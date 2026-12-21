@@ -1107,7 +1107,7 @@ pub(crate) fn fetch_in(
                 body.push_str(&owed_lines(&owed));
                 written = writer.commit(
                     &root,
-                    super::WHO,
+                    super::who().pair(),
                     &subject,
                     &body,
                     &[(rel.clone(), updated)],

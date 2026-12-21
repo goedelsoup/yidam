@@ -21,13 +21,15 @@ use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
 use super::{evaluate_binding, print_run, Basis, FileRow, Gap, NormRow, RunReport, Seats};
-use crate::cmd::operational::{Commit, Who, Writer};
+use crate::cmd::operational::{Commit, Writer};
 use crate::derive::{Package, PackageFile};
 use crate::report::Format;
 
 /// Who a landed record is authored by: the command, not the person at the keyboard. The
 /// cluster lander holds a pod's record to it (#2286).
-pub(crate) const WHO: Who<'static> = ("yidam intersect", "intersect@yidam");
+pub(crate) fn who() -> crate::git::Author {
+    crate::git::author("intersect")
+}
 
 /// The pointers a `[[derive.records]]` mapping reads a landed record through. The read-back
 /// uses them, and so does the mapping this command prints.
@@ -310,7 +312,7 @@ pub(crate) fn commit_with(
     }
     writer.commit(
         root,
-        WHO,
+        who().pair(),
         &p.subject,
         &p.body,
         &[(p.path.clone(), p.text.clone())],

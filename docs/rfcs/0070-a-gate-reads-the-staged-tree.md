@@ -92,7 +92,7 @@ untracked files are left out.
    paths is refused, with a message naming the merge in progress. Under `git commit -a` or
    `git commit <paths>`, git hands a hook a temporary index in `GIT_INDEX_FILE`, and the commit
    is made from that one. So `write-tree` reads `GIT_INDEX_FILE` when the hook's environment
-   sets it. The `Git` runner strips that variable from every call (`INHERITED_LOCATION`), so
+   sets it. The `Git` runner strips that variable from every call (`GIT_LOCATION_VARS`), so
    the staged run reads it from its own environment first and passes it back through
    `Git::env`, as `propose` does. Git may hand a hook a relative path, relative to the
    repository's top level. The value is made absolute against the top level before it is

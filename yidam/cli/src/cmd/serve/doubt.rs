@@ -38,7 +38,9 @@ use crate::findings::{self, Finding, READER_DOUBT};
 
 /// Who authors a doubt's commit. The committer is whoever runs the server, as it is for every
 /// other tool-authored commit here.
-const AUTHOR: (&str, &str) = ("yidam doubt", "doubt@yidam");
+fn who() -> crate::git::Author {
+    crate::git::author("doubt")
+}
 
 /// The longest a doubt may be, in characters.
 ///
@@ -327,7 +329,7 @@ fn land(
         None,
     )?;
     let tree = write::git(root, Some(&index), &["write-tree"], None)?;
-    let sha = write::commit_tree(root, &tree, base, &p.message(short), AUTHOR)?;
+    let sha = write::commit_tree(root, &tree, base, &p.message(short), who().pair())?;
 
     match write::swap_branch(root, branch, &sha, tip)? {
         write::Swap::Moved => {}

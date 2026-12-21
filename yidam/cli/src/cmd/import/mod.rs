@@ -47,7 +47,9 @@ pub const RELATIONSHIP: &str = "untyped-wikilink";
 
 /// The author an import's commit carries. See `propose`'s module doc for why it is not a
 /// person's.
-const WHO: Who<'static> = ("yidam import", "import@yidam");
+fn who() -> crate::git::Author {
+    crate::git::author("import")
+}
 
 #[derive(Debug, Subcommand)]
 pub enum ImportCommand {
@@ -416,7 +418,7 @@ fn notes(
                 branch: &branch,
                 force,
             };
-            let landed = land(root, &proposal, WHO, &subject, &body, &files)?;
+            let landed = land(root, &proposal, who().pair(), &subject, &body, &files)?;
             report.unchanged = landed.is_none();
             report.commit = landed;
         }
