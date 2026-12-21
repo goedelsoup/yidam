@@ -1,5 +1,5 @@
 {
-  "description": "A template and toolchain for living knowledge artifacts",
+  "description": "Knowledge graphs in git that people and agents write together, with a CLI that checks every change",
   "homepage": "https://goedelsoup.github.io/yidam/",
   "topics": [
     "claude-code",

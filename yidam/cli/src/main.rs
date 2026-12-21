@@ -36,7 +36,7 @@ static VERSION: LazyLock<String> = LazyLock::new(|| {
 #[derive(Parser)]
 #[command(
     name = "yidam",
-    about = "Corpus analysis and index CLI for yidam-derived repositories",
+    about = env!("CARGO_PKG_DESCRIPTION"),
     version = VERSION.as_str(),
     // `yidam` alone asks what this tool is, and the answer is the short listing. Without
     // this the same invocation is an error about a missing subcommand — which it is, but

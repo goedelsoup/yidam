@@ -1072,3 +1072,66 @@ fn the_site_root_is_a_page_with_three_routes() {
          docs/index.md at the site root, so the root page would be built and never served"
     );
 }
+
+/// The sentence that says what yidam is, on every surface that describes the whole.
+///
+/// `.github/repository.json` holds it (#2274): it is what `mise run repo-metadata` applies to
+/// GitHub's About box, so changing the sentence is a one-line edit there plus the copies below.
+/// The repository, the docs site and `yidam --help` once gave three different answers, and the
+/// CLI's defined yidam by a term its reader meets first in that sentence. `main.rs` takes its
+/// `about` from `Cargo.toml`'s `description` (`CARGO_PKG_DESCRIPTION`), so that one copy is
+/// checked here rather than the Rust string.
+#[test]
+fn every_surface_that_describes_the_whole_says_the_same_sentence() {
+    let declared: serde_json::Value = serde_json::from_str(&read(".github/repository.json"))
+        .unwrap_or_else(|e| panic!(".github/repository.json is not JSON ({e})"));
+    let want = declared["description"]
+        .as_str()
+        .unwrap_or_else(|| panic!(".github/repository.json declares no `description`"));
+
+    let cargo = read("yidam/cli/Cargo.toml");
+    let cargo_line = cargo
+        .lines()
+        .find(|l| l.starts_with("description = "))
+        .unwrap_or_else(|| panic!("yidam/cli/Cargo.toml declares no `description`"));
+    let formula = read("render-formula.sh");
+    let formula_line = formula
+        .lines()
+        .find(|l| l.trim_start().starts_with("desc \""))
+        .unwrap_or_else(|| panic!("render-formula.sh declares no formula `desc`"));
+
+    let copies = [
+        (
+            "yidam/cli/Cargo.toml `description`",
+            cargo_line
+                .trim_start_matches("description = ")
+                .trim_matches('"')
+                .to_string(),
+        ),
+        (
+            "yidam/web/docs/astro.config.mjs `DESCRIPTION`",
+            astro_const("DESCRIPTION"),
+        ),
+        (
+            "render-formula.sh formula `desc`",
+            formula_line
+                .trim()
+                .trim_start_matches("desc ")
+                .trim_matches('"')
+                .to_string(),
+        ),
+    ];
+    for (name, have) in copies {
+        assert_eq!(
+            have, want,
+            "{name} is not the sentence in .github/repository.json. That file is the source: \
+             change it there, then copy it to every surface this test names."
+        );
+    }
+
+    assert!(
+        read("yidam/cli/src/main.rs").contains("about = env!(\"CARGO_PKG_DESCRIPTION\")"),
+        "yidam/cli/src/main.rs's `about` no longer reads CARGO_PKG_DESCRIPTION, so `yidam --help` \
+         can say something other than the sentence in .github/repository.json."
+    );
+}
