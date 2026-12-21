@@ -603,6 +603,7 @@ fn clock_catalog<'a>(
     deps: &crate::deps::TonpaConfig,
     default_ttl: Option<u32>,
     today: i64,
+    history: &crate::cmd::lint::ttl::History,
     citing: impl FnOnce() -> &'a Citing,
 ) -> Clock {
     const Q: &str = "Have any source records aged past their TTL?";
@@ -612,7 +613,7 @@ fn clock_catalog<'a>(
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
     let ages = crate::cmd::lint::ttl::ages(
         &sources,
-        &crate::cmd::lint::ttl::committed_dates(root, &dir),
+        history.dates(root, &dir),
         default_ttl,
         iso.split('T').next().unwrap_or_default(),
     );
@@ -1222,6 +1223,7 @@ fn clock_coverage(
     decls: &[crate::config::CoverageConfig],
     default_ttl: Option<u32>,
     today: i64,
+    history: &crate::cmd::lint::ttl::History,
     cache: Option<&crate::vault::Cache>,
 ) -> Clock {
     if decls.is_empty() {
@@ -1233,7 +1235,7 @@ fn clock_coverage(
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
     let ages = crate::cmd::lint::ttl::ages(
         &sources,
-        &crate::cmd::lint::ttl::committed_dates(root, &dir),
+        history.dates(root, &dir),
         default_ttl,
         iso.split('T').next().unwrap_or_default(),
     );
@@ -1300,14 +1302,15 @@ pub(crate) fn read_clocks_with(
     list: impl FnOnce(&Path, &str) -> Option<String>,
 ) -> Result<Vec<Clock>> {
     let phases = crate::cmd::phases::collect_phases(root).unwrap_or_default();
-    read_clocks_given(root, cfg, today, env, list, &phases)
+    read_clocks_given(root, cfg, today, env, list, &phases, &Default::default())
 }
 
 /// [`read_clocks`], over phase rows the caller already read.
 ///
 /// For `cycle`, whose in-flight half is the same rows: reading them once there and once here
 /// was half of what the phases read cost a `cycle` (#2261). `origin` says whether the template
-/// clock asks the origin now or reads what a hook kept (#2257).
+/// clock asks the origin now or reads what a hook kept (#2257). The catalog history is the same
+/// kind of thing: `cycle`'s lint half dates the catalog too, from the same `history` (#2256).
 pub(crate) fn read_clocks_with_phases(
     root: &Path,
     cfg: &crate::config::YidamConfig,
@@ -1315,6 +1318,7 @@ pub(crate) fn read_clocks_with_phases(
     env: &crate::env::Env,
     phases: &[crate::cmd::phases::PhaseRow],
     origin: TemplateRead,
+    history: &crate::cmd::lint::ttl::History,
 ) -> Result<Vec<Clock>> {
     read_clocks_given(
         root,
@@ -1323,6 +1327,7 @@ pub(crate) fn read_clocks_with_phases(
         env,
         |root, url| origin.list(root, url, env),
         phases,
+        history,
     )
 }
 
@@ -1333,6 +1338,7 @@ fn read_clocks_given(
     env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
     phases: &[crate::cmd::phases::PhaseRow],
+    history: &crate::cmd::lint::ttl::History,
 ) -> Result<Vec<Clock>> {
     let deps = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
     let decisions = crate::paths::yidam_decisions_dir(root);
@@ -1349,7 +1355,7 @@ fn read_clocks_given(
         // The one place the build fact is read. See [`clock_index`] for why it is an argument
         // and not a `cfg!` inside the function.
         clock_index(root, cfg.index_after, cfg!(feature = "vector-read")),
-        clock_catalog(root, &deps, ttl, today, citing),
+        clock_catalog(root, &deps, ttl, today, history, citing),
         clock_questions(root, cfg.questions_after),
         clock_phases(phases, cfg.phases_after, today),
         clock_superseded(root, &deps, cfg.superseded_after, today, citing),
@@ -1363,6 +1369,7 @@ fn read_clocks_given(
             &cfg.coverage,
             ttl,
             today,
+            history,
             crate::vault::Cache::resolve(env).ok().as_ref(),
         ),
     ];

@@ -1511,6 +1511,7 @@ fn coverage_clock(root: &Path, decls: &[crate::config::CoverageConfig], cache: &
         decls,
         ttl(root),
         today(),
+        &Default::default(),
         Some(&crate::vault::Cache::at(cache)),
     )
 }
@@ -2220,6 +2221,7 @@ fn registry_clock(root: &Path) -> Clock {
         &[universe_registry()],
         ttl(root),
         today(),
+        &Default::default(),
         None,
     )
 }

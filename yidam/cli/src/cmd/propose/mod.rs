@@ -384,6 +384,7 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
             bless: false,
             init_baseline: false,
             format: crate::report::Format::Text,
+            history: Default::default(),
         },
     );
     let (proposals, skipped) = plan(root, &checks, cfg.propose.withdraw_uncited_after, &head)?;

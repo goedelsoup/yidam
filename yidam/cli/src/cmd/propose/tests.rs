@@ -114,6 +114,7 @@ fn checks_at(root: &Path) -> Vec<lint::model::Check> {
             bless: false,
             init_baseline: false,
             format: crate::report::Format::Text,
+            history: Default::default(),
         },
     )
 }

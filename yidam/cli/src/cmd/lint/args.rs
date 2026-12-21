@@ -72,6 +72,7 @@ impl LintArgs {
             bless: self.bless,
             init_baseline: self.init_baseline,
             format: self.format.value,
+            history: Default::default(),
         }
     }
 

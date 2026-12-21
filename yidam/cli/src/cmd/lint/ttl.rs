@@ -96,6 +96,28 @@ fn days_between(from: &str, to: &str) -> Option<i64> {
     Some(crate::dates::days_from_civil_str(to)? - crate::dates::days_from_civil_str(from)?)
 }
 
+/// The catalog's commit history, read at most once however many surfaces ask.
+///
+/// One command can date the catalog from several places — `cycle` does it in the `due` clock
+/// and again in `lint`'s expiry check — and each used to run its own `git log` over the same
+/// directory (#2256), which costs more the longer the history. The owner of a run makes one of
+/// these and hands it to each reader; a reader with no owner above it makes its own.
+///
+/// Not process-wide on purpose: a run that commits between two reads must see the commit, and
+/// only the caller knows where that boundary is.
+#[derive(Debug, Default)]
+pub struct History(std::sync::OnceLock<HashMap<String, String>>);
+
+impl History {
+    /// [`committed_dates`] for `dir`, read on the first call and kept.
+    ///
+    /// One handle answers for one directory: a caller asking about two would be handed the
+    /// first's answer, so every reader of a run passes the same `root` and `dir`.
+    pub fn dates(&self, root: &Path, dir: &Path) -> &HashMap<String, String> {
+        self.0.get_or_init(|| committed_dates(root, dir))
+    }
+}
+
 /// The last commit date of every path under `dir`, as `YYYY-MM-DD`.
 ///
 /// One `git log` over the whole directory rather than one per entry: a catalog of thirty
