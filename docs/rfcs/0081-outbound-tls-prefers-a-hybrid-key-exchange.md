@@ -139,7 +139,7 @@ What the proposal costs, stated plainly:
 
 Whether rustls 0.23.46's key-exchange traits carry everything a third-party hybrid needs,
 including the reuse of the X25519 share when a server picks the classical group, is to be
-confirmed in the implementation's first commit and not assumed from this text.
+confirmed in the implementation's first commit and not assumed from this text. The amendment of 2026-12-21 on #2213 below records that they do.
 
 ### 5. The fallback route, and when to take it
 
@@ -316,3 +316,23 @@ of `aarch64-apple-darwin` on one machine at one commit.
   scratch branch; §5 lists them for the route's real adoption.
 
 The scratch branches carry no decision and can be deleted once this amendment merges.
+
+## Amendment, 2026-12-21: §4's traits, confirmed (#2213)
+
+### The traits carry a third-party hybrid
+
+rustls 0.23.46 was read before any glue was written. `SupportedKxGroup` and `ActiveKeyExchange`
+carry everything §4 needs:
+
+- `SupportedKxGroup::start` returns the client's share, and `start_and_complete` lets a KEM
+  answer a share whose reply depends on it, which is the server's side of ML-KEM.
+- `ActiveKeyExchange::hybrid_component` names the classical half and its share. rustls's client
+  (`client/hs.rs`) then sends that share a second time as its own `X25519` entry, provided the
+  provider also offers `X25519` and the hybrid is offered first.
+- When the server picks that entry, rustls calls `complete_hybrid_component` (`client/tls13.rs`).
+  One X25519 key pair serves both offers, and a classical-only server costs no
+  `HelloRetryRequest`.
+- `usable_for_version` keeps the group off TLS 1.2.
+
+rustls's own `aws_lc_rs::pq::hybrid` is built on the same public traits, so nothing in it is
+private to rustls. §5 was not needed.
