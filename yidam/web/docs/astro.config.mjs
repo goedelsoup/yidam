@@ -11,7 +11,7 @@ import { llmsTxt } from './src/llms-txt.mjs';
 const SITE = 'https://goedelsoup.github.io';
 const BASE = '/yidam';
 const TITLE = 'yidam';
-const DESCRIPTION = 'A git-native knowledge graph system for structured domain research.';
+const DESCRIPTION = 'Knowledge graphs in git that people and agents write together, with a CLI that checks every change';
 
 const sidebar = [
   // The site's root is a page of its own (#2273): one transcript of the gate, then three routes

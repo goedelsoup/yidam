@@ -97,7 +97,7 @@ cat <<FORMULA
 # \`--features full\` (the sqlite export, the gluon calculators) remains a source
 # build.
 class Yidam < Formula
-  desc "Corpus analysis and index CLI for yidam-derived repositories"
+  desc "Knowledge graphs in git that people and agents write together, with a CLI that checks every change"
   homepage "https://github.com/$repo"
   version "$version"
   license "MIT"

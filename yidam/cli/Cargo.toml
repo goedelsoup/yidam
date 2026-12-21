@@ -13,7 +13,7 @@ edition = "2021"
 # makes every existing build the verification. The cost is stated rather than absorbed:
 # anyone on 1.85–1.87 can no longer build this from source. #991 moved pin and floor to 1.89.0.
 rust-version = "1.89.0"
-description = "Corpus analysis and index CLI for yidam-derived repositories"
+description = "Knowledge graphs in git that people and agents write together, with a CLI that checks every change"
 license = "MIT"
 repository = "https://github.com/goedelsoup/yidam"
 readme = "../../README.md"
