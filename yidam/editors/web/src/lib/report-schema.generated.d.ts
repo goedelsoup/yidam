@@ -3618,7 +3618,7 @@ export interface IntersectNorm {
    */
   alignment: "aligned" | "partial" | "unaligned";
   /**
-   * `partial` only: the role properties the subject has no binding for. Absent otherwise.
+   * `partial` only: the subject classes a predicate could not be put to, since the property it names has no binding there. Absent otherwise.
    */
   unasked?: string[];
   /**

@@ -470,7 +470,7 @@
           "items": {
             "type": "string"
           },
-          "description": "`partial` only: the role properties the subject has no binding for. Absent otherwise."
+          "description": "`partial` only: the subject classes a predicate could not be put to, since the property it names has no binding there. Absent otherwise."
         },
         "applies_to": {
           "type": "array",
