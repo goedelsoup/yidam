@@ -187,13 +187,19 @@ pub fn export(
                 if let Some(parent) = out.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
+                // Read strictly: a config that fails to load would otherwise export under URNs
+                // and read as a corpus that declared no base, changing every subject.
+                let public_base = match crate::config::Config::at(root).strict()?.public_base {
+                    Some(ref base) => Some(super::serve::profile::normalise_base(base)?),
+                    None => None,
+                };
                 let (turtle, jsonld) = match options.rdf_format {
                     Some(RdfFormat::Turtle) => (true, false),
                     Some(RdfFormat::Jsonld) => (false, true),
                     None => (true, true),
                 };
                 if turtle {
-                    std::fs::write(out, render_rdf_turtle(model)?)?;
+                    std::fs::write(out, render_rdf_turtle(model, public_base.as_deref())?)?;
                     println!("RDF (Turtle) written → {}", out.display());
                 }
                 if jsonld {
@@ -204,7 +210,7 @@ pub fn export(
                     } else {
                         out.to_path_buf()
                     };
-                    std::fs::write(&path, render_rdf_jsonld(model)?)?;
+                    std::fs::write(&path, render_rdf_jsonld(model, public_base.as_deref())?)?;
                     println!("RDF (JSON-LD) written → {}", path.display());
                 }
             }
