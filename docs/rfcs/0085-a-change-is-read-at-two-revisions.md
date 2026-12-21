@@ -189,11 +189,11 @@ Two nodes, one at each state, are **the same node** in two cases.
 **The same path.** A node at `class/name` in both states is one node. This is the corpus's
 own rule, stated where history is folded:
 *"That is path identity, and it is the corpus's own. A node's id is its path"*
-([`history.rs:120`](../../yidam/cli/src/cmd/lint/history.rs#L120)).
+([`history.rs:117`](../../yidam/cli/src/cmd/lint/history.rs#L117)).
 
 **A declared move.** A file can carry a `moved-from:` line, because
 *"a node can declare the node it continues"*
-([`history.rs:129-130`](../../yidam/cli/src/cmd/lint/history.rs#L129-L130)). `yidam rename`
+([`history.rs:126-127`](../../yidam/cli/src/cmd/lint/history.rs#L126-L127)). `yidam rename`
 writes the line, and so does a class rename under `yidam migrate`. A node at path `q` in
 `head` continues the node at path `p` in `base` when all of these hold:
 
@@ -203,18 +203,18 @@ writes the line, and so does a class rename under `yidam migrate`. A node at pat
 4. `q` is not a node at `base`;
 5. no other node at `head` claims `p`.
 
-These are the rules the age fold, [`age_while`](../../yidam/cli/src/cmd/lint/history.rs#L686),
+These are the rules the age fold, [`age_while`](../../yidam/cli/src/cmd/lint/history.rs#L768),
 already applies to the same line. Rule 3 is its copy rule:
 *"If the declared node is still in the tree when the new path arrives, the new path is a
 second node"*
-([`history.rs:679-680`](../../yidam/cli/src/cmd/lint/history.rs#L679-L680)). Rule 4 is its
+([`history.rs:756-757`](../../yidam/cli/src/cmd/lint/history.rs#L756-L757)). Rule 4 is its
 arrival rule:
 *"The declaration is read in the frame where a path first appears."*
-([`history.rs:683`](../../yidam/cli/src/cmd/lint/history.rs#L683)) A line left in a file from
+([`history.rs:760`](../../yidam/cli/src/cmd/lint/history.rs#L760)) A line left in a file from
 an older move names a path that was already gone at `base`, so it fails rule 2 and pairs
 nothing. The fold gives the same reason:
 *"so a later node that reuses the old path is not mistaken for it"*
-([`history.rs:685`](../../yidam/cli/src/cmd/lint/history.rs#L685)).
+([`history.rs:762`](../../yidam/cli/src/cmd/lint/history.rs#L762)).
 
 **Two endpoints, not a walk.** The age fold reads every commit between two frames. This
 reading has two states and nothing between them. A node renamed twice inside the range
@@ -233,7 +233,7 @@ sees a pair that might have been one node and is told why it was not read as one
 
 - Git's rename detection. The history fold rejected it, since a similarity index is a
   measure *"that gives up once the text changes by half"*
-  ([`history.rs:124`](../../yidam/cli/src/cmd/lint/history.rs#L124)). An identity that holds
+  ([`history.rs:121`](../../yidam/cli/src/cmd/lint/history.rs#L121)). An identity that holds
   for a light edit and breaks for a heavy one is not an identity.
 - An alias. RFC-0076 is explicit:
   *"An alias is never an identity: an edge still resolves by path"*
