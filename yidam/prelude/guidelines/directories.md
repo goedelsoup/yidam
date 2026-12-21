@@ -481,6 +481,9 @@ or here, and which of the subject's classes, properties and relationships each r
 the binding leaves unbound as a gap. `yidam intersect check` fails on a gap. With `--land`, and
 every seat pinned or local at `HEAD`, the run commits its rows under `.yidam/runs/intersect/`.
 
+A file with `[template]` and `[[seats]]` is a collation: `yidam intersect collate <name>` reads
+one role against each seat's corpus and prints one table.
+
 ---
 
 ## `.yidam/decisions/`

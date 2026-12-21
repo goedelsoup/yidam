@@ -736,7 +736,12 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// alignment, seed count, governance and kuten together; and the alignment prompt with its
 /// `none` default. 22,067 + 171 is this figure exactly. The arguments are in
 /// `bootstrap.evidence.md` and charged to [`PAIR_FLOOR`].
-const BOOTSTRAP_CEILING: usize = 22_238;
+///
+/// **Raised to 22,262 when a collation got its reference case (#2354, RFC-0086).** The delta is
+/// **24 words in `directories.md`**: the sentence in the `.yidam/intersections/` section saying
+/// a file with `[template]` and `[[seats]]` is a collation, read by `intersect collate`. The
+/// section is on no read route, so only this ceiling moves. 22,238 + 24 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_262;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

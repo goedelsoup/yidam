@@ -1,6 +1,6 @@
 # RFC-0086 — A role is read against many subjects and collated (`intersect collate`)
 
-- **Status:** Accepted
+- **Status:** Implemented
 - **Commands:** `intersect collate`
 - **Surface:** `path docs/walkthroughs/one-role-over-many-corpora.md`
 - **Track:** I69
@@ -32,9 +32,9 @@
 - **Parent epic:** #2116 — this RFC answers #2126, and specifies #2351 through #2355, one
   per phase
 - **Downstream reference case:** a scratch set built in the suite, one template corpus and
-  three corpora that fill its role in three vocabularies (Roadmap, Phase 5). Whether a set
-  belongs under `examples/` is open question 4. No external consumer has asked for this. The
-  request is #2126.
+  three corpora that fill its role in three vocabularies (Roadmap, Phase 5), read by
+  `docs/walkthroughs/one-role-over-many-corpora.md`. Phase 5 kept it out of `examples/` (open
+  question 4). No external consumer has asked for this. The request is #2126.
 
 ## Summary
 
@@ -661,7 +661,7 @@ Each phase is one change with its own tests. Phases 1 to 5 are the first version
 | 2 | #2351 | One type for the three maps and one translator, used by `intersect` and `gather`. A gather spec is converted when read. No behaviour changes, and the existing goldens hold. |
 | 3 | #2352 | A peer's maps may hold class sets, properties per class pair and `relationships`, so a gather may hop and count. RFC-0026 §8 is amended. |
 | 4 | #2353 | The collation file, `intersect collate`, its report, seat failures, the exit status, `intersect check` over a collation, and the four planted cases. The RFC moves to Accepted. |
-| 5 | #2354 | The reference case: three venue corpora asserted in the suite, and the walkthrough. The RFC moves to Implemented. |
+| 5 | #2354 | The reference case: three venue corpora built as scratch repositories in the suite, their table asserted there, and the walkthrough, whose files and transcripts the suite holds to that set. The RFC moves to Implemented. |
 | 6 | #2355 | Landing a collation, and a collation as a cluster step. |
 
 The status follows the two header lines, as RFC-0079's did. This RFC is a Draft while nothing
@@ -671,6 +671,14 @@ that exists, so the status moves to Accepted there. Phase 5 lands the walkthroug
 declared entry then unbuilt, and the status moves to Implemented with the first version.
 
 Phases 3 and 4 both depend on Phase 2 and not on each other.
+
+Phase 5 settled open question 4: the walkthrough did not need the set on disk. The suite
+builds the four corpora and re-runs every command the page records against them, so the page
+is held as a walkthrough under `examples/` would be, and no example gate walks four more
+corpora. The reference case also found that §5 and §6 are wrong about
+`standard/decision-recorded`. Its `selects` puts no predicate on `decision`, so ridgeline's
+cell is `aligned`, not `partial`, and the rule judges `position-paper` nodes with no decision
+as `violated`. The walkthrough reads that cell, and #2511 carries the correction.
 
 ## Open questions
 
