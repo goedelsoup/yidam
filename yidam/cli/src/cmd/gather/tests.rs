@@ -20,6 +20,29 @@ fn peer(
     props: [&str; 2],
     nodes: &[(&str, &str, &str)],
 ) {
+    let mut files = vec![(
+        format!("{class}.ont.yml"),
+        format!(
+            "class: {class}\nproperties:\n  - name: {}\n    type: string\n  - name: {}\n    \
+             type: number\n",
+            props[0], props[1]
+        ),
+    )];
+    for (file, id, peak) in nodes {
+        files.push((
+            format!("{class}/{file}.yml"),
+            format!(
+                "class: {class}\nlabel: {file}\nproperties:\n  {}: \"{id}\"\n  {}: {peak}\n",
+                props[0], props[1]
+            ),
+        ));
+    }
+    install(root, name, commit, &files);
+}
+
+/// A peer bundle as `tonpa install` leaves it, with `files` as its corpus, each path under
+/// `corpus/`.
+fn install(root: &Path, name: &str, commit: &str, files: &[(String, String)]) {
     let base = format!(".yidam/tonpa/{name}");
     let bundle = format!("{name} at {commit}");
     fixture::write(root, &format!("{base}/bundle.yiz"), &bundle);
@@ -47,24 +70,8 @@ fn peer(
         &format!("{base}/manifest.yml"),
         &format!("commit: \"{commit}\"\n"),
     );
-    fixture::write(
-        root,
-        &format!("{base}/corpus/{class}.ont.yml"),
-        &format!(
-            "class: {class}\nproperties:\n  - name: {}\n    type: string\n  - name: {}\n    \
-             type: number\n",
-            props[0], props[1]
-        ),
-    );
-    for (file, id, peak) in nodes {
-        fixture::write(
-            root,
-            &format!("{base}/corpus/{class}/{file}.yml"),
-            &format!(
-                "class: {class}\nlabel: {file}\nproperties:\n  {}: \"{id}\"\n  {}: {peak}\n",
-                props[0], props[1]
-            ),
-        );
+    for (path, body) in files {
+        fixture::write(root, &format!("{base}/corpus/{path}"), body);
     }
 }
 
@@ -608,8 +615,8 @@ fn a_spec_the_local_corpus_cannot_ask_is_refused_before_any_peer_is_read() {
     for (from, to, says) in [
         (
             "query = \"gage\"",
-            "query = \"gage -rel-> gage\"",
-            "one step",
+            "query = \"gage -rel-> *\"",
+            "names a class at every step",
         ),
         (
             "query = \"gage\"",
@@ -704,11 +711,19 @@ fn a_peer_query_is_translated_through_the_shared_maps_and_says_what_is_missing()
         translate(&q, &spec.peers[peer].maps(), &spec)
     };
 
-    let (q, class, answer, key) = ask("alpha", "gage[peak_cfs>10]").unwrap();
-    assert_eq!(super::show(&q), "station[flood_peak>10]");
+    let asked = ask("alpha", "gage[peak_cfs>10]").unwrap();
+    let [(q, asking)] = asked.as_slice() else {
+        panic!("one class asks one query: {asked:?}")
+    };
+    assert_eq!(super::show(q), "station[flood_peak>10]");
     assert_eq!(
-        (class.as_str(), answer.as_str(), key.as_deref()),
-        ("station", "flood_peak", Some("usgs_id"))
+        asking,
+        &Asking {
+            query: "station[flood_peak>10]".into(),
+            class: "station".into(),
+            answer: "flood_peak".into(),
+            key: Some("usgs_id".into()),
+        }
     );
 
     for (peer, query, says) in [
@@ -721,10 +736,465 @@ fn a_peer_query_is_translated_through_the_shared_maps_and_says_what_is_missing()
         (
             "alpha",
             "gage[#feeds>0,state=\"OH\"]",
-            "`#feeds>0` counts links, and a correspondence maps properties only",
+            "no relationship corresponds to `feeds`, which `#feeds>0` counts",
         ),
         ("epsilon", "gage", "no property corresponds to `peak_cfs`"),
     ] {
         assert_eq!(ask(peer, query).unwrap_err(), says, "{peer}: {query}");
+    }
+}
+
+// ── a peer's maps as a seat's (RFC-0086 §9, #2352) ────────────────────────────────
+
+const PAPER: &str = "class: paper\nproperties:\n  - name: id\n    type: string\n  - name: \
+                     title\n    type: string\nedges:\n  - relationship: reviewed_by\n    \
+                     target: reviewer\n    direction: out\n";
+const REVIEWER: &str = "class: reviewer\nproperties:\n  - name: name\n    type: string\n";
+
+/// `harbor` writes the link from the paper, `ridgeline` from the referee and keeps two kinds
+/// of paper, and `tidewater` keeps no reviewers.
+const VENUES: &str = r#"
+answer = "title"
+key = "id"
+lands_as = "question"
+
+[peers.harbor]
+classes = { paper = "submission", reviewer = "pc-member" }
+properties = { id = "sid", title = "title", name = "name" }
+relationships = { reviewed_by = { relationship = "reviewed-by", direction = "same" } }
+
+[peers.ridgeline]
+classes = { paper = ["main-track-paper", "position-paper"], reviewer = "referee" }
+relationships = { reviewed_by = { relationship = "reviews", direction = "reversed" } }
+
+[peers.ridgeline.properties.paper.main-track-paper]
+id = "pid"
+title = "name"
+
+[peers.ridgeline.properties.paper.position-paper]
+id = "pid"
+title = "heading"
+
+[peers.ridgeline.properties.reviewer.referee]
+name = "name"
+
+[peers.tidewater]
+classes = { paper = "submission" }
+properties = { id = "sid", title = "title" }
+"#;
+
+fn string_props(class: &str, props: &[&str], edges: &str) -> String {
+    let mut out = format!("class: {class}\nproperties:\n");
+    for p in props {
+        let _ = write!(out, "  - name: {p}\n    type: string\n");
+    }
+    out + edges
+}
+
+fn node(class: &str, props: &[(&str, &str)], links: &[(&str, &str)]) -> String {
+    let mut out = format!("class: {class}\nlabel: {class}\nproperties:\n");
+    for (k, v) in props {
+        let _ = writeln!(out, "  {k}: \"{v}\"");
+    }
+    if !links.is_empty() {
+        out.push_str("links:\n");
+        for (rel, target) in links {
+            let _ = write!(
+                out,
+                "  - target: ../{target}.yml\n    relationship: {rel}\n"
+            );
+        }
+    }
+    out
+}
+
+fn files(list: &[(&str, String)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(p, b)| (p.to_string(), b.clone()))
+        .collect()
+}
+
+fn venues() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    fixture::init(&root);
+    fixture::write(&root, ".yidam/corpus/paper.ont.yml", PAPER);
+    fixture::write(&root, ".yidam/corpus/reviewer.ont.yml", REVIEWER);
+    fixture::write(&root, ".yidam/corpus/question.ont.yml", QUESTION);
+    fixture::write(&root, ".yidam/tonpa.toml", "");
+
+    let by = "edges:\n  - relationship: reviewed-by\n    target: pc-member\n    direction: out\n";
+    install(
+        &root,
+        "harbor",
+        "aaa1111",
+        &files(&[
+            (
+                "submission.ont.yml",
+                string_props("submission", &["sid", "title"], by),
+            ),
+            (
+                "pc-member.ont.yml",
+                string_props("pc-member", &["name"], ""),
+            ),
+            (
+                "pc-member/ann.yml",
+                node("pc-member", &[("name", "Ann")], &[]),
+            ),
+            (
+                "pc-member/bo.yml",
+                node("pc-member", &[("name", "Bo")], &[]),
+            ),
+            (
+                "pc-member/cy.yml",
+                node("pc-member", &[("name", "Cy")], &[]),
+            ),
+            (
+                "submission/tides.yml",
+                node(
+                    "submission",
+                    &[("sid", "H1"), ("title", "Tides")],
+                    &[
+                        ("reviewed-by", "pc-member/ann"),
+                        ("reviewed-by", "pc-member/bo"),
+                    ],
+                ),
+            ),
+            (
+                "submission/shoals.yml",
+                node(
+                    "submission",
+                    &[("sid", "H2"), ("title", "Shoals")],
+                    &[
+                        ("reviewed-by", "pc-member/ann"),
+                        ("reviewed-by", "pc-member/bo"),
+                        ("reviewed-by", "pc-member/cy"),
+                    ],
+                ),
+            ),
+        ]),
+    );
+
+    let reviews = "edges:\n  - relationship: reviews\n    target: main-track-paper\n    \
+                   direction: out\n  - relationship: reviews\n    target: position-paper\n    \
+                   direction: out\n";
+    let referee = |name: &str, papers: &[&str]| {
+        let links: Vec<(&str, &str)> = papers.iter().map(|p| ("reviews", *p)).collect();
+        node("referee", &[("name", name)], &links)
+    };
+    install(
+        &root,
+        "ridgeline",
+        "bbb2222",
+        &files(&[
+            (
+                "main-track-paper.ont.yml",
+                string_props("main-track-paper", &["pid", "name"], ""),
+            ),
+            (
+                "position-paper.ont.yml",
+                string_props("position-paper", &["pid", "heading"], ""),
+            ),
+            (
+                "referee.ont.yml",
+                string_props("referee", &["name"], reviews),
+            ),
+            (
+                "main-track-paper/currents.yml",
+                node(
+                    "main-track-paper",
+                    &[("pid", "R1"), ("name", "Currents")],
+                    &[],
+                ),
+            ),
+            (
+                "main-track-paper/swells.yml",
+                node(
+                    "main-track-paper",
+                    &[("pid", "R2"), ("name", "Swells")],
+                    &[],
+                ),
+            ),
+            (
+                "position-paper/eddies.yml",
+                node(
+                    "position-paper",
+                    &[("pid", "R3"), ("heading", "Eddies")],
+                    &[],
+                ),
+            ),
+            (
+                "referee/di.yml",
+                referee(
+                    "Di",
+                    &[
+                        "main-track-paper/currents",
+                        "main-track-paper/swells",
+                        "position-paper/eddies",
+                    ],
+                ),
+            ),
+            (
+                "referee/ed.yml",
+                referee(
+                    "Ed",
+                    &["main-track-paper/currents", "main-track-paper/swells"],
+                ),
+            ),
+            (
+                "referee/flo.yml",
+                referee("Flo", &["main-track-paper/currents"]),
+            ),
+        ]),
+    );
+
+    install(
+        &root,
+        "tidewater",
+        "ccc3333",
+        &files(&[
+            (
+                "submission.ont.yml",
+                string_props("submission", &["sid", "title"], ""),
+            ),
+            (
+                "submission/neap.yml",
+                node("submission", &[("sid", "T1"), ("title", "Neap")], &[]),
+            ),
+        ]),
+    );
+
+    fixture::write(
+        &root,
+        ".yidam/gathers/thin.toml",
+        &format!(
+            "question = \"Which papers have fewer than three reviewers?\"\nquery = \
+             \"paper[#reviewed_by<3]\"\n{VENUES}"
+        ),
+    );
+    fixture::write(
+        &root,
+        ".yidam/gathers/panel.toml",
+        &format!(
+            "question = \"Who reviewed each paper?\"\nquery = \"paper -reviewed_by-> \
+             reviewer\"\n{}",
+            VENUES
+                .replace("answer = \"title\"", "answer = \"name\"")
+                .replace("key = \"id\"\n", "")
+        ),
+    );
+    fixture::commit(&root, "genesis: seed");
+    (dir, root)
+}
+
+fn gather_dry(root: &Path, name: &str) -> GatherReport {
+    let opts = Options {
+        name: name.into(),
+        dry_run: true,
+        force: false,
+        format: crate::report::Format::Text,
+    };
+    run(root, &opts).unwrap()
+}
+
+fn peer_report<'a>(r: &'a GatherReport, package: &str) -> &'a PeerReport {
+    r.peers.iter().find(|p| p.package == package).unwrap()
+}
+
+/// #2352's first line: a count over a relationship two peers spell differently, one of them
+/// from the other end, lands one question citing both. `ridgeline`'s two kinds of paper are
+/// both asked, each with its own name for the title.
+#[test]
+fn a_count_over_a_relationship_two_peers_spell_differently_lands_one_question_citing_both() {
+    let (_d, root) = venues();
+    let opts = Options {
+        name: "thin".into(),
+        dry_run: false,
+        force: false,
+        format: crate::report::Format::Text,
+    };
+    let r = run(&root, &opts).unwrap();
+
+    let harbor = peer_report(&r, "harbor");
+    assert_eq!(harbor.outcome, Outcome::Answered, "{harbor:?}");
+    assert_eq!(harbor.asked.as_deref(), Some("submission[#reviewed-by<3]"));
+    let ridgeline = peer_report(&r, "ridgeline");
+    assert_eq!(ridgeline.outcome, Outcome::Answered, "{ridgeline:?}");
+    assert_eq!(
+        ridgeline.asked.as_deref(),
+        Some("main-track-paper[#^reviews<3]; position-paper[#^reviews<3]")
+    );
+    assert_eq!((ridgeline.matched, ridgeline.cited), (2, 2));
+    let tidewater = peer_report(&r, "tidewater");
+    assert_eq!(tidewater.outcome, Outcome::Unaligned);
+    assert_eq!(
+        tidewater.reason.as_deref(),
+        Some("no relationship corresponds to `reviewed_by`, which `#reviewed_by<3` counts")
+    );
+
+    let spans: Vec<(&str, &str)> = r
+        .cites
+        .iter()
+        .map(|c| (c.package.as_str(), c.span.as_str()))
+        .collect();
+    assert_eq!(
+        spans,
+        [
+            ("harbor", "Tides"),
+            ("ridgeline", "Swells"),
+            ("ridgeline", "Eddies"),
+        ]
+    );
+    assert!(r.disagreements.is_empty(), "{:?}", r.disagreements);
+    let landed = r.landed.as_ref().unwrap();
+    assert_eq!(landed.nodes.len(), 1, "{landed:?}");
+    let q = landed_node(&root, &r, &landed.nodes[0]);
+    let cited: BTreeSet<String> = q
+        .cites
+        .unwrap()
+        .iter()
+        .filter_map(|c| c.package.clone())
+        .collect();
+    assert_eq!(cited, BTreeSet::from(["harbor".into(), "ridgeline".into()]));
+}
+
+/// #2352's second line: a hop is asked of a peer that binds its relationship, the reversed one
+/// walked from the other end, and a peer that binds none is unaligned.
+#[test]
+fn a_hop_is_asked_of_a_peer_that_binds_it_and_a_peer_that_does_not_is_unaligned() {
+    let (_d, root) = venues();
+    let r = gather_dry(&root, "panel");
+    let harbor = peer_report(&r, "harbor");
+    assert_eq!(harbor.outcome, Outcome::Answered, "{harbor:?}");
+    assert_eq!(
+        harbor.asked.as_deref(),
+        Some("submission -reviewed-by-> pc-member")
+    );
+    let ridgeline = peer_report(&r, "ridgeline");
+    assert_eq!(ridgeline.outcome, Outcome::Answered, "{ridgeline:?}");
+    assert_eq!(
+        ridgeline.asked.as_deref(),
+        Some("main-track-paper <-reviews- referee; position-paper <-reviews- referee")
+    );
+    let tidewater = peer_report(&r, "tidewater");
+    assert_eq!(tidewater.outcome, Outcome::Unaligned);
+    assert_eq!(
+        tidewater.reason.as_deref(),
+        Some("no class corresponds to `reviewer`")
+    );
+    let names: BTreeSet<(&str, &str)> = r
+        .cites
+        .iter()
+        .map(|c| (c.package.as_str(), c.span.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        BTreeSet::from([
+            ("harbor", "Ann"),
+            ("harbor", "Bo"),
+            ("harbor", "Cy"),
+            ("ridgeline", "Di"),
+            ("ridgeline", "Ed"),
+            ("ridgeline", "Flo"),
+        ])
+    );
+}
+
+/// A peer whose maps give the class and not the relationship a hop names is unaligned with
+/// the relationship's name, the outcome a missing class has.
+#[test]
+fn a_hop_over_a_relationship_the_maps_do_not_bind_names_it() {
+    let (_d, root) = venues();
+    let mut spec = std::fs::read_to_string(root.join(".yidam/gathers/panel.toml")).unwrap();
+    spec = spec.replace(
+        "[peers.tidewater]\nclasses = { paper = \"submission\" }",
+        "[peers.tidewater]\nclasses = { paper = \"submission\", reviewer = \"submission\" }",
+    );
+    fixture::write(&root, ".yidam/gathers/panel.toml", &spec);
+    fixture::commit(&root, "configure: tidewater");
+    let r = gather_dry(&root, "panel");
+    assert_eq!(
+        peer_report(&r, "tidewater").reason.as_deref(),
+        Some("no relationship corresponds to `reviewed_by`")
+    );
+}
+
+/// The answer is read where the query lands, so a class there with no answer bound makes the
+/// whole peer unaligned rather than asking it the classes that have one.
+#[test]
+fn a_class_the_query_lands_on_with_no_answer_bound_makes_the_peer_unaligned() {
+    let spec: Spec = toml::from_str(&format!(
+        "question = \"q\"\nquery = \"paper\"\n{}",
+        VENUES.replace("title = \"heading\"\n", "")
+    ))
+    .unwrap();
+    let q = lang::parse("paper").unwrap();
+    let err = translate(&q, &spec.peers["ridgeline"].maps(), &spec).unwrap_err();
+    assert_eq!(
+        err,
+        "no property of `position-paper` corresponds to `title`"
+    );
+}
+
+/// A peer table is written flat or per pair of classes, and one that says something no pair
+/// can hold is refused when the gather is read, naming the peer.
+#[test]
+fn a_peer_table_that_cannot_be_read_as_maps_is_refused_naming_the_peer() {
+    let (_d, root) = venues();
+    let thin = std::fs::read_to_string(root.join(".yidam/gathers/thin.toml")).unwrap();
+    for (from, to, says) in [
+        (
+            "classes = { paper = \"submission\" }\n",
+            "classes = { paper = [] }\n",
+            "`[peers.tidewater]`: `classes.paper` is an empty list",
+        ),
+        (
+            "[peers.ridgeline.properties.reviewer.referee]",
+            "[peers.ridgeline.properties.reviewer.critic]",
+            "`[peers.ridgeline]`: `properties.reviewer.critic` names a class",
+        ),
+        (
+            "[peers.ridgeline.properties.reviewer.referee]",
+            "[peers.ridgeline.properties.venue.referee]",
+            "`properties.venue` is per pair of classes, and `classes` gives no `venue`",
+        ),
+    ] {
+        assert!(thin.contains(from), "{from}");
+        fixture::write(&root, ".yidam/gathers/thin.toml", &thin.replace(from, to));
+        fixture::commit(&root, "configure: break");
+        let err = format!(
+            "{:#}",
+            run(
+                &root,
+                &Options {
+                    name: "thin".into(),
+                    dry_run: true,
+                    force: false,
+                    format: crate::report::Format::Text,
+                }
+            )
+            .unwrap_err()
+        );
+        assert!(err.contains(says), "{to}: {err}");
+    }
+
+    let mixed: Correspondence = toml::from_str(
+        "classes = { a = \"b\" }\nproperties = { x = \"y\", a = { b = { p = \"q\" } } }\n",
+    )
+    .unwrap();
+    assert!(mixed.problem().unwrap().contains("write it one way"));
+}
+
+/// A peer with one class per local class, written flat, plans the ask it planned before the
+/// maps could say more: nothing in `also`, and nothing new in what is serialized.
+#[test]
+fn a_flat_peer_plans_the_ask_it_planned_before() {
+    let (_d, root) = world();
+    let (_, asks) = plan_at(&root, "peaks").unwrap();
+    for ask in &asks {
+        assert!(ask.also.is_empty(), "{ask:?}");
+        let json = serde_json::to_value(ask).unwrap();
+        assert!(json.get("also").is_none(), "{json}");
     }
 }

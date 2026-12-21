@@ -915,7 +915,7 @@ A gather asks every installed `tonpa` peer one question. You write it in `.yidam
 
 ```toml
 question = "What peak discharge has each gage recorded?"
-query    = "gage[state=VA]"   # one step, in this corpus's own classes
+query    = "gage[state=VA]"   # a path in this corpus's own classes
 answer   = "peak_cfs"         # the property whose value is the answer
 key      = "station"          # optional: answers under one key are compared
 lands_as = "question"         # the local class the question node is written as
@@ -927,6 +927,28 @@ properties = { station = "usgs_id", peak_cfs = "flood_peak", state = "state" }
 
 Each `[peers.<name>]` says which of that peer's classes and properties mean yours. Nothing is matched by spelling.
 A class or property the correspondence leaves out makes that peer `unaligned`, and it is not asked.
+
+A peer table may also be written the way a binding's layer is:
+
+```toml
+[peers.ridgeline]
+classes       = { paper = ["main-track-paper", "position-paper"], reviewer = "referee" }
+relationships = { reviewed_by = { relationship = "reviews", direction = "reversed" } }
+
+[peers.ridgeline.properties.paper.main-track-paper]
+title = "name"
+
+[peers.ridgeline.properties.paper.position-paper]
+title = "heading"
+```
+
+A list asks one of your classes of several of the peer's.
+Nested `properties` name a property per pair of classes. Write a peer's `properties` flat or nested, not both.
+A bound relationship lets the query hop over it, or count it with `#rel` or `#^rel`.
+`direction = "reversed"` means the peer writes the link from the other end.
+A peer whose maps leave out a relationship the query names is `unaligned`.
+So is one where a class the query lands on has no `answer` or `key` bound.
+The query takes no `~"…"` anchor, and every step names a class.
 
 `yidam gather <name>` translates the query per peer and runs it against the pinned bundle.
 Every answer becomes a `cites:` entry with the package, node, the bundle's commit, and a verbatim span.

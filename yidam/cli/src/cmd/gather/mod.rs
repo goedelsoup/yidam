@@ -144,11 +144,12 @@ mod args_tests {
 pub struct Spec {
     /// The question in words. The landed node's label is this, prefixed `? `.
     pub question: String,
-    /// One step of RFC-0018, in this corpus's classes. No hop and no anchor: a hop would need
-    /// a relationship correspondence nobody has authored, and an anchor ranks by a model the
-    /// peer did not embed with.
+    /// A path of RFC-0018, in this corpus's classes. It may hop and count over a relationship a
+    /// peer's maps bind (RFC-0086 §9); a peer whose maps do not is unaligned. No anchor: it
+    /// ranks by a model the peer did not embed with.
     pub query: String,
-    /// The local property whose value is the answer. Its peer counterpart's value is the span.
+    /// The local property whose value is the answer, on the query's last class. Its peer
+    /// counterpart's value is the span.
     pub answer: String,
     /// The local property two answers must share to be about the same thing. Without it, no
     /// disagreement can be detected, and none is claimed.
@@ -167,40 +168,134 @@ pub struct Spec {
     pub digest: String,
 }
 
-/// Which of a peer's classes and properties mean the same as this corpus's. Local name on the
-/// left, the peer's on the right; a name missing here is a name this gather cannot ask about.
+/// Which of a peer's classes, properties and relationships mean the same as this corpus's.
+/// Local name on the left, the peer's on the right; a name missing here is a name this gather
+/// cannot ask about.
+///
+/// The flat spelling (#476) and the spelling of a binding's layer (RFC-0086 §9) are both read,
+/// and a peer may be written in either.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Correspondence {
+    /// A local class, and the one peer class or the several it is asked of.
     #[serde(default)]
-    pub classes: BTreeMap<String, String>,
+    pub classes: BTreeMap<String, Classes>,
+    /// Flat — a local property and the peer's name for it, for every pair of classes — or
+    /// nested per pair, local class then peer class, where one property has two names in one
+    /// peer. Not both in one peer.
     #[serde(default)]
-    pub properties: BTreeMap<String, String>,
+    pub properties: BTreeMap<String, Property>,
+    /// A local relationship, the peer's name for it, and which way the peer writes it. With
+    /// one bound, the query may hop over it and count it.
+    #[serde(default)]
+    pub relationships: maps::RelationshipMap,
+}
+
+/// One peer class, or a list of them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged, expecting = "a class name, or a list of class names")]
+pub enum Classes {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Classes {
+    fn names(&self) -> &[String] {
+        match self {
+            Self::One(c) => std::slice::from_ref(c),
+            Self::Many(cs) => cs,
+        }
+    }
+}
+
+/// A `properties` entry: a property's one name in the peer, or a table per pair of classes.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(
+    untagged,
+    expecting = "a property name, or a table of peer classes to tables of property names"
+)]
+pub enum Property {
+    Flat(String),
+    PerPair(BTreeMap<String, BTreeMap<String, String>>),
 }
 
 impl Correspondence {
-    /// The maps this correspondence is read as (RFC-0086 §9): a class is the set of the one
-    /// class it names, and each property is that property for every pair of classes
-    /// `classes` gives. It binds no relationship.
+    /// The maps this correspondence is read as (RFC-0086 §9). A class is the set of classes it
+    /// names. A flat property is that property for every pair of classes `classes` gives, and
+    /// a nested one is that property for its own pair.
     pub(crate) fn maps(&self) -> Maps {
+        let flat: BTreeMap<String, String> = self
+            .properties
+            .iter()
+            .filter_map(|(local, p)| match p {
+                Property::Flat(peer) => Some((local.clone(), peer.clone())),
+                Property::PerPair(_) => None,
+            })
+            .collect();
+        let mut properties: maps::PropertyMap = BTreeMap::new();
+        for (local, peers) in &self.classes {
+            for peer in peers.names() {
+                if !flat.is_empty() {
+                    properties
+                        .entry(local.clone())
+                        .or_default()
+                        .insert(peer.clone(), flat.clone());
+                }
+            }
+        }
+        for (local, p) in &self.properties {
+            let Property::PerPair(pairs) = p else {
+                continue;
+            };
+            for (peer, props) in pairs {
+                properties
+                    .entry(local.clone())
+                    .or_default()
+                    .entry(peer.clone())
+                    .or_default()
+                    .extend(props.clone());
+            }
+        }
         Maps {
             classes: self
                 .classes
                 .iter()
-                .map(|(local, peer)| (local.clone(), vec![peer.clone()]))
+                .map(|(local, peers)| (local.clone(), peers.names().to_vec()))
                 .collect(),
-            properties: self
-                .classes
-                .iter()
-                .map(|(local, peer)| {
-                    (
-                        local.clone(),
-                        BTreeMap::from([(peer.clone(), self.properties.clone())]),
-                    )
-                })
-                .collect(),
-            relationships: BTreeMap::new(),
+            properties,
+            relationships: self.relationships.clone(),
         }
+    }
+
+    /// What is wrong with this correspondence as written, before any query is put through it.
+    fn problem(&self) -> Option<String> {
+        if let Some((local, _)) = self.classes.iter().find(|(_, c)| c.names().is_empty()) {
+            return Some(format!("`classes.{local}` is an empty list"));
+        }
+        let nested = |p: &Property| matches!(p, Property::PerPair(_));
+        if self.properties.values().any(nested) && !self.properties.values().all(nested) {
+            return Some(
+                "`properties` is flat in one entry and per pair of classes in another — \
+                 write it one way"
+                    .into(),
+            );
+        }
+        for (local, p) in &self.properties {
+            let Property::PerPair(pairs) = p else {
+                continue;
+            };
+            let Some(peers) = self.classes.get(local) else {
+                return Some(format!(
+                    "`properties.{local}` is per pair of classes, and `classes` gives no `{local}`"
+                ));
+            };
+            if let Some(peer) = pairs.keys().find(|k| !peers.names().contains(k)) {
+                return Some(format!(
+                    "`properties.{local}.{peer}` names a class `classes.{local}` does not give"
+                ));
+            }
+        }
+        None
     }
 }
 
@@ -230,6 +325,11 @@ pub fn load(root: &Path, name: &str, local: &Graph) -> Result<(Spec, lang::Query
     let mut spec: Spec =
         toml::from_str(&text).with_context(|| format!("{} does not parse", path.display()))?;
     spec.digest = receipt::sha256(text.as_bytes());
+    for (peer, corr) in &spec.peers {
+        if let Some(why) = corr.problem() {
+            bail!("{}: `[peers.{peer}]`: {why}", path.display());
+        }
+    }
     spec.maps = spec
         .peers
         .iter()
@@ -255,27 +355,24 @@ pub fn load(root: &Path, name: &str, local: &Graph) -> Result<(Spec, lang::Query
 
     let query = lang::parse(&spec.query)
         .map_err(|e| anyhow::anyhow!("{}: `query` does not parse: {e}", path.display()))?;
-    if query.steps.len() != 1 || !query.hops.is_empty() {
-        bail!(
-            "{}: a gather's query is one step — a hop would need a relationship \
-             correspondence, and none is authored",
-            path.display()
-        );
-    }
-    let step = &query.steps[0];
-    if step.anchor.is_some() {
+    // A hop is not refused here: a peer whose maps bind its relationship is asked it, and one
+    // whose maps do not is unaligned (RFC-0086 §9).
+    if query.steps.iter().any(|s| s.anchor.is_some()) {
         bail!(
             "{}: a gather's query takes no `~\"…\"` anchor — similarity ranks by an \
              embedding the peer did not compute",
             path.display()
         );
     }
-    if step.class == "*" {
+    if query.steps.iter().any(|s| s.class == "*") {
         bail!(
-            "{}: a gather's query names one class — `*` has no single correspondence",
+            "{}: a gather's query names a class at every step — `*` has no single \
+             correspondence",
             path.display()
         );
     }
+    // The answer is read where the query lands.
+    let step = query.steps.last().context("a parsed query has a step")?;
 
     if local.classes.is_empty() {
         bail!("this corpus declares no classes, so a gather has nothing to write its question in");
@@ -324,7 +421,7 @@ pub enum Outcome {
     Answered,
     /// Asked, and nothing matched — or nothing that matched could be quoted.
     Empty,
-    /// Not asked: the correspondence does not reach a class or property the query needs, or
+    /// Not asked: the maps do not reach a class, property or relationship the query needs, or
     /// the peer's own schema rejected the translated query.
     Unaligned,
     /// Not asked: a path dependency, a bundle with no commit, or one that is not what
@@ -452,126 +549,183 @@ fn quote(text: &str, peer_prop: &str, value: &str) -> Option<String> {
     })
 }
 
-/// Translate the local query into one the peer can answer, through the peer's maps, or say
-/// what is missing. The translation is [`maps::translate`]'s, the one `intersect` uses; what is
-/// added here is the answer and key properties, and a reason for a query it cannot put.
+/// One query a peer is asked, in the peer's words, and where its answer is read: the class
+/// the query lands on, and that class's names for the answer and key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asking {
+    /// RFC-0018, in the peer's classes, properties and relationships.
+    pub query: String,
+    pub class: String,
+    pub answer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// Translate the local query into the queries the peer can answer, through the peer's maps,
+/// or say what is missing. The translation is [`maps::translate`]'s, the one `intersect` uses:
+/// one query per combination of the peer's classes. What is added here is the answer and key
+/// properties, and a reason for a query it cannot put.
+///
+/// A peer is asked every combination or none. One the maps cannot put, or a class the query
+/// lands on with no answer or key bound, makes the peer unaligned: asking the rest would read
+/// as all of what the peer holds.
 fn translate(
     query: &lang::Query,
     maps: &Maps,
     spec: &Spec,
-) -> std::result::Result<(lang::Query, String, String, Option<String>), String> {
-    let step = &query.steps[0];
+) -> std::result::Result<Vec<(lang::Query, Asking)>, String> {
     let queries = match maps::translate(query, maps) {
-        Translation::Unaligned(_) => {
-            return Err(format!("no class corresponds to `{}`", step.class));
+        Translation::Unaligned(unbound) => {
+            let name = unbound.first().map(String::as_str).unwrap_or_default();
+            let class = query.steps.iter().any(|s| s.class == name)
+                && maps.subject_classes(name).is_empty();
+            return Err(match class {
+                true => format!("no class corresponds to `{name}`"),
+                false => format!("no relationship corresponds to `{name}`"),
+            });
+        }
+        Translation::Translated { queries, unasked }
+            if queries.is_empty() || !unasked.is_empty() =>
+        {
+            return Err(unput(query, maps));
         }
         Translation::Translated { queries, .. } => queries,
     };
-    let Some(q) = queries.into_iter().next() else {
-        return Err(unput(step, maps));
+    let Some(local) = query.steps.last().map(|s| s.class.as_str()) else {
+        return Err("the query has no step".into());
     };
-    let class = q.steps[0].class.clone();
-    let map = |local: &str| {
-        maps.property(&step.class, &class, local)
-            .map(str::to_string)
-            .ok_or_else(|| format!("no property corresponds to `{local}`"))
-    };
-    let answer = map(&spec.answer)?;
-    let key = spec.key.as_deref().map(map).transpose()?;
-    Ok((q, class, answer, key))
+    let several = maps.subject_classes(local).len() > 1;
+    queries
+        .into_iter()
+        .map(|q| {
+            let class = q.steps.last().map(|s| s.class.clone()).unwrap_or_default();
+            let map = |prop: &str| {
+                maps.property(local, &class, prop)
+                    .map(str::to_string)
+                    .ok_or_else(|| match several {
+                        false => format!("no property corresponds to `{prop}`"),
+                        true => format!("no property of `{class}` corresponds to `{prop}`"),
+                    })
+            };
+            let asking = Asking {
+                query: show(&q),
+                answer: map(&spec.answer)?,
+                key: spec.key.as_deref().map(map).transpose()?,
+                class,
+            };
+            Ok((q, asking))
+        })
+        .collect()
 }
 
-/// Why a step whose class corresponds could not be put to the peer: its first predicate the
-/// maps give no name for.
-fn unput(step: &lang::Step, maps: &Maps) -> String {
-    let peer = maps.subject_classes(&step.class).first();
-    step.filter
-        .iter()
-        .find_map(|pred| match pred.degree {
-            // A correspondence maps properties and no relationships, so a count of links has
-            // no name to be carried under.
-            Some(_) if !maps.relationships.contains_key(&pred.prop) => Some(format!(
-                "`{}` counts links, and a correspondence maps properties only",
-                pred.spelled()
-            )),
-            Some(_) => None,
-            None => peer
-                .and_then(|p| maps.property(&step.class, p, &pred.prop))
-                .is_none()
-                .then(|| format!("no property corresponds to `{}`", pred.prop)),
-        })
-        .unwrap_or_else(|| format!("`{}` has no translation", step.class))
+/// Why a query whose classes and relationships all correspond could not be put to the peer:
+/// its first predicate, at the first step and peer class, the maps give no name for.
+fn unput(query: &lang::Query, maps: &Maps) -> String {
+    for step in &query.steps {
+        let peers = maps.subject_classes(&step.class);
+        for peer in peers {
+            let missing = step.filter.iter().find(|pred| match pred.degree {
+                Some(_) => !maps.relationships.contains_key(&pred.prop),
+                None => maps.property(&step.class, peer, &pred.prop).is_none(),
+            });
+            match missing {
+                // A count of links is carried under the relationship's name, so a
+                // relationship the maps do not bind leaves it no name.
+                Some(pred) if pred.degree.is_some() => {
+                    return format!(
+                        "no relationship corresponds to `{}`, which `{}` counts",
+                        pred.prop,
+                        pred.spelled()
+                    )
+                }
+                Some(pred) if peers.len() > 1 => {
+                    return format!("no property of `{peer}` corresponds to `{}`", pred.prop)
+                }
+                Some(pred) => return format!("no property corresponds to `{}`", pred.prop),
+                None => {}
+            }
+        }
+    }
+    let first = query.steps.first().map(|s| s.class.as_str());
+    format!("`{}` has no translation", first.unwrap_or_default())
 }
 
 /// The query as text, for the report — rebuilt rather than rewritten, so what is shown is what
 /// ran.
 pub(crate) fn show(q: &lang::Query) -> String {
-    let step = &q.steps[0];
-    let preds: Vec<String> = step.filter.iter().map(lang::Pred::spelled).collect();
-    match preds.is_empty() {
-        true => step.class.clone(),
-        false => format!("{}[{}]", step.class, preds.join(",")),
+    let step = |s: &lang::Step| {
+        let preds: Vec<String> = s.filter.iter().map(lang::Pred::spelled).collect();
+        match preds.is_empty() {
+            true => s.class.clone(),
+            false => format!("{}[{}]", s.class, preds.join(",")),
+        }
+    };
+    let mut out = String::new();
+    for (i, s) in q.steps.iter().enumerate() {
+        if let Some(hop) = i.checked_sub(1).and_then(|h| q.hops.get(h)) {
+            let _ = match hop.direction {
+                lang::Dir::Out => write!(out, " -{}-> ", hop.relationship),
+                lang::Dir::In => write!(out, " <-{}- ", hop.relationship),
+            };
+        }
+        out.push_str(&step(s));
     }
+    out
 }
 
-/// Ask one installed, pinned peer the query `q`, already in its own words.
-#[allow(clippy::too_many_arguments)]
+/// Ask one installed, pinned peer every query of its ask, already in its own words.
+///
+/// Every query is checked against the peer's schema before any is run, so a peer is asked all
+/// of them or none, and its matches, citations and unquotable nodes are the sum of them.
 fn ask(
     foreign: &Foreign,
     pin: &str,
-    q: &lang::Query,
-    class: &str,
-    answer: &str,
-    key: Option<&str>,
+    askings: &[(lang::Query, &Asking)],
     deps: &BTreeMap<String, citations::Installed>,
 ) -> (PeerReport, Vec<Answer>) {
     let package = foreign.package.as_str();
+    let shown: Vec<&str> = askings.iter().map(|(_, a)| a.query.as_str()).collect();
     let mut report = PeerReport {
         pin: Some(pin.to_string()),
-        asked: Some(show(q)),
+        asked: Some(shown.join("; ")),
         ..PeerReport::not_asked(package, Outcome::Unaligned, String::new())
     };
-    let declared = foreign.classes.iter().find(|c| c.name == class);
-    if declared.is_none() {
-        report.reason = Some(format!("`{package}` declares no class `{class}`"));
-        return (report, vec![]);
-    }
-    for prop in std::iter::once(answer).chain(key) {
-        if foreign
-            .universal
-            .declared_type_for(declared, prop)
-            .is_none()
-        {
-            report.reason = Some(format!(
-                "`{package}`'s `{class}` declares no property `{prop}`"
-            ));
-            return (report, vec![]);
-        }
-    }
     let schema = check::Schema {
         classes: &foreign.classes,
         universal: &foreign.universal,
         authored: exec::authored(&foreign.nodes),
     };
-    let checked = match check::check(q, &schema) {
-        Ok(c) => c,
-        Err(r) => {
-            report.reason = Some(format!(
-                "`{package}` rejects the translated query: {}",
-                r.message
-            ));
+    let mut checked = Vec::new();
+    for (q, asking) in askings {
+        let class = asking.class.as_str();
+        let declared = foreign.classes.iter().find(|c| c.name == class);
+        if declared.is_none() {
+            report.reason = Some(format!("`{package}` declares no class `{class}`"));
             return (report, vec![]);
         }
-    };
-    let outcome = exec::execute(
-        q,
-        &checked,
-        &foreign.nodes,
-        &foreign.edges,
-        &foreign.corpus_dir,
-        None,
-    );
-    report.matched = outcome.matched.len();
+        for prop in std::iter::once(&asking.answer).chain(&asking.key) {
+            if foreign
+                .universal
+                .declared_type_for(declared, prop)
+                .is_none()
+            {
+                report.reason = Some(format!(
+                    "`{package}`'s `{class}` declares no property `{prop}`"
+                ));
+                return (report, vec![]);
+            }
+        }
+        match check::check(q, &schema) {
+            Ok(c) => checked.push((q, *asking, c)),
+            Err(r) => {
+                report.reason = Some(format!(
+                    "`{package}` rejects the translated query: {}",
+                    r.message
+                ));
+                return (report, vec![]);
+            }
+        }
+    }
 
     let by_id: BTreeMap<String, &crate::corpus::Node> = foreign
         .nodes
@@ -579,42 +733,54 @@ fn ask(
         .map(|n| (exec::id_of(n, &foreign.corpus_dir), n))
         .collect();
     let mut answers = Vec::new();
-    for id in &outcome.matched {
-        let Some(node) = by_id.get(id) else { continue };
-        let node_ref = crate::corpus::NodeId::written(id).into_string();
-        let keys = key.map(|k| exec::node_scalars(node, k)).unwrap_or_default();
-        let mut quoted = false;
-        for value in exec::node_scalars(node, answer) {
-            let Some(span) = quote(&node.text, answer, &value) else {
-                continue;
-            };
-            let cite = Cite {
-                package: package.to_string(),
-                node: node_ref.clone(),
-                commit: pin.to_string(),
-                span,
-            };
-            // The gate's own verdict, asked before writing. A citation it would fault is not
-            // landed — failing closed costs a report line; landing it costs a red gate.
-            let ext = crate::parse::ExternalCitation {
-                package: Some(cite.package.clone()),
-                node: Some(cite.node.clone()),
-                commit: Some(cite.commit.clone()),
-                tag: None,
-                span: Some(cite.span.clone()),
-            };
-            if !citations::findings(&ext, deps).is_empty() {
-                continue;
+    for (q, asking, checked) in checked {
+        let (answer, key) = (asking.answer.as_str(), asking.key.as_deref());
+        let outcome = exec::execute(
+            q,
+            &checked,
+            &foreign.nodes,
+            &foreign.edges,
+            &foreign.corpus_dir,
+            None,
+        );
+        report.matched += outcome.matched.len();
+        for id in &outcome.matched {
+            let Some(node) = by_id.get(id) else { continue };
+            let node_ref = crate::corpus::NodeId::written(id).into_string();
+            let keys = key.map(|k| exec::node_scalars(node, k)).unwrap_or_default();
+            let mut quoted = false;
+            for value in exec::node_scalars(node, answer) {
+                let Some(span) = quote(&node.text, answer, &value) else {
+                    continue;
+                };
+                let cite = Cite {
+                    package: package.to_string(),
+                    node: node_ref.clone(),
+                    commit: pin.to_string(),
+                    span,
+                };
+                // The gate's own verdict, asked before writing. A citation it would fault is
+                // not landed — failing closed costs a report line; landing it costs a red gate.
+                let ext = crate::parse::ExternalCitation {
+                    package: Some(cite.package.clone()),
+                    node: Some(cite.node.clone()),
+                    commit: Some(cite.commit.clone()),
+                    tag: None,
+                    span: Some(cite.span.clone()),
+                };
+                if !citations::findings(&ext, deps).is_empty() {
+                    continue;
+                }
+                quoted = true;
+                answers.push(Answer {
+                    cite,
+                    value,
+                    keys: keys.clone(),
+                });
             }
-            quoted = true;
-            answers.push(Answer {
-                cite,
-                value,
-                keys: keys.clone(),
-            });
-        }
-        if !quoted {
-            report.unquotable.push(node_ref);
+            if !quoted && !report.unquotable.contains(&node_ref) {
+                report.unquotable.push(node_ref);
+            }
         }
     }
     report.cited = answers.len();
@@ -717,6 +883,28 @@ pub struct Ask {
     pub answer: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// The rest of the queries, where a class of the query is asked of several of the peer's
+    /// (RFC-0086 §9). Each is asked as `query` is, and every answer is this one peer's. Empty,
+    /// and not written, for a peer whose maps give one class each, so its ask reads as it did.
+    /// An asker that does not know the field drops it, and its record is then refused as one
+    /// that answers a different ask.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<Asking>,
+}
+
+impl Ask {
+    /// Every query this peer is asked, `query` first.
+    pub fn askings(&self) -> Vec<Asking> {
+        let first = Asking {
+            query: self.query.clone(),
+            class: self.class.clone(),
+            answer: self.answer.clone(),
+            key: self.key.clone(),
+        };
+        std::iter::once(first)
+            .chain(self.also.iter().cloned())
+            .collect()
+    }
 }
 
 /// The version of [`Asked`]. An asker and its gatherer run one image, so a mismatch is a
@@ -856,9 +1044,16 @@ pub(crate) fn plan(
             peers.push(not(Outcome::Refused, PINNED_PATH_ON_CLUSTER));
             continue;
         }
-        match translate(query, &spec.maps[&peer], spec) {
+        let askings = translate(query, &spec.maps[&peer], spec).and_then(|a| {
+            let mut a = a.into_iter().map(|(_, asking)| asking);
+            let first = a
+                .next()
+                .ok_or_else(|| "the maps give no query to ask".to_string())?;
+            Ok((first, a.collect::<Vec<_>>()))
+        });
+        match askings {
             Err(why) => peers.push(not(Outcome::Unaligned, &why)),
-            Ok((q, class, answer, key)) => asks.push(Ask {
+            Ok((first, also)) => asks.push(Ask {
                 gather: name.to_string(),
                 pin,
                 // A pinned path's entry has a path for a url and a tree digest for a sha256:
@@ -867,10 +1062,11 @@ pub(crate) fn plan(
                     url: l.url.clone(),
                     sha256: l.sha256.clone(),
                 }),
-                query: show(&q),
-                class,
-                answer,
-                key,
+                query: first.query,
+                class: first.class,
+                answer: first.answer,
+                key: first.key,
+                also,
                 peer,
             }),
         }
@@ -949,24 +1145,20 @@ fn answer_from(
         }
         Some(_) => {}
     }
-    let q = match lang::parse(&ask.query) {
-        Ok(q) => q,
-        Err(e) => {
-            return refuse(format!(
-                "the translated query `{}` does not parse: {e}",
-                ask.query
-            ))
+    let askings = ask.askings();
+    let mut parsed = Vec::new();
+    for asking in &askings {
+        match lang::parse(&asking.query) {
+            Ok(q) => parsed.push((q, asking)),
+            Err(e) => {
+                return refuse(format!(
+                    "the translated query `{}` does not parse: {e}",
+                    asking.query
+                ))
+            }
         }
-    };
-    let (report, answers) = self::ask(
-        foreign,
-        &ask.pin,
-        &q,
-        &ask.class,
-        &ask.answer,
-        ask.key.as_deref(),
-        deps,
-    );
+    }
+    let (report, answers) = self::ask(foreign, &ask.pin, &parsed, deps);
     Asked {
         format_version: ASKED_VERSION,
         ask: ask.clone(),

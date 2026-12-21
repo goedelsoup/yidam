@@ -108,7 +108,14 @@ fn render_survey(s: &Survey) -> String {
         &s.input[..s.input.len().min(12)]
     );
     for a in &s.asks {
-        let _ = writeln!(out, "  ask   {} @ {}: {}", a.peer, a.pin, a.query);
+        let queries: Vec<String> = a.askings().into_iter().map(|q| q.query).collect();
+        let _ = writeln!(
+            out,
+            "  ask   {} @ {}: {}",
+            a.peer,
+            a.pin,
+            queries.join("; ")
+        );
     }
     for p in &s.peers {
         let _ = writeln!(
