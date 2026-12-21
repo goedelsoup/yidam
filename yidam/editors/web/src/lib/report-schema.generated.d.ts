@@ -1034,7 +1034,7 @@ export interface YidamReportEnvelope {
    */
   overlaps?: IntersectOverlap[];
   /**
-   * `intersect run --land` only. The record the rows were committed as. Absent from a run that was not asked to land.
+   * `intersect run --land` and `intersect collate --land` only. The record the rows were committed as. Absent from a run that was not asked to land.
    */
   landed?: {
     /**

@@ -14,12 +14,17 @@
 //!
 //! The order is evaluate, refuse, build, read back, commit. Everything before the commit
 //! only reads, so a landing that stops has written nothing.
+//!
+//! `intersect collate <name> --land` lands a collation the same way, with a row per cell, and
+//! refuses the whole table where one seat is not pinned or one cell was withheld (RFC-0086,
+//! the Phase 6 amendment; #2355).
 
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
+use super::collate::{self, Cell, CollateReport, SeatColumn, SeatGap, Template};
 use super::{evaluate_binding, print_run, Basis, FileRow, Gap, NormRow, RunReport, Seats};
 use crate::cmd::operational::{Commit, Writer};
 use crate::derive::{Package, PackageFile};
@@ -83,8 +88,8 @@ fn files(rows: &[FileRow]) -> Vec<PackageFile> {
 }
 
 /// A dependency seat must be the copy `tonpa.lock` pins, or the row could not say what it
-/// read. `seat` is `subject` or `layer`.
-fn require_pinned_seat(root: &Path, seat: &str, name: &str) -> Result<()> {
+/// read. `seat` is `subject`, `layer`, `template` or `seat`. Returns the pin it is locked at.
+fn require_pinned_seat(root: &Path, seat: &str, name: &str) -> Result<String> {
     let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
     if config
         .dependencies
@@ -110,12 +115,12 @@ fn require_pinned_seat(root: &Path, seat: &str, name: &str) -> Result<()> {
              pin for files that were not the ones read; run `yidam tonpa install` to restore it"
         );
     }
-    Ok(())
+    Ok(locked.pin().to_string())
 }
 
 /// Every path a record's rows rest on in this repository, as `git status` and `ls-tree` take
-/// them: the binding, the dependency declaration and its lock, each local role, and the
-/// corpus when any seat is local.
+/// them: the binding or collation, the dependency declaration and its lock, each local role,
+/// and the corpus when any seat is local.
 ///
 /// `--land` refuses while any of them differs from `HEAD`, and the cluster lander moves a
 /// pod's record onto a tip that moved only when none of them did between the two (#2286).
@@ -131,7 +136,7 @@ pub(crate) fn held_paths(binding: &str, seats: &Seats) -> Vec<String> {
         .filter(|(corpus, _)| corpus == ".")
         .map(|(_, role)| format!(".yidam/roles/{role}"))
         .collect();
-    let local = seats.subject == "." || !local_roles.is_empty();
+    let local = seats.subjects.iter().any(|s| s == ".") || !local_roles.is_empty();
     paths.extend(local_roles);
     if local {
         paths.push(".yidam/corpus".to_string());
@@ -287,9 +292,10 @@ fn mapped(root: &Path, path: &str) -> Result<bool> {
     }))
 }
 
-/// A record built, read back and ready to commit: what [`prepare`] hands a writer.
-pub(crate) struct Prepared {
-    pub report: RunReport,
+/// A record built, read back and ready to commit: what [`prepare`] and
+/// [`prepare_collation`] hand a writer.
+pub(crate) struct Prepared<R = RunReport> {
+    pub report: R,
     /// The record, from the repository's root.
     pub path: String,
     pub text: String,
@@ -299,10 +305,10 @@ pub(crate) struct Prepared {
 
 /// Commit `p`'s record through `writer`: the working tree on a laptop, a detached index in a
 /// cluster pod (#2286). `None` when the record already held these bytes.
-pub(crate) fn commit_with(
+pub(crate) fn commit_with<R>(
     root: &Path,
     writer: &mut Writer,
-    p: &Prepared,
+    p: &Prepared<R>,
 ) -> Result<Option<Commit>> {
     if matches!(writer, Writer::WorkingTree) {
         let file = root.join(&p.path);
@@ -341,7 +347,12 @@ fn message(report: &RunReport) -> (String, String) {
 
 fn print_landed(report: &RunReport, mapped: bool) {
     print_run(report);
-    let Some(landed) = &report.landed else {
+    print_landing(report.landed.as_ref(), mapped);
+}
+
+/// What `--land` did, and the mapping `derive check` needs where none is declared.
+fn print_landing(landed: Option<&Landed>, mapped: bool) {
+    let Some(landed) = landed else {
         return;
     };
     println!();
@@ -392,12 +403,13 @@ pub(crate) fn prepare(root: &Path, name: &str) -> Result<Prepared> {
         }
     }
     let seats = Seats {
-        subject: report.subject.corpus.clone(),
+        subjects: vec![report.subject.corpus.clone()],
         layers: report
             .layers
             .iter()
             .map(|l| (l.corpus.clone(), l.role.clone()))
             .collect(),
+        seat_names: Vec::new(),
     };
     require_committed(root, &held_paths(&basis.binding.path, &seats))?;
     require_whole(&report)?;
@@ -436,6 +448,306 @@ pub(super) fn run(root: &Path, name: &str, format: Format) -> Result<()> {
         commit: commit.map(|c| c.sha),
     });
     crate::report::finish(root, format, report, |r| print_landed(r, mapped))
+}
+
+// ── a collation ───────────────────────────────────────────────────────────────
+
+/// A collation's record: the template and every seat at its pin, once each, then a row per
+/// cell (RFC-0086, the Phase 6 amendment).
+#[derive(Serialize)]
+struct CollationRecord<'a> {
+    format_version: u32,
+    collation: &'a str,
+    /// The CLI that evaluated the rows. Nothing compares it.
+    version: &'static str,
+    template: TemplatePin<'a>,
+    seats: Vec<SeatPin<'a>>,
+    rows: Vec<CellRow<'a>>,
+    gaps: &'a [SeatGap],
+}
+
+#[derive(Serialize)]
+struct TemplatePin<'a> {
+    corpus: &'a str,
+    role: &'a str,
+    pin: &'a str,
+}
+
+#[derive(Serialize)]
+struct SeatPin<'a> {
+    seat: &'a str,
+    corpus: &'a str,
+    pin: &'a str,
+}
+
+/// One cell of the table, its norm beside it, and what it rests on.
+#[derive(Serialize)]
+struct CellRow<'a> {
+    norm: &'a str,
+    #[serde(flatten)]
+    cell: &'a Cell,
+    rests_on: Vec<Package>,
+}
+
+/// A table with a cell withheld reads as a table of every cell, so it is not landed: neither
+/// a seat that was not read nor a rule that failed on one (RFC-0086, the Phase 6 amendment,
+/// decision 3).
+fn require_whole_table(report: &CollateReport) -> Result<()> {
+    let name = &report.collation;
+    let unread: Vec<&str> = report
+        .seats
+        .iter()
+        .filter(|s| s.status != "read")
+        .map(|s| s.seat.as_str())
+        .collect();
+    if !unread.is_empty() {
+        bail!(
+            "{} seat(s) could not be read ({}), and a table with a column withheld would read \
+             as a table of every seat {} lists; nothing was landed. Read the seat, or take it \
+             out of the collation file and commit that: `yidam intersect collate {name}` says \
+             why it was not read.",
+            unread.len(),
+            unread.join(", "),
+            super::binding_file(name)
+        );
+    }
+    if !report.failures.is_empty() {
+        let cells: Vec<String> = report
+            .failures
+            .iter()
+            .map(|f| match &f.norm {
+                Some(norm) => format!("{norm} for `{}`", f.seat),
+                None => format!("`{}`", f.seat),
+            })
+            .collect();
+        bail!(
+            "{} cell(s) could not be evaluated ({}), and a table without them would read as a \
+             table of every cell; nothing was landed. `yidam intersect collate {name}` says why \
+             each failed.",
+            cells.len(),
+            cells.join(", ")
+        );
+    }
+    let declined: Vec<String> = report
+        .norms
+        .iter()
+        .flat_map(|n| {
+            n.cells
+                .iter()
+                .filter(|c| c.declined.is_some())
+                .map(move |c| format!("{} for `{}`", n.norm, c.seat))
+        })
+        .collect();
+    if !declined.is_empty() {
+        bail!(
+            "this build declined the measure of {} cell(s) ({}), and a table without their \
+             quantities would read as a table of all of them; nothing was landed. Land with a \
+             build that evaluates measures.",
+            declined.len(),
+            declined.join(", ")
+        );
+    }
+    if report.norms.is_empty() {
+        bail!("`{name}` yielded no row, so there is nothing to land");
+    }
+    Ok(())
+}
+
+/// The record's bytes: every cell of the table, norm by norm and seat by seat, with the
+/// packages it rests on.
+fn build_collation(root: &Path, report: &CollateReport, template: &Template) -> Result<String> {
+    let (file, text) = template.file();
+    let collation_file = FileRow {
+        path: file.to_string(),
+        sha256: crate::deps::sha256_hex(text.as_bytes()),
+    };
+    let any_local = report.seats.iter().any(|s| s.corpus == ".");
+    let digest = match any_local {
+        true => Some(crate::derive::subject_digest(root)?),
+        false => None,
+    };
+    let (corpus, role) = template.corpus_and_role();
+    let role_file = template.role_file();
+    let mut seats = Vec::new();
+    for seat in &report.seats {
+        let Some(pin) = seat.pin.as_deref() else {
+            bail!("the seat `{}` has no pin to rest on", seat.seat);
+        };
+        seats.push(SeatPin {
+            seat: &seat.seat,
+            corpus: &seat.corpus,
+            pin,
+        });
+    }
+    let mut rows = Vec::new();
+    for norm in &report.norms {
+        let Some(own) = template.norm_files(&norm.norm) else {
+            bail!("norm `{}` has no files to rest on", norm.norm);
+        };
+        let mut read = vec![role_file.clone()];
+        read.extend(own);
+        for cell in &norm.cells {
+            let Some(seat) = seats.iter().find(|s| s.seat == cell.seat) else {
+                bail!(
+                    "a cell names the seat `{}`, which the table does not",
+                    cell.seat
+                );
+            };
+            let local_seat = seat.corpus == ".";
+            let mut rests_on = vec![Package {
+                corpus: ".".to_string(),
+                pin: "local".to_string(),
+                digest: match local_seat {
+                    true => digest.clone(),
+                    false => None,
+                },
+                files: files(std::slice::from_ref(&collation_file)),
+            }];
+            if !local_seat {
+                rests_on.push(Package {
+                    corpus: seat.corpus.to_string(),
+                    pin: seat.pin.to_string(),
+                    digest: None,
+                    files: Vec::new(),
+                });
+            }
+            rests_on.push(Package {
+                corpus: corpus.to_string(),
+                pin: template.pin().to_string(),
+                digest: None,
+                files: files(&read),
+            });
+            rows.push(CellRow {
+                norm: &norm.norm,
+                cell,
+                rests_on,
+            });
+        }
+    }
+    let record = CollationRecord {
+        format_version: FORMAT_VERSION,
+        collation: &report.collation,
+        version: env!("CARGO_PKG_VERSION"),
+        template: TemplatePin {
+            corpus,
+            role,
+            pin: template.pin(),
+        },
+        seats,
+        rows,
+        gaps: &report.gaps,
+    };
+    let mut text = serde_json::to_string_pretty(&record).context("writing the record as JSON")?;
+    text.push('\n');
+    Ok(text)
+}
+
+/// The commit's subject and body: how many cells, the template and every seat at its pin.
+fn collation_message(report: &CollateReport) -> (String, String) {
+    let cells: usize = report.norms.iter().map(|n| n.cells.len()).sum();
+    let subject = format!(
+        "compute: intersect collate {} — {cells} cell(s) landed",
+        report.collation
+    );
+    let t = &report.template;
+    let mut body = vec![format!(
+        "template `{}` role `{}` at {}",
+        t.corpus, t.role, t.pin
+    )];
+    body.extend(report.seats.iter().map(|s| {
+        format!(
+            "seat `{}` `{}` at {}",
+            s.seat,
+            s.corpus,
+            s.pin.as_deref().unwrap_or("no pin")
+        )
+    }));
+    (subject, body.join("\n"))
+}
+
+/// Collate `name` and build its record, refusing everything `--land` refuses for a binding and
+/// a table with any cell withheld. Writes nothing.
+///
+/// `columns` are the seats' columns where a cluster built each in its own pod. `None` builds
+/// them here, and reads each back through its bytes as a pod's would be, so the two paths
+/// land one record.
+pub(crate) fn prepare_collation(
+    root: &Path,
+    name: &str,
+    columns: Option<Vec<SeatColumn>>,
+) -> Result<Prepared<CollateReport>> {
+    crate::projection::refuse_if_projection(root, "intersect collate --land")?;
+    if !one_segment(name) {
+        bail!("`{name}` is not a collation's name: --land takes one name, with no `/` in it");
+    }
+    let template = Template::load(root, name)?;
+    let columns = match columns {
+        Some(columns) => columns,
+        None => template
+            .columns(root, None)?
+            .into_iter()
+            .map(SeatColumn::round_trip)
+            .collect::<Result<_>>()?,
+    };
+    let report = template.collate(columns)?;
+
+    // Every seat pinned, the template too: one that is not refuses the whole table
+    // (decision 2).
+    let (corpus, role) = template.corpus_and_role();
+    if corpus != "." {
+        require_pinned_seat(root, "template", corpus)?;
+    }
+    for seat in &report.seats {
+        if seat.corpus == "." {
+            continue;
+        }
+        let pin = require_pinned_seat(root, "seat", &seat.corpus)
+            .with_context(|| format!("the seat `{}` cannot be landed", seat.seat))?;
+        if seat.status == "read" && seat.pin.as_deref() != Some(pin.as_str()) {
+            bail!(
+                "the seat `{}` was read at {}, and tonpa.lock pins `{}` at {pin}; nothing was \
+                 landed",
+                seat.seat,
+                seat.pin.as_deref().unwrap_or("no pin"),
+                seat.corpus
+            );
+        }
+    }
+    let seats = Seats {
+        subjects: report.seats.iter().map(|s| s.corpus.clone()).collect(),
+        layers: vec![(corpus.to_string(), role.to_string())],
+        seat_names: report.seats.iter().map(|s| s.seat.clone()).collect(),
+    };
+    require_committed(root, &held_paths(template.file().0, &seats))?;
+    require_whole_table(&report)?;
+
+    let path = record_path(name);
+    let text = build_collation(root, &report, &template)?;
+    read_back(root, &path, &text)?;
+    let (subject, body) = collation_message(&report);
+    Ok(Prepared {
+        report,
+        path,
+        text,
+        subject,
+        body,
+    })
+}
+
+/// `yidam intersect collate <name> --land`.
+pub(super) fn run_collation(root: &Path, name: &str, format: Format) -> Result<()> {
+    let prepared = prepare_collation(root, name, None)?;
+    let mapped = mapped(root, &prepared.path)?;
+    let commit = commit_with(root, &mut Writer::WorkingTree, &prepared)?;
+    let mut report = prepared.report;
+    report.landed = Some(Landed {
+        path: prepared.path,
+        commit: commit.map(|c| c.sha),
+    });
+    crate::report::finish(root, format, report, |r| {
+        collate::print(r);
+        print_landing(r.landed.as_ref(), mapped);
+    })
 }
 
 #[cfg(test)]

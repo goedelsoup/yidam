@@ -21,6 +21,7 @@
 
 use crate::common;
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -3585,6 +3586,358 @@ fn the_workflow_names_a_pinned_path_and_an_unlocked_binding_with_what_to_do_inst
             "intersect/evidence is not a step: `rules` is not locked, so no pod can install \
              it. Run `yidam tonpa install` to lock it."
         ),
+        "{stderr}"
+    );
+}
+
+// ── a collation's record, one pod per seat (#2355) ────────────────────────────
+
+/// The venues `intersect_collate.rs` builds, each a fetched bundle the vault holds.
+const VENUES: [&str; 5] = [
+    "harbor-2026",
+    "ridgeline-2026",
+    "tidewater-2026",
+    "alpha",
+    "beta",
+];
+
+/// RFC-0086's world, with every venue a fetched bundle rather than a live path, so a pod can
+/// install each, and every collation §7's planted cases name: `reviewing` and `reversed`
+/// (order), `twins`, `alpha-alone` and `beta-alone` (shared ids), `twice` (one corpus under
+/// two names), and `with-summit` (a seat that cannot be read). The host declares RFC-0079's
+/// mapping, so a checkout of what lands is held by `derive check`.
+fn collate_cluster() -> Cluster {
+    use crate::intersect_collate as ic;
+    let tmp = ic::world();
+    let host = tmp.path().join("host");
+    ic::twins(
+        tmp.path(),
+        &[("s1", &["r1"]), ("s2", &["r1", "r2", "r3"]), ("s3", &[])],
+    );
+    ic::collation(
+        &host,
+        "reversed",
+        &[ic::TIDEWATER_SEAT, ic::RIDGELINE_SEAT, ic::HARBOR_SEAT],
+    );
+    ic::collation(
+        &host,
+        "twice",
+        &[
+            &ic::harbor_seat("first", "harbor-2026"),
+            &ic::harbor_seat("second", "harbor-2026"),
+        ],
+    );
+    ic::collation(
+        &host,
+        "with-summit",
+        &[
+            ic::HARBOR_SEAT,
+            ic::RIDGELINE_SEAT,
+            ic::TIDEWATER_SEAT,
+            ic::SUMMIT_SEAT,
+        ],
+    );
+    let mut config = String::new();
+    for (i, venue) in VENUES.iter().enumerate() {
+        copy_tree(
+            &tmp.path().join(venue).join(".yidam/corpus"),
+            &host.join(".yidam/tonpa").join(venue).join("corpus"),
+        );
+        crate::common::lock_bundle(&host, venue, &format!("c011a7{i}"));
+        // Unpacked beside its trees, as `tonpa install` leaves a fetched bundle.
+        let dir = host.join(".yidam/tonpa").join(venue);
+        yidam::deps::extract_bundle(&std::fs::read(dir.join("bundle.yiz")).unwrap(), &dir).unwrap();
+        let _ = write!(
+            config,
+            "[dependencies.{venue}]\nurl = \"http://127.0.0.1:1/{venue}.yiz\"\n\n"
+        );
+    }
+    config.push_str("[dependencies.summit-2026]\ngithub = \"example/summit-2026\"\ntag = \"v1\"\n");
+    std::fs::write(host.join(".yidam/tonpa.toml"), config).unwrap();
+    std::fs::write(host.join(".gitignore"), ".yidam/tonpa/*/\n").unwrap();
+    std::fs::write(host.join(".yidam/config.toml"), crate::intersect::HELD).unwrap();
+    std::fs::write(host.join(".yidam/capabilities.toml"), "").unwrap();
+    for args in [
+        vec!["init", "-q", "-b", "main"],
+        vec!["config", "user.email", "fixture@yidam.test"],
+        vec!["config", "user.name", "Fixture"],
+        vec!["add", "-A"],
+        vec!["commit", "-qm", "genesis: host"],
+    ] {
+        git(&host, &args);
+    }
+    let bundles: Vec<Vec<u8>> = VENUES
+        .iter()
+        .map(|v| std::fs::read(host.join(".yidam/tonpa").join(v).join("bundle.yiz")).unwrap())
+        .collect();
+    let c = Cluster::over(Example::adopt(tmp, "host"));
+    for bytes in &bundles {
+        c.vault_put(bytes);
+    }
+    c
+}
+
+impl Cluster {
+    /// `cluster step <step> --seat <seat>` against `bundle`: the seat pod's output.
+    fn seat(&self, step: &str, seat: &str, bundle: &str) -> Value {
+        let mut args = vec![
+            "cluster".to_string(),
+            "step".to_string(),
+            step.to_string(),
+            "--bundle".to_string(),
+            bundle.to_string(),
+            "--seat".to_string(),
+            seat.to_string(),
+        ];
+        args.extend(self.vault_args());
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.record(&args)
+    }
+
+    /// `cluster step <step> --columns` over `outputs`, handed as Argo aggregates a fan-out: a
+    /// JSON array of each pod's output text, in a file.
+    fn collate_raw(&self, step: &str, bundle: &str, outputs: &[Value]) -> (String, String, i32) {
+        let file = self.work.path().join("columns.json");
+        let texts: Vec<String> = outputs.iter().map(Value::to_string).collect();
+        std::fs::write(&file, serde_json::to_string(&texts).unwrap()).unwrap();
+        let mut args = vec![
+            "cluster".to_string(),
+            "step".to_string(),
+            step.to_string(),
+            "--bundle".to_string(),
+            bundle.to_string(),
+            "--columns".to_string(),
+            format!("@{}", file.display()),
+            "--format".to_string(),
+            "json".to_string(),
+        ];
+        args.extend(self.vault_args());
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.yidam(&args)
+    }
+
+    fn collate(&self, step: &str, bundle: &str, outputs: &[Value]) -> Value {
+        let (stdout, stderr, code) = self.collate_raw(step, bundle, outputs);
+        assert_eq!(code, 0, "collating {step} failed:\n{stdout}{stderr}");
+        serde_json::from_str::<Value>(&stdout).unwrap()["record"].clone()
+    }
+
+    /// A column, as the vault holds it.
+    fn column(&self, digest: &str) -> Value {
+        let path = self
+            .work
+            .path()
+            .join("vault/sha256")
+            .join(&digest[..2])
+            .join(digest);
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    /// Each seat's pod output for the collation `name`, in `seats`' order.
+    fn seat_pods(&self, name: &str, seats: &[&str], bundle: &str) -> Vec<Value> {
+        let step = format!("intersect/{name}");
+        seats.iter().map(|s| self.seat(&step, s, bundle)).collect()
+    }
+
+    /// Run `name` as the workflow does — a pod per seat, the pod that collates, the lander —
+    /// from `bundle`. Returns the landing record.
+    fn land_collation(&self, name: &str, seats: &[&str], bundle: &str) -> Value {
+        let outputs = self.seat_pods(name, seats, bundle);
+        let step = self.collate(&format!("intersect/{name}"), bundle, &outputs);
+        assert_eq!(step["outcome"], "ran", "{step}");
+        assert_eq!(
+            step["receipt"],
+            format!(".yidam/runs/intersect/{name}/record.json")
+        );
+        self.land(&step)
+    }
+}
+
+const REVIEWING: [&str; 3] = ["harbor", "ridgeline", "tidewater"];
+
+/// The seat pods and the pod that collates build the record `intersect collate --land` builds:
+/// the lander puts it on the branch as one `compute:` commit by `yidam intersect`, a checkout
+/// of the branch holds every row with `derive check`, and `--land` there commits nothing. The
+/// step run without `--columns`, every seat read in its one pod, finds it current.
+#[test]
+fn a_collation_runs_a_pod_per_seat_and_lands_the_table_a_checkout_lands() {
+    let c = collate_cluster();
+    let before = c.main_tip();
+    let pin = c.pin();
+    let outputs = c.seat_pods("reviewing", &REVIEWING, s(&pin["bundle"]));
+    for (o, seat) in outputs.iter().zip(REVIEWING) {
+        assert_eq!(o["step"], "intersect/reviewing");
+        assert_eq!(o["seat"], seat);
+        assert_eq!(o["input"], pin["sha"], "{o}");
+        assert_eq!(c.column(s(&o["column"]))["seat"]["seat"], seat);
+    }
+    let step = c.collate("intersect/reviewing", s(&pin["bundle"]), &outputs);
+    assert_eq!(step["outcome"], "ran", "{step}");
+    assert_eq!(step["verb"], "compute");
+    let landed = c.land(&step);
+    assert_eq!(landed["target"], "main", "{landed}");
+    assert_eq!(out(&c.remote(), &["rev-parse", "main^"]), before);
+    assert_eq!(
+        out(&c.remote(), &["log", "-1", "--format=%an|%s", "main"]),
+        "yidam intersect|compute: intersect collate reviewing — 9 cell(s) landed"
+    );
+    let tip = c.main_tip();
+
+    c.sync();
+    let root = c.e.path();
+    let check = c.yidam_in(&root, &["derive", "check", "--format", "json"]);
+    assert_eq!(check.2, 0, "{}{}", check.0, check.1);
+    let doc: Value = serde_json::from_str(&check.0).unwrap();
+    assert_eq!(doc["records"], 9, "{doc:#}");
+    let local = c.yidam_in(
+        &root,
+        &[
+            "intersect",
+            "collate",
+            "reviewing",
+            "--land",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(local.2, 0, "{}{}", local.0, local.1);
+    let local: Value = serde_json::from_str(&local.0).unwrap();
+    assert_eq!(local["landed"]["commit"], Value::Null, "{local:#}");
+    assert_eq!(c.main_tip(), tip);
+
+    let again = c.step("intersect/reviewing", s(&landed["next"]["bundle"]));
+    assert_eq!(again["outcome"], "unchanged", "{again}");
+}
+
+/// RFC-0086 §7's four planted cases, run through the seat pods. A column names its own seat
+/// and nothing of the others, so a seat over one pin and one set of maps is one vault object,
+/// whatever collation it sits in and wherever. And each table the pods land is the one
+/// `--land` lands from a checkout.
+#[test]
+fn the_planted_cases_hold_one_pod_per_seat() {
+    let c = collate_cluster();
+    let pin = c.pin();
+    let bundle = s(&pin["bundle"]).to_string();
+    let digests = |name: &str, seats: &[&str]| -> Vec<String> {
+        c.seat_pods(name, seats, &bundle)
+            .iter()
+            .map(|o| s(&o["column"]).to_string())
+            .collect()
+    };
+
+    // 1. Shared ids: each twin's column is the one it gives alone, and the two differ.
+    let twins = digests("twins", &["alpha", "beta"]);
+    assert_eq!(twins[0], digests("alpha-alone", &["alpha"])[0]);
+    assert_eq!(twins[1], digests("beta-alone", &["beta"])[0]);
+    assert_ne!(twins[0], twins[1]);
+
+    // 2. One corpus, two names: equal but for the key.
+    let twice = digests("twice", &["first", "second"]);
+    assert_ne!(twice[0], twice[1]);
+    let unkeyed = |digest: &str| {
+        let mut v = c.column(digest);
+        v["seat"].as_object_mut().unwrap().remove("seat");
+        for cell in v["cells"].as_object_mut().unwrap().values_mut() {
+            cell.as_object_mut().unwrap().remove("seat");
+        }
+        for gap in v["gaps"].as_array_mut().unwrap() {
+            gap.as_object_mut().unwrap().remove("seat");
+        }
+        v
+    };
+    assert_eq!(unkeyed(&twice[0]), unkeyed(&twice[1]));
+
+    // 4. Order: the same columns, whichever seat is listed first.
+    let forward = digests("reviewing", &REVIEWING);
+    let mut backward = digests("reversed", &["tidewater", "ridgeline", "harbor"]);
+    backward.reverse();
+    assert_eq!(forward, backward);
+
+    // 3. A seat that cannot be read: the others' columns are as they were, and the table is
+    // not landed with it or without its column.
+    let summit = c.seat_pods(
+        "with-summit",
+        &["harbor", "ridgeline", "tidewater", "summit"],
+        &bundle,
+    );
+    let with: Vec<String> = summit.iter().map(|o| s(&o["column"]).to_string()).collect();
+    assert_eq!(with[..3], forward[..]);
+    assert_eq!(c.column(&with[3])["seat"]["status"], "failed");
+    let (_, stderr, code) = c.collate_raw("intersect/with-summit", &bundle, &summit);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("`summit`"), "{stderr}");
+    let (_, stderr, code) = c.collate_raw("intersect/with-summit", &bundle, &summit[..3]);
+    assert_ne!(code, 0);
+    assert!(
+        stderr.contains("the seat `summit` has no column"),
+        "{stderr}"
+    );
+    // A column read at another collation's step is not this one's.
+    let (_, stderr, code) = c.collate_raw("intersect/reversed", &bundle, &summit[..3]);
+    assert_ne!(code, 0);
+    assert!(
+        stderr.contains("this step is `intersect/reversed`"),
+        "{stderr}"
+    );
+
+    // Each table the pods land is the one a checkout lands.
+    let mut bundle = bundle;
+    for (name, seats) in [
+        ("twins", &["alpha", "beta"][..]),
+        ("twice", &["first", "second"][..]),
+        ("reversed", &["tidewater", "ridgeline", "harbor"][..]),
+    ] {
+        let landed = c.land_collation(name, seats, &bundle);
+        assert!(landed["landed"].is_string(), "{landed}");
+        bundle = s(&landed["next"]["bundle"]).to_string();
+    }
+    c.sync();
+    let root = c.e.path();
+    for name in ["twins", "twice", "reversed"] {
+        let local = c.yidam_in(
+            &root,
+            &["intersect", "collate", name, "--land", "--format", "json"],
+        );
+        assert_eq!(local.2, 0, "{name}: {}{}", local.0, local.1);
+        let local: Value = serde_json::from_str(&local.0).unwrap();
+        assert_eq!(local["landed"]["commit"], Value::Null, "{name}: {local:#}");
+    }
+}
+
+/// A collation over fetched bundles is a workflow step, with a pod per seat.
+#[test]
+fn the_workflow_reads_each_seat_of_a_collation_in_its_own_pod() {
+    let c = collate_cluster();
+    let (stdout, stderr, code) = c.yidam_in(
+        &c.e.path(),
+        &[
+            "cluster",
+            "workflow",
+            "--image",
+            "img",
+            "--remote",
+            "r",
+            "--vault-url",
+            "file:///vault",
+        ],
+    );
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert!(
+        stdout.contains("- name: seat-intersect-reviewing"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("template: collate-intersect-reviewing"),
+        "{stdout}"
+    );
+    // `with-summit` has a seat no pod can install, so it is named and is not a step.
+    assert!(
+        stdout.contains("# not a step: intersect/with-summit: `summit-2026` is not locked"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("seat-intersect-with-summit"), "{stdout}");
+    assert!(
+        stderr.contains("intersect/with-summit is not a step"),
         "{stderr}"
     );
 }

@@ -187,11 +187,19 @@ pub enum ClusterCommand {
     /// permission.
     Step {
         /// The capability to invoke, as `.yidam/capabilities.toml` names it, or
-        /// `intersect/<binding>` to build that binding's landed record
+        /// `intersect/<name>` to build a binding's or a collation's landed record
         name: String,
         /// The vault digest of the bundle to run against — a `pin` or a `land` wrote it
         #[arg(long, value_name = "DIGEST")]
         bundle: String,
+        /// For `intersect/<collation>`: evaluate this one seat and put its column in the
+        /// vault, emitting `{seat, input, column}` for the pod that collates. Lands nothing
+        #[arg(long, value_name = "SEAT", conflicts_with = "columns")]
+        seat: Option<String>,
+        /// For `intersect/<collation>`: build the record from the seats' columns, which `--seat`
+        /// pods emitted, instead of evaluating every seat here — a JSON array, or `@path`
+        #[arg(long, value_name = "JSON|@FILE")]
+        columns: Option<String>,
         /// The image reference this pod was started from. Recorded in the receipt only when it
         /// pins a digest (`…@sha256:<hex>`); a tag is not read and records nothing
         #[arg(long, value_name = "REF")]
@@ -451,18 +459,24 @@ pub fn run(sub: ClusterCommand) -> Result<()> {
         ClusterCommand::Step {
             name,
             bundle,
+            seat,
+            columns,
             image,
             vault,
             out,
             format,
-        } => step::run(
-            &name,
-            &bundle,
-            image.as_deref(),
-            &vault,
-            out.as_deref(),
-            format,
-        ),
+        } => match seat {
+            Some(seat) => intersect::seat(&name, &seat, &bundle, &vault, out.as_deref(), format),
+            None => step::run(
+                &name,
+                &bundle,
+                columns.as_deref(),
+                image.as_deref(),
+                &vault,
+                out.as_deref(),
+                format,
+            ),
+        },
         ClusterCommand::Land {
             step_output,
             remote,
