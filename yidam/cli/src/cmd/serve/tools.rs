@@ -2022,6 +2022,9 @@ fn claims(state: &ServerState, args: &Value) -> Value {
                 "node": node.id,
                 "class": node.class,
                 "sources": state.citations.get(&node.id).cloned().unwrap_or_default(),
+                // The decision records the node rests on (#2387), which `sources` does not
+                // count (RFC-0091 §4). Always present, so `[]` says none and not "not asked".
+                "decisions": state.decisions_rested_on.get(&node.id).cloned().unwrap_or_default(),
             }));
         }
     }

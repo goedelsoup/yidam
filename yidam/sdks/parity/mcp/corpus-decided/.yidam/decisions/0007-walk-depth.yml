@@ -1,0 +1,9 @@
+id: walk-depth
+summary: A walk stops at depth three.
+context: |
+  A walk that never stops reads the whole corpus, and one that stops at two misses what
+  an agent asks for.
+decision: |
+  A walk stops at depth three.
+rationale: |
+  Three reaches what the fixture's questions need and no further.

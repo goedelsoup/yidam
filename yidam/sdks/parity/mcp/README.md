@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.59.0",
+    "contract": "0.60.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -880,6 +880,11 @@ The last three exist because the practice was prose an agent reloaded every sess
 holds when something echoes it back inside the act; for a human writing a commit that echo is
 `lint --commits`, and for an agent it should be a call made *before* the act. Compliance by
 asking, rather than by having remembered.
+
+**`claims` names the ground twice.** `sources` holds catalog entries and `decisions` holds the
+ids of the decision records the claim's node rests on, by the rule `verified-unsourced` uses.
+Both are always present. A claim resting on a record alone has `sources: []` and a non-empty
+`decisions` (corpus `corpus-decided`).
 
 **`claims` serves the tag or serves nothing.** There is no untagged arm, and the rule for what
 counts is the one the reports use — not a line-oriented markdown claim parser, which reads

@@ -1,0 +1,17 @@
+{
+  "tool": "claims",
+  "corpus": "corpus-decided",
+  "capability": "ontology",
+  "why": "A `[verified]` claim that rests on a decision record and on no catalog entry (contract 0.60.0, RFC-0091). `verified-unsourced` passes the node, and until 0.60.0 `claims` answered `sources: []` for it, telling an agent the claim rests on nothing about a claim lint calls grounded. The record is named in `decisions` by its `id:` (`walk-depth`) and not by its file stem, because that is how `decisions` and the log name it, and `sources` stays `[]` because a record is not a citation. A server that put the record in `sources` fails the second half; one that never computed it fails the first.",
+  "call": { "standing": "verified" },
+  "expect": {
+    "count": { "claims": 1 },
+    "everyItemHas": {
+      "claims": {
+        "node": "concept/walk-limit",
+        "sources": [],
+        "decisions": ["walk-depth"]
+      }
+    }
+  }
+}
