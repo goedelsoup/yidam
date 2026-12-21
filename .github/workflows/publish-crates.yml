@@ -138,3 +138,78 @@ jobs:
           fi
           cargo publish --locked --manifest-path "${{ steps.which.outputs.manifest }}"
           echo "published ${{ steps.which.outputs.crate }} ${{ steps.which.outputs.version }}"
+
+  # ── tell the MCP registry (#2279) ──────────────────────────────────────────
+  #
+  # `server.json` names the `yidam` crate, and the registry checks that crates.io already
+  # serves that version with `mcp-name: io.github.goedelsoup/yidam` in its rendered README
+  # (a visible line in README.md; crates.io strips HTML comments). So this runs after the
+  # crate is published, never beside it, and only for the CLI's tag.
+  #
+  # GitHub OIDC, not a token: the registry grants `io.github.goedelsoup/*` to a workflow
+  # running in a repository that goedelsoup owns, so no secret is configured or stored. The
+  # `github.repository` guard is what keeps a fork — which has `id-token: write` available
+  # to it but not that namespace — from attempting a publish that can only fail.
+  registry:
+    name: registry
+    needs: publish
+    if: github.repository == 'goedelsoup/yidam' && startsWith(github.ref, 'refs/tags/cli/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.28
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag and server.json must name the same version
+        run: |
+          set -euo pipefail
+          listed=$(jq -r .version server.json)
+          if [ "$listed" != "${GITHUB_REF_NAME#cli/v}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match server.json version $listed"
+            exit 1
+          fi
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      # Pinned to a release and verified against its Sigstore bundle, as the registry's own
+      # workflow example does; `releases/latest` is a mutable URL.
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Wait for the crate version on crates.io
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          version=$(jq -r '.packages[] | select(.registryType == "cargo") | .version' server.json)
+          for _ in $(seq 1 40); do
+            if curl --fail --silent --output /dev/null "https://crates.io/api/v1/crates/yidam/$version"; then exit 0; fi
+            sleep 15
+          done
+          echo "::error::yidam $version is not on crates.io; the registry would refuse server.json"
+          exit 1
+
+      - name: Authenticate to the MCP Registry
+        run: ./mcp-publisher login github-oidc
+
+      # `--skip-existing` makes a rerun of this job a no-op for an identical version.
+      - name: Publish server.json
+        run: ./mcp-publisher publish --skip-existing
