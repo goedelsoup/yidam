@@ -765,3 +765,86 @@ fn a_recorded_root_from_another_run_is_still_the_root() {
         "cache <PATH>"
     );
 }
+
+/// What `yidam init --example <name>` writes is the corpus this gate builds from
+/// `examples/<name>`, file for file and commit for commit (#2271).
+///
+/// The binary carries the examples so that a reader who installed it reaches a corpus without
+/// cloning the template, and the quickstart's transcripts are run against that corpus. If the
+/// two differed, the pages would be checked against one corpus and read against another. So
+/// every example is written both ways and the two repositories compared: the tracked files and
+/// their bytes, the commit subjects in order, and every date the example's `history.toml`
+/// fixes. A date neither side was given is the clock's, and two clock dates are equal here.
+#[test]
+fn init_example_writes_the_corpus_this_gate_builds() {
+    let names = examples();
+    assert!(names.len() > 1, "no examples discovered: {names:?}");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let tracked = |dir: &Path| -> BTreeMap<String, Vec<u8>> {
+        common::git::out(dir, &["ls-files", "-z"])
+            .split('\0')
+            .filter(|s| !s.is_empty())
+            .map(|rel| (rel.to_string(), std::fs::read(dir.join(rel)).unwrap()))
+            .collect()
+    };
+    let commits = |dir: &Path| -> Vec<(String, i64)> {
+        common::git::out(dir, &["log", "--reverse", "--format=%at %ct %s"])
+            .lines()
+            .map(|l| {
+                let mut parts = l.splitn(3, ' ');
+                let at: i64 = parts.next().unwrap().parse().unwrap();
+                let ct: i64 = parts.next().unwrap().parse().unwrap();
+                assert_eq!(at, ct, "{l}: the author and committer dates differ");
+                (parts.next().unwrap_or_default().to_string(), at)
+            })
+            .collect()
+    };
+
+    for name in &names {
+        let ws = tempfile::tempdir().unwrap();
+        let written = ws.path().join(name);
+        std::fs::create_dir_all(&written).unwrap();
+        common::git::init(&written, "example@yidam.test", "Example");
+        let out = common::yidam()
+            .current_dir(&written)
+            .args(["init", "--example", name])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "init --example {name} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+
+        let built = Example::materialize(name);
+        let (want, have) = (tracked(&built.path()), tracked(&written));
+        assert_eq!(
+            want.keys().collect::<Vec<_>>(),
+            have.keys().collect::<Vec<_>>(),
+            "{name}: init --example writes a different set of files than this gate builds"
+        );
+        for (rel, bytes) in &want {
+            assert!(
+                have[rel] == *bytes,
+                "{name}/{rel}: the copy the binary carries differs from examples/"
+            );
+        }
+
+        let (want, have) = (commits(&built.path()), commits(&written));
+        assert_eq!(
+            want.iter().map(|(s, _)| s).collect::<Vec<_>>(),
+            have.iter().map(|(s, _)| s).collect::<Vec<_>>(),
+            "{name}: the commits differ"
+        );
+        for ((subject, w), (_, h)) in want.iter().zip(&have) {
+            let clock = |t: i64| (now - t).abs() < 3600;
+            assert!(
+                w == h || (clock(*w) && clock(*h)),
+                "{name}: `{subject}` is dated {h}, and the history fixes {w}"
+            );
+        }
+    }
+}

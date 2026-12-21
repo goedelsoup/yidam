@@ -144,13 +144,13 @@ empty.
 
 yidam finds the corpus by walking up to the git root. Two ways to hit this:
 
-**Nothing is a git repository.** Reading an [example](../examples/README.md) has this shape —
-copy it out and initialise it, because running the binary inside the template's own directory
-finds *yidam*, which is not a corpus:
+**Nothing is a git repository.** Reading an [example](../examples/README.md) in place has this
+shape. Running the binary inside the template's own directory finds *yidam*, which is not a
+corpus. The binary carries every example, so write one into a repository of its own:
 
 ```sh
-cp -R examples/streamflow /tmp/streamflow
-cd /tmp/streamflow && git init -q && git add -A && git commit -qm 'genesis: streamflow'
+git init -q streamflow && cd streamflow
+yidam init --example streamflow
 yidam graph-check
 ```
 

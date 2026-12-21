@@ -148,8 +148,8 @@ calculator can only be a shell one until that changes.
 ## Running the gates
 
 ```sh
-cp -R examples/streamflow /tmp/streamflow
-cd /tmp/streamflow && git init -q && git add -A && git commit -qm 'genesis: streamflow'
+git init -q streamflow && cd streamflow
+yidam init --example streamflow
 yidam graph-check     # 8 instances across 3 classes — all clean
 yidam lint            # 0 finding(s), no errors
 yidam open-questions  # four live questions

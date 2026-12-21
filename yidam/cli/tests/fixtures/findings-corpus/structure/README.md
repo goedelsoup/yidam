@@ -15,6 +15,7 @@ A lint positive-case fixture for `yidam/cli/tests/suite/findings_corpus.rs`: eve
 | `.yidam/corpus/concept/dangling-edge.yml` | `dangling-edge` |
 | `.yidam/corpus/concept/undeclared-property.yml` | `undeclared-property` |
 | `.yidam/corpus/measure/missing-property.yml` | `missing-property` |
+| `.yidam/corpus/concept/edge-key-undeclared.yml` | `edge-key-undeclared` |
 | `.yidam/corpus/concept/node-too-long.yml` | `node-too-long` |
 | `.yidam/corpus/concept/node-too-many-passages.yml` | `node-too-many-passages` |
 | `.yidam/corpus/concept/property-type.yml` | `property-type` |

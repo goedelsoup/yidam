@@ -4,7 +4,8 @@
 
 This directory is **not** copied into a derived repository. `yidam clone` excludes it
 deliberately: an example is a whole corpus, and a new repository should be born with its own
-ontology rather than someone else's eight nodes.
+ontology rather than someone else's eight nodes. It is compiled into the binary instead, and
+`yidam init --example <name>` writes one out on request.
 
 | Example | Domain | Shows |
 |---|---|---|
@@ -42,8 +43,9 @@ Two consequences worth knowing before editing either side:
 *this* repository, so `git rev-parse --show-toplevel` from one answers with yidam. The corpus's
 first commit is therefore not readable from where it sits, and `yidam export --format rdf`
 refuses rather than naming all four with yidam's genesis commit — which is what it used to do,
-minting one `owl:Ontology` subject for four different corpora (#792). Copy the example out and
-`git init` it, exactly as the walkthrough gate does below, and it exports normally. Every other
+minting one `owl:Ontology` subject for four different corpora (#792). Write it out with
+`yidam init --example <name>`, which commits it exactly as the walkthrough gate does, and it
+exports normally. Every other
 format works in place.
 
 An example that needs its own commit history — because the page asks a question with `--at` or
@@ -80,16 +82,21 @@ shape, not checks an example has to pass.
 
 ## Reading one
 
-An example is a repository. To run the tooling against it, copy it out and initialise it —
-`yidam` locates a repository with `git rev-parse --show-toplevel`, so running the binary
-inside this directory finds *yidam*, which is not a corpus:
+An example is a repository. The binary carries every one of them, so no clone of the template
+is needed: `yidam init --example <name>` writes one into an empty repository and commits it
+the way the gates here do, `history.toml` included (#2271).
 
 ```sh
-cp -R examples/streamflow /tmp/streamflow
-cd /tmp/streamflow && git init -q && git add -A && git commit -qm 'genesis: streamflow'
+git init -q streamflow && cd streamflow
+yidam init --example streamflow
 yidam graph-check
 yidam lint
 yidam open-questions
 ```
+
+Running the binary inside this directory instead finds *yidam*, because `yidam` locates a
+repository with `git rev-parse --show-toplevel`, and yidam is not a corpus.
+`walkthrough_transcripts.rs` holds what `--example` writes equal to what its gate builds, so
+the corpus a reader writes is the one the pages were checked against.
 
 [quickstart.md](../docs/quickstart.md) walks through this and then breaks it on purpose.

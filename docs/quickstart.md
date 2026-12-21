@@ -65,33 +65,37 @@ model and no scaffold. Step 4 makes the repository that has all three.
 
 The fastest way to understand what bootstrap is going to produce is to look at one that
 already exists. [`examples/streamflow/`](../examples/streamflow/) is a worked corpus: eight
-instances across three classes, on streamflow below dams.
+instances across three classes, on streamflow below dams. The binary you installed carries
+it, so no clone is needed. Write it into an empty repository of its own:
 
 ```sh
-git clone https://github.com/goedelsoup/yidam
+git init -q streamflow && cd streamflow
+yidam init --example streamflow
 ```
 
-Every report takes `--root <DIR>`, so read it where it sits:
+`--example` writes the corpus and commits it as `genesis: the streamflow example`. Bare
+`init` leaves that commit to you, because only you know your domain. An example's domain is
+known. Then read it:
 
 ```sh
-yidam graph-check --root yidam/examples/streamflow
+yidam graph-check
 # Checked 8 instances across 3 classes — all clean.
 
-yidam lint --root yidam/examples/streamflow
+yidam lint
 # lint: 0 finding(s), no errors
 
-yidam open-questions --root yidam/examples/streamflow
+yidam open-questions
 # - [Base-flow separation](.yidam/corpus/concept/base-flow-separation.yml)
 # - [Hydropeaking](.yidam/corpus/concept/hydropeaking.yml)
 # - [Instream flow right](.yidam/corpus/concept/instream-flow-right.yml)
 # - [Valley Bridge gage](.yidam/corpus/gage/valley-bridge.yml)
 ```
 
-Without the flag, `yidam` locates a repository with `git rev-parse --show-toplevel`. Run from
-inside the clone, it would find yidam — a template, not a corpus. `--root` is how you say
-which one you meant. The commands that **refuse** it are the ones that author a commit into a
-corpus, or derive a repository. They refuse because naming a target and being run in one are
-different promises. `yidam --help-all` marks them with a `*`.
+`yidam` locates a repository with `git rev-parse --show-toplevel`, so it finds the one you
+are standing in. Every report also takes `--root <DIR>`, to read a corpus from somewhere
+else. The commands that **refuse** it are the ones that author a commit into a corpus, or
+derive a repository. They refuse because naming a target and being run in one are different
+promises. `yidam --help-all` marks them with a `*`.
 
 Four open questions out of eight nodes is not an unfinished corpus. It is what a corpus
 looks like when the claim tags are being used honestly.
@@ -108,18 +112,13 @@ demonstrating.
 
 ## 3. Watch the gate stop you — three minutes
 
-This is the part worth doing rather than reading, and the part that wants a copy. What follows
-breaks a corpus on purpose, and you want that somewhere you can delete.
+This is the part worth doing rather than reading. What follows breaks the corpus on purpose,
+and the repository step 2 made is a copy nobody minds breaking.
 
-```sh
-cp -R yidam/examples/streamflow /tmp/streamflow
-cd /tmp/streamflow && git init -q && git add -A && git commit -qm 'genesis: streamflow'
-```
-
-The `git init` is not ceremony. A corpus is a git history with a gate over it. The distinction
-the next few commands turn on — *new* finding versus inherited one — comes from that history.
-Neither is the commit message. `export` and `bundle` read the domain from the genesis subject.
-A subject naming none warns, and falls back to the directory name.
+The commit `--example` made is not ceremony. A corpus is a git history with a gate over it.
+The distinction the next few commands turn on — *new* finding versus inherited one — comes from
+that history. Neither is its subject. `export` and `bundle` read the domain from the genesis
+subject. A subject naming none warns, and falls back to the directory name.
 
 Rename a node the obvious way:
 
@@ -184,14 +183,15 @@ mechanical change, not a knowledge event, and the history should say so.
 
 ## 4. Make your own — the bootstrap dialogue
 
-This step wants two things you may not have: the checkout from step 2, and an agent session.
-[first-corpus-by-hand.md](first-corpus-by-hand.md) is the route without either. Six files in
-an editor, and the same gates pass over them.
+This step wants two things you may not have: a checkout of the template, and an agent
+session. [first-corpus-by-hand.md](first-corpus-by-hand.md) is the route without either. Six
+files in an editor, and the same gates pass over them.
 
-Run this from the yidam checkout step 2 made, not from the corpus you have been reading:
+`clone` copies the template, so it runs from a checkout of it, not from the corpus you have
+been reading:
 
 ```sh
-cd /path/to/yidam            # the checkout, not /tmp/streamflow
+git clone https://github.com/goedelsoup/yidam && cd yidam
 yidam clone ~/my-corpus
 cd ~/my-corpus
 ```

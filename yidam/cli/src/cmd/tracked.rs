@@ -86,7 +86,7 @@ pub(super) fn copy_into(
             continue;
         }
         let src = root.join(rel);
-        // `symlink_metadata`, not `is_file`: a tracked path can be a symlink — three under
+        // `symlink_metadata`, not `is_file`: a tracked path can be a symlink — four under
         // `yidam/cli/` are — or a submodule's gitlink, and the walk this replaced skipped
         // both. It can also be absent, when the working tree has a deletion that is not
         // staged, and there is nothing to copy from a file that is not there.
