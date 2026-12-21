@@ -1,6 +1,6 @@
 # RFC-0085 — A change is read through a role at two revisions (`intersect diff`)
 
-- **Status:** Accepted
+- **Status:** Implemented
 - **Commands:** `intersect diff`
 - **Surface:** `path docs/walkthroughs/a-change-to-an-inventory.md`
 - **Track:** I68
@@ -332,8 +332,10 @@ node no verdict at that state, and the row then has a `reason`:
 | `absent` | the node is not bound at that state |
 | `not-selected` | the node is bound there, and the norm did not apply to it |
 | `not-evaluated` | the norm did not run there: it was unaligned, or did not exist |
+| `no-value` | the norm applied to the node there, and its script gave the node no value |
 
-These are the three causes the Problem section says a reader cannot tell apart today.
+The first three are the causes the Problem section says a reader cannot tell apart today. The
+fourth is a quantity's: a `measures` script may select a node and return no row for it.
 
 **Gaps.** RFC-0079's five gap kinds are computed at each state. A gap is the same gap when
 its kind, layer, term and subject class are the same, and its node is the same node where it
@@ -415,7 +417,7 @@ omitted and hashes are cut short.
     { "seat": "binding", "moved": false },
     { "seat": "subject", "corpus": ".", "moved": true },
     {
-      "seat": "layer", "name": "fleet-controls", "role": "fleet",
+      "seat": "layer", "name": "fleet-controls", "corpus": "fleet-controls", "role": "fleet",
       "moved": false, "pin": { "base": "5d07…", "head": "5d07…" }
     }
   ],
@@ -463,22 +465,12 @@ omitted and hashes are cut short.
     },
     {
       "layer": "fleet-controls",
-      "norm": "control/single-owner",
-      "applies": { "entered": ["compute-instance/batch-worker"], "left": [], "carried": 4 },
-      "verdicts": [
-        { "node": "compute-instance/build-runner", "from": "satisfied", "to": "violated" },
-        { "node": "network/platform-default", "from": "satisfied", "to": "violated" },
-        {
-          "node": "compute-instance/batch-worker",
-          "from": null, "to": "satisfied", "reason": "absent"
-        }
-      ],
-      "unchanged": 2
-    },
-    {
-      "layer": "fleet-controls",
       "norm": "control/holdings",
-      "applies": { "entered": [], "left": ["account/platform-prod"], "carried": 1 },
+      "applies": {
+        "entered": [],
+        "left": [{ "node": "account/platform-prod", "reason": "absent" }],
+        "carried": 1
+      },
       "quantities": [
         {
           "node": "account/workloads-prod", "name": "assets_held",
@@ -489,6 +481,24 @@ omitted and hashes are cut short.
           "before": 2, "after": null, "reason": "absent"
         }
       ]
+    },
+    {
+      "layer": "fleet-controls",
+      "norm": "control/single-owner",
+      "applies": {
+        "entered": [{ "node": "compute-instance/batch-worker", "reason": "absent" }],
+        "left": [],
+        "carried": 4
+      },
+      "verdicts": [
+        {
+          "node": "compute-instance/batch-worker",
+          "from": null, "to": "satisfied", "reason": "absent"
+        },
+        { "node": "compute-instance/build-runner", "from": "satisfied", "to": "violated" },
+        { "node": "network/platform-default", "from": "satisfied", "to": "violated" }
+      ],
+      "unchanged": 2
     }
   ],
   "gaps": { "opened": [], "closed": [], "carried": 2 },
@@ -498,6 +508,11 @@ omitted and hashes are cut short.
 
 The quantities are from a build with the typed calculator arm. A default build declines
 `measures` at both states, as `intersect run` does, and the norm then has no `quantities`.
+
+This is the report the CLI suite asserts for the reference case, row for row, and the
+[walkthrough](../walkthroughs/a-change-to-an-inventory.md) prints its text rendering. An
+`applies` row is an object, `{node, was?, reason}`, so that a moved node's row carries `was` as
+§6 requires of every row, and says why its other side is empty.
 
 The text rendering prints the same parts in the same order: the seats, each layer's change,
 each norm's transitions, then the gaps. A norm with nothing to report prints one line.

@@ -1,4 +1,4 @@
-//! `yidam intersect diff`, end to end (RFC-0085 Phases 2 and 3, #2339 and #2340).
+//! `yidam intersect diff`, end to end (RFC-0085 Phases 2 to 5, #2339 to #2342).
 //!
 //! The world is `intersect.rs`'s: a host holding the subject corpus and the `evidence`
 //! binding, and a rule corpus pinned at a commit and installed. Here the host is also a git
@@ -40,12 +40,17 @@ fn diff_world() -> (tempfile::TempDir, PathBuf) {
 }
 
 fn diff(root: &Path, range: &str, format: &[&str]) -> Run {
+    diff_of(root, "evidence", range, format)
+}
+
+/// [`diff`] of the binding `name`.
+fn diff_of(root: &Path, name: &str, range: &str, format: &[&str]) -> Run {
     let mut argv = vec![
         "intersect",
         "--root",
         root.to_str().unwrap(),
         "diff",
-        "evidence",
+        name,
         range,
     ];
     argv.extend_from_slice(format);
@@ -278,7 +283,8 @@ fn a_rename_is_one_moved_row_and_without_its_line_two() {
     );
     assert!(rows(&report, "entered").is_empty(), "{report:#}");
     assert!(rows(&report, "left").is_empty(), "{report:#}");
-    assert_eq!(carried(&report), 2);
+    // The moved node is carried too: `motion`, `deed`, and the brief under its new name.
+    assert_eq!(carried(&report), 3);
     let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
     assert!(
         text.contains("  moved    filing/brief -> filing/summary"),
@@ -1088,6 +1094,231 @@ fn a_measured_value_that_differs_is_a_quantity_row() {
             "filing/motion sources: 1 -> 0",
             "filing/brief sources: 0 -> null (absent)",
         ],
+        "{report:#}"
+    );
+}
+
+// ── the reference case (Phase 5) ─────────────────────────────────────────────
+//
+// RFC-0085 §8's report, for its running example: `examples/cloud-inventory` read against
+// `examples/fleet-controls`, and one commit to the inventory. The in-repository pair cannot
+// serve as it sits, because its rule layer is a live path and `intersect diff` refuses one. So
+// the rule corpus is committed here and pinned, and the host commits that pin before the
+// change. `docs/walkthroughs/a-change-to-an-inventory.md` builds the same pair in its setup
+// fence, and `walkthrough_transcripts` re-runs it.
+
+/// `batch-worker`, the instance the change adds under `account/workloads-prod`.
+const BATCH_WORKER: &str = "class: compute-instance
+label: batch-worker
+description: |
+  The host the nightly batch jobs run on. [verified]
+properties:
+  provider: aws
+  zone: eu-west-1a
+  machine_type: c6i.xlarge
+  created: 2026-11-02
+  claim_tag: verified
+links:
+  - target: ../compute-instance.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/aws-config.md
+    relationship: sourced-from
+  - target: ../account/workloads-prod.yml
+    relationship: owned-by
+  - target: ../network/workloads-core.yml
+    relationship: attached-to
+";
+
+/// The inventory with its rule corpus pinned at a commit and installed, then the RFC's change
+/// as one commit. Returns the workspace and the inventory.
+fn reference_pair() -> (crate::common::Example, PathBuf) {
+    let example = crate::common::Example::materialize("cloud-inventory");
+    let root = example.path();
+    let rules = crate::intersect::commit_rules(&root.join("../fleet-controls"));
+    write(
+        &root,
+        ".yidam/tonpa.toml",
+        &format!(
+            "[dependencies.fleet-controls]\npath = \"../fleet-controls\"\nrev = \"{rules}\"\n"
+        ),
+    );
+    run(&root, &["tonpa", "install"]).ok();
+    write(&root, ".gitignore", ".yidam/tonpa/*/\n");
+    commit(&root, "chore: pin the rules");
+
+    let corpus = root.join(".yidam/corpus");
+    std::fs::remove_file(corpus.join("account/platform-prod.yml")).unwrap();
+    write(
+        &root,
+        ".yidam/corpus/compute-instance/batch-worker.yml",
+        BATCH_WORKER,
+    );
+    run(
+        &root,
+        &["rename", "network/workloads-main", "network/workloads-core"],
+    )
+    .ok();
+    let host = corpus.join("compute-instance/api-host.yml");
+    let text = std::fs::read_to_string(&host).unwrap();
+    assert!(text.contains("zone: eu-west-1b"), "{text}");
+    std::fs::write(&host, text.replace("zone: eu-west-1b", "zone: eu-west-1c")).unwrap();
+    commit(
+        &root,
+        "fix: platform-prod is closed, and batch-worker joins workloads-prod",
+    );
+    (example, root)
+}
+
+/// The whole of RFC-0085 §8's report for the reference change: every seat, row and count.
+///
+/// `single-owner` goes `satisfied` to `violated` on the two assets whose owner left, though
+/// the commit edits neither. The renamed network is one `moved` row, one of the two unchanged
+/// verdicts, and in no link listing. `holdings`' quantities are asserted by
+/// [`the_reference_change_counts_what_workloads_prod_now_holds`], under the build that has them.
+#[test]
+fn the_reference_change_reports_rfc_0085_section_8() {
+    let (_example, root) = reference_pair();
+    let pin = crate::common::git::out(&root.join("../fleet-controls"), &["rev-parse", "HEAD"]);
+    let mut report = diff_of(&root, "controls", "HEAD~1..HEAD", &["--format", "json"])
+        .ok()
+        .json();
+
+    assert_eq!(report["intersection"], "controls");
+    assert_eq!(
+        report["base"],
+        crate::common::git::out(&root, &["rev-parse", "HEAD~1"]).as_str()
+    );
+    assert_eq!(
+        report["head"],
+        crate::common::git::out(&root, &["rev-parse", "HEAD"]).as_str()
+    );
+    assert_eq!(
+        report["seats"],
+        serde_json::json!([
+            { "seat": "binding", "moved": false },
+            { "seat": "subject", "corpus": ".", "moved": true },
+            {
+                "seat": "layer", "name": "fleet-controls", "corpus": "fleet-controls",
+                "role": "fleet", "moved": false, "pin": { "base": pin, "head": pin }
+            }
+        ]),
+        "{report:#}"
+    );
+    assert_eq!(
+        report["layers"],
+        serde_json::json!([{
+            "name": "fleet-controls",
+            "nodes": {
+                "entered": [{ "node": "compute-instance/batch-worker", "reason": "added" }],
+                "left": [{ "node": "account/platform-prod", "reason": "removed" }],
+                "moved": [{ "from": "network/workloads-main", "to": "network/workloads-core" }],
+                "carried": 5,
+                "unresolved_moves": []
+            },
+            "links": {
+                "lost": [
+                    {
+                        "relationship": "holds", "from": "account/platform-prod",
+                        "to": "compute-instance/build-runner", "reason": "endpoint-left"
+                    },
+                    {
+                        "relationship": "holds", "from": "account/platform-prod",
+                        "to": "network/platform-default", "reason": "endpoint-left"
+                    }
+                ],
+                "gained": [{
+                    "relationship": "holds", "from": "account/workloads-prod",
+                    "to": "compute-instance/batch-worker", "reason": "endpoint-entered"
+                }]
+            },
+            "values": [{
+                "node": "compute-instance/api-host", "term": "asset.placement",
+                "before": "eu-west-1b", "after": "eu-west-1c"
+            }]
+        }]),
+        "{report:#}"
+    );
+
+    // `holdings`' quantities depend on the build, and are held by the next test.
+    let holdings = report["norms"][1].as_object_mut().unwrap();
+    assert_eq!(
+        holdings.remove("quantities").is_some(),
+        cfg!(feature = "calculators-gluon"),
+        "{holdings:#?}"
+    );
+    assert_eq!(
+        report["norms"],
+        serde_json::json!([
+            {
+                "layer": "fleet-controls",
+                "norm": "control/commissioning-review",
+                "applies": { "entered": [], "left": [], "carried": 2 }
+            },
+            {
+                "layer": "fleet-controls",
+                "norm": "control/holdings",
+                "applies": {
+                    "entered": [],
+                    "left": [{ "node": "account/platform-prod", "reason": "absent" }],
+                    "carried": 1
+                }
+            },
+            {
+                "layer": "fleet-controls",
+                "norm": "control/single-owner",
+                "applies": {
+                    "entered": [{ "node": "compute-instance/batch-worker", "reason": "absent" }],
+                    "left": [],
+                    "carried": 4
+                },
+                "verdicts": [
+                    {
+                        "node": "compute-instance/batch-worker",
+                        "from": null, "to": "satisfied", "reason": "absent"
+                    },
+                    {
+                        "node": "compute-instance/build-runner",
+                        "from": "satisfied", "to": "violated"
+                    },
+                    {
+                        "node": "network/platform-default",
+                        "from": "satisfied", "to": "violated"
+                    }
+                ],
+                "unchanged": 2
+            }
+        ]),
+        "{report:#}"
+    );
+    assert_eq!(
+        report["gaps"],
+        serde_json::json!({ "opened": [], "closed": [], "carried": 2 }),
+        "{report:#}"
+    );
+    assert_eq!(report["failures"], serde_json::json!([]), "{report:#}");
+}
+
+/// Under the typed calculator arm, `holdings` counts three assets for `workloads-prod` where
+/// it counted two, and `platform-prod`'s count has no `head` side because the account left.
+#[cfg(feature = "calculators-gluon")]
+#[test]
+fn the_reference_change_counts_what_workloads_prod_now_holds() {
+    let (_example, root) = reference_pair();
+    let report = diff_of(&root, "controls", "HEAD~1..HEAD", &["--format", "json"])
+        .ok()
+        .json();
+    assert_eq!(
+        norm(&report, "control/holdings")["quantities"],
+        serde_json::json!([
+            {
+                "node": "account/workloads-prod", "name": "assets_held",
+                "before": 2, "after": 3
+            },
+            {
+                "node": "account/platform-prod", "name": "assets_held",
+                "before": 2, "after": null, "reason": "absent"
+            }
+        ]),
         "{report:#}"
     );
 }
