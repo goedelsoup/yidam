@@ -29,7 +29,10 @@ fn server() -> serde_json::Value {
 fn crate_version() -> String {
     read("yidam/cli/Cargo.toml")
         .lines()
-        .find_map(|l| l.strip_prefix("version = \"").and_then(|r| r.strip_suffix('"')))
+        .find_map(|l| {
+            l.strip_prefix("version = \"")
+                .and_then(|r| r.strip_suffix('"'))
+        })
         .expect("yidam/cli/Cargo.toml declares a version")
         .to_string()
 }
@@ -89,7 +92,10 @@ fn server_json_launches_the_stdio_server() {
 #[test]
 fn the_readme_carries_the_name_the_registry_looks_for() {
     let name = server()["name"].as_str().unwrap().to_string();
-    assert_eq!(name, "io.github.goedelsoup/yidam", "the GitHub namespace is the owner's");
+    assert_eq!(
+        name, "io.github.goedelsoup/yidam",
+        "the GitHub namespace is the owner's"
+    );
     assert!(
         read("README.md").contains(&format!("`mcp-name: {name}`")),
         "README.md (the crate's readme) lacks `mcp-name: {name}` as visible text; crates.io \
@@ -102,10 +108,20 @@ fn the_cli_release_publishes_it_and_forks_cannot() {
     let text = read(".github/workflows/publish-crates.yml");
     let wf: yidam_core::yaml::Value = yidam_core::yaml::from_str(&text).expect("workflow parses");
     let job = &wf["jobs"]["registry"];
-    assert_eq!(job["needs"].as_str(), Some("publish"), "after the crate exists");
+    assert_eq!(
+        job["needs"].as_str(),
+        Some("publish"),
+        "after the crate exists"
+    );
     let cond = job["if"].as_str().expect("registry job is conditional");
-    assert!(cond.contains("github.repository == 'goedelsoup/yidam'"), "fork guard: {cond}");
+    assert!(
+        cond.contains("github.repository == 'goedelsoup/yidam'"),
+        "fork guard: {cond}"
+    );
     assert!(cond.contains("refs/tags/cli/v"), "cli tags only: {cond}");
     assert_eq!(job["permissions"]["id-token"].as_str(), Some("write"));
-    assert!(text.contains("login github-oidc"), "OIDC, not a stored token");
+    assert!(
+        text.contains("login github-oidc"),
+        "OIDC, not a stored token"
+    );
 }
