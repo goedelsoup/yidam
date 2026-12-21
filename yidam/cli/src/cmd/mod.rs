@@ -44,6 +44,7 @@ pub(crate) mod index_build;
 mod index_build_args;
 mod index_verify;
 mod init;
+mod init_example;
 // `vector-read`: pushing an index decodes one. `s3-vectors` is the transport, and it is in the
 // default set.
 pub(crate) mod cluster;

@@ -26,7 +26,8 @@
 //! `AGENTS.md` of its own (#2280). Every instruction in it is a command the binary answers.
 //!
 //! **It does not commit.** The first commit's subject is a `genesis:` naming the domain, and
-//! only the person knows the domain. `export` and `bundle` read it later.
+//! only the person knows the domain. `export` and `bundle` read it later. `--example` is the
+//! exception, because an example's domain is known: see `init_example.rs` (#2271).
 
 use anyhow::{bail, Result};
 use std::fmt::Write as _;
@@ -412,7 +413,7 @@ fn resolve_classes(named: &[String]) -> Result<Vec<String>> {
 /// exists is not one to scaffold over, and the files this command writes are placeholders:
 /// overwriting a class somebody wrote with one telling them to rewrite it is the worst
 /// outcome available here.
-fn require_somewhere_to_write(root: &Path) -> Result<()> {
+pub(super) fn require_somewhere_to_write(root: &Path) -> Result<()> {
     if root.join(".yidam").exists() {
         bail!(
             ".yidam/ already exists in {} — this is already a corpus\n  \
@@ -829,12 +830,18 @@ pub struct InitArgs {
     /// A class to declare; repeat for each. Defaults to `concept` and `observation`
     #[arg(long = "class", value_name = "NAME")]
     class: Vec<String>,
+    /// Write a worked example corpus instead, and commit it; `streamflow` is the quickstart's
+    #[arg(long = "example", value_name = "NAME", conflicts_with = "class")]
+    example: Option<String>,
 }
 
 impl InitArgs {
     /// Run `yidam init` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        init(&self.class)
+        match self.example {
+            Some(name) => super::init_example::init_example(&name),
+            None => init(&self.class),
+        }
     }
 }
 
@@ -856,12 +863,14 @@ mod args_tests {
     }
 
     #[test]
-    fn init_declares_class_alone() {
+    fn init_declares_class_and_example() {
         assert_eq!(
             crate::cmd::args::declared::<InitArgsHarness>(),
             [
                 "--class <NAME> — A class to declare; repeat for each. Defaults to `concept` and \
-              `observation`"
+              `observation`",
+                "--example <NAME> — Write a worked example corpus instead, and commit it; \
+              `streamflow` is the quickstart's",
             ]
         );
     }
@@ -883,6 +892,16 @@ mod args_tests {
         assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument);
         let e = init_args(&["--class"]).unwrap_err();
         assert_eq!(e.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+
+    /// An example is a whole corpus with its own classes, so naming classes beside one is a
+    /// request the command cannot honour, and is refused rather than half done (#2271).
+    #[test]
+    fn init_example_and_class_conflict() {
+        let a = init_args(&["--example", "streamflow"]).unwrap();
+        assert_eq!(a.example.as_deref(), Some("streamflow"));
+        let e = init_args(&["--example", "streamflow", "--class", "reach"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 
     #[test]

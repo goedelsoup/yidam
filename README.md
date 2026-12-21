@@ -35,7 +35,14 @@ not pin a CLI version, vendor the inherited model, or lay down the scaffold and 
 [a full repository](#a-full-repository) carries, and it holds no dialogue about your domain.
 [Your first corpus, by hand](https://goedelsoup.github.io/yidam/first-corpus-by-hand/) explains
 every key it wrote. The [quickstart](https://goedelsoup.github.io/yidam/quickstart/) takes a
-worked corpus through a failing gate and its repair, in about twenty minutes.
+worked corpus through a failing gate and its repair, in about twenty minutes. The binary
+carries that corpus, so it needs no clone either:
+
+```sh
+git init -q streamflow && cd streamflow
+yidam init --example streamflow
+yidam graph-check && yidam lint
+```
 
 ### An agent in a corpus
 
@@ -165,7 +172,7 @@ Code extension renders the same verdicts.
 | [`sadhana/`](sadhana/) | The scaffold copied into derived repos — directory shape, README stubs, root files, CI |
 | [`samudaya/`](samudaya/) | Seed layer — axioms, hints, constraints, augmentations; consumed at genesis |
 | [`docs/`](docs/README.md) | Documentation for yidam itself: design docs, RFCs, vocabulary |
-| [`examples/`](examples/README.md) | Worked corpora for reading — not copied into a derived repository |
+| [`examples/`](examples/README.md) | Worked corpora for reading — compiled into the binary, not copied into a derived repository |
 | [`BOOTSTRAP.md`](BOOTSTRAP.md) | The agent entry prompt a derived repo is bootstrapped from |
 | [`mise.yidam.toml`](mise.yidam.toml) | The inherited task layer derived repos include |
 
