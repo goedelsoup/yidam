@@ -119,7 +119,8 @@ jobs:
         if: steps.protoc.outputs.needed == 'true'
         with:
           version: "31.x"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          # `repo-token` is the action's own input name.
+          repo-token: ${{ github.token }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 

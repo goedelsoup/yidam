@@ -1286,7 +1286,7 @@ fn every_version_comparison_reads_the_name_the_binary_prints() {
 ///
 /// `install.sh` resolves the CLI's newest tag through the releases API, which throttles
 /// anonymous callers at 60/hour per IP. Hosted macOS runners share egress and spend it, so
-/// `installer-macos` is given `GITHUB_TOKEN` — its subject is whether the cross-compiled
+/// `installer-macos` is given `GH_TOKEN` — its subject is whether the cross-compiled
 /// darwin binary runs, and a throttle answers nothing about that.
 ///
 /// The reader of the README has no token. `installer-linux` runs the same script in a clean

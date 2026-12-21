@@ -224,6 +224,27 @@ names the file and tells you which side is wrong.
 `docs/README.md` is deliberately not published — the sidebar is the site's contents table, and
 publishing the file would ship a second copy that goes stale the first time the two disagree.
 
+## Secrets and variables the workflows read
+
+A fork or a fresh clone needs these set under *Settings → Secrets and variables → Actions* before
+the jobs below can ship. Each secret is exported under its own name, except where the tool reading
+it fixes another. `GH_TOKEN` is the one name for the GitHub token: `${{ github.token }}`, which
+every run has and nothing to configure.
+
+| Secret or variable | Read by | If it is missing |
+| --- | --- | --- |
+| `secrets.CARGO_REGISTRY_TOKEN` | `publish-crates.yml`, job `publish` | The job fails and names the crate it did not publish. Add the secret and re-tag. |
+| `secrets.HOMEBREW_TAP_TOKEN` | `tap.yml`, job `tap`, called from `release.yml` | The job fails with the PAT to create (Contents: read and write on the tap repository). Dispatch the Tap workflow with the tag; no re-tag. |
+| `vars.HOMEBREW_TAP_REPO` | `tap.yml`, job `tap` | Optional. The tap repository defaults to `goedelsoup/homebrew-tap`. |
+| `secrets.NPM_TOKEN` | `edit.yml`, job `publish`, exported as `NODE_AUTH_TOKEN` | The job fails and `@goedelsoup/yidam-edit` is not published. Re-run it. `setup-node` reads `NODE_AUTH_TOKEN`, which is why that name stays. |
+| `secrets.OVSX_PAT` | `editor.yml`, job `publish`, step Open VSX | The step fails; Open VSX is a delivered channel. Re-run the job. |
+| `secrets.VSCE_PAT` | `editor.yml`, job `publish`, step VS Code Marketplace | A notice and a pass. The Marketplace is not a delivered channel yet. |
+| `secrets.YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID`, `secrets.YIDAM_VAULT_DEFAULT_SECRET_ACCESS_KEY` | The derived-repository `index.yml` (from `sadhana/`), step Store the index | The upload to the vault fails. A dry run does not need them. |
+
+`MISE_GITHUB_TOKEN` in `install-channels.yml` is the name mise reads, and `repo-token` in
+`sadhana/github/workflows/index.yml` is the input name of `arduino/setup-protoc`; both carry
+`github.token`.
+
 ## Reporting a problem
 
 [Issues](https://github.com/goedelsoup/yidam/issues). For anything about a specific repository's
