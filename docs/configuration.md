@@ -390,6 +390,8 @@ declares.
 stale pin. `template_after = 1` makes any newer release due. `0` means the same, since a pin at
 the newest release is owed nothing. It is the one clock that reads the network: one bounded
 `git ls-remote` against the pin's `origin`. An origin it cannot reach makes it `unmeasurable`.
+`yidam hook` asks at most once a day and keeps the answer. See
+[the template clock](cli-reference.md#template-how-far-behind-the-origin).
 Re-vendoring with `mise run yidam-vendor-update` discharges it.
 
 ### `[[due.coverage]]`

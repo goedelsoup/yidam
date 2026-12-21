@@ -227,6 +227,9 @@ failure, it prints nothing.
 **A quiet turn costs one `git status`.** The round records a fingerprint of the checkout. A stop
 that matches it reads nothing else.
 
+**A hook reads the network at most once a day.** The `template` clock's
+[listing is kept](#template-how-far-behind-the-origin) in `.yidam/loop/`. A refresh gets two seconds.
+
 **A run can be given a budget.** The runner sets `YIDAM_BUDGET_ROUNDS`, `YIDAM_BUDGET_MINUTES`, or
 both. `session-start` reads them once and opens a ledger in `.yidam/loop/`. The brief says what
 the run may spend. After a compaction, it also says what the run has spent.
@@ -493,6 +496,11 @@ Pre-release tags such as `cli/v0.4.0-rc.1` are not counted.
 `origin`. There is no clone and no fetch. Credential prompts are off and ssh runs in batch mode.
 So a CI job without credentials fails in seconds. An origin it cannot read makes the clock
 `unmeasurable`, never an error. `--strict` still fails only on a due clock.
+
+**A hook reads it at most once a day.** `yidam hook` keeps the listing in `.yidam/loop/`. It asks
+the origin again once the last ask is a day old, and gives that read two seconds. A read that
+fails keeps the last listing and waits another day. So a stalled network costs a hook two
+seconds a day, not ten seconds a turn. `yidam due` and `yidam cycle` still read live.
 
 A pin written before `release` existed is measured from its `commit`, when a release tag names
 that commit. A repository with no `.yidam.toml` has no pin and reports no `template` row.

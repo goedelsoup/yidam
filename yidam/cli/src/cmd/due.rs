@@ -19,8 +19,8 @@
 //! asked whether what the corpus *holds* is fresh, and none could see what it lacked.
 //!
 //! The eighth is the template's (#1511): how many releases its origin has cut past this
-//! repository's pin. `.yidam.toml` recorded a commit and a date, and a date cannot tell a quiet
-//! upstream from a stale pin. It is the one clock that reads the network, once.
+//! repository's pin, since a date cannot tell a quiet upstream from a stale pin. It is the one
+//! clock that reads the network, once; a hook reads a listing it kept a day instead (#2257).
 //!
 //! The ninth reads a date a node carries (RFC-0090, #2297): a renewal, a filing, a review. The
 //! other eight measure ages the repository keeps about itself, and a date about the world was
@@ -1306,20 +1306,22 @@ pub(crate) fn read_clocks_with(
 /// [`read_clocks`], over phase rows the caller already read.
 ///
 /// For `cycle`, whose in-flight half is the same rows: reading them once there and once here
-/// was half of what the phases read cost a `cycle` (#2261).
+/// was half of what the phases read cost a `cycle` (#2261). `origin` says whether the template
+/// clock asks the origin now or reads what a hook kept (#2257).
 pub(crate) fn read_clocks_with_phases(
     root: &Path,
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
     phases: &[crate::cmd::phases::PhaseRow],
+    origin: TemplateRead,
 ) -> Result<Vec<Clock>> {
     read_clocks_given(
         root,
         cfg,
         today,
         env,
-        |root, origin| template::list_releases(root, origin, env),
+        |root, url| origin.list(root, url, env),
         phases,
     )
 }
@@ -1565,7 +1567,9 @@ impl DueArgs {
 
 mod coverage;
 mod dates;
-mod template;
+pub(crate) mod template;
+
+pub(crate) use template::Origin as TemplateRead;
 
 #[cfg(test)]
 mod tests;
