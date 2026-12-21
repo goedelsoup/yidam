@@ -289,7 +289,7 @@ pub fn verified_unsourced(
             if links.iter().any(|p| registered.contains(p)) {
                 return None;
             }
-            if rests_on_a_decision(n, quotations, &held) {
+            if !rests_on_a_decision(n, quotations, &held).is_empty() {
                 return None;
             }
             // Named separately because the fix differs: a node already citing a dependency
@@ -313,7 +313,13 @@ pub fn verified_unsourced(
     Check::new(&VERIFIED_UNSOURCED, violations)
 }
 
-/// Whether `node` links or names a decision record this corpus holds (RFC-0091).
+/// The decision records this corpus holds that `node` links or names (RFC-0091), by
+/// [`DecisionRecord::id`], sorted and without repeats. Empty when the node rests on none.
+///
+/// What `verified-unsourced` asks is whether this is empty. The MCP `claims` tool serves the
+/// list as `decisions` (#2387), so the two read one function and cannot disagree about which
+/// record a claim rests on.
+///
 ///
 /// Four forms, each the form the same node would use to reach a catalog entry:
 ///
@@ -334,24 +340,39 @@ pub fn verified_unsourced(
 ///
 /// One record discharges every `[verified]` in the node, as one catalog entry does. Which
 /// claim rests on which record is not something a node can say, for either kind.
-fn rests_on_a_decision(node: &Node, quotations: &Declared, held: &DecisionIndex) -> bool {
+pub(crate) fn rests_on_a_decision(
+    node: &Node,
+    quotations: &Declared,
+    held: &DecisionIndex,
+) -> Vec<String> {
     let links = node.inst.links.as_deref().unwrap_or(&[]);
     let dir = node.path.parent().unwrap_or(&node.path);
-    links
+    let mut found: Vec<String> = links
         .iter()
         .filter_map(|l| l.target.as_ref())
-        .any(|t| held.holds(&crate::corpus::resolve_target(&node.path, t)))
-        || links
-            .iter()
-            .filter_map(|l| l.source.as_deref())
-            .any(|s| held.names(s.trim()))
-        || quotations
-            .entry_sources(&class_of(node), &node.inst)
-            .iter()
-            .any(|s| held.names(s))
-        || prose_links(&node.rel, dir, &node.text)
-            .iter()
-            .any(|l| held.holds(&normalize(&l.resolved)))
+        .filter_map(|t| held.held_at(&crate::corpus::resolve_target(&node.path, t)))
+        .chain(
+            links
+                .iter()
+                .filter_map(|l| l.source.as_deref())
+                .filter_map(|s| held.named(s.trim())),
+        )
+        .chain(
+            quotations
+                .entry_sources(&class_of(node), &node.inst)
+                .iter()
+                .filter_map(|s| held.named(s)),
+        )
+        .chain(
+            prose_links(&node.rel, dir, &node.text)
+                .iter()
+                .filter_map(|l| held.held_at(&normalize(&l.resolved))),
+        )
+        .map(str::to_string)
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 /// How many corpus nodes rest on a source, and which of them.
@@ -2186,6 +2207,97 @@ mod tests {
         let declared = check(&Declared::new(&classes, &universal));
         assert!(declared.passed(), "{:?}", declared.violations);
         assert_eq!(check(&no_quotations()).violations.len(), 1);
+    }
+
+    /// The records `node` rests on, as `claims` serves them (#2387).
+    fn resting_on(yaml: &str, quotations: &Declared) -> Vec<String> {
+        let records = held();
+        rests_on_a_decision(
+            &corpus_node("a", yaml),
+            quotations,
+            &DecisionIndex::build(&records),
+        )
+    }
+
+    /// Each of the four forms names the record by its `id:`, whichever of `id:` and file stem
+    /// the node wrote, because the record is the thing reached and not the spelling.
+    #[test]
+    fn a_link_target_rests_on_the_record_it_points_at() {
+        let got = resting_on(
+            "class: c\ndescription: |\n  A statement. [verified]\nlinks:\n  \
+             - target: ../../decisions/0007-walk-depth.yml\n",
+            &no_quotations(),
+        );
+        assert_eq!(got, ["walk-depth"]);
+    }
+
+    #[test]
+    fn a_prose_link_rests_on_the_record_it_points_at() {
+        let got = resting_on(
+            "class: c\ndescription: |\n  A statement, by \
+             [the ruling](../../decisions/0007-walk-depth.yml). [verified]\nlinks: []\n",
+            &no_quotations(),
+        );
+        assert_eq!(got, ["walk-depth"]);
+    }
+
+    #[test]
+    fn an_edge_source_rests_on_the_record_it_names() {
+        for source in ["walk-depth", "0007-walk-depth", "'  walk-depth '"] {
+            let got = resting_on(
+                &format!(
+                    "class: c\ndescription: |\n  A statement. [verified]\nlinks:\n  \
+                     - target: ../concept/b.yml\n    claim_tag: verified\n    source: {source}\n"
+                ),
+                &no_quotations(),
+            );
+            assert_eq!(got, ["walk-depth"], "source: {source}");
+        }
+    }
+
+    #[test]
+    fn an_entry_source_rests_on_the_record_it_names() {
+        let (_d, classes) = loaded_class(
+            "concept",
+            "class: concept\ndescription: A concept.\nproperties:\n  - name: effects\n    \
+             type: list\n    fields:\n      - { name: claim_tag, type: claim }\n      \
+             - { name: source, type: ref }\n",
+        );
+        let universal = crate::universal::Universal::default();
+        let got = resting_on(
+            "class: concept\ndescription: |\n  A statement. [verified]\nproperties:\n  \
+             effects:\n    - claim_tag: inference\n      source: walk-depth\nlinks: []\n",
+            &Declared::new(&classes, &universal),
+        );
+        assert_eq!(got, ["walk-depth"]);
+    }
+
+    /// Two forms reaching one record are one record, and two records are both, in order.
+    #[test]
+    fn a_node_resting_on_two_records_names_each_once() {
+        let mut records = held();
+        records.push(decision("0008-other", "id: other\n"));
+        let got = rests_on_a_decision(
+            &corpus_node(
+                "a",
+                "class: c\ndescription: |\n  A statement. [verified]\nlinks:\n  \
+                 - target: ../../decisions/0007-walk-depth.yml\n  \
+                 - target: ../concept/b.yml\n    claim_tag: verified\n    source: walk-depth\n  \
+                 - target: ../concept/c.yml\n    claim_tag: verified\n    source: other\n",
+            ),
+            &no_quotations(),
+            &DecisionIndex::build(&records),
+        );
+        assert_eq!(got, ["other", "walk-depth"]);
+    }
+
+    #[test]
+    fn a_node_resting_on_no_record_names_none() {
+        assert!(resting_on(
+            "class: c\ndescription: |\n  Settled in decisions/0007-walk-depth. [verified]\nlinks: []\n",
+            &no_quotations(),
+        )
+        .is_empty());
     }
 
     /// A mention is not a link. `decision-uncited` counts both of these forms, and it asks

@@ -1,0 +1,11 @@
+class: concept
+label: Walk limit
+description: |
+  A walk stops at depth three. [verified]
+
+  Nothing in the catalog says so, because it was ruled and not retrieved. The record
+  `walk-depth` is where the ruling is.
+links:
+  - target: walk-order.yml
+    relationship: relates-to
+    source: walk-depth

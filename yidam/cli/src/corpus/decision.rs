@@ -74,24 +74,29 @@ impl DecisionRecord {
 pub(crate) struct DecisionIndex {
     /// Decision records by declared `id:` and by file stem. Both, because the corpus that asked
     /// keeps them equal and a corpus that does not has not said which it addresses one by.
-    names: std::collections::HashSet<String>,
-    /// Decision records by normalized path, which is what a link resolves to.
-    paths: std::collections::HashSet<PathBuf>,
+    /// Each name maps to the record's [`DecisionRecord::id`], so a caller can say which record
+    /// a name reached and not only that it reached one (#2387).
+    names: std::collections::HashMap<String, String>,
+    /// Decision records by normalized path, which is what a link resolves to, each mapped to
+    /// the record's [`DecisionRecord::id`].
+    paths: std::collections::HashMap<PathBuf, String>,
 }
 
 impl DecisionIndex {
     pub(crate) fn build(decisions: &[DecisionRecord]) -> Self {
         let stem = |p: &std::path::Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
-        Self {
-            names: decisions
-                .iter()
-                .flat_map(|d| d.decision.id.clone().into_iter().chain(stem(&d.path)))
-                .collect(),
-            paths: decisions
-                .iter()
-                .map(|d| super::normalize(&d.path))
-                .collect(),
+        let mut names = std::collections::HashMap::new();
+        let mut paths = std::collections::HashMap::new();
+        for d in decisions {
+            let id = d.id();
+            // The first record to claim a name keeps it, so a corpus where one record's `id:`
+            // is another's stem is answered the same way on every run.
+            for name in d.decision.id.clone().into_iter().chain(stem(&d.path)) {
+                names.entry(name).or_insert_with(|| id.clone());
+            }
+            paths.entry(super::normalize(&d.path)).or_insert(id);
         }
+        Self { names, paths }
     }
 
     /// Whether `written` is a held record's `id:` or file stem, exactly as written.
@@ -99,12 +104,17 @@ impl DecisionIndex {
     /// The caller trims, as both edge checks do before they ask. Nothing is folded here, so a
     /// name `edge-source-unresolved` reports cannot be one `verified-unsourced` accepts.
     pub(crate) fn names(&self, written: &str) -> bool {
-        self.names.contains(written)
+        self.names.contains_key(written)
     }
 
-    /// Whether `path`, already normalized, is a held record's file.
-    pub(crate) fn holds(&self, path: &Path) -> bool {
-        self.paths.contains(path)
+    /// The id of the record `written` names, under [`Self::names`]'s rule.
+    pub(crate) fn named(&self, written: &str) -> Option<&str> {
+        self.names.get(written).map(String::as_str)
+    }
+
+    /// The id of the record whose file `path`, already normalized, is.
+    pub(crate) fn held_at(&self, path: &Path) -> Option<&str> {
+        self.paths.get(path).map(String::as_str)
     }
 }
 
@@ -154,8 +164,14 @@ mod tests {
     fn a_record_is_held_by_its_normalized_path() {
         let index = DecisionIndex::build(&[record("0007-walk-depth", "id: walk-depth\n")]);
         let written = Path::new("/repo/.yidam/corpus/concept/../../decisions/0007-walk-depth.yml");
-        assert!(index.holds(&crate::corpus::normalize(written)));
-        assert!(!index.holds(Path::new("/repo/.yidam/decisions/other.yml")));
+        assert_eq!(
+            index.held_at(&crate::corpus::normalize(written)),
+            Some("walk-depth")
+        );
+        assert_eq!(
+            index.held_at(Path::new("/repo/.yidam/decisions/other.yml")),
+            None
+        );
     }
 
     /// A record that did not parse has no `id:`. It is held by its path and named by its stem,
@@ -167,6 +183,9 @@ mod tests {
         let index = DecisionIndex::build(&[broken]);
         assert!(index.names("0007-walk-depth"));
         assert!(!index.names("walk-depth"));
-        assert!(index.holds(Path::new("/repo/.yidam/decisions/0007-walk-depth.yml")));
+        assert_eq!(
+            index.held_at(Path::new("/repo/.yidam/decisions/0007-walk-depth.yml")),
+            Some("0007-walk-depth")
+        );
     }
 }

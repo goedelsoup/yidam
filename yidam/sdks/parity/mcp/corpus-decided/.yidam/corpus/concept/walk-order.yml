@@ -1,0 +1,5 @@
+class: concept
+label: Walk order
+description: |
+  The order a walk visits the nodes it reaches, which the limit does not change.
+links: []

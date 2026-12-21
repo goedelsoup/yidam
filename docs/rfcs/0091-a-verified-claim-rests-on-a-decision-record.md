@@ -21,7 +21,7 @@
     section gains a paragraph.
   - **Reports.** The check's rationale changes, in `yidam lint --explain` and in
     `checks[].rationale` of `yidam lint --format json`. No shape changes.
-  - **MCP contract, SDKs, parity suite, class schema.** None.
+  - **MCP contract, SDKs, parity suite, class schema.** None here. #2387 adds `claims[].decisions`.
   - **The bump.** Patch. A corpus can only lose findings.
 - **Downstream reference case:**
   - A rulebook, a design bible and a product specification, three of the uses #2313 collects.
@@ -169,6 +169,8 @@ is a warning and attaches no age, so `escalate_after` never raises one of its fi
 - **Should a record a tool wrote count?** `yidam backfill` and a kuten write decision records.
   Each is a committed ruling, and each is admitted here as the edge check admits it. If a
   corpus is found resting claims on a record nobody ruled, a marker is the repair.
-- **Should `claims` serve the ground?** The MCP `claims` tool returns `sources: []` for a claim
-  this check now passes on a record alone. Serving the record there is an added output field
-  and a contract bump. #2387 holds the question.
+- **Should `claims` serve the ground?** Resolved 2026-12-21, route 1. The MCP `claims` tool
+  returned `sources: []` for a claim this check passes on a record alone. It now serves a new
+  `decisions` field beside `sources`, holding the ids of the records the claim's node rests on.
+  `sources` stays catalog entries only, so §4 is unchanged. The field costs one contract bump,
+  0.60.0 (#2387).

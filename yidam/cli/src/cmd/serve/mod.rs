@@ -226,6 +226,13 @@ pub(crate) struct ServerState {
     /// resolved. Not by slug, either: that read failed an error-severity gate on a node
     /// containing no citation, because connector crates are named after what they fetch.
     pub citations: std::collections::HashMap<String, Vec<String>>,
+    /// Decision records each node rests on, keyed by node id, as record ids (#2387).
+    ///
+    /// Resolved once at startup by `verified-unsourced`'s own function, so the `decisions` a
+    /// `claims` answer serves and the nodes that check passes on a record alone cannot come to
+    /// disagree. Beside [`Self::citations`] and not in it: RFC-0091 §4 keeps that to catalog
+    /// entries, and a record is what the corpus ruled where an entry is what it retrieved.
+    pub decisions_rested_on: std::collections::HashMap<String, Vec<String>>,
     /// The source packs this corpus resolves identifiers through (RFC-0048), for
     /// `search_sources` and `resolve_source` (#1319).
     ///
@@ -425,6 +432,7 @@ impl ServerState {
             .map(|class| (class.name.clone(), class.contract()))
             .collect();
         let citations = load_citations(root, &nodes);
+        let decisions_rested_on = load_decisions_rested_on(root, &nodes);
         // A declared table that does not parse is a startup failure and not a quiet empty
         // map: a corpus that wrote a name down meant to be able to use it, and a name that
         // silently resolves to nothing answers a question about one corpus fewer without
@@ -476,6 +484,7 @@ impl ServerState {
             ontology,
             reviews: Default::default(),
             citations,
+            decisions_rested_on,
             corpus_aliases,
             graph,
             graph_across,
@@ -789,6 +798,34 @@ fn load_citations(root: &Path, nodes: &[Node]) -> std::collections::HashMap<Stri
                 .map(|(rel, _)| rel.clone())
                 .collect();
             (n.id.clone(), cited)
+        })
+        .collect()
+}
+
+/// Which decision records each node rests on, by record id.
+///
+/// [`crate::cmd::lint::checks::rests_on_a_decision`] is the function `verified-unsourced`
+/// passes a node on, so a node that check passes on a record alone is the node served here with
+/// that record named (#2387). A node resting on none has an empty list, not an absent key.
+fn load_decisions_rested_on(
+    root: &Path,
+    nodes: &[Node],
+) -> std::collections::HashMap<String, Vec<String>> {
+    let corpus_dir = crate::paths::yidam_corpus_dir(root);
+    let records = crate::corpus::load_decisions(root, &crate::paths::yidam_decisions_dir(root));
+    let held = crate::corpus::DecisionIndex::build(&records);
+    let classes = crate::corpus::read_classes(&corpus_dir);
+    let universal = crate::universal::Universal::load(root);
+    let quotations = crate::cmd::lint::quotations::Declared::new(&classes, &universal);
+    nodes
+        .iter()
+        .filter(|n| n.is_local())
+        .map(|n| {
+            let path = corpus_dir.join(format!("{}.yml", n.id));
+            let rel = crate::paths::slash(path.strip_prefix(root).unwrap_or(&path));
+            let node = crate::corpus::Node::parse(path, rel, n.content.clone());
+            let rests = crate::cmd::lint::checks::rests_on_a_decision(&node, &quotations, &held);
+            (n.id.clone(), rests)
         })
         .collect()
 }
@@ -1647,6 +1684,7 @@ mod tests {
             ontology,
             reviews: Default::default(),
             citations: Default::default(),
+            decisions_rested_on: Default::default(),
             // Nothing declared, which is every corpus that has not written an
             // `[index.remote.corpora]` table — and the state `unknown_corpus` reports
             // against.

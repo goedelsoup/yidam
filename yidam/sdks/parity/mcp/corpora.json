@@ -55,6 +55,15 @@
         "act": false,
         "sources": true
       }
+    },
+    "corpus-decided": {
+      "why": "One `[verified]` claim that rests on a decision record and on no catalog entry (RFC-0091, contract 0.60.0, #2387). It exists because `corpus/` holds no decision record, so `claims[].decisions` is `[]` on every claim there and a server that never computed it passes every case beside this one. The node `walk-limit` names the record `walk-depth` as an edge's `source:`, by its `id:` and not by the file stem `0007-walk-depth`, so a server that matched the stem alone answers `[]`. `sources` is `[]` on the same claim, because a record is not a citation (RFC-0091 §4): a server that folded the record into `sources` fails the case that holds the two apart. It installs no dependency and needs none.",
+      "capabilities": {
+        "ontology": true,
+        "dependencies": false,
+        "act": false,
+        "sources": false
+      }
     }
   }
 }

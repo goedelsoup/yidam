@@ -519,7 +519,8 @@ call reachable under the profile. The handshake says which vocabulary is live, a
 **`claims` returns assertions; every other tool returns documents.** A node is 2–10 sentences by
 the model's own rule. Asking `get_node` what a corpus takes as verified pays node-sized tokens for
 a claim-sized answer. It also leaves you reading the tags out of prose. `claims` gives you the
-statement and its standing, and `sources` names the catalog entries its node cites. It serves the
+statement and its standing. `sources` names the catalog entries its node cites, and `decisions`
+names the decision records it rests on. It serves the
 tag or serves nothing — an untagged sentence is prose, and prose is what `get_node` is for.
 
 **`check_citation` is the one that cannot be answered by reading.** `retrieve` reaches a
@@ -954,7 +955,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.59.0",
+{"contract": "0.60.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
