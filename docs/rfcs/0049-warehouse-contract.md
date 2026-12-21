@@ -138,7 +138,7 @@ enforced where it can be:
 #### 2.5 Dates with a precision
 
 `lint` accepts `YYYY`, `YYYY-MM` and `YYYY-MM-DD`
-([`is_iso_date`](../../yidam/cli/src/corpus/value.rs#L303-L316)). A single `DATE` column would have to invent
+([`is_iso_date`](../../yidam/cli/src/corpus/value.rs#L304-L317)). A single `DATE` column would have to invent
 a day. So a `date` becomes the interval's first day plus its precision: `1893` is stored as
 `1893-01-01` and `year`. That is lossless, it sorts, and a query that cares can widen the
 bound. Feed rows from a source with full timestamps write `day`.

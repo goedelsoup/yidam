@@ -72,7 +72,7 @@ pub(crate) use source::*;
 /// the failure comes back with it, so [`crate::cmd::lint::checks::malformed_yaml`] can report the file and the rest of
 /// the report can stay quiet about it.
 ///
-/// **An empty document is not a failure.** `serde_yaml` reads no bytes at all as the absent
+/// **An empty document is not a failure.** `yidam_core::yaml` reads no bytes at all as the absent
 /// value, and a file with nothing in it has not contradicted anything — `missing-class` and
 /// its siblings already describe that file correctly. Keeping it out of scope is also what
 /// keeps `Overlay::read`'s unreadable-file-as-`""` out of scope, which is a different

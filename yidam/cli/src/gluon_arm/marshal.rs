@@ -447,7 +447,7 @@ fn signal_value(
 /// [`crate::computed::FORMAT_VERSION`].
 ///
 /// Built as a [`yidam_core::yaml::Value`] and serialized, rather than `write!` by line. The reader is
-/// `serde_yaml`, so the writer being anything else is two spellings of one format — and a signal
+/// `yidam_core::yaml`, so the writer being anything else is two spellings of one format — and a signal
 /// whose value is `a: b` or `#` or an empty string is a quoting question a `printf` gets wrong once
 /// and then in every committed file.
 ///
@@ -562,7 +562,7 @@ pub(crate) fn render(step: &str, script: &str, computed: &Computed) -> anyhow::R
     method.insert(Yaml::from("script"), Yaml::from(script));
 
     let mut root = Mapping::new();
-    // First, and by insertion order: `serde_yaml` preserves it, and `format_version` leading the
+    // First, and by insertion order: `yidam_core::yaml` preserves it, and `format_version` leading the
     // file is what `receipt.rs`'s own test asserts about the other record format this crate writes.
     root.insert(
         Yaml::from("format_version"),
@@ -831,7 +831,7 @@ mod tests {
     /// The whole point of having a writer in the binary that owns the reader: the two agree.
     ///
     /// Written to a real directory and read back by [`crate::computed::Signals::load`], because that
-    /// is the consumer. A test that parsed the YAML itself would assert that `serde_yaml` round-trips,
+    /// is the consumer. A test that parsed the YAML itself would assert that `yidam_core::yaml` round-trips,
     /// which nobody doubted — what was in doubt is whether this document is the one the embedder,
     /// `doctor` and `retrieve` can attach to a node.
     #[test]

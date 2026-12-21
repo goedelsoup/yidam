@@ -2,8 +2,8 @@
 //!
 //! Every `.ont.yml`, corpus node, receipt and frontmatter block goes through this module,
 //! in this crate and in the CLI. Nothing outside it names a YAML library, so the parser
-//! underneath can be replaced in one place (#991). `yaml_facade` in the CLI's gates holds
-//! that line.
+//! underneath was replaced in one place (#991), `serde_yaml_ng` by `serde-saphyr`, and the
+//! next can be too. `yaml_facade` in the CLI's gates holds that line.
 //!
 //! The tree is [`Value`], with [`Mapping`] and [`Number`]. Three properties are relied on
 //! and are why this is not `serde_json::Value`:
@@ -13,15 +13,12 @@
 //! - a number may be `.inf` or `.nan`, so a file holding one can be read and reported.
 //!
 //! [`Number`]'s text and the hashing of [`Value`] and [`Mapping`] follow `serde_yaml`
-//! (MIT OR Apache-2.0), which every stored file was written with.
+//! (MIT OR Apache-2.0), which every stored file was written with before #991.
 
 mod backend;
-#[cfg(test)]
-mod backend_saphyr;
+mod convert;
 pub mod mapping;
 mod number;
-#[cfg(test)]
-mod parser_comparison;
 #[cfg(test)]
 mod tests;
 mod value;
@@ -99,7 +96,8 @@ where
 ///
 /// The stream ends at the first document that does not read: that `Err` is the last item.
 /// What follows a broken document cannot be trusted, so it is not offered. Empty text is
-/// one document, null, as it is for [`from_str`].
+/// one document, null, as it is for [`from_str`]. A document that is only null between
+/// others (`---` followed by `---`) is not yielded.
 pub fn documents(text: &str) -> impl Iterator<Item = Result<Value, Error>> + '_ {
     let mut failed = false;
     backend::documents(text).map_while(move |document| {
@@ -114,7 +112,7 @@ pub fn documents(text: &str) -> impl Iterator<Item = Result<Value, Error>> + '_ 
 /// Why YAML could not be read or written.
 ///
 /// It prints as the parser's own message, position included when there is one:
-/// `did not find expected key at line 2 column 8`.
+/// `unclosed quote at line 2, column 8`.
 pub struct Error {
     inner: backend::Error,
 }

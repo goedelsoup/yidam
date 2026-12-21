@@ -16,11 +16,10 @@ path = "src/main.rs"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
-# Aliased for the reason `cli/Cargo.toml` gives at length: the original is archived and
-# published as `0.9.34+deprecated`, and the fork is byte-identical across the parse path.
-# The harness reads the same `.yml` the CLI does, so the two must not resolve to different
-# parsers.
-serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
+# YAML through `yidam-core`'s facade, so the harness reads a `.yml` with the parser and the
+# options the CLI reads it with (#991). It declared `serde_yaml_ng` itself before, and the
+# two had to be kept on one parser by hand.
+yidam-core = { path = "../../../sdks/rust" }
 serde_json = "1"
 walkdir = "2"
 tempfile = "3"

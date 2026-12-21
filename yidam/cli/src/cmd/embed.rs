@@ -657,7 +657,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
     let universal = crate::universal::Universal::load(&root);
     // One read of the corpus, where this loop used to be the sixth place with its own copy
     // of read-then-`yidam_core::yaml::from_str` (#925). A malformed file is still skipped with a
-    // warning: `Node::malformed` carries the same `serde_yaml` message this printed.
+    // warning: `Node::malformed` carries the same parser message this printed.
     let read = crate::corpus::Corpus::open(&root);
     let instances = read.nodes();
     // Read before the empty check below, so a repository that holds nothing of its own and

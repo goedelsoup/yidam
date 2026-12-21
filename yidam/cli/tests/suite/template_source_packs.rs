@@ -348,7 +348,7 @@ fn one_doi_reaches_the_full_text_and_catalog_fetch_records_it() {
     let entry = std::fs::read_to_string(root.join(format!(".yidam/catalog/{slug}.md"))).unwrap();
     for want in [
         "type: paper",
-        "date: 2019-09-16",
+        "date: \"2019-09-16\"",
         "    value: doi:10.1167/tvst.8.5.14",
         "    value: europepmc:10.1167/tvst.8.5.14",
         "    value: pmc:PMC6753881",

@@ -52,31 +52,18 @@ serde_json = "1"
 # `Mapping`, `Number`) and is the only code that names the crates below; the `yaml_facade`
 # gate in `yidam/cli/tests/gates` fails anything else that does.
 #
-# `serde_yaml_ng` is the parser and emitter underneath, and #991 replaces it. It is the
-# maintained fork of dtolnay's archived `serde_yaml`, with a parse path identical to
-# `0.9.34`. `yidam/sdks/parity/README.md` pins this parser's scalar resolution as the Rust
-# side of a three-language contract: given `010` it answers `"010"` where PyYAML answers
-# `8`, and the fixtures in `../parity/fixtures` are written against that. The scanner under
-# it, `unsafe-libyaml`, is archived too, and `deny.toml` carries a dated ignore for it. The
-# safe-Rust replacement, `serde-saphyr`, has no tree type of its own. Owning the tree here
-# is what makes that switch a change to `src/yaml/backend.rs` and not to every call site.
-serde_yaml_ng = "0.10"
+# `serde-saphyr` is the parser and emitter underneath (#991): safe Rust over the
+# `granit-parser` scanner. It replaced `serde_yaml_ng`, whose scanner `unsafe-libyaml` is
+# c2rust-transpiled libyaml, archived since 2024-03 (RUSTSEC-2024-0449). It has no tree type of
+# its own; `src/yaml/convert.rs` converts to and from the owned one. Pinned exactly because the
+# option set in `src/yaml/backend.rs` was measured against this release (2.1.0 is yanked, and
+# 3.0.0 was a release candidate), and a minor release of a parser can move a scalar.
+serde-saphyr = "=2.2.0"
 # What the owned tree is built from: an insertion-ordered map for `Mapping`, and the integer
-# and float formatters `Number` prints with. All three were already in this lockfile, under
-# `serde_yaml_ng` and `serde_json`, so they add no package.
+# and float formatters `Number` prints with.
 indexmap = "2"
 itoa = "1"
 ryu = "1"
-
-[dev-dependencies]
-# The parser #991 moves to, present for tests only. `src/yaml/backend_saphyr.rs` reads through it
-# with the option set that measured no difference over this repository's tracked YAML, and
-# `src/yaml/parser_comparison.rs` holds that comparison as a gate: every tracked document, read
-# by both backends, is the same tree or is refused by both. It is not in the shipped build, so
-# the parser a consumer gets is still `serde_yaml_ng`. Pinned exactly because the measurement
-# is of this release (2.1.0 is yanked, and 3.0.0 is still a release candidate), and change 4
-# of #991 moves it to `[dependencies]` when the backend switches.
-serde-saphyr = "=2.2.0"
 
 # Dependencies carry no debug info, for the link-count reason `yidam/cli/Cargo.toml` gives.
 # The `build_profile` gate exempted this manifest while it sat in the vendored prelude; it
