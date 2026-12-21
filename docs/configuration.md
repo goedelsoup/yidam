@@ -825,13 +825,15 @@ A node's locator is `<public_base>/node/<class>/<name>`, after
 [RFC-0032](rfcs/0032-reference-grammar.md) §4.2. It is the link a stranger can follow. A
 `yidam://` identifier cannot be followed, so it is never put where a link is expected.
 
-One reader uses it today. `serve --mcp --profile openai` renders every `url` from it, and refuses
+Two readers use it. `serve --mcp --profile openai` renders every `url` from it, and refuses
 to start without one. `--public-base <url>` names a base for one run instead, and overrides this
 key. A tunnel or `http://localhost:8787` is accepted. The refusal is about a missing base, not a
 private one. See [the profile](mcp-server.md#as-two-tools-for-chatgpt-deep-research).
 
 It belongs to the corpus and not to `[serve]`, because a server is not its only reader. The RDF
-export will render its subjects under it too (#2290).
+export renders the corpus's own nodes as `<public_base>/node/<class>/<name>` under it, and as
+`urn:yidam:` names without one. A dependency's node keeps its `urn:yidam:` name either way, because
+the lock records no base for it. `--public-base` does not apply to `export`.
 
 ### `[serve] act`
 

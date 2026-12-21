@@ -158,12 +158,34 @@ struct RdfInstance {
 /// than a second assembly from parts, which is the distinction RFC-0032 §4.6 is about: one
 /// renderer, and a scheme swap on its output.
 ///
-/// **A URN and not a locator, yet.** RFC-0032 §4.2 says a subject uses the locator where a base is
-/// declared and a `urn:` form where none is. A corpus can now declare one, as a top-level
-/// `public_base` (RFC-0027 §5), and [`yidam_core::uri::render_locator`] renders the locator.
-/// Reading it here is RFC-0032's change rather than RFC-0027's, and is #2290.
-fn instance_iri(corpus: &str, id: &str) -> String {
-    urn_of(&reference_for(corpus, id))
+/// **A locator where the corpus declares a base, a URN where it does not.** RFC-0032 §4.2: a
+/// subject is what a stranger reads, so under a top-level `public_base` (RFC-0027 §5) it is
+/// `<base>/node/<class>/<name>`, built by [`yidam_core::uri::render_locator`] and not assembled
+/// here (#2290). Without one it is the URN, unchanged.
+///
+/// **Only a node this corpus owns is placed under its base.** A locator under a base asserts that
+/// the base's publisher serves the node. A dependency's node, and a catalog entry, are not the
+/// host's to assert: the lock records no base for a dependency (RFC-0027 §5), and the host's
+/// would be false. Both keep the URN, which names without placing (RFC-0032 §4.2 *Dependency
+/// subjects*). A link from a host node to one of them is therefore rendered exactly as it is
+/// without a base, so declaring `public_base` moves the host's own subjects and the edges between
+/// them together and never turns a foreign edge into a claim of ownership.
+fn instance_iri(corpus: &str, public_base: Option<&str>, id: &str) -> String {
+    let reference = reference_for(corpus, id);
+    match public_base {
+        Some(base) if is_owned_node(&reference) => {
+            yidam_core::uri::render_locator(base, &reference)
+        }
+        _ => urn_of(&reference),
+    }
+}
+
+/// Whether `reference` names a node inside this corpus: a node kind whose path does not leave it.
+/// [`reference_for`] keeps an escaping target (`../../tonpa/<pkg>/…`, which is how a link into a
+/// dependency reads) as a node with its `..` intact, so the segment is the test.
+fn is_owned_node(reference: &yidam_core::uri::Reference) -> bool {
+    reference.kind == yidam_core::uri::Kind::Node
+        && !reference.path.split('/').any(|segment| segment == "..")
 }
 
 /// A link target as a reference, which is not always a node.
@@ -289,7 +311,7 @@ fn property_local_name(relationship: &str) -> String {
     }
 }
 
-fn build_view(model: &DomainModel) -> Result<RdfView> {
+fn build_view(model: &DomainModel, public_base: Option<&str>) -> Result<RdfView> {
     let corpus = corpus_component(model)?;
     let nodes = corpus_nodes(model);
     let known: std::collections::HashSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
@@ -323,17 +345,17 @@ fn build_view(model: &DomainModel) -> Result<RdfView> {
                     // The IRI, not the id: `build_graph` and the JSON-LD renderer both read
                     // this and neither can see the package name, so re-deriving it there would
                     // mean two more places that build an identifier.
-                    unresolved.insert(instance_iri(&corpus, target), ());
+                    unresolved.insert(instance_iri(&corpus, public_base, target), ());
                 }
                 let prop = property_local_name(relationship);
                 if prop != "linksTo" {
                     relationships.insert(prop.clone(), ());
                 }
-                (instance_iri(&corpus, target), prop)
+                (instance_iri(&corpus, public_base, target), prop)
             })
             .collect();
         instances.push(RdfInstance {
-            iri: instance_iri(&corpus, &node.id),
+            iri: instance_iri(&corpus, public_base, &node.id),
             class: node.class.clone(),
             label: node.label.clone(),
             description: node.description.clone(),
@@ -551,8 +573,8 @@ fn build_graph(view: &RdfView) -> Result<Graph> {
 /// PREFIX yidam: <https://yidam.dev/ontology#>
 /// SELECT ?node ?label WHERE { ?node a yidam:concept ; rdfs:label ?label . }
 /// ```
-pub(crate) fn render_rdf_turtle(model: &DomainModel) -> Result<String> {
-    let graph = build_graph(&build_view(model)?)?;
+pub(crate) fn render_rdf_turtle(model: &DomainModel, public_base: Option<&str>) -> Result<String> {
+    let graph = build_graph(&build_view(model, public_base)?)?;
     let mut serializer = oxttl::TurtleSerializer::new()
         .with_prefix("yidam", YIDAM_NS)?
         .with_prefix("owl", OWL_NS)?
@@ -583,8 +605,8 @@ pub(crate) fn render_rdf_turtle(model: &DomainModel) -> Result<String> {
 
 /// Serialize the corpus as JSON-LD (a `@graph` document with a `@context`
 /// mapping the same vocabulary the Turtle output uses).
-pub(crate) fn render_rdf_jsonld(model: &DomainModel) -> Result<String> {
-    let view = build_view(model)?;
+pub(crate) fn render_rdf_jsonld(model: &DomainModel, public_base: Option<&str>) -> Result<String> {
+    let view = build_view(model, public_base)?;
 
     let mut graph = vec![json!({
         "@id": view.dataset_iri,
@@ -781,7 +803,7 @@ mod tests {
     /// `the_scheme_guard_catches_the_form_it_replaced`.
     #[test]
     fn no_emitted_iri_is_in_an_unresolvable_scheme() {
-        let ttl = render_rdf_turtle(&test_model()).unwrap();
+        let ttl = render_rdf_turtle(&test_model(), None).unwrap();
         for iri in iris_of(&ttl, false) {
             let scheme = iri.split(':').next().unwrap_or_default();
             assert!(
@@ -793,7 +815,7 @@ mod tests {
         // And the same over JSON-LD, whose `@id`s are the same identifiers through a second
         // serializer. Both consume one `RdfView`, and a guard reading only one of them would
         // pass while the other drifted — which is the whole reason that intermediate exists.
-        let jsonld = render_rdf_jsonld(&test_model()).unwrap();
+        let jsonld = render_rdf_jsonld(&test_model(), None).unwrap();
         let doc: serde_json::Value = serde_json::from_str(&jsonld).unwrap();
         // An `@id` may be a *compact* IRI — `yidam:concept` — which is a CURIE resolved through
         // `@context`, not a scheme. The first draft of this guard read `yidam:concept` as scheme
@@ -850,7 +872,7 @@ mod tests {
     /// minted.
     #[test]
     fn every_minted_iri_is_owned_or_a_urn() {
-        let ttl = render_rdf_turtle(&test_model()).unwrap();
+        let ttl = render_rdf_turtle(&test_model(), None).unwrap();
         let mut checked = 0usize;
         for iri in iris_of(&ttl, true) {
             if FOREIGN_NS.iter().any(|ns| iri.starts_with(ns)) {
@@ -884,7 +906,7 @@ mod tests {
     /// that. Parsing can.
     #[test]
     fn every_minted_subject_is_a_conforming_reference() {
-        let ttl = render_rdf_turtle(&test_model()).unwrap();
+        let ttl = render_rdf_turtle(&test_model(), None).unwrap();
         let mut checked = 0usize;
         for iri in iris_of(&ttl, true) {
             let Some(rest) = iri.strip_prefix("urn:yidam:") else {
@@ -943,7 +965,8 @@ mod tests {
         let mut model = test_model();
         model.provenance.genesis_hash = None;
         model.provenance.corpus_id = None;
-        let err = render_rdf_turtle(&model).expect_err("an unidentifiable corpus must not export");
+        let err =
+            render_rdf_turtle(&model, None).expect_err("an unidentifiable corpus must not export");
         let message = err.to_string();
         assert!(
             message.contains("genesis commit"),
@@ -952,7 +975,7 @@ mod tests {
         // Every other format is unaffected — RDF is the one whose output is meant to be merged
         // with other people's data, which is why it is the one that cannot guess.
         assert!(
-            render_rdf_jsonld(&model).is_err(),
+            render_rdf_jsonld(&model, None).is_err(),
             "both serializers refuse, since both consume one view"
         );
     }
@@ -986,7 +1009,7 @@ mod tests {
     /// the triples SPARQL "all nodes of class concept" would match.
     #[test]
     fn turtle_round_trips_through_oxttl_parser() {
-        let ttl = render_rdf_turtle(&test_model()).unwrap();
+        let ttl = render_rdf_turtle(&test_model(), None).unwrap();
         let triples: Vec<_> = oxttl::TurtleParser::new()
             .for_reader(ttl.as_bytes())
             .collect::<Result<Vec<_>, _>>()
@@ -1017,7 +1040,7 @@ mod tests {
 
     #[test]
     fn turtle_has_ontology_header_and_provenance() {
-        let ttl = render_rdf_turtle(&test_model()).unwrap();
+        let ttl = render_rdf_turtle(&test_model(), None).unwrap();
         assert!(ttl.contains("owl:Ontology"));
         assert!(ttl.contains("test-domain"));
         assert!(ttl.contains("abc1234"));
@@ -1034,10 +1057,10 @@ mod tests {
     #[test]
     fn turtle_is_byte_identical_across_renders() {
         let model = test_model();
-        let first = render_rdf_turtle(&model).unwrap();
+        let first = render_rdf_turtle(&model, None).unwrap();
         for _ in 0..8 {
             assert_eq!(
-                render_rdf_turtle(&model).unwrap(),
+                render_rdf_turtle(&model, None).unwrap(),
                 first,
                 "the same corpus must export the same Turtle"
             );
@@ -1049,7 +1072,7 @@ mod tests {
         // Parse rather than substring-match: oxttl folds a subject's
         // triples into one `;`-separated block, so the exact line a
         // triple lands on depends on its neighbours.
-        let ttl = render_rdf_turtle(&test_model()).unwrap();
+        let ttl = render_rdf_turtle(&test_model(), None).unwrap();
         let triples: Vec<_> = oxttl::TurtleParser::new()
             .for_reader(ttl.as_bytes())
             .collect::<Result<Vec<_>, _>>()
@@ -1063,7 +1086,7 @@ mod tests {
 
     #[test]
     fn jsonld_is_valid_json_with_context_and_graph() {
-        let jsonld = render_rdf_jsonld(&test_model()).unwrap();
+        let jsonld = render_rdf_jsonld(&test_model(), None).unwrap();
         let doc: serde_json::Value = serde_json::from_str(&jsonld).unwrap();
         assert_eq!(doc["@context"]["yidam"], YIDAM_NS);
         let graph = doc["@graph"].as_array().unwrap();
@@ -1106,8 +1129,8 @@ mod tests {
             let m = model_with(
                 "class: concept\nfoundational_type:\n  ontology: ufo\n  type: relator\n  iri: https://purl.org/nemo/gufo#Relator\n",
             );
-            let ttl = render_rdf_turtle(&m).unwrap();
-            let jsonld = render_rdf_jsonld(&m).unwrap();
+            let ttl = render_rdf_turtle(&m, None).unwrap();
+            let jsonld = render_rdf_jsonld(&m, None).unwrap();
             for (name, out) in [("turtle", &ttl), ("json-ld", &jsonld)] {
                 assert!(
                     out.contains("https://purl.org/nemo/gufo#Relator"),
@@ -1126,7 +1149,7 @@ mod tests {
             let m = model_with(
                 "class: concept\nfoundational_type:\n  ontology: bfo\n  type: continuant\n",
             );
-            let ttl = render_rdf_turtle(&m).unwrap();
+            let ttl = render_rdf_turtle(&m, None).unwrap();
             assert!(ttl.contains("continuant"), "the type must reach the graph");
             assert!(ttl.contains("foundationalOntology"), "so must the ontology");
             assert!(
@@ -1139,7 +1162,7 @@ mod tests {
         fn a_ufo_alignment_exports_which_no_bfo_anchor_ever_could() {
             let m =
                 model_with("class: concept\nfoundational_type:\n  ontology: ufo\n  type: kind\n");
-            assert!(render_rdf_turtle(&m).unwrap().contains("\"ufo\""));
+            assert!(render_rdf_turtle(&m, None).unwrap().contains("\"ufo\""));
         }
 
         #[test]
@@ -1149,7 +1172,7 @@ mod tests {
             let m = model_with(
                 "class: concept\nbfo_anchor: http://purl.obolibrary.org/obo/BFO_0000002\n",
             );
-            let ttl = render_rdf_turtle(&m).unwrap();
+            let ttl = render_rdf_turtle(&m, None).unwrap();
             assert!(ttl.contains("skos:exactMatch") || ttl.contains("exactMatch"));
             assert!(ttl.contains("BFO_0000002"));
         }
@@ -1159,7 +1182,7 @@ mod tests {
             let m = model_with(
                 "class: concept\nbfo_anchor: http://purl.obolibrary.org/obo/BFO_0000001\nfoundational_type:\n  ontology: bfo\n  type: continuant\n  iri: http://purl.obolibrary.org/obo/BFO_0000002\n",
             );
-            let ttl = render_rdf_turtle(&m).unwrap();
+            let ttl = render_rdf_turtle(&m, None).unwrap();
             assert!(
                 ttl.contains("BFO_0000002"),
                 "the declared field is the answer"
@@ -1173,7 +1196,7 @@ mod tests {
         #[test]
         fn a_class_with_no_alignment_emits_none_of_it() {
             let m = model_with("class: concept\n");
-            let ttl = render_rdf_turtle(&m).unwrap();
+            let ttl = render_rdf_turtle(&m, None).unwrap();
             assert!(!ttl.contains("foundational"));
             assert!(!ttl.contains("exactMatch"));
         }
@@ -1191,7 +1214,7 @@ mod tests {
             },
             ..crate::model::nested_fixture::model()
         };
-        let ttl = render_rdf_turtle(&model).unwrap();
+        let ttl = render_rdf_turtle(&model, None).unwrap();
         let triples: Vec<_> = oxttl::TurtleParser::new()
             .for_reader(ttl.as_bytes())
             .collect::<Result<Vec<_>, _>>()
@@ -1295,7 +1318,7 @@ mod tests {
 
         #[test]
         fn turtle_writes_alt_and_hidden_labels_on_a_node_and_a_class() {
-            let ttl = render_rdf_turtle(&model()).unwrap();
+            let ttl = render_rdf_turtle(&model(), None).unwrap();
             let class = format!("{YIDAM_NS}concept");
             assert_eq!(
                 literals(&ttl, NODE, "altLabel"),
@@ -1311,7 +1334,7 @@ mod tests {
         #[test]
         fn json_ld_writes_alt_and_hidden_labels_on_a_node_and_a_class() {
             let doc: serde_json::Value =
-                serde_json::from_str(&render_rdf_jsonld(&model()).unwrap()).unwrap();
+                serde_json::from_str(&render_rdf_jsonld(&model(), None).unwrap()).unwrap();
             let node = object(&doc, NODE);
             assert_eq!(
                 strs(&node["skos:altLabel"]),
@@ -1326,9 +1349,9 @@ mod tests {
         #[test]
         fn the_two_serialisations_carry_the_same_aliases() {
             let m = model();
-            let ttl = render_rdf_turtle(&m).unwrap();
+            let ttl = render_rdf_turtle(&m, None).unwrap();
             let doc: serde_json::Value =
-                serde_json::from_str(&render_rdf_jsonld(&m).unwrap()).unwrap();
+                serde_json::from_str(&render_rdf_jsonld(&m, None).unwrap()).unwrap();
             for (subject, id) in [
                 (NODE.to_string(), NODE),
                 (format!("{YIDAM_NS}concept"), "yidam:concept"),
@@ -1343,7 +1366,7 @@ mod tests {
 
         #[test]
         fn a_class_alias_is_not_inherited_by_its_instances() {
-            let ttl = render_rdf_turtle(&model()).unwrap();
+            let ttl = render_rdf_turtle(&model(), None).unwrap();
             let beta = "urn:yidam:abcdef012345/node/concept/beta";
             // `ticker` is read from a node's own properties, so beta has none; the class's
             // `Notion` and `Idea` are the class's alone.
@@ -1357,14 +1380,126 @@ mod tests {
         fn a_corpus_with_no_aliases_exports_neither_predicate() {
             let m = test_model();
             for out in [
-                render_rdf_turtle(&m).unwrap(),
-                render_rdf_jsonld(&m).unwrap(),
+                render_rdf_turtle(&m, None).unwrap(),
+                render_rdf_jsonld(&m, None).unwrap(),
             ] {
                 assert!(
                     !out.contains("altLabel") && !out.contains("hiddenLabel"),
                     "{out}"
                 );
             }
+        }
+    }
+
+    /// #2290 / RFC-0032 §4.2: `public_base` is what turns a subject into a locator.
+    mod locator {
+        use super::*;
+
+        const BASE: &str = "https://corpus.example.org";
+
+        fn subjects(ttl: &str) -> std::collections::BTreeSet<String> {
+            oxttl::TurtleParser::new()
+                .for_reader(ttl.as_bytes())
+                .map(|t| t.expect("valid Turtle").subject.to_string())
+                .filter_map(|s| Some(s.strip_prefix('<')?.strip_suffix('>')?.to_string()))
+                .collect()
+        }
+
+        /// `test_model` plus a node linking into a dependency and into the catalog.
+        fn model_with_foreign_links() -> DomainModel {
+            let mut model = test_model();
+            model.instances.push(InstanceFile::new(
+                "concept/delta.yml",
+                b"class: concept\nlabel: Delta\nlinks:\n\
+                  \x20 - target: ../../tonpa/dep/corpus/concept/x.yml\n\
+                  \x20 - target: ../../catalog/entry.md\n\
+                  \x20 - target: gamma.yml\n"
+                    .to_vec(),
+            ));
+            model
+        }
+
+        /// A host's nodes are `<base>/node/<class>/<name>`, each one parsed back by the same
+        /// grammar that parses an identifier, and the edge between two of them follows.
+        #[test]
+        fn a_declared_base_renders_host_subjects_as_locators() {
+            let ttl = render_rdf_turtle(&test_model(), Some(BASE)).unwrap();
+            let host: Vec<String> = subjects(&ttl)
+                .into_iter()
+                .filter(|s| s.contains("/node/"))
+                .collect();
+            assert!(host.iter().all(|s| s.starts_with(BASE)), "{ttl}");
+            assert!(
+                host.contains(&format!("{BASE}/node/concept/alpha")),
+                "{ttl}"
+            );
+            for s in &host {
+                let path = s.strip_prefix(BASE).unwrap().trim_start_matches('/');
+                let r = yidam_core::uri::parse_reference(path).expect("parses as a reference");
+                assert_eq!(r.kind, yidam_core::uri::Kind::Node);
+                assert_eq!(yidam_core::uri::render_locator(BASE, &r), *s);
+            }
+            assert!(
+                ttl.contains(&format!("<{BASE}/node/concept/gamma>")),
+                "alpha's edge to gamma follows the subject: {ttl}"
+            );
+            assert!(!ttl.contains("urn:yidam:abcdef012345/node/"), "{ttl}");
+        }
+
+        /// The base reaches JSON-LD too, and a trailing `/` is not doubled.
+        #[test]
+        fn a_declared_base_reaches_jsonld() {
+            let jsonld =
+                render_rdf_jsonld(&test_model(), Some("https://corpus.example.org/")).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&jsonld).unwrap();
+            assert!(
+                v["@graph"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|o| o["@id"] == format!("{BASE}/node/concept/alpha")),
+                "{jsonld}"
+            );
+            assert!(!jsonld.contains("//node/"), "{jsonld}");
+        }
+
+        /// Without a base nothing is a locator, and the corpus's own dataset subject — which is
+        /// not a node and has no path under a base — stays a URN under one.
+        #[test]
+        fn no_base_is_the_urn_form_and_the_dataset_stays_a_urn() {
+            let plain = render_rdf_turtle(&test_model(), None).unwrap();
+            assert!(!plain.contains("https://corpus.example.org"), "{plain}");
+            assert!(
+                subjects(&plain).contains("urn:yidam:abcdef012345/node/concept/alpha"),
+                "{plain}"
+            );
+            let based = render_rdf_turtle(&test_model(), Some(BASE)).unwrap();
+            assert!(
+                subjects(&based).contains("urn:yidam:abcdef012345"),
+                "{based}"
+            );
+        }
+
+        /// A dependency's node and a catalog entry are not the host's to place under its base:
+        /// each renders as it does without one, and the host's own edges move.
+        #[test]
+        fn a_dependency_or_catalog_target_keeps_its_urn() {
+            let model = model_with_foreign_links();
+            let plain = render_rdf_turtle(&model, None).unwrap();
+            let based = render_rdf_turtle(&model, Some(BASE)).unwrap();
+            let foreign = |ttl: &str| -> std::collections::BTreeSet<String> {
+                subjects(ttl)
+                    .into_iter()
+                    .filter(|s| s.contains("tonpa") || s.contains("catalog"))
+                    .collect()
+            };
+            assert_eq!(foreign(&plain).len(), 2, "{plain}");
+            assert_eq!(foreign(&plain), foreign(&based), "{based}");
+            assert!(foreign(&based).iter().all(|s| s.starts_with("urn:yidam:")));
+            assert!(
+                based.contains(&format!("<{BASE}/node/concept/delta>")),
+                "{based}"
+            );
         }
     }
 }

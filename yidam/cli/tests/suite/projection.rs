@@ -117,6 +117,40 @@ fn the_rdf_export_names_the_corpus_by_its_declared_id() {
     );
 }
 
+/// #2290: a corpus that declares `public_base` exports locators; one that declares a base which
+/// is not a URL is refused rather than exported under URNs it did not ask for.
+#[test]
+fn the_rdf_export_reads_public_base_from_the_config() {
+    let example = projected();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("corpus.ttl");
+    let config = example.path().join(".yidam/config.toml");
+    let before = std::fs::read_to_string(&config).unwrap_or_default();
+    let export = || example.run(&["export", "--format", "rdf", "--out", file.to_str().unwrap()]);
+
+    std::fs::write(
+        &config,
+        format!("public_base = \"https://corpus.example.org/\"\n{before}"),
+    )
+    .unwrap();
+    let (_, err, code) = export();
+    assert_eq!(code, 0, "{err}");
+    let ttl = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        ttl.contains("<https://corpus.example.org/node/"),
+        "{ttl:.800}"
+    );
+    assert!(
+        !ttl.contains(&format!("urn:yidam:{ID}/node/")),
+        "{ttl:.800}"
+    );
+
+    std::fs::write(&config, format!("public_base = \"not a url\"\n{before}")).unwrap();
+    let (_, err, code) = export();
+    assert_ne!(code, 0, "a base that is not a URL exported anyway");
+    assert!(err.contains("public base"), "{err}");
+}
+
 /// `vault push --commit` commits where it runs and `YIDAM_ROOT` is a reader's default, so the
 /// variable naming a different corpus is refused rather than passed over: the same push
 /// without `--commit` would pack the corpus it names (RFC-0064 §7).

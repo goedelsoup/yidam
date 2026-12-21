@@ -53,12 +53,12 @@ address, and RFC-0005 declares the scheme normative without mentioning dependenc
 
 ### 2 — The RDF export mints subjects in a scheme nothing can dereference
 
-[`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L165) types every instance at
-`yidam://corpus/<class>/<name>` and [`dataset_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L355)
+[`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173) types every instance at
+`yidam://corpus/<class>/<name>` and [`dataset_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L377)
 names the dataset with a bare authority. No RDF consumer can follow either, and two corpora
 holding `concept/foo` mint the same subject. The export already knows the distinction it is
 failing to apply: *"gets it as a literal rather than a parse failure"*
-([`export_rdf.rs:471-476`](../../yidam/cli/src/cmd/export_rdf.rs#L471-L476)) — the export tests a
+([`export_rdf.rs:493-498`](../../yidam/cli/src/cmd/export_rdf.rs#L493-L498)) — the export tests a
 foreign alignment IRI for a scheme it can dereference and demotes it to a literal when it fails.
 It applies that test to other people's IRIs and not to its own.
 
@@ -108,9 +108,9 @@ authoritative for terms this project minted.
 >   `manifest.yml` now carries `genesis_hash`, additively, with absence meaning
 >   unidentified and never a placeholder — see §4.5.
 >
-> Two things this deliberately did **not** do. §4.2's locator branch is not implemented: it needs a
-> corpus to declare a base, `public_base` is RFC-0027's and unshipped, and a branch nothing can
-> reach is the surface-with-no-consumer shape. And the namespace is owned but does not yet serve a
+> Two things this deliberately did **not** do. §4.2's locator branch was not implemented: it needs a
+> corpus to declare a base, `public_base` was RFC-0027's and unshipped, and a branch nothing can
+> reach is the surface-with-no-consumer shape. (Implemented since: #2290, §4.2.) And the namespace is owned but does not yet serve a
 > document — the docs site is versioned, so a page describing these terms reaches `/yidam/main/…`
 > on merge and this path at the next `cli/v*` tag. The guard asserts **ownership**, not resolution,
 > because a check keyed on an artifact that does not exist yet goes red the day it lands.
@@ -134,7 +134,7 @@ relative path, which is a *fifth* convention, and unrelated to any of the above.
 | `.yidam/corpus/class/name.yml` | tolerated by [`find_node`](../../yidam/cli/src/cmd/serve/tools.rs#L659) | — | — |
 | `../other-class/thing.yml` | [`link_target`](../../yidam/cli/src/corpus/id.rs#L80) | — | — |
 | `yidam://corpus/class/name` | [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56) | — | — |
-| the same string as an RDF subject | [`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L165) | — | — |
+| the same string as an RDF subject | [`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173) | — | — |
 | `file:///…/class/name.yml` | [`path_to_uri`](../../yidam/cli/src/cmd/lsp.rs#L110) | n/a | — |
 | `/node/class/name` | [`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#L202-L203) | — | — |
 | a GraphML `node id` | `export_graphml.rs` | — | — |
@@ -229,6 +229,26 @@ corpus and an offline clone, none of which have a host. A locator must be follow
 - An RDF subject uses the locator where a base is declared and a `urn:yidam:` form where none is.
   It never uses a `yidam://` IRI, which is §2's defect.
 
+> **Amended 2026-12-21 (#2290): the export reads the base, and a dependency subject keeps its
+> URN.** `export --format rdf` renders each node of the corpus as `<public_base>/node/<class>/<name>`,
+> through `render_locator`, when `.yidam/config.toml` declares a top-level `public_base`. The
+> base is normalised as the openai profile normalises it, and a config that fails to load refuses
+> the export rather than quietly falling back to URNs. Without a base nothing changes. The
+> dataset subject, which names the corpus and not a node, stays `urn:yidam:<corpus>`.
+>
+> **Dependency subjects.** A locator under a base asserts that the base's publisher serves the
+> node. The host's base cannot assert that for a dependency's node, and the lock records no base
+> for a dependency (RFC-0027 §5), so there is nothing true to put there. A node that is not the
+> corpus's own — a link target that leaves the corpus into a dependency, and a catalog entry —
+> therefore keeps the form it has without a base, and a link from a host node to it is rendered
+> identically whether or not the host declares one. The edge is kept, which settles the open
+> question below in the direction it feared omission would lose: an RDF subject is not omitted
+> and counted as a search result is, because omitting it would drop an edge and not a row.
+> Declaring `public_base` moves the host's own subjects and the edges between them together; it
+> never turns a foreign edge into a claim of ownership. When a lock carries a base per package,
+> a dependency subject can render under that base by the same branch; carrying one is the lock
+> format's change and is not made here.
+
 ### 4.3 — A revision is a pin, not identity
 
 `x` and `x@abc` denote the same node in two states, and the resolver reports which it returned.
@@ -300,7 +320,7 @@ Guessing would either invent a conflict on every bundle built before the field o
 `yidam_core::uri` parses and renders the grammar and becomes the only place an identifier is
 built or split. It retires [`find_node`](../../yidam/cli/src/cmd/serve/tools.rs#L659)'s three
 tolerated spellings, [`qualified_id`](../../yidam/cli/src/model.rs#L810),
-[`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L165),
+[`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173),
 [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56)'s prefix chain and
 [`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#L202-L203)'s route builder. It lands on the
 parity surface, so Rust, TypeScript and Python must agree — three implementations and one shared
@@ -322,7 +342,7 @@ about:
 
 The third, because the repository already does exactly this one layer out:
 *"gets it as a literal rather than a parse failure"*
-([`export_rdf.rs:471-476`](../../yidam/cli/src/cmd/export_rdf.rs#L471-L476)) — the export tests a foreign alignment IRI for
+([`export_rdf.rs:493-498`](../../yidam/cli/src/cmd/export_rdf.rs#L493-L498)) — the export tests a foreign alignment IRI for
 a scheme it can dereference and demotes it to a literal when it fails. §2's complaint is that it
 applies that test to other people's IRIs and not to its own. Reporting conformance on our own
 identifiers is that same test, turned inward — which makes this amendment continuous with the
@@ -501,9 +521,9 @@ generalised; §2's namespace fix is independent and can land beside it.
   server's transitional courtesy, it does not. Sharpened by #779: the question only arises for the
   three URIs that *have* a mapping, because the other two turn out to address things the grammar
   does not name.
-- **What does the locator do for a dependency node whose corpus declares no base?** RFC-0027 §5
-  chose to omit and count the omission. That is right for a search result and possibly wrong for
-  an RDF subject, where omitting the node loses an edge rather than a row.
+- ~~**What does the locator do for a dependency node whose corpus declares no base?**~~ Decided
+  in §4.2 (#2290). Omit-and-count stays right for a search result; an RDF subject keeps its
+  `urn:yidam:` form, so the edge survives.
 - **Is `crate` the right kind name?** It names a Rust crate today and the compute layer is
   `crates/` and `packages/`. A kind that means *the code beside this corpus* may want a name that
   is not one language's.

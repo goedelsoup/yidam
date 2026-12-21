@@ -171,7 +171,7 @@ pub(crate) fn names_sentence(names: &[String]) -> String {
 }
 
 /// The base as an absolute `http` or `https` URL with no trailing `/`, or why it is not one.
-fn normalise_base(base: &str) -> Result<String> {
+pub(crate) fn normalise_base(base: &str) -> Result<String> {
     let trimmed = base.trim().trim_end_matches('/');
     let host = trimmed
         .strip_prefix("https://")

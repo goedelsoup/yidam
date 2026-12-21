@@ -505,7 +505,8 @@ It belongs beside `tests/suite/mcp_act_tier.rs`, which already runs servers over
   `--http` — nothing in the projection depends on the transport — though only `--http` reaches a
   platform.
 - **RDF export.** Unchanged by this RFC. Once `public_base` exists, `instance_iri`'s locator
-  branch has its input, and turning it on is RFC-0032's change to make, not this one's.
+  branch has its input, and turning it on is RFC-0032's change to make, not this one's. It did
+  (#2290, RFC-0032 §4.2), and a dependency's subject keeps its URN there, for this section's reason.
 - **TS and Python servers.** Unaffected until they choose to implement the profile. A server that
   does not declares no profile and serves the canonical nineteen, which is what it does today —
   so this is additive for every existing consumer, BOSC included.
