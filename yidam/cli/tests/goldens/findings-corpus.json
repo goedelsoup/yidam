@@ -275,6 +275,13 @@
       "severity": "error"
     }
   ],
+  "edge-key-undeclared": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/edge-key-undeclared.yml",
+      "severity": "warn"
+    }
+  ],
   "edge-source-unresolved": [
     {
       "corpus": "catalog",

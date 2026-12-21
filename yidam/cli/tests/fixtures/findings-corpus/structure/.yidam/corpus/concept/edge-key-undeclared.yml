@@ -1,0 +1,7 @@
+class: concept
+label: Edge Key Undeclared
+description: A concept whose edge carries a key no edge may.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+    status: pending
