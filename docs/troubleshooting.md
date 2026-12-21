@@ -3,7 +3,7 @@
 ## Start with `yidam doctor`
 
 It answers, in one screen, the questions that were previously spread across a stderr warning, a
-CI step and three reports. It writes nothing and does no network (bar the one question `--remote` adds, below), so it is safe against a
+CI step and three reports. It writes nothing and does no network unless you pass `--remote`, so it is safe against a
 checkout you only mean to inspect — which the rest of the reports are not.
 
 ```console
@@ -436,22 +436,25 @@ A variable whose value does not read fails, naming the variable.
 
 ## `vault-kx` names the key exchange each vault negotiated
 
-`doctor` stays offline, so `vault-kx` is `skip` until you pass `--remote`. With it, `doctor` opens
-a TLS handshake to each `s3://` vault's endpoint with the client configuration every outbound
-connection uses (RFC-0081), sends nothing after it, and reports the group it settled on:
+`doctor` stays offline, so `vault-kx` is `skip` until you pass `--remote`.
+With it, `doctor` opens a TLS handshake to each `s3://` vault's endpoint.
+It uses the client configuration every outbound connection uses (RFC-0081).
+It sends nothing after the handshake, and reports the group it settled on:
 
 ```console
 $ yidam doctor --remote --only vault-kx
   ok    vault-kx     `default` b.s3.us-east-1.amazonaws.com: X25519MLKEM768 (hybrid); `old` minio.local:9000: X25519 (classical fallback; this store offers no hybrid group)
 ```
 
-It is a fact and not a verdict, so it is always `ok` and never changes the exit code, `--strict`
-included. `X25519MLKEM768` is the hybrid. `X25519`, `secp256r1` and `secp384r1` are classical:
-the store's operator runs a server without the hybrid group, and nothing in this repository can
-change that. A store on TLS 1.2 always reads classical, since the hybrid is TLS 1.3's. A plain
-`http://` endpoint has no key exchange and says so. A store that does not answer, or whose
-certificate does not verify, is a row that says why; whether it is up is `yidam vault status
---remote`'s question.
+It is a fact and not a verdict. It is always `ok`, and never changes the exit code, `--strict` included.
+`X25519MLKEM768` is the hybrid.
+`X25519`, `secp256r1` and `secp384r1` are classical.
+A classical row means the store's operator runs a server without the hybrid group.
+Nothing in this repository can change that.
+A store on TLS 1.2 always reads classical, since the hybrid is TLS 1.3's.
+A plain `http://` endpoint has no key exchange, and the row says so.
+A store that does not answer, or whose certificate does not verify, gets a row saying why.
+Whether the store is up is `yidam vault status --remote`'s question.
 
 ## `vault` names where credentials came from
 
