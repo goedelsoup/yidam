@@ -114,3 +114,61 @@ fn every_decision_record_the_skill_defines_matches_its_own_id() {
          error anywhere — it is a decision that is hard to find twice."
     );
 }
+
+/// The lines of every fenced block in `region`.
+fn fenced_lines(region: &str) -> Vec<&str> {
+    let mut inside = false;
+    let mut lines = Vec::new();
+    for line in region.lines() {
+        if line.starts_with("```") {
+            inside = !inside;
+        } else if inside {
+            lines.push(line.trim());
+        }
+    }
+    lines
+}
+
+/// The corpus is checked before the genesis commit when a binary is present (#2281).
+///
+/// The first check in the skill used to be step 8.5's, after the commit meant as testimony, so
+/// anything it found was repaired by an amend. Read from fences between step headings, so a
+/// mention in prose does not satisfy it; `derived_repo_smoke` holds that the commands answer
+/// on the tree as it stands then.
+#[test]
+fn the_corpus_is_checked_before_the_genesis_commit() {
+    let text = skill();
+    let step = |n: &str| {
+        text.find(&format!("\n### {n}. "))
+            .unwrap_or_else(|| panic!("no `### {n}.` heading in bootstrap.md"))
+    };
+    let after_four = fenced_lines(&text[step("4")..step("5")]);
+    assert!(
+        after_four.contains(&"yidam graph-check"),
+        "step 4 no longer checks the schema before instances are written against it: \
+         {after_four:?}"
+    );
+    let after_seven = fenced_lines(&text[step("7")..step("8")]);
+    assert!(
+        after_seven.contains(&"yidam graph-check")
+            && after_seven.iter().any(|l| l.starts_with("yidam lint")),
+        "step 7 no longer checks the corpus before step 8 commits it: {after_seven:?}"
+    );
+}
+
+/// The alignment is offered with its default, in the prompt that offers it (#2281).
+///
+/// It was the one setting after the sketch with no stated default, so a reader with no view
+/// could not say "decide later" without knowing that `none` meant it.
+#[test]
+fn the_alignment_is_offered_with_its_default() {
+    let text = skill();
+    let prompt = text
+        .lines()
+        .find(|l| l.starts_with("> **") && l.to_lowercase().contains("alignment"))
+        .expect("bootstrap.md asks for the foundational alignment in no `> **…**` prompt");
+    assert!(
+        prompt.contains("[default: `none`]"),
+        "the alignment prompt states no default: {prompt}"
+    );
+}

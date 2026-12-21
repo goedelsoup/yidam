@@ -7,13 +7,16 @@ surface in the system.
 
 1. **Check for samudaya** — read pre-placed seed files if present
 2. **Internalize the prelude** — output a single confirmation message; wait for acknowledgment
-3. **Ontology discovery dialogue** — iterative Q&A to surface the domain's core concepts,
-   the foundational alignment, the seed count, the governance mode, and the kuten
+3. **Ontology discovery dialogue** — iterative Q&A to surface the domain's core concepts. Then
+   one message asks the alignment, seed count, governance mode and kuten, each with a default.
+   The alignment's is `none`.
 4. **Scaffold the structure** — create directory layout from templates
-5. **Formalize the ontology** — write `.ont.yml` class definitions
+5. **Formalize the ontology** — write `.ont.yml` class definitions; `yidam graph-check` them
+   if a binary is on `PATH`
 6. **Identify implied edges, connectors, calculators** — present a structured report; await approval
 7. **Seed corpus objects** — create class directories, README, ACTIONS, and instance `.yml` files
-8. **Wire edges and scaffold stubs** — connect approved edges; stub approved connectors/calculators
+8. **Wire edges and scaffold stubs** — connect approved edges; stub approved connectors/calculators;
+   `yidam graph-check` and `yidam lint --warn` the corpus if a binary is on `PATH`
 9. **Write genesis commit and consume transient layers** — commit, then delete samudaya/ and sadhana/
 10. **Report and offer continuation** — structured handoff with next steps
 
