@@ -214,9 +214,13 @@ source →[relationship]→ target
 One row per node; one line per edge. No prose — the format is the signal that the sketch is
 ready to confirm.
 
-After the user confirms the sketch, present the foundational ontology alignment choice before
-writing any files. Describe each option concretely using 2–3 nodes from the confirmed sketch
-as examples:
+After the user confirms the sketch, four settings remain: alignment, seed count, governance
+and kuten. **Ask all four in one message**, each with its default, so one reply can settle
+them; each is revisable later by a `decide:` commit. Read the kuten profile first, and write no
+file until the reply. [why](bootstrap.evidence.md#one-message-after-the-sketch)
+
+Offer the alignment as BFO, UFO or none, **defaulting to none**, and describe each concretely
+using 2–3 nodes from the confirmed sketch as examples:
 
 **BFO (Basic Formal Ontology)** — organizes entities along one axis: do they *persist through
 time* or *unfold through time*?  Things that exist at a moment and have no temporal parts are
@@ -240,7 +244,9 @@ different roles and where relationships themselves carry meaning worth querying.
 **None** — no foundational alignment. Classes are typed by domain convention only. Choose this
 if foundational ontology alignment is not a goal of the corpus, or if you want to commit later.
 
-Ask the user to choose one. Then compute a default seed count from the confirmed sketch:
+> **Foundational alignment: BFO, UFO, or none?** [default: `none`]
+
+Then compute a default seed count from the confirmed sketch:
 **two instances per class, with a floor of 13** — count the rows in the Nodes table
 confirmed above. State the computed number, not a fixed one, when you ask:
 
@@ -251,7 +257,7 @@ The user may give a different number or press enter to accept the computed defau
 it as `corpus_depth` in the decision record — step 6 distributes instances across classes to
 reach this target. [why](bootstrap.evidence.md#seed-count-default)
 
-Finally, ask the governance question — by name, not by count:
+Then the governance question — by name, not by count:
 
 > **Name the people or independently-directed agents who will maintain this repository.**
 >
@@ -271,8 +277,8 @@ because it sounds more capable. If only one name comes up, take `single-elector`
 can be adopted later by scaffolding `.yidam/sangha/` when a second elector actually appears
 and can be named. [why](bootstrap.evidence.md#single-elector-is-an-answer)
 
-Then write the ontology decision record, including the chosen alignment, corpus depth, and
-governance mode, before proceeding to step 3:
+After the reply, write the ontology decision record, including the chosen alignment, corpus
+depth, and governance mode, before proceeding to step 3:
 
 ```
 .yidam/decisions/ontology.yml
@@ -294,11 +300,11 @@ rationale: |
   <why these classes; what was considered and discarded; why this alignment was chosen>
 ```
 
-**One confirmation remains, and it is the only one in this step that is not about the
-domain.** Everything above says what this repository is *about*. A **kuten** says what its
-work is *aimed at* — the phase types it runs, the shape of corpus it accretes, the share of
-its commits that settle something. It narrows the loop and may not widen the model, and it
-binds nobody: divergence from it is a question for a person, not a defect.
+**The kuten is the one setting not about the domain.** Everything above says what this
+repository is *about*. A **kuten** says what its work is *aimed at* — the phase types it
+runs, the shape of corpus it accretes, the share of its commits that settle something. It
+narrows the loop and may not widen the model, and it binds nobody: divergence from it is a
+question for a person, not a defect.
 
 List the profiles this template ships and read the one you are about to name:
 
@@ -521,6 +527,16 @@ edges:
 These files are the schema layer of the corpus. They define what kinds of things exist, not
 specific instances. Every class in the confirmed sketch gets a file. Do not add classes not
 in the confirmed sketch.
+
+**If `command -v yidam` finds a binary, check the schema now**, before any instance is written
+against it:
+
+```
+yidam graph-check
+```
+
+Fix a class file it reports before step 5. With no binary, skip this and step 7's check; do
+not install the CLI early, since step 8.5 installs the pinned one and runs the gate of record. [why](bootstrap.evidence.md#check-before-genesis)
 
 ### 5. Identify implied edges, connectors, and calculators
 
@@ -761,6 +777,17 @@ remaining stubs are an `implement:`; both are written in step 8, after the genes
 This step's job is to leave the working tree in the state those two commits describe.
 [why](bootstrap.evidence.md#after-genesis-not-before)
 
+**Then, if step 4's check ran, check the corpus before it is committed:**
+
+```
+yidam graph-check
+yidam lint --warn
+```
+
+Act on every finding that names a path under `.yidam/` — a broken link, an edge its class does
+not declare — so step 8 is not amended for it. The template's own files report findings too;
+they leave in step 8. [why](bootstrap.evidence.md#check-before-genesis)
+
 ### 8. Write the genesis commit and consume transient layers
 
 **The commit sequence.** Everything a bootstrap writes, in order. This block is the whole
@@ -967,13 +994,13 @@ protocol and must complete before step 9.
 
 ### 8.5. Run the gate this repository will be gated by
 
-Everything up to here was written and none of it has been checked. The repository now has a
-CI workflow, a local gate, and a CLI it can install — and no step has run any of them.
+No step up to here has run the pinned binary. The repository now has a CI workflow, a local
+gate, and a CLI it can install — and no step has run any of them.
 [why](bootstrap.evidence.md#run-the-gate)
 
 **Install the binary this repository pins.** Nothing before this point required the CLI —
-step 0's audit runs only when a binary happens to be present — so it is usually not there
-yet:
+step 0's audit and the checks in steps 4 and 7 run only when a binary happens to be present —
+so it is usually not there yet:
 
 ```
 mise run yidam-build

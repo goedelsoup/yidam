@@ -40,6 +40,27 @@ anything about the domain you are bootstrapping, and the criteria you would be s
 are not criteria you should be optimizing toward: an agent that has read "seed nodes at a
 consistent level of abstraction" will assert consistency, which is not the same as achieving it.
 
+## one-message-after-the-sketch
+
+Until #2281 the alignment, the seed count, the governance mode and the kuten were four stops
+after the sketch, and the alignment was the one with no stated default: a reader meeting BFO and
+UFO for the first time had no way to say "decide later" except by knowing that `none` meant it.
+None of the four shapes the dialogue that follows, and each is revisable: `foundational_type:`
+can be added to a class by a `decide:` commit, `corpus_depth` is a target the corpus outgrows,
+the sangha is scaffolded when a second elector appears, and a kuten record is superseded by
+another. Asked one at a time they bought nothing a single message with its defaults does not.
+
+`none` is the default because it is the only answer that commits to nothing. A class without a
+foundational type can gain one; a BFO or UFO typing chosen in a hurry has to be found wrong
+before it is removed, and nothing checks it against the domain.
+
+The stops that remain are the ones where the reader supplies what the agent cannot: the
+acknowledgement of the step 1 synthesis (a misread caught before questions begin), the sketch
+(the domain itself), the step 5 proposals (which claims get wired and what is vendored), and the
+closing offer, which comes after the work rather than on the way to it. Whether the first of
+those, and `BOOTSTRAP.md`'s request that the reader hold their theme until it, still earn their
+place on current models is #2404's to measure, against the baseline #2403 records.
+
 ## seed-count-default
 
 A flat default of 13 was measured (#583, A0) against thirteen derived repositories that recorded
@@ -134,6 +155,26 @@ one prescribed command away from the corpus.
 Two ideas fused into a single class — `site-and-region`, `event-or-interval` — cannot be linked
 to separately afterwards, and the edge that wanted only one of them has nowhere to land. The
 "and"/"or" test is the cheapest detector: a name that needs a conjunction is naming two things.
+
+## check-before-genesis
+
+Until #2281 the first `graph-check` or `lint` in this skill was in step 8.5, after the genesis
+commit, so a class file that did not parse or an edge its class does not declare was written in
+step 4 or 6 and found only once the commit meant as testimony had to be amended for it.
+
+Measured on the template as cloned, with `HEAD` unborn and a corpus written beside the template:
+`graph-check` runs, and reports a broken link and a class file that does not parse; `lint` runs,
+and reports an unlicensed edge and an omitted property beside 62 info-severity line-citation
+findings from the template's own `docs/`, which step 8 removes. That is why the step 7 check reads
+only paths under `.yidam/` and passes `--warn`: over the template the exit code says nothing about
+the corpus. `derived_repo_smoke` holds the measurement.
+
+Two points rather than one. After step 4 nothing depends on the schema yet, so a class is
+repaired before instances are written against it; at the end of step 7 the whole corpus and its
+wired edges are on disk, and nothing is committed. The check stays conditional, as step 0's
+audit is: installing the CLI early would put the pin's toolchain risk (see
+[gate-deferred](#gate-deferred)) ahead of the dialogue, and a binary on `PATH` need not be the
+pinned one, so step 8.5 stays the gate of record.
 
 ## only-named-domains-are-vendored
 

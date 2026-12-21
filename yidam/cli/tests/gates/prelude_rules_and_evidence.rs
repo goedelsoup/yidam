@@ -721,7 +721,15 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **Raised to 22,047 when a norm's parameters were declared in the role (#2345).** The delta
 /// is **6 words in `directories.md`**, *the parameters a norm may hold,* in what the
 /// `.yidam/roles/` section says `role.toml` names. 22,041 + 6 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 22_047;
+///
+/// **Raised to 22,218 when bootstrap checked its corpus before the genesis commit and asked the
+/// settings after the sketch in one message (#2281).** The delta is **171 words in
+/// `skills/bootstrap.md`**: the `graph-check` closing step 4 and the `graph-check` with `lint
+/// --warn` closing step 7, each run only when a binary is on `PATH`; the paragraph that asks the
+/// alignment, seed count, governance and kuten together; and the alignment prompt with its
+/// `none` default. 22,047 + 171 is this figure exactly. The arguments are in
+/// `bootstrap.evidence.md` and charged to [`PAIR_FLOOR`].
+const BOOTSTRAP_CEILING: usize = 22_218;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
@@ -910,11 +918,17 @@ const ENTRY: &[&str] = &[".claude/CLAUDE.md", "BOOTSTRAP.md"];
 /// figure [`BOOTSTRAP_CEILING`] moved by. The floor moves by 77, because 31 had been standing as
 /// slack: main measured 11,487 against 11,456 before this edit. Closed rather than carried
 /// forward.
+///
+/// **`bootstrap.md` raised to 12,260 for #2281.** 664 words arrived: 171 in the rules half, the
+/// figure [`BOOTSTRAP_CEILING`] moved by, and 493 in the evidence half, the
+/// `one-message-after-the-sketch` and `check-before-genesis` sections. The floor moves by 727,
+/// because 63 had been standing as slack: main measured 11,596 against 11,533 before this edit.
+/// Closed rather than carried forward.
 const PAIR_FLOOR: &[(&str, usize)] = &[
     ("yidam/prelude/guidelines/agent-conduct.md", 5_686),
     ("yidam/prelude/GRAPH.md", 11_001),
     ("yidam/prelude/guidelines/directories.md", 13_113),
-    ("yidam/prelude/skills/bootstrap.md", 11_533),
+    ("yidam/prelude/skills/bootstrap.md", 12_260),
 ];
 
 /// The `##` sections of the seven step-1 files that no read reaches, as `file#slug` under

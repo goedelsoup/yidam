@@ -1276,3 +1276,142 @@ fn the_gate_refuses_a_shallow_clone_rather_than_gating_an_invented_value() {
         "`yidam regen` refused and still wrote to the tree"
     );
 }
+
+/// Steps 4 and 7 check the corpus before the genesis commit, on the tree as it then stands.
+///
+/// Until #2281 the first check in the skill came after the genesis commit, so a class file that
+/// did not parse or an edge its class does not declare was found only by amending the commit
+/// meant as testimony. The skill now runs `graph-check` after step 4 and `graph-check` with
+/// `lint --warn` after step 7 when a binary is on `PATH`, and that only helps if both answer on
+/// what is there at that moment: an unborn `HEAD`, and the whole template still beside the
+/// corpus. This holds that they do, that each catches what the skill says it is for, and that the
+/// skill's reading rule — act on findings under `.yidam/` — is decisive: on a clean seed the
+/// template's own findings leave nothing there to act on.
+#[test]
+fn the_corpus_is_checked_before_genesis_beside_the_template() {
+    let root = repo_root();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let target = dir.path();
+    for tracked in tracked_under(&root, ".") {
+        if !root.join(&tracked).is_file() {
+            continue; // `yidam/cli/design` is a symlink to a directory, not a file to copy
+        }
+        let to = target.join(&tracked);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(root.join(&tracked), &to).unwrap_or_else(|e| panic!("copy {tracked}: {e}"));
+    }
+    std::fs::write(
+        target.join(".yidam.toml"),
+        "[yidam]\norigin = \"git@github.com:goedelsoup/yidam.git\"\ncommit = \"unknown\"\n",
+    )
+    .unwrap();
+    git(target, &["init", "-q", "-b", "main"]);
+
+    let corpus = target.join(".yidam/corpus");
+    std::fs::create_dir_all(corpus.join("source")).unwrap();
+    let run = |args: &[&str]| {
+        common::yidam()
+            .current_dir(target)
+            .args(args)
+            .output()
+            .expect("running the built binary")
+    };
+
+    // ── after step 4: the schema alone ──
+    std::fs::write(
+        corpus.join("source.ont.yml"),
+        "class: source\nlabel: Source\ndescription: |\n  A document.\nproperties:\n  \
+         - name: date\n    type: date\n    description: when it was written\nedges:\n  \
+         - relationship: cites\n    target: source\n    direction: out\n    \
+         description: one source cites another\n",
+    )
+    .unwrap();
+    let out = run(&["graph-check"]);
+    assert!(
+        out.status.success(),
+        "step 4's check failed on a well-formed class with no instances yet:\n{}",
+        text(&out)
+    );
+    std::fs::write(
+        corpus.join("broken.ont.yml"),
+        "class: broken\nlabel: [oops\n",
+    )
+    .unwrap();
+    let out = run(&["graph-check"]);
+    assert!(
+        !out.status.success() && text(&out).contains("broken.ont.yml"),
+        "step 4's check passed a class file that does not parse:\n{}",
+        text(&out)
+    );
+    std::fs::remove_file(corpus.join("broken.ont.yml")).unwrap();
+
+    // ── after step 7: instances, one with a broken link and an undeclared edge ──
+    let instance = |name: &str, target: &str, rel: &str, date: bool| {
+        let date = if date {
+            "properties:\n  date: 2020-01-01\n"
+        } else {
+            ""
+        };
+        std::fs::write(
+            corpus.join(format!("source/{name}.yml")),
+            format!(
+                "class: source\nlabel: {name}\ndescription: |\n  Source {name} [open].\n{date}\
+                 links:\n  - target: ../source/{target}.yml\n    relationship: {rel}\n  \
+                 - target: ../source.ont.yml\n    relationship: instance-of\n"
+            ),
+        )
+        .unwrap();
+    };
+    instance("a", "b", "cites", true);
+    instance("b", "missing", "refutes", true);
+    let out = run(&["graph-check"]);
+    assert!(
+        !out.status.success() && text(&out).contains("missing.yml"),
+        "step 7's graph-check passed a broken link:\n{}",
+        text(&out)
+    );
+
+    instance("b", "a", "refutes", true);
+    let out = run(&["graph-check"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let corpus_findings = || {
+        let out = run(&["lint", "--warn", "--format", "json"]);
+        assert!(
+            out.status.success(),
+            "`lint --warn` failed before genesis:\n{}",
+            text(&out)
+        );
+        let report: serde_json::Value =
+            serde_json::from_slice(&out.stdout).expect("lint --format json");
+        let mut found = Vec::new();
+        for check in report["checks"].as_array().expect("checks") {
+            for v in check["violations"].as_array().into_iter().flatten() {
+                let node = v["node"].as_str().unwrap_or_default();
+                if node.starts_with(".yidam/") {
+                    found.push(format!("{} {node}", check["id"].as_str().unwrap_or("?")));
+                }
+            }
+        }
+        found
+    };
+    let found = corpus_findings();
+    assert!(
+        found
+            .iter()
+            .any(|f| f == "unlicensed-edge .yidam/corpus/source/b.yml"),
+        "step 7's lint did not report an edge its class does not declare: {found:?}"
+    );
+
+    instance("b", "a", "cites", true);
+    let found = corpus_findings();
+    assert!(
+        found.is_empty(),
+        "a clean seed still leaves findings under `.yidam/`, so the skill's rule — act on \
+         those, the template's own leave in step 8 — no longer separates the two: {found:?}"
+    );
+
+    assert!(
+        !common::git::succeeded(target, &["rev-parse", "--verify", "-q", "HEAD"]),
+        "a commit was written; this test is about the tree before genesis"
+    );
+}
