@@ -43,6 +43,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::capabilities::{Capability, Kind, Run};
+use crate::cmd::intersect::maps::{self, Maps, Translation};
 use crate::cmd::lint::citations;
 use crate::cmd::propose::write::{self, TempIndex};
 use crate::cmd::query::{check, exec, lang, Foreign, Graph};
@@ -158,6 +159,9 @@ pub struct Spec {
     /// One correspondence per peer, keyed by the dependency name `tonpa.toml` uses.
     #[serde(default)]
     pub peers: BTreeMap<String, Correspondence>,
+    /// Each peer's correspondence as the maps it is translated through, read by [`load`].
+    #[serde(skip)]
+    pub(crate) maps: BTreeMap<String, Maps>,
     /// The sha256 of the file as committed, which every peer's receipt records.
     #[serde(skip)]
     pub digest: String,
@@ -172,6 +176,32 @@ pub struct Correspondence {
     pub classes: BTreeMap<String, String>,
     #[serde(default)]
     pub properties: BTreeMap<String, String>,
+}
+
+impl Correspondence {
+    /// The maps this correspondence is read as (RFC-0086 §9): a class is the set of the one
+    /// class it names, and each property is that property for every pair of classes
+    /// `classes` gives. It binds no relationship.
+    pub(crate) fn maps(&self) -> Maps {
+        Maps {
+            classes: self
+                .classes
+                .iter()
+                .map(|(local, peer)| (local.clone(), vec![peer.clone()]))
+                .collect(),
+            properties: self
+                .classes
+                .iter()
+                .map(|(local, peer)| {
+                    (
+                        local.clone(),
+                        BTreeMap::from([(peer.clone(), self.properties.clone())]),
+                    )
+                })
+                .collect(),
+            relationships: BTreeMap::new(),
+        }
+    }
 }
 
 pub fn gathers_dir(root: &Path) -> std::path::PathBuf {
@@ -200,6 +230,11 @@ pub fn load(root: &Path, name: &str, local: &Graph) -> Result<(Spec, lang::Query
     let mut spec: Spec =
         toml::from_str(&text).with_context(|| format!("{} does not parse", path.display()))?;
     spec.digest = receipt::sha256(text.as_bytes());
+    spec.maps = spec
+        .peers
+        .iter()
+        .map(|(peer, corr)| (peer.clone(), corr.maps()))
+        .collect();
 
     let question = spec.question.trim();
     if question.is_empty() {
@@ -417,38 +452,55 @@ fn quote(text: &str, peer_prop: &str, value: &str) -> Option<String> {
     })
 }
 
-/// Translate the local query into one the peer can answer, or say what is missing.
+/// Translate the local query into one the peer can answer, through the peer's maps, or say
+/// what is missing. The translation is [`maps::translate`]'s, the one `intersect` uses; what is
+/// added here is the answer and key properties, and a reason for a query it cannot put.
 fn translate(
     query: &lang::Query,
-    corr: &Correspondence,
+    maps: &Maps,
     spec: &Spec,
 ) -> std::result::Result<(lang::Query, String, String, Option<String>), String> {
-    let mut q = query.clone();
-    let step = &mut q.steps[0];
-    let Some(class) = corr.classes.get(&step.class) else {
-        return Err(format!("no class corresponds to `{}`", step.class));
+    let step = &query.steps[0];
+    let queries = match maps::translate(query, maps) {
+        Translation::Unaligned(_) => {
+            return Err(format!("no class corresponds to `{}`", step.class));
+        }
+        Translation::Translated { queries, .. } => queries,
     };
-    step.class = class.clone();
+    let Some(q) = queries.into_iter().next() else {
+        return Err(unput(step, maps));
+    };
+    let class = q.steps[0].class.clone();
     let map = |local: &str| {
-        corr.properties
-            .get(local)
-            .cloned()
+        maps.property(&step.class, &class, local)
+            .map(str::to_string)
             .ok_or_else(|| format!("no property corresponds to `{local}`"))
     };
-    for pred in &mut step.filter {
-        // A correspondence maps properties and no relationships, so a count of links has no
-        // name to be carried under.
-        if pred.degree.is_some() {
-            return Err(format!(
-                "`{}` counts links, and a correspondence maps properties only",
-                pred.spelled()
-            ));
-        }
-        pred.prop = map(&pred.prop)?;
-    }
     let answer = map(&spec.answer)?;
     let key = spec.key.as_deref().map(map).transpose()?;
-    Ok((q, class.clone(), answer, key))
+    Ok((q, class, answer, key))
+}
+
+/// Why a step whose class corresponds could not be put to the peer: its first predicate the
+/// maps give no name for.
+fn unput(step: &lang::Step, maps: &Maps) -> String {
+    let peer = maps.subject_classes(&step.class).first();
+    step.filter
+        .iter()
+        .find_map(|pred| match pred.degree {
+            // A correspondence maps properties and no relationships, so a count of links has
+            // no name to be carried under.
+            Some(_) if !maps.relationships.contains_key(&pred.prop) => Some(format!(
+                "`{}` counts links, and a correspondence maps properties only",
+                pred.spelled()
+            )),
+            Some(_) => None,
+            None => peer
+                .and_then(|p| maps.property(&step.class, p, &pred.prop))
+                .is_none()
+                .then(|| format!("no property corresponds to `{}`", pred.prop)),
+        })
+        .unwrap_or_else(|| format!("`{}` has no translation", step.class))
 }
 
 /// The query as text, for the report — rebuilt rather than rewritten, so what is shown is what
@@ -804,7 +856,7 @@ pub(crate) fn plan(
             peers.push(not(Outcome::Refused, PINNED_PATH_ON_CLUSTER));
             continue;
         }
-        match translate(query, &spec.peers[&peer], spec) {
+        match translate(query, &spec.maps[&peer], spec) {
             Err(why) => peers.push(not(Outcome::Unaligned, &why)),
             Ok((q, class, answer, key)) => asks.push(Ask {
                 gather: name.to_string(),
