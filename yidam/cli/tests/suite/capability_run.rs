@@ -356,7 +356,7 @@ fn the_receipt_carries_a_format_version_and_the_commit_it_was_computed_from() {
 
         assert_eq!(
             r["format_version"].as_u64(),
-            Some(2),
+            Some(3),
             "{path} carries no format_version"
         );
         assert_eq!(
@@ -747,6 +747,95 @@ fn the_report_says_which_steps_were_fresh_and_which_were_stale() {
         assert_eq!(second["ran"], 0, "{out}");
         assert_eq!(second["committed"], 0, "{out}");
     }
+}
+
+/// A receipt recorded under format 2 is stale for its format, and one run re-records it (#991).
+///
+/// Format 2 hashed the input state over YAML, and no input state hashed then can be recomputed.
+/// The receipt here keeps the input state this build wrote and says `format_version: 2`, so the
+/// only thing old about it is the format: a reader that compared input states first would call
+/// it fresh, and one that did not know about formats would blame moved inputs. Neither is right.
+#[test]
+fn a_format_2_receipt_is_stale_for_its_format_and_re_recorded_once() {
+    let e = Example::materialize_runnable("streamflow");
+    let root = e.path();
+    let (out, err, code) = e.run(&["run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // A run commits without touching the checkout, so the tree is brought up to it first.
+    git(
+        &root,
+        &[
+            "restore",
+            "--source=HEAD",
+            "--worktree",
+            "--staged",
+            "--",
+            ".",
+        ],
+    );
+    let receipts: Vec<String> = git(
+        &root,
+        &["ls-tree", "-r", "--name-only", "HEAD", ".yidam/runs/"],
+    )
+    .lines()
+    .map(str::to_string)
+    .collect();
+    assert!(!receipts.is_empty());
+    let aged = &receipts[0];
+    let text = git(&root, &["show", &format!("HEAD:{aged}")]);
+    let old = text.replacen("format_version: 3\n", "format_version: 2\n", 1);
+    assert_ne!(old, text, "{aged} is not a format-3 receipt:\n{text}");
+    std::fs::write(root.join(aged), old).unwrap();
+    git(&root, &["add", "--", aged]);
+    git(
+        &root,
+        &[
+            "commit",
+            "-q",
+            "-m",
+            "compute: a receipt from an older yidam",
+        ],
+    );
+    let step = aged
+        .trim_start_matches(".yidam/runs/")
+        .trim_end_matches(".yml");
+
+    let (out, err, code) = e.run(&["run", "--dry-run", "--format", "json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let row = v["steps"]
+        .as_array()
+        .expect("a plan")
+        .iter()
+        .find(|s| s["step"] == step)
+        .unwrap_or_else(|| panic!("no `{step}` in {out}"))
+        .clone();
+    assert_eq!(row["freshness"], "stale", "{row}");
+    assert!(
+        row["because"]
+            .as_str()
+            .is_some_and(|w| w.contains("receipt format 2")),
+        "the reason is not the format: {row}"
+    );
+
+    let before = git(&root, &["rev-parse", "HEAD"]);
+    let (out, err, code) = e.run(&["run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_ne!(
+        git(&root, &["rev-parse", "HEAD"]),
+        before,
+        "nothing was re-recorded"
+    );
+    let again = git(&root, &["show", &format!("HEAD:{aged}")]);
+    assert!(again.starts_with("format_version: 3\n"), "{again}");
+    let settled = git(&root, &["rev-parse", "HEAD"]);
+    let (out, err, code) = e.run(&["run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(
+        git(&root, &["rev-parse", "HEAD"]),
+        settled,
+        "re-recorded twice"
+    );
 }
 
 /// `--dry-run` plans and writes nothing — no commit, no ref, no file.

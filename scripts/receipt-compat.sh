@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Run `tests/suite/receipt_compat.rs` against the released CLI it is about (#475, amended 2026-09-30).
 #
-# The claim under test is that the last release reads the receipt this tree writes. That is a
-# claim about a binary this tree cannot build, so this fetches it: the host's tarball from the
+# The claims under test are about the last release that wrote the previous receipt format: that
+# this tree re-records its receipts once, and that it reruns a receipt this tree writes. Those are
+# claims about a binary this tree cannot build, so this fetches it: the host's tarball from the
 # `cli/v$YIDAM_PREVIOUS_VERSION` release, checked against that release's own SHA256SUMS before
 # anything in it is run.
 #
 # The version is pinned in mise.toml rather than read as "the latest `cli/v*`": once the release
-# that writes v2 is out, the latest would be it, and the test would be comparing this tree with
-# itself. Move the pin to the last release that wrote the previous format when FORMAT_VERSION
+# that writes format 3 is out, the latest would be it, and the test would be comparing this tree
+# with itself. 0.31.0 is the last release that writes format 2 (#991). Move the pin to the last release that wrote the previous format when FORMAT_VERSION
 # next moves.
 set -euo pipefail
 

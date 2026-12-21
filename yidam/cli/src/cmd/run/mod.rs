@@ -1099,6 +1099,11 @@ pub(crate) fn freshness(
     ) else {
         return Verdict::Stale("it has never run against this corpus".to_string());
     };
+    // Before the comparison, which cannot succeed against an input state hashed in another
+    // format and would report the wrong reason (#991).
+    if let Some(v) = Receipt::older_format(&landed) {
+        return Verdict::Stale(receipt::older_format_because(v));
+    }
     let basis = if Receipt::committed_state(&landed).as_deref() == Some(input_state) {
         Basis::Receipt
     } else if notes::receipt_blob(root, parent, receipt_path)
@@ -1264,6 +1269,9 @@ pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
                     .to_string(),
             ),
             None => Verdict::Stale("it has never run against this corpus".to_string()),
+            Some(l) if l.older_format().is_some() => {
+                Verdict::Stale(l.older_format_because().unwrap_or_default())
+            }
             Some(l) if l.input_state.as_deref() == Some(input_state.as_str()) => {
                 aged(root, cap, "HEAD", &receipt_path, today, Basis::Receipt)
             }
