@@ -1,6 +1,6 @@
 # RFC-0081 — Outbound TLS prefers a hybrid post-quantum key exchange
 
-- **Status:** Draft
+- **Status:** Implemented
 - **Track:** I64
 - **Relates to:**
   - #2209 (nothing states yidam's post-quantum posture), which this answers.
@@ -317,7 +317,7 @@ of `aarch64-apple-darwin` on one machine at one commit.
 
 The scratch branches carry no decision and can be deleted once this amendment merges.
 
-## Amendment, 2026-12-21: §4's traits, confirmed (#2213)
+## Amendment, 2026-12-21: §4 built (#2213)
 
 ### The traits carry a third-party hybrid
 
@@ -336,3 +336,30 @@ carry everything §4 needs:
 
 rustls's own `aws_lc_rs::pq::hybrid` is built on the same public traits, so nothing in it is
 private to rustls. §5 was not needed.
+
+### What was built
+
+`yidam/cli/src/outbound/hybrid.rs` is the group, and `outbound.rs::provider()` prepends it to
+`ring`'s three. The offered groups are `X25519MLKEM768`, `X25519`, `secp256r1`, `secp384r1`.
+ML-KEM-768 is `ml-kem` 0.3.7, pinned exactly, with `zeroize` and `hazmat` and without `alloc` or
+`getrandom`. X25519 is rustls's `ring` group, used whole, and the randomness is `ring`'s
+`SystemRandom`. The default build gains the seven packages the amendment above counted, and
+`zeroize`, which was already in the graph.
+
+### RFC 10024 publishes no test vectors
+
+§4 asked for the glue to be held "to the RFC 10024 test vectors". RFC 10024 has none: no
+appendix, no hex values, and no pointer to a vector file. The glue is held instead to:
+
+- the layouts of its §4.1, §4.2 and §4.3, checked byte for byte against a server built from
+  `ml-kem` and `ring::agreement` directly rather than from the module under test;
+- the refusals its §4.2 asks for: a share of the wrong length, an encapsulation key that fails
+  FIPS 203 §7.2's modulus check, and an all-zero X25519 secret;
+- in-memory handshakes against local rustls servers with the hybrid, with only `ring`'s groups,
+  with only P-256 (one `HelloRetryRequest`) and with TLS 1.2 only;
+- an `#[ignore]`d test against live endpoints. Run on 2026-12-21, it negotiated
+  `X25519MLKEM768` with `s3.us-east-1.amazonaws.com`, `sts.amazonaws.com` and
+  `s3vectors.us-east-1.api.aws`, and `X25519` with `api.github.com`. An independent
+  implementation agreeing on the secret is what settles the encoding and the combiner.
+
+The ML-KEM primitive itself is `ml-kem`'s to test against FIPS 203's vectors, and it does.
