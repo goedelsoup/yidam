@@ -97,6 +97,7 @@ const sidebar = [
       { slug: 'walkthroughs/controls-over-an-inventory', label: 'Controls over an inventory' },
       { slug: 'walkthroughs/a-change-to-an-inventory', label: 'A change to an inventory' },
       { slug: 'walkthroughs/two-ceilings-over-one-inventory', label: 'Two ceilings over one inventory' },
+      { slug: 'walkthroughs/one-role-over-many-corpora', label: 'One role over many corpora' },
       { slug: 'walkthroughs/genealogy', label: 'Genealogy' },
       { slug: 'walkthroughs/museum-provenance', label: 'Museum provenance (sketch)' },
       { slug: 'walkthroughs/language-documentation', label: 'Language documentation' },
