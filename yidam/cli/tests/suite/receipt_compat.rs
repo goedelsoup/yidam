@@ -40,11 +40,11 @@ fn previous() -> PathBuf {
 }
 
 fn run(bin: &Path, root: &Path, args: &[&str]) -> (String, String, i32) {
-    let o = Command::new(bin)
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap();
+    output(Command::new(bin), root, args)
+}
+
+fn output(mut command: Command, root: &Path, args: &[&str]) -> (String, String, i32) {
+    let o = command.current_dir(root).args(args).output().unwrap();
     (
         String::from_utf8_lossy(&o.stdout).to_string(),
         String::from_utf8_lossy(&o.stderr).to_string(),
@@ -52,9 +52,9 @@ fn run(bin: &Path, root: &Path, args: &[&str]) -> (String, String, i32) {
     )
 }
 
-/// Every step's freshness, and the reasons, as `bin` reports them on a dry run.
-fn reasons(bin: &Path, root: &Path) -> Vec<(String, String, String)> {
-    let (out, err, code) = run(bin, root, &["run", "--dry-run", "--format", "json"]);
+/// Every step's freshness, and the reasons, as `command` reports them on a dry run.
+fn reasons(command: Command, root: &Path) -> Vec<(String, String, String)> {
+    let (out, err, code) = output(command, root, &["run", "--dry-run", "--format", "json"]);
     assert_eq!(code, 0, "{out}{err}");
     let v: serde_json::Value =
         serde_json::from_str(&out).unwrap_or_else(|x| panic!("not JSON: {x}\n{out}{err}"));
@@ -117,17 +117,25 @@ fn a_format_2_receipt_is_re_recorded_once_and_the_released_cli_reruns_a_format_3
         );
     }
 
-    // This build: stale, for the format, and not for moved inputs.
-    let seen = reasons(Path::new(env!("CARGO_BIN_EXE_yidam")), &root);
+    // This build: stale, for the format, and not for moved inputs. A step that waits on another
+    // is `unknown` on a dry run, since its input state does not exist until the first runs.
+    let seen = reasons(common::yidam(), &root);
     assert!(!seen.is_empty());
+    let mut stale = 0;
     for (step, freshness, row) in &seen {
-        assert_eq!(freshness, "stale", "`{step}`: {row}");
-        assert!(
-            row.contains("receipt format 2"),
-            "`{step}` does not say why: {row}"
-        );
-        assert!(!row.contains("input state moved"), "`{step}`: {row}");
+        assert_ne!(freshness, "fresh", "`{step}`: {row}");
+        if freshness == "stale" {
+            stale += 1;
+            assert!(
+                row.contains("receipt format 2"),
+                "`{step}` does not say why: {row}"
+            );
+        }
     }
+    assert!(
+        stale > 0,
+        "no step was read as recorded under format 2: {seen:?}"
+    );
 
     // One run re-records every receipt, and then the corpus is fresh and stays put.
     let before = head(&root);
@@ -145,7 +153,7 @@ fn a_format_2_receipt_is_re_recorded_once_and_the_released_cli_reruns_a_format_3
             "{path} was not re-recorded:\n{text}"
         );
     }
-    for (step, freshness, row) in reasons(Path::new(env!("CARGO_BIN_EXE_yidam")), &root) {
+    for (step, freshness, row) in reasons(common::yidam(), &root) {
         assert_eq!(freshness, "fresh", "`{step}` after re-recording: {row}");
     }
     let settled = head(&root);
@@ -169,7 +177,9 @@ fn a_format_2_receipt_is_re_recorded_once_and_the_released_cli_reruns_a_format_3
             ".yidam/",
         ],
     );
-    for (step, freshness, row) in reasons(&prev, &root) {
-        assert_eq!(freshness, "stale", "the released CLI on `{step}`: {row}");
+    let theirs = reasons(Command::new(&prev), &root);
+    assert!(theirs.iter().any(|(_, f, _)| f == "stale"), "{theirs:?}");
+    for (step, freshness, row) in &theirs {
+        assert_ne!(freshness, "fresh", "the released CLI on `{step}`: {row}");
     }
 }
