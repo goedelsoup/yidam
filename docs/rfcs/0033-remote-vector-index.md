@@ -355,9 +355,9 @@ prescribes.
 
 `query`'s similarity anchor passes `Corpora::own` even where the index holds several corpora.
 Its residual is *"and this path resolves to a node this repository owns"*, so a foreign row
-could only ever be fetched and discarded — and the MCP contract already refuses the same thing
-for dependencies, under `anchor-across`, for the reason that a ranking entering someone else's
-corpus is a ranking nothing here can walk from.
+could only ever be fetched and discarded — and an anchored `query --across` against a remote
+index is refused `anchor-across` (#2348), because it holds no dependency's rows, and a ranking
+entering a corpus without them is a ranking no walk here can start from.
 
 ## Configuration
 

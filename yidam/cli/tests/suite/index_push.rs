@@ -206,3 +206,64 @@ fn create_asks_after_the_index_makes_it_and_writes() {
     assert!(at("GetIndex").is_some(), "{ops:?}");
     assert!(at("CreateIndex") < at("PutVectors"), "{ops:?}");
 }
+
+/// A remote index holds this corpus's rows alone — the push above sends `corpus.arrow` and no
+/// dependency's — so an anchored `query --across` against one is refused `anchor-across`,
+/// naming the remote index and the dependency it could not enter, before anything is asked of
+/// the service (#2348). Entering the dependency by keyword beside this corpus by meaning would
+/// put two retrievals under one `degraded` flag.
+///
+/// Here rather than in a file of its own because this is where the loopback service lives:
+/// the refusal is only worth pinning against a remote index that would otherwise answer.
+#[test]
+fn an_anchored_query_across_a_remote_index_is_refused_by_name() {
+    let (port, seen) = serve();
+    let e = corpus(port);
+    let root = e.path();
+    crate::common::lock_names(&root, &["upstream"]);
+    let dep = root.join(".yidam/tonpa/upstream");
+    std::fs::create_dir_all(dep.join("corpus/reach")).unwrap();
+    std::fs::write(dep.join("manifest.yml"), "commit: \"abc1234\"\n").unwrap();
+    // Its own ontology: a corpus with none narrows every step to no class, and so holds
+    // nothing an anchor could enter.
+    std::fs::write(dep.join("corpus/reach.ont.yml"), "class: reach\n").unwrap();
+    std::fs::write(
+        dep.join("corpus/reach/far.yml"),
+        "class: reach\nlabel: Far reach\ndescription: A tailwater somewhere else.\n",
+    )
+    .unwrap();
+
+    let query = |across: bool| {
+        let mut cmd = yidam();
+        cmd.args(["query", "--root"])
+            .arg(&root)
+            .args([r#"reach~"tailwater""#, "--format", "json"])
+            .env_remove("YIDAM_ROOT")
+            .env("YIDAM_INDEX_ACCESS_KEY_ID", "AKIDLOOPBACKTEST")
+            .env("YIDAM_INDEX_SECRET_ACCESS_KEY", "loopback-test-secret");
+        if across {
+            cmd.arg("--across");
+        }
+        let out = cmd.output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        serde_json::from_str::<serde_json::Value>(&stdout)
+            .unwrap_or_else(|e| panic!("{e}: {stdout}\n{}", String::from_utf8_lossy(&out.stderr)))
+    };
+
+    let refused = query(true);
+    assert_eq!(refused["rejected"]["code"], "anchor-across", "{refused:#}");
+    let message = refused["rejected"]["message"].as_str().unwrap();
+    assert!(message.contains("[index.remote]"), "{message}");
+    assert!(message.contains("`upstream`"), "{message}");
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "the remote index was asked before the refusal: {:?}",
+        seen.lock().unwrap()
+    );
+
+    // The same anchor, local, is not refused for spanning: the remote index holds this
+    // corpus's rows. It goes on to the search, where this fixture's index records weights no
+    // build carries — which is the search's own answer, and not this one.
+    let local = query(false);
+    assert_ne!(local["rejected"]["code"], "anchor-across", "{local:#}");
+}

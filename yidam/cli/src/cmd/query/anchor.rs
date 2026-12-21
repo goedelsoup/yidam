@@ -7,13 +7,15 @@
 //!
 //! # Three rules, and what each one is protecting
 //!
-//! **The anchor is local.** `retrieve` chains `state.dep_nodes` after `state.nodes`, which is
-//! right for retrieval — an agent asking what is known about X should be told when the answer
-//! lives in a corpus this repository merely cites. A query reports `"scope": "local"` and must
-//! not enter through a dependency's node, so both paths here restrict to nodes this
-//! repository owns. The vector path has to: a local index holds the rows of installed
-//! dependencies beside this corpus's own (#2333), and each says so in `origin`, which the
-//! residual refuses before `k` is counted.
+//! **Each corpus is entered through its own rows.** A query runs once per corpus, and its
+//! anchor is resolved once per corpus too (#2348): this repository's entries come from rows
+//! with no `origin`, an installed dependency's from rows naming that package, each matched
+//! against that corpus's own nodes of the classes *its own* ontology narrowed the step to.
+//! `k` counts per corpus — the report says so in `k_per` — because each corpus's walk starts
+//! from its own entries and a shared top-*k* would let one corpus's ranking starve another's
+//! walk of anything to start from. A local index holds the rows of installed dependencies
+//! beside this corpus's own (#2333), so a local query still refuses a row that carries
+//! `origin`, before `k` is counted.
 //!
 //! **The anchor is class-qualified.** Enforced by [`super::lang`], for the reason RFC-0018
 //! gives: a hop's verdict depends on the source class's `edge_policy`, so a bare anchor could
@@ -26,17 +28,133 @@
 //! the report carries `degraded`, `degraded_reason` and the repair. `bench` refuses instead —
 //! a measurement of anchored traversal against a keyword baseline measures nothing — and that
 //! difference is deliberate: a query answering worse is useful, a benchmark answering worse is
-//! a false number.
+//! a false number. A spanning anchor degrades as a whole: every corpus falls back to the
+//! keyword scorer over its own candidates, so the one `degraded` flag is true of every entry.
 
 use super::exec::id_of;
 use crate::cmd::lint::checks::class_of;
 use crate::corpus::Node;
 use crate::retrieval::Retrieval;
 
+/// What `k` counts, as the report says it: entries per corpus, on a local query as on a
+/// spanning one — a local query is the case with one corpus.
+pub const K_PER: &str = "corpus";
+
+/// One corpus an anchor may enter: this repository's, or an installed dependency's.
+pub struct Corpus<'a> {
+    /// `None` for this repository, the package name for a dependency — the value a row of
+    /// the local index carries in `origin` for the same corpus.
+    pub origin: Option<&'a str>,
+    pub nodes: &'a [Node],
+    /// Repo-relative for this repository, `corpus` for a dependency: the prefix node ids are
+    /// stripped of, as [`super::Foreign::corpus_dir`] says.
+    pub corpus_dir: &'a str,
+    /// The anchored step's classes, as this corpus's own ontology narrowed them.
+    pub classes: &'a [String],
+}
+
+impl Corpus<'_> {
+    /// The key a row of the local index is matched to a node by, or `None` when the row is
+    /// not this corpus's.
+    ///
+    /// A local row's `path` is the node's `rel` as it stands. A dependency's row is spelled
+    /// `.yidam/tonpa/<pkg>/corpus/<class>/<name>.yml` for a fetched dependency and a path one
+    /// alike (`embed`'s spelling, #2333), and that dependency's node's `rel` is the part after
+    /// `<pkg>/`, because its nodes are loaded relative to the corpus directory's parent.
+    #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
+    fn key<'h>(&self, hit: &'h crate::retrieval::Hit) -> Option<&'h str> {
+        if hit.origin.as_deref() != self.origin {
+            return None;
+        }
+        match self.origin {
+            None => Some(hit.path.as_str()),
+            Some(pkg) => hit
+                .path
+                .strip_prefix(".yidam/tonpa/")?
+                .strip_prefix(pkg)?
+                .strip_prefix('/'),
+        }
+    }
+
+    /// The id an entry is reported under: bare for this repository, `pkg::class/name.yml`
+    /// for a dependency — the id the same node carries in `results`.
+    fn qualified(&self, id: &str) -> String {
+        match self.origin {
+            None => id.to_string(),
+            Some(pkg) => format!("{pkg}::{id}"),
+        }
+    }
+
+    /// Whether this corpus holds a node the anchored step could enter through.
+    fn has_candidates(&self) -> bool {
+        self.nodes
+            .iter()
+            .any(|n| self.classes.contains(&class_of(n)))
+    }
+}
+
+/// Why a spanning anchor cannot be resolved against this index, or `None` when it can.
+///
+/// Two states, each named in the message: a remote index, which holds this corpus's rows
+/// alone because `index-push` sends `corpus.arrow` and nothing else; and a local index that
+/// holds no row for a dependency the step could enter — one installed since the last
+/// `index-build`, or every one while `tonpa.toml` turns `merge_imported_index` off. Either
+/// way a dependency could be entered only by keyword while this corpus is entered by
+/// meaning, and one report would then carry two retrievals under one `degraded` flag.
+///
+/// An index that cannot be used at all is not refused here: that is the keyword fallback,
+/// and it spans as it degrades — every corpus, by keyword, said once.
+pub fn unspannable(retrieval: &Retrieval, corpora: &[Corpus]) -> Option<String> {
+    let foreign: Vec<&Corpus> = corpora
+        .iter()
+        .filter(|c| c.origin.is_some() && c.has_candidates())
+        .collect();
+    if foreign.is_empty() {
+        return None;
+    }
+    // Unused in the light build, which holds no index to ask: its anchor always degrades.
+    #[cfg_attr(not(feature = "vector-read"), allow(unused_variables))]
+    let names = |cs: &[&Corpus]| {
+        cs.iter()
+            .filter_map(|c| c.origin.map(|o| format!("`{o}`")))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match retrieval {
+        #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
+        Retrieval::Remote(_) => Some(format!(
+            "the remote index `[index.remote]` declares holds this corpus's rows alone — \
+             `index-push` sends no dependency's — so an anchor cannot enter {} by meaning. \
+             Enter at the class and filter with a predicate, or drop `--across`.",
+            names(&foreign)
+        )),
+        #[cfg(feature = "vector-read")]
+        Retrieval::Vector(index) => {
+            let unindexed: Vec<&Corpus> = foreign
+                .into_iter()
+                .filter(|c| !index.rows.iter().any(|r| r.origin.as_deref() == c.origin))
+                .collect();
+            (!unindexed.is_empty()).then(|| {
+                format!(
+                    "the vector index holds no rows for {}, so an anchor cannot enter it by \
+                     meaning. Run `yidam embed && yidam index build` with `tonpa.toml`'s \
+                     `[index] merge_imported_index` on, or drop `--across`.",
+                    names(&unindexed)
+                )
+            })
+        }
+        _ => None,
+    }
+}
+
 /// One entry node, with the score that chose it.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Entry {
+    /// Qualified `pkg::class/name.yml` when the entry is a dependency's, as in `results`.
     pub node: String,
+    /// The corpus this entry is in: null for this repository, the package name for an
+    /// installed dependency. Present on every entry, as on every result row.
+    pub origin: Option<String>,
     /// Narrowed on the way out, so this report reads the same on both surfaces that publish
     /// it. See [`crate::retrieval::serialize_score`] for what diverged and why #1026 is what
     /// found it.
@@ -57,21 +175,34 @@ pub struct Anchor {
     /// consumer never has to assume it.
     pub step: usize,
     pub text: String,
+    /// The most entries each corpus contributes — see [`Self::k_per`].
     pub k: usize,
+    /// What `k` counted: always `corpus` ([`K_PER`]). A spanning anchor opens on up to `k`
+    /// entries in each corpus it entered, not `k` across all of them, so `entries` can hold
+    /// more than `k`. Carried on a local query too, where it is the same statement about one
+    /// corpus, so a consumer never reads the width off the scope.
+    pub k_per: &'static str,
     pub degraded: bool,
     pub degraded_reason: Option<&'static str>,
     /// What to do about it, or null. Null exactly when `degraded` is false.
     pub repair: Option<&'static str>,
-    /// The entry nodes, best first. Present so what the query anchored on is always visible;
-    /// an anchor that landed somewhere surprising is the first thing to check when the answer
-    /// is surprising.
+    /// The entry nodes: this repository's first, then each dependency's in the order the
+    /// query ran them, each corpus's best first. Present so what the query anchored on is
+    /// always visible; an anchor that landed somewhere surprising is the first thing to check
+    /// when the answer is surprising.
     pub entries: Vec<Entry>,
 }
 
-/// The entry set, plus what producing it cost.
+/// The report, and one entry set per corpus in the order they were given.
 pub struct Resolved {
     pub anchor: Anchor,
-    /// Entry ids in score order — the order the walk starts in.
+    pub corpora: Vec<Entered>,
+}
+
+/// One corpus's entry set, plus what producing it cost.
+pub struct Entered {
+    /// Entry ids in score order — the order the walk starts in. Unqualified: they are ids in
+    /// the corpus the walk runs over.
     pub entries: Vec<String>,
     /// Nodes whose content the resolution had to read, for [`super::exec::Cost::nodes_read`].
     ///
@@ -83,7 +214,12 @@ pub struct Resolved {
     pub read: Vec<String>,
 }
 
-/// Resolve `text` to at most `k` entry nodes of one of `classes`.
+/// Resolve `text` to at most `k` entry nodes in each corpus, of the classes that corpus's own
+/// ontology narrowed the step to.
+///
+/// `corpora` is this repository's corpus alone on a local query, and it followed by every
+/// dependency the query runs over on a spanning one. The caller asks [`unspannable`] first:
+/// a corpus this index holds no rows for is refused there rather than entered here.
 ///
 /// Never fails into an empty result: an anchor that resolves to nothing comes back with no
 /// entries and a report that still says which path ran and why, which is the same rule the
@@ -92,10 +228,8 @@ pub fn resolve(
     retrieval: &Retrieval,
     step: usize,
     text: &str,
-    classes: &[String],
     k: usize,
-    nodes: &[Node],
-    corpus_dir: &str,
+    corpora: &[Corpus],
 ) -> Result<Resolved, String> {
     // The vector arm can find, on its first search, that the index was built in a space this
     // binary does not embed into — which `Retrieval` cannot know at load time without paying
@@ -108,84 +242,118 @@ pub fn resolve(
     let mut reason = retrieval.degraded_reason();
     #[cfg_attr(not(feature = "vector-read"), allow(unused_mut))]
     let mut repair = retrieval.repair();
-    let (entries, read) = match retrieval {
+    let keyword = || {
+        corpora
+            .iter()
+            .map(|c| keyword_entries(text, k, c))
+            .collect::<Vec<_>>()
+    };
+    let per_corpus = match retrieval {
         #[cfg(feature = "vector-read")]
         Retrieval::Vector(index) => {
-            let searched = search_index(
-                |filter, residual| {
-                    crate::retrieval::vector::search(index, text, k, filter, residual)
-                },
-                classes,
-                k,
-                nodes,
-                corpus_dir,
-            )?;
-            degrade_or(searched, &mut reason, &mut repair, || {
-                keyword_entries(text, classes, k, nodes, corpus_dir)
-            })
+            let searched = search_each(corpora, |corpus| {
+                search_index(
+                    |filter, residual| {
+                        crate::retrieval::vector::search(index, text, k, filter, residual)
+                    },
+                    corpus,
+                )
+            })?;
+            degrade_or(searched, &mut reason, &mut repair, keyword)
         }
         #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
         Retrieval::Remote(remote) => {
             // This corpus alone, even where the index holds several (#835). An anchor's whole
-            // job is to enter *this* graph: the residual below rejects any row that does not
-            // resolve to a node this repository owns, so a foreign row could only ever be
-            // fetched and discarded. The MCP contract already refuses the same thing for
-            // dependencies, under `anchor-across`, and for the same reason — a ranking that
-            // entered someone else's corpus would be a ranking nothing here can walk from.
-            let corpora = remote.corpora(&[]);
-            let searched = search_index(
-                |filter, residual| {
-                    crate::retrieval::remote::search(remote, text, k, &corpora, filter, residual)
-                },
-                classes,
-                k,
-                nodes,
-                corpus_dir,
-            )?;
-            degrade_or(searched, &mut reason, &mut repair, || {
-                keyword_entries(text, classes, k, nodes, corpus_dir)
-            })
+            // job is to enter a graph a walk here runs over: the residual rejects any row that
+            // does not resolve to one of the given corpora's nodes, so a row of a corpus that
+            // merely shares the bucket could only ever be fetched and discarded. A remote index
+            // holds no installed dependency's rows, which is why a spanning anchor against one
+            // is refused by [`unspannable`] before it reaches this arm.
+            let ids = remote.corpora(&[]);
+            let searched = search_each(corpora, |corpus| {
+                search_index(
+                    |filter, residual| {
+                        crate::retrieval::remote::search(remote, text, k, &ids, filter, residual)
+                    },
+                    corpus,
+                )
+            })?;
+            degrade_or(searched, &mut reason, &mut repair, keyword)
         }
-        _ => keyword_entries(text, classes, k, nodes, corpus_dir),
+        _ => keyword(),
     };
+
+    let mut entries = Vec::new();
+    let mut entered = Vec::with_capacity(corpora.len());
+    for (corpus, (found, read)) in corpora.iter().zip(per_corpus) {
+        entered.push(Entered {
+            entries: found.iter().map(|e| e.node.clone()).collect(),
+            read,
+        });
+        entries.extend(found.into_iter().map(|e| Entry {
+            node: corpus.qualified(&e.node),
+            origin: corpus.origin.map(str::to_string),
+            score: e.score,
+        }));
+    }
     Ok(Resolved {
         anchor: Anchor {
             step,
             text: text.to_string(),
             k,
+            k_per: K_PER,
             degraded: reason.is_some(),
             degraded_reason: reason,
             repair,
-            entries: entries.clone(),
+            entries,
         },
-        entries: entries.into_iter().map(|e| e.node).collect(),
-        read,
+        corpora: entered,
     })
 }
 
-/// Nodes of a candidate class, keyed by the repo-relative path the index records.
+/// Every corpus's vector entries, or the first reason one of them could not have any.
 ///
-/// Keyed by `Node::rel` and matched against `VectorRow::path` — both are
-/// `strip_prefix(root)` of the same walk, so they agree on separator and case on any one
+/// All or none, because the report has one `degraded` flag: a corpus entered by keyword
+/// beside one entered by meaning would make that flag false of half the entries. In practice
+/// the reasons are the index's and the model's, so the first corpus finds them and the rest
+/// are never asked.
+#[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
+fn search_each(
+    corpora: &[Corpus],
+    mut search: impl FnMut(&Corpus) -> Result<Anchored, String>,
+) -> Result<Spanned, String> {
+    let mut found = Vec::with_capacity(corpora.len());
+    for corpus in corpora {
+        match search(corpus)? {
+            Anchored::Found(entries) => found.push(entries),
+            Anchored::Degraded(why, how) => return Ok(Spanned::Degraded(why, how)),
+        }
+    }
+    Ok(Spanned::Found(found))
+}
+
+/// Nodes of a candidate class, keyed by the path a row of the index records for them.
+///
+/// Keyed by `Node::rel` and matched against what [`Corpus::key`] makes of `VectorRow::path`
+/// — both are `strip_prefix` of the same walk, so they agree on separator and case on any one
 /// platform. A row that resolves to no node here is a catalog source or an index built before
 /// a file moved, and either way it is not a node this query may enter through.
 #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
-fn candidates<'a>(
-    nodes: &'a [Node],
-    classes: &[String],
-) -> std::collections::BTreeMap<&'a str, &'a Node> {
-    nodes
+fn candidates<'a>(corpus: &Corpus<'a>) -> std::collections::BTreeMap<&'a str, &'a Node> {
+    corpus
+        .nodes
         .iter()
-        .filter(|n| classes.contains(&class_of(n)))
+        .filter(|n| corpus.classes.contains(&class_of(n)))
         .map(|n| (n.rel.as_str(), n))
         .collect()
 }
 
-/// What a step resolved to: its entries, and the nodes reading them charged.
+/// What a step resolved to in one corpus: its entries, under the corpus's own unqualified
+/// ids, and the nodes reading them charged.
 #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
 type Entries = (Vec<Entry>, Vec<String>);
 
-/// A vector step's outcome: what it found, or the frozen reason it could not.
+/// A vector step's outcome in one corpus: what it found, or the frozen reason it could not.
 #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
 enum Anchored {
     Found(Entries),
@@ -195,17 +363,24 @@ enum Anchored {
     Degraded(&'static str, &'static str),
 }
 
-/// Fold an [`Anchored`] into entries, recording the reason when it degraded.
+/// [`Anchored`], over every corpus: each one's entries, or the reason none has any.
+#[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
+enum Spanned {
+    Found(Vec<Entries>),
+    Degraded(&'static str, &'static str),
+}
+
+/// Fold a [`Spanned`] into entries, recording the reason when it degraded.
 #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
 fn degrade_or(
-    searched: Anchored,
+    searched: Spanned,
     reason: &mut Option<&'static str>,
     repair: &mut Option<&'static str>,
-    fallback: impl FnOnce() -> Entries,
-) -> Entries {
+    fallback: impl FnOnce() -> Vec<Entries>,
+) -> Vec<Entries> {
     match searched {
-        Anchored::Found(found) => found,
-        Anchored::Degraded(why, how) => {
+        Spanned::Found(found) => found,
+        Spanned::Degraded(why, how) => {
             *reason = Some(why);
             *repair = Some(how);
             fallback()
@@ -213,7 +388,8 @@ fn degrade_or(
     }
 }
 
-/// Run one backend's search and resolve its hits to nodes this step may enter through.
+/// Run one backend's search and resolve its hits to nodes this step may enter through in one
+/// corpus.
 ///
 /// `search` is passed rather than the backend, so the local and remote arms differ in one
 /// expression rather than in a copy of everything after it.
@@ -227,7 +403,7 @@ fn degrade_or(
 /// why an index that answers "no" leaves this function doing exactly what it did before.
 ///
 /// The residual is unchanged and stays authoritative whichever way the index answered: a row
-/// may be of the right class and still belong to a dependency, a catalog source, or a file
+/// may be of the right class and still belong to another corpus, a catalog source, or a file
 /// that has since moved.
 #[cfg_attr(not(feature = "vector-read"), allow(dead_code))]
 fn search_index(
@@ -235,23 +411,26 @@ fn search_index(
         &crate::retrieval::Filter,
         &dyn Fn(&crate::retrieval::Hit) -> bool,
     ) -> Result<crate::retrieval::Searched, String>,
-    classes: &[String],
-    k: usize,
-    nodes: &[Node],
-    corpus_dir: &str,
+    corpus: &Corpus,
 ) -> Result<Anchored, String> {
-    let candidates = candidates(nodes, classes);
+    let candidates = candidates(corpus);
     // The ownership test is applied during the search rather than after truncation: `k` must
-    // count nodes the step could actually match, or a `k` of 1 against a corpus whose nearest
-    // row is of another class resolves to nothing and looks like a miss.
+    // count nodes the step could actually match in this corpus, or a `k` of 1 against a corpus
+    // whose nearest row is of another class — or another corpus — resolves to nothing and
+    // looks like a miss.
     //
-    // `origin` first, and on its own account. A dependency's row sits under `.yidam/tonpa/`
-    // and so matches no candidate today, but that is a fact about how `embed` spells a path;
-    // the row saying whose it is is the fact this rule is about (#2333).
+    // `origin` first, and on its own account ([`Corpus::key`]). A dependency's row sits under
+    // `.yidam/tonpa/` and so matches no local candidate today, but that is a fact about how
+    // `embed` spells a path; the row saying whose it is is the fact this rule is about (#2333).
     let residual = |hit: &crate::retrieval::Hit| {
-        hit.origin.is_none() && candidates.contains_key(hit.path.as_str())
+        corpus
+            .key(hit)
+            .is_some_and(|key| candidates.contains_key(key))
     };
-    let searched = search(&crate::retrieval::Filter::nodes_of(classes), &residual)?;
+    let searched = search(
+        &crate::retrieval::Filter::nodes_of(corpus.classes),
+        &residual,
+    )?;
 
     let hits = match searched {
         crate::retrieval::Searched::Hits(hits) => hits,
@@ -282,37 +461,36 @@ fn search_index(
     let entries: Vec<Entry> = hits
         .iter()
         .filter_map(|hit| {
-            candidates.get(hit.path.as_str()).map(|node| Entry {
-                node: id_of(node, corpus_dir),
+            let node = candidates.get(corpus.key(hit)?)?;
+            Some(Entry {
+                node: id_of(node, corpus.corpus_dir),
+                origin: None,
                 score: hit.score,
             })
         })
         .collect();
     let read = entries.iter().map(|e| e.node.clone()).collect();
-    let _ = k;
     Ok(Anchored::Found((entries, read)))
 }
 
-/// The fallback: the same scorer `retrieve` degrades to, over the step's candidate classes.
+/// The fallback: the same scorer `retrieve` degrades to, over one corpus's candidates.
 ///
 /// Composed first and scored second, because BM25 reads the *set* — `retrieval::Bm25::over`
 /// says why, and says why the set here is the right one to read. It is the step's candidate
-/// classes, where `retrieve`'s also reaches installed dependencies, so the same term carries
-/// a different weight in the two arms. That follows from the candidate sets differing, and
-/// they differ for the reason the remote arm above already gives: an anchor is an entry, and
-/// the contract has it enter locally because the response says `scope: "local"`. A wider set
-/// would weight a term by documents the answer can never contain.
-fn keyword_entries(
-    text: &str,
-    classes: &[String],
-    k: usize,
-    nodes: &[Node],
-    corpus_dir: &str,
-) -> (Vec<Entry>, Vec<String>) {
+/// classes in the one corpus this walk runs over, where `retrieve`'s reaches every installed
+/// dependency at once, so the same term carries a different weight in the two arms. That
+/// follows from the candidate sets differing, and they differ because an anchor is an entry:
+/// each corpus's walk starts from its own entries, and a set wider than the corpus would
+/// weight a term by documents that walk can never contain.
+fn keyword_entries(text: &str, k: usize, corpus: &Corpus) -> Entries {
     let mut read = Vec::new();
     let mut candidates: Vec<(String, String)> = Vec::new();
-    for node in nodes.iter().filter(|n| classes.contains(&class_of(n))) {
-        let id = id_of(node, corpus_dir);
+    for node in corpus
+        .nodes
+        .iter()
+        .filter(|n| corpus.classes.contains(&class_of(n)))
+    {
+        let id = id_of(node, corpus.corpus_dir);
         // Charged whether it scores or not. Rejecting a node still means having read it, and
         // a fallback that only charged for its hits would look cheaper the worse it did.
         read.push(id.clone());
@@ -334,6 +512,7 @@ fn keyword_entries(
         .filter_map(|(id, haystack)| {
             bm25.score(haystack).map(|score| Entry {
                 node: id.clone(),
+                origin: None,
                 score,
             })
         })
@@ -371,6 +550,7 @@ mod tests {
     fn a_score_reads_the_same_as_text_and_as_a_value() {
         let entry = Entry {
             node: "concept/embedding-space.yml".to_string(),
+            origin: None,
             score: 2.588_180_3,
         };
         let as_text: serde_json::Value =
@@ -395,17 +575,17 @@ mod tests {
         let mut reason = None;
         let mut repair = None;
         let entries = degrade_or(
-            Anchored::Degraded(
+            Spanned::Degraded(
                 crate::retrieval::STALE_CONTRACT,
                 crate::retrieval::STALE_CONTRACT_REPAIR,
             ),
             &mut reason,
             &mut repair,
-            || (vec![], vec!["fell back".to_string()]),
+            || vec![(vec![], vec!["fell back".to_string()])],
         );
         assert_eq!(reason, Some("stale_contract"));
         assert_eq!(repair, Some(crate::retrieval::STALE_CONTRACT_REPAIR));
-        assert_eq!(entries.1, vec!["fell back".to_string()]);
+        assert_eq!(entries[0].1, vec!["fell back".to_string()]);
     }
 
     /// A step that found something reports no reason and does not run the fallback.
@@ -414,12 +594,12 @@ mod tests {
         let mut reason = Some("stale-from-an-earlier-step");
         let mut repair = None;
         let entries = degrade_or(
-            Anchored::Found((vec![], vec!["from the index".to_string()])),
+            Spanned::Found(vec![(vec![], vec!["from the index".to_string()])]),
             &mut reason,
             &mut repair,
             || panic!("the fallback ran for a step that found its entries"),
         );
-        assert_eq!(entries.1, vec!["from the index".to_string()]);
+        assert_eq!(entries[0].1, vec!["from the index".to_string()]);
         // Untouched — a successful step does not clear a reason the caller already had, and
         // does not invent one.
         assert_eq!(reason, Some("stale-from-an-earlier-step"));
@@ -437,13 +617,13 @@ mod tests {
         let mut reason = None;
         let mut repair = None;
         degrade_or(
-            Anchored::Degraded(
+            Spanned::Degraded(
                 crate::retrieval::REMOTE_UNAVAILABLE,
                 crate::retrieval::REMOTE_UNAVAILABLE_REPAIR,
             ),
             &mut reason,
             &mut repair,
-            || (vec![], vec![]),
+            Vec::new,
         );
         assert_eq!(reason, Some("remote_unavailable"));
         assert_ne!(reason, Some(crate::retrieval::STALE_CONTRACT));
@@ -460,13 +640,13 @@ mod tests {
         let mut reason = None;
         let mut repair = None;
         degrade_or(
-            Anchored::Degraded(
+            Spanned::Degraded(
                 crate::retrieval::MODEL_UNAVAILABLE,
                 crate::retrieval::MODEL_UNAVAILABLE_REPAIR,
             ),
             &mut reason,
             &mut repair,
-            || (vec![], vec![]),
+            Vec::new,
         );
         assert_eq!(reason, Some("model_unavailable"));
         assert!(repair.is_some_and(|r| r.contains("model fetch")));
@@ -545,10 +725,7 @@ mod tests {
         let classes: Vec<String> = classes.iter().map(|c| c.to_string()).collect();
         let anchored = search_index(
             |filter, residual| backend.search(filter, residual),
-            &classes,
-            5,
-            nodes,
-            ".yidam/corpus",
+            &local(nodes, &classes),
         )
         .unwrap();
         match anchored {
@@ -630,6 +807,16 @@ mod tests {
         assert_eq!(backend.applied(), vec![crate::retrieval::Filter::any()]);
     }
 
+    /// This repository's corpus, as a local query hands it to [`resolve`].
+    fn local<'a>(nodes: &'a [Node], classes: &'a [String]) -> Corpus<'a> {
+        Corpus {
+            origin: None,
+            nodes,
+            corpus_dir: ".yidam/corpus",
+            classes,
+        }
+    }
+
     fn fixture() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let corpus = dir.path().join(".yidam/corpus");
@@ -662,16 +849,7 @@ mod tests {
         let dir = fixture();
         let nodes = nodes(dir.path());
         let classes: Vec<String> = classes.iter().map(|c| c.to_string()).collect();
-        resolve(
-            &Retrieval::NoIndex,
-            0,
-            query,
-            &classes,
-            k,
-            &nodes,
-            ".yidam/corpus",
-        )
-        .unwrap()
+        resolve(&Retrieval::NoIndex, 0, query, k, &[local(&nodes, &classes)]).unwrap()
     }
 
     /// The class is a filter on candidates, not a check after the fact. `gage/outlet` is the
@@ -680,9 +858,9 @@ mod tests {
     fn the_anchor_never_leaves_the_class_it_names() {
         let r = resolved("outlet works", &["reach"], 5);
         assert!(
-            r.entries.iter().all(|e| e.starts_with("reach/")),
+            r.corpora[0].entries.iter().all(|e| e.starts_with("reach/")),
             "{:?}",
-            r.entries
+            r.corpora[0].entries
         );
     }
 
@@ -690,8 +868,8 @@ mod tests {
     #[test]
     fn k_bounds_the_entry_set() {
         let r = resolved("outlet works below", &["reach"], 1);
-        assert_eq!(r.entries.len(), 1);
-        assert_eq!(r.entries[0], "reach/tailwater.yml");
+        assert_eq!(r.corpora[0].entries.len(), 1);
+        assert_eq!(r.corpora[0].entries[0], "reach/tailwater.yml");
     }
 
     /// The degraded arm reports why and what to do, from `Retrieval` and not from a second
@@ -715,8 +893,12 @@ mod tests {
     #[test]
     fn the_fallback_charges_for_every_candidate_it_scored() {
         let r = resolved("zzzz qqqq", &["reach"], 5);
-        assert!(r.entries.is_empty());
-        assert_eq!(r.read.len(), 2, "both reaches were read to reject them");
+        assert!(r.corpora[0].entries.is_empty());
+        assert_eq!(
+            r.corpora[0].read.len(),
+            2,
+            "both reaches were read to reject them"
+        );
     }
 
     /// An anchor that resolves to nothing is not an error and not a rejection — it is an
@@ -726,5 +908,209 @@ mod tests {
         let r = resolved("zzzz qqqq", &["reach"], 5);
         assert!(r.anchor.entries.is_empty());
         assert_eq!(r.anchor.degraded_reason, Some("no_index"));
+    }
+
+    /// A dependency `up` beside the local fixture, holding a reach of its own and a namesake
+    /// of the local `reach/tailwater.yml` — the pair a resolver keyed by `class/name` alone
+    /// would confuse.
+    fn dependency(dir: &std::path::Path) -> Vec<Node> {
+        let owner = dir.join(".yidam/tonpa/up");
+        let corpus = owner.join("corpus");
+        std::fs::create_dir_all(corpus.join("reach")).unwrap();
+        std::fs::write(
+            corpus.join("reach/far.yml"),
+            "class: reach\nlabel: Far reach\ndescription: Flow below a distant outlet works.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            corpus.join("reach/tailwater.yml"),
+            "class: reach\nlabel: Their tailwater\ndescription: Another corpus's reach.\n",
+        )
+        .unwrap();
+        crate::corpus::load_nodes(&owner, &walk_corpus_instances(&corpus), &Overlay::default())
+    }
+
+    fn up<'a>(nodes: &'a [Node], classes: &'a [String]) -> Corpus<'a> {
+        Corpus {
+            origin: Some("up"),
+            nodes,
+            corpus_dir: "corpus",
+            classes,
+        }
+    }
+
+    /// A dependency's row, as the local index holds it (#2333).
+    fn dep_row(id: &str, class: &str, score: f32) -> crate::retrieval::Hit {
+        crate::retrieval::Hit {
+            origin: Some("up".to_string()),
+            ..row(&format!(".yidam/tonpa/up/corpus/{id}"), class, score)
+        }
+    }
+
+    fn found(anchored: Anchored) -> Vec<String> {
+        match anchored {
+            Anchored::Found((entries, _)) => entries.into_iter().map(|e| e.node).collect(),
+            Anchored::Degraded(why, _) => panic!("degraded: {why}"),
+        }
+    }
+
+    /// #2348: each corpus is entered through its own rows, and only through them.
+    ///
+    /// The index ranks the dependency's namesake of a local node first. The local corpus must
+    /// not enter through it — the row names `up` — and the dependency must enter through it
+    /// and its own other reach, never through the local rows that outrank the second.
+    #[test]
+    fn each_corpus_is_entered_through_its_own_rows() {
+        let dir = fixture();
+        let ours = nodes(dir.path());
+        let theirs = dependency(dir.path());
+        let classes = vec!["reach".to_string()];
+        let backend = Backend::new(
+            true,
+            vec![
+                dep_row("reach/tailwater.yml", "reach", 0.95),
+                row(".yidam/corpus/reach/canyon.yml", "reach", 0.9),
+                row(".yidam/corpus/reach/tailwater.yml", "reach", 0.85),
+                dep_row("reach/far.yml", "reach", 0.5),
+            ],
+        );
+        let search = |corpus: &Corpus| {
+            search_index(|filter, residual| backend.search(filter, residual), corpus).unwrap()
+        };
+
+        assert_eq!(
+            found(search(&local(&ours, &classes))),
+            ["reach/canyon.yml", "reach/tailwater.yml"],
+            "the local corpus entered through a dependency's row"
+        );
+        assert_eq!(
+            found(search(&up(&theirs, &classes))),
+            ["reach/tailwater.yml", "reach/far.yml"],
+            "the dependency was not entered through its own rows alone"
+        );
+    }
+
+    /// The report names each entry's corpus, qualifies a dependency's id the way `results`
+    /// does, and says `k` counted per corpus — so a `k` of 1 opens on one entry in each.
+    #[test]
+    fn a_spanning_anchor_reports_whose_each_entry_is_and_counts_k_per_corpus() {
+        let dir = fixture();
+        let ours = nodes(dir.path());
+        let theirs = dependency(dir.path());
+        let classes = vec!["reach".to_string()];
+        let r = resolve(
+            &Retrieval::NoIndex,
+            0,
+            "outlet works",
+            1,
+            &[local(&ours, &classes), up(&theirs, &classes)],
+        )
+        .unwrap();
+
+        assert_eq!((r.anchor.k, r.anchor.k_per), (1, "corpus"));
+        let entries: Vec<(&str, Option<&str>)> = r
+            .anchor
+            .entries
+            .iter()
+            .map(|e| (e.node.as_str(), e.origin.as_deref()))
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                ("reach/tailwater.yml", None),
+                ("up::reach/far.yml", Some("up")),
+            ]
+        );
+        // The walk gets each corpus's own, unqualified: they are ids in the corpus it runs over.
+        assert_eq!(r.corpora[0].entries, ["reach/tailwater.yml"]);
+        assert_eq!(r.corpora[1].entries, ["reach/far.yml"]);
+    }
+
+    /// A degraded spanning anchor is keyword search in every corpus, each over its own
+    /// candidates, and one `degraded` flag says so of all of them.
+    #[test]
+    fn a_degraded_spanning_anchor_scores_each_corpus_by_keyword_and_says_so_once() {
+        let dir = fixture();
+        let ours = nodes(dir.path());
+        let theirs = dependency(dir.path());
+        let classes = vec!["reach".to_string()];
+        let r = resolve(
+            &Retrieval::NoIndex,
+            0,
+            "outlet works",
+            5,
+            &[local(&ours, &classes), up(&theirs, &classes)],
+        )
+        .unwrap();
+
+        assert!(r.anchor.degraded);
+        assert_eq!(r.anchor.degraded_reason, Some("no_index"));
+        // Each corpus read its own two reaches to score them, and no other corpus's.
+        assert_eq!(r.corpora[0].read.len(), 2);
+        assert_eq!(
+            r.corpora[1].read,
+            ["reach/far.yml", "reach/tailwater.yml"],
+            "{:?}",
+            r.corpora[1].read
+        );
+    }
+
+    /// No index is the keyword fallback, and it spans: nothing to refuse.
+    #[test]
+    fn a_missing_index_is_not_refused_for_spanning() {
+        let dir = fixture();
+        let ours = nodes(dir.path());
+        let theirs = dependency(dir.path());
+        let classes = vec!["reach".to_string()];
+        assert_eq!(
+            unspannable(
+                &Retrieval::NoIndex,
+                &[local(&ours, &classes), up(&theirs, &classes)]
+            ),
+            None
+        );
+    }
+
+    /// A local index with no row for a dependency the step could enter is refused, naming
+    /// the package and the build that writes its rows; one holding its rows is not.
+    #[cfg(feature = "vector-read")]
+    #[test]
+    fn a_dependency_the_index_holds_no_rows_for_is_named() {
+        let dir = fixture();
+        let ours = nodes(dir.path());
+        let theirs = dependency(dir.path());
+        let classes = vec!["reach".to_string()];
+        let corpora = [local(&ours, &classes), up(&theirs, &classes)];
+        let index = |origin: Option<&str>| {
+            Retrieval::Vector(Box::new(crate::retrieval::vector::IndexState {
+                rows: vec![crate::model::VectorRow {
+                    path: ".yidam/corpus/reach/canyon.yml".to_string(),
+                    class: "reach".to_string(),
+                    label: String::new(),
+                    passage: 0,
+                    text: String::new(),
+                    vector: vec![1.0],
+                    properties: None,
+                    origin: origin.map(str::to_string),
+                }],
+                model_id: "m".to_string(),
+                embed_config: None,
+                embedder: std::cell::RefCell::new(None),
+                space: std::cell::RefCell::new(None),
+                properties_indexed: false,
+                runtime: crate::embedding::Runtime::default(),
+            }))
+        };
+
+        let refused = unspannable(&index(None), &corpora).expect("refused");
+        assert!(refused.contains("`up`"), "{refused}");
+        assert!(refused.contains("merge_imported_index"), "{refused}");
+        assert_eq!(unspannable(&index(Some("up")), &corpora), None);
+        // And a dependency with nothing of the step's class has nothing to enter: not refused.
+        let none = vec!["gage".to_string()];
+        assert_eq!(
+            unspannable(&index(None), &[local(&ours, &none), up(&theirs, &none)]),
+            None
+        );
     }
 }

@@ -500,7 +500,7 @@ pub fn run_between(
     // text is wrong at every commit in the range, and this reconstructed all of them first and
     // then emitted the identical refusal per row — N `ls-tree` and N `cat-file` subprocesses
     // to say one thing N times, at exit 0 because a series does not gate.
-    let parsed = match precheck(text, opts, true, false) {
+    let parsed = match precheck(text, opts, true) {
         Ok(parsed) => parsed,
         Err(rejection) => return Ok(series_report(Some(rejection), Vec::new())),
     };
@@ -630,7 +630,7 @@ impl<'a> Context<'a> {
 
 /// Build the report against an already-loaded corpus.
 pub fn run_on(ctx: &Context, text: &str, opts: &Options) -> QueryReport {
-    let parsed = match precheck(text, opts, ctx.at().is_some(), !ctx.graph.across.is_empty()) {
+    let parsed = match precheck(text, opts, ctx.at().is_some()) {
         Ok(parsed) => parsed,
         Err(rejection) => return rejected_report(text, rejection, ctx.at()),
     };
@@ -648,7 +648,6 @@ fn precheck(
     text: &str,
     opts: &Options,
     at_revision: bool,
-    across: bool,
 ) -> Result<lang::Query, check::Rejection> {
     let parsed = lang::parse(text).map_err(|e| check::Rejection {
         step: e.token,
@@ -691,29 +690,6 @@ fn precheck(
             message: "the vector index is built from one commit's text, so a similarity \
                       anchor cannot be resolved as of another. Enter at the class and filter \
                       with a predicate, or drop the revision."
-                .to_string(),
-        });
-    }
-
-    // **An anchored `--across` is refused, and the reason is no longer the index's reach.**
-    // Since #2333 the index holds a dependency's rows beside this corpus's, so the rows exist
-    // to enter through. What is missing is the resolution: an anchor is resolved once, against
-    // this repository's nodes, and `--across` runs the query once per corpus. An anchored span
-    // would enter through local text and then hand back rows from a dependency's scan beside
-    // it. The keyword fallback *could* span, and that is worse rather than better: anchoring
-    // would then reach further in the build without the index than in the build with it.
-    // Refused uniformly, because a boundary that is invisible at the moment an agent is about
-    // to write a claim is the failure this flag exists to prevent. Resolving the anchor per
-    // corpus is #2348.
-    if across && parsed.steps.iter().any(|s| s.anchor.is_some()) {
-        return Err(check::Rejection {
-            step: Some(0),
-            code: check::code::ANCHOR_ACROSS,
-            message: "an anchor is resolved once, against this repository's nodes, and \
-                      `--across` runs the query once per corpus, so an anchored query cannot \
-                      span dependencies without entering through local text and answering \
-                      with foreign rows. Enter at the class and filter with a predicate, or \
-                      drop `--across`."
                 .to_string(),
         });
     }
@@ -778,6 +754,38 @@ fn run_checked(
         }
     };
 
+    // Taken by value here and the rest of `checked` kept: `view` still needs `narrowed`, and
+    // the foreign corpora append to this list.
+    let mut diagnostics = std::mem::take(&mut checked.diagnostics);
+
+    // Every dependency is checked before the anchor is resolved, because the anchor enters
+    // each one through the classes *its own* check narrowed the step to (#2348).
+    let mut queried: Vec<(&Foreign, check::Checked)> = Vec::with_capacity(graph.across.len());
+    for foreign in &graph.across {
+        let schema = check::Schema {
+            classes: &foreign.classes,
+            universal: &foreign.universal,
+            authored: exec::authored(&foreign.nodes),
+        };
+        // Checked against **its own** ontology, and a corpus that cannot answer the query is
+        // excluded with the reason rather than failing the run. A shared class name is not
+        // agreement — `concept` here and `concept` there are two names — so a dependency that
+        // declares neither is not a defect in the query, and a dependency that declares one
+        // and licenses the hop differently is answering a question about itself.
+        match check::check(parsed, &schema) {
+            Ok(checked) => queried.push((foreign, checked)),
+            Err(rejection) => diagnostics.push(check::Diagnostic {
+                level: check::level::INFO,
+                step: rejection.step.unwrap_or(0),
+                code: check::diagnostic_code::CORPUS_EXCLUDED,
+                message: format!(
+                    "`{}` was not queried: {} ({})",
+                    foreign.package, rejection.message, rejection.code
+                ),
+            }),
+        }
+    }
+
     // Resolved after the typecheck, never before. Retrieval is the expensive half and a
     // rejected query must not pay for it — and the narrowed class set the anchor filters on
     // is something only the check knows.
@@ -800,17 +808,43 @@ fn run_checked(
                     Vec::new(),
                 );
             };
+            // One corpus per execution, entered through its own rows: this repository's
+            // first, then each dependency that passed its own check, in the order it runs.
             let empty = Vec::new();
-            let classes = checked.narrowed.first().unwrap_or(&empty);
-            match anchor::resolve(
-                retrieval,
-                0,
-                text_anchor,
-                classes,
-                opts.anchor_k,
-                &graph.nodes,
-                &graph.corpus_dir,
-            ) {
+            let corpora: Vec<anchor::Corpus> = std::iter::once(anchor::Corpus {
+                origin: None,
+                nodes: &graph.nodes,
+                corpus_dir: &graph.corpus_dir,
+                classes: checked.narrowed.first().unwrap_or(&empty),
+            })
+            .chain(queried.iter().map(|(foreign, checked)| anchor::Corpus {
+                origin: Some(foreign.package.as_str()),
+                nodes: &foreign.nodes,
+                corpus_dir: &foreign.corpus_dir,
+                classes: checked.narrowed.first().unwrap_or(&empty),
+            }))
+            .collect();
+            // **What is still refused, and why it is not degraded instead.** An index that
+            // holds no row for a dependency the step could enter — a remote one, or a local one
+            // built before the dependency was installed or with `merge_imported_index` off —
+            // could enter that dependency by keyword only, beside this corpus entered by
+            // meaning, under one `degraded` flag that would then be false of half the entries.
+            // The message names which of the two it is and what would make it answerable.
+            if let Some(message) = anchor::unspannable(retrieval, &corpora) {
+                return (
+                    rejected_report(
+                        text,
+                        check::Rejection {
+                            step: Some(0),
+                            code: check::code::ANCHOR_ACROSS,
+                            message,
+                        },
+                        ctx.at(),
+                    ),
+                    Vec::new(),
+                );
+            }
+            match anchor::resolve(retrieval, 0, text_anchor, opts.anchor_k, &corpora) {
                 Ok(resolved) => Some(resolved),
                 Err(message) => {
                     return (
@@ -836,7 +870,7 @@ fn run_checked(
         &graph.nodes,
         &graph.edges,
         &graph.corpus_dir,
-        resolved.as_ref(),
+        resolved.as_ref().map(|r| &r.corpora[0]),
     );
     let mut matched = outcome.matched.len();
     let shown: Vec<String> = outcome.matched.iter().take(opts.limit).cloned().collect();
@@ -851,45 +885,17 @@ fn run_checked(
         row.insert("origin".into(), serde_json::Value::Null);
     }
     let mut cost = outcome.cost.clone();
-    // Taken by value here and the rest of `checked` kept: `view` still needs `narrowed`, and
-    // the foreign corpora append to this list.
-    let mut diagnostics = std::mem::take(&mut checked.diagnostics);
 
-    for foreign in &graph.across {
-        let schema = check::Schema {
-            classes: &foreign.classes,
-            universal: &foreign.universal,
-            authored: exec::authored(&foreign.nodes),
-        };
-        // Checked against **its own** ontology, and a corpus that cannot answer the query is
-        // excluded with the reason rather than failing the run. A shared class name is not
-        // agreement — `concept` here and `concept` there are two names — so a dependency that
-        // declares neither is not a defect in the query, and a dependency that declares one
-        // and licenses the hop differently is answering a question about itself.
-        let checked = match check::check(parsed, &schema) {
-            Ok(checked) => checked,
-            Err(rejection) => {
-                diagnostics.push(check::Diagnostic {
-                    level: check::level::INFO,
-                    step: rejection.step.unwrap_or(0),
-                    code: check::diagnostic_code::CORPUS_EXCLUDED,
-                    message: format!(
-                        "`{}` was not queried: {} ({})",
-                        foreign.package, rejection.message, rejection.code
-                    ),
-                });
-                continue;
-            }
-        };
+    for (index, (foreign, checked)) in queried.iter().enumerate() {
         let outcome = exec::execute(
             parsed,
-            &checked,
+            checked,
             &foreign.nodes,
             &foreign.edges,
             &foreign.corpus_dir,
-            // No anchor: an anchored `--across` is refused above. Passing `None` here is not
-            // a silent downgrade, it is the arm that cannot be reached.
-            None,
+            // This corpus's own entries, resolved through its own rows; the local corpus is
+            // the first set, so a dependency's is one past its place in the run.
+            resolved.as_ref().map(|r| &r.corpora[index + 1]),
         );
         matched += outcome.matched.len();
         let shown: Vec<String> = outcome
@@ -1894,13 +1900,56 @@ mod tests {
         assert!(rendered.contains("across the dependency set"), "{rendered}");
     }
 
-    /// An anchor is resolved once, against this repository's nodes, so an anchored span would
-    /// enter through local text and answer with foreign rows (#2348).
+    /// #2348: an anchored span answers, entering each corpus through that corpus's own
+    /// nodes and walking each from its own entries — so the hop out of the dependency's
+    /// `hydrology` lands on the dependency's `routing`, never on this corpus's `flow`.
+    ///
+    /// No index here, so every corpus is entered by keyword and the report says so once.
     #[test]
-    fn an_anchored_across_is_refused_with_the_reason() {
+    fn an_anchored_across_enters_each_corpus_through_its_own_nodes() {
         let dir = with_dependency();
-        let report = run_across(dir.path(), r#"concept~"flow""#, &opts()).unwrap();
-        assert_eq!(report.rejected.unwrap().code, "anchor-across");
+        let report = run_across(
+            dir.path(),
+            r#"concept~"hydrology" -relates-to-> concept"#,
+            &opts(),
+        )
+        .unwrap();
+        assert!(report.rejected.is_none(), "{:?}", report.rejected);
+        assert_eq!(report.scope, "across");
+
+        let anchor = report.anchor.as_ref().expect("the anchor is reported");
+        let entries: Vec<(&str, Option<&str>)> = anchor
+            .entries
+            .iter()
+            .map(|e| (e.node.as_str(), e.origin.as_deref()))
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                ("concept/hydrology.yml", None),
+                ("upstream::concept/hydrology.yml", Some("upstream")),
+            ]
+        );
+        assert_eq!((anchor.k, anchor.k_per), (1, "corpus"));
+        assert_eq!(anchor.degraded_reason, Some("no_index"));
+
+        let nodes: Vec<&str> = report
+            .results
+            .iter()
+            .filter_map(|r| r.get("node").and_then(|v| v.as_str()))
+            .collect();
+        assert_eq!(nodes, ["concept/flow.yml", "upstream::concept/routing.yml"]);
+        assert_eq!(origins(&report), ["<local>", "upstream"]);
+
+        let rendered = render(&report);
+        assert!(
+            rendered.contains("anchored on concept/hydrology.yml"),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("upstream::concept/hydrology.yml"),
+            "{rendered}"
+        );
     }
 
     /// An anchor is an entry. Ranking a set a typed edge already produced is a different

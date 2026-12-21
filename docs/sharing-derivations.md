@@ -298,10 +298,11 @@ That is not dependency spanning. A corpus sharing an index is not installed here
 carry a `corpus` field and an identifier, and `get_node` can fetch neither. Two reaches, two
 sets of fields.
 
-**An anchored `query --across` is still refused.** `class~"text"` enters a query by
-similarity. The anchor is resolved once, against this repository's nodes. `--across`
-runs the query once for each corpus, so the two do not compose yet (#2348). Enter at the
-class and filter with a predicate, or drop `--across`.
+**An anchored `query --across` enters each corpus through its own rows.** `class~"text"`
+enters a query by similarity, and under `--across` it is resolved once for each corpus
+(#2348). `--anchor-k` counts per corpus. Without an index every corpus is entered by keyword.
+A remote index holds no dependency's rows, so it refuses the query `anchor-across`. So does a
+local index built before the dependency was installed.
 
 **Foreign ids are qualified.** A dependency's node is `pkg::class/name`, and `get_node`
 accepts that form. An id a client is shown and cannot then fetch is a worse affordance than

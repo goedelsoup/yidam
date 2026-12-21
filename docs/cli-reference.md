@@ -706,6 +706,8 @@ yidam query 'concept~"hydropeaking" <-exhibits- reach'
 **Whitespace around a hop is required.** `-rel->` and `<-rel-` are single tokens, and that is what
 lets a hyphenated relationship name be unambiguous. `~"…"` is a similarity anchor. It opens on
 `--anchor-k` entry nodes (default 1). An anchor is a starting point, not an answer.
+Under `--across` it opens on up to `--anchor-k` entries in each corpus, each through that
+corpus's own nodes.
 
 #### Predicates
 
@@ -779,7 +781,7 @@ links.
 | `--at <ref>` | `query` | Answer as of a commit, reconstructed from git objects; the working tree is never touched |
 | `--between <a..b>` | `query` | Answer at every corpus-touching commit in the range, as a series |
 | `--dependency <name>` | `query` | Answer from a pinned path dependency at its locked commit: `--root <path> --at <rev>`, both read from tonpa |
-| `--across` | `query` | Query installed dependencies too. Every result says whose corpus it came from, and no hop crosses a corpus boundary |
+| `--across` | `query` | Query installed dependencies too. Every result says whose corpus it came from, and no hop crosses a corpus boundary. An anchor enters each corpus through its own nodes |
 | `--paths <from> <to>` | `query` | Print the typed paths between two nodes, shortest first. Each one is a query that returns `<to>` when run. Takes no query |
 | `--max-hops` | `query --paths` | The longest path searched (default 4). A cut-off search names the nearest length that would connect |
 

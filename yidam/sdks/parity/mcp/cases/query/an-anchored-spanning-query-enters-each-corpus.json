@@ -1,0 +1,22 @@
+{
+  "tool": "query",
+  "capability": "ontology",
+  "why": "An anchored spanning query is resolved once PER CORPUS (contract 0.59.0, #2348): this repository is entered through its own nodes and the dependency through its own, each walk starting from its own entries, so a hop still never crosses the boundary. `k` counts per corpus and `k_per` says so, which is why one `anchor_k` of 1 opens on two entries here. Each entry says whose it is in `origin`, null for this repository, and a dependency's is qualified as its result rows are. This corpus ships no index, so every corpus is entered by keyword — the fallback spans, each corpus scored over its own candidates — and the one `degraded` flag is true of every entry. Until 0.59.0 this call was rejected `anchor-across`; the code remains for an index that holds no row for the dependency, which a keyword-only fixture cannot reach.",
+  "call": { "query": "concept~\"embedding telemetry\"", "across": true, "anchor_k": 1 },
+  "expect": {
+    "equals": { "scope": "across", "rejected": null },
+    "fields": ["anchor"],
+    "equalsAt": {
+      "anchor.k": 1,
+      "anchor.k_per": "corpus",
+      "anchor.degraded": true,
+      "anchor.degraded_reason": "no_index",
+      "anchor.entries.0.node": "concept/embedding-space.yml",
+      "anchor.entries.0.origin": null,
+      "anchor.entries.1.node": "upstream::concept/telemetry.yml",
+      "anchor.entries.1.origin": "upstream"
+    },
+    "count": { "anchor.entries": 2 },
+    "each": { "anchor.entries": ["node", "origin", "score"] }
+  }
+}

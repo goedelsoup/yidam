@@ -215,7 +215,7 @@ pub mod code {
     pub const ANCHOR_UNAVAILABLE: Code = Code("anchor-unavailable");
     /// An index was supplied and the anchor did not resolve against it.
     pub const ANCHOR_UNRESOLVABLE: Code = Code("anchor-unresolvable");
-    /// An anchored query asked to span dependencies the local index does not cover.
+    /// An anchored span into a dependency the index holds no rows for (#2348).
     pub const ANCHOR_ACROSS: Code = Code("anchor-across");
     /// An anchor asked for as of a past commit, which the index cannot answer.
     pub const ANCHOR_AT_REVISION: Code = Code("anchor-at-revision");
