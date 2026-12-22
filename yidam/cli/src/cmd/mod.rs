@@ -66,6 +66,7 @@ pub(crate) mod migrate_locations;
 pub(crate) mod migrate_move;
 pub(crate) mod migrate_pins;
 pub(crate) mod migrate_promote;
+pub(crate) mod migrate_reclass;
 pub(crate) mod migrate_references;
 pub(crate) mod migrate_remove;
 pub(crate) mod migrate_restructure;

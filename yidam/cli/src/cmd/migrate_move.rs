@@ -221,7 +221,7 @@ pub(super) fn resolved(id: &str, target: &str) -> String {
     slash(&resolve_target(Path::new(id), target))
 }
 
-fn stem(id: &str) -> &str {
+pub(super) fn stem(id: &str) -> &str {
     let name = id.rsplit('/').next().unwrap_or(id);
     name.strip_suffix(".yml").unwrap_or(name)
 }
@@ -245,9 +245,14 @@ fn check_ends(corpus: &Path, from: &str, to: &str, report: &mut MigrateReport) -
     check_class(corpus, to, report) && found
 }
 
-pub(super) fn mentions(root: &Path, needles: [String; 2], report: &mut MigrateReport) {
+/// Every line of prose that holds one of these, reported once.
+pub(super) fn mentions(
+    root: &Path,
+    needles: impl IntoIterator<Item = String>,
+    report: &mut MigrateReport,
+) {
     let mut seen = BTreeSet::new();
-    for found in needles.iter().flat_map(|n| prose_mentions(root, n)) {
+    for found in needles.into_iter().flat_map(|n| prose_mentions(root, &n)) {
         if seen.insert((found.file.clone(), found.line)) {
             report.unhandled.push(found);
         }

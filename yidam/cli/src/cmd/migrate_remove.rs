@@ -45,18 +45,18 @@ impl RemoveEdge {
     }
 }
 
-/// Take the items of a list block that `which` picks, and record each one as removed.
+/// Take the items of a list block that `which` picks, by position and value, and record each one as removed.
 /// Returns how many went.
-fn take_items(
+pub(super) fn take_items(
     docs: &mut Docs,
     file: &str,
     block: &str,
-    which: impl Fn(&Value) -> bool,
+    which: impl Fn(usize, &Value) -> bool,
     report: &mut MigrateReport,
 ) -> usize {
     let picked: Vec<usize> = docs.get(file).map_or_else(Vec::new, |d| {
         let items = d.items(block);
-        (0..items.len()).filter(|&i| which(&items[i])).collect()
+        (0..items.len()).filter(|&i| which(i, &items[i])).collect()
     });
     let mut taken = vec![];
     for i in picked.into_iter().rev() {
@@ -98,7 +98,7 @@ pub(super) fn plan_property(
             report.removed.entry(file).or_default().push(taken.value);
         }
     }
-    let named = |p: &Value| text_of(p, "name") == Some(property);
+    let named = |_: usize, p: &Value| text_of(p, "name") == Some(property);
     if take_items(&mut docs, &class, "properties", named, report) == 0 && report.blocked.is_empty()
     {
         report.blocked.push(format!(
@@ -172,14 +172,14 @@ pub(super) fn plan_edge(root: &Path, corpus: &Path, op: &RemoveEdge, report: &mu
             (Some(class), Some(t)) => resolved(&id, t).split('/').next() == Some(class),
             (Some(_), None) => false,
         };
-        let which = |link: &Value| named(link) && lands(link);
+        let which = |_: usize, link: &Value| named(link) && lands(link);
         links += take_items(&mut docs, &file, "links", which, report);
     }
     take_items(
         &mut docs,
         &class,
         "edges",
-        |e| named(e) && !is_in(e) && at(e),
+        |_, e| named(e) && !is_in(e) && at(e),
         report,
     );
     // The mirror at the other end, which for an edge from a class to itself is in this file.
@@ -191,8 +191,9 @@ pub(super) fn plan_edge(root: &Path, corpus: &Path, op: &RemoveEdge, report: &mu
         let Some(file) = docs.read(root, &path, report) else {
             continue;
         };
-        let mirror =
-            |e: &Value| named(e) && is_in(e) && text_of(e, "target") == Some(op.class.as_str());
+        let mirror = |_: usize, e: &Value| {
+            named(e) && is_in(e) && text_of(e, "target") == Some(op.class.as_str())
+        };
         take_items(&mut docs, &file, "edges", mirror, report);
     }
     docs.finish(report);

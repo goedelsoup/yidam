@@ -22,6 +22,9 @@
 //! | move edge | the declaration and its mirror, and each link to the one instance of the new class its author is linked with |
 //! | remove property | the declaration and every value, each kept in the migration record ([`crate::cmd::migrate_remove`]) |
 //! | remove edge | the declaration, its mirror and every link by it, each kept in the migration record |
+//! | split | the class file copied under a new name, the named instances moved to it, and every edge at the class declared at both ([`crate::cmd::migrate_reclass`]) |
+//! | merge | every instance moved to the other class, every edge at the class retargeted, and the class file deleted |
+//! | retire | the class files, which have no instances, and every edge declared at them |
 //!
 //! Each of them names the decision record it belongs to, or drafts one (RFC-0093 §3). The rest
 //! of [`Operation`] moves data or scaffolding between shapes and changes no class.
@@ -121,6 +124,13 @@ pub enum Operation {
     RemoveProperty(super::migrate_remove::RemoveProperty),
     /// Remove an edge's declaration and its links (RFC-0093 §5).
     RemoveEdge(super::migrate_remove::RemoveEdge),
+    /// Move named instances of a class to a new one declared as it is (RFC-0093 §6). See
+    /// [`crate::cmd::migrate_reclass`].
+    Split(super::migrate_reclass::Split),
+    /// Move every instance of a class to another, and delete the class (RFC-0093 §6).
+    Merge(super::migrate_reclass::Merge),
+    /// Delete classes that have no instances (RFC-0093 §6).
+    Retire(super::migrate_reclass::Retire),
     /// Every reference written inside an evidence tag becomes a `references:` entry.
     ///
     /// The one operation here that migrates *data* rather than the ontology over it, and the
@@ -183,7 +193,10 @@ impl Operation {
             | Self::MoveProperty(_)
             | Self::MoveEdge(_)
             | Self::RemoveProperty(_)
-            | Self::RemoveEdge(_) => true,
+            | Self::RemoveEdge(_)
+            | Self::Split(_)
+            | Self::Merge(_)
+            | Self::Retire(_) => true,
             Self::References
             | Self::Findings
             | Self::Routes
@@ -203,6 +216,9 @@ impl Operation {
                 | Self::MoveEdge(_)
                 | Self::RemoveProperty(_)
                 | Self::RemoveEdge(_)
+                | Self::Split(_)
+                | Self::Merge(_)
+                | Self::Retire(_)
         )
     }
 
@@ -219,6 +235,9 @@ impl Operation {
             Self::MoveEdge(_) => "move-edge",
             Self::RemoveProperty(_) => "remove-property",
             Self::RemoveEdge(_) => "remove-edge",
+            Self::Split(_) => "split",
+            Self::Merge(_) => "merge",
+            Self::Retire(_) => "retire",
             Self::References => "references",
             Self::Findings => "findings",
             Self::Routes => "routes",
@@ -257,6 +276,9 @@ impl Operation {
             Self::MoveEdge(m) => m.summary(),
             Self::RemoveProperty(m) => m.summary(),
             Self::RemoveEdge(m) => m.summary(),
+            Self::Split(m) => m.summary(),
+            Self::Merge(m) => m.summary(),
+            Self::Retire(m) => m.summary(),
             // Replaced once planned: what this migration *is* is how much of the corpus it
             // reaches, which is not known until the corpus has been read. This stable form is
             // what `record_path` slugs, so it must not begin with the operation's own name —
@@ -316,8 +338,8 @@ pub struct MigrateReport {
     /// class it drafts for them. Empty for every other operation.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub created: Vec<String>,
-    /// What a removal deletes, by the file it came from: each value whole, as it parsed. Empty
-    /// for every other operation.
+    /// What a removal, a merge or a retirement deletes, by the file it came from: each value
+    /// whole, as it parsed. Empty for every other operation.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub removed: BTreeMap<String, Vec<yidam_core::yaml::Value>>,
     /// The decision record a class change belongs to. `None` for a migration that changes no
@@ -758,6 +780,9 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
             super::migrate_remove::plan_property(root, corpus, m, &mut report)
         }
         Operation::RemoveEdge(m) => super::migrate_remove::plan_edge(root, corpus, m, &mut report),
+        Operation::Split(m) => super::migrate_reclass::plan_split(root, corpus, m, &mut report),
+        Operation::Merge(m) => super::migrate_reclass::plan_merge(root, corpus, m, &mut report),
+        Operation::Retire(m) => super::migrate_reclass::plan_retire(root, corpus, m, &mut report),
         Operation::References => {
             super::migrate_references::plan(root, corpus, &mut report);
             report.summary = super::migrate_references::summary(&report);
@@ -870,7 +895,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
         };
         report.commit_subject = format!(
             "migrate: {} ({count} {unit}(s) across {files} file(s))",
-            op.summary()
+            act(op.kind(), &op.summary())
         );
     }
     report
@@ -2096,6 +2121,15 @@ fn write_record(
     Ok(())
 }
 
+/// The summary, with the operation in front where the summary alone does not say what was done:
+/// "`stage` from `gage`" is what a removal and a move would both leave.
+fn act(operation: &str, summary: &str) -> String {
+    match operation {
+        "remove-property" | "remove-edge" | "retire" => format!("{operation} {summary}"),
+        _ => summary.to_string(),
+    }
+}
+
 pub(crate) fn render_migrate(r: &MigrateReport) -> String {
     // Before the generic refusal, which cannot print the block a refusal hands over to paste.
     if matches!(r.operation, "routes") {
@@ -2126,21 +2160,29 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
     if matches!(r.operation, "used-by") {
         return render_used_by(r);
     }
+    // A deleted file is a change no edit describes, so it is counted beside them. A moved one
+    // leaves its old name too, and is listed below as the move it is.
+    let files: BTreeSet<&str> = r.edits.iter().map(|e| e.file.as_str()).collect();
+    let deleted = r
+        .changes
+        .iter()
+        .filter(|c| c.now.is_none() && !r.moves.iter().any(|m| m.from == c.file))
+        .count();
     let mut out = format!(
-        "{} {}\n{} edit(s) across {} file(s)\n",
+        "{} {}\n{} edit(s) across {} file(s)",
         if r.applied {
             "Migrated"
         } else {
             "Would migrate"
         },
-        r.summary,
+        act(r.operation, &r.summary),
         r.edits.len(),
-        r.edits
-            .iter()
-            .map(|e| e.file.as_str())
-            .collect::<BTreeSet<_>>()
-            .len()
+        files.len()
     );
+    if deleted > 0 {
+        let _ = write!(out, ", and {deleted} file(s) deleted");
+    }
+    out.push('\n');
     for e in &r.edits {
         if e.to.is_empty() {
             let _ = writeln!(out, "  {}:{}  {} removed", e.file, e.line, e.from);
@@ -2879,6 +2921,37 @@ pub enum MigrateCommand {
         #[arg(long, value_name = "CLASS")]
         target: Option<String>,
     },
+    /// Split a class in two, moving the instances you name to the new one
+    ///
+    /// The new class is declared exactly as the old one is, and every edge at the old one is
+    /// declared at both. Its label and description are yours to write.
+    Split {
+        /// The class to split
+        class: String,
+        /// The class to create
+        new: String,
+        /// The instances that become the new class's, by name
+        #[arg(required = true, value_name = "INSTANCE")]
+        instances: Vec<String>,
+    },
+    /// Merge a class into another, moving every instance and deleting the class
+    ///
+    /// The other class keeps its own declarations. An instance holding something it does not
+    /// declare is refused.
+    Merge {
+        /// The class that goes
+        class: String,
+        /// The class its instances become
+        into: String,
+    },
+    /// Delete classes that have no instances, with every edge declared at them
+    ///
+    /// Each deleted declaration is printed, and kept in the migration record.
+    Retire {
+        /// The classes to delete
+        #[arg(required = true, value_name = "CLASS")]
+        classes: Vec<String>,
+    },
 }
 
 /// `key=property`, both present.
@@ -2991,6 +3064,21 @@ impl From<MigrateCommand> for Operation {
                 relationship,
                 target,
             }),
+            MigrateCommand::Split {
+                class,
+                new,
+                instances,
+            } => Self::Split(super::migrate_reclass::Split {
+                class,
+                new,
+                instances,
+            }),
+            MigrateCommand::Merge { class, into } => {
+                Self::Merge(super::migrate_reclass::Merge { class, into })
+            }
+            MigrateCommand::Retire { classes } => {
+                Self::Retire(super::migrate_reclass::Retire { classes })
+            }
         }
     }
 }
@@ -3199,6 +3287,27 @@ mod args_tests {
                 class: s("reach"),
                 relationship: s("exhibits"),
                 target: Some(s("gage")),
+            })
+        );
+        assert_eq!(
+            op(&["split", "reach", "canyon", "lower-canyon", "upper"]),
+            Operation::Split(super::super::migrate_reclass::Split {
+                class: s("reach"),
+                new: s("canyon"),
+                instances: vec![s("lower-canyon"), s("upper")],
+            })
+        );
+        assert_eq!(
+            op(&["merge", "canyon", "reach"]),
+            Operation::Merge(super::super::migrate_reclass::Merge {
+                class: s("canyon"),
+                into: s("reach"),
+            })
+        );
+        assert_eq!(
+            op(&["retire", "canyon", "bar"]),
+            Operation::Retire(super::super::migrate_reclass::Retire {
+                classes: vec![s("canyon"), s("bar")],
             })
         );
     }

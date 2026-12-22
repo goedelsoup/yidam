@@ -61,6 +61,13 @@ pub(crate) fn apply(root: &Path, report: &mut MigrateReport) -> Result<Vec<Strin
             None => std::fs::remove_file(&path)?,
         }
     }
+    // A class that is gone leaves no directory: an empty one reads as a class with no
+    // instances. Anything still in it stays, and the directory with it.
+    for c in report.changes.iter().filter(|c| c.now.is_none()) {
+        if let Some(class) = c.file.strip_suffix(".ont.yml") {
+            let _ = std::fs::remove_dir(root.join(class));
+        }
+    }
     Ok(report.changes.iter().map(|c| c.file.clone()).collect())
 }
 
@@ -138,18 +145,21 @@ pub(crate) fn write_draft(root: &Path, record: &str, report: &MigrateReport) -> 
 /// The drafted record. It states what was done, which the command knows, and leaves the
 /// rationale `[open]`, which it cannot know.
 fn draft(id: &str, record: &str, report: &MigrateReport) -> String {
-    let summary = token(&format!("Ontology change: {}.", report.summary));
+    let summary = token(&format!(
+        "Ontology change, `{}`: {}.",
+        report.operation, report.summary
+    ));
     format!(
         "id: {id}\n\
          summary: {summary}\n\
          context: |\n  \
            Drafted by `yidam migrate`, which performed the change and wrote `{record}`.\n\
          decision: |\n  \
-           {}.\n\
+           `{}`: {}.\n\
          rationale: |\n  \
            [open] Nobody has written why yet. `yidam migrate` knows what changed and not why:\n  \
            say what the class got wrong, and what else was considered.\n",
-        report.summary
+        report.operation, report.summary
     )
 }
 

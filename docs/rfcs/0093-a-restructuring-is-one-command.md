@@ -1,6 +1,6 @@
 # RFC-0093 — A restructuring is one command, and names its decision
 
-- **Status:** Accepted
+- **Status:** Implemented
 - **Commands:** `migrate promote`, `migrate move-property`, `migrate move-edge`, `migrate remove-property`, `migrate remove-edge`, `migrate split`, `migrate merge`, `migrate retire`
 - **Track:** I76
 - **Relates to:**
@@ -202,7 +202,8 @@ is that, for some of the instances. What is new is deciding which declarations h
 **The refusals are where the risk is, and they are cheap to state.** A split names its instances
 and never infers them. A merge is refused where the two classes declare one property with two
 types, where an instance carries a property `<into>` does not declare, or where two filenames
-collide. A retire is refused while an instance exists.
+collide. It is refused too where an instance has a link that `<class>` declares and `<into>` does
+not. A retire is refused while an instance exists, or while a node links to the class file.
 
 They come last, so a corpus that needs one of the measured operations does not wait on these. If
 the next cohort report shows none used, that is the evidence to stop extending them.

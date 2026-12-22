@@ -536,6 +536,7 @@ declare, and what the class declares and no instance uses.
 | `migrate promote <class> <prop> <new>` | each entry of a list property becomes a `<new>` node linked to its owner, and the list goes |
 | `migrate move-property <class> <prop> <to>`, `migrate move-edge <class> <rel> <to>` | the declaration moves to `<to>`, and each value or link to the `<to>` instance its owner is linked with |
 | `migrate remove-property <class> <prop>`, `migrate remove-edge <class> <rel>` | the declaration, and every value or link under it, each kept in the migration record |
+| `migrate split <class> <new> <instance>…`, `migrate merge <class> <into>`, `migrate retire <class>…` | the class file, the instances that change class, every link to them, and every edge declared at the class |
 
 `--dry-run` prints the plan and writes nothing.
 
