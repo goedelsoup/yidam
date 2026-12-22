@@ -30,6 +30,121 @@ is to run the filing task and commit.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
 
+## cli/v0.33.0
+
+### Three old environment variable names are no longer read
+
+The cli/v0.32.0 release renamed three variables and read the old names with a warning.
+The cli/v0.33.0 release stops reading them, and ignores them without a warning.
+Set `YIDAM_CACHE_DIR` where you set `YIDAM_VAULT_CACHE`.
+Set `YIDAM_ROOT` where you set `YIDAM_EDIT_ROOT` for the web editor.
+An elector reads its seat's digest from `YIDAM_CONFIG_DIGEST`.
+`YIDAM_CONFIG` is no longer set on an elector's process.
+Change any elector that reads it.
+A `pass_env` entry of `YIDAM_VAULT_CACHE` no longer hands on `YIDAM_CACHE_DIR`.
+Declare `YIDAM_CACHE_DIR` instead.
+
+### The hyphenated `index-*` and `catalog-*` commands are removed
+
+`yidam index-build`, `index-push`, `index-verify` and `index-status` are gone.
+So are `catalog-audit`, `catalog-fetch`, `catalog-extract` and `catalog-profile`.
+They ran as hidden aliases for one release, and now clap refuses them as unknown commands.
+Use `yidam index build`, `index push`, `index verify` and `index status`.
+Use `yidam catalog audit`, `catalog fetch`, `catalog extract` and `catalog profile`.
+Move any CI step, mise task or script that still spells the hyphenated name.
+REGEN block names and the built-in cluster step names keep their hyphens.
+The MCP contract is 0.61.0, because the `retrieve` notes now spell the new commands.
+
+### `yidam lint` warns on an edge key outside the edge shape
+
+An edge may carry `target`, `relationship`, `note`, `claim_tag` and `source`.
+Any other key used to pass every check.
+`yidam lint` now reports it as `edge-key-undeclared`, a warning that does not gate.
+No tool ever read such a key.
+Remove it, or move what it said into a node of its own.
+`yidam graph-check` is unchanged.
+
+### A relationship declared acyclic reaches the warehouse and TextQL exports
+
+**`yidam export --format warehouse` writes the groups a class declares `acyclic:` into `contract.json` (#2381).**
+A class table gains `acyclic`, one entry per group the class declares loop-free.
+Each names the `relationship`, `direction` and `targets`, and the `groups` it names.
+A table that declares none is written as before, and `format_version` stays 1.
+No DDL changes.
+
+**Removing `acyclic:` from a group is now refused as breaking.**
+Pass `--allow-breaking` to write it to `ddl/<dialect>/breaking/<n>.sql` for review.
+Adding it is not compared.
+
+**`--format textql` adds a Loop-free column to Links where the class declares one.**
+A recursive query over those link tables terminates.
+A page whose class declares none is unchanged.
+
+### `intersect collate --land` commits the table, and a collation is a cluster step
+
+**`intersect collate <name> --land` commits `.yidam/runs/intersect/<name>/record.json` (#2355).**
+The record names the template and every seat at its pin, and holds a row per cell.
+The `[[derive.records]]` mapping a binding's record uses holds this one too.
+One unpinned seat refuses the whole landing, and so does a withheld column or cell.
+To land the other columns, take the seat out of the collation file and commit that.
+`cluster workflow` adds each collation as a step, with one pod per seat before it.
+`cluster step intersect/<name>` takes `--seat` and `--columns` for those pods.
+See the Phase 6 amendment to [RFC-0086](rfcs/0086-a-role-is-read-against-many-subjects.md).
+Nothing is owed on upgrade.
+
+### `yidam intersect collate` reads one role against many corpora
+
+**`intersect collate <name>` prints one table, a row per norm and a column per seat (#2353).**
+A collation is a file under `.yidam/intersections/` with `[template]` and `[[seats]]`.
+Each seat names a corpus and gives its own `classes`, `properties` and `relationships`.
+Each column is what `intersect run` would say of that seat alone.
+A norm a seat cannot be asked is `unaligned` there, and is never counted as zero.
+A seat that cannot be read is withheld by name, and the run exits non-zero.
+`intersect check` reads every collation beside the bindings.
+`intersect run` refuses a collation, and `intersect collate` refuses a binding.
+A degree predicate over an unbound relationship now leaves a norm `unaligned`, not `partial`.
+See [RFC-0086](rfcs/0086-a-role-is-read-against-many-subjects.md).
+Nothing is owed on upgrade.
+
+### A gather may hop and count across peers
+
+**A gather's query may now hop over a relationship, and count it with `#rel` or `#^rel`** (#2352).
+A `[peers.<name>]` table may be written the way a binding's layer is.
+A class may map to a list, and `properties` may be nested per pair of classes.
+`relationships` binds a local relationship to the peer's, with `direction = "same"` or `"reversed"`.
+See [`gather`](cli-reference.md#gather-cites-its-peers-and-merges-nothing).
+
+**Every gather spec that ran before runs to the same report.** No file needs to change.
+
+**A peer that does not bind a relationship the query names is `unaligned`.**
+So is a peer where a class the query lands on has no `answer` or `key` bound.
+A peer that cannot be asked every class combination is `unaligned` too, rather than asked a part.
+
+**A cluster's ask record gains an `also` field for a peer asked several queries.**
+It is written only for such a peer.
+An asker from an older release drops it, and its record is refused rather than half-read.
+
+### `doctor --remote` names the key exchange each S3 vault negotiates
+
+`yidam doctor --remote` adds one check, `vault-kx`. It opens a TLS handshake to each `s3://` vault.
+It reports the group negotiated: `X25519MLKEM768` is the hybrid, and `X25519` is a classical fallback.
+It is always `ok`, so no exit code changes and `--strict` is unaffected.
+Without `--remote` the check reads `skip`, and `doctor` still makes no network call.
+
+### Outbound connections offer a post-quantum key exchange
+
+**Every connection yidam opens now offers `X25519MLKEM768` first** (#2213).
+It is a hybrid of ML-KEM-768 and X25519, as RFC 10024 defines it.
+A recorded session then stays private even against a future quantum computer.
+S3, STS and S3 Vectors already accept it.
+
+**A server without it still connects.** It picks X25519, as before.
+`api.github.com` is one such server, and the GitHub App path works unchanged.
+
+**The first message of each connection grows by about 1.2 kB.**
+A middlebox that mishandles a split `ClientHello` would show as a connection failure.
+There is nothing to configure, and nothing to turn off.
+
 ## cli/v0.32.0
 
 ### Every MCP tool error begins with a code from the contract's `refusals` map
