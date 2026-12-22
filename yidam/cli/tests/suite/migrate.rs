@@ -1206,6 +1206,47 @@ fn migrate_scaffold_wires_antigravity_only_when_asked() {
     assert!(!c.dirty(), "a refused migration wrote to the tree");
 }
 
+/// `--entry codex-hooks` writes both hooks, says they need trusting, and leaves an owner's file
+/// alone (#2561).
+#[test]
+fn migrate_scaffold_wires_codex_only_when_asked() {
+    const HOOKS: &str = ".codex/hooks.json";
+    const ASK: [&str; 4] = ["migrate", "scaffold", "--entry", "codex-hooks"];
+
+    let c = Corpus::new();
+    with_old_scaffold(&c);
+    let (ok, out) = c.run(&["migrate", "scaffold"]);
+    assert!(ok, "{out}");
+    assert!(!c.path().join(".codex").exists(), "{out}");
+
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-q", "-m", "migrate: scaffold"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(ok, "{out}");
+    assert!(out.contains("`/hooks`"), "{out}");
+    let written = c.read(HOOKS);
+    for command in ["yidam hook session-start", "yidam hook stop"] {
+        assert!(written.contains(command), "{written}");
+    }
+
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-q", "-m", "migrate: codex"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(ok, "{out}");
+    assert!(out.contains("Nothing to migrate"), "{out}");
+    assert!(out.contains(".codex/hooks.json  already in place"), "{out}");
+    assert!(!c.dirty(), "a second run wrote to the tree");
+
+    let owner = "{ \"hooks\": { \"Stop\": [] } }\n";
+    std::fs::write(c.path().join(HOOKS), owner).unwrap();
+    c.git(&["commit", "-q", "-am", "edit: our hooks"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(!ok, "{out}");
+    assert!(out.contains("yidam hook session-start"), "{out}");
+    assert_eq!(c.read(HOOKS), owner);
+    assert!(!c.dirty(), "a refused migration wrote to the tree");
+}
+
 /// An owner's section between two of the template's refuses: wrapping it would hand it to the
 /// re-vendor. hermetic-ch's `CLAUDE.md` has one.
 #[test]

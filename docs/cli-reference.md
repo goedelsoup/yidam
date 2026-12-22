@@ -213,7 +213,7 @@ branch with no record is told so, which is not the same as nothing having moved.
 
 ### The hooks hand a session the loop
 
-`yidam hook` is what `.claude/settings.json` runs, and a person rarely runs it by hand. The
+`yidam hook` is what `.claude/settings.json` and `.codex/hooks.json` run, so you rarely type it. The
 scaffold installs it, and `yidam migrate scaffold` adds it to an older repository.
 
 | Event | What it does |
@@ -244,7 +244,18 @@ instead. Antigravity documents that event as firing once, when a new conversatio
 `yidam migrate scaffold --entry gemini` adds a `GEMINI.md` that imports `AGENTS.md`, and
 `--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`.
 `--entry antigravity-hooks` adds `.agents/hooks.json`, which runs `session-start` for Antigravity.
+`--entry codex-hooks` adds `.codex/hooks.json`, which runs both events for Codex.
 Nothing here is written unless asked for, and an existing file is left for you to merge by hand.
+
+**Codex takes the Claude Code format.** It needs no `--harness` value. Codex runs a project's
+hooks only once you trust the project. It also asks you to review each hook: open `/hooks` there,
+and again after the file changes. Until then, run the loop by hand, as `AGENTS.md` says.
+
+Codex runs matching hooks from every source. Your `~/.codex/hooks.json`, or a plugin you
+install, may run `yidam hook` too. Then keep one source and disable the other in `/hooks`.
+The command finds the root with git, so a subdirectory works. A linked worktree with no
+`.yidam/bin` uses the `yidam` on `PATH`. A detached worktree records its round in
+`.yidam/loop/HEAD.json`.
 
 **A quiet turn costs one `git status`.** The round records a fingerprint of the checkout. A stop
 that matches it reads nothing else.

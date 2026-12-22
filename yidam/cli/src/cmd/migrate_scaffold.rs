@@ -57,6 +57,11 @@
 //! writes one. It wires `SessionStart` alone: `yidam hook stop` tells an Antigravity session
 //! nothing. The command differs from Claude Code's because Antigravity runs it in `.agents/` and
 //! wants a JSON object back, but both run the pinned binary, spelled once in this module's tests.
+//!
+//! Codex reads `.codex/hooks.json` (#2561), so `--entry codex-hooks` writes one. Its file shape,
+//! its hook input and what it takes back are Claude Code's, so the file is Claude Code's hooks
+//! with one change: Codex sets no `$CLAUDE_PROJECT_DIR` and runs a hook in the session's working
+//! directory, so the command asks git for the root. `yidam hook` needs no Codex format.
 
 use std::path::Path;
 
@@ -84,6 +89,9 @@ pub(crate) const VSCODE_MCP: &str = ".vscode/mcp.json";
 /// The workspace hooks Antigravity reads, relative to the repository root.
 pub(crate) const ANTIGRAVITY_HOOKS: &str = ".agents/hooks.json";
 
+/// The project hooks Codex reads, relative to the repository root.
+pub(crate) const CODEX_HOOKS: &str = ".codex/hooks.json";
+
 /// An optional entry point `yidam migrate scaffold --entry <name>` writes.
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
@@ -93,6 +101,8 @@ pub enum Entry {
     VscodeMcp,
     /// `.agents/hooks.json`, running `yidam hook session-start`, for Antigravity
     AntigravityHooks,
+    /// `.codex/hooks.json`, running the loop's two `yidam hook` entries, for Codex
+    CodexHooks,
 }
 
 impl Entry {
@@ -102,6 +112,7 @@ impl Entry {
             Self::Gemini => GEMINI,
             Self::VscodeMcp => VSCODE_MCP,
             Self::AntigravityHooks => ANTIGRAVITY_HOOKS,
+            Self::CodexHooks => CODEX_HOOKS,
         }
     }
 }
@@ -202,6 +213,29 @@ fn wrap_antigravity(text: &str) -> Planned {
         "{ANTIGRAVITY_HOOKS} has no SessionStart hook running `yidam hook session-start`, and \
          this does not edit it — add this member to its top-level object by hand, under another \
          name if `yidam` is taken:\n  {ANTIGRAVITY_HOOK}"
+    ))
+}
+
+/// How a command in [`HOOKS`] reaches the project root, and how one in Codex's file does: as
+/// they stand inside a JSON string.
+const CLAUDE_ROOT: &str = r#"cd \"$CLAUDE_PROJECT_DIR\""#;
+const CODEX_ROOT: &str = r#"cd \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)\""#;
+
+/// The text of `.codex/hooks.json`: [`settings_scaffold`], reaching the root Codex's way.
+pub(crate) fn codex_scaffold() -> String {
+    settings_scaffold().replace(CLAUDE_ROOT, CODEX_ROOT)
+}
+
+/// `.codex/hooks.json`, created holding the hooks; a file with text of its own is not edited.
+fn wrap_codex(text: &str) -> Planned {
+    if text.trim().is_empty() {
+        let events = HOOK_EVENTS.iter().map(|(e, _)| e.to_string()).collect();
+        return Ok((codex_scaffold(), events));
+    }
+    Err(format!(
+        "{CODEX_HOOKS} does not run `yidam hook` at both SessionStart and Stop, and this does \
+         not edit it — add what is missing under `hooks` by hand, from:\n{}",
+        codex_scaffold()
     ))
 }
 
@@ -631,7 +665,7 @@ const KINDS: [Kind; 3] = [
 ];
 
 /// The optional files, by the entry that asks for each.
-const OPTIONAL: [(Entry, Kind); 3] = [
+const OPTIONAL: [(Entry, Kind); 4] = [
     (
         Entry::Gemini,
         Kind {
@@ -659,6 +693,16 @@ const OPTIONAL: [(Entry, Kind); 3] = [
             has: antigravity_has_hook,
             template: |_| true,
             wrap: wrap_antigravity,
+            create: true,
+        },
+    ),
+    (
+        Entry::CodexHooks,
+        Kind {
+            rel: CODEX_HOOKS,
+            has: settings_has_hooks,
+            template: |_| true,
+            wrap: wrap_codex,
             create: true,
         },
     ),
@@ -945,6 +989,31 @@ jobs:
         assert!(antigravity_has_hook(&renamed));
         let stop_only = antigravity_scaffold().replace("\"SessionStart\"", "\"Stop\"");
         assert!(!antigravity_has_hook(&stop_only));
+    }
+
+    /// Codex's file is Claude Code's with another way to the root, so events, matcher, timeout
+    /// and the pinned command have one spelling (#2561).
+    #[test]
+    fn the_codex_hooks_are_claude_code_s_reaching_the_root_from_git() {
+        assert!(settings_scaffold().contains(CLAUDE_ROOT));
+        let text = codex_scaffold();
+        assert!(settings_has_hooks(&text), "{text}");
+        assert!(!text.contains("CLAUDE_PROJECT_DIR"), "{text}");
+        assert_eq!(text.replace(CODEX_ROOT, CLAUDE_ROOT), settings_scaffold());
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let command = v["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        assert!(command.contains(PINNED_SESSION_START), "{command}");
+    }
+
+    #[test]
+    fn codex_hooks_are_created_or_refused() {
+        assert_eq!(wrap_codex("").unwrap().0, codex_scaffold());
+        for owner in ["{}", "{\"hooks\": {\"Stop\": []}}", "{ no"] {
+            let why = wrap_codex(owner).unwrap_err();
+            assert!(why.contains(&codex_scaffold()), "{why}");
+        }
     }
 
     /// Nothing optional is planned, or written, unless asked for: a repository that names no

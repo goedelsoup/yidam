@@ -252,6 +252,105 @@ fn the_antigravity_hook_command_runs_from_inside_dot_agents() {
     );
 }
 
+/// The commands `--entry codex-hooks` writes, run as Codex runs them: in the session's working
+/// directory, with the event on stdin and no `$CLAUDE_PROJECT_DIR`. The events are Codex's
+/// documented ones, so this holds the Claude Code format to serving them (#2561).
+#[cfg(unix)]
+#[test]
+fn the_codex_hook_commands_serve_a_codex_session() {
+    use std::io::Write as _;
+
+    let tmp = repo();
+    let root = tmp.path();
+    let wrote = common::run(root, &["migrate", "scaffold", "--entry", "codex-hooks"]);
+    assert_eq!(wrote.code, 0, "{}{}", wrote.stdout, wrote.stderr);
+    let text = std::fs::read_to_string(root.join(".codex/hooks.json")).unwrap();
+    let file: Value = serde_json::from_str(&text).unwrap();
+    let nested = root.join(".yidam/corpus/concept");
+
+    // No `yidam` on `PATH`, so only the pin can answer.
+    let run = |dir: &Path, event: &str, source: &str, rounds: Option<&str>| {
+        let command = file["hooks"][event][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        let mut sh = common::cleared("sh");
+        sh.args(["-c", command])
+            .current_dir(dir)
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped());
+        if let Some(rounds) = rounds {
+            sh.env("YIDAM_BUDGET_ROUNDS", rounds);
+        }
+        let mut child = sh.spawn().unwrap();
+        let input = serde_json::json!({
+            "session_id": "s", "transcript_path": null, "cwd": dir, "model": "m",
+            "hook_event_name": event, "source": source, "stop_hook_active": source == "active",
+        })
+        .to_string();
+        // A command with no binary to run may exit before it reads.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{command}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    assert_eq!(run(root, "SessionStart", "startup", None), "", "no binary");
+    assert_eq!(run(root, "Stop", "", None), "", "no binary");
+
+    common::install_pin(root);
+    let started = run(&nested, "SessionStart", "startup", Some("7"));
+    assert!(started.starts_with("yidam cycle --brief"), "{started}");
+    assert!(started.contains("7 round"), "{started}");
+    // The session goes on after these, so its budget does too.
+    for source in ["resume", "compact"] {
+        let out = run(&nested, "SessionStart", source, None);
+        assert!(out.contains("7 round"), "{source}: {out}");
+    }
+
+    assert_eq!(run(&nested, "Stop", "", None), "", "nothing moved");
+    std::fs::write(nested.join("other.yml"), "class: concept\nlabel: Other\n").unwrap();
+    git(root, &["add", ".yidam/corpus"]);
+    git(root, &["commit", "-q", "-m", "establish: other"]);
+    // Codex is already continuing from a stop hook: left for the next stop to tell.
+    assert_eq!(run(&nested, "Stop", "active", None), "");
+    let out: Value = serde_json::from_str(&run(&nested, "Stop", "", None)).unwrap();
+    let message = out["systemMessage"].as_str().unwrap_or_default();
+    assert!(message.starts_with("yidam: since the round"), "{out}");
+    assert_eq!(out.as_object().unwrap().len(), 1, "{out}");
+
+    // A release with no `hook` command: usage on stderr, exit 2, and the session hears nothing.
+    let pin = root.join(".yidam/bin/yidam");
+    std::fs::write(
+        &pin,
+        "#!/bin/sh\necho 'unrecognized subcommand' >&2\nexit 2\n",
+    )
+    .unwrap();
+    for (event, source) in [("SessionStart", "startup"), ("Stop", "")] {
+        assert_eq!(run(&nested, event, source, None), "", "older binary");
+    }
+
+    // A linked worktree on a detached HEAD, which is how Codex makes its own. It has its own
+    // root and, untracked, no pin: silence, not a failure.
+    let linked = tempfile::TempDir::new().unwrap();
+    let other = linked.path().join("linked");
+    let path = other.to_str().unwrap();
+    git(root, &["worktree", "add", "-q", "--detach", path]);
+    assert_eq!(run(&other, "SessionStart", "startup", None), "", "no pin");
+    common::install_pin(&other);
+    let deep = other.join(".yidam/corpus/concept");
+    let out = run(&deep, "SessionStart", "startup", None);
+    assert!(out.starts_with("yidam cycle --brief"), "{out}");
+    assert!(other.join(".yidam/loop/HEAD.json").exists());
+    std::fs::write(deep.join("third.yml"), "class: concept\nlabel: Third\n").unwrap();
+    git(&other, &["add", ".yidam/corpus"]);
+    git(&other, &["commit", "-q", "-m", "establish: third"]);
+    let out: Value = serde_json::from_str(&run(&deep, "Stop", "", None)).unwrap();
+    let message = out["systemMessage"].as_str().unwrap_or_default();
+    assert!(message.starts_with("yidam: since the round"), "{out}");
+    assert_eq!(run(&deep, "Stop", "", None), "", "told once");
+}
+
 /// Each harness gets its own format from the binary, malformed input included (#2231). An
 /// Antigravity hook runs beside its `hooks.json`, so it is started somewhere else here.
 #[test]

@@ -43,8 +43,8 @@ yidam pack '<query>' --budget 4000       # that answer as prose, filled to a bud
 **Every session runs the loop, whatever agent runs the session.** Open with
 `yidam cycle --brief --record`: what moved since the last round, and the next act. Take the
 first `next` act of kind `tool`, verify with `yidam lint`, and close with
-`yidam cycle --since-last --record`. Where `.claude/settings.json` runs the loop's hooks,
-Claude Code does the opening and closing steps for you.
+`yidam cycle --since-last --record`. Where `.claude/settings.json` or a trusted `.codex/hooks.json`
+runs the loop's hooks, both steps happen for you.
 
 **An empty `query` says why**: the class is not declared, it holds nothing, none of its
 instances carries that value (and here are the values they do), or nothing authors that
