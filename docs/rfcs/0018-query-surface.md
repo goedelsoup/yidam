@@ -551,12 +551,12 @@ Exit **2** is not available and must not be borrowed. `run` exits 2 at three sit
 *before* `match command`, so no command body can produce it:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:655-670`](../../yidam/cli/src/main.rs#L655-L670): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:656-671`](../../yidam/cli/src/main.rs#L656-L671): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:672`](../../yidam/cli/src/main.rs#L672): *"Err(e) => e.exit()"*);
+  ([`main.rs:673`](../../yidam/cli/src/main.rs#L673): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:681-686`](../../yidam/cli/src/main.rs#L681-L686): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:682-687`](../../yidam/cli/src/main.rs#L682-L687): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
@@ -569,7 +569,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. It
 carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L635): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L636): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. The exit code did not move; the call to `exit` did.
 
@@ -701,10 +701,10 @@ matter of plumbing:
 
 | What a query at a commit needs | What `replay` does |
 |---|---|
-| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch parses each class file `is_class` admits into a `Class` held per stem, dropped when the file is deleted ([`history.rs:491-504`](../../yidam/cli/src/cmd/lint/history.rs#L491-L504): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
-| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:525-527`](../../yidam/cli/src/cmd/lint/history.rs#L525-L527): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
+| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch parses each class file `is_class` admits into a `Class` held per stem, dropped when the file is deleted ([`history.rs:497-510`](../../yidam/cli/src/cmd/lint/history.rs#L497-L510): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
+| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:531-533`](../../yidam/cli/src/cmd/lint/history.rs#L531-L533): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
 | relationship names on edges | `targets_of` drops them ([`history.rs:76`](../../yidam/cli/src/cmd/lint/history.rs#L76): *".map(\|(_, target)\| target.clone())"*); `links_of` beside it keeps them, for RFC-0080 |
-| a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](../../yidam/cli/src/cmd/lint/history.rs#L137-L147)) — genesis to HEAD, always |
+| a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](../../yidam/cli/src/cmd/lint/history.rs#L137-L152)) — genesis to HEAD, always |
 
 `replay` is the right *shape* and the wrong function. `--at` needs its own reconstruction:
 read the tree at a rev and build the same structure `graph_data` builds, from blobs. The
