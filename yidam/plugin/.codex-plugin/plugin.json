@@ -1,0 +1,22 @@
+{
+  "name": "yidam",
+  "version": "0.5.1",
+  "description": "Reach a yidam corpus from ChatGPT and Codex: up to seventeen MCP tools over the corpus, and twelve skills that say when to reach for them, and for the CLI, at the point each decision is made.",
+  "author": {
+    "name": "goedelsoup",
+    "url": "https://github.com/goedelsoup"
+  },
+  "homepage": "https://goedelsoup.github.io/yidam/mcp-server/",
+  "repository": "https://github.com/goedelsoup/yidam",
+  "license": "MIT",
+  "keywords": ["knowledge-graph", "mcp", "corpus", "provenance", "yidam"],
+  "skills": "./skills/",
+  "mcpServers": "./codex.mcp.json",
+  "hooks": {},
+  "interface": {
+    "displayName": "yidam",
+    "shortDescription": "Reach a yidam corpus: MCP tools and the practice skills",
+    "developerName": "goedelsoup",
+    "category": "Productivity"
+  }
+}
