@@ -317,3 +317,59 @@ fn a_stalled_template_origin_costs_a_hook_its_bound_once_a_day() {
         "a stale listing was not refreshed"
     );
 }
+
+/// Claude Code's output is pinned byte for byte (#2231): a SessionStart prints the brief as it
+/// is, and a Stop prints one compact JSON object with a `systemMessage` and nothing else.
+#[test]
+fn claude_codes_output_is_the_bytes_it_always_was() {
+    assert_eq!(
+        Harness::ClaudeCode.session_start_output("yidam cycle --brief\nx".into()),
+        "yidam cycle --brief\nx"
+    );
+    assert_eq!(
+        Harness::ClaudeCode.stop_output("yidam: since \"a\"\n  + b"),
+        r#"{"systemMessage":"yidam: since \"a\"\n  + b"}"#
+    );
+
+    let tmp = repo();
+    let root = tmp.path();
+    start(root).unwrap();
+    node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
+    let out = stop(root, &Value::Null, today()).unwrap();
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v.as_object().unwrap().len(), 1, "{out}");
+    assert_eq!(out, json!({ "systemMessage": message(&out) }).to_string());
+    assert!(!out.contains('\n'), "{out}");
+}
+
+/// The root is read from the working directory first, then `$CLAUDE_PROJECT_DIR`, then the
+/// `cwd` the harness reports; a root that was named is not second-guessed.
+#[test]
+fn the_root_comes_from_several_sources() {
+    use crate::env::Env;
+    let tmp = repo();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join(".yidam")).unwrap();
+    let far = tempfile::TempDir::new().unwrap();
+    let far = far.path().canonicalize().unwrap();
+    let h = Harness::ClaudeCode;
+
+    // This repository is the template and holds no `.yidam/`, so the test process's own working
+    // directory is no corpus here and each source below is the one that decides.
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    let by_env = Env::of(&[("CLAUDE_PROJECT_DIR", root.as_os_str())]);
+    assert_eq!(hook_root(None, &Value::Null, &by_env, h).unwrap(), root);
+    let by_input = json!({ "cwd": root.join("sub") });
+    let none = Env::default();
+    assert_eq!(hook_root(None, &by_input, &none, h).unwrap(), root);
+    // With no corpus anywhere, the working directory's own answer stands and the hook goes quiet.
+    assert_ne!(
+        hook_root(None, &Value::Null, &none, h).ok(),
+        Some(root.clone())
+    );
+    // A named root is the answer, or a refusal, and never another source.
+    let named = hook_root(Some(&far), &by_input, &by_env, h);
+    assert!(named.is_err(), "{named:?}");
+    let named = hook_root(Some(&root), &Value::Null, &none, h).unwrap();
+    assert_eq!(named, root);
+}

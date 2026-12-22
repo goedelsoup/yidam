@@ -35,6 +35,10 @@ const THIRD_PARTY: &[(&str, &str)] = &[
 /// Exact names a tool fixes. `(name, whose)`.
 const FIXED_BY_A_TOOL: &[(&str, &str)] = &[
     ("CARGO_MANIFEST_DIR", "cargo, for a build script and a test"),
+    (
+        "CLAUDE_PROJECT_DIR",
+        "Claude Code, which names the project a hook runs for",
+    ),
     ("CI", "the convention every CI service follows"),
     ("GITHUB_REF_NAME", "GitHub Actions"),
     ("HOME", "the shell and the C library"),
