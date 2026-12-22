@@ -128,8 +128,8 @@ corpus root by default.
 
 **It refuses to serve a directory that is not a corpus.** A plugin is installed once, and
 Claude Code starts its servers in every project you open. `serve` refuses a directory with no
-`.yidam/`, and says which variable named it when `YIDAM_ROOT` did, so every client gets the same
-refusal. The launcher only finds the binary.
+`.yidam/`. It says which variable named the directory when `YIDAM_ROOT` did. Every client gets the
+same refusal. The launcher only finds the binary.
 
 **The refusal now names a repair that works.** It used to offer `yidam clone` and `yidam
 overlay`. Both derive from the checkout the shell is standing in. Neither did anything in the
@@ -173,11 +173,11 @@ streams corrupts the protocol.
 ### Configuring other clients
 
 Each snippet starts the same `yidam serve --mcp` over stdio and gives the client the same tools. The
-server refuses a directory that is not a corpus, names `YIDAM_ROOT` when that is what pointed it
-there, and reads `YIDAM_SERVE_TOOLS`, so a client configured by hand gets what the Claude Code plugin's
-launcher gives. To serve one shared corpus to every project, add `YIDAM_ROOT` to the entry's `env`.
-What none of them gets is the install line: a client whose entry names a `yidam` that is not on
-`PATH` reports a server that failed to start, and the launcher is what turns that into
+server refuses a directory that is not a corpus. It names `YIDAM_ROOT` when that pointed it there.
+It reads `YIDAM_SERVE_TOOLS`. A client configured by hand therefore gets what the plugin's launcher
+gives. To serve one shared corpus to every project, add `YIDAM_ROOT` to the entry's `env`.
+What none of them gets is the install line. A client whose entry names a `yidam` that is not on
+`PATH` reports a server that failed to start. The launcher turns that into
 [installation](installation.md). Use an absolute `command` if the client's `PATH` is not your shell's.
 
 **Cursor**: `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every project.
@@ -208,9 +208,9 @@ not `mcpServers`, and `type` is named.
 }
 ```
 
-VS Code's newer Copilot configuration reads an `mcpServers` block, with the same `type`, `command` and
-`args`, from `.mcp.json` at the workspace root. Its documentation marks `.vscode/mcp.json` as the
-older destination, so check which one your VS Code version offers.
+VS Code's newer Copilot configuration reads an `mcpServers` block from `.mcp.json` at the workspace
+root. It takes the same `type`, `command` and `args`. Its documentation marks `.vscode/mcp.json` as
+the older destination, so check which one your VS Code version offers.
 
 **Codex**: `~/.codex/config.toml`, or `.codex/config.toml` in a trusted project. The table is
 `mcp_servers`, with an underscore.
@@ -502,8 +502,8 @@ yidam serve --mcp --tools retrieve,get_node,open_questions
 ```
 
 The same list can live in the corpus, as [`[serve] tools`](configuration.md#serve-tools). The flag
-overrides it for one run. `serve --mcp` reads `YIDAM_SERVE_TOOLS` as `--tools` for any client; the flag wins. Set it for
-a project that reads a shared corpus, so its sessions are served the small list.
+overrides it for one run. `serve --mcp` reads `YIDAM_SERVE_TOOLS` as `--tools` for any client, and the
+flag wins. Set it for a project that reads a shared corpus, so its sessions are served the small list.
 
 | Repository | Tools |
 |---|---|
