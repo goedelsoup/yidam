@@ -154,7 +154,7 @@ corpus has drifted, and however a contribution reads.
 |---|---|
 | `due` | What is due? Ten clocks read together — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries, an ontology nobody has reviewed. `--strict` exits nonzero on a due clock |
 | `cycle` | Where is this repository in its loop, and what is the next act? Owed, in flight, blocked, next — composed from `due`, `phases`, `lint` and `graph-check`. `--strict` exits nonzero on owed or blocked |
-| `hook <event>` | The loop's Claude Code hooks. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
+| `hook <event>` | The loop's session hooks, for Claude Code and Antigravity. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
 | `kuten` | What is this corpus's practice aimed at? Prints the declaration's `AGENTS.md` block; `regen kuten` writes it. `kuten check` reads the history against it; `kuten adopt <name>` declares one |
 | `practice` | What has this corpus practiced? Prints a sampled series of its conduct for `PRACTICE.md`, which `regen practice` writes, each point read against the kuten that point's own tree held. Regenerated, never authored |
 | `score <range>` | How did this session's work read? One row per declared criterion, with its evidence |
@@ -222,11 +222,24 @@ scaffold installs it, and `yidam migrate scaffold` adds it to an older repositor
 | `stop` | Records the round a turn ended on. When something moved, it tells the person what |
 
 **A hook never fails the session.** It exits zero on every path. Outside a corpus, or on any
-failure, it prints nothing.
+failure, it prints nothing. Antigravity expects JSON every time, so there it prints `{}`.
 
-**The root comes from the working directory first.** `--root` and `YIDAM_ROOT` win, then the
-directory the hook runs in, then `CLAUDE_PROJECT_DIR`, then the `cwd` in the event. The output is
-Claude Code's, and it is the only one: no other agent's hook protocol is pinned yet.
+**`--harness` names the agent.** It takes `claude-code` or `antigravity`. Without it, the hook
+reads the agent from the event on its input. An event it does not recognise counts as Claude
+Code's. Pass the flag in an Antigravity hook, because the event can be missing or malformed.
+
+| | Claude Code | Antigravity |
+|---|---|---|
+| `session-start` prints | The brief, as text | The brief, as one step in `injectSteps` |
+| `stop` prints | A `systemMessage`, when something moved | `{}`, always |
+| The root, in order | The working directory, `CLAUDE_PROJECT_DIR`, the event's `cwd` | The event's `cwd`, its `workspacePaths`, the working directory |
+
+**In Antigravity, `stop` says nothing and records nothing.** Its `Stop` hook can only show text by
+making the model take another turn. The next `session-start` reports what moved since the last one
+instead. Antigravity documents that event as firing once, when a new conversation starts.
+
+`--root` and `YIDAM_ROOT` win over every source in the table. A directory from the event or from
+`CLAUDE_PROJECT_DIR` is searched upward, and the search stops at its own git repository.
 
 `yidam migrate scaffold --entry gemini` adds a `GEMINI.md` that imports `AGENTS.md`, and
 `--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`. Neither is written unless

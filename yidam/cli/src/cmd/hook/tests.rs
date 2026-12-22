@@ -6,6 +6,9 @@ use super::*;
 use crate::git::fixture::{commit_at, git, init};
 use serde_json::{json, Value};
 
+const CC: Harness = Harness::ClaudeCode;
+const AG: Harness = Harness::Antigravity;
+
 fn node(root: &Path, rel: &str, body: &str) {
     let p = root.join(".yidam/corpus").join(rel);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -34,7 +37,14 @@ const T0: u64 = 1_800_000_000;
 
 /// A fresh session start, run by hand, with no budget set.
 fn start(root: &Path) -> Option<String> {
-    session_start(root, &Value::Null, &crate::env::Env::default(), today(), T0)
+    session_start(
+        root,
+        CC,
+        &Value::Null,
+        &crate::env::Env::default(),
+        today(),
+        T0,
+    )
 }
 
 fn record(root: &Path) -> Round {
@@ -52,10 +62,10 @@ fn message(out: &str) -> String {
 fn outside_a_corpus_both_hooks_are_silent() {
     let tmp = tempfile::TempDir::new().unwrap();
     assert_eq!(start(tmp.path()), None);
-    assert_eq!(stop(tmp.path(), &Value::Null, today()), None);
+    assert_eq!(stop(tmp.path(), CC, &Value::Null, today()), None);
     init(tmp.path());
     assert_eq!(start(tmp.path()), None);
-    assert_eq!(stop(tmp.path(), &Value::Null, today()), None);
+    assert_eq!(stop(tmp.path(), CC, &Value::Null, today()), None);
     assert!(!tmp.path().join(round::LOOP_DIR).exists());
 }
 
@@ -86,7 +96,7 @@ fn a_stop_says_what_moved_and_then_nothing() {
     start(root).unwrap();
 
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
-    let out = stop(root, &json!({"stop_hook_active": false}), today()).unwrap();
+    let out = stop(root, CC, &json!({"stop_hook_active": false}), today()).unwrap();
     let msg = message(&out);
     assert!(msg.starts_with("yidam: since the round at"), "{msg}");
     assert!(
@@ -94,7 +104,7 @@ fn a_stop_says_what_moved_and_then_nothing() {
         "{msg}"
     );
 
-    assert_eq!(stop(root, &Value::Null, today()), None);
+    assert_eq!(stop(root, CC, &Value::Null, today()), None);
 }
 
 /// A fingerprint that matches skips the read. Shown by a record whose findings are a lie: a
@@ -109,12 +119,12 @@ fn a_matching_fingerprint_reads_nothing() {
     lie.due.push("invented".to_string());
     round::store(root, &lie).unwrap();
 
-    assert_eq!(stop(root, &Value::Null, today()), None);
+    assert_eq!(stop(root, CC, &Value::Null, today()), None);
 
     // And with the fingerprint gone, the same record is read against, and the lie reported.
     lie.fingerprint = None;
     round::store(root, &lie).unwrap();
-    let msg = message(&stop(root, &Value::Null, today()).unwrap());
+    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
     assert!(msg.contains("- due invented"), "{msg}");
 }
 
@@ -127,7 +137,7 @@ fn a_stop_already_continuing_does_nothing() {
     let before = record(root);
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
     assert_eq!(
-        stop(root, &json!({"stop_hook_active": true}), today()),
+        stop(root, CC, &json!({"stop_hook_active": true}), today()),
         None
     );
     assert_eq!(record(root), before);
@@ -139,7 +149,7 @@ fn a_stop_already_continuing_does_nothing() {
 fn a_first_stop_records_quietly() {
     let tmp = repo();
     let root = tmp.path();
-    assert_eq!(stop(root, &Value::Null, today()), None);
+    assert_eq!(stop(root, CC, &Value::Null, today()), None);
     assert!(record(root).fingerprint.is_some());
 }
 
@@ -150,10 +160,10 @@ fn a_finished_stop_clears_the_started_marker() {
     let root = tmp.path();
     round::mark_started(root, Some("main"));
     assert!(round::started_path(root, Some("main")).exists());
-    stop(root, &Value::Null, today());
+    stop(root, CC, &Value::Null, today());
     assert!(!round::started_path(root, Some("main")).exists());
     // The cheap path reads nothing and so marks nothing.
-    stop(root, &Value::Null, today());
+    stop(root, CC, &Value::Null, today());
     assert!(!round::started_path(root, Some("main")).exists());
 }
 
@@ -170,7 +180,7 @@ fn a_long_delta_is_cut() {
             "class: concept\nlabel: Stray\n",
         );
     }
-    let msg = message(&stop(root, &Value::Null, today()).unwrap());
+    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
     assert!(msg.contains("more — `yidam cycle --since-last`"), "{msg}");
     assert_eq!(
         msg.lines().filter(|l| l.starts_with("  + ")).count(),
@@ -224,20 +234,20 @@ fn the_brief_carries_the_budget_and_a_compaction_keeps_the_count() {
     let root = tmp.path();
     let env = crate::env::Env::of(&[("YIDAM_BUDGET_ROUNDS", "3"), ("YIDAM_BUDGET_MINUTES", "20")]);
     let fresh = json!({ "source": "startup" });
-    let out = session_start(root, &fresh, &env, today(), T0).unwrap();
+    let out = session_start(root, CC, &fresh, &env, today(), T0).unwrap();
     assert!(out.contains("budget: 3 round(s) and 20 minute(s)"), "{out}");
     assert!(!out.contains("used so far"), "{out}");
 
     session::count_round(root, &env, T0 + 60).unwrap();
     let compact = json!({ "source": "compact" });
-    let out = session_start(root, &compact, &env, today(), T0 + 300).unwrap();
+    let out = session_start(root, CC, &compact, &env, today(), T0 + 300).unwrap();
     assert!(
         out.contains("used so far: 1 round(s), 5 minute(s)"),
         "{out}"
     );
 
     // A recorded ledger does not move the fingerprint, so a quiet stop stays quiet.
-    assert_eq!(stop(root, &Value::Null, today()), None);
+    assert_eq!(stop(root, CC, &Value::Null, today()), None);
 }
 
 /// With no budget set the brief says so, rather than saying nothing about one.
@@ -293,11 +303,11 @@ fn a_stalled_template_origin_costs_a_hook_its_bound_once_a_day() {
 
     // A turn later: the kept answer is read, nothing connects, and the stop reports as usual.
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
-    let msg = message(&stop(root, &Value::Null, today()).unwrap());
+    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
     assert!(msg.contains("stray.yml"), "{msg}");
     assert_eq!(accepted.load(SeqCst), 1, "a fresh listing asked the origin");
     assert_eq!(
-        stop(root, &Value::Null, today()),
+        stop(root, CC, &Value::Null, today()),
         None,
         "the kept file moved nothing"
     );
@@ -308,7 +318,7 @@ fn a_stalled_template_origin_costs_a_hook_its_bound_once_a_day() {
     std::fs::write(kept_path(root), serde_json::to_string(&old).unwrap()).unwrap();
     node(root, "concept/other.yml", "class: concept\nlabel: Other\n");
     let t = std::time::Instant::now();
-    let msg = message(&stop(root, &Value::Null, today()).unwrap());
+    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
     assert!(t.elapsed() < bound, "stop took {:?}", t.elapsed());
     assert!(msg.contains("other.yml"), "{msg}");
     assert_eq!(
@@ -319,7 +329,8 @@ fn a_stalled_template_origin_costs_a_hook_its_bound_once_a_day() {
 }
 
 /// Claude Code's output is pinned byte for byte (#2231): a SessionStart prints the brief as it
-/// is, and a Stop prints one compact JSON object with a `systemMessage` and nothing else.
+/// is, and a Stop prints one compact JSON object with a `systemMessage` and nothing else. With nothing to
+/// say it prints no byte at all.
 #[test]
 fn claude_codes_output_is_the_bytes_it_always_was() {
     assert_eq!(
@@ -328,14 +339,16 @@ fn claude_codes_output_is_the_bytes_it_always_was() {
     );
     assert_eq!(
         Harness::ClaudeCode.stop_output("yidam: since \"a\"\n  + b"),
-        r#"{"systemMessage":"yidam: since \"a\"\n  + b"}"#
+        Some(r#"{"systemMessage":"yidam: since \"a\"\n  + b"}"#.to_string())
     );
+
+    assert_eq!(CC.silence(), None);
 
     let tmp = repo();
     let root = tmp.path();
     start(root).unwrap();
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
-    let out = stop(root, &Value::Null, today()).unwrap();
+    let out = stop(root, CC, &Value::Null, today()).unwrap();
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v.as_object().unwrap().len(), 1, "{out}");
     assert_eq!(out, json!({ "systemMessage": message(&out) }).to_string());
@@ -372,4 +385,143 @@ fn the_root_comes_from_several_sources() {
     assert!(named.is_err(), "{named:?}");
     let named = hook_root(Some(&root), &Value::Null, &none, h).unwrap();
     assert_eq!(named, root);
+}
+
+/// What Antigravity sends a SessionStart hook, as its hooks guide shows it.
+fn ag_input(cwd: &str, workspaces: &[&Path]) -> Value {
+    json!({
+        "conversationId": "ec33ebf9-0cba-4100-8142-c61503f6c587",
+        "workspacePaths": workspaces,
+        "transcriptPath": "/x/transcript.jsonl",
+        "artifactDirectoryPath": "/x/artifacts",
+        "modelName": "auto",
+        "hookEventName": "SessionStart",
+        "cwd": cwd,
+    })
+}
+
+/// The flag decides; without it Antigravity is known by its camelCase keys, and anything else,
+/// malformed input included, is Claude Code, whose scaffolded command names no harness.
+#[test]
+fn the_harness_is_named_or_recognised_or_claude_code() {
+    let ag = ag_input("/x", &[]);
+    let cc = json!({ "session_id": "a", "hook_event_name": "Stop", "cwd": "/x" });
+    assert_eq!(Harness::choose(None, &ag), AG);
+    // An Antigravity CLI before 1.5.4 sends no `hookEventName`.
+    assert_eq!(Harness::choose(None, &json!({ "conversationId": "a" })), AG);
+    for input in [&cc, &Value::Null, &json!([]), &json!("hookEventName")] {
+        assert_eq!(Harness::choose(None, input), CC, "{input}");
+        assert_eq!(Harness::choose(Some(AG), input), AG, "{input}");
+    }
+    assert_eq!(Harness::choose(Some(CC), &ag), CC);
+}
+
+/// Antigravity parses strictly, so the whole object is pinned: the brief is one injected
+/// system message, and it is the brief Claude Code gets.
+#[test]
+fn antigravity_is_handed_the_same_brief_as_an_injected_step() {
+    assert_eq!(
+        AG.session_start_output("a \"b\"\nc".into()),
+        r#"{"injectSteps":[{"systemMessage":{"systemMessage":"a \"b\"\nc"}}]}"#
+    );
+    let (one, two) = (repo(), repo());
+    let env = crate::env::Env::default();
+    let input = ag_input("", &[]);
+    let out = session_start(one.path(), AG, &input, &env, today(), T0).unwrap();
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let brief = v["injectSteps"][0]["systemMessage"]["systemMessage"]
+        .as_str()
+        .unwrap();
+    assert_eq!(brief, start(two.path()).unwrap());
+    assert_eq!(out, AG.session_start_output(brief.to_string()));
+    assert!(record(one.path()).fingerprint.is_some());
+}
+
+/// An Antigravity stop cannot tell the person anything without another model turn, so it says
+/// nothing and records nothing, and the next session's brief carries what moved.
+#[test]
+fn antigravitys_delta_waits_for_the_next_session_start() {
+    let tmp = repo();
+    let root = tmp.path();
+    let env = crate::env::Env::default();
+    let input = ag_input("", &[]);
+    session_start(root, AG, &input, &env, today(), T0).unwrap();
+    let before = record(root);
+    node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
+
+    for input in [
+        json!({ "conversationId": "a", "continuationActive": false }),
+        json!({ "conversationId": "a", "continuationActive": true }),
+        Value::Null,
+    ] {
+        assert_eq!(stop(root, AG, &input, today()), None, "{input}");
+    }
+    assert_eq!(record(root), before);
+    assert_eq!(AG.silence().as_deref(), Some("{}"));
+
+    let out = session_start(root, AG, &input, &env, today(), T0).unwrap();
+    assert!(out.contains("stray.yml"), "{out}");
+}
+
+/// Antigravity's root comes from its input, and never from Claude Code's variable. A hook runs
+/// beside its `hooks.json`, so the working directory decides only when the input does not.
+#[test]
+fn antigravitys_root_comes_from_its_input() {
+    use crate::env::Env;
+    let (one, two) = (repo(), repo());
+    let one = one.path().canonicalize().unwrap();
+    let two = two.path().canonicalize().unwrap();
+    let env = Env::of(&[("CLAUDE_PROJECT_DIR", one.as_os_str())]);
+    let far = tempfile::TempDir::new().unwrap();
+    let far = far.path().canonicalize().unwrap();
+    let root = |input: &Value| hook_root(None, input, &env, AG).ok();
+
+    let sub = two.join(".yidam/corpus");
+    let sub = sub.to_str().unwrap();
+    assert_eq!(root(&ag_input(sub, &[&one])), Some(two.clone()));
+    // An empty `cwd`, or one that is no corpus, falls to the first workspace that is one.
+    assert_eq!(root(&ag_input("", &[&far, &two])), Some(two.clone()));
+    let far_cwd = far.to_str().unwrap();
+    assert_eq!(root(&ag_input(far_cwd, &[&two])), Some(two.clone()));
+    // Input that says nothing, or nonsense, never reaches `$CLAUDE_PROJECT_DIR`.
+    for input in [
+        Value::Null,
+        json!({ "cwd": 3, "workspacePaths": "x" }),
+        json!({ "workspacePaths": [null, 3, ""] }),
+    ] {
+        assert_ne!(root(&input), Some(one.clone()), "{input}");
+    }
+    // A named root still wins.
+    let named = hook_root(Some(&one), &ag_input(sub, &[]), &env, AG).unwrap();
+    assert_eq!(named, one);
+}
+
+/// A repository that is not a corpus, checked out inside one, is not that corpus's session,
+/// whichever harness reports it.
+#[test]
+fn a_nested_repository_is_not_the_corpus_around_it() {
+    use crate::env::Env;
+    let outer = repo();
+    let outer = outer.path().canonicalize().unwrap();
+    let nested = outer.join("vendor/other");
+    std::fs::create_dir_all(nested.join("src")).unwrap();
+    init(&nested);
+    let cwd = json!({ "cwd": nested.join("src") });
+    let by_env = Env::of(&[("CLAUDE_PROJECT_DIR", nested.as_os_str())]);
+    let none = Env::default();
+    for (input, env, h) in [
+        (&cwd, &none, CC),
+        (&Value::Null, &by_env, CC),
+        (&cwd, &none, AG),
+    ] {
+        let got = hook_root(None, input, env, h).ok();
+        assert_ne!(got, Some(outer.clone()), "{h:?} {input}");
+    }
+    // A corpus inside another repository is still found.
+    std::fs::create_dir_all(nested.join("examples/c/.yidam")).unwrap();
+    let inner = json!({ "cwd": nested.join("examples/c") });
+    assert_eq!(
+        hook_root(None, &inner, &none, CC).unwrap(),
+        nested.join("examples/c")
+    );
 }
