@@ -2774,7 +2774,7 @@ pub fn migrate(
         // Not planned, dry run or not: a plan over files a stopped run half changed is a plan
         // for a corpus nobody wrote, and its own refusals would bury this one.
         let mut report = MigrateReport::new(&root, &corpus, &op);
-        report.blocked = stopped;
+        report.blocked = stopped.iter().map(ToString::to_string).collect();
         report
     };
 

@@ -48,6 +48,7 @@ mod governance;
 mod hook;
 mod index;
 mod kuten;
+mod migration;
 mod offers;
 mod pin;
 mod scaffold;
@@ -61,6 +62,7 @@ use governance::*;
 use hook::*;
 use index::*;
 use kuten::*;
+use migration::*;
 use offers::*;
 use pin::*;
 use scaffold::*;
@@ -321,6 +323,7 @@ impl Check {
     const HOOK_STOP: &'static str = "hook-stop";
     const CORPUS: &'static str = "corpus";
     const CONTRACT: &'static str = "contract";
+    const MIGRATION: &'static str = "migration";
 
     /// The checks about surfaces a projection never has: a vendored prelude, regenerated
     /// template blocks, scaffolded CI (RFC-0064 §5). Reported `skipped`, never dropped.
@@ -739,6 +742,12 @@ const ROSTER: &[Question] = &[
         text: "Has the ontology said what its classes require?",
         asked: Asked::OfARepository,
         answer: |s| check_contract(&s.root),
+    },
+    Question {
+        id: Check::MIGRATION,
+        text: "Did every migration that started also finish?",
+        asked: Asked::OfARepository,
+        answer: |s| check_migration(&s.root),
     },
     Question {
         id: Check::VAULT,

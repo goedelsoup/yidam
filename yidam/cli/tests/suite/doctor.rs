@@ -189,6 +189,7 @@ fn the_json_report_carries_the_envelope_and_every_check() {
         "corpora",
         "corpus",
         "contract",
+        "migration",
         "vault",
         "vault-kx",
         "remote-index",

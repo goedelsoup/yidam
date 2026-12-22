@@ -94,12 +94,27 @@ pub(super) fn write_whole(path: &Path, text: &str) -> io::Result<()> {
     staged.place().inspect_err(|_| staged.discard())
 }
 
-/// Why no migration may run here: one line for each record in `.yidam/migrations/` whose run
-/// stopped partway, or that cannot be read to tell. Empty where every record is a finished one.
+/// A record in `.yidam/migrations/` that keeps any other migration from running. `migrate`'s refusal
+/// prints it whole, and `doctor` prints `what` as its finding and `undo` as the remedy.
+pub(crate) struct Blocking {
+    /// The record, from the repository root, and what is wrong with it.
+    pub(crate) what: String,
+    /// What clears it, as whole sentences.
+    pub(crate) undo: &'static str,
+}
+
+impl std::fmt::Display for Blocking {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}. {}", self.what, self.undo)
+    }
+}
+
+/// Why no migration may run here: each record in `.yidam/migrations/` whose run stopped partway,
+/// or that cannot be read to tell. Empty where every record is a finished one.
 ///
 /// A record that does not read is refused rather than passed over. This writes each one whole, so
 /// something else has been at it, and what it can no longer say may be that its run stopped.
-pub(super) fn unfinished(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn unfinished(root: &Path) -> Result<Vec<Blocking>> {
     let dir = root.join(".yidam/migrations");
     let reading = || format!("reading {}", dir.display());
     let entries = match std::fs::read_dir(&dir) {
@@ -119,21 +134,26 @@ pub(super) fn unfinished(root: &Path) -> Result<Vec<String>> {
     Ok(names
         .iter()
         .filter_map(|name| {
-            let why = match finished(&dir.join(name)) {
+            let (why, undo) = match finished(&dir.join(name)) {
                 Ok(true) => return None,
-                Ok(false) => {
-                    "is marked `unfinished: true`: that migration stopped partway. It holds every \
-                     file it was changing or deleting, as it was, under `before:`. Put those \
-                     back, delete the record and every file it lists under `creating:`, and run \
-                     the migration again"
-                        .to_string()
-                }
-                Err(e) => format!(
-                    "does not read as a migration record, so it cannot say whether its migration \
-                     finished: {e}. Repair it, or restore it from git, and run the migration again"
+                Ok(false) => (
+                    "is marked `unfinished: true`: that migration stopped partway".to_string(),
+                    "The record holds every file the migration was changing or deleting, as it \
+                     was, under `before:`. Put those back, delete the record and every file it \
+                     lists under `creating:`, and run the migration again",
+                ),
+                Err(e) => (
+                    format!(
+                        "does not read as a migration record, so it cannot say whether its \
+                         migration finished: {e}"
+                    ),
+                    "Repair the record, or restore it from git, and run the migration again",
                 ),
             };
-            Some(format!(".yidam/migrations/{name} {why}"))
+            Some(Blocking {
+                what: format!(".yidam/migrations/{name} {why}"),
+                undo,
+            })
         })
         .collect())
 }
@@ -400,7 +420,8 @@ mod tests {
             let dir = tmp.path().join(".yidam/migrations");
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join(name), text).unwrap();
-            unfinished(tmp.path()).unwrap()
+            let found = unfinished(tmp.path()).unwrap();
+            found.iter().map(Blocking::to_string).collect::<Vec<_>>()
         };
         // As every version before the mark wrote one, and as this one does.
         let old = "# One ontology migration, as performed.\noperation: class-rename\n\
@@ -418,6 +439,7 @@ mod tests {
             assert_eq!(why.len(), 1);
             let marked = format!(".yidam/migrations/{name} is marked `unfinished: true`");
             assert!(why[0].starts_with(&marked), "{why:?}");
+            assert!(why[0].contains("partway. The record holds"), "{why:?}");
         }
         for unreadable in [
             &b"<<<<<<< HEAD\nunfinished: true\n=======\n"[..],

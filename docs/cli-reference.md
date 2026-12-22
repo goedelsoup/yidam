@@ -937,7 +937,7 @@ has the argument. Running one migration a second time writes a second pair, endi
 **A record marked `unfinished: true` is a run that stopped partway.** It holds each file as it was
 under `before:`. Put those back, delete the files under `creating:` and the record, and run again. Until then every
 `migrate` subcommand is refused, with `--dry-run` too. So is one run beside a record that does not
-parse.
+parse. `yidam doctor` fails on both, on its `migration` row.
 
 `references`, `findings`, `locations`, `pins` and `used-by` migrate data rather than the ontology over it.
 

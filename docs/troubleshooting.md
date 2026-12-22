@@ -36,6 +36,7 @@ yidam doctor — /home/you/my-domain
                                        → mise run tonpa-install
   ok    corpus                         no corpus files yet
   ok    contract                       no classes yet
+  ok    migration                      no unfinished migration recorded
   ok    vault                          none declared
   skip  vault-kx                       opens a connection to each vault; pass `--remote` to ask
   ok    remote-index                   no remote index declared
@@ -82,6 +83,7 @@ decision record under `[doctor.declined]` in `.yidam/config.toml`. The check the
 | `corpora` | Did the corpora this repository depends on arrive? |
 | `corpus` | Can every corpus file be read? |
 | `contract` | Has the ontology said what its classes require? |
+| `migration` | Did every migration that started also finish? |
 | `vault` | Can this repository reach its vaults, and where did each vault's credentials come from? |
 | `vault-kx` | Which key exchange does each vault connection negotiate? |
 | `remote-index` | Is the declared remote vector index usable from here? |
