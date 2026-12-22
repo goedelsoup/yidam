@@ -1118,7 +1118,13 @@ pub fn render(report: &QueryReport) -> String {
             // `--select` would silently do nothing in text mode.
             row.iter()
                 .filter(|(k, _)| !["node", "class", "label", "origin"].contains(&k.as_str()))
-                .map(|(k, v)| format!("  {k}={}", v.as_str().unwrap_or("—")))
+                .map(|(k, v)| match v {
+                    serde_json::Value::String(s) => format!("  {k}={s}"),
+                    serde_json::Value::Null => format!("  {k}=—"),
+                    // A quotation's entries, or a list's records: compact JSON, which stays
+                    // on the row's one line whatever the text quoted holds.
+                    entries => format!("  {k}={entries}"),
+                })
                 .collect::<String>()
         );
     }
@@ -2034,6 +2040,28 @@ mod tests {
         )
         .unwrap();
         assert!(render(&report).contains("properties.regulated=yes — outlet works"));
+    }
+
+    #[test]
+    fn the_text_report_shows_the_entries_of_a_quotation() {
+        let dir = fixture();
+        std::fs::write(
+            dir.path().join(".yidam/corpus/reach/tailwater.yml"),
+            "class: reach\nlabel: Tailwater\nproperties:\n  regulated:\n    - of: permit\n      \
+             span: |\n        outlet\n        works\n",
+        )
+        .unwrap();
+        let report = run(
+            dir.path(),
+            "reach",
+            &with(&["node", "properties.regulated"], 50),
+        )
+        .unwrap();
+        let text = render(&report);
+        assert!(
+            text.contains(r#"properties.regulated=[{"of":"permit","span":"outlet\nworks\n"}]"#),
+            "{text}"
+        );
     }
 
     #[test]

@@ -799,7 +799,7 @@ sort over `yidam graph --format json`.
 
 | Flag | Applies to | Effect |
 |---|---|---|
-| `--select` | `query`, `estimate` | Fields to project: `node`, `class`, `label`, `description`, `body`, `properties.<name>` |
+| `--select` | `query`, `estimate` | Fields to project: `node`, `class`, `label`, `description`, `body`, `properties.<name>`. A list of scalars prints comma-joined; a quotation or a list of records prints as JSON |
 | `--limit` | `query`, `estimate` | Bounds the *projection*, not the traversal — the reported count is always the full one (default 50). With `--paths`, the number of paths printed (default 5) |
 | `--budget` | `pack`, `estimate` | Approximate token budget, 1 token ≈ 4 chars. `pack` is **unbudgeted by default**, because a default budget would silently truncate the first pack anybody builds |
 | `--at <ref>` | `query` | Answer as of a commit, reconstructed from git objects; the working tree is never touched |

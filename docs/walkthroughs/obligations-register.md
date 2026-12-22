@@ -273,9 +273,8 @@ links:
 
 That is one command, and each file pairs its date and clause with its agreement. A query cannot print the
 two ends of a hop side by side: `obligation[due<=2026-12-31] -arises-under-> agreement` returns
-the three agreements and does not say which obligation arose under which. Nor can the clause be
-selected by name. `--select properties.clause` prints it empty, because a quotation is a list of
-entries and not one value.
+the three agreements and does not say which obligation arose under which. The clause alone can
+be selected by name. `--select properties.clause` prints each entry, its `of` and its `span`.
 
 The literal is chosen, and it is a literal for a reason: a query transcript has to give the
 same answer every time it is re-run, and "the next ninety days" does not. The relative window
