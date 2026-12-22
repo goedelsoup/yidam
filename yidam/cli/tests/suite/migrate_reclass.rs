@@ -391,3 +391,106 @@ fn a_class_something_still_uses_is_not_retired() {
     commit(&c);
     refused(&c, &["migrate", "retire", "weir"], "links to `weir`");
 }
+
+/// `merge canyon reach`, stopped by a real failure after its first files are in place: the
+/// directory it moves an instance out of refuses the deletion. `None` where root writes
+/// through the mode, and there is no failure to see.
+#[cfg(unix)]
+fn stopped(c: &Corpus) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+    split(c);
+    commit(c);
+    let dir = c.path().join(".yidam/corpus/canyon");
+    let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    let refused = std::fs::write(dir.join("probe"), "").is_err();
+    let (ok, out) = c.run(&MERGE);
+    mode(0o755);
+    if !refused {
+        return None;
+    }
+    assert!(!ok && out.contains("stopped partway"), "{out}");
+    Some(".yidam/migrations/merge-canyon-into-reach.yml".into())
+}
+
+/// Every file under `.yidam/` and its bytes: the tree is already dirty when a run has stopped.
+#[cfg(unix)]
+fn everything(c: &Corpus) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    walkdir::WalkDir::new(c.path().join(".yidam"))
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .map(|e| (e.path().to_path_buf(), std::fs::read(e.path()).unwrap()))
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn no_migration_runs_over_one_that_stopped_partway_until_it_is_undone() {
+    use yidam_core::yaml::Value;
+    let c = Corpus::new();
+    let Some(record) = stopped(&c) else { return };
+    let left = everything(&c);
+    let marked = format!("{record} is marked `unfinished: true`");
+    // The same operation, another that restructures, one that rewrites lines, and every one that
+    // migrates data: each with a dry run, which plans over the same files.
+    for op in [
+        &MERGE[..],
+        &["migrate", "remove-property", "reach", "regulated"],
+        &["migrate", "class", "gage", "station"],
+        &["migrate", "references"],
+        &["migrate", "findings"],
+        &["migrate", "routes"],
+        &["migrate", "scaffold"],
+        &["migrate", "locations"],
+        &["migrate", "pins"],
+        &["migrate", "used-by"],
+    ] {
+        let dry = [&op[..1], &["--dry-run"], &op[1..]].concat();
+        for args in [op, &dry] {
+            let (ok, out) = c.run(args);
+            assert!(!ok, "{op:?} should be refused:\n{out}");
+            for said in [&marked, "`before:`", "delete the record", "`creating:`"] {
+                assert!(out.contains(said), "{op:?}: {said} in {out}");
+            }
+            assert_eq!(everything(&c), left, "{op:?} touched the tree");
+        }
+    }
+    let (_, json) = c.run(&["migrate", "--dry-run", "--format", "json", "references"]);
+    assert!(
+        json.contains("\"blocked\"") && json.contains(&record),
+        "{json}"
+    );
+
+    // What the refusal says to do, and nothing else.
+    let held: Value = yidam_core::yaml::from_str(&c.read(&record)).expect("the record parses");
+    for (file, text) in held.get("before").and_then(Value::as_mapping).unwrap() {
+        crate::migrate_restructure::write(&c, file.as_str().unwrap(), text.as_str().unwrap());
+    }
+    std::fs::remove_file(c.path().join(&record)).unwrap();
+    for file in held.get("creating").and_then(Value::as_sequence).unwrap() {
+        let _ = std::fs::remove_file(c.path().join(file.as_str().unwrap()));
+    }
+    assert!(!c.dirty(), "undoing it left something behind");
+    runs(&c, &MERGE);
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
+    assert!(!c
+        .path()
+        .join(".yidam/migrations/merge-canyon-into-reach-2.yml")
+        .exists());
+}
+
+#[test]
+fn a_record_that_does_not_read_blocks_the_next_migration() {
+    let c = Corpus::new();
+    split(&c);
+    let record = ".yidam/migrations/split-canyon-out-of-reach.yml";
+    let text = c.read(record);
+    let conflicted = format!("<<<<<<< HEAD\n{text}=======\n>>>>>>> main\n");
+    crate::migrate_restructure::write(&c, record, &conflicted);
+    commit(&c);
+    let why = format!("{record} does not read as a migration record");
+    refused(&c, &MERGE, &why);
+    crate::migrate_restructure::write(&c, record, &text);
+    runs(&c, &MERGE);
+}
