@@ -9,4 +9,5 @@ yidam migrate --dry-run merge canyon reach
 yidam migrate --dry-run retire canyon
 ```
 
-A merge or a retire keeps each deleted declaration in the migration record, under `removed:`.
+A merge or a retire keeps the source text of each deleted declaration in the migration record,
+under `removed:`.

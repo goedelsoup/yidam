@@ -7,4 +7,8 @@ declaration, and every value or link under it.
 yidam migrate --dry-run remove-property criterion decidable
 ```
 
-The dry run prints what it would delete. The migration record keeps it under `removed:`.
+The dry run prints what it would delete. The migration record keeps its
+source text under `removed:`.
+
+**No `migrate` record is written over.** A second run of one migration writes its own record and
+decision, ending `-2`.

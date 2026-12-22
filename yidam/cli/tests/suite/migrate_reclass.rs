@@ -11,6 +11,7 @@ const CONCEPT: &str = ".yidam/corpus/concept.ont.yml";
 const CANYON: &str = ".yidam/corpus/canyon.ont.yml";
 const LOWER: &str = ".yidam/corpus/reach/lower-canyon.yml";
 const TAILWATER: &str = ".yidam/corpus/reach/tailwater.yml";
+const GAUGED: &str = ".yidam/corpus/gage/valley-bridge.yml";
 const MOVED: &str = ".yidam/corpus/canyon/lower-canyon.yml";
 
 /// `gage` says that reaches are measured by it, so an edge at `reach` has a mirror to follow.
@@ -84,7 +85,7 @@ fn a_split_moves_the_named_instances_and_declares_both_classes() {
     assert!(class.contains("target: canyon\n") && class.contains("target: reach\n"));
     assert_eq!(c.read(GAGE).matches("relationship: measured-by").count(), 2);
     leaves_the_pair(&c, "split-canyon-out-of-reach");
-    assert!(c.gate_is_clean());
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
 #[test]
@@ -143,7 +144,7 @@ fn a_merge_undoes_a_split() {
     for held in [CANYON, "class: canyon", "Approximate channel length", GAGE] {
         assert!(removed.contains(held), "{held} in {record}");
     }
-    assert!(c.gate_is_clean());
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
 #[test]
@@ -237,6 +238,99 @@ fn a_merge_is_refused_over_a_link_or_a_filename_the_other_class_cannot_take() {
     refused(&c, &merge, "`reach` already has an instance of that name");
 }
 
+/// `overlooks` between the two classes, said at `class` as a mirror and nowhere else.
+fn mirror(c: &Corpus, class: &str, at: &str) {
+    let entry =
+        format!("edges:\n  - relationship: overlooks\n    target: {at}\n    direction: in\n");
+    edit(c, class, "edges:\n", &entry);
+}
+
+fn link(c: &Corpus, file: &str, target: &str) {
+    let entry = format!("links:\n  - target: {target}\n    relationship: overlooks\n");
+    edit(c, file, "links:\n", &entry);
+}
+
+const MERGE: [&str; 4] = ["migrate", "merge", "canyon", "reach"];
+
+/// The gate reads the class that writes a link, whichever way its declaration runs. So a mirror
+/// on the class that goes can be all that allows a link its instances write.
+#[test]
+fn a_merge_is_refused_over_a_link_only_a_mirror_on_the_deleted_class_allowed() {
+    let c = Corpus::new();
+    split(&c);
+    commit(&c);
+    mirror(&c, CANYON, "gage");
+    link(&c, MOVED, "../gage/valley-bridge.yml");
+    assert!(!c.run(&["lint", "--warn"]).1.contains("unlicensed-edge"));
+    let why = "canyon/lower-canyon.yml: links to a `gage` by `overlooks`, which `reach` does not";
+    refused(&c, &MERGE, why);
+    mirror(&c, REACH, "gage");
+    runs(&c, &MERGE);
+    assert!(!c.run(&["lint", "--warn"]).1.contains("unlicensed-edge"));
+}
+
+/// The same from the other end: `gage` allows it by a mirror at the class that goes, and the
+/// merge drops a mirror that `<into>` does not author.
+#[test]
+fn a_merge_is_refused_over_a_link_at_the_deleted_class_that_nothing_else_allows() {
+    let c = Corpus::new();
+    split(&c);
+    commit(&c);
+    mirror(&c, GAGE, "canyon");
+    link(&c, GAUGED, "../canyon/lower-canyon.yml");
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
+    let why = "valley-bridge.yml: links to a `canyon` by `overlooks`, which `gage` would no longer";
+    refused(&c, &MERGE, why);
+    mirror(&c, GAGE, "reach");
+    runs(&c, &MERGE);
+    assert!(!c.run(&["lint", "--warn"]).1.contains("unlicensed-edge"));
+}
+
+/// A link the gate already reports, which the deleted class was the only one to describe.
+#[test]
+fn a_merge_is_refused_where_only_the_deleted_class_describes_a_link_at_it() {
+    let c = Corpus::new();
+    split(&c);
+    commit(&c);
+    mirror(&c, CANYON, "gage");
+    link(&c, GAUGED, "../canyon/lower-canyon.yml");
+    let why = "valley-bridge.yml: links to a `canyon` by `overlooks`, which only `canyon` declares";
+    refused(&c, &MERGE, why);
+    mirror(&c, REACH, "gage");
+    runs(&c, &MERGE);
+}
+
+#[test]
+fn a_merge_run_again_keeps_the_first_ones_record() {
+    let c = Corpus::new();
+    split(&c);
+    let class = c.read(CANYON);
+    let first_class = format!("# drawn from the 1998 survey\n{class}");
+    crate::migrate_restructure::write(&c, CANYON, &first_class);
+    let merge = ["migrate", "merge", "canyon", "reach"];
+    runs(&c, &merge);
+    let name = "merge-canyon-into-reach";
+    let paths = ["migrations", "decisions"].map(|d| format!(".yidam/{d}/{name}.yml"));
+    let first = paths.each_ref().map(|p| c.read(p));
+    // The class file as it was written, comment and all.
+    let record: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&first[0]).expect("the record parses");
+    let held = record.get("removed").and_then(|r| r.get(CANYON));
+    let held = held.and_then(|h| h.get(0)).and_then(|t| t.as_str());
+    assert_eq!(held, Some(first_class.as_str()));
+
+    split(&c);
+    runs(&c, &merge);
+    assert_eq!(paths.each_ref().map(|p| c.read(p)), first);
+    for again in [
+        "split-canyon-out-of-reach-2",
+        "merge-canyon-into-reach-2",
+        name,
+    ] {
+        leaves_the_pair(&c, again);
+    }
+}
+
 #[test]
 fn a_retired_class_goes_with_every_edge_at_it() {
     let c = Corpus::new();
@@ -272,7 +366,7 @@ fn a_retired_class_goes_with_every_edge_at_it() {
     for held in ["class: weir", "class: bar", REACH, "impounded-by"] {
         assert!(record.contains(held), "{held} in {record}");
     }
-    assert!(c.gate_is_clean());
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
 #[test]

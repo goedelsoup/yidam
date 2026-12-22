@@ -16,7 +16,7 @@ use super::migrate::{
     check_class, instances_of, ont_path, prose_mentions, read_declaration, slash, MigrateReport,
     Violation,
 };
-use super::migrate_blocks::Docs;
+use super::migrate_blocks::{Docs, Taken};
 use super::migrate_promote::source_class;
 use super::rename::relative_target;
 use crate::corpus::resolve_target;
@@ -333,7 +333,10 @@ pub(super) fn plan_property(
         owners.insert(id.as_str());
         match ends.destination(id) {
             Ok(dest) => going.push((id, file, dest)),
-            Err(_) if op.keep => {}
+            Err(why) if op.keep => report.kept.push(Violation {
+                node: file.clone(),
+                detail: format!("keeps `{property}`: it {why}"),
+            }),
             Err(why) => report
                 .blocked
                 .push(format!("{file}: holds `{property}` and {why}")),
@@ -344,10 +347,14 @@ pub(super) fn plan_property(
         return;
     }
 
-    // A null says nothing, so it has nowhere to go and nothing to lose.
+    // A null says nothing, so it has nowhere to go. A comment on it does.
     if !op.keep {
         for file in nulls {
-            docs.edit(file, report, |d| d.take_property(property));
+            if let Some(Some(null)) = docs.edit(file, report, |d| d.take_property(property)) {
+                if null.text().contains('#') {
+                    dropped(file, null.text(), report);
+                }
+            }
         }
     }
     let mut placed: BTreeMap<&str, &str> = BTreeMap::new();
@@ -362,7 +369,7 @@ pub(super) fn plan_property(
         };
         if let Some(there) = docs.get(into).and_then(|d| d.property(property)) {
             match placed.get(dest) {
-                Some(_) if *there == taken.value => {}
+                Some(_) if *there == taken.value => dropped(file, taken.text(), report),
                 Some(first) => report.blocked.push(format!(
                     "{into}: `{}` and `{}` both send it a `{property}`, and the two differ",
                     stem(first),
@@ -555,10 +562,13 @@ pub(super) fn plan_edge(root: &Path, corpus: &Path, op: &MoveEdge, report: &mut 
         };
         let already = !mirrors(&op.to).is_empty();
         for i in mirrors(&op.from).into_iter().rev() {
-            docs.edit(&file, report, |d| match already {
-                true => d.take_item("edges", i).map(|_| ()),
-                false => d.set("edges", i, "target", &op.to),
+            let gone = docs.edit(&file, report, |d| match already {
+                true => d.take_item("edges", i).map(Some),
+                false => d.set("edges", i, "target", &op.to).map(|()| None),
             });
+            if let Some(Some(gone)) = gone {
+                dropped(&file, gone.text(), report);
+            }
         }
     }
     // Found again rather than remembered: a self-edge's mirror is in this same file.
@@ -585,12 +595,19 @@ pub(super) fn plan_edge(root: &Path, corpus: &Path, op: &MoveEdge, report: &mut 
     );
 }
 
+/// Record an item that parses to one already where it was going, and so is written nowhere. Its
+/// digits, comments or an edge's description may differ from that one's.
+fn dropped(file: &str, text: String, report: &mut MigrateReport) {
+    let held = report.removed.entry(file.to_string()).or_default();
+    held.push(text);
+}
+
 /// Write one moved link into its new file, or say why it cannot go there.
 fn place_link(
     relationship: &str,
     (id, file): (&str, &str),
     dest: &str,
-    mut link: super::migrate_blocks::Taken,
+    mut link: Taken,
     ends: &Ends,
     docs: &mut Docs,
     report: &mut MigrateReport,
@@ -601,6 +618,7 @@ fn place_link(
     let target = text_of(&link.value, "target")
         .unwrap_or_default()
         .to_string();
+    let source = link.text();
     let lands = resolved(id, &target);
     if lands == dest {
         report.blocked.push(format!(
@@ -636,6 +654,7 @@ fn place_link(
                  things — reconcile them first"
             ));
         }
+        dropped(file, source, report);
         return;
     }
     docs.edit(into, report, |d| d.insert("links", None, &link));

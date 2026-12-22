@@ -884,7 +884,7 @@ yidam migrate --dry-run move-edge recording "covers material by" session
 |---|---|
 | `--via <relationship>` | Follows only this relationship when looking for the linked instance |
 | `--assign <from>=<to>` | Names the instance one value or link moves to. Repeat it for each |
-| `--keep` | `move-property` only. Leaves the declaration, and any value with no single destination, on the class it came from |
+| `--keep` | `move-property` only. Leaves the declaration, and any value with no single destination, on the class it came from. The report lists each value left |
 
 **A value linked with no instance of the new class, or with several, is refused** until
 `--assign` names one. So are two different values that would land on one instance. A link's target
@@ -892,7 +892,7 @@ is respelled for its new file, and the declaration at the other end follows. An 
 `direction: in` is refused, and the report names the class that authors it.
 
 `remove-property` and `remove-edge` delete, so each says what it deleted. The dry run prints every
-value and link, and the migration record keeps them under `removed:`, by file:
+value and link, and the migration record keeps their source text under `removed:`, by file:
 
 ```sh
 yidam migrate --dry-run remove-property criterion decidable
@@ -919,16 +919,21 @@ and every link to it is respelled.
   `remove-edge` then narrow each class.
 - **`merge`** keeps the declarations of the class that stays. It is refused where the two classes
   declare one property differently, or where two filenames collide. It is also refused where an
-  instance holds a property or a link that class does not declare.
+  instance holds a property that class does not declare. A link that would be left undeclared, at
+  either end of the deleted class, stops it too.
 - **`retire`** is refused while the class has an instance, or while a node links to the class file.
 
-`merge` and `retire` keep each deleted declaration in the migration record, under `removed:`.
+`merge` and `retire` keep the source text of each deleted declaration in the migration record,
+under `removed:`.
 
 **A class change names its decision.** Every subcommand from `class` to `retire` in the
 table writes a migration record that names a decision record. Pass `--decision <id>` before the
 subcommand to name one you have written. Without it, one is drafted in `.yidam/decisions/`, and its
 rationale is marked `[open]` for you to write. [RFC-0093](rfcs/0093-a-restructuring-is-one-command.md)
-has the argument.
+has the argument. Running one migration a second time writes a second pair, ending `-2`.
+
+**A record marked `unfinished: true` is a run that stopped partway.** It holds each file as it was
+under `before:`. Put those back, delete the files under `creating:` and the record, and run again.
 
 `references`, `findings`, `locations`, `pins` and `used-by` migrate data rather than the ontology over it.
 

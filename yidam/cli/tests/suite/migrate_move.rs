@@ -102,7 +102,7 @@ fn a_property_moves_with_its_declaration_and_every_value() {
         .read(VALLEY)
         .contains("  regulated: \"yes — inherited from upstream\"\nlinks:\n"));
     leaves_the_pair(&c, "move-property-regulated-from-reach-to-gage");
-    c.gate_is_clean();
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
 #[test]
@@ -165,13 +165,24 @@ fn an_assignment_that_names_nothing_is_refused() {
 #[test]
 fn keep_leaves_the_declaration_and_what_has_nowhere_to_go() {
     let c = forked();
-    runs(&c, &with(&PROPERTY, &["--keep"]));
+    let out = runs(&c, &with(&PROPERTY, &["--keep"]));
+    assert!(
+        out.contains(
+            "1 instance(s) kept their value, with no one instance to send it to:\n  \
+             .yidam/corpus/reach/tailwater.yml: keeps `regulated`: it is linked with 2 instances"
+        ),
+        "{out}"
+    );
     assert!(c.read(REACH).contains(DECLARED));
     assert!(c.read(GAGE).contains(DECLARED));
     assert!(c.read(TAILWATER).contains("  regulated: "));
     assert!(!c.read(LOWER).contains("  regulated: "));
     assert!(c.read(VALLEY).contains("inherited from upstream"));
-    c.gate_is_clean();
+    // The property is required on both classes now, and one of each has none.
+    c.gate_reports_only(&[
+        "gage/canyon-outlet.yml: `regulated` is declared",
+        "reach/lower-canyon.yml: `regulated` is declared",
+    ]);
 }
 
 #[test]
@@ -255,7 +266,7 @@ fn an_edge_moves_with_its_mirror_and_every_link() {
         .read(VALLEY)
         .ends_with("  - target: ../concept/instream-flow-right.yml\n    relationship: exhibits\n"));
     leaves_the_pair(&c, "move-edge-exhibits-from-reach-to-gage");
-    c.gate_is_clean();
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
 #[test]
@@ -268,7 +279,8 @@ fn a_target_beside_its_old_file_is_respelled_for_the_new_one() {
     assert!(c
         .read(VALLEY)
         .contains("  - target: ../reach/tailwater.yml\n    relationship: downstream-of\n"));
-    c.gate_is_clean();
+    // The gage links to tailwater now, so nothing points at the reach that did.
+    c.gate_reports_only(&["reach/lower-canyon.yml: nothing links to this node"]);
 }
 
 #[test]
@@ -329,4 +341,8 @@ fn a_link_already_there_is_kept_once_and_a_different_one_is_refused() {
     commit(&c);
     runs(&c, &EDGE);
     assert_eq!(c.read(CANYON).matches("relationship: exhibits").count(), 1);
+    // The one that was not needed is written nowhere else, so the record has it.
+    let record = c.read(".yidam/migrations/move-edge-exhibits-from-reach-to-gage.yml");
+    let dropped = record.split_once("removed:\n").expect("no `removed:`").1;
+    assert!(dropped.contains("relationship: exhibits"), "{record}");
 }

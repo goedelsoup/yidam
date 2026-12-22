@@ -275,27 +275,77 @@ pub(super) fn plan_split(root: &Path, corpus: &Path, op: &Split, report: &mut Mi
     mentions(root, needles, report);
 }
 
-/// Whether instances of `from` may link to `to` by `relationship`, said at either end.
-fn declared(
+/// Who says that instances of one class link to another by a relationship.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said {
+    /// Nobody.
+    Not,
+    /// Only the class linked to, by a mirror. The gate does not read it for the link.
+    There,
+    /// The class that writes the link. This is what the gate reads: any declaration of the
+    /// relationship there, whichever way it runs, that names the class linked to or none.
+    Here,
+}
+
+fn said(
     docs: &Docs,
     classes: &BTreeMap<String, String>,
     from: &str,
     relationship: &str,
     to: &str,
-) -> bool {
-    let says = |class: &str, target: &str, inward: bool| {
-        classes
-            .get(class)
-            .and_then(|file| docs.get(file))
-            .is_some_and(|d| {
-                d.items("edges").iter().any(|e| {
-                    is_in(e) == inward
-                        && aims_at(e, target)
-                        && text_of(e, "relationship") == Some(relationship)
-                })
-            })
+) -> Said {
+    let edges = |class: &str| {
+        let doc = classes.get(class).and_then(|file| docs.get(file));
+        doc.map_or(&[][..], |d| d.items("edges"))
     };
-    says(from, to, false) || says(to, from, true)
+    let named = |e: &Value| text_of(e, "relationship") == Some(relationship);
+    let at = |e: &Value| text_of(e, "target").is_none_or(|t| t.is_empty() || t == to);
+    if edges(from).iter().any(|e| named(e) && at(e)) {
+        Said::Here
+    } else if edges(to)
+        .iter()
+        .any(|e| named(e) && is_in(e) && aims_at(e, from))
+    {
+        Said::There
+    } else {
+        Said::Not
+    }
+}
+
+/// Every kind of link with an instance of `class` at either end that some declaration covers:
+/// who declares it, and a file that has one. Keyed by class, relationship and class.
+fn links_at<'a>(
+    docs: &Docs,
+    classes: &BTreeMap<String, String>,
+    instances: &'a BTreeMap<String, String>,
+    class: &str,
+) -> BTreeMap<(String, String, String), (Said, &'a String)> {
+    let mut out = BTreeMap::new();
+    for (id, file) in instances {
+        let Some((from, _)) = id.split_once('/') else {
+            continue;
+        };
+        for link in docs.get(file).map_or(&[][..], |d| d.items("links")) {
+            let (Some(relationship), Some(target)) =
+                (text_of(link, "relationship"), text_of(link, "target"))
+            else {
+                continue;
+            };
+            let lands = resolved(id, target);
+            let Some((to, _)) = lands.split_once('/') else {
+                continue;
+            };
+            if !instances.contains_key(&lands) || (from != class && to != class) {
+                continue;
+            }
+            let by = said(docs, classes, from, relationship, to);
+            if by != Said::Not {
+                let key = (from.to_string(), relationship.to_string(), to.to_string());
+                out.entry(key).or_insert((by, file));
+            }
+        }
+    }
+    out
 }
 
 /// What stops `class` from being read as `into`: one property declared two ways, or a value
@@ -386,26 +436,7 @@ pub(super) fn plan_merge(root: &Path, corpus: &Path, op: &Merge, report: &mut Mi
     check_properties(&docs, &classes, &held, op, report);
 
     // Which links the old declarations license, before any of them is edited.
-    let mut used: BTreeMap<(String, String), &String> = BTreeMap::new();
-    for (id, file) in &held {
-        for link in docs.get(file).map_or(&[][..], |d| d.items("links")) {
-            let (Some(relationship), Some(target)) =
-                (text_of(link, "relationship"), text_of(link, "target"))
-            else {
-                continue;
-            };
-            let lands = resolved(id, target);
-            let Some((to, _)) = lands.split_once('/') else {
-                continue;
-            };
-            if instances.contains_key(&lands) && declared(&docs, &classes, class, relationship, to)
-            {
-                let to = if to == class { into } else { to };
-                used.entry((relationship.to_string(), to.to_string()))
-                    .or_insert(file);
-            }
-        }
-    }
+    let used = links_at(&docs, &classes, &instances, class);
 
     // The class goes, and its whole declaration into the record.
     if let Some(file) = classes.remove(class) {
@@ -483,13 +514,22 @@ pub(super) fn plan_merge(root: &Path, corpus: &Path, op: &Merge, report: &mut Mi
             report,
         );
     }
-    for ((relationship, to), file) in &used {
-        if !declared(&docs, &classes, into, relationship, to) {
-            report.blocked.push(format!(
-                "{file}: links to a `{to}` by `{relationship}`, which `{into}` does not declare — \
-                 declare it there, or remove it from `{class}`, first"
-            ));
+    let after = |c: &str| if c == class { into } else { c }.to_string();
+    for ((from, relationship, to), (before, file)) in &used {
+        let now = said(&docs, &classes, &after(from), relationship, &after(to));
+        if now == Said::Here || now == *before {
+            continue;
         }
+        let why = if from == class {
+            format!("`{into}` does not declare — declare it there, or remove it from `{class}`")
+        } else if *before == Said::Here {
+            format!("`{from}` would no longer declare — declare it there, at `{into}`")
+        } else {
+            format!("only `{class}` declares — declare it on `{from}`, at `{into}`")
+        };
+        report.blocked.push(format!(
+            "{file}: links to a `{to}` by `{relationship}`, which {why}, first"
+        ));
     }
     for p in contract.properties.iter().filter(|p| p.required) {
         for (id, file) in &held {

@@ -73,6 +73,7 @@ pub(crate) mod migrate_restructure;
 pub(crate) mod migrate_routes;
 pub(crate) mod migrate_scaffold;
 pub(crate) mod migrate_used_by;
+pub(crate) mod migrate_write;
 pub(crate) mod model;
 pub(crate) mod operational;
 mod overlay;
