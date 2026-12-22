@@ -32,7 +32,7 @@ const TAILWATER_LIST: &str = "  ratings:
       source: usgs-nwis
 ";
 
-fn write(c: &Corpus, file: &str, text: &str) {
+pub(crate) fn write(c: &Corpus, file: &str, text: &str) {
     std::fs::write(c.path().join(file), text).unwrap();
 }
 
@@ -71,7 +71,7 @@ const PROMOTE: [&str; 11] = [
     "standing=claim_tag",
 ];
 
-fn refused(c: &Corpus, args: &[&str], why: &str) {
+pub(crate) fn refused(c: &Corpus, args: &[&str], why: &str) {
     let (ok, out) = c.run(args);
     assert!(!ok, "{args:?} should be refused:\n{out}");
     assert!(out.contains(why), "expected `{why}` in:\n{out}");

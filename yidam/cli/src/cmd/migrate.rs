@@ -18,6 +18,8 @@
 //! | value rename | one item of the declaration's `values:` list, and the value on every instance holding it |
 //! | edge re-target | the declaration at both ends, plus a report of the instances now in violation |
 //! | promote | a list property's entries, each into a node of another class, linked back; the declaration goes ([`crate::cmd::migrate_promote`]) |
+//! | move property | the declaration, and each value to the one instance of the new class its owner is linked with ([`crate::cmd::migrate_move`]) |
+//! | move edge | the declaration and its mirror, and each link to the one instance of the new class its author is linked with |
 //!
 //! Each of them names the decision record it belongs to, or drafts one (RFC-0093 §3). The rest
 //! of [`Operation`] moves data or scaffolding between shapes and changes no class.
@@ -107,6 +109,11 @@ pub enum Operation {
     /// A list property's entries become nodes of another class, linked back to their owners
     /// (RFC-0093 §4). See [`crate::cmd::migrate_promote`].
     Promote(super::migrate_promote::Promote),
+    /// Move a property's declaration and its values to another class (RFC-0093 §4). See
+    /// [`crate::cmd::migrate_move`].
+    MoveProperty(super::migrate_move::MoveProperty),
+    /// Move an edge's declaration and its links to another class (RFC-0093 §4).
+    MoveEdge(super::migrate_move::MoveEdge),
     /// Every reference written inside an evidence tag becomes a `references:` entry.
     ///
     /// The one operation here that migrates *data* rather than the ontology over it, and the
@@ -163,7 +170,9 @@ impl Operation {
             | Self::PropertyRetype { .. }
             | Self::ValueRename { .. }
             | Self::EdgeRetarget { .. }
-            | Self::Promote(_) => true,
+            | Self::Promote(_)
+            | Self::MoveProperty(_)
+            | Self::MoveEdge(_) => true,
             Self::References
             | Self::Findings
             | Self::Routes
@@ -172,6 +181,14 @@ impl Operation {
             | Self::Pins
             | Self::UsedBy => false,
         }
+    }
+
+    /// Whether the plan holds whole files, which [`super::migrate_restructure::apply`] writes.
+    fn restructures(&self) -> bool {
+        matches!(
+            self,
+            Self::Promote(_) | Self::MoveProperty(_) | Self::MoveEdge(_)
+        )
     }
 
     /// The kind, as the migration record and the report name it.
@@ -183,6 +200,8 @@ impl Operation {
             Self::ValueRename { .. } => "value-rename",
             Self::EdgeRetarget { .. } => "edge-retarget",
             Self::Promote(_) => "promote",
+            Self::MoveProperty(_) => "move-property",
+            Self::MoveEdge(_) => "move-edge",
             Self::References => "references",
             Self::Findings => "findings",
             Self::Routes => "routes",
@@ -217,6 +236,8 @@ impl Operation {
                 new_target,
             } => format!("`{class}` — `{relationship}` now targets `{new_target}`"),
             Self::Promote(p) => p.summary(),
+            Self::MoveProperty(m) => m.summary(),
+            Self::MoveEdge(m) => m.summary(),
             // Replaced once planned: what this migration *is* is how much of the corpus it
             // reaches, which is not known until the corpus has been read. This stable form is
             // what `record_path` slugs, so it must not begin with the operation's own name —
@@ -282,6 +303,9 @@ pub struct MigrateReport {
     /// terms a reader wants.
     #[serde(skip)]
     pub changes: Vec<super::migrate_restructure::FileChange>,
+    /// What a restructuring counts, and how many: `value`, `link`. Its edits are several to each.
+    #[serde(skip)]
+    pub units: Option<(usize, &'static str)>,
     /// Instances this migration leaves in violation. Reported, never silently fixed.
     pub violations: Vec<Violation>,
     /// Markdown references to a renamed path. Reported, never rewritten.
@@ -334,7 +358,7 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-fn slash(p: &Path) -> String {
+pub(super) fn slash(p: &Path) -> String {
     crate::paths::slash(p)
 }
 
@@ -351,6 +375,7 @@ impl MigrateReport {
             created: vec![],
             decision: None,
             changes: vec![],
+            units: None,
             violations: vec![],
             unhandled: vec![],
             lifted: vec![],
@@ -699,6 +724,10 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
             new_target,
         } => plan_edge_retarget(root, corpus, class, relationship, new_target, &mut report),
         Operation::Promote(p) => super::migrate_promote::plan(root, corpus, p, &mut report),
+        Operation::MoveProperty(m) => {
+            super::migrate_move::plan_property(root, corpus, m, &mut report)
+        }
+        Operation::MoveEdge(m) => super::migrate_move::plan_edge(root, corpus, m, &mut report),
         Operation::References => {
             super::migrate_references::plan(root, corpus, &mut report);
             report.summary = super::migrate_references::summary(&report);
@@ -795,6 +824,8 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
                 "node",
                 report.changes.len(),
             )
+        } else if let Some((n, unit)) = report.units {
+            (n, unit, report.changes.len())
         } else {
             (
                 report.edits.len(),
@@ -1789,7 +1820,7 @@ pub(super) fn slug(text: &str) -> String {
 /// `(file, line)`, and moving a file first would invalidate every path recorded against it.
 fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport) -> Result<()> {
     // A restructuring creates files and deletes runs of lines, so its plan holds whole files.
-    if matches!(op, Operation::Promote(_)) {
+    if op.restructures() {
         let written = super::migrate_restructure::apply(root, report)?;
         if !report.blocked.is_empty() {
             return Ok(());
@@ -2078,6 +2109,8 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
     for e in &r.edits {
         if e.to.is_empty() {
             let _ = writeln!(out, "  {}:{}  {} removed", e.file, e.line, e.from);
+        } else if e.from.is_empty() {
+            let _ = writeln!(out, "  {}:{}  {} added", e.file, e.line, e.to);
         } else {
             let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
         }
@@ -2732,6 +2765,45 @@ pub enum MigrateCommand {
         #[arg(long, value_name = "KEY")]
         cites: Option<String>,
     },
+    /// Move a property, and the values held under it, to another class
+    ///
+    /// Each value goes to the one instance of <TO> its owner is linked with. Where that is none
+    /// or several, --assign names it.
+    MoveProperty {
+        /// The class that declares the property
+        from: String,
+        /// The property to move
+        property: String,
+        /// The class it moves to
+        to: String,
+        /// Follow only links by this relationship to find where a value goes
+        #[arg(long, value_name = "RELATIONSHIP")]
+        via: Option<String>,
+        /// Send one instance's value to a named instance of <TO>. Repeatable
+        #[arg(long, value_name = "FROM=TO", value_parser = super::migrate_move::assignment)]
+        assign: Vec<(String, String)>,
+        /// Leave the declaration on <FROM>, with every value that has no single destination
+        #[arg(long)]
+        keep: bool,
+    },
+    /// Move an edge, and the links made by it, to another class
+    ///
+    /// Each link goes to the one instance of <TO> its author is linked with. Where that is none
+    /// or several, --assign names it.
+    MoveEdge {
+        /// The class that declares the edge and authors its links
+        from: String,
+        /// The relationship to move
+        relationship: String,
+        /// The class it moves to
+        to: String,
+        /// Follow only links by this relationship to find where a link goes
+        #[arg(long, value_name = "RELATIONSHIP")]
+        via: Option<String>,
+        /// Send one instance's links to a named instance of <TO>. Repeatable
+        #[arg(long, value_name = "FROM=TO", value_parser = super::migrate_move::assignment)]
+        assign: Vec<(String, String)>,
+    },
 }
 
 /// `key=property`, both present.
@@ -2803,6 +2875,34 @@ impl From<MigrateCommand> for Operation {
                 link,
                 map,
                 cites,
+            }),
+            MigrateCommand::MoveProperty {
+                from,
+                property,
+                to,
+                via,
+                assign,
+                keep,
+            } => Self::MoveProperty(super::migrate_move::MoveProperty {
+                from,
+                property,
+                to,
+                via,
+                assign,
+                keep,
+            }),
+            MigrateCommand::MoveEdge {
+                from,
+                relationship,
+                to,
+                via,
+                assign,
+            } => Self::MoveEdge(super::migrate_move::MoveEdge {
+                from,
+                relationship,
+                to,
+                via,
+                assign,
             }),
         }
     }
@@ -2961,6 +3061,42 @@ mod args_tests {
                 link: None,
                 map: vec![(s("tag"), s("claim_tag"))],
                 cites: None,
+            })
+        );
+        assert_eq!(
+            op(&[
+                "move-property",
+                "reach",
+                "status",
+                "gage",
+                "--assign",
+                "a=b",
+                "--keep"
+            ]),
+            Operation::MoveProperty(super::super::migrate_move::MoveProperty {
+                from: s("reach"),
+                property: s("status"),
+                to: s("gage"),
+                via: None,
+                assign: vec![(s("a"), s("b"))],
+                keep: true,
+            })
+        );
+        assert_eq!(
+            op(&[
+                "move-edge",
+                "reach",
+                "exhibits",
+                "gage",
+                "--via",
+                "measured-by"
+            ]),
+            Operation::MoveEdge(super::super::migrate_move::MoveEdge {
+                from: s("reach"),
+                relationship: s("exhibits"),
+                to: s("gage"),
+                via: Some(s("measured-by")),
+                assign: vec![],
             })
         );
     }
