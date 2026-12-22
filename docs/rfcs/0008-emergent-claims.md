@@ -1,6 +1,7 @@
 # RFC-0008 — Emergent claims and the scope of synthesis
 
-- **Status:** Accepted
+- **Status:** Implemented
+- **Surface:** `check resolution-scope-unheld`, `check resolution-scope-unverifiable`
 - **Track:** G1 (governance)
 - **Relates to:** RFC-0009 (resolution execution authority), `CONSTITUTION.md` Article V, `sangha/PROTOCOL.md`
 - **Versioning layers touched:** template (constitutional commentary)
@@ -241,4 +242,7 @@ genesis event has no resolutions to check — the line would have had nothing to
 - **Recording vs. re-opening.** When held positions entail an important `C`, is an open-question node
   sufficient, or should the protocol *require* the synthesizer to open a `ma/*` position so the
   entailment is carried as a real, resolvable voice rather than a note? Left open pending RFC-0009's
-  decision on who executes a resolution.
+  decision on who executes a resolution. *Still open 2026-12-22. RFC-0009 has since decided who
+  executes: any recognized elector. That does not answer this. Article V's commentary names
+  committing `C` to a `ma/*` branch as "the sanctioned move", and neither it nor `PROTOCOL.md` says
+  whether a synthesizer who sees `C` has to make it.*

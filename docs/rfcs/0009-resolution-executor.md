@@ -1,6 +1,7 @@
 # RFC-0009 — Resolution execution authority and the `synthesized-by` record
 
-- **Status:** Accepted
+- **Status:** Implemented
+- **Surface:** `check resolution-elector-unregistered`, `check resolution-executor-unrecorded`
 - **Track:** G2 (governance)
 - **Relates to:** RFC-0008 (emergent claims), RFC-0012 (elector attestation), `CONSTITUTION.md`
   Articles II / III / VI, `sangha/PROTOCOL.md`, `docs/information-architecture.md`
@@ -50,6 +51,11 @@
 > `Implemented`, because `b531d39` is an ancestor of no released tag — not of `cli/v0.9.0`, not of
 > the template's `v0.3.0` — and the legend reserves `Implemented` for work "landed and referenced
 > by a released layer". Both open questions below are decided in place.
+>
+> **Moved to `Implemented` 2026-12-22
+> ([#2548](https://github.com/goedelsoup/yidam/issues/2548)).** `b531d39` is now in released tags,
+> the first being `cli/v0.10.0` and the template's `v0.4.0`, so the reason above for holding
+> `Accepted` no longer applies.
 
 ## Summary
 
