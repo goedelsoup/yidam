@@ -125,7 +125,9 @@ pub enum Operation {
     ///
     /// Migrates the scaffold, as [`Self::Routes`] does, and for the same reason. See
     /// [`crate::cmd::migrate_scaffold`].
-    Scaffold,
+    Scaffold {
+        entries: Vec<super::migrate_scaffold::Entry>,
+    },
     /// Every catalog location of kind `doi` or `pmc` becomes `kind: identifier` (RFC-0048 §2).
     ///
     /// Migrates data, as [`Self::References`] does, and for the same reason. See
@@ -157,7 +159,7 @@ impl Operation {
             Self::References => "references",
             Self::Findings => "findings",
             Self::Routes => "routes",
-            Self::Scaffold => "scaffold",
+            Self::Scaffold { .. } => "scaffold",
             Self::Locations => "locations",
             Self::Pins => "pins",
             Self::UsedBy => "used-by",
@@ -198,9 +200,11 @@ impl Operation {
             // Replaced once planned, and for the same reasons as the two above.
             Self::Routes => "AGENTS.md reading list into a generated block".to_string(),
             // A stable form that does not begin with the operation's own name, as above.
-            Self::Scaffold => "ci.yml and CLAUDE.md regions a re-vendor updates, and the loop's \
+            Self::Scaffold { .. } => {
+                "ci.yml and CLAUDE.md regions a re-vendor updates, and the loop's \
                                hooks in .claude/settings.json"
-                .to_string(),
+                    .to_string()
+            }
             // A stable form that does not begin with the operation's own name, as above.
             Self::Locations => "doi and pmc catalog locations into identifiers".to_string(),
             // A stable form that does not begin with the operation's own name, as above.
@@ -665,9 +669,9 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
             super::migrate_routes::plan(root, &mut report);
             report.summary = super::migrate_routes::summary(&report);
         }
-        Operation::Scaffold => {
-            super::migrate_scaffold::plan(root, &mut report);
-            report.summary = super::migrate_scaffold::summary(&report);
+        Operation::Scaffold { entries } => {
+            super::migrate_scaffold::plan(root, entries, &mut report);
+            report.summary = super::migrate_scaffold::summary(entries);
         }
         Operation::Locations => super::migrate_locations::plan(root, &mut report),
         Operation::Pins => super::migrate_pins::plan(root, &mut report),
@@ -1780,11 +1784,11 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
         return write_record(root, op, report, vec![routes.file]);
     }
     // A scaffold migration wraps a span of lines in markers, and may move one: the same escape.
-    if matches!(op, Operation::Scaffold) {
+    if let Operation::Scaffold { entries } = &op {
         if report.scaffold.as_ref().is_none_or(|s| s.nothing_to_do()) {
             return Ok(());
         }
-        let written = super::migrate_scaffold::apply(root, report)?;
+        let written = super::migrate_scaffold::apply(root, entries, report)?;
         return write_record(root, op, report, written);
     }
     // A pin inserts lines below a `value:`, which a one-for-one line edit cannot express: the
@@ -2419,6 +2423,17 @@ fn render_scaffold(r: &MigrateReport) -> String {
         let _ = writeln!(out, "{verb} {}:", r.summary);
     }
     for f in &scaffold.files {
+        // Not a region: an entry point is created once, and a re-vendor never touches it.
+        if f.file == super::migrate_scaffold::GEMINI
+            || f.file == super::migrate_scaffold::VSCODE_MCP
+        {
+            if f.already {
+                let _ = writeln!(out, "  {}  already in place", f.file);
+            } else {
+                let _ = writeln!(out, "  {}  creates it: {}", f.file, f.wrapped.join(", "));
+            }
+            continue;
+        }
         // Not a region: the hooks are installed once and a re-vendor never touches them.
         if f.file == super::migrate_scaffold::SETTINGS {
             if f.already {
@@ -2571,8 +2586,15 @@ pub enum MigrateCommand {
     /// sections, in the regions the re-vendor rewrites. A workflow with neither job gets an
     /// empty region the re-vendor fills. It also adds the loop's two `yidam hook` entries to
     /// `.claude/settings.json`, creating it if absent, and refuses a file that declares its own
-    /// `hooks`. Idempotent; run it with `--dry-run` first.
-    Scaffold,
+    /// `hooks`. `--entry gemini` and `--entry vscode-mcp` also create `GEMINI.md` (one line,
+    /// importing `AGENTS.md`) and `.vscode/mcp.json` (the `yidam serve --mcp` server), where
+    /// absent, and refuse a file already there; nothing is written for either unless asked.
+    /// Idempotent; run it with `--dry-run` first.
+    Scaffold {
+        /// Another harness's entry point to create too; repeat for both
+        #[arg(long = "entry", value_enum)]
+        entries: Vec<super::migrate_scaffold::Entry>,
+    },
     /// Rewrite every catalog location of kind `doi` or `pmc` as `kind: identifier`
     ///
     /// RFC-0048 gave the catalog one kind for every identifier scheme. `kind: doi, value: X`
@@ -2638,7 +2660,7 @@ impl From<MigrateCommand> for Operation {
             MigrateCommand::References => Self::References,
             MigrateCommand::Findings => Self::Findings,
             MigrateCommand::Routes => Self::Routes,
-            MigrateCommand::Scaffold => Self::Scaffold,
+            MigrateCommand::Scaffold { entries } => Self::Scaffold { entries },
             MigrateCommand::Locations => Self::Locations,
             MigrateCommand::Pins => Self::Pins,
             MigrateCommand::UsedBy => Self::UsedBy,
@@ -2787,7 +2809,7 @@ mod args_tests {
             ("references", Operation::References),
             ("findings", Operation::Findings),
             ("routes", Operation::Routes),
-            ("scaffold", Operation::Scaffold),
+            ("scaffold", Operation::Scaffold { entries: vec![] }),
             ("locations", Operation::Locations),
             ("pins", Operation::Pins),
             ("used-by", Operation::UsedBy),
