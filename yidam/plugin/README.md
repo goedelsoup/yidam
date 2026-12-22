@@ -268,6 +268,13 @@ your shell's variables or its `PATH`. A server of your own names a corpus withou
 codex mcp add yidam-corpus --env YIDAM_ROOT=/path/to/your/corpus -- yidam serve --mcp
 ```
 
+### Beside a repository's own server
+
+`yidam migrate scaffold --entry codex-mcp` writes a server named `yidam` into a repository's
+`.codex/config.toml` ([the MCP server docs](../../docs/mcp-server.md#codex)). In a project you
+trust, that server replaces the plugin's, so there is one `yidam` server. It starts from the
+repository's pin. The plugin's skills stay.
+
 ### Disable or remove
 
 In `~/.codex/config.toml`:
