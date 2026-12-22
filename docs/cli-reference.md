@@ -824,6 +824,8 @@ record of what they touched.
 | `promote` | Turn each entry of a list property into a node of its own class, linked back to its owner |
 | `move-property` | Move a property's declaration and its values to another class |
 | `move-edge` | Move a relationship's declaration and its links to another class |
+| `remove-property` | Remove a property's declaration and every value held under it |
+| `remove-edge` | Remove a relationship's declaration, at both ends, and every link made by it |
 | `references` | Lift every reference written inside an evidence tag into the node's `references:` field |
 | `findings` | Lift every paragraph an earlier `propose` spliced into prose into a `yidam:` record |
 | `routes` | Put the `yidam routes` block into `AGENTS.md`, in place of its whole-file reading list |
@@ -885,7 +887,19 @@ yidam migrate --dry-run move-edge recording "covers material by" session
 is respelled for its new file, and the declaration at the other end follows. An edge declared
 `direction: in` is refused, and the report names the class that authors it.
 
-**A class change names its decision.** Every subcommand from `class` to `move-edge` in the
+`remove-property` and `remove-edge` delete, so each says what it deleted. The dry run prints every
+value and link, and the migration record keeps them under `removed:`, by file:
+
+```sh
+yidam migrate --dry-run remove-property criterion decidable
+yidam migrate --dry-run remove-edge label implies --target definition
+```
+
+`--target <class>` narrows `remove-edge` to the declaration naming that class, and the links that
+land in it. A property a metric or `alias_properties` reads is refused until that reader goes. An
+edge declared `direction: in` is refused, as for a move.
+
+**A class change names its decision.** Every subcommand from `class` to `remove-edge` in the
 table writes a migration record that names a decision record. Pass `--decision <id>` before the
 subcommand to name one you have written. Without it, one is drafted in `.yidam/decisions/`, and its
 rationale is marked `[open]` for you to write. [RFC-0093](rfcs/0093-a-restructuring-is-one-command.md)

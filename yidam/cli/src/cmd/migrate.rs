@@ -20,6 +20,8 @@
 //! | promote | a list property's entries, each into a node of another class, linked back; the declaration goes ([`crate::cmd::migrate_promote`]) |
 //! | move property | the declaration, and each value to the one instance of the new class its owner is linked with ([`crate::cmd::migrate_move`]) |
 //! | move edge | the declaration and its mirror, and each link to the one instance of the new class its author is linked with |
+//! | remove property | the declaration and every value, each kept in the migration record ([`crate::cmd::migrate_remove`]) |
+//! | remove edge | the declaration, its mirror and every link by it, each kept in the migration record |
 //!
 //! Each of them names the decision record it belongs to, or drafts one (RFC-0093 §3). The rest
 //! of [`Operation`] moves data or scaffolding between shapes and changes no class.
@@ -114,6 +116,11 @@ pub enum Operation {
     MoveProperty(super::migrate_move::MoveProperty),
     /// Move an edge's declaration and its links to another class (RFC-0093 §4).
     MoveEdge(super::migrate_move::MoveEdge),
+    /// Remove a property's declaration and its values (RFC-0093 §5). See
+    /// [`crate::cmd::migrate_remove`].
+    RemoveProperty(super::migrate_remove::RemoveProperty),
+    /// Remove an edge's declaration and its links (RFC-0093 §5).
+    RemoveEdge(super::migrate_remove::RemoveEdge),
     /// Every reference written inside an evidence tag becomes a `references:` entry.
     ///
     /// The one operation here that migrates *data* rather than the ontology over it, and the
@@ -174,7 +181,9 @@ impl Operation {
             | Self::EdgeRetarget { .. }
             | Self::Promote(_)
             | Self::MoveProperty(_)
-            | Self::MoveEdge(_) => true,
+            | Self::MoveEdge(_)
+            | Self::RemoveProperty(_)
+            | Self::RemoveEdge(_) => true,
             Self::References
             | Self::Findings
             | Self::Routes
@@ -189,7 +198,11 @@ impl Operation {
     fn restructures(&self) -> bool {
         matches!(
             self,
-            Self::Promote(_) | Self::MoveProperty(_) | Self::MoveEdge(_)
+            Self::Promote(_)
+                | Self::MoveProperty(_)
+                | Self::MoveEdge(_)
+                | Self::RemoveProperty(_)
+                | Self::RemoveEdge(_)
         )
     }
 
@@ -204,6 +217,8 @@ impl Operation {
             Self::Promote(_) => "promote",
             Self::MoveProperty(_) => "move-property",
             Self::MoveEdge(_) => "move-edge",
+            Self::RemoveProperty(_) => "remove-property",
+            Self::RemoveEdge(_) => "remove-edge",
             Self::References => "references",
             Self::Findings => "findings",
             Self::Routes => "routes",
@@ -240,6 +255,8 @@ impl Operation {
             Self::Promote(p) => p.summary(),
             Self::MoveProperty(m) => m.summary(),
             Self::MoveEdge(m) => m.summary(),
+            Self::RemoveProperty(m) => m.summary(),
+            Self::RemoveEdge(m) => m.summary(),
             // Replaced once planned: what this migration *is* is how much of the corpus it
             // reaches, which is not known until the corpus has been read. This stable form is
             // what `record_path` slugs, so it must not begin with the operation's own name —
@@ -299,6 +316,10 @@ pub struct MigrateReport {
     /// class it drafts for them. Empty for every other operation.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub created: Vec<String>,
+    /// What a removal deletes, by the file it came from: each value whole, as it parsed. Empty
+    /// for every other operation.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub removed: BTreeMap<String, Vec<yidam_core::yaml::Value>>,
     /// The decision record a class change belongs to. `None` for a migration that changes no
     /// class.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -377,6 +398,7 @@ impl MigrateReport {
             edits: vec![],
             moved_from: vec![],
             created: vec![],
+            removed: BTreeMap::new(),
             decision: None,
             changes: vec![],
             units: None,
@@ -732,6 +754,10 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
             super::migrate_move::plan_property(root, corpus, m, &mut report)
         }
         Operation::MoveEdge(m) => super::migrate_move::plan_edge(root, corpus, m, &mut report),
+        Operation::RemoveProperty(m) => {
+            super::migrate_remove::plan_property(root, corpus, m, &mut report)
+        }
+        Operation::RemoveEdge(m) => super::migrate_remove::plan_edge(root, corpus, m, &mut report),
         Operation::References => {
             super::migrate_references::plan(root, corpus, &mut report);
             report.summary = super::migrate_references::summary(&report);
@@ -1784,6 +1810,10 @@ pub struct MigrationRecord {
     /// that changes no class.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision: Option<String>,
+    /// What a removal deleted, by the file it came from. It may be written nowhere else
+    /// (RFC-0093 §5).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub removed: BTreeMap<String, Vec<yidam_core::yaml::Value>>,
 }
 
 const RECORD_HEADER: &str = "\
@@ -2049,6 +2079,7 @@ fn write_record(
             .map(|c| (c.entry.clone(), c.names.clone()))
             .collect(),
         decision: report.decision.as_ref().map(|d| d.file.clone()),
+        removed: report.removed.clone(),
     };
     // `op.summary()` and not the report's: they are the same string for every ontology
     // operation, and a reference lift recomputes its summary from what it found — which would
@@ -2125,6 +2156,7 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
     for m in &r.moves {
         let _ = writeln!(out, "  move  {} → {}", m.from, m.to);
     }
+    out.push_str(&super::migrate_remove::render(r));
     if !r.moved_from.is_empty() {
         let _ = writeln!(
             out,
@@ -2826,6 +2858,27 @@ pub enum MigrateCommand {
         #[arg(long, value_name = "FROM=TO", value_parser = super::migrate_move::assignment)]
         assign: Vec<(String, String)>,
     },
+    /// Remove a property, and every value held under it
+    ///
+    /// Each value is printed, and kept in the migration record.
+    RemoveProperty {
+        /// The class that declares the property
+        class: String,
+        /// The property to remove
+        property: String,
+    },
+    /// Remove an edge, and every link made by it
+    ///
+    /// Each link is printed, and kept in the migration record.
+    RemoveEdge {
+        /// The class that declares the edge and authors its links
+        class: String,
+        /// The relationship to remove
+        relationship: String,
+        /// Remove only the declaration that names this class, and the links that land in it
+        #[arg(long, value_name = "CLASS")]
+        target: Option<String>,
+    },
 }
 
 /// `key=property`, both present.
@@ -2925,6 +2978,18 @@ impl From<MigrateCommand> for Operation {
                 to,
                 via,
                 assign,
+            }),
+            MigrateCommand::RemoveProperty { class, property } => {
+                Self::RemoveProperty(super::migrate_remove::RemoveProperty { class, property })
+            }
+            MigrateCommand::RemoveEdge {
+                class,
+                relationship,
+                target,
+            } => Self::RemoveEdge(super::migrate_remove::RemoveEdge {
+                class,
+                relationship,
+                target,
             }),
         }
     }
@@ -3119,6 +3184,21 @@ mod args_tests {
                 to: s("gage"),
                 via: Some(s("measured-by")),
                 assign: vec![],
+            })
+        );
+        assert_eq!(
+            op(&["remove-property", "reach", "status"]),
+            Operation::RemoveProperty(super::super::migrate_remove::RemoveProperty {
+                class: s("reach"),
+                property: s("status"),
+            })
+        );
+        assert_eq!(
+            op(&["remove-edge", "reach", "exhibits", "--target", "gage"]),
+            Operation::RemoveEdge(super::super::migrate_remove::RemoveEdge {
+                class: s("reach"),
+                relationship: s("exhibits"),
+                target: Some(s("gage")),
             })
         );
     }

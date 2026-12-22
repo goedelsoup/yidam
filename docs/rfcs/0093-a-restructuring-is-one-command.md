@@ -180,7 +180,8 @@ that authors it.
 
 `remove-property` and `remove-edge` delete values that may exist nowhere else. Each one is printed
 by the dry run and written into the migration record under `removed:`, by node. A property that a
-metric reads is refused until the metric goes.
+metric reads is refused until the metric goes. `remove-edge --target <class>` narrows a removal to
+one of the classes a relationship is declared at.
 
 ### 6. Split, merge and retire are built now
 
