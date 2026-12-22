@@ -23,14 +23,14 @@ fn commit(c: &Corpus) {
 }
 
 /// Replace once, and fail where the fixture no longer says it.
-fn edit(c: &Corpus, file: &str, from: &str, to: &str) {
+pub(crate) fn edit(c: &Corpus, file: &str, from: &str, to: &str) {
     let text = c.read(file);
     assert!(text.contains(from), "the fixture drifted: {file}: {from}");
     write(c, file, &text.replacen(from, to, 1));
     commit(c);
 }
 
-fn runs(c: &Corpus, args: &[&str]) -> String {
+pub(crate) fn runs(c: &Corpus, args: &[&str]) -> String {
     let (ok, out) = c.run(args);
     assert!(ok, "{out}");
     out
@@ -41,7 +41,7 @@ fn with<'a>(args: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
 }
 
 /// The class change and the record of why, both on disk after one command.
-fn leaves_the_pair(c: &Corpus, name: &str) {
+pub(crate) fn leaves_the_pair(c: &Corpus, name: &str) {
     let record = c.read(&format!(".yidam/migrations/{name}.yml"));
     assert!(
         record.contains(&format!("decision: .yidam/decisions/{name}.yml")),

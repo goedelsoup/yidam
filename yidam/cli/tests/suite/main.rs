@@ -99,6 +99,8 @@ mod mcp_serve;
 mod mcpb_bundle;
 mod migrate;
 mod migrate_move;
+mod migrate_reclass;
+mod migrate_remove;
 mod migrate_restructure;
 mod near_copies;
 mod node_id_spellings;
