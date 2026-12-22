@@ -2689,11 +2689,18 @@ fn render_scaffold(r: &MigrateReport) -> String {
         if f.file == super::migrate_scaffold::GEMINI
             || f.file == super::migrate_scaffold::VSCODE_MCP
             || f.file == super::migrate_scaffold::ANTIGRAVITY_HOOKS
+            || f.file == super::migrate_scaffold::CODEX_HOOKS
         {
             if f.already {
                 let _ = writeln!(out, "  {}  already in place", f.file);
             } else {
                 let _ = writeln!(out, "  {}  creates it: {}", f.file, f.wrapped.join(", "));
+                if f.file == super::migrate_scaffold::CODEX_HOOKS {
+                    let _ = writeln!(
+                        out,
+                        "    Codex runs them once you trust the project and, in `/hooks`, the hooks"
+                    );
+                }
             }
             continue;
         }
@@ -2870,8 +2877,9 @@ pub enum MigrateCommand {
     /// `.claude/settings.json`, creating it if absent, and refuses a file that declares its own
     /// `hooks`. `--entry gemini` and `--entry vscode-mcp` also create `GEMINI.md` (one line,
     /// importing `AGENTS.md`) and `.vscode/mcp.json` (the `yidam serve --mcp` server), and
-    /// `--entry antigravity-hooks` creates `.agents/hooks.json` (the session-start hook). Each
-    /// is written where absent, a file already there is refused, and nothing unless asked.
+    /// `--entry antigravity-hooks` creates `.agents/hooks.json` (the session-start hook), and
+    /// `--entry codex-hooks` creates `.codex/hooks.json` (both hooks). Each is written where
+    /// absent, a file of your own is not edited, and nothing is written unless asked.
     /// Idempotent; run it with `--dry-run` first.
     Scaffold {
         /// Another harness's entry point to create too; repeat for more than one
