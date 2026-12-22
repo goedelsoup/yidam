@@ -1,6 +1,7 @@
 # RFC-0011 — Partial-sangha resolutions and participant-scoped binding
 
-- **Status:** Accepted
+- **Status:** Implemented
+- **Surface:** `check elector-holds-unadopted`
 - **Track:** G4 (governance)
 - **Relates to:** RFC-0010 (explicit baselines), RFC-0009 (participants = tips read),
   `CONSTITUTION.md` Articles II / VI, `sangha/PROTOCOL.md`, `docs/sangha-resolution-flow.md`
@@ -10,10 +11,10 @@
 
 > **Decided 2026-09-04: the declaration binds, not the merge.** Proposal 1 is settled in the form
 > below and the rule now lives in `sangha/PROTOCOL.md`, enforced at Info by
-> `elector-holds-unadopted`. Every RFC in this repository carries `Status: Draft` and there is no
-> `Accepted` state to move to, so settlement is recorded here rather than in the field — inventing
-> a lifecycle for one RFC would say more about process than about this decision. The three
-> questions the amendment added are answered under **What this decides**, below.
+> `elector-holds-unadopted`. The three questions the amendment added are answered under **What this
+> decides**, below. *(Corrected 2026-12-22: this note used to say that every RFC here read `Draft`
+> and that no `Accepted` state existed. That was true on the day. The header now carries the
+> status.)*
 >
 > **Amended 2026-09-04.** The premise holds and is stronger than the original claimed: partial
 > resolutions are not merely permitted, they are **9 of 29** in the one repository running a sangha,
@@ -175,9 +176,13 @@ exist)"* was written before any did.
 
 - **Later conflict.** If an abstainer's un-adopted position conflicts with the participant baseline at
   a subsequent resolution, is that an ordinary tension? Lean: yes — it becomes an open-question node
-  or a new synthesis like any other.
+  or a new synthesis like any other. *Still open 2026-12-22. `PROTOCOL.md` step 5 sends "Any genuine
+  disagreement" to an open-question node and makes no exception for this case, which agrees with the
+  lean. Nothing there or in a merged change addresses the case itself.*
 - **Stale baselines.** Does a long-abstaining elector's baseline expire? Lean: no forced expiry —
-  divergence is normal (Article VI), and staleness is visible from the declaration.
+  divergence is normal (Article VI), and staleness is visible from the declaration. *Decided as
+  leaned (`090a6831`): `PROTOCOL.md` says "A baseline several resolutions old is not stale", and no
+  check expires one.*
 - **Who counts as a participant?** *Decided: tips-read.* Measured, it is also the only available
   definition — nothing records who was notified, so "notified and declined" is indistinguishable
   from "never asked". The distinction cannot be drawn from the record as it stands, and inventing a

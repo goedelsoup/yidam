@@ -33,16 +33,16 @@ re-deriving it.
 |---|---|---|---|
 | [0001](0001-report-contract.md) | I1 | The report contract — reports as versioned rules with golden fixtures | Implemented |
 | [0002](0002-node-model-unification.md) | I2 | Node-model unification — one graph model the reports and SDKs share | Implemented |
-| [0003](0003-feature-gated-reports-binary.md) | I3 | Feature-gated builds and a publishable reports-only binary | Accepted |
+| [0003](0003-feature-gated-reports-binary.md) | I3 | Feature-gated builds and a publishable reports-only binary | Implemented |
 | [0004](0004-drift-detection.md) | I4 | Drift detection — making `.yidam.toml` enforceable (`yidam sync`) | Draft |
 | [0005](0005-mcp-tool-contract.md) | I5 | One MCP tool contract across the Rust CLI, TS, and Python servers | Implemented |
 | [0006](0006-correctness-reconciliation.md) | I6 | Correctness reconciliation — runtime-verifiable embeds + internal inconsistencies | Implemented |
 | [0007](0007-python-index-layer.md) | I7 | The Python SDK index/feature layer — one canonical embed text, and the index layer retracted | Implemented |
-| [0008](0008-emergent-claims.md) | G1 | Emergent claims and the scope of synthesis — the strict reading of Article V, and what "the same claim" means | Accepted |
-| [0009](0009-resolution-executor.md) | G2 | Resolution execution authority and the `synthesized-by` record | Accepted |
-| [0010](0010-evolution-lineage.md) | G3 | Evolution lineage — forking, parentage, and explicit baselines | Accepted |
-| [0011](0011-partial-sangha.md) | G4 | Partial-sangha resolutions and participant-scoped binding | Accepted |
-| [0012](0012-elector-attestation.md) | G5 | Elector identity and attestation — model/version/config + commit signing | Accepted |
+| [0008](0008-emergent-claims.md) | G1 | Emergent claims and the scope of synthesis — the strict reading of Article V, and what "the same claim" means | Implemented |
+| [0009](0009-resolution-executor.md) | G2 | Resolution execution authority and the `synthesized-by` record | Implemented |
+| [0010](0010-evolution-lineage.md) | G3 | Evolution lineage — forking, parentage, and explicit baselines | Implemented |
+| [0011](0011-partial-sangha.md) | G4 | Partial-sangha resolutions and participant-scoped binding | Implemented |
+| [0012](0012-elector-attestation.md) | G5 | Elector identity and attestation — model/version/config + commit signing | Implemented |
 | [0013](0013-node-model-close.md) | I8 | Closing RFC-0002 — the node-model open questions | Implemented |
 | [0014](0014-node-rename.md) | I9 | Node rename as a sanctioned operation — dangling-edge gate + atomic `yidam rename` | Implemented |
 | [0015](0015-epistemic-log.md) | I10 | An epistemic-only history view (`yidam log --epistemic`) | Implemented |
@@ -66,8 +66,8 @@ re-deriving it.
 | [0033](0033-remote-vector-index.md) | I28 | A vector index a corpus is queried out of, not one it carries | Implemented |
 | [0034](0034-local-citation.md) | I29 | A claim resting on a node beside it (`cites:` without a package) | Implemented |
 | [0035](0035-class-extent.md) | I30 | What a class is meant to span, and what a hole in it is worth (`coverage:`) | Draft |
-| [0036](0036-yidam-level-change.md) | G6 | An yidam-level change, and the two shapes a derivation's report takes | Accepted |
-| [0037](0037-open-question-marker.md) | G7 | An open question is a node; `[open]` is a claim's standing | Accepted |
+| [0036](0036-yidam-level-change.md) | G6 | An yidam-level change, and the two shapes a derivation's report takes | Implemented |
+| [0037](0037-open-question-marker.md) | G7 | An open question is a node; `[open]` is a claim's standing | Implemented |
 | [0038](0038-rules-and-evidence.md) | G8 | A rule is separable from the essay that justifies it | Implemented |
 | [0039](0039-occasion-scoped-read.md) | G9 | A read is scoped to the occasion, not to the repository | Implemented |
 | [0040](0040-numeric-property-type.md) | G10 | A numeric property type | Implemented |

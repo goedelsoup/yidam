@@ -1,6 +1,7 @@
 # RFC-0012 — Elector identity and attestation
 
-- **Status:** Accepted
+- **Status:** Implemented
+- **Surface:** `check elector-signature-unverified`, `check resolution-independence-mismatch`, `path yidam/cli/src/cmd/lint/attest.rs`
 - **Track:** G5 (governance)
 - **Relates to:** RFC-0009 (`synthesized-by` points at the attested elector), `CONSTITUTION.md`
   Articles II / III, `sangha/electors.md`, `sangha/PROTOCOL.md`, `VERSIONING.md`
@@ -254,7 +255,7 @@ registry-derived condition removes. What stays out of CI is signing itself: no w
 elector commit, nothing here sets `tag.gpgsign`, and the scratch-repository configs that keep it
 off stay true.
 
-## Cluster dispatch *(constraint added 2026-09-04; mechanism deferred to #475)*
+## Cluster dispatch *(constraint added 2026-09-04; read against #475 on 2026-12-22)*
 
 [#475](https://github.com/goedelsoup/yidam/issues/475)'s design has pods compute commits and emit
 shas while one lander holds the only ref-write credential, re-parenting and retrying on a
@@ -266,10 +267,18 @@ the sha is emitted, or its executor record is the run's receipt rather than a si
 of the two — pod-side signing with the retry moved into the pod, or the receipt formally standing
 in as the executor record for dispatched runs — is #475's mechanism to choose, not this RFC's.
 
-## Deferred to E8 *(#293, #294, #295)*
+*Read 2026-12-22.* #475 closed on 2026-09-30 without having to choose, because the pods it built run
+calculators and catalog steps, and no elector. #477 then built `yidam dispatch` on one machine, and
+it takes the second branch. The dispatch commit is unsigned and a receipt records what ran. Where
+the seat binds a key, whoever answers for the seat signs by taking the commit with `git cherry-pick
+-S`, which is a signature over its final parentage. RFC-0026 §9 records this, and also that "There
+is no cluster arm". The constraint above still binds one if it is built.
 
-Three questions this amendment deliberately does not answer, so that E8's amendment extends this
-one rather than reworking it:
+## Deferred to E8 *(#293, #294, #295; all three answered)*
+
+Three questions the 2026-09-04 amendment deliberately did not answer, so that E8's amendment would
+extend this one rather than rework it. All three issues are closed, and each bullet says where its
+answer is:
 
 - **What an agent elector is** — ~~what signs: the model, the operator who ran it, the harness, a
   specific run? Each answers a different accountability question and only one can be verified from
@@ -278,12 +287,17 @@ one rather than reworking it:
   here are the record, as this bullet said, and the answer names what they are a record *of*.
 - **What persists across cold instances** — a key can outlive a session, but a standing position
   is more than a keypair: a `ma/*` branch maintained by successive cold instances may be many
-  processes sharing a branch name, and now a key.
-  [#294](https://github.com/goedelsoup/yidam/issues/294)'s to answer.
+  processes sharing a branch name, and now a key. **Answered 2026-09-22 by
+  [#294](https://github.com/goedelsoup/yidam/issues/294) (`31bbc92d`).** The seat keeps
+  `commitments/<elector>.md` on its own branch, an index of the grounds it holds and has withdrawn.
+  `PROTOCOL.md`'s "What a seat carries between acts" states the rule, and
+  `elector-commitment-vanished` gates on a ground that leaves the file without being withdrawn.
 - **What independence requires** — non-privilege is not independence, and neither is a signature:
-  three keys under one operator are the measured case in the amendment above.
-  [#295](https://github.com/goedelsoup/yidam/issues/295)'s to answer, with both substrates from
-  the division of labor as its evidence.
+  three keys under one operator are the measured case in the amendment above. **Answered 2026-09-17
+  by [#295](https://github.com/goedelsoup/yidam/issues/295) (`14c94b94`).** The protocol records the
+  condition and does not gate on it. A resolution states `independence:`, and
+  `resolution-independence-mismatch` derives the value from the registry. The receipt is not one of
+  its inputs: `elector-receipt-disagrees` compares it with the registry row and warns.
 
 ## Migration & compatibility
 
@@ -314,8 +328,16 @@ so it does not touch the parity surface.
   meaningful attestation is likely `model + version + config-hash`; is a hash sufficient, and what is
   in scope for the hash (system prompt, tool set, sampling params)? Recording too much creates churn;
   too little defeats the audit.
+
+  > *Decided in part, read 2026-12-22.* A hash is what `electors.md` asks for, "never the
+  > configuration". For a seat `yidam dispatch` runs, the scope is decided too (#477): the argv, the
+  > files the seat's `config` globs name, and the names in `pass_env`. **Still open:** what the hash
+  > covers for a seat launched any other way. `electors.md` says "the agent's operative
+  > configuration" and does not list what that includes.
 - **Re-attestation churn.** Does every model upgrade require a new row/commit? Lean: record material
-  changes only, with the config-hash making "material" detectable.
+  changes only, with the config-hash making "material" detectable. *Decided as leaned (`a25c7662`),
+  and a model upgrade counts. `PROTOCOL.md`'s "What a registration records" says "A material change
+  is recorded as an update" and "a model upgrade is material".*
 - **Signing scheme and enforcement.** SSH vs. GPG, and does the harness *verify* signatures on `ma/*`
   tips at resolution time or merely record the key? Lean: SSH signing; verification as a rubric check
   first, a hard gate later.

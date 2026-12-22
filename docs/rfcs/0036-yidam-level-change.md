@@ -1,6 +1,7 @@
 # RFC-0036 — An yidam-level change, and the two shapes a derivation's report takes
 
-- **Status:** Accepted
+- **Status:** Implemented
+- **Surface:** `path yidam/prelude/guidelines/upstream.md`, `path .github/ISSUE_TEMPLATE/prelude-misfit.md`
 - **Track:** G6
 - **Relates to:**
   - RFC-0024 (whose settlement — the repository's own rule decides, and an override is visible as one — is one of the three routes a derivation already has)
@@ -125,7 +126,7 @@ public — not that a count of signatures was met.
 | What it is | A rule that is wrong everywhere — it contradicts itself, contradicts the tooling, or costs every derivation something | A rule that is right in general and wrong *here*, because it collides with a fact about this domain |
 | What proves it | One repository is enough: a rule that contradicts its own tooling does so on every corpus | One repository is a case. What generalises it is the domain fact, not the count |
 | What it asks for | A fix upstream, carried down by re-vendor | One of three answers, and the report says which |
-| Template | `derived-repo-finding.md` (46 filed) | `prelude-misfit.md` (new; none filed) |
+| Template | `derived-repo-finding.md` (46 filed) | `prelude-misfit.md` (new; none filed when this was written, two since: #1391 and #1600) |
 
 A misfit report asks for exactly one of three things, and a report that does not say which leaves
 the judgement to somebody holding less of the evidence:
@@ -251,6 +252,10 @@ measured by an instrument with no subject, in a layer whose recurring failure is
 - a misfit report is filed that none of the three existing routes can express; or
 - two derivations file a misfit against the same norm.
 
+*Read 2026-12-22.* Two misfits have been filed, #1391 and #1600, and both are closed. They are
+against different norms, so the second condition has not been met. Whether either one met the first
+was not assessed here.
+
 Either one produces the subject the mechanism is missing, and the second is also the first real
 test of the aggregate rule above.
 
@@ -290,10 +295,16 @@ currently zero, and the falsifier above is what would start it.
 - **Nothing checks the recording rule.** A prelude-norm change that cites no cohort reading goes
   green. Whether that wants a check depends on how often norm changes happen — four constitutional
   amendments in the template's whole history suggests the population may be too small for a gate to
-  be worth its own failure modes.
+  be worth its own failure modes. *Decided against a gate: `guidelines/upstream.md` says of both
+  recording rules that "Neither gates anything", and **Alternatives considered** above rejects a CI
+  gate that refuses a norm change citing no reading.*
 - **`cohort::NORMS` covers four norms.** The set of rules the prelude states is much larger, and
   which sentences are rules is a judgement no discovery closes. The aggregate rule is only as wide
-  as that roster, and the roster's growth is unforced.
+  as that roster, and the roster's growth is unforced. *Accepted as a limit, and recorded where the
+  list is: the comment on `NORMS` in `yidam/cli/src/cmd/cohort.rs` says a rule written upstream is
+  invisible until somebody adds a row, and that "no discovery closes that". The list holds six norms
+  on 2026-12-22, after #2131 added two.*
 - **Re-vendor latency is measured once and is not tracked.** 3 of 15 on the current constitution is
   a snapshot. Whether that is a healthy pin-and-review discipline or a distribution problem needs
-  the same number at two dates, and nothing takes it on a schedule.
+  the same number at two dates, and nothing takes it on a schedule. *Still open 2026-12-22: no second
+  reading is recorded in this repository.*

@@ -1,10 +1,32 @@
 # RFC-0003 — Feature-gated builds and a publishable reports-only binary
 
-- **Status:** Accepted
+- **Status:** Implemented
+- **Surface:** `path .github/workflows/publish-crates.yml`, `path .github/workflows/release.yml`, `path yidam/cli/tests/gates/light_build.rs`, `path yidam/cli/tests/gates/feature_split.rs`
 - **Track:** I3
 - **Relates to:** RFC-0001 (the report contract), RFC-0004 (drift detection), RFC-0007 (the Python index layer)
 - **Versioning layers touched:** template (the CLI ships in the template tree; its build + install story is template-owned)
 - **Downstream reference case:** Project BOSC (watermark-directory)
+
+> **Read against the tree 2026-12-22 ([#2548](https://github.com/goedelsoup/yidam/issues/2548)).**
+> The partition, the per-feature refusals, the crates.io release, the prebuilt binaries and the
+> `--all-features` CI job all ship. Four things shipped in a different shape from the text below,
+> which is kept as written:
+>
+> - **The light build is the `default` set, not `reports` alone.** The feature table in
+>   `yidam/cli/Cargo.toml` says so, and `tests/gates/light_build.rs` holds it. A
+>   `--no-default-features --features reports` build is compiled on every pull request and is not
+>   supported on its own.
+> - **`vector-read` is in the default set and in the released binary** (`fff1a6e2`, 2026-10-27).
+>   This replaces the paragraph below that calls leaving it out a decision.
+> - **`index` is an alias for `vector-read`.** #1287 removed `lancedb`, and with it `protoc`, from
+>   every build.
+> - **`tonpa` is the one command gated at the clap level**, so a build without it does not list it.
+>   It is in the default set.
+>
+> **One proposal is declined: prebuilt `full` binaries.** `release.yml` records it: "`--features
+> full` is deliberately NOT built here", because it needs SQLite from source and the gluon
+> calculators, "and the common case must not wait on them". `cargo install yidam --features full`
+> is the route.
 
 ## Summary
 
@@ -223,18 +245,28 @@ checks, for free:
   index path diverging *inside* yidam if only the default is exercised — e.g. `index-status`'s
   reader (`cmd/status.rs:58-59`) assuming a `meta.json` shape that a later `index-build`
   change breaks, with no CI catching it. The `--all-features` CI matrix above is the intended
-  guard; the shared `DomainModel` seam (`model.rs`) is the invariant to protect.
+  guard; the shared `DomainModel` seam (`model.rs`) is the invariant to protect. *Decided: the
+  guard is built. `ci.yml` runs the `--all-features` suite on every push to `main` and every
+  Monday. A pull request compiles the gated builds and runs the tests only they have.*
 - **Arrow/lancedb version-lock rot.** `Cargo.toml:31` warns "Arrow versions must match
   lancedb's transitive dependency; update together." If `index` is off by default and rarely
   built, that lock decays unnoticed until someone opts in. Who owns the periodic bump, and
-  should the `full` build run on every CI pass to keep it honest?
+  should the `full` build run on every CI pass to keep it honest? *Decided: the lock is gone, since
+  #1287 removed `lancedb`. Dependabot proposes the CLI's cargo updates weekly
+  (`.github/dependabot.yml`). The whole `--all-features` suite runs on `main` and on Mondays, and a
+  pull request takes the compile check and the gated tests.*
 - **crates.io naming and ordering.** Is the name `yidam` available; does the release require
   the `yidam-core` path→version conversion to land first (its own `sdk/rust/*` train); and
-  does publishing the binary want a distinct `cli/v*` tag or a shared monorepo tag?
+  does publishing the binary want a distinct `cli/v*` tag or a shared monorepo tag? *Decided: the
+  crate is `yidam` on crates.io. `publish-crates.yml` publishes `yidam-core` from `sdk/rust/v*` and
+  `yidam` from `cli/v*`, and says why `yidam-core` has to go first.*
 - **`protoc` on the release machine.** Even prebuilt `full` binaries need `protoc 31` to
   *build* in the release workflow. That is acceptable on the maintainer's CI — the point is
-  the *consumer* never needs it — but the release pipeline must provision it explicitly.
+  the *consumer* never needs it — but the release pipeline must provision it explicitly. *Decided:
+  no build needs `protoc` since #1287, and `release.yml` builds no `full` binary.*
 - **`tonpa` placement.** Bundle-dependency management (`reqwest`/`tokio`, network) is neither
   a report nor an index build. Fold it into `index`, give it its own `tonpa` feature, or leave
   it in a default that then re-acquires `reqwest`? It is the one command that does not fit the
-  three-way cut cleanly.
+  three-way cut cleanly. *Decided: it has its own `tonpa` feature, and that feature is in the
+  default set. `yidam/cli/Cargo.toml` gives the reason: without it, "a documented workflow is
+  impossible".*
