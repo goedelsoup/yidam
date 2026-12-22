@@ -436,6 +436,24 @@ const COMMANDS: &[(&str, &[&str])] = &[
         "neighbors",
         &["neighbors", "concept/tailwater.yml", "--depth", "2"],
     ),
+    // Two names, one the walk follows at both hops and one nothing knows, so `followed` and its
+    // `diagnostics` are held to the schema beside rows that survived the filter.
+    (
+        "neighbors-filtered",
+        &[
+            "neighbors",
+            "concept/low-flow.yml",
+            "--in",
+            "--rel",
+            "relates-to",
+            "--rel",
+            "measured-by",
+            "--rel",
+            "relate-to",
+            "--depth",
+            "3",
+        ],
+    ),
     ("vocabulary", &["vocabulary"]),
     // The fixture carries no vendored GRAPH.md, so this golden also pins the
     // no-document arm: every `when` empty, and `drift` empty rather than thirty

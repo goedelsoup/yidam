@@ -52,7 +52,7 @@ Three things in it are not obvious and are the reason the RFC is longer than the
 
 `walk_neighbors` chains outbound and inbound edges unconditionally and filters on neither
 relationship nor direction
-([`graph.rs:336-345`](../../yidam/cli/src/cmd/graph.rs#L336-L345)):
+([`graph.rs:346-355`](../../yidam/cli/src/cmd/graph.rs#L346-L355)):
 
 ```rust
 let outward = edges.iter().filter(|(from, _, _)| *from == current) …
@@ -253,7 +253,7 @@ citation and one an edge. A query naming the wrong one must not silently return 
 is what the next section is for.
 
 Note also that this is **not** the set `graph.rs` reports: `neighbors` keeps in-corpus links
-whose target file does not exist ([`neighbors_data`](../../yidam/cli/src/cmd/graph.rs#L545-L566)
+whose target file does not exist ([`neighbors_data`](../../yidam/cli/src/cmd/graph.rs#L574-L607)
 filters on `resolved`, not on `exists`). A query cannot walk an edge to a file that is not
 there, so it filters on `exists`. The two readers disagree, and this RFC picks the narrower
 one deliberately rather than by accident.
@@ -551,12 +551,12 @@ Exit **2** is not available and must not be borrowed. `run` exits 2 at three sit
 *before* `match command`, so no command body can produce it:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:672-687`](../../yidam/cli/src/main.rs#L672-L687): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:683-698`](../../yidam/cli/src/main.rs#L683-L698): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:689`](../../yidam/cli/src/main.rs#L689): *"Err(e) => e.exit()"*);
+  ([`main.rs:700`](../../yidam/cli/src/main.rs#L700): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:698-703`](../../yidam/cli/src/main.rs#L698-L703): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:709-714`](../../yidam/cli/src/main.rs#L709-L714): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
@@ -569,7 +569,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. It
 carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L644): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L655): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. The exit code did not move; the call to `exit` did.
 
@@ -874,7 +874,9 @@ class. See the open question for the trigger that would change this.
   will propose, and it fails on both counts. It types one hop and cannot express a path whose
   hops differ, which is the shape the benchmark's anchored arm needs. And a flag pile has
   nowhere to put a typecheck: an unrecognised `--relationship` can only return empty, which is
-  precisely the failure #261 forbids.
+  precisely the failure #261 forbids. **Amended by #2543:** `neighbors` takes `--in`, `--out`
+  and a repeatable `--rel`, for the unbounded walk `query` cannot write. The typecheck has a
+  place: an unknown name is a warning, or a refusal under an exhaustive vocabulary, as here.
 - **Reject every undeclared relationship, or every unauthored one.** The first is what the epic
   decision says literally and what E1 measured and rejected (210 errors on a compliant corpus).
   The second was in this RFC's first draft and is withdrawn above, with the four reasons.

@@ -310,6 +310,17 @@ enum Command {
     /// Report the corpus graph: nodes, resolved edges, and the classes that license them
     Graph(yidam::GraphArgs),
     /// Show the neighbourhood of one node — the traversal `serve --mcp` performs
+    ///
+    /// With no filter it follows every link both ways. `--in`, `--out` and `--rel` restrict it
+    /// at every hop, so `--in --rel supported-by --depth 5` lists what rests on a node. Each
+    /// node is listed once, at its shortest distance. Name the relationships that mean support
+    /// in your ontology: nothing in it says which do.
+    ///
+    /// A `--rel` no class declares and no link carries is reported beside the answer. It is
+    /// refused, and exits 1, where every class's `edge_policy` is `exhaustive`.
+    ///
+    /// The walk stays in this corpus. It follows no link into the catalog or an installed
+    /// dependency, and does not take a dependency's node as its start.
     Neighbors(yidam::NeighborsArgs),
     /// Print one node — the `get_node` `serve --mcp` answers, with `--select` for one part
     ///

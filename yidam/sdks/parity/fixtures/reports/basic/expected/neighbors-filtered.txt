@@ -1,0 +1,6 @@
+Low flow — concept/low-flow.yml
+3 neighbour(s) within 3 hop(s), inbound by relates-to or measured-by or relate-to
+  ←- relates-to ? Does the mixing zone reach the bridge at design low flow  (concept/mixing-zone.yml)
+  ←- relates-to Tailwater  (concept/tailwater.yml)
+  ←- measured-by Riffle station  (gauge/riffle-station.yml)
+  [warn] `relate-to` is declared by no class, and no link in this corpus carries it; `relates-to` differs by one character

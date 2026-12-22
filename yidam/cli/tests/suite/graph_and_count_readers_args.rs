@@ -345,6 +345,177 @@ fn neighbors_json_is_the_report_of_the_staged_root() {
     assert_eq!(v["neighbors"].as_array().unwrap().len(), 9);
 }
 
+/// What rests on one gage: the reach it measures, and the reach that names that one upstream.
+/// The unfiltered walk to the same depth returns every other node and all three class files.
+#[test]
+fn neighbors_in_is_the_dependents_of_a_node_to_a_depth() {
+    let r = staged();
+    let gage = |flags: &[&str]| ok_at("neighbors", &["gage/canyon-outlet"], r.path(), flags);
+    assert_eq!(
+        gage(&["--in", "--depth", "3"]),
+        "Canyon Outlet gage — gage/canyon-outlet.yml\n\
+         2 neighbour(s) within 3 hop(s), inbound\n  \
+         ←- measured-by Tailwater reach  (reach/tailwater.yml)\n    \
+         ←- downstream-of Lower canyon reach  (reach/lower-canyon.yml)\n"
+    );
+    assert_eq!(
+        gage(&["--in", "--rel", "measured-by", "--depth", "3"]),
+        "Canyon Outlet gage — gage/canyon-outlet.yml\n\
+         1 neighbour(s) within 3 hop(s), inbound by measured-by\n  \
+         ←- measured-by Tailwater reach  (reach/tailwater.yml)\n"
+    );
+    let flood = gage(&["--depth", "3"]);
+    assert!(
+        flood.contains("\n10 neighbour(s) within 3 hop(s)\n"),
+        "{flood}"
+    );
+}
+
+/// `--rel` is repeatable, and `--out` is the other direction at every hop.
+#[test]
+fn neighbors_out_follows_each_named_relationship_away_from_the_node() {
+    let r = staged();
+    assert_eq!(
+        ok_at(
+            "neighbors",
+            &["reach/lower-canyon"],
+            r.path(),
+            &[
+                "--out",
+                "--rel",
+                "downstream-of",
+                "--rel",
+                "measured-by",
+                "--depth",
+                "4"
+            ],
+        ),
+        "Lower canyon reach — reach/lower-canyon.yml\n\
+         3 neighbour(s) within 4 hop(s), outbound by downstream-of or measured-by\n  \
+         -→ downstream-of Tailwater reach  (reach/tailwater.yml)\n  \
+         -→ measured-by Valley Bridge gage  (gage/valley-bridge.yml)\n    \
+         -→ measured-by Canyon Outlet gage  (gage/canyon-outlet.yml)\n"
+    );
+}
+
+/// A name nothing knows is named beside the empty answer, with its near miss, and exits 0 as
+/// `query` does. `sourced-from` is written here, on links into the catalog only.
+#[test]
+fn neighbors_names_a_relationship_the_corpus_does_not_know() {
+    let r = staged();
+    assert_eq!(
+        ok_at(
+            "neighbors",
+            &["concept/low-flow"],
+            r.path(),
+            &["--in", "--rel", "refine", "--rel", "sourced-from"],
+        ),
+        "Low flow — concept/low-flow.yml\n\
+         0 neighbour(s) within 1 hop(s), inbound by refine or sourced-from\n  \
+         [warn] `refine` is declared by no class, and no link in this corpus carries it; \
+         `refines` differs by one character\n  \
+         [warn] `sourced-from` is declared by no class, and gage writes it only on links that \
+         leave the corpus, which this walk does not follow; `sources-from` differs by one \
+         character\n"
+    );
+    // No class declares `instance-of`, and this walk follows it, so it is known.
+    let known = ok_at(
+        "neighbors",
+        &["concept/low-flow"],
+        r.path(),
+        &["--rel", "instance-of"],
+    );
+    assert!(!known.contains("[warn]"), "{known}");
+}
+
+/// Where every class closed its vocabulary an unknown name is refused, as `query` refuses it.
+#[test]
+fn neighbors_refuses_an_unknown_relationship_in_a_closed_vocabulary() {
+    let ex = common::Example::materialize("genealogy");
+    let node = &["person/ellen-marbury"][..];
+    let refusal = "`nosuch` is declared by no class, and no link in this corpus carries it; \
+                   every class's vocabulary is `exhaustive`";
+    let (stdout, stderr, code) = run_at("neighbors", node, &ex.path(), &["--rel", "nosuch"]);
+    assert_eq!(code, 1, "{stdout}{stderr}");
+    assert_eq!(stdout, format!("rejected (unlicensed-hop): {refusal}\n"));
+
+    let json = &["--rel", "nosuch", "--format", "json"];
+    let (stdout, stderr, code) = run_at("neighbors", node, &ex.path(), json);
+    assert_eq!(code, 1, "{stdout}{stderr}");
+    let v = report(&stdout);
+    assert_eq!(
+        v["rejected"],
+        json!({"step": null, "code": "unlicensed-hop", "message": refusal})
+    );
+    assert_eq!(v["neighbors"], json!([]));
+}
+
+/// `journalism` declares `property` as a dependency. The dependents of a node are its own
+/// corpus's: a link into the dependency is not followed, and the dependency's node is no start.
+#[test]
+fn neighbors_stays_in_the_corpus_that_declares_a_dependency() {
+    let ex = common::Example::materialize("journalism");
+    let root = &ex.path();
+    let supports = &["--in", "--rel", "supported-by", "--rel", "pursues"];
+    let deep = [&supports[..], &["--depth", "5"]].concat();
+    let filing = &["document/annual-report-item-3"][..];
+    let dependents = ok_at("neighbors", filing, root, &deep);
+    let listed: Vec<(usize, &str)> = dependents
+        .lines()
+        .skip(2)
+        .map(|l| {
+            let indent = l.len() - l.trim_start().len();
+            let id = l.rsplit('(').next().unwrap().trim_end_matches(')');
+            (indent / 2, id)
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (1, "finding/officer-tenure-overlap.yml"),
+            (1, "finding/undisclosed-consent-order.yml"),
+            (2, "thread/regulatory-history.yml"),
+        ],
+        "{dependents}"
+    );
+
+    // The dependency is there to read: `query --across` answers from it.
+    let across = ok_at("query", &["--across", "*[claim_tag=open]"], root, &[]);
+    assert!(
+        across.contains("property::instrument/1961-indexed-conveyance"),
+        "{across}"
+    );
+    let foreign = &["property::instrument/1961-indexed-conveyance"][..];
+    let (stdout, _, code) = run_at("neighbors", foreign, root, supports);
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.starts_with("rejected (unknown-node): "), "{stdout}");
+
+    // A link written into the dependency leaves the corpus, and the walk says so.
+    let finding = root.join(".yidam/corpus/finding/terminal-site-ownership.yml");
+    let parcel = "../../../../property/.yidam/corpus/parcel/lot-14-brightwater.yml";
+    let there = finding.parent().unwrap().join(parcel);
+    assert!(there.is_file(), "{}", there.display());
+    let text = std::fs::read_to_string(&finding).unwrap();
+    let linked = text.replacen(
+        "links:\n",
+        &format!("links:\n  - target: {parcel}\n    relationship: rests-on-title\n"),
+        1,
+    );
+    assert_ne!(text, linked);
+    std::fs::write(&finding, linked).unwrap();
+    let crossing = ok_at(
+        "neighbors",
+        &["finding/terminal-site-ownership"],
+        root,
+        &["--out", "--rel", "rests-on-title", "--depth", "3"],
+    );
+    assert!(crossing.contains("\n0 neighbour(s) "), "{crossing}");
+    assert!(
+        crossing.contains("finding writes it only on links that leave the corpus"),
+        "{crossing}"
+    );
+}
+
 // ── decisions-log ─────────────────────────────────────────────────────────────
 
 const DECISIONS_TABLE: &str = "\

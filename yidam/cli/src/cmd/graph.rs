@@ -323,6 +323,16 @@ pub(crate) fn walk_neighbors(
     start: &str,
     depth: usize,
 ) -> Vec<Neighbor> {
+    walk(edges, start, depth, &WalkFilter::default())
+}
+
+/// [`walk_neighbors`] over the links `filter` admits, asked at every hop.
+fn walk(
+    edges: &[(String, String, String)],
+    start: &str,
+    depth: usize,
+    filter: &WalkFilter,
+) -> Vec<Neighbor> {
     use std::collections::{BTreeSet, VecDeque};
 
     let mut seen: BTreeSet<String> = BTreeSet::from([start.to_string()]);
@@ -343,7 +353,7 @@ pub(crate) fn walk_neighbors(
             .map(|(from, _, rel)| (from.clone(), rel.clone(), "in"));
 
         for (next, relationship, direction) in outward.chain(inward).collect::<Vec<_>>() {
-            if !seen.insert(next.clone()) {
+            if !filter.admits(direction, &relationship) || !seen.insert(next.clone()) {
                 continue;
             }
             found.push(Neighbor {
@@ -508,6 +518,9 @@ fn graph_data_with(read: &Corpus, reviews: &crate::cmd::review::Reviews) -> Grap
 
 // ── neighbors ─────────────────────────────────────────────────────────────────
 
+mod filter;
+pub use filter::{FilterRow, WalkFilter};
+
 #[derive(serde::Serialize)]
 pub struct NeighborRow {
     /// Corpus-relative, as every other report identifies a node.
@@ -537,6 +550,13 @@ pub struct NeighborsReport {
     pub description: String,
     /// The maximum hop count this traversal was allowed.
     pub depth: usize,
+    /// What `--in`, `--out` and `--rel` restricted the walk to, absent when none was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub followed: Option<FilterRow>,
+    /// Why the walk was refused, absent unless it was: an unknown `--rel` in a corpus whose
+    /// every class closed its vocabulary.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<crate::cmd::query::check::Rejection>,
     pub neighbors: Vec<NeighborRow>,
 }
 
@@ -551,7 +571,13 @@ pub(crate) fn find_node<'a>(graph: &'a GraphReport, id: &str) -> Option<&'a Grap
     graph.nodes.iter().find(named)
 }
 
-pub(crate) fn neighbors_data(graph: &GraphReport, id: &str, depth: usize) -> NeighborsReport {
+pub(crate) fn neighbors_data(
+    graph: &GraphReport,
+    classes: &[crate::corpus::Class],
+    id: &str,
+    depth: usize,
+    filter: &WalkFilter,
+) -> NeighborsReport {
     let empty = NeighborsReport {
         corpus_dir: graph.corpus_dir.clone(),
         node: String::new(),
@@ -559,10 +585,16 @@ pub(crate) fn neighbors_data(graph: &GraphReport, id: &str, depth: usize) -> Nei
         label: String::new(),
         description: String::new(),
         depth,
+        followed: None,
+        rejected: None,
         neighbors: vec![],
     };
     let Some(start) = find_node(graph, id) else {
         return empty;
+    };
+    let (followed, rejected) = match filter::judge(filter, graph, classes) {
+        Ok(row) => (row, None),
+        Err(rejection) => (None, Some(rejection)),
     };
 
     // Node order decides output order, and `walk_corpus_instances` sorts.
@@ -577,7 +609,11 @@ pub(crate) fn neighbors_data(graph: &GraphReport, id: &str, depth: usize) -> Nei
         })
         .collect();
 
-    let neighbors = walk_neighbors(&edges, &start.node, depth.max(1))
+    let hits = match rejected {
+        Some(_) => vec![],
+        None => walk(&edges, &start.node, depth.max(1), filter),
+    };
+    let neighbors = hits
         .into_iter()
         .map(|hit| {
             let node = graph.nodes.iter().find(|n| n.node == hit.id);
@@ -599,6 +635,8 @@ pub(crate) fn neighbors_data(graph: &GraphReport, id: &str, depth: usize) -> Nei
         class: start.class.clone(),
         label: start.label.clone(),
         description: start.description.clone(),
+        followed,
+        rejected,
         neighbors,
         ..empty
     }
@@ -614,14 +652,21 @@ pub(crate) fn render_neighbors(r: &NeighborsReport, asked: &str) -> String {
             crate::cmd::query::check::code::UNKNOWN_NODE
         );
     }
+    if let Some(rejection) = &r.rejected {
+        return format!("rejected ({}): {}", rejection.code, rejection.message);
+    }
     let mut out = format!(
         "{} — {}
-{} neighbour(s) within {} hop(s)
+{} neighbour(s) within {} hop(s){}
 ",
         r.label,
         r.node,
         r.neighbors.len(),
-        r.depth
+        r.depth,
+        r.followed
+            .as_ref()
+            .map(FilterRow::clause)
+            .unwrap_or_default()
     );
     for n in &r.neighbors {
         let _ = writeln!(
@@ -638,24 +683,28 @@ pub(crate) fn render_neighbors(r: &NeighborsReport, asked: &str) -> String {
             n.node
         );
     }
+    for d in r.followed.iter().flat_map(|f| &f.diagnostics) {
+        let _ = writeln!(out, "  [{}] {}", d.level, d.message);
+    }
     out.trim_end().to_string()
 }
 
 /// Report the neighbourhood of one node.
 ///
 /// An id that names no node is refused, as `query --paths` refuses one (#1956): the report is
-/// printed, in either format, and the exit is 1.
+/// printed, in either format, and the exit is 1. So is a filter the corpus refuses.
 pub fn neighbors(
     root: Option<&std::path::Path>,
     id: &str,
     depth: usize,
+    filter: &WalkFilter,
     format: crate::report::Format,
 ) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let graph = graph_data(&Corpus::open(&root));
-    let data = neighbors_data(&graph, id, depth);
-    let found = !data.node.is_empty();
-    crate::report::gate(&root, format, data, found, |r| {
+    let read = Corpus::open(&root);
+    let data = neighbors_data(&graph_data(&read), read.classes(), id, depth, filter);
+    let answered = !data.node.is_empty() && data.rejected.is_none();
+    crate::report::gate(&root, format, data, answered, |r| {
         println!("{}", render_neighbors(r, id))
     })
 }
@@ -737,6 +786,15 @@ pub struct NeighborsArgs {
     /// Maximum hops (default 1)
     #[arg(long, default_value_t = 1)]
     depth: usize,
+    /// Follow links in only, at every hop: the nodes that point here, then what points at those
+    #[arg(long = "in", conflicts_with = "outbound")]
+    inbound: bool,
+    /// Follow links out only, at every hop
+    #[arg(long = "out")]
+    outbound: bool,
+    /// Follow only this relationship, at every hop. Repeatable: any one named is followed
+    #[arg(long = "rel", value_name = "RELATIONSHIP")]
+    relationships: Vec<String>,
     #[command(flatten)]
     format: crate::cmd::FormatArg,
 }
@@ -744,10 +802,20 @@ pub struct NeighborsArgs {
 impl NeighborsArgs {
     /// Run `yidam neighbors` as these arguments ask.
     pub fn run(self) -> Result<()> {
+        use crate::cmd::query::lang::Dir;
+        let direction = match (self.inbound, self.outbound) {
+            (true, _) => Some(Dir::In),
+            (_, true) => Some(Dir::Out),
+            _ => None,
+        };
         neighbors(
             self.root.as_deref(),
             &self.node,
             self.depth,
+            &WalkFilter {
+                direction,
+                relationships: self.relationships,
+            },
             self.format.value,
         )
     }
@@ -1320,7 +1388,7 @@ mod tests {
             "class: concept\nlabel: Concept\n",
         );
         let g = graph_data(&Corpus::open(&root));
-        let r = neighbors_data(&g, "concept/a", 1);
+        let r = neighbors_data(&g, &[], "concept/a", 1, &WalkFilter::default());
         assert_eq!(r.node, "concept/a.yml", "a bare id resolves");
         assert_eq!(r.neighbors.len(), 1);
         assert_eq!(r.neighbors[0].node, "concept.ont.yml");
@@ -1332,7 +1400,7 @@ mod tests {
     fn an_unknown_node_is_an_empty_report_rendered_as_a_refusal() {
         let (_t, root, _corpus) = corpus();
         let g = graph_data(&Corpus::open(&root));
-        let r = neighbors_data(&g, "nowhere/at-all", 1);
+        let r = neighbors_data(&g, &[], "nowhere/at-all", 1, &WalkFilter::default());
         assert!(r.node.is_empty());
         assert_eq!(
             render_neighbors(&r, "nowhere/at-all"),
@@ -1424,6 +1492,19 @@ mod args_tests {
         assert_eq!(a.node, "concept/tailwater");
         assert_eq!(a.depth, 3);
         assert!(a.format.value.is_json());
+    }
+
+    #[test]
+    fn neighbors_directions_and_relationships_land_in_their_own_fields() {
+        let bare = neighbors_args(&["concept/tailwater"]).unwrap();
+        assert!(!bare.inbound && !bare.outbound && bare.relationships.is_empty());
+        let a = neighbors_args(&["concept/a", "--in", "--rel", "cites", "--rel", "refines"]);
+        let a = a.unwrap();
+        assert!(a.inbound && !a.outbound);
+        assert_eq!(a.relationships, ["cites", "refines"]);
+        assert!(neighbors_args(&["concept/a", "--out"]).unwrap().outbound);
+        let e = neighbors_args(&["concept/a", "--in", "--out"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 
     #[test]

@@ -119,9 +119,10 @@ Hydropeaking — concept/hydropeaking.yml
   ←- exhibits Tailwater reach  (reach/tailwater.yml)
 ```
 
-Undirected and untyped — it floods outward in both directions. That makes it the right first
-move when you have a node and do not yet know what surrounds it, and the wrong one once you
-know which relationship you mean. Depth grows fast: on a small corpus, depth 2 is most of it.
+It floods both ways: a first move when you do not know what surrounds a node. Depth
+grows fast: on a small corpus, depth 2 is most of it. Once you know which relationship you mean,
+`--in`, `--out` and `--rel` restrict every hop. `--in --rel supported-by --depth 5` is what rests
+on a node.
 
 ### `yidam estimate` — the quote before the charge
 
