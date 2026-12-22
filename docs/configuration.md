@@ -1514,7 +1514,7 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 | `HF_ENDPOINT`, `HF_TOKEN` | string | — | unset | the model download | Read by fastembed, not by `yidam`: a mirror, and a token for a gated model |
 | `ORT_DYLIB_PATH` | path | `libonnxruntime.dylib` | unset | embedding, on an Intel Mac build | The ONNX Runtime library to load. Unset leaves the search to the system loader |
 | `GIT_INDEX_FILE` | path | — | unset | the staged gates, under a git hook | The index git exported to the hook. A relative path is taken against the top level |
-| `CLAUDE_PROJECT_DIR` | path | — | unset | `hook` | The project Claude Code runs a hook for. The hook reads it after its working directory |
+| `CLAUDE_PROJECT_DIR` | path | — | unset | `hook` | The project Claude Code runs a hook for. The hook reads it after its working directory, and never for Antigravity |
 | `GIT_SSH_COMMAND`, `GIT_SSH` | string | — | unset | `due` | The ssh `due` probes a remote with. It adds batch-mode flags to the first, and leaves a `GIT_SSH` wrapper alone |
 
 ### Credentials

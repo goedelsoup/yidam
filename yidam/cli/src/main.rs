@@ -211,7 +211,7 @@ enum Command {
     /// wrong and `yidam lint` is the gate. Offline, and it writes nothing but `--record`'s
     /// round record, which is local, gitignored state under `.yidam/loop/`.
     Cycle(yidam::CycleArgs),
-    /// Run one of the loop's Claude Code hooks: `session-start` or `stop`.
+    /// Run one of the loop's session hooks: `session-start` or `stop`.
     ///
     /// Installed into `.claude/settings.json` by the scaffold and by `yidam migrate`, and not
     /// often run by hand. `session-start` prints `cycle --brief`, which Claude Code adds to the
@@ -219,7 +219,10 @@ enum Command {
     /// and, when anything moved, prints a `systemMessage` saying what. A stop whose checkout
     /// matches the last round's fingerprint reads nothing.
     ///
-    /// **Always exits zero**, and prints nothing outside a corpus or on any failure: a hook
+    /// Antigravity is the second harness: `--harness antigravity`, or recognised from the
+    /// hook's input. Its `session-start` answer is JSON, and its `stop` says nothing.
+    ///
+    /// **Always exits zero**, and says nothing outside a corpus or on any failure: a hook
     /// never fails the session. It writes only the round record, local gitignored state
     /// under `.yidam/loop/`.
     Hook(yidam::HookArgs),
