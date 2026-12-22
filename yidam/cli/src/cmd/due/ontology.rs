@@ -16,8 +16,8 @@
 //! that found every class sound with no way to say so. The row reports that date and does not
 //! count from it.
 //!
-//! A review is dated by the commit its record first appeared in, so mending the record later
-//! is not a second review. [`history::landings`] is that reading.
+//! A review is dated by the first commit whose version of the record is marked, so mending the
+//! record later is not a second review. [`history::review_landings`] is that reading.
 //!
 //! # What it does not read
 //!
@@ -67,7 +67,7 @@ fn age(root: &Path) -> Result<Age, &'static str> {
         .iter()
         .filter(|r| r.decision.reviews_ontology())
         .collect();
-    let landed = history::landings(root, &reviews);
+    let landed = history::review_landings(root, &reviews);
 
     // The review with the fewest commits after it, not the newest date: what a branch wrote
     // beside a review is unread by it, and a committer's clock says nothing about that.

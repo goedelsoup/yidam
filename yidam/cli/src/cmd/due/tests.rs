@@ -3643,7 +3643,148 @@ mod ontology_clock {
         assert!(c.detail.contains("last class change 2026-01-20"), "{c:?}");
     }
 
-    /// A record is dated by the commit that added it: neither an edit nor a move re-dates it.
+    /// Two corpus commits, enough to pass an interval of two.
+    fn two_more(root: &Path, day: &str) {
+        for n in 1..=2 {
+            node(
+                root,
+                &format!("reach/{day}-{n}.yml"),
+                "class: reach\nlabel: N\n",
+            );
+            commit(root, day, "add: a reach");
+        }
+    }
+
+    /// The clock counts from the latest review, so each new record discharges it afresh.
+    #[test]
+    fn a_second_review_discharges_the_clock_again() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 2\n");
+        review(root, "first");
+        commit(root, "2026-02-01", "decide: the ontology stands");
+        two_more(root, "2026-02-02");
+        assert_eq!(ontology(root).state, State::Due);
+
+        review(root, "second");
+        commit(root, "2026-02-03", "decide: the ontology still stands");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Ok, "{c:?}");
+        assert!(
+            c.detail
+                .starts_with("0 corpus commit(s) since `second` reviewed it (2026-02-03)"),
+            "{c:?}"
+        );
+    }
+
+    /// The count is of commits the review could not have read, wherever their dates fall.
+    #[test]
+    fn a_branch_merged_after_a_review_adds_its_commits_to_the_age() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 2\n");
+        commit(root, "2026-01-06", "revise: the interval");
+        git(root, &["checkout", "-q", "-b", "side"]);
+        two_more(root, "2026-01-10");
+        git(root, &["checkout", "-q", "main"]);
+        review(root, "first");
+        commit(root, "2026-02-01", "decide: the ontology stands");
+        assert_eq!(ontology(root).state, State::Ok);
+
+        git(root, &["merge", "-q", "--no-ff", "--no-commit", "side"]);
+        commit(root, "2026-02-02", "merge: the side branch");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Due, "{c:?}");
+        assert!(
+            c.detail
+                .starts_with("2 corpus commit(s) since `first` reviewed it (2026-02-01)"),
+            "{c:?}"
+        );
+    }
+
+    /// Marking an old decision is a review made when the marker is committed: not before, and
+    /// not on the day the decision was written.
+    #[test]
+    fn a_marker_added_to_an_old_decision_counts_from_the_commit_that_added_it() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 2\n");
+        decision(root, "old", "the classes were chosen here");
+        commit(root, "2026-02-01", "decide: the classes");
+        two_more(root, "2026-02-02");
+
+        review(root, "old");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Due, "{c:?}");
+        assert!(c.detail.contains("no review recorded"), "{c:?}");
+        assert!(
+            c.detail.contains("1 review(s) written and not committed"),
+            "{c:?}"
+        );
+
+        commit(root, "2026-02-03", "decide: the ontology stands");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Ok, "{c:?}");
+        assert!(c.detail.contains("(2026-02-03)"), "{c:?}");
+    }
+
+    /// A copy whose `id:` was left in is a second review: the file it was copied from stands.
+    #[test]
+    fn a_review_copied_with_its_id_has_a_date_of_its_own() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 2\n");
+        review(root, "first");
+        commit(root, "2026-02-01", "decide: the ontology stands");
+        two_more(root, "2026-02-02");
+
+        let dir = root.join(".yidam/decisions");
+        std::fs::copy(dir.join("first.yml"), dir.join("second.yml")).unwrap();
+        let c = ontology(root);
+        assert_eq!(c.state, State::Due, "{c:?}");
+        assert!(
+            c.detail.contains("1 review(s) written and not committed"),
+            "{c:?}"
+        );
+
+        commit(root, "2026-02-03", "decide: the ontology still stands");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Ok, "{c:?}");
+        assert!(c.detail.contains("(2026-02-03)"), "{c:?}");
+
+        // The original goes, then the copy moves: it keeps its own date and not the first's.
+        std::fs::remove_file(dir.join("first.yml")).unwrap();
+        commit(root, "2026-02-04", "revise: drop the first");
+        std::fs::rename(dir.join("second.yml"), dir.join("third.yml")).unwrap();
+        commit(root, "2026-02-05", "revise: the review's file name");
+        let c = ontology(root);
+        assert!(c.detail.contains("(2026-02-03)"), "{c:?}");
+    }
+
+    /// `git log` prints no changes for a merge unless asked.
+    #[test]
+    fn a_review_first_written_in_a_merge_commit_is_seen() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 2\n");
+        commit(root, "2026-01-06", "revise: the interval");
+        git(root, &["checkout", "-q", "-b", "side"]);
+        two_more(root, "2026-01-10");
+        git(root, &["checkout", "-q", "main"]);
+        commit(root, "2026-01-11", "revise: the interval");
+        git(root, &["merge", "-q", "--no-ff", "--no-commit", "side"]);
+        review(root, "merged");
+        commit(root, "2026-02-01", "merge: the side branch, read");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Ok, "{c:?}");
+        assert!(
+            c.detail
+                .starts_with("0 corpus commit(s) since `merged` reviewed it (2026-02-01)"),
+            "{c:?}"
+        );
+    }
+
+    /// A review is dated by the commit that made it: neither an edit nor a move re-dates it.
     #[test]
     fn an_edit_to_an_old_review_is_not_a_new_one() {
         let tmp = written();
@@ -3661,7 +3802,10 @@ mod ontology_clock {
         commit(root, "2026-02-03", "revise: a typo in the review");
         assert_eq!(ontology(root).state, State::Due);
 
+        // Moved in the working tree and then in a commit: the same date both times.
         std::fs::rename(dir.join("first.yml"), dir.join("moved.yml")).unwrap();
+        let c = ontology(root);
+        assert!(c.detail.contains("(2026-02-01)"), "{c:?}");
         commit(root, "2026-02-04", "revise: the review's file name");
         let c = ontology(root);
         assert_eq!(c.state, State::Due, "{c:?}");

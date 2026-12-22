@@ -546,8 +546,8 @@ summary: Read every class against its instances; none changed.
 reviews: ontology
 ```
 
-The commit that adds the record is the date of the review. Editing the record later does not
-move it. A record nobody has committed does not count, and the row says so.
+The commit that first marks the record is the date of the review. Editing or moving the record
+later does not change it. A marker nobody has committed does not count, and the row says so.
 
 **Editing a class does not discharge the clock.** A typo fix is not a review. The row reports
 when a class last changed, and does not count from it.

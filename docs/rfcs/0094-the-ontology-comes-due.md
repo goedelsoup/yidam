@@ -112,17 +112,28 @@ The marker can be written dishonestly. So can any commit. What it buys is a clai
 author, a date and an argument, and the next reader can check it. The other two readings infer
 a review from something that was not one.
 
-**A review is dated by the commit that first added its record.** A later edit to the record is
-not a second review, so a typo fixed there moves nothing. Three consequences follow:
+**A review is dated by the first commit whose version of the record carries the marker.** A
+later edit to the record is not a second review, so a typo fixed there moves nothing. Four
+consequences follow:
 
 - **Each review is a new record.** Rewriting last year's record in place does not discharge
   the clock. Decision records are permanent already, so this is their existing rule.
-- **Adding the marker to an old record dates the review to that record.** That is when the
-  argument was written.
-- **An uncommitted record discharges nothing.** The row says one is waiting to be committed.
+- **Marking an old decision is a review made by the commit that marks it.** The decision's own
+  date says when something else was argued, and the clock does not read it.
+- **An uncommitted marker discharges nothing**, whether the record is new or an old one just
+  marked. The row says a review is waiting to be committed.
+- **A review written in a merge commit counts from that merge.**
 
-A record keeps its date through a move when it declares an `id:`. One that declares none is
-known by its file name, and renaming it dates it again.
+**A moved record keeps its date, and a copied one does not.** Both leave the same `id:` under a
+new file name, so the id alone cannot tell them apart. What does is the old file. If it is gone
+by the commit that adds the new one, the record moved and brings its date. If it still stands,
+the new file is a copy, and it is a review of its own, dated by its own first marked commit.
+
+The common copy is last year's review with its `id:` left in. Dating it to last year would
+ignore a review someone just made. A move split over two commits, adding the new file first and
+deleting the old one later, reads as a copy, and so as a new review.
+
+A record that declares no `id:` is known by its file name, and renaming it dates it again.
 
 ### 3. The interval
 
