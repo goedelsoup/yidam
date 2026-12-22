@@ -334,9 +334,11 @@ yidam serve --mcp --http --bind 0.0.0.0 --port 8080
 ```
 
 One endpoint, `POST /mcp`, carrying one JSON-RPC message per request. It answers with a single
-JSON object; a notification gets `202` and no body. `GET` returns `405`. This server sends no
+JSON object; a notification gets `202` and no body. A body past 1 MiB gets `413`. `GET` returns `405`. This server sends no
 messages a client did not ask for, so it opens no event stream. The MCP spec allows that in as
 many words.
+
+The [threat model](threat-model.md#clients-of-the-server) says what each bind promises.
 
 **It is the same server.** The same code the stdio transport calls produces the tools, the
 capability block, and the `absence` and `degraded` fields. Only the framing differs.

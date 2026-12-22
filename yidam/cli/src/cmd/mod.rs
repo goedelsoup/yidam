@@ -31,6 +31,8 @@ mod export_rdf;
 mod export_sqlite;
 mod export_web;
 pub(crate) mod fit;
+#[cfg(any(test, fuzzing))]
+pub mod fuzz;
 mod gates;
 pub(crate) mod graph;
 pub(crate) mod hook;

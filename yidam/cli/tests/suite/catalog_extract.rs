@@ -33,19 +33,35 @@ fn git(dir: &Path, args: &[&str]) -> String {
 ///
 /// The cross-reference offsets are computed, so the file is one a strict reader accepts.
 fn pdf(lines: &[&str]) -> Vec<u8> {
+    pdf_with(lines, "/Parent 2 0 R", "")
+}
+
+/// [`pdf`], with the page's `/Parent` entry and anything else for its content stream's object:
+/// the two places a cycle goes.
+fn pdf_with(lines: &[&str], parent: &str, form: &str) -> Vec<u8> {
     let mut content = String::from("BT /F1 12 Tf 72 720 Td 14 TL\n");
     for l in lines {
         writeln!(content, "({l}) Tj T*").unwrap();
     }
     content.push_str("ET\n");
+    if !form.is_empty() {
+        content.push_str("/X Do\n");
+    }
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
-         /Resources << /Font << /F1 5 0 R >> >> >>"
-            .to_string(),
         format!(
-            "<< /Length {} >>\nstream\n{content}endstream",
+            "<< /Type /Page {parent} /MediaBox [0 0 612 792] /Contents 4 0 R \
+             {} << /Font << /F1 5 0 R >> /XObject << /X 4 0 R >> >> >>",
+            // Misnamed, the resources are looked for up the page tree.
+            if parent == "/Parent 2 0 R" {
+                "/Resources"
+            } else {
+                "/Resoupces"
+            }
+        ),
+        format!(
+            "<< {form} /Length {} >>\nstream\n{content}endstream",
             content.len()
         ),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
@@ -294,4 +310,43 @@ fn a_pdf_not_in_the_cache_is_reported_and_nothing_is_recorded() {
     assert!(!std::fs::read_to_string(s.entry())
         .unwrap()
         .contains("text:"));
+}
+
+/// Two PDFs that end the extractor's process rather than failing in it (#2544): a page that is
+/// its own parent, and a form that draws itself. Each is its entry's answer, and the entry
+/// after it is read.
+///
+/// Unoptimised, the first overflows the stack like the second. Optimised it runs forever, and
+/// `reading.rs` tests the time limit that ends it.
+#[test]
+fn a_pdf_that_ends_the_extractor_does_not_end_the_run() {
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 612 792]";
+    for hostile in [
+        pdf_with(PAGE, "/Parent 3 0 R", ""),
+        pdf_with(PAGE, "/Parent 2 0 R", form),
+    ] {
+        let s = stage(&[]);
+        let hash = ContentHash::of_bytes(&hostile);
+        let cached = yidam::vault::Cache::at(s.cache()).path_of(&hash);
+        std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
+        std::fs::write(&cached, &hostile).unwrap();
+        // Named to sort before `veto-message`.
+        std::fs::write(
+            s.root.join(".yidam/catalog/a-hostile.md"),
+            format!(
+                "---\nname: a-hostile\ndescription: A PDF.\ntype: document\nobtained: true\n\
+                 artifacts:\n  - sha256: {}\n    bytes: {}\n    media_type: application/pdf\n\
+                 ---\n\n# A PDF\n",
+                hash.as_str(),
+                hostile.len()
+            ),
+        )
+        .unwrap();
+        git(&s.root, &["add", "."]);
+        git(&s.root, &["commit", "-q", "-m", "scaffold: a PDF"]);
+
+        let (_, stdout, stderr) = s.run(&["catalog", "extract"]);
+        assert!(stdout.contains("crashed reading it"), "{stdout}\n{stderr}");
+        assert!(stdout.contains("read as sha256:"), "{stdout}\n{stderr}");
+    }
 }

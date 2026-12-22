@@ -1917,3 +1917,131 @@ mod tests {
         assert!(yidam_core::git::is_recognized_verb(verb), "{verb}");
     }
 }
+
+/// `rename` and back is where it started (#2544), over corpora nobody wrote by hand.
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use proptest::prelude::*;
+    use std::collections::BTreeMap;
+
+    const NODES: [&str; 4] = [
+        "concept/a.yml",
+        "concept/b.yml",
+        "gauge/a.yml",
+        "gauge/c.yml",
+    ];
+
+    /// One edge: the node it leaves, the node it names, and how the line is written.
+    type Edge = (usize, usize, usize);
+
+    /// `to` as `from` might spell it. The short forms only reach a sibling.
+    fn spelled(from: &str, to: &str, how: usize) -> String {
+        let (class, file) = to.split_once('/').unwrap();
+        let sibling = from.starts_with(&format!("{class}/"));
+        match how {
+            0 if sibling => file.to_string(),
+            1 if sibling => format!("./{file}"),
+            2 => format!("\"../{to}\""),
+            3 => format!("'../{to}' # why"),
+            _ => format!("../{to}"),
+        }
+    }
+
+    fn write(root: &Path, edges: &[Edge], crlf: bool) {
+        let corpus = root.join(".yidam/corpus");
+        for class in ["concept", "gauge"] {
+            std::fs::create_dir_all(corpus.join(class)).unwrap();
+            std::fs::write(corpus.join(format!("{class}.ont.yml")), "label: C\n").unwrap();
+        }
+        for (i, node) in NODES.iter().enumerate() {
+            let mut text = format!("label: N{i}\nlinks:\n");
+            for (_, to, how) in edges.iter().filter(|e| e.0 == i) {
+                let target = spelled(node, NODES[*to], *how);
+                let _ = writeln!(text, "  - target: {target}\n    relationship: r");
+            }
+            if crlf {
+                text = text.replace('\n', "\r\n");
+            }
+            std::fs::write(corpus.join(node), text).unwrap();
+        }
+    }
+
+    /// Every node's lines, with each `target:` replaced by the node it resolves to and the
+    /// `moved-from:` line left out: what a rename and its reverse must give back. The spelling
+    /// of a rewritten target is the long form, so the bytes are not compared.
+    fn read(root: &Path) -> BTreeMap<String, Vec<String>> {
+        let corpus = root.join(".yidam/corpus");
+        walk_corpus_instances(&corpus)
+            .into_iter()
+            .map(|path| {
+                let id = slash(path.strip_prefix(&corpus).unwrap());
+                let text = std::fs::read_to_string(&path).unwrap();
+                let lines = split_lines(&text)
+                    .into_iter()
+                    .filter(|(l, _)| !l.starts_with("moved-from:"))
+                    .map(|(l, eol)| match target_on(&l) {
+                        Some((_, _, v)) => {
+                            format!("-> {}{eol}", slash(&resolve_target(Path::new(&id), &v)))
+                        }
+                        None => format!("{l}{eol}"),
+                    })
+                    .collect();
+                (id, lines)
+            })
+            .collect()
+    }
+
+    /// What [`read`] should give once `from` is `to`: its key, and every edge that names it.
+    fn renamed(
+        graph: &BTreeMap<String, Vec<String>>,
+        from: &str,
+        to: &str,
+    ) -> BTreeMap<String, Vec<String>> {
+        let (old, new) = (format!("-> {from}"), format!("-> {to}"));
+        graph
+            .iter()
+            .map(|(id, lines)| {
+                let id = if id == from { to } else { id };
+                let lines = lines.iter().map(|l| l.replace(&old, &new)).collect();
+                (id.to_string(), lines)
+            })
+            .collect()
+    }
+
+    fn moved(root: &Path, from: &str, to: &str) {
+        let mut report = plan(root, &root.join(".yidam/corpus"), from, to);
+        assert!(report.blocked.is_empty(), "{:?}", report.blocked);
+        apply(root, &mut report).unwrap();
+        assert!(report.applied, "{:?}", report.blocked);
+    }
+
+    #[test]
+    fn a_rename_and_its_reverse_give_back_the_same_graph() {
+        let edges = proptest::collection::vec((0..4usize, 0..4usize, 0..5usize), 0..10);
+        let to = prop_oneof![Just("concept/z.yml"), Just("gauge/z.yml")];
+        let config = ProptestConfig {
+            cases: 48,
+            failure_persistence: None,
+            ..Default::default()
+        };
+        // Through the runner and not `proptest!`, for the reason `regen.rs` gives.
+        proptest::test_runner::TestRunner::new(config)
+            .run(
+                &(edges, 0..4usize, to, any::<bool>()),
+                |(edges, which, to, crlf)| {
+                    let tmp = tempfile::tempdir().unwrap();
+                    write(tmp.path(), &edges, crlf);
+                    let before = read(tmp.path());
+                    moved(tmp.path(), NODES[which], to);
+                    // Checked here too: an edge the move left behind is right again after the
+                    // reverse, so the round trip alone cannot see it.
+                    prop_assert_eq!(read(tmp.path()), renamed(&before, NODES[which], to));
+                    moved(tmp.path(), to, NODES[which]);
+                    prop_assert_eq!(read(tmp.path()), before);
+                    Ok(())
+                },
+            )
+            .unwrap();
+    }
+}

@@ -75,6 +75,7 @@ const sidebar = [
       { slug: 'source-packs', label: 'Source packs' },
       { slug: 'sharing-derivations', label: 'Sharing a derivation' },
       { slug: 'cluster-runs', label: 'Running on a cluster' },
+      { slug: 'threat-model', label: 'Threat model' },
       { slug: 'troubleshooting', label: 'Troubleshooting' },
       // Beside troubleshooting rather than under 'The project' with `versioning`.
       // `versioning` explains why four layers move independently, which is read

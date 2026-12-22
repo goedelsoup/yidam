@@ -1192,3 +1192,51 @@ fn a_fetched_list_is_a_universe_due_can_measure() {
         .unwrap();
     assert_eq!(c["state"], "unmeasurable", "{c}");
 }
+
+/// A body past `YIDAM_FETCH_MAX_BYTES` is refused by its declared length, by its bytes where it
+/// declares none, and by what it decodes to. Nothing stays staged, and an interrupted run's
+/// leftover goes with the next fetch.
+#[test]
+fn an_answer_past_the_limit_is_refused_and_leaves_nothing() {
+    use std::io::Write;
+    let body = "a,b\n".repeat(100);
+    let bare =
+        format!("HTTP/1.1 200 OK\r\ncontent-type: text/csv\r\nconnection: close\r\n\r\n{body}");
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    gz.write_all(body.as_bytes()).unwrap();
+    let gz = gz.finish().unwrap();
+    assert!(gz.len() < 100);
+    let mut encoded = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/csv\r\ncontent-encoding: gzip\r\n\
+         content-length: {}\r\nconnection: close\r\n\r\n",
+        gz.len()
+    )
+    .into_bytes();
+    encoded.extend(gz);
+    for answer in [ok(&body).into_bytes(), bare.into_bytes(), encoded] {
+        let (port, server) = serve_bytes(vec![answer]);
+        let s = stage_pack(port, "");
+        let staging = s.cache().join("staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        // No process has this pid: it is past what any system hands out.
+        std::fs::write(staging.join("2147483646-1.partial"), b"half").unwrap();
+        let run = s.run_env(
+            &["catalog", "fetch", "loopback-paper"],
+            &[("YIDAM_FETCH_MAX_BYTES", "100")],
+        );
+        assert!(!run.ok);
+        assert!(
+            run.stderr.contains("larger than 100 bytes"),
+            "{}",
+            run.stderr
+        );
+        assert!(
+            run.stderr.contains("YIDAM_FETCH_MAX_BYTES"),
+            "{}",
+            run.stderr
+        );
+        let left: Vec<_> = std::fs::read_dir(&staging).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
+        server.join().unwrap();
+    }
+}

@@ -915,3 +915,63 @@ Fields: node count, open questions.\n\
         assert_eq!(update_inline_regen(text, "yidam signal b", "2"), text);
     }
 }
+
+/// `regen` twice is `regen` once (#2544), over documents and values nobody wrote by hand.
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// A document built from the pieces a marker scan reads, in any order: whole blocks, halves
+    /// of blocks, code spans and fences, and prose.
+    fn document() -> impl Strategy<Value = String> {
+        let piece = prop_oneof![
+            Just("<!-- REGEN: yidam status -->".to_string()),
+            Just("<!-- REGEN: yidam other -->".to_string()),
+            Just("<!-- REGEN: yidam status".to_string()),
+            Just("<!-- /REGEN -->".to_string()),
+            Just("-->".to_string()),
+            Just("`".to_string()),
+            Just("```\n".to_string()),
+            Just("\n".to_string()),
+            Just("\r\n".to_string()),
+            Just("yidam:\n  findings:\n".to_string()),
+            "[ a-zé|:#-]{0,8}",
+        ];
+        proptest::collection::vec(piece, 0..14).prop_map(|p| p.concat())
+    }
+
+    /// What a generator writes: text of its own, holding no marker.
+    fn value() -> impl Strategy<Value = String> {
+        "[ a-zé|:#\n-]{0,20}"
+    }
+
+    /// `write` twice leaves what `write` once left, over 2,000 documents and values.
+    ///
+    /// Through the runner and not `proptest!`: `feature_tests.rs` refuses a `#[test]` inside a
+    /// macro, whose attributes it cannot read.
+    fn settles(write: impl Fn(&str, &str, &str) -> String) {
+        let config = ProptestConfig {
+            cases: 2000,
+            failure_persistence: None,
+            ..Default::default()
+        };
+        proptest::test_runner::TestRunner::new(config)
+            .run(&(document(), value()), |(text, new)| {
+                let once = write(&text, "yidam status", &new);
+                prop_assert_eq!(&write(&once, "yidam status", &new), &once);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn a_second_regen_changes_nothing() {
+        settles(update_regen);
+    }
+
+    #[test]
+    fn a_second_regen_of_a_node_file_changes_nothing() {
+        settles(update_inline_regen);
+    }
+}

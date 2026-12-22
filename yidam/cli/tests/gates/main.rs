@@ -86,6 +86,7 @@ mod spec_asset;
 mod symbol_pins;
 mod template_pin;
 mod test_binaries;
+mod threat_model;
 mod toolchain_pins;
 mod versioning_layers;
 mod web_export_graph;

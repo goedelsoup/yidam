@@ -290,7 +290,6 @@ fn take(cache: &Cache, job: &Job, n: usize) -> Result<std::result::Result<Read, 
     }
     std::fs::write(&staged, &text).with_context(|| format!("writing {}", staged.display()))?;
     cache.put_file(&staged, &hash)?;
-    let _ = std::fs::remove_file(&staged);
     Ok(Ok(Read {
         artifact: pdf.as_str().to_string(),
         sha256: Some(hash.as_str().to_string()),
@@ -349,7 +348,6 @@ fn take_member(
         }
         Err(why) => Err(format!("not unpacked: the zip {why}")),
     };
-    let _ = std::fs::remove_file(&staged);
     Ok(read)
 }
 

@@ -516,8 +516,13 @@ pub(crate) fn search(
             transport: m.transport.clone(),
         };
         let label = format!("{} [search]", p.name);
-        ask_publisher(&mut transport::Session::new(), &label, &asked, &ctx)
-            .map_err(anyhow::Error::msg)?
+        ask_publisher(
+            &mut transport::Session::from_env(&env)?,
+            &label,
+            &asked,
+            &ctx,
+        )
+        .map_err(anyhow::Error::msg)?
     };
     let mut candidates = search::candidates(s, &bytes).map_err(anyhow::Error::msg)?;
     candidates.truncate(limit);
@@ -652,7 +657,7 @@ pub(crate) fn with_asker<T>(
     let contact = transport::contact(&env).map_err(anyhow::Error::msg)?;
     let enabled = Enabled::from_packs(packs);
     let mut network = Network {
-        session: transport::Session::new(),
+        session: transport::Session::from_env(&env)?,
         ctx: Asking {
             root,
             bindings: &[],

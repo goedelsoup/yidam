@@ -1108,6 +1108,50 @@ env NEXTEST_PROFILE=default cargo mutants \
   --file src/git/subjects.rs
 """
 
+# ── fuzzing (#2544) ───────────────────────────────────────────────────────
+#
+# Each parser `docs/threat-model.md` names, searched for an input that breaks it. Weekly in
+# `.github/workflows/fuzz.yml`; never part of `ci`, whose `ci-cli` runs every target over its
+# committed seeds as one test. `FUZZ_SECONDS=30 mise run fuzz query yaml` is the short form for
+# the targets a change touched.
+#
+# No sanitizer, so the pinned toolchain builds it: AddressSanitizer needs nightly, and what it
+# finds is memory unsafety, which this crate denies itself. A panic, an abort, a hang (25s) or
+# 2 GB of memory is a failure without it.
+#
+# Every target runs even after one fails, and the task fails at the end if any did. The first
+# directory is where a run keeps the inputs it finds interesting; `seeds/` is read and never
+# written. The built binaries are run directly: `cargo fuzz run` asks cargo again per target, and
+# in a git worktree, which has no `.git/HEAD` for `build.rs` to watch, each ask recompiles the CLI.
+# cargo-fuzz is 0.13.1 because 0.13.2's lockfile needs a newer rustc than the pin.
+#
+# On macOS, a "'cassert' file not found" from `libfuzzer-sys` is a Command Line Tools install
+# whose C++ headers are only in the SDK: set
+# `CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"`.
+[tasks.fuzz]
+description = "Fuzz the parsers docs/threat-model.md names; FUZZ_SECONDS each, all targets or the ones given."
+tools = { "cargo:cargo-fuzz" = "0.13.1" }
+dir = "yidam/cli/fuzz"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+[ $# -gt 0 ] || set -- $(cargo fuzz list)
+cargo fuzz build -s none --target-dir target
+bin="target/$(rustc -vV | sed -n 's/^host: //p')/release"
+failed=""
+for target in "$@"; do
+  echo "== $target"
+  mkdir -p "corpus/$target" "artifacts/$target"
+  "$bin/$target" "corpus/$target" "seeds/$target" -artifact_prefix="artifacts/$target/" \
+    -max_total_time="${FUZZ_SECONDS:-300}" -timeout=25 -rss_limit_mb=2048 -print_final_stats=1 \
+    || failed="$failed $target"
+done
+if [ -n "$failed" ]; then
+  echo "failed:$failed (inputs in yidam/cli/fuzz/artifacts/)" >&2
+  exit 1
+fi
+'''
+
 # The editor client, and what `ci (vscode)` runs after installing the CLI. Locally `mise run
 # ci` reaches it through `ci-vscode-local` below, which supplies the binary that job installs.
 #

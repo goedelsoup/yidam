@@ -1,0 +1,15 @@
+label: Concept
+description: A thing the corpus defines.
+edge_policy: closed
+properties:
+  - name: label
+    type: string
+    required: true
+  - name: began
+    type: date
+edges:
+  - relationship: measured-by
+    target: gauge
+    direction: outgoing
+    cardinality: "0..1"
+max_lines: 80

@@ -1,0 +1,1 @@
+concept~"base flow"[began<=1893,ended>?1893] -measured-by-> gauge[#^measured-by>=2]

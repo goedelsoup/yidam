@@ -1,0 +1,97 @@
+# The fuzz targets (#2544), run weekly by `.github/workflows/fuzz.yml` and by hand with
+# `mise run fuzz`. A workspace of its own, as `cargo fuzz` lays one out, so its lockfile and
+# libFuzzer stay out of the CLI's.
+#
+# Each target is one line that calls the function of its name in `yidam/cli/src/cmd/fuzz.rs`, where
+# what it asserts is written. `yidam/cli/tests/gates/threat_model.rs` holds the two lists, the
+# seed directories and `docs/threat-model.md` to each other.
+[package]
+name = "yidam-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+rust-version = "1.89.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# The default feature whose parser reads another party's bytes in this process. PDF text is read in
+# one of its own (`src/reading.rs`), so what a fuzzer would find in it is already an answer.
+yidam = { path = "..", default-features = false, features = ["serve-http"] }
+
+[workspace]
+
+# Dependencies carry no debug info, for the link-size reason `yidam/cli/Cargo.toml` gives.
+[profile.dev.package."*"]
+debug = 0
+
+# `cargo fuzz` builds in release, with one codegen unit for the coverage map. The CLI crate is by
+# far the largest unit in that build and nothing parallel is left when it is reached, so it is
+# compiled at a lower level. The parsing crates under it keep the full one.
+[profile.release.package.yidam]
+opt-level = 1
+
+[[bin]]
+name = "bearer_token"
+path = "fuzz_targets/bearer_token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bundle"
+path = "fuzz_targets/bundle.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "citation_span"
+path = "fuzz_targets/citation_span.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "front_matter"
+path = "fuzz_targets/front_matter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "node"
+path = "fuzz_targets/node.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ontology"
+path = "fuzz_targets/ontology.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "query"
+path = "fuzz_targets/query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "yaml"
+path = "fuzz_targets/yaml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zip_member"
+path = "fuzz_targets/zip_member.rs"
+test = false
+doc = false
+bench = false

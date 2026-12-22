@@ -66,6 +66,8 @@ path = "src/main.rs"
 # #922's `ci (cli · feature check)` is the one that now compiles every feature set on the
 # pull request itself — this outage's whole class, one job earlier.
 unsafe_code = "deny"
+# `cargo fuzz` sets this for every crate it builds; `src/cmd/fuzz.rs` is compiled under it (#2544).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 # The crate had never been run against `pedantic` or `nursery` until #681, which measured
 # 1,366 findings and took the ones that are mechanical rather than the ones that are large.
@@ -704,6 +706,9 @@ jsonschema = { version = "0.64.0", default-features = false }
 # a committed file, `sadhana/config.schema.json`, that a golden test regenerates; nothing the
 # binary does needs it, so the release build carries no copy of the crate.
 schemars = "1.2"
+# Generates the inputs of the property tests in `regen.rs` and `cmd/rename.rs` (#2544). `std`
+# alone: `fork` and `timeout` run a case in a child process, and nextest bounds a test already.
+proptest = { version = "1.12", default-features = false, features = ["std"] }
 
 # ── cargo-binstall ────────────────────────────────────────────────────────────
 #
