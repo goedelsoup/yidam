@@ -228,6 +228,10 @@ failure, it prints nothing.
 directory the hook runs in, then `CLAUDE_PROJECT_DIR`, then the `cwd` in the event. The output is
 Claude Code's, and it is the only one: no other agent's hook protocol is pinned yet.
 
+`yidam migrate scaffold --entry gemini` adds a `GEMINI.md` that imports `AGENTS.md`, and
+`--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`. Neither is written unless
+asked for, and an existing file is left for you to merge by hand.
+
 **A quiet turn costs one `git status`.** The round records a fingerprint of the checkout. A stop
 that matches it reads nothing else.
 
