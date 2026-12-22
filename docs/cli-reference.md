@@ -242,8 +242,9 @@ instead. Antigravity documents that event as firing once, when a new conversatio
 `CLAUDE_PROJECT_DIR` is searched upward, and the search stops at its own git repository.
 
 `yidam migrate scaffold --entry gemini` adds a `GEMINI.md` that imports `AGENTS.md`, and
-`--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`. Neither is written unless
-asked for, and an existing file is left for you to merge by hand.
+`--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`.
+`--entry antigravity-hooks` adds `.agents/hooks.json`, which runs `session-start` for Antigravity.
+Nothing here is written unless asked for, and an existing file is left for you to merge by hand.
 
 **A quiet turn costs one `git status`.** The round records a fingerprint of the checkout. A stop
 that matches it reads nothing else.

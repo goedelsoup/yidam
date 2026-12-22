@@ -2688,6 +2688,7 @@ fn render_scaffold(r: &MigrateReport) -> String {
         // Not a region: an entry point is created once, and a re-vendor never touches it.
         if f.file == super::migrate_scaffold::GEMINI
             || f.file == super::migrate_scaffold::VSCODE_MCP
+            || f.file == super::migrate_scaffold::ANTIGRAVITY_HOOKS
         {
             if f.already {
                 let _ = writeln!(out, "  {}  already in place", f.file);
@@ -2868,11 +2869,12 @@ pub enum MigrateCommand {
     /// empty region the re-vendor fills. It also adds the loop's two `yidam hook` entries to
     /// `.claude/settings.json`, creating it if absent, and refuses a file that declares its own
     /// `hooks`. `--entry gemini` and `--entry vscode-mcp` also create `GEMINI.md` (one line,
-    /// importing `AGENTS.md`) and `.vscode/mcp.json` (the `yidam serve --mcp` server), where
-    /// absent, and refuse a file already there; nothing is written for either unless asked.
+    /// importing `AGENTS.md`) and `.vscode/mcp.json` (the `yidam serve --mcp` server), and
+    /// `--entry antigravity-hooks` creates `.agents/hooks.json` (the session-start hook). Each
+    /// is written where absent, a file already there is refused, and nothing unless asked.
     /// Idempotent; run it with `--dry-run` first.
     Scaffold {
-        /// Another harness's entry point to create too; repeat for both
+        /// Another harness's entry point to create too; repeat for more than one
         #[arg(long = "entry", value_enum)]
         entries: Vec<super::migrate_scaffold::Entry>,
     },

@@ -192,6 +192,66 @@ fn hook(dir: &Path, args: &[&str], stdin: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+/// The command `--entry antigravity-hooks` writes, run as Antigravity runs it: `sh -c` in
+/// `.agents/`. It reaches the corpus and the pinned binary from there, and answers `{}` when
+/// that binary is missing or too old for `--harness` (#2554).
+#[cfg(unix)]
+#[test]
+fn the_antigravity_hook_command_runs_from_inside_dot_agents() {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tmp = repo();
+    let root = tmp.path();
+    let wrote = common::run(
+        root,
+        &["migrate", "scaffold", "--entry", "antigravity-hooks"],
+    );
+    assert_eq!(wrote.code, 0, "{}{}", wrote.stdout, wrote.stderr);
+    let text = std::fs::read_to_string(root.join(".agents/hooks.json")).unwrap();
+    let file: Value = serde_json::from_str(&text).unwrap();
+    let command = file["yidam"]["SessionStart"][0]["command"]
+        .as_str()
+        .unwrap();
+
+    // No `yidam` on `PATH`, so only the pin can answer.
+    let run = || {
+        let mut child = common::cleared("sh")
+            .args(["-c", command])
+            .current_dir(root.join(".agents"))
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = serde_json::json!({ "conversationId": "a", "cwd": "" }).to_string();
+        // A command with no binary to run may exit before it reads.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{command}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    assert_eq!(run(), "{}\n", "with no binary");
+
+    let bin = root.join(".yidam/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let pin = bin.join("yidam");
+    // What a release from before #2231 does with the flag: usage on stderr, exit 2.
+    std::fs::write(&pin, "#!/bin/sh\necho 'unexpected argument' >&2\nexit 2\n").unwrap();
+    std::fs::set_permissions(&pin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(run(), "{}\n", "with an older binary");
+
+    std::fs::remove_file(&pin).unwrap();
+    common::install_pin(root);
+    let out: Value = serde_json::from_str(&run()).unwrap();
+    let brief = &out["injectSteps"][0]["systemMessage"]["systemMessage"];
+    assert!(
+        brief.as_str().unwrap().starts_with("yidam cycle --brief"),
+        "{out}"
+    );
+}
+
 /// Each harness gets its own format from the binary, malformed input included (#2231). An
 /// Antigravity hook runs beside its `hooks.json`, so it is started somewhere else here.
 #[test]

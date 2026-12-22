@@ -517,6 +517,22 @@ fn a_scaffold_without_the_loop_hooks_is_reported_with_the_migration() {
     assert_eq!(c["remedy"], "yidam migrate scaffold", "{c:#?}");
 }
 
+/// A corpus that works with Antigravity alone has no `.claude/`, and is not asked for Claude
+/// Code's hooks (#2554).
+#[test]
+fn an_antigravity_only_corpus_is_not_asked_for_claude_code_hooks() {
+    let tmp = fixture();
+    let root = tmp.path();
+    with_scaffold(root, true);
+    std::fs::remove_dir_all(root.join(".claude")).unwrap();
+    std::fs::create_dir_all(root.join(".agents")).unwrap();
+    std::fs::write(root.join(".agents/hooks.json"), "{}\n").unwrap();
+    let v = doctor_json(root);
+    let c = check(&v, "scaffold");
+    assert_eq!(c["verdict"], "ok", "{c:#?}");
+    assert!(!c.to_string().contains(".claude"), "{c:#?}");
+}
+
 fn doctor_json(root: &Path) -> serde_json::Value {
     let r = run(root, &["doctor", "--format", "json"]);
     serde_json::from_str(&r.stdout).expect("doctor emits JSON")
