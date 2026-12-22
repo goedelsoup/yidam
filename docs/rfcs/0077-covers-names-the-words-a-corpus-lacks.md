@@ -112,6 +112,11 @@ The record keeps a digest of a query and never its text, and a word from a quest
 that text. Whether an unmatched word should be offered anywhere, and as what, is issue #1909's
 to decide.
 
+**Amended 2026-12-22 (#2135).** A corpus may now opt into keeping the words, with
+`[serve] record_words`. `unmatched` is still a count, and without that key a line still holds
+no word. [RFC-0095](0095-what-was-asked-for-and-is-not-modeled.md) §2 answers the reason given
+here. What a word should be offered *as* is still #1909's to decide.
+
 ## Known limits
 
 - **It is advisory.** A pass says the words are present. It does not say the corpus can answer.

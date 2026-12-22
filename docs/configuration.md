@@ -1033,19 +1033,25 @@ it*:
 {"at":1758758400,"commit":"2bb499a","tool":"retrieve",
  "args_digest":"sha256:9f3a…","outcome":"ok","results":3,
  "node_ids":["concept/a","concept/b","concept/c"],
- "degraded":true,"rejected":false,"ms":12}
+ "degraded":true,"rejected":false,"unmatched":null,
+ "reason":null,"class":null,"relationship":null,"words":null,"ms":12}
 ```
+
+`reason` is the code an answer carried when it held nothing, such as `class-unpopulated`. `class`
+and `relationship` are what that code is about. Each is written only where this corpus has the
+name, so neither can hold a caller's text. [`yidam fit`](cli-reference.md#measuring-the-corpus)
+lists the ones that recur.
 
 `commit` is why a line is evidence. A reading becomes attributable to a corpus state, the way every
 other claim here is. Without it the record says a query came back empty. It cannot say what the
 query was asked of. The value is read live. So a `propose` that reloads the snapshot is followed by
 lines naming what that write produced.
 
-**Never the query text.** The digest and nothing else. Over `--http` a server answers callers it
-cannot authenticate. A plaintext record would be a file of their questions, accumulating in a
-working tree. The digest still answers every question above — *which queries came back empty* is a
-set with counts either way. It answers them identically on both transports, so no
-transport-conditional shape exists for anyone to reason about.
+**Never the query text, unless [`record_words`](#serve-record_words) is set.** The digest and
+nothing else. Over `--http` a server answers callers it cannot authenticate. A plaintext record
+would be a file of their questions, accumulating in a working tree. The digest still answers every
+question above — *which queries came back empty* is a set with counts either way. It answers them
+identically on both transports, so no transport-conditional shape exists for anyone to reason about.
 
 **`node_ids` is closer to the query, and is kept anyway.** It is on `retrieve` lines only, and null
 on every other tool. Two calls that got the same ids asked related things. That is more than a
@@ -1087,6 +1093,37 @@ It carries an identity gate, because the history it writes is the knowledge grap
 declares that the server keeps an operational record of what it was asked. It needs no author,
 because nothing it writes is testimony. Nor is this the `record` in `disclose/record` below. That
 one is a catalog entry's record of a source, judged for disclosure.
+
+### `[serve] record_words`
+
+Whether a line of that record also keeps the words this corpus had no name for. Off by default.
+
+```toml
+[serve]
+record = true
+record_words = true
+```
+
+It keeps two things:
+
+- a word [`covers`](cli-reference.md#asking-whether-the-corpus-has-words-for-a-question) could not
+  place
+- a class or relationship a `query` named that nothing declares
+
+`yidam fit` lists the ones asked for more than once. Without the key, it says how many questions
+there were and not what they named.
+
+**These are callers' words, so read this before setting it.** A name nobody declared can be a
+person's name. Over `--http` a server answers callers it cannot authenticate.
+
+- The question is not kept. Neither is a word that matched, an anchor, or a predicate's value.
+- The words are written to `.yidam/record/calls.jsonl` and nowhere else. That file is gitignored.
+- `yidam record --fold` counts the line and commits none of its words.
+- `yidam fit` prints them, as text and as JSON. Sharing that output shares the words.
+- Deleting the file deletes them.
+
+Without `record = true` there is no line to keep them on, and the server refuses to start.
+[RFC-0095](rfcs/0095-what-was-asked-for-and-is-not-modeled.md) argues the choice.
 
 ### `[corpus] mode` and `generated_by`
 

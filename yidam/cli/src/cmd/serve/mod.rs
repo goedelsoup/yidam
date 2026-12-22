@@ -21,7 +21,7 @@ mod absence;
 pub(crate) mod bound;
 #[cfg(feature = "serve-http")]
 mod bundle;
-mod covers;
+pub(crate) mod covers;
 mod doubt;
 #[cfg(feature = "serve-http")]
 pub(crate) mod http;
@@ -30,6 +30,7 @@ pub(crate) mod oauth;
 mod plugin_skills;
 pub(crate) mod profile;
 mod prompts;
+mod reason;
 pub(crate) mod record;
 mod resources;
 mod sources;

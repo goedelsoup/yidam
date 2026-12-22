@@ -2381,6 +2381,7 @@ serves every other tool. It says `degraded` on the calls where the difference sh
 `.yidam/config.toml` it appends one line per `tools/call` to `.yidam/record/calls.jsonl`. The line
 names the tool, a digest of its arguments, the row count and the latency. It also names whether
 retrieval was degraded, and the corpus commit it answered from. Never the query text.
+`[serve] record_words = true` is the one exception: it keeps the words the corpus had no name for.
 `.yidam/record/` must be gitignored and the server refuses to start until it is. See
 [Configuration](configuration.md#serve-record).
 
@@ -2393,12 +2394,16 @@ gitignored, so a fresh clone or CI runner does not have it.
 A record line also carries `unmatched`. For a `covers` call it counts the question's words that
 matched no corpus name. It is null for every other tool, and it never holds the words.
 
+`reason`, `class` and `relationship` say why an answer held nothing. The first is the code the
+answer carried. The other two are names the corpus has. `--fold` commits all three, with the
+digest of the question. `yidam fit` is what reads them.
+
 ## Measuring the corpus
 
 | Command | What it does |
 |---|---|
 | `bench` | The committed goal set: anchored traversal against flat retrieval. `--budget`, `--scaling`, `--keyword` |
-| `fit` | Where each class and its instances have parted: what is authored and not declared, and declared and not used. `--class` |
+| `fit` | Where each class and its instances have parted: what is authored and not declared, and declared and not used. Then what was asked for and is not modeled. `--class` |
 
 `--scaling` measures the arms that are functions of N, over generated corpora rather than this
 repository's own. It needs no index. The flat arm is constant in N, and is excluded by argument
@@ -2432,6 +2437,30 @@ clone.
 An unused declaration carries the `review` state `graph` reports for it. An `unattested`
 edge nothing authors is one somebody wrote and the corpus never took up. `--class` narrows
 the report to one class, and the totals with it.
+
+**The last section is what was asked for and is not modeled** (RFC-0095). It reads the record
+`[serve] record` keeps, and the counts `yidam record --fold` committed:
+
+| List | A row is |
+|---|---|
+| `words` | A word `covers` could not place, with every form asked |
+| `undeclared` | A class or relationship a query named that the corpus does not have |
+| `gaps` | An absence or rejection code, with the class and relationship it is about |
+| `empty` | One question that keeps coming back empty, for a reason naming no declaration |
+
+A row needs a second call. Rows are ordered by the days from the first call to the last. What
+was wanted for longest comes first. **Each row names its questions**, as a tool and the
+digest the record holds. The text shows three of them and the JSON shows all.
+
+The first two lists hold callers' words. They need
+[`[serve] record_words`](configuration.md#serve-record_words). They are read only on the
+machine that served the calls. Without the key, the section counts the questions it could not
+name.
+
+What the corpus has gained since is counted as *modeled since* and not listed. A corpus that
+keeps no record is told that nothing is known. That is not the same as nothing being asked.
+Calls from an older yidam kept no reason, and are counted apart. The section is left out under
+`--class`, because a word nothing declares belongs to no class.
 
 ## Deriving and maintaining a repository
 

@@ -2586,6 +2586,12 @@ const UNREACHED: &[(&str, &str)] = &[
          `classes[].edges[].cardinality` (RFC-0076)",
     ),
     (
+        "asked.read",
+        "`fit` emits it only over a consumption record, and this fixture serves no calls. A \
+         record here would move `record` and every golden graded against its commit. \
+         `suite/fit.rs` serves one and holds every emitted path to this schema (RFC-0095)",
+    ),
+    (
         "stale_dependencies[]",
         "`index-status` names a dependency only when one is installed, and this fixture \
          installs none. `upgrade_offers.rs` installs one the index does not hold and holds \

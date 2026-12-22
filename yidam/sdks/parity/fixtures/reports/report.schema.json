@@ -3465,6 +3465,394 @@
       },
       "description": "`intersect check` only. Every collation under `.yidam/intersections/`, each as `intersect collate` would report it. Absent where the repository authors none."
     },
+    "asked": {
+      "type": "object",
+      "description": "`fit` only, and absent under `--class` (RFC-0095). What was asked for more than once and is not modeled, read from the consumption record `[serve] record` makes a server keep. A consumer MUST NOT read an absent `read` as a corpus nobody asked: it means nothing was recorded.",
+      "required": [
+        "recording",
+        "recording_words"
+      ],
+      "properties": {
+        "recording": {
+          "type": "boolean",
+          "description": "Whether `.yidam/config.toml` declares `[serve] record = true` now. `read` can be present without it: it is what was kept while the key was set."
+        },
+        "recording_words": {
+          "type": "boolean",
+          "description": "Whether it declares `[serve] record_words = true` now. Without it `words` and `undeclared` stay empty, and `words_not_kept` counts the questions they would have come from."
+        },
+        "read": {
+          "type": "object",
+          "description": "Absent where there is neither a record file on this machine nor a committed fold. In every list, a row needs a second call, and rows are ordered by `days`, then by how many questions, then by `calls`.",
+          "required": [
+            "calls",
+            "calls_here",
+            "words",
+            "undeclared",
+            "gaps",
+            "empty",
+            "asked_once",
+            "modeled_since",
+            "refused",
+            "words_not_kept",
+            "before_reasons",
+            "uncounted"
+          ],
+          "properties": {
+            "calls": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Calls read, from the committed fold and this machine's file together."
+            },
+            "calls_here": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Calls in this machine's file. `words` and `undeclared` are read from these alone, because a fold commits no caller's text."
+            },
+            "first": {
+              "type": "string",
+              "description": "The day of the earliest call, `YYYY-MM-DD`, UTC. Absent where no line carried a time."
+            },
+            "last": {
+              "type": "string",
+              "description": "The day of the latest call. Absent with `first`."
+            },
+            "words": {
+              "type": "array",
+              "description": "Words `covers` could not place and the present corpus still does not hold. The caller's text, so empty unless `[serve] record_words` was set when they were asked.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "word",
+                  "forms",
+                  "calls",
+                  "questions"
+                ],
+                "properties": {
+                  "word": {
+                    "type": "string",
+                    "description": "The form asked most."
+                  },
+                  "forms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Every form asked, sorted, `word` among them. Two forms are one word by the rule `check-diff` groups words with."
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Calls that asked for it, always 2 or more."
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Whole days from the first call to the last: how long it has been asked for. It ends at the last call and not today. Absent where no line carried a time."
+                  },
+                  "first": {
+                    "type": "string",
+                    "description": "The day of the first call, `YYYY-MM-DD`, UTC. Absent with `days`."
+                  },
+                  "last": {
+                    "type": "string",
+                    "description": "The day of the last call. Absent with `days`."
+                  },
+                  "questions": {
+                    "type": "array",
+                    "description": "The questions it came from, most called first. A question is its tool and its digest, because the record never holds the question itself.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "tool",
+                        "digest",
+                        "calls"
+                      ],
+                      "properties": {
+                        "tool": {
+                          "type": "string",
+                          "description": "The MCP tool the question was put to."
+                        },
+                        "digest": {
+                          "type": "string",
+                          "description": "`args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again."
+                        },
+                        "calls": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "first": {
+                          "type": "string",
+                          "description": "The day it was first asked. Absent where its lines carry no time."
+                        },
+                        "last": {
+                          "type": "string",
+                          "description": "The day it was last asked. Absent with `first`."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "undeclared": {
+              "type": "array",
+              "description": "Classes and relationships a query named that the corpus does not have. The caller's text, kept on the same terms as `words`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "calls",
+                  "questions"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "class",
+                      "relationship"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The name the query used."
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Calls that asked for it, always 2 or more."
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Whole days from the first call to the last: how long it has been asked for. It ends at the last call and not today. Absent where no line carried a time."
+                  },
+                  "first": {
+                    "type": "string",
+                    "description": "The day of the first call, `YYYY-MM-DD`, UTC. Absent with `days`."
+                  },
+                  "last": {
+                    "type": "string",
+                    "description": "The day of the last call. Absent with `days`."
+                  },
+                  "questions": {
+                    "type": "array",
+                    "description": "The questions it came from, most called first. A question is its tool and its digest, because the record never holds the question itself.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "tool",
+                        "digest",
+                        "calls"
+                      ],
+                      "properties": {
+                        "tool": {
+                          "type": "string",
+                          "description": "The MCP tool the question was put to."
+                        },
+                        "digest": {
+                          "type": "string",
+                          "description": "`args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again."
+                        },
+                        "calls": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "first": {
+                          "type": "string",
+                          "description": "The day it was first asked. Absent where its lines carry no time."
+                        },
+                        "last": {
+                          "type": "string",
+                          "description": "The day it was last asked. Absent with `first`."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "gaps": {
+              "type": "array",
+              "description": "Why answers held nothing, by reason and by the declaration it is about. A question already named under `undeclared` is not repeated here.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "calls",
+                  "questions"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "description": "The `absence` or `rejected` code the answer carried, from the MCP contract's frozen lists."
+                  },
+                  "class": {
+                    "type": "string",
+                    "description": "The declared class the code is about. Absent where the step was `*`, or where the class is the name the corpus does not have."
+                  },
+                  "relationship": {
+                    "type": "string",
+                    "description": "The declared or authored relationship the code is about. Absent where the code is about a class, or where the name was not one the corpus has."
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Calls that asked for it, always 2 or more."
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Whole days from the first call to the last: how long it has been asked for. It ends at the last call and not today. Absent where no line carried a time."
+                  },
+                  "first": {
+                    "type": "string",
+                    "description": "The day of the first call, `YYYY-MM-DD`, UTC. Absent with `days`."
+                  },
+                  "last": {
+                    "type": "string",
+                    "description": "The day of the last call. Absent with `days`."
+                  },
+                  "questions": {
+                    "type": "array",
+                    "description": "The questions it came from, most called first. A question is its tool and its digest, because the record never holds the question itself.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "tool",
+                        "digest",
+                        "calls"
+                      ],
+                      "properties": {
+                        "tool": {
+                          "type": "string",
+                          "description": "The MCP tool the question was put to."
+                        },
+                        "digest": {
+                          "type": "string",
+                          "description": "`args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again."
+                        },
+                        "calls": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "first": {
+                          "type": "string",
+                          "description": "The day it was first asked. Absent where its lines carry no time."
+                        },
+                        "last": {
+                          "type": "string",
+                          "description": "The day it was last asked. Absent with `first`."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "empty": {
+              "type": "array",
+              "description": "Questions that kept coming back empty for a reason that names no declaration. Each row holds one question.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "calls",
+                  "questions"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "description": "The reason the answer gave. Absent where it gave none, or an older yidam wrote the line."
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Calls that asked for it, always 2 or more."
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Whole days from the first call to the last: how long it has been asked for. It ends at the last call and not today. Absent where no line carried a time."
+                  },
+                  "first": {
+                    "type": "string",
+                    "description": "The day of the first call, `YYYY-MM-DD`, UTC. Absent with `days`."
+                  },
+                  "last": {
+                    "type": "string",
+                    "description": "The day of the last call. Absent with `days`."
+                  },
+                  "questions": {
+                    "type": "array",
+                    "description": "The questions it came from, most called first. A question is its tool and its digest, because the record never holds the question itself.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "tool",
+                        "digest",
+                        "calls"
+                      ],
+                      "properties": {
+                        "tool": {
+                          "type": "string",
+                          "description": "The MCP tool the question was put to."
+                        },
+                        "digest": {
+                          "type": "string",
+                          "description": "`args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again."
+                        },
+                        "calls": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "first": {
+                          "type": "string",
+                          "description": "The day it was first asked. Absent where its lines carry no time."
+                        },
+                        "last": {
+                          "type": "string",
+                          "description": "The day it was last asked. Absent with `first`."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "asked_once": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "What every list would hold if one call were enough, less what it does hold."
+            },
+            "modeled_since": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "What was asked for and the present corpus now has, so is not listed. Only what the corpus can settle is checked, and a row of any other reason stays."
+            },
+            "refused": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Questions refused for how they were written, which no declaration would answer."
+            },
+            "words_not_kept": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Questions in this machine's file that used a name the corpus does not have, whose words were not kept."
+            },
+            "before_reasons": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Calls recorded by a yidam from before a line said why its answer was empty. An empty `query` among them cannot be told from one that answered."
+            },
+            "uncounted": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Empty questions folded by such a yidam, which kept no count of their calls. Whether they recurred is not known."
+            }
+          }
+        }
+      }
+    },
     "corpus_dir": {
       "type": "string",
       "description": "`corpus-index`, `fit`, `graph`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` \u2014 the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`."

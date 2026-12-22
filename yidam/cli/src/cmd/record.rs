@@ -49,7 +49,7 @@ use crate::cmd::serve::record::PATH;
 use crate::report::Format;
 
 pub(crate) mod fold;
-mod tally;
+pub(crate) mod tally;
 
 use tally::{Retrieved, Tally};
 
@@ -250,7 +250,7 @@ fn reach(r: &Retrieved, nodes: &[String]) -> Option<Reach> {
 }
 
 /// `YYYY-MM-DD`, UTC, for a timestamp the writer took from the system clock.
-fn day(unix_seconds: u64) -> String {
+pub(crate) fn day(unix_seconds: u64) -> String {
     let (y, m, d) = crate::dates::civil_from_days((unix_seconds / 86_400) as i64);
     format!("{y:04}-{m:02}-{d:02}")
 }
@@ -515,16 +515,21 @@ fn corpus_ids(root: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
+/// The record file's text, or `None` where there is no file.
+pub(crate) fn text(root: &Path) -> Result<Option<String>> {
+    let path = root.join(PATH);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => anyhow::bail!("reading {} ({e})", path.display()),
+    }
+}
+
 /// `yidam record`: read the consumption record and say what it holds. Never gates.
 pub fn record(root: Option<&Path>, format: Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let declared = crate::config::Config::at(&root).strict()?.serve.record;
-    let path = root.join(PATH);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => Some(text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => anyhow::bail!("reading {} ({e})", path.display()),
-    };
+    let text = text(&root)?;
     let contract = crate::cmd::serve::tools::contract_tools();
     // Only over a record there is: an absent one reports nothing about nodes, and loading
     // the corpus to say so would be the slowest way to print two sentences.

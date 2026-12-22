@@ -77,15 +77,30 @@
 //! is missing stay digests. What would change this argument is a line that names the caller,
 //! and none does.
 //!
-//! # How many words `covers` could not place, and never which
+//! # How many words `covers` could not place
 //!
 //! [`unmatched`] is the one number from a `covers` answer the line keeps (#1906): how many of the
 //! question's content words matched no name in the corpus. Null on every other tool's line and on
-//! a refusal. It is the count and never the words, and that is the argument above applied
-//! again rather than relaxed: the words a corpus has no name for are the most identifying part
-//! of a question, the part a reader could reconstruct it from, so they are exactly what this
-//! record must not hold. A count says *this question reached past the corpus's vocabulary*,
-//! which is the gap signal, and says nothing a digest does not already withhold.
+//! a refusal. A count says *this question reached past the corpus's vocabulary*, which is the
+//! gap signal, and says nothing a digest does not already withhold.
+//!
+//! # Which words, only when the corpus asks for them
+//!
+//! The words a corpus has no name for are the most identifying part of a question, the part a
+//! reader could reconstruct it from. `[serve] record = true` therefore still keeps none of
+//! them. `[serve] record_words = true` is a second declaration, and it adds `words`: what
+//! `covers` could not place, and the class or relationship a query named that this corpus does
+//! not have (#2135). It is off by default and never inferred from the first key, because every
+//! corpus that set the first was told no text would be kept.
+//!
+//! The words stay in this file. The file is gitignored, and the fold counts a line without
+//! copying its words, so no tracked file ever holds one (RFC-0095 §2).
+//!
+//! # Why it held nothing
+//!
+//! `reason`, `class` and `relationship` are kept for every recording corpus, because none of the
+//! three is the caller's text. The code is from a frozen list, and the names are ones the corpus
+//! has. [`super::reason`] holds that check.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -93,6 +108,8 @@ use std::time::Duration;
 
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
+
+use super::reason::Reason;
 
 /// The file every `tools/call` appends one line to, relative to the corpus root.
 ///
@@ -119,6 +136,8 @@ const DIR: &str = ".yidam/record";
 pub(crate) struct Record {
     file: std::fs::File,
     path: PathBuf,
+    /// `[serve] record_words`: whether a line keeps the words the corpus had no name for.
+    words: bool,
     /// Set by the first failed write, so a record that cannot be written degrades to silence
     /// rather than to one line of stderr per tool call.
     ///
@@ -137,7 +156,16 @@ impl Record {
     /// command rather than at the first call, and loading ten thousand nodes first would be the
     /// same refusal, later and more expensively.
     pub(crate) fn open(root: &Path, config: &crate::config::Config) -> Result<Option<Self>> {
-        if !config.strict()?.serve.record {
+        let serve = &config.strict()?.serve;
+        let words = serve.record_words;
+        if !serve.record {
+            if words {
+                bail!(
+                    "`[serve] record_words = true` in {} without `record = true`.\n  The words \
+                     are kept on the lines of the record, so there is nowhere to keep them.",
+                    root.join(".yidam/config.toml").display()
+                );
+            }
             return Ok(None);
         }
         let path = root.join(PATH);
@@ -161,6 +189,7 @@ impl Record {
         Ok(Some(Self {
             file,
             path,
+            words,
             broken: false,
         }))
     }
@@ -176,12 +205,13 @@ impl Record {
         tool: &str,
         args: &Value,
         outcome: &Result<Value, String>,
+        reason: &Reason,
         elapsed: Duration,
     ) {
         if self.broken {
             return;
         }
-        let mut line = entry(commit, tool, args, outcome, elapsed).to_string();
+        let mut line = entry(commit, tool, args, outcome, reason, self.words, elapsed).to_string();
         line.push('\n');
         // One `write_all` of one line, on a handle opened `O_APPEND`, so two concurrent
         // appenders cannot interleave halves of a line. Today they cannot be concurrent at all
@@ -210,6 +240,8 @@ fn entry(
     tool: &str,
     args: &Value,
     outcome: &Result<Value, String>,
+    reason: &Reason,
+    keep_words: bool,
     elapsed: Duration,
 ) -> Value {
     let body = outcome.as_ref().ok();
@@ -236,6 +268,14 @@ fn entry(
         // collapsing it would put a caller's typo and a hole in the corpus in the same bucket,
         // and the empty-result set is the reason this record exists.
         "rejected": body.and_then(|b| b.get("rejected").map(|r| !r.is_null())),
+        // WHY IT HELD NOTHING, as a code this repository froze and a name this corpus has. See
+        // [`super::reason`] for what checks the name.
+        "reason": reason.code,
+        "class": reason.class,
+        "relationship": reason.relationship,
+        // THE CALLER'S OWN WORDS, and null unless the corpus asked for them by name. Null
+        // rather than empty, so a reader can tell *not kept* from *none to keep*.
+        "words": keep_words.then_some(&reason.words),
         "ms": elapsed.as_millis() as u64,
     })
 }
@@ -380,6 +420,52 @@ fn ensure_ignored(root: &Path, dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line whose answer gave no reason, from a corpus that keeps no words.
+    fn entry(
+        commit: &str,
+        tool: &str,
+        args: &Value,
+        outcome: &Result<Value, String>,
+        elapsed: Duration,
+    ) -> Value {
+        super::entry(
+            commit,
+            tool,
+            args,
+            outcome,
+            &Reason::default(),
+            false,
+            elapsed,
+        )
+    }
+
+    /// The caller's words reach the line under the second key alone. Without it they are null,
+    /// which is not an empty list.
+    #[test]
+    fn words_are_kept_only_where_the_corpus_asked() {
+        let reason = Reason {
+            code: Some("unknown-class".to_string()),
+            words: vec!["hospital".to_string()],
+            ..Reason::default()
+        };
+        let line = |keep| {
+            super::entry(
+                "c",
+                "retrieve",
+                &json!({"query": "beds", "class": "hospital"}),
+                &ok(json!({"results": []})),
+                &reason,
+                keep,
+                Duration::ZERO,
+            )
+        };
+        assert_eq!(line(true)["words"], json!(["hospital"]));
+        let without = line(false);
+        assert!(without["words"].is_null(), "{without}");
+        assert!(!without.to_string().contains("hospital"), "{without}");
+        assert_eq!(without["reason"], "unknown-class");
+    }
 
     /// The invariant `open` would otherwise have asserted with an `expect`.
     ///
@@ -636,6 +722,10 @@ mod tests {
             "unmatched",
             "degraded",
             "rejected",
+            "reason",
+            "class",
+            "relationship",
+            "words",
             "ms",
         ];
         for outcome in [ok(json!({"nodes": []})), Err("refused".to_string())] {

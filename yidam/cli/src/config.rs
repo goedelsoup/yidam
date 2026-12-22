@@ -1084,6 +1084,21 @@ pub struct ServeConfig {
     /// ```
     #[serde(default)]
     pub record: bool,
+    /// Whether a line of that record also keeps the words the corpus had no name for (#2135):
+    /// what `covers` could not place, and a class or relationship a query named that the
+    /// corpus does not have.
+    ///
+    /// **A second key and not a wider `record`.** A corpus that set `record` was told no query
+    /// text would be kept. These words are query text, so keeping them takes a declaration of
+    /// its own. They stay in the gitignored file: `yidam record --fold` never copies them.
+    ///
+    /// ```toml
+    /// [serve]
+    /// record = true
+    /// record_words = true
+    /// ```
+    #[serde(default)]
+    pub record_words: bool,
     /// Whether a server started against this corpus answers `search_sources` and
     /// `resolve_source` from its source packs' recorded fixtures, and asks no publisher (#1319).
     ///

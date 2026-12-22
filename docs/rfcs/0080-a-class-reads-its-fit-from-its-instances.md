@@ -360,7 +360,7 @@ whose vendored `GRAPH.md` does not hold the sentence. No rate is normalised by a
 - **`propose`.** Drafting a declaration from a row is #2134.
 - **What was asked for and not modeled.** `covers`, `record` and `query` compare the
   declarations with the questions. That is #2135. This report compares them with the
-  instances.
+  instances. (Since RFC-0095 its last section makes the other comparison.)
 - **A kuten.** No band is proposed. RFC-0028 retired the `classes` bands of `inquiry`, and
   nothing here revives them.
 - **MCP.** No tool. An agent that needs the report runs the command (§Open questions).
