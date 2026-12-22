@@ -1430,6 +1430,37 @@ fn the_codex_server_answers_for_its_own_corpus_from_its_own_pin() {
     assert_eq!(out, "global serve --mcp\n");
 }
 
+/// A `.vscode/mcp.json` with a comment and a trailing comma already has its server, and one that
+/// cannot be read is said to be unreadable (#2574).
+#[test]
+fn migrate_scaffold_reads_vscode_s_mcp_file_as_vscode_does() {
+    const CONFIG: &str = ".vscode/mcp.json";
+    const ASK: [&str; 4] = ["migrate", "scaffold", "--entry", "vscode-mcp"];
+    const OWNER: &str = "{\n  // our servers\n  \"servers\": {\n    \"yidam\": { \"command\": \
+                         \"yidam\", \"args\": [\"serve\", \"--mcp\"] },\n  }\n}\n";
+
+    let c = Corpus::new();
+    with_old_scaffold(&c);
+    std::fs::create_dir_all(c.path().join(".vscode")).unwrap();
+    std::fs::write(c.path().join(CONFIG), OWNER).unwrap();
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-q", "-m", "edit: our servers"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(ok, "{out}");
+    assert!(out.contains(".vscode/mcp.json  already in place"), "{out}");
+    assert_eq!(c.read(CONFIG), OWNER);
+
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-q", "-m", "migrate: scaffold"]);
+    std::fs::write(c.path().join(CONFIG), "{ \"servers\": {").unwrap();
+    c.git(&["commit", "-q", "-am", "edit: half a file"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(!ok, "{out}");
+    assert!(out.contains("is not JSON this can read"), "{out}");
+    assert!(!out.contains("without a `yidam` server"), "{out}");
+    assert!(!c.dirty(), "a refused migration wrote to the tree");
+}
+
 /// An owner's section between two of the template's refuses: wrapping it would hand it to the
 /// re-vendor. hermetic-ch's `CLAUDE.md` has one.
 #[test]

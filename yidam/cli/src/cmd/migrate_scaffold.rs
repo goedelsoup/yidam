@@ -152,8 +152,65 @@ pub(crate) fn gemini_imports_agents(text: &str) -> bool {
 
 /// Whether VS Code's MCP file declares a `yidam` server.
 pub(crate) fn vscode_has_server(text: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(text)
-        .is_ok_and(|v| v.pointer("/servers/yidam").is_some())
+    vscode_config(text).is_ok_and(|v| v.pointer("/servers/yidam").is_some())
+}
+
+/// VS Code's MCP file, read as VS Code reads it: JSON with comments and trailing commas (#2574).
+fn vscode_config(text: &str) -> serde_json::Result<serde_json::Value> {
+    serde_json::from_str(&strict_json(text))
+}
+
+/// `text` without its byte-order mark, comments and trailing commas. Anything else that is not
+/// JSON is left for the parser to refuse.
+fn strict_json(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    // Where in `out` a comma waits to learn whether a `}` or `]` follows it.
+    let mut comma = None;
+    // The last character that was neither space nor comment.
+    let mut last = ' ';
+    while let Some(c) = chars.next() {
+        match c {
+            '/' if chars.peek() == Some(&'/') => {
+                while chars.next_if(|&c| c != '\n').is_some() {}
+                out.push(' ');
+                continue;
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut star = false;
+                let closed = chars.any(|c| std::mem::replace(&mut star, c == '*') && c == '/');
+                // Unclosed, it is not a comment, and the file is not readable.
+                out.push_str(if closed { " " } else { "/*" });
+                continue;
+            }
+            c if c.is_whitespace() => {
+                out.push(c);
+                continue;
+            }
+            '}' | ']' => {
+                if let Some(at) = comma {
+                    out.replace_range(at..=at, " ");
+                }
+            }
+            _ => {}
+        }
+        // `[,]` is not a trailing comma, so one with no value before it stays.
+        comma = (c == ',' && !matches!(last, '{' | '[' | ',')).then_some(out.len());
+        last = c;
+        out.push(c);
+        if c == '"' {
+            let mut escaped = false;
+            for c in chars.by_ref() {
+                out.push(c);
+                if c == '"' && !escaped {
+                    break;
+                }
+                escaped = c == '\\' && !escaped;
+            }
+        }
+    }
+    out
 }
 
 /// `GEMINI.md`, created holding the import; a file with text of its own is not edited.
@@ -171,6 +228,12 @@ fn wrap_gemini(text: &str) -> Planned {
 fn wrap_vscode_mcp(text: &str) -> Planned {
     if text.trim().is_empty() {
         return Ok((VSCODE_MCP_SCAFFOLD.to_string(), vec!["yidam".to_string()]));
+    }
+    if let Err(e) = vscode_config(text) {
+        return Err(format!(
+            "{VSCODE_MCP} is not JSON this can read ({e}), so it cannot tell whether it has a \
+             `yidam` server — fix the file, or add the server under `servers` by hand"
+        ));
     }
     Err(format!(
         "{VSCODE_MCP} exists without a `yidam` server, and this does not edit it — add one \
@@ -1028,6 +1091,38 @@ jobs:
         assert_eq!(wrap_vscode_mcp("\n").unwrap().0, VSCODE_MCP_SCAFFOLD);
         assert!(wrap_gemini("# mine\n").unwrap_err().contains("by hand"));
         assert!(wrap_vscode_mcp("{}").unwrap_err().contains("by hand"));
+    }
+
+    /// VS Code's file is JSON with comments and trailing commas (#2574).
+    #[test]
+    fn vscode_s_mcp_file_is_read_with_comments_and_trailing_commas() {
+        for has in [
+            "{\n  // our servers\n  \"servers\": {\n    \"yidam\": { \"args\": [\"serve\",], },\n  }\n}\n",
+            "\u{feff}{ /* a ** b */ \"servers\": { \"yidam\": {}, /* last */ } }",
+            "{\"servers\": {\"yidam\": {\"url\": \"http://h/*,}\", \"q\": \"\\\"//\"}}} // end",
+        ] {
+            assert!(vscode_has_server(has), "{has}");
+        }
+        // A commented-out server is not one, and the refusal says it is missing.
+        for without in [
+            "{ \"servers\": {\n // \"yidam\": {}\n } }",
+            "{ \"servers\": { /* \"yidam\": {} */ } }",
+        ] {
+            assert!(!vscode_has_server(without), "{without}");
+            let why = wrap_vscode_mcp(without).unwrap_err();
+            assert!(why.contains("without a `yidam` server"), "{why}");
+        }
+        // What VS Code would not read either is said to be unreadable.
+        for broken in [
+            "{ \"servers\": { \"yidam\": {} }",
+            "{ \"servers\": { \"yidam\": {} } } /* open",
+            "{ \"servers\": {,} }",
+            "{ \"servers\": [1,,] }",
+        ] {
+            assert!(!vscode_has_server(broken), "{broken}");
+            let why = wrap_vscode_mcp(broken).unwrap_err();
+            assert!(why.contains("is not JSON this can read"), "{why}");
+        }
     }
 
     /// What both harnesses' session-start commands run: the binary `.yidam/bin` pins.
