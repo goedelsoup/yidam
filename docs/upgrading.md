@@ -30,6 +30,253 @@ is to run the filing task and commit.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
 
+## cli/v0.34.0
+
+### `yidam migrate scaffold` reads comments in `.vscode/mcp.json`
+
+**`--entry vscode-mcp` accepts comments and trailing commas (#2574).** VS Code allows both. A file
+that registers `yidam` now counts as in place. It was refused before, which stopped the migration.
+
+A file that cannot be read is refused with the parse error. The file is never edited.
+
+### `yidam migrate scaffold` can wire Codex's session hooks
+
+**`--entry codex-hooks` writes `.codex/hooks.json` (#2561).** A Codex session is then handed the
+brief, and you are told what each turn moved. See [the hooks](cli-reference.md#the-hooks-hand-a-session-the-loop).
+
+Nothing changes unless you ask for it. To add it:
+
+```bash
+yidam migrate scaffold --entry codex-hooks
+```
+
+A `.codex/hooks.json` of your own is not edited; the command prints what to add. Trust the project
+in Codex, then review the hooks in `/hooks`. Until you do, Codex skips them.
+
+`AGENTS.md` now names both hook files. A re-vendor does not rewrite your copy of that paragraph.
+
+### `yidam migrate scaffold` can register the MCP server for Codex
+
+**`--entry codex-mcp` writes `.codex/config.toml` (#2560).** Codex then starts the server from your
+`.yidam/bin/` pin. See [Codex](mcp-server.md#codex).
+
+Nothing changes unless you ask for it. To add it:
+
+```bash
+yidam migrate scaffold --entry codex-mcp
+```
+
+A `.codex/config.toml` of your own is not edited; the command prints the table to add. Trust the
+project in Codex before you expect the server.
+
+If you copied the old snippet with `command = "yidam"`, it skips the pin. `yidam doctor` now warns
+about it. The server's startup banner also names the binary it runs.
+
+### The yidam plugin installs into ChatGPT and Codex
+
+**`yidam/plugin/` is now a Codex plugin too (#2559).** It carries the same skills and MCP
+server, from a marketplace at the repository root. See [the plugin's README][codex-plugin].
+
+Nothing changes unless you install it. It runs `YIDAM_BIN` or `yidam` on `PATH`, never a
+binary from the folder you open, and wires no hook.
+
+[codex-plugin]: https://github.com/goedelsoup/yidam/blob/main/yidam/plugin/README.md#chatgpt-and-codex
+
+### `yidam migrate scaffold` can wire Antigravity's session-start hook
+
+**`--entry antigravity-hooks` writes `.agents/hooks.json` (#2554).** A new Antigravity
+conversation is then handed the brief. See [the hooks](cli-reference.md#the-hooks-hand-a-session-the-loop).
+
+Nothing changes unless you ask for it. To add it:
+
+```bash
+yidam migrate scaffold --entry antigravity-hooks
+```
+
+A `.agents/hooks.json` of your own is not edited; the command prints what to add. Antigravity runs
+hooks only once you trust the folder. Pin a release that takes `--harness` in `.yidam/bin`. An
+older binary there makes the hook answer `{}`, and the session gets no brief.
+
+### The yidam plugin installs into Antigravity
+
+**`yidam/plugin/` is now an Antigravity plugin too (#2553).** It carries the same skills and MCP
+server, and hands a new conversation the brief. See [the plugin's README][antigravity-plugin].
+
+Nothing changes unless you install it. It runs `YIDAM_BIN` or `yidam` on `PATH`. It never runs
+a binary from the folder you open. A repository with its own Antigravity hook keeps it, and gets
+one brief.
+
+[antigravity-plugin]: https://github.com/goedelsoup/yidam/blob/main/yidam/plugin/README.md#antigravity
+
+### `doctor` reports a migration that stopped partway
+
+**`yidam doctor` has a `migration` check (#2550).** It fails on a record in `.yidam/migrations/`
+that is marked `unfinished: true`, or that does not parse. The remedy says how to undo the run.
+
+`yidam migrate` already refuses beside such a record. A CI job that runs `doctor` now fails there
+too. Do nothing where every migration finished.
+
+### `yidam hook` answers Antigravity as well as Claude Code
+
+**`yidam hook` takes `--harness antigravity` (#2231).** `session-start` then prints the brief in
+the JSON form Antigravity reads. `stop` prints `{}` there, and the next session's brief reports
+what moved. See [the hooks](cli-reference.md#the-hooks-hand-a-session-the-loop).
+
+Do nothing for Claude Code. The command in `.claude/settings.json` needs no flag, and its output is
+the same. For Antigravity, `yidam migrate scaffold --entry antigravity-hooks` writes one.
+
+A hook no longer reads a corpus above the git repository it was started for. A repository checked
+out inside a corpus, and not one itself, now gets no brief.
+
+### The server now owns the plugin launcher's checks
+
+`yidam serve --mcp` refuses a directory that is not a corpus. Its refusal names `YIDAM_ROOT` when that variable chose the directory. The server also reads `YIDAM_SERVE_TOOLS` as `--tools`, so every MCP client can limit the served tools. The plugin's `serve.sh` finds the binary and still passes that variable as `--tools`. A client that starts the server in a non-corpus project now sees the refusal from the server. Disable the server for that project, or remove it from the client's configuration there.
+
+### `yidam fit` says what was asked for and is not modeled
+
+**`yidam fit` ends with a new section, read from the record `[serve] record` keeps (#2135, RFC-0095).**
+It lists what callers asked for more than once and did not find.
+Each row names its questions, by tool and digest.
+A corpus that keeps no record is told that nothing is known.
+[`fit`](cli-reference.md#measuring-the-corpus) describes the four lists.
+
+**If your corpus sets `[serve] record`, each line now also says why an answer was empty.**
+The new keys are `reason`, `class`, `relationship` and `words`.
+A reader that rejects unknown keys must accept them.
+`class` and `relationship` only ever hold names your corpus already has.
+`words` stays null unless you set the key below.
+
+**Your next `yidam record --fold` commits more than the last one did.**
+`.yidam/consumption.json` gains those reasons, with keyed digests of the questions behind them.
+It never holds a caller's words.
+
+**Committed question digests are now keyed (#2552).**
+A plain digest let anyone with the repository check a guessed question.
+The first fold makes a secret at `.yidam/record/question.key`.
+Keep that file: without it, a repeat question gets a new id and a new count.
+Delete `calls.jsonl` if you need the space, and not the whole directory.
+The same question served from two machines counts as two, unless you copy the secret.
+Your next fold also keys the plain digests an older one committed.
+Plain digests already in your git history stay there.
+[The question secret](configuration.md#the-question-secret) has the details.
+
+**Upgrade every machine that folds or runs `yidam record`.**
+An older binary refuses `.yidam/consumption.json` once this release has counted a call into it.
+Before that, an older binary that folds still commits plain digests.
+
+**`[serve] record_words = true` keeps the words your corpus had no name for.**
+It is off by default, because those words are your callers' own.
+They stay in the gitignored `.yidam/record/calls.jsonl`.
+[`record_words`](configuration.md#serve-record_words) says what is kept before you turn it on.
+An older binary refuses a `config.toml` that holds this key.
+
+### `propose` can draft a change to a class
+
+**`yidam propose` now drafts `revise:` commits that add a declaration to a class (#2134, RFC-0096).**
+It drafts a relationship to declare, a set to close with `values:`, or `edge_policy: characteristic`.
+It does so only under a new key, [`[propose] revise_class_after`](configuration.md#propose-revise_class_after).
+
+**What changes for you: nothing is drafted until you declare the key.**
+`yidam fit` prints one new list, of sets a description holds and `values:` does not.
+A consumer of `propose` JSON sees two new fields, `withheld` and `revise_class_after`.
+Its `verb` can now be `revise`.
+The MCP contract is 0.62.0.
+
+**To decline a draft, name it under `declines:` in a decision record.**
+`propose` does not draft it again, and lists it with that record.
+
+**Declare the key only once every reader has this release.**
+An older binary refuses a `config.toml` that holds a key it does not know.
+
+The Claude Code plugin gains a skill, `revising-a-class`, that runs the whole dialogue.
+
+**`propose` no longer drops a finding when two of its commits touch one file.**
+Each commit was drafted from the file on disk, so the later one took the earlier one's record out.
+Now each starts from what the commit before it left.
+This affects any corpus where two checks gate on one node, with or without the new key.
+**If you merged such a branch, run `yidam propose` again:** it drafts whatever is still failing and unrecorded.
+
+### `migrate` moves a property or an edge to another class
+
+**`yidam migrate move-property` and `yidam migrate move-edge` (#2133).** Each moves the
+declaration. Each value or link then goes to the instance of the new class its owner is linked with.
+
+```sh
+yidam migrate --dry-run move-property scene lineage band --assign birmingham=napalm-death
+```
+
+An owner linked with none, or with several, is refused until `--assign` names one. `--keep` leaves
+those values and the declaration where they were, and lists the values.
+
+### `migrate` promotes a list to a class, and names a decision
+
+**`yidam migrate promote` (#2133).** It turns each entry of a list property into a node. The
+list then goes from every instance and from the class. Each new node links back to its owner.
+
+```sh
+yidam migrate --dry-run promote model parameters parameter --name-from symbol --cites source
+```
+
+An entry with nothing to be named by is refused, with its line.
+[RFC-0093](rfcs/0093-a-restructuring-is-one-command.md) has the argument.
+
+**Every class change now writes a decision record too.** This covers `class`, `property`,
+`retype`, `value` and `edge` as well. Without `--decision`, a draft appears in
+`.yidam/decisions/`. Its rationale is marked `[open]`, and it is yours to write.
+
+- **If you have written the decision**, pass its id: `yidam migrate --decision <id> class …`.
+- **If a script commits `.yidam/corpus/` and `.yidam/migrations/` by path**, add
+  `.yidam/decisions/`.
+
+### `migrate` removes a property or an edge
+
+**`yidam migrate remove-property` and `yidam migrate remove-edge` (#2133).** Each deletes the
+declaration, and every value or link under it.
+
+```sh
+yidam migrate --dry-run remove-property criterion decidable
+```
+
+The dry run prints what it would delete. The migration record keeps its
+source text under `removed:`.
+
+**No `migrate` record is written over.** A second run of one migration writes its own record and
+decision, ending `-2`.
+
+**`migrate` refuses to run after one that stopped partway.** The refusal names the record marked
+`unfinished: true` and says how to undo it. A record in `.yidam/migrations/` that does not parse is
+refused too: repair it, or restore it from git.
+
+### `migrate` splits, merges and retires a class
+
+**`yidam migrate split`, `yidam migrate merge` and `yidam migrate retire` (#2133).** An instance that
+changes class moves to its new directory, keeps its age, and every link to it is respelled.
+
+```sh
+yidam migrate --dry-run split reach canyon lower-canyon
+yidam migrate --dry-run merge canyon reach
+yidam migrate --dry-run retire canyon
+```
+
+A merge or a retire keeps the source text of each deleted declaration in the migration record,
+under `removed:`.
+
+### `due` gains a tenth clock, for an ontology nobody has reviewed
+
+**`yidam due` now reads an `ontology` clock, declared as `[due] ontology_after` (#2132, RFC-0094).**
+It counts the corpus commits since the last recorded review of the ontology.
+A decision record marked `reviews: ontology` is that review, whether or not a class changed.
+Editing a class file does not discharge the clock.
+[`ontology_after`](configuration.md#due-ontology_after) has the rules.
+
+**What changes for you: one more row, and nothing is owed until you declare the key.**
+The new row reads `undeclared`, and `due` counts one more clock with no interval.
+A consumer that counted the clocks in `due` or `cycle` JSON now sees ten.
+`yidam cluster admit` never admits a run on this clock, because no run reviews an ontology.
+
+**Declare the key only once every reader has this release.**
+An older binary refuses a `config.toml` that holds a key it does not know.
+
 ## cli/v0.33.0
 
 ### Three old environment variable names are no longer read
