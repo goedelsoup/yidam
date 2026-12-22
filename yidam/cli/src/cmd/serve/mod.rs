@@ -864,6 +864,14 @@ fn banner(state: &ServerState) {
         state.skills.len(),
         state.decisions.len(),
     );
+    // Which binary answers, since a client's PATH need not be the one that was meant (#2560).
+    let build = crate::report::YidamBlock::current();
+    eprintln!(
+        "binary: yidam {} ({}) at {}",
+        build.version,
+        build.commit,
+        std::env::current_exe().map_or_else(|_| "unknown".into(), |p| p.display().to_string())
+    );
     match &state.retrieval {
         #[cfg(feature = "vector-read")]
         Retrieval::Vector(idx) => eprintln!(
