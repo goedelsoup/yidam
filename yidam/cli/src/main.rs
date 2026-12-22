@@ -236,6 +236,8 @@ enum Command {
     /// editing it puts every instance in violation until each is fixed by hand. These
     /// subcommands do both halves together and write a record of what they touched.
     ///
+    /// A class change also names a decision record: the one `--decision` gives, or a draft.
+    ///
     /// `references` is the one that migrates data rather than the ontology over it, and it
     /// belongs here for the same reason: one mechanical rewrite across hundreds of files,
     /// under one commit subject, with a record of what it refused.
