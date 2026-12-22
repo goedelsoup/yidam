@@ -42,6 +42,17 @@
 //! declares `hooks` is refused, saying what to add: merging into an owner's own hooks is a
 //! judgment this does not make. An absent file is created holding only the hooks.
 
+//!
+//! # Other harnesses' entry points (#2232)
+//!
+//! Codex, Cursor and Copilot read `AGENTS.md` themselves. Gemini CLI reads `GEMINI.md` unless
+//! its `context.fileName` is set, and VS Code reads MCP servers from `.vscode/mcp.json`. Each
+//! is **asked for** with `--entry`, and nothing here writes one unasked: a repository that
+//! never names one sees the same plan it saw before. `GEMINI.md` is one line, `@AGENTS.md`,
+//! which Gemini CLI's memory import resolves, so `AGENTS.md` stays the one copy and a re-vendor
+//! has nothing to update in it. A file the owner already wrote is refused with what to add, as
+//! `hooks` is: this does not edit an owner's own.
+
 use std::path::Path;
 
 use super::migrate::{file_eol, settle_ends, MigrateReport};
@@ -53,8 +64,84 @@ pub(crate) const CI: &str = ".github/workflows/ci.yml";
 /// The agent instructions, relative to the repository root.
 pub(crate) const CLAUDE: &str = ".claude/CLAUDE.md";
 
+/// The directory whose presence says Claude Code is the harness here.
+pub(crate) const HARNESS_DIR: &str = ".claude";
+
 /// The Claude Code settings, relative to the repository root.
 pub(crate) const SETTINGS: &str = ".claude/settings.json";
+
+/// Gemini CLI's entry point, relative to the repository root.
+pub(crate) const GEMINI: &str = "GEMINI.md";
+
+/// The MCP servers VS Code reads, relative to the repository root.
+pub(crate) const VSCODE_MCP: &str = ".vscode/mcp.json";
+
+/// An optional entry point `yidam migrate scaffold --entry <name>` writes.
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    /// `GEMINI.md`, importing `AGENTS.md`, for Gemini CLI
+    Gemini,
+    /// `.vscode/mcp.json`, registering `yidam serve --mcp`, for VS Code
+    VscodeMcp,
+}
+
+impl Entry {
+    /// The file this writes.
+    fn rel(self) -> &'static str {
+        match self {
+            Self::Gemini => GEMINI,
+            Self::VscodeMcp => VSCODE_MCP,
+        }
+    }
+}
+
+/// The text of `GEMINI.md`: an import of `AGENTS.md`, and the scaffold's copy is this.
+pub(crate) const GEMINI_SCAFFOLD: &str = "@AGENTS.md\n";
+
+/// The text of `.vscode/mcp.json`; the scaffold's copy is this.
+pub(crate) const VSCODE_MCP_SCAFFOLD: &str = "{
+  \"servers\": {
+    \"yidam\": {
+      \"type\": \"stdio\",
+      \"command\": \"yidam\",
+      \"args\": [\"serve\", \"--mcp\"]
+    }
+  }
+}
+";
+
+/// Whether `GEMINI.md` imports `AGENTS.md`, on a line of its own.
+pub(crate) fn gemini_imports_agents(text: &str) -> bool {
+    text.lines().any(|l| l.trim() == "@AGENTS.md")
+}
+
+/// Whether VS Code's MCP file declares a `yidam` server.
+pub(crate) fn vscode_has_server(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text)
+        .is_ok_and(|v| v.pointer("/servers/yidam").is_some())
+}
+
+/// `GEMINI.md`, created holding the import; a file with text of its own is not edited.
+fn wrap_gemini(text: &str) -> Planned {
+    if text.trim().is_empty() {
+        return Ok((GEMINI_SCAFFOLD.to_string(), vec!["@AGENTS.md".to_string()]));
+    }
+    Err(format!(
+        "{GEMINI} has text of its own, and this does not edit it — add a line `@AGENTS.md` \
+         to it by hand"
+    ))
+}
+
+/// `.vscode/mcp.json`, created holding the server; a file with servers of its own is not edited.
+fn wrap_vscode_mcp(text: &str) -> Planned {
+    if text.trim().is_empty() {
+        return Ok((VSCODE_MCP_SCAFFOLD.to_string(), vec!["yidam".to_string()]));
+    }
+    Err(format!(
+        "{VSCODE_MCP} exists without a `yidam` server, and this does not edit it — add one \
+         under `servers` by hand"
+    ))
+}
 
 /// The `timeout` the scaffold gives each hook, in seconds. The literals in [`HOOKS`] and in
 /// `sadhana/root/claude-settings.json` repeat it, and a test holds all three equal.
@@ -481,6 +568,40 @@ const KINDS: [Kind; 3] = [
     },
 ];
 
+/// The optional files, by the entry that asks for each.
+const OPTIONAL: [(Entry, Kind); 2] = [
+    (
+        Entry::Gemini,
+        Kind {
+            rel: GEMINI,
+            has: gemini_imports_agents,
+            template: |_| true,
+            wrap: wrap_gemini,
+            create: true,
+        },
+    ),
+    (
+        Entry::VscodeMcp,
+        Kind {
+            rel: VSCODE_MCP,
+            has: vscode_has_server,
+            template: |_| true,
+            wrap: wrap_vscode_mcp,
+            create: true,
+        },
+    ),
+];
+
+/// Every kind this run reads: the three always, and the optional ones asked for.
+fn kinds(entries: &[Entry]) -> impl Iterator<Item = &'static Kind> + '_ {
+    KINDS.iter().chain(
+        OPTIONAL
+            .iter()
+            .filter(move |(e, _)| entries.contains(e))
+            .map(|(_, k)| k),
+    )
+}
+
 /// Read one file and plan its region. `None` for a file there is nothing to write to.
 fn plan_file(root: &Path, kind: &Kind) -> (ScaffoldFile, Option<Planned>) {
     let Kind {
@@ -521,9 +642,9 @@ fn plan_file(root: &Path, kind: &Kind) -> (ScaffoldFile, Option<Planned>) {
 }
 
 /// Plan it. Every refusal goes in `blocked`.
-pub(crate) fn plan(root: &Path, report: &mut MigrateReport) {
+pub(crate) fn plan(root: &Path, entries: &[Entry], report: &mut MigrateReport) {
     let mut files = vec![];
-    for kind in &KINDS {
+    for kind in kinds(entries) {
         let (f, planned) = plan_file(root, kind);
         if let Some(Err(why)) = planned {
             report.blocked.push(why);
@@ -535,7 +656,11 @@ pub(crate) fn plan(root: &Path, report: &mut MigrateReport) {
 
 /// Write it. Re-plans each file, for the reason `migrate routes` re-locates its list: the plan
 /// and the apply are two reads of the same file.
-pub(crate) fn apply(root: &Path, report: &MigrateReport) -> anyhow::Result<Vec<String>> {
+pub(crate) fn apply(
+    root: &Path,
+    entries: &[Entry],
+    report: &MigrateReport,
+) -> anyhow::Result<Vec<String>> {
     let mut written = vec![];
     for Kind {
         rel,
@@ -543,7 +668,7 @@ pub(crate) fn apply(root: &Path, report: &MigrateReport) -> anyhow::Result<Vec<S
         wrap,
         create,
         ..
-    } in &KINDS
+    } in kinds(entries)
     {
         let planned = report
             .scaffold
@@ -573,10 +698,15 @@ pub(crate) fn apply(root: &Path, report: &MigrateReport) -> anyhow::Result<Vec<S
 }
 
 /// One line, for the report once planned.
-pub(crate) fn summary(_report: &MigrateReport) -> String {
-    "ci.yml and CLAUDE.md regions a re-vendor updates, and the loop's hooks in \
-     .claude/settings.json"
-        .to_string()
+pub(crate) fn summary(entries: &[Entry]) -> String {
+    let mut out = "ci.yml and CLAUDE.md regions a re-vendor updates, and the loop's hooks in \
+                   .claude/settings.json"
+        .to_string();
+    for e in entries {
+        out.push_str(", and ");
+        out.push_str(e.rel());
+    }
+    out
 }
 
 #[cfg(test)]
@@ -680,6 +810,66 @@ jobs:
         // Half installed is not installed: a session briefed and never recorded, or the reverse.
         let start_only = settings_scaffold().replace("hook stop", "hook other");
         assert!(!settings_has_hooks(&start_only));
+    }
+
+    /// The two optional entry points are the scaffold's files, byte for byte, and each is
+    /// recognised as installed.
+    #[test]
+    fn the_entry_points_are_the_scaffolds_files() {
+        assert!(gemini_imports_agents(GEMINI_SCAFFOLD));
+        assert!(vscode_has_server(VSCODE_MCP_SCAFFOLD));
+        assert!(!gemini_imports_agents("# mine\n"));
+        assert!(!vscode_has_server("{\"servers\": {}}"));
+    }
+
+    /// An entry point is created from nothing and never merged into an owner's file.
+    #[test]
+    fn an_entry_point_is_created_and_an_owners_file_is_refused() {
+        assert_eq!(wrap_gemini("").unwrap().0, GEMINI_SCAFFOLD);
+        assert_eq!(wrap_vscode_mcp("\n").unwrap().0, VSCODE_MCP_SCAFFOLD);
+        assert!(wrap_gemini("# mine\n").unwrap_err().contains("by hand"));
+        assert!(wrap_vscode_mcp("{}").unwrap_err().contains("by hand"));
+    }
+
+    /// Nothing optional is planned, or written, unless asked for: a repository that names no
+    /// `--entry` sees the three files it always saw.
+    #[test]
+    fn no_entry_means_no_entry_point() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut report = MigrateReport::new(
+            tmp.path(),
+            tmp.path(),
+            &crate::cmd::migrate::Operation::Scaffold { entries: vec![] },
+        );
+        plan(tmp.path(), &[], &mut report);
+        let files: Vec<_> = report
+            .scaffold
+            .unwrap()
+            .files
+            .into_iter()
+            .map(|f| f.file)
+            .collect();
+        assert_eq!(files, [CI, CLAUDE, SETTINGS]);
+
+        let mut report = MigrateReport::new(
+            tmp.path(),
+            tmp.path(),
+            &crate::cmd::migrate::Operation::Scaffold { entries: vec![] },
+        );
+        plan(tmp.path(), &[Entry::Gemini, Entry::VscodeMcp], &mut report);
+        let sc = report.scaffold.as_ref().unwrap();
+        assert!(sc.files.iter().any(|f| f.file == GEMINI && f.to_write()));
+        assert!(sc
+            .files
+            .iter()
+            .any(|f| f.file == VSCODE_MCP && f.to_write()));
+        let written = apply(tmp.path(), &[Entry::Gemini, Entry::VscodeMcp], &report).unwrap();
+        assert!(written.contains(&GEMINI.to_string()), "{written:?}");
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join(GEMINI)).unwrap(),
+            GEMINI_SCAFFOLD
+        );
+        assert!(tmp.path().join(VSCODE_MCP).is_file());
     }
 
     #[test]

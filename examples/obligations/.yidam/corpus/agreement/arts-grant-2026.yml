@@ -1,0 +1,15 @@
+class: agreement
+label: Arts grant, 2026
+description: |
+  The funder's grant for the 2026 programme, 1 January to 31 December 2026. [verified]
+properties:
+  effective: 2026-01-01
+  expires: 2027-01-01
+  claim_tag: verified
+links:
+  - target: ../agreement.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/arts-grant-2026.md
+    relationship: sourced-from
+  - target: ../party/calder-county-arts-board.yml
+    relationship: with

@@ -1,0 +1,15 @@
+class: obligation
+label: Interim report to the arts board
+description: |
+  Falls due on the date the clause names. [verified]
+properties:
+  due: 2026-09-30
+  clause:
+    - of: arts-grant-2026
+      span: "no later than 30 September 2026"
+  claim_tag: verified
+links:
+  - target: ../obligation.ont.yml
+    relationship: instance-of
+  - target: ../agreement/arts-grant-2026.yml
+    relationship: arises-under

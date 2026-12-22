@@ -584,6 +584,15 @@ It needs Docker, and builds the image from the checkout. The script is
 [run.sh](../yidam/cluster/e2e/run.sh). It runs under bash 3.2, the one macOS ships, as well as
 under bash 5.
 
+The work dir is made under `$TMPDIR`. Right after it is made, the script checks that a bind mount of
+the dir shows its files. On macOS, `$TMPDIR` is under `/var/folders`. Rancher Desktop and colima
+may not share that path into their VM. The mount is then empty, so the check stops and names
+`TMPDIR` as the cause (#2199). It does not wait for a later "not a yidam repository".
+
+To run on such a host, point `TMPDIR` at a path the Docker host shares, such as one under `$HOME`.
+Create the directory first: `TMPDIR=$HOME/.cache/yidam-e2e-tmp mise run cluster-e2e`. With `TMPDIR`
+unset, as on Linux, the dir is `/tmp`, and nothing changes there.
+
 It applies the overlay in a namespace that enforces `restricted`. The git server's hook posts
 each push to the `EventSource`. Then it reads the remote and the runs, never a log:
 

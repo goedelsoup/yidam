@@ -120,6 +120,32 @@ for tool in $tools; do
   command -v "$tool" >/dev/null || die "$tool is not on PATH"
 done
 
+# A bind mount of $WORK must show the files the script writes there (#2199). On macOS, $TMPDIR is
+# under /var/folders, which Rancher Desktop and colima may not share into their VM: the mount then
+# appears and is empty, and the run fails later with "not a yidam repository". The probe image is
+# the one git-server's Dockerfile builds from, so the check pulls nothing the run would not.
+PROBE_IMAGE=alpine:3.22
+probe_name=".bind-probe.$$"
+printf 'probe\n' >"$WORK/$probe_name"
+if ! docker info >/dev/null 2>&1; then
+  rm -rf "$WORK"
+  die "Docker is not running: start the Docker host, then run again"
+fi
+# The container prints "found" when the mount shows the marker. Its own exit status is 0 either
+# way, so a non-zero status from docker run means docker itself failed, not an empty mount.
+probe_rc=0
+probe_seen=$(docker run --rm -v "$WORK:/yidam-e2e-probe:ro" "$PROBE_IMAGE" \
+  sh -c 'if test -f "$1"; then echo found; fi' sh "/yidam-e2e-probe/$probe_name") || probe_rc=$?
+rm -f "$WORK/$probe_name"
+if [ "$probe_rc" -ne 0 ]; then
+  rm -rf "$WORK"
+  die "the bind-mount check could not run $PROBE_IMAGE (docker run exited $probe_rc, see above)"
+fi
+if [ "$probe_seen" != found ]; then
+  rm -rf "$WORK"
+  die "the Docker VM cannot see $WORK: a bind mount of it is empty. Its parent is TMPDIR (${TMPDIR:-unset}), which the Docker host does not share. Set TMPDIR to a shared path, for example: mkdir -p \"\$HOME/.cache/yidam-e2e-tmp\" && TMPDIR=\"\$HOME/.cache/yidam-e2e-tmp\" mise run cluster-e2e"
+fi
+
 # ── teardown ──────────────────────────────────────────────────────────────────
 
 diagnose() {
