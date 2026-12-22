@@ -59,8 +59,8 @@ release](https://github.com/goedelsoup/yidam/releases) . Drag it onto Claude Des
 Extensions pane, or use a shell:
 
 ```sh
-open yidam-0.33.0-aarch64-apple-darwin.mcpb    # Apple silicon
-open yidam-0.33.0-x86_64-apple-darwin.mcpb     # Intel
+open yidam-0.34.0-aarch64-apple-darwin.mcpb    # Apple silicon
+open yidam-0.34.0-x86_64-apple-darwin.mcpb     # Intel
 ```
 
 An `.mcpb` is a zip holding a manifest and the `yidam` binary. The bundle installs nothing onto
@@ -74,7 +74,7 @@ the corpus has an index (§1). On an Intel Mac that also needs `brew install onn
 Without it, `retrieve` over an index answers with an error that says so. It is also **macOS only**. Claude Desktop runs on macOS and Windows, and this repository cross-compiles no Windows
 target. A Linux user wants one of the routes below.
 
-The version is the CLI's own: `yidam-0.33.0-…` carries `yidam 0.33.0`. A bundle installed six
+The version is the CLI's own: `yidam-0.34.0-…` carries `yidam 0.34.0`. A bundle installed six
 months ago runs a binary these docs may no longer describe. Reinstalling is dragging a newer
 file onto the same pane.
 
@@ -128,7 +128,7 @@ corpus root by default.
 
 **A project can be served fewer tools.** Set `YIDAM_SERVE_TOOLS` for it, such as
 `retrieve,get_node,open_questions`. The launcher passes it as [`--tools`](#serving-fewer-tools).
-The server reads it too, from the release after cli/v0.33.0. A binary of either age serves the short list.
+The server reads it too, from cli/v0.34.0 on. A binary of either age serves the short list.
 
 **It refuses to serve a directory that is not a corpus.** A plugin is installed once, and
 Claude Code starts its servers in every project you open. `serve` refuses a directory with no
