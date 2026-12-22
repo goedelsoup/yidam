@@ -65,6 +65,7 @@ pub(crate) const SKILLS: &[(&str, &str)] = &[
 ];
 
 /// The skill the server leaves out, and why: see the module header.
+#[cfg(test)]
 pub(crate) const NOT_SERVED: &[&str] = &["starting-a-corpus"];
 
 #[cfg(test)]
