@@ -119,7 +119,7 @@ Hydropeaking — concept/hydropeaking.yml
   ←- exhibits Tailwater reach  (reach/tailwater.yml)
 ```
 
-It floods both ways: the right first move when you do not know what surrounds a node. Depth
+It floods both ways: a first move when you do not know what surrounds a node. Depth
 grows fast: on a small corpus, depth 2 is most of it. Once you know which relationship you mean,
 `--in`, `--out` and `--rel` restrict every hop. `--in --rel supported-by --depth 5` is what rests
 on a node.
