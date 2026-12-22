@@ -11,8 +11,13 @@
 # a client configured by hand gets it too:
 #
 #   - which corpus is served: `YIDAM_ROOT`, else the project's git toplevel, and the
-#     refusal when neither holds a `.yidam/`, naming the variable where it was the cause;
-#   - `YIDAM_SERVE_TOOLS`, read by the server as `--tools` (#2442).
+#     refusal when neither holds a `.yidam/`, naming the variable where it was the cause.
+#
+# `YIDAM_SERVE_TOOLS` is still turned into `--tools` here (#2442). The server reads the variable
+# too since #2230, but the marketplace installs this script from `main` while the newest
+# released binary does not read it: a person who set it to narrow the tools would be served
+# every one, with no message. The flag is the one both binaries understand, and where the new
+# one reads both it takes the flag, so passing it is the same answer on either.
 #
 # What stays is what needs a path the binary cannot give itself: `YIDAM_BIN`, and the local
 # build in `.local/bin/` of the project the session opened. That build belongs to the
@@ -47,4 +52,11 @@ else
     fi
 fi
 
+# A non-empty `YIDAM_SERVE_TOOLS` narrows what this session is served. A client is sent every
+# tool definition with every request, so a project that only consults a corpus pays on each one
+# for the authoring tools it never calls. It is the session's choice, not the corpus's:
+# `[serve] tools` would narrow every project a shared corpus serves. Empty is unset.
+if [ -n "${YIDAM_SERVE_TOOLS:-}" ]; then
+    exec "$bin" serve --mcp --tools "$YIDAM_SERVE_TOOLS" "$@"
+fi
 exec "$bin" serve --mcp "$@"

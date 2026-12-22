@@ -98,8 +98,8 @@ of `bootstrap.md` and does not try to be one: it asks the three ontology questio
 to the dialogue for the growing. The reason it exists is #950 — the plugin could serve a corpus and could not
 cause one to exist, and the refusal it left a reader holding named two commands that only work
 from inside a template checkout. `claude_plugin.rs` holds both halves: every skill's
-description has to say which of the two states it fires in, and the launcher's refusal has to
-name a skill rather than a command that needs a checkout.
+description has to say which of the two states it fires in. The server's refusal names `yidam
+init`, not a command that needs a checkout.
 
 ## What it does not carry
 
@@ -116,16 +116,18 @@ started it. The launcher is left with the binary: `YIDAM_BIN`, `PATH`, and a loc
 which is the project's, not the shared corpus's. The rest of the environment passes through `exec`
 unchanged, `FASTEMBED_CACHE_DIR` and the `HF_*` variables included.
 
-**Only the tools a project calls.** A non-empty `YIDAM_SERVE_TOOLS` is read by `serve --mcp` as
-`--tools`, so a project that only consults a shared corpus can be served
+**Only the tools a project calls.** A non-empty `YIDAM_SERVE_TOOLS` reaches `serve --mcp` as
+`--tools`: the launcher passes it, because the newest released binary does not read the variable
+itself, and a newer binary reads it too and lets the flag win. So a project that only consults a shared corpus can be served
 `retrieve,get_node,open_questions` and not the authoring tools (#2442). Every tool definition is
 sent with every request, so the ones a session never calls are paid for on each one.
 
 A directory with no `.yidam/` is refused by `serve` (#549), not the launcher. A plugin is installed
 once and Claude Code starts its servers in every project, so that is the ordinary case. Checking in
 the server is what lets every client hear it, at the price of starting a 50 MB binary in each
-non-corpus project to be told no. The refusal names the repair, which works from any directory: `yidam
-init`, and the `starting-a-corpus` skill.
+non-corpus project to be told no. The refusal names the repair that works from any directory,
+`yidam init`. It does not name the `starting-a-corpus` skill, which is for deciding the classes
+first; ask the agent to make the project a yidam corpus.
 
 ## Releasing
 

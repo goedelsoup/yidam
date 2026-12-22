@@ -966,13 +966,23 @@ fn banner(state: &ServerState) {
 /// a client's log rather than a terminal. The refusal says which directory the process was in,
 /// and that the way out may be to stop starting the server there. The Claude Code plugin's
 /// launcher used to say this in its own terms; every client gets it from here now.
+///
+/// **The refusal is asked for here, not left to `ServerState::load`.** `resolve_root` refuses a
+/// *named* root with no `.yidam/`, but with nothing named it answers the git toplevel or the
+/// working directory and says nothing. The ordinary case, a project that is not a corpus, was
+/// refused later and without the hint. Both transports resolve through here, so both carry it.
 fn resolve_served_root(root: Option<&Path>) -> Result<std::path::PathBuf> {
-    resolve_root(root).map_err(|e| {
-        anyhow::anyhow!(
-            "{e}\n  If this project is not a corpus, stop starting the yidam server for it: \
+    resolve_root(root)
+        .and_then(|resolved| {
+            crate::paths::require_yidam_repo(&resolved)?;
+            Ok(resolved)
+        })
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "{e}\n  If this project is not a corpus, stop starting the yidam server for it: \
              disable it, or remove it from this client's configuration for the project."
-        )
-    })
+            )
+        })
 }
 
 /// Serve the domain computer over MCP stdio. Blocks until stdin closes.

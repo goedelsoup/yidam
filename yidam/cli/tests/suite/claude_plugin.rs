@@ -1169,12 +1169,14 @@ fn every_skill_the_plugin_ships_is_named_where_the_plugin_is_documented() {
 
 /// The launcher finds a binary and starts `serve --mcp` with the environment it was given.
 ///
-/// #2230: it used to decide which corpus to serve, refuse a directory with no `.yidam/`, and
-/// translate `YIDAM_SERVE_TOOLS` into `--tools`, so only the Claude Code plugin got any of it.
-/// Those decisions are the server's now ([`the_server_decides_which_corpus_it_serves`]). What
-/// is left is what has to happen before a binary exists, so these cases hold the launcher to
-/// that: the binary's lookup order, the install line, and that nothing else is done to the
-/// working directory, the arguments or the environment.
+/// #2230: it used to decide which corpus to serve and refuse a directory with no `.yidam/`, so
+/// only the Claude Code plugin got either. Those decisions are the server's now
+/// ([`the_server_decides_which_corpus_it_serves`]). What is left is what has to happen before a
+/// binary exists, and one translation: `YIDAM_SERVE_TOOLS` becomes `--tools`. The marketplace
+/// installs this script from `main`, and the newest released binary does not read the variable,
+/// so a launcher that only passed it on served that binary every tool, silently. These cases
+/// hold the launcher to the binary's lookup order, the install line, that translation, and that
+/// nothing else is done to the working directory, the arguments or the environment.
 ///
 /// `YIDAM_BIN` names a stub that prints where it was started and what it was handed.
 #[test]
@@ -1229,8 +1231,8 @@ fn the_launcher_only_finds_the_binary() {
     let bare = "/usr/bin:/bin";
     let bin = stub.display().to_string();
 
-    // Started where it was started, with `serve --mcp`, and with the variables untouched: the
-    // server reads `YIDAM_ROOT` and `YIDAM_SERVE_TOOLS` itself.
+    // Started where it was started, with `serve --mcp`, and the variables untouched: the server
+    // reads `YIDAM_ROOT` itself. A non-empty `YIDAM_SERVE_TOOLS` is also handed over as `--tools`.
     let (out, err, code) = run(
         &project.join("src"),
         &[
@@ -1244,10 +1246,20 @@ fn the_launcher_only_finds_the_binary() {
     assert_eq!(
         out,
         format!(
-            "named cwd={} root=shared tools=retrieve,get_node args=serve --mcp\n",
+            "named cwd={} root=shared tools=retrieve,get_node \
+             args=serve --mcp --tools retrieve,get_node\n",
             project.join("src").display()
         )
     );
+
+    // Unset or empty is every tool: no `--tools`, which the server would refuse empty.
+    for env in [vec![], vec![("YIDAM_SERVE_TOOLS", "")]] {
+        let mut env = env;
+        env.push(("YIDAM_BIN", &bin));
+        let (out, err, code) = run(&project, &env, bare);
+        assert_eq!(code, Some(0), "{err}");
+        assert!(out.ends_with("args=serve --mcp\n"), "{out}");
+    }
 
     // A directory that is not a corpus is not the launcher's to refuse.
     let plain = base.join("plain");
@@ -1378,10 +1390,13 @@ fn the_server_decides_which_corpus_it_serves() {
 
     // Unset or empty: the git toplevel; with no corpus there, refused without naming a variable.
     for root in [None, Some("")] {
-        let (_, err, code) = serve(&project.join("src"), root, &[]);
+        let (out, err, code) = serve(&project.join("src"), root, &[]);
         assert_ne!(code, Some(0), "a project with no .yidam/ was served");
+        assert!(out.is_empty(), "the refusal wrote to stdout: {out}");
         assert!(err.contains("no .yidam/ directory"), "{err}");
         assert!(!err.contains("YIDAM_ROOT named"), "{err}");
+        // The ordinary refusal, in a project that is not a corpus, owes the hint too (#2230).
+        assert!(err.contains("stop starting the yidam server"), "{err}");
     }
     std::fs::create_dir_all(project.join(".yidam")).expect("make the project a corpus");
     for root in [None, Some("")] {

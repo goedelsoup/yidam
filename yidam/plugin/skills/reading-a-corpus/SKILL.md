@@ -123,4 +123,4 @@ none declares `"sources": false`. Neither writes: `resolve_source` returns the c
 
 ## Where the reasoning is
 
-`docs/mcp-server.md` §3 in this repository, and RFC-0005 for the frozen contract.
+`docs/mcp-server.md` §3 in the yidam source repository (github.com/goedelsoup/yidam), which a corpus does not hold. RFC-0005 for the frozen contract.

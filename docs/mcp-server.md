@@ -124,7 +124,8 @@ the project's git toplevel. The rest of the environment reaches the server uncha
 corpus root by default.
 
 **A project can be served fewer tools.** Set `YIDAM_SERVE_TOOLS` for it, such as
-`retrieve,get_node,open_questions`. The server reads it as [`--tools`](#serving-fewer-tools).
+`retrieve,get_node,open_questions`. The launcher passes it as [`--tools`](#serving-fewer-tools).
+The server reads it too, from the release after cli/v0.33.0. A binary of either age serves the short list.
 
 **It refuses to serve a directory that is not a corpus.** A plugin is installed once, and
 Claude Code starts its servers in every project you open. `serve` refuses a directory with no
@@ -133,8 +134,10 @@ same refusal. The launcher only finds the binary.
 
 **The refusal now names a repair that works.** It used to offer `yidam clone` and `yidam
 overlay`. Both derive from the checkout the shell is standing in. Neither did anything in the
-project the message was printed for. It names `starting-a-corpus` instead, and
-[first-corpus-by-hand.md](first-corpus-by-hand.md) for doing it without an agent.
+project the message was printed for. The server's refusal names `yidam init`.
+That writes the smallest corpus where the shell is standing.
+The plugin's `starting-a-corpus` skill decides the classes in a conversation first. The refusal does not name it.
+[first-corpus-by-hand.md](first-corpus-by-hand.md) covers doing it without an agent.
 
 `bootstrap.md` does not travel. It is the prelude skill for an *empty* repository. Loading it
 into a corpus that already exists is wrong, and that is what the plugin installs into.
@@ -172,10 +175,12 @@ streams corrupts the protocol.
 
 ### Configuring other clients
 
+These snippets were written from each client's documentation. They were not tested with those clients.
 Each snippet starts the same `yidam serve --mcp` over stdio and gives the client the same tools. The
 server refuses a directory that is not a corpus. It names `YIDAM_ROOT` when that pointed it there.
 It reads `YIDAM_SERVE_TOOLS`. A client configured by hand therefore gets what the plugin's launcher
-gives. To serve one shared corpus to every project, add `YIDAM_ROOT` to the entry's `env`.
+gives. The launcher also passes the variable as `--tools`.
+A released binary older than the variable reads that. To serve one shared corpus to every project, add `YIDAM_ROOT` to the entry's `env`.
 What none of them gets is the install line. A client whose entry names a `yidam` that is not on
 `PATH` reports a server that failed to start. The launcher turns that into
 [installation](installation.md). Use an absolute `command` if the client's `PATH` is not your shell's.
