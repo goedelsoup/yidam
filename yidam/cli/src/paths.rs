@@ -101,13 +101,27 @@ pub fn resolve_root_in(explicit: Option<&Path>, env: &Env) -> Result<PathBuf> {
     let Some(dir) = explicit.map(Path::to_path_buf).or(from_env) else {
         return repo_root();
     };
+    let named_by_env = explicit.is_none();
     let dir = named_root(&dir);
     let resolved = dir
         .ancestors()
         .find(|d| d.join(".yidam").is_dir())
         .unwrap_or(&dir)
         .to_path_buf();
-    require_yidam_repo(&resolved)?;
+    // A refusal for a root the variable named says so. The text underneath is about a
+    // directory, and a client that was configured by hand and started in some project reads
+    // it as though the project were the trouble (#2230).
+    require_yidam_repo(&resolved).map_err(|e| {
+        if named_by_env {
+            anyhow::anyhow!(
+                "{e}\n  {} named this directory. Point it at a yidam corpus, or unset it to \
+                 use the project's git toplevel.",
+                env::ROOT.name
+            )
+        } else {
+            e
+        }
+    })?;
     Ok(resolved)
 }
 

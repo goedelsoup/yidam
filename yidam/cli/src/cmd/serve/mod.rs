@@ -944,12 +944,28 @@ fn banner(state: &ServerState) {
     }
 }
 
+/// [`resolve_root`], with what a server's refusal owes the client that started it (#2230).
+///
+/// A client registers a server once and starts it in every project, so a directory with no
+/// corpus is the ordinary refusal here, not the odd one, and the person reading it is looking at
+/// a client's log rather than a terminal. The refusal says which directory the process was in,
+/// and that the way out may be to stop starting the server there. The Claude Code plugin's
+/// launcher used to say this in its own terms; every client gets it from here now.
+fn resolve_served_root(root: Option<&Path>) -> Result<std::path::PathBuf> {
+    resolve_root(root).map_err(|e| {
+        anyhow::anyhow!(
+            "{e}\n  If this project is not a corpus, stop starting the yidam server for it: \
+             disable it, or remove it from this client's configuration for the project."
+        )
+    })
+}
+
 /// Serve the domain computer over MCP stdio. Blocks until stdin closes.
 ///
 /// `root` is the corpus directory, or `None` to resolve it from wherever the client started
 /// this process — see [`crate::paths::resolve_root`].
 pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()> {
-    let root = resolve_root(root)?;
+    let root = resolve_served_root(root)?;
     // Before the corpus, for `act_declared`'s reason: a refusal belongs at the command.
     let config = crate::config::Config::at(&root);
     let tools = profile::served_tools(&root, &config, profile.name, profile.tools)?;
@@ -958,7 +974,7 @@ pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()>
     adopt_profile(&mut state, profile);
     state.tools = tools;
     banner(&state);
-    eprintln!("serving MCP over stdio");
+    eprintln!("serving MCP over stdio — corpus {}", root.display());
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -1006,7 +1022,7 @@ pub fn serve_mcp_http(
     };
     let root = match &unpacked {
         Some(u) => u.root.clone(),
-        None => resolve_root(root)?,
+        None => resolve_served_root(root)?,
     };
     crate::paths::require_yidam_repo(&root)?;
     // RFC-0029 §2.2 clause 3, checked here because this is the only entry point that binds a
@@ -1438,6 +1454,36 @@ impl ServeArgs {
         anyhow::bail!("name a transport — `yidam serve --lsp` or `yidam serve --mcp`")
     }
 
+    /// The tools this run was asked to serve: `--tools`, else `YIDAM_SERVE_TOOLS` (#2230).
+    ///
+    /// The variable is the session's choice and the flag wins. It was the Claude Code plugin's
+    /// launcher that read it, so a client configured by hand had no way to narrow the server
+    /// without editing its own arguments. It is read for the two MCP transports only, and
+    /// `--profile` already says what is served, so naming both is refused rather than one
+    /// silently outranking the other.
+    fn tools_requested(&self, env: &crate::env::Env) -> Result<Option<Vec<String>>> {
+        if self.tools.is_some() || self.lsp {
+            return Ok(self.tools.clone());
+        }
+        let Some(list) = env.string(&crate::env::SERVE_TOOLS)? else {
+            return Ok(None);
+        };
+        if self.profile.is_some() {
+            anyhow::bail!(
+                "{} and `--profile` both say what is served. Unset the variable or drop the \
+                 profile.",
+                crate::env::SERVE_TOOLS.name
+            );
+        }
+        let names: Vec<String> = list
+            .split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_string)
+            .collect();
+        Ok((!names.is_empty()).then_some(names))
+    }
+
     /// Serve as these arguments ask. Blocks until the transport closes.
     //
     // Neither transport is gated any more, and that is the point: an agent surface only the
@@ -1447,10 +1493,11 @@ impl ServeArgs {
     pub fn run(self) -> Result<()> {
         let transport = self.transport()?;
         let root = self.root.as_deref();
+        let tools = self.tools_requested(&crate::env::Env::process())?;
         let profile = ProfileRequest {
             name: self.profile,
             public_base: self.public_base.as_deref(),
-            tools: self.tools.as_deref(),
+            tools: tools.as_deref(),
         };
         match transport {
             Transport::Lsp => crate::cmd::serve_lsp(root),
@@ -1522,6 +1569,41 @@ mod args_tests {
             err.to_string(),
             "name a transport — `yidam serve --lsp` or `yidam serve --mcp`"
         );
+    }
+
+    fn tools_with(argv: &[&str], tools: Option<&str>) -> anyhow::Result<Option<Vec<String>>> {
+        let env = match tools {
+            Some(t) => crate::env::Env::of(&[("YIDAM_SERVE_TOOLS", t)]),
+            None => crate::env::Env::default(),
+        };
+        parse(argv).tools_requested(&env)
+    }
+
+    #[test]
+    fn serve_tools_variable_is_read_as_tools() {
+        let want = Some(vec!["retrieve".to_string(), "get_node".to_string()]);
+        assert_eq!(
+            tools_with(&["--mcp"], Some(" retrieve, get_node ,")).unwrap(),
+            want
+        );
+        assert_eq!(tools_with(&["--mcp"], None).unwrap(), None);
+        assert_eq!(tools_with(&["--mcp"], Some("  ")).unwrap(), None);
+        assert_eq!(tools_with(&["--mcp"], Some(",")).unwrap(), None);
+    }
+
+    #[test]
+    fn tools_flag_wins_over_the_variable() {
+        let got = tools_with(&["--mcp", "--tools", "covers"], Some("retrieve")).unwrap();
+        assert_eq!(got, Some(vec!["covers".to_string()]));
+    }
+
+    #[test]
+    fn serve_tools_variable_beside_a_profile_is_refused() {
+        let err = tools_with(&["--mcp", "--profile", "openai"], Some("retrieve")).unwrap_err();
+        assert!(err.to_string().contains("YIDAM_SERVE_TOOLS"), "{err}");
+        assert!(tools_with(&["--mcp", "--profile", "openai"], None)
+            .unwrap()
+            .is_none());
     }
 
     #[cfg(feature = "serve-http")]

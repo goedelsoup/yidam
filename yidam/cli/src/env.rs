@@ -103,6 +103,8 @@ pub const SERVE_TOKEN: Var = Var {
     empty: Empty::Refused,
     ..var("YIDAM_SERVE_TOKEN", Kind::Input, Type::String)
 };
+/// The canonical tools `serve --mcp` serves, comma-separated, when `--tools` is not passed (#2230).
+pub const SERVE_TOOLS: Var = var("YIDAM_SERVE_TOOLS", Kind::Input, Type::String);
 /// How long a download may go without a byte.
 pub const FETCH_IDLE_SECS: Var =
     with_default(var("YIDAM_FETCH_IDLE_SECS", Kind::Input, Type::Secs), "30");
@@ -221,6 +223,7 @@ pub const REGISTRY: &[&Var] = &[
     &ROOT,
     &CONTACT,
     &SERVE_TOKEN,
+    &SERVE_TOOLS,
     &FETCH_IDLE_SECS,
     &FETCH_TOTAL_SECS,
     &GITHUB_URL,
