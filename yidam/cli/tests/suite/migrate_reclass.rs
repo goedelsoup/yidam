@@ -424,6 +424,26 @@ fn everything(c: &Corpus) -> std::collections::BTreeMap<std::path::PathBuf, Vec<
         .collect()
 }
 
+/// Nobody has to run `migrate` again to learn of it (#2550): `doctor` names the record and the way
+/// back.
+#[cfg(unix)]
+#[test]
+fn doctor_fails_on_a_migration_that_stopped_partway() {
+    let c = Corpus::new();
+    let row = || c.run(&["doctor", "--only", "migration"]);
+    let (ok, out) = row();
+    assert!(
+        ok && out.contains("no unfinished migration recorded"),
+        "{out}"
+    );
+    let Some(record) = stopped(&c) else { return };
+    let (ok, out) = row();
+    assert!(!ok, "{out}");
+    let marked = format!("{record} is marked `unfinished: true`");
+    assert!(out.contains(&marked), "{out}");
+    assert!(out.contains("→ The record holds every file"), "{out}");
+}
+
 #[cfg(unix)]
 #[test]
 fn no_migration_runs_over_one_that_stopped_partway_until_it_is_undone() {

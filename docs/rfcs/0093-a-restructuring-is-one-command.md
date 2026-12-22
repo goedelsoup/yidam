@@ -191,6 +191,9 @@ A record that does not parse also refuses. These files are written whole, so som
 it, such as a merge conflict. Read as finished, it could hide a run that stopped. A record from a
 version before the mark has no mark, and it was written last, so it reads as finished.
 
+`yidam doctor` fails on the same records, for whoever does not run `migrate` again soon. It reads
+them with the same code. `lint` stays silent: it judges the corpus, not an interrupted command.
+
 **An uncommitted file does not block the run.** Blocking would ask git to hold what the order above
 already holds: each original is on disk or in the record at every point. Afterwards, a deleted
 value is under `removed:` as its source text, and a moved file's text is at its new path. A block
