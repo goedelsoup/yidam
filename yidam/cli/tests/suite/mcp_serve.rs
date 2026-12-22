@@ -317,10 +317,19 @@ fn a_skill_is_served_as_a_prompt_holding_its_resource_text() {
     client.notify("notifications/initialized");
 
     let listed = client.request("prompts/list", json!({}));
+    // The corpus's own skill first, then the plugin's, compiled into the binary (#2229).
     assert_eq!(
-        listed["prompts"],
-        json!([{"name": "triage", "description": "Sort what arrived."}])
+        listed["prompts"][0],
+        json!({"name": "triage", "description": "Sort what arrived."})
     );
+    let names: Vec<&str> = listed["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"reading-a-corpus"), "{names:?}");
+    assert!(!names.contains(&"starting-a-corpus"), "{names:?}");
     let got = client.request("prompts/get", json!({"name": "triage"}));
     let read = client.request("resources/read", json!({"uri": "yidam://skills/triage"}));
     assert_eq!(read["contents"][0]["text"], skill);

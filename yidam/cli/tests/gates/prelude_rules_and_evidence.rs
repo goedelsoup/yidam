@@ -365,20 +365,26 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 ///
 /// **Raised by 32 on the same four, when it gained `move-property` and `move-edge`** (#2133). The
 /// delta is the one row of that table naming both.
+///
+/// **Raised by 26 on the same four, when it gained `remove-property` and `remove-edge`** (#2133).
+/// The delta is the one row naming both.
+///
+/// **Raised by 34 on the same four, when it gained `split`, `merge` and `retire`** (#2133). The
+/// delta is the one row naming the three.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_743),
+    ("AGENTS.md", "Before you write or revise a node", 7_803),
     ("AGENTS.md", "Before you run a phase", 4_927),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_976,
     ),
-    ("AGENTS.md", "Before you change a class", 5_961),
+    ("AGENTS.md", "Before you change a class", 6_021),
     ("AGENTS.md", "Before you retrieve", 3_316),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_522,
+        8_582,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_706),
     (
@@ -386,7 +392,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_755,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_740),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_800),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_095),
 ];
 
@@ -756,7 +762,13 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 ///
 /// **Raised to 22,331 when it gained `move-property` and `move-edge` (#2133).** The delta is **32
 /// words in `GRAPH.md`**, one table row. 22,299 + 32 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 22_331;
+///
+/// **Raised to 22,357 when it gained `remove-property` and `remove-edge` (#2133).** The delta is
+/// **26 words in `GRAPH.md`**, one table row. 22,331 + 26 is this figure exactly.
+///
+/// **Raised to 22,391 when it gained `split`, `merge` and `retire` (#2133).** The delta is
+/// **34 words in `GRAPH.md`**, one table row. 22,357 + 34 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_391;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

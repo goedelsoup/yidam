@@ -949,9 +949,11 @@ header states one. `prompts/get` returns one user message. Its text is what `res
 returns for that skill, header included. A skill takes no arguments, and a call that passes one
 is refused. A client with no plugin can offer these to a user as commands.
 
-These are the corpus's own skills, from `.yidam/skills/`. The plugin's skills are not among
-them. They live in the template, and a derived corpus holds no copy. A client without the
-plugin gets this corpus's procedures, and not the guidance on when to call each tool.
+These are the corpus's own skills, from `.yidam/skills/`, and the plugin's. The server is built
+with the plugin's skills, compiled from `yidam/plugin/skills/`. A client without the plugin
+gets the guidance on when to call each tool. A corpus skill of the same name shadows the plugin's. The
+no-corpus skill `starting-a-corpus` is not served, since the server refuses to start where it
+would apply. The counts in the handshake and the graph summary stay the corpus's own.
 
 ### What it records about what you asked
 

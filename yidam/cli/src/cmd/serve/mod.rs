@@ -27,6 +27,7 @@ mod doubt;
 pub(crate) mod http;
 #[cfg(feature = "serve-http")]
 pub(crate) mod oauth;
+mod plugin_skills;
 pub(crate) mod profile;
 mod prompts;
 pub(crate) mod record;
@@ -245,6 +246,20 @@ pub(crate) struct ServerState {
 }
 
 impl ServerState {
+    /// Every skill the server offers as a prompt and a resource: the corpus's own, then the
+    /// plugin's that the corpus has not shadowed by name (#2229).
+    ///
+    /// `skills` stays the corpus's, so the counts the handshake and the summary report are
+    /// still counts of the corpus.
+    pub(crate) fn served_skills(&self) -> Vec<(&str, &str)> {
+        let own = self.skills.iter().map(|(n, t)| (n.as_str(), t.as_str()));
+        let plugin = plugin_skills::SKILLS
+            .iter()
+            .copied()
+            .filter(|(n, _)| !self.skills.iter().any(|(own, _)| own == n));
+        own.chain(plugin).collect()
+    }
+
     /// The dependency set this server read at startup, as a query's `elsewhere` offer needs it.
     ///
     /// From [`Self::dependencies`], so a tool call never reads `tonpa.lock` (#1995): a lock

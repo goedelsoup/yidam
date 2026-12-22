@@ -9,14 +9,15 @@
 //! `resources/read` answers for that URI, read through the same reader. So no prompt says
 //! something its resource does not, and there is no second list of which skills exist.
 //!
-//! # What this surface does not serve
+//! # The plugin's skills are served too (#2229)
 //!
-//! **The plugin's skills.** They live in the template under `yidam/plugin/skills/`, and a
-//! derived repository has no `yidam/` directory, so a served corpus holds none of them. Neither
-//! does it hold the prelude's: those are vendored to `.yidam/.vendor/`, which the server does
-//! not read. What a client gets is the corpus's own procedures. Compiling the plugin's files
-//! into the binary would have served them from every corpus, as a second copy of the plugin
-//! that ships with the server instead of the plugin.
+//! Only Claude Code read `yidam/plugin/skills/`. They are now compiled into the binary from
+//! those same files and offered beside the corpus's own (see `plugin_skills`). This header
+//! used to leave them out, on the ground that compiling them in would be "a second copy of the
+//! plugin": that holds for a copy someone maintains, and these are `include_str!` of the
+//! plugin's files, so the plugin's `SKILL.md` stays the single source. A corpus's own skill of
+//! the same name shadows the plugin's. The prelude's skills, vendored to `.yidam/.vendor/`,
+//! remain unserved.
 
 use serde_json::{json, Value};
 
@@ -34,10 +35,13 @@ struct Prompt<'a> {
 /// [`list`] renders this and [`get`] searches it, so a prompt is fetched exactly when it is
 /// listed.
 fn prompts(state: &ServerState) -> impl Iterator<Item = Prompt<'_>> {
-    state.skills.iter().map(|(name, text)| Prompt {
-        name,
-        description: crate::parse::parse_frontmatter(text).description,
-    })
+    state
+        .served_skills()
+        .into_iter()
+        .map(|(name, text)| Prompt {
+            name,
+            description: crate::parse::parse_frontmatter(text).description,
+        })
 }
 
 /// `prompts/list`: every skill the corpus holds, with no arguments, since a skill takes none.
@@ -131,7 +135,7 @@ mod tests {
             ("bare", "No header at all.\n"),
         ]);
         let listed = served(&mut state, "prompts/list", json!({})).unwrap();
-        assert_eq!(names(&listed), ["triage", "bare"]);
+        assert_eq!(names(&listed)[..2], ["triage", "bare"]);
         assert_eq!(listed["prompts"][0]["description"], "Sort the inbox.");
         assert!(
             listed["prompts"][1].get("description").is_none(),
@@ -178,11 +182,64 @@ mod tests {
         assert_eq!(names(&prompts), skills);
     }
 
+    /// A corpus with no skills of its own is still offered the plugin's (#2229), and exactly
+    /// the ones `plugin_skills` serves.
     #[test]
-    fn a_corpus_with_no_skills_lists_no_prompts() {
+    fn a_corpus_with_no_skills_lists_the_plugins() {
         let mut state = with_skills(&[]);
         let listed = served(&mut state, "prompts/list", json!({})).unwrap();
-        assert_eq!(listed, json!({"prompts": []}));
+        let mut want: Vec<&str> = super::super::plugin_skills::SKILLS
+            .iter()
+            .map(|(n, _)| *n)
+            .collect();
+        let mut got = names(&listed);
+        got.sort();
+        want.sort();
+        assert_eq!(got, want);
+        assert!(!got.contains(&"starting-a-corpus".to_string()));
+    }
+
+    /// A plugin prompt answers with the plugin's file, byte for byte, and its resource reads
+    /// the same; a corpus skill of the same name shadows it in both.
+    #[test]
+    fn a_plugin_prompt_is_the_plugins_file_and_the_corpus_shadows_it() {
+        let file = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../plugin/skills/tagging-a-claim/SKILL.md"),
+        )
+        .expect("the plugin's file is readable");
+        let mut state = with_skills(&[]);
+        let got = served(
+            &mut state,
+            "prompts/get",
+            json!({"name": "tagging-a-claim"}),
+        )
+        .unwrap();
+        assert_eq!(got["messages"][0]["content"]["text"], file.as_str());
+        let read = served(
+            &mut state,
+            "resources/read",
+            json!({"uri": "yidam://skills/tagging-a-claim"}),
+        )
+        .unwrap();
+        assert_eq!(read["contents"][0]["text"], file.as_str());
+
+        let mut state = with_skills(&[("tagging-a-claim", "Mine.\n")]);
+        let listed = served(&mut state, "prompts/list", json!({})).unwrap();
+        assert_eq!(
+            names(&listed)
+                .iter()
+                .filter(|n| *n == "tagging-a-claim")
+                .count(),
+            1
+        );
+        let got = served(
+            &mut state,
+            "prompts/get",
+            json!({"name": "tagging-a-claim"}),
+        )
+        .unwrap();
+        assert_eq!(got["messages"][0]["content"]["text"], "Mine.\n");
     }
 
     /// The specification's code for an invalid name or argument is -32602, and each refusal

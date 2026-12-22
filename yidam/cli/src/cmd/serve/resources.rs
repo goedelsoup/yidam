@@ -263,7 +263,7 @@ pub(crate) fn list(state: &ServerState) -> Value {
             "mimeType": TEXT
         }));
     }
-    for (name, _) in &state.skills {
+    for (name, _) in state.served_skills() {
         resources.push(json!({
             "uri": SKILL.uri(name),
             "name": name,
@@ -307,7 +307,12 @@ pub(crate) fn read(state: &ServerState, uri: &str) -> Result<Value, RpcError> {
                 .ok_or_else(not_found)?
                 .content
                 .clone(),
-            Kind::Skill => named(&state.skills, &r.path).ok_or_else(not_found)?,
+            Kind::Skill => state
+                .served_skills()
+                .into_iter()
+                .find(|(n, _)| *n == r.path)
+                .map(|(_, text)| text.to_string())
+                .ok_or_else(not_found)?,
             Kind::Decision => named(&state.decisions, &r.path).ok_or_else(not_found)?,
             // `parse_resource` admits no other kind as a `Thing`; this arm exists so adding one
             // to the grammar is a compile error here rather than a resource that silently 404s.
