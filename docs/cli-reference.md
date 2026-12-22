@@ -154,7 +154,7 @@ corpus has drifted, and however a contribution reads.
 |---|---|
 | `due` | What is due? Ten clocks read together — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries, an ontology nobody has reviewed. `--strict` exits nonzero on a due clock |
 | `cycle` | Where is this repository in its loop, and what is the next act? Owed, in flight, blocked, next — composed from `due`, `phases`, `lint` and `graph-check`. `--strict` exits nonzero on owed or blocked |
-| `hook <event>` | The loop's session hooks, for Claude Code and Antigravity. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
+| `hook <event>` | The loop's session hooks, for Claude Code, Codex and Antigravity. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
 | `kuten` | What is this corpus's practice aimed at? Prints the declaration's `AGENTS.md` block; `regen kuten` writes it. `kuten check` reads the history against it; `kuten adopt <name>` declares one |
 | `practice` | What has this corpus practiced? Prints a sampled series of its conduct for `PRACTICE.md`, which `regen practice` writes, each point read against the kuten that point's own tree held. Regenerated, never authored |
 | `score <range>` | How did this session's work read? One row per declared criterion, with its evidence |
@@ -245,6 +245,7 @@ instead. Antigravity documents that event as firing once, when a new conversatio
 `--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`.
 `--entry antigravity-hooks` adds `.agents/hooks.json`, which runs `session-start` for Antigravity.
 `--entry codex-hooks` adds `.codex/hooks.json`, which runs both events for Codex.
+`--entry codex-mcp` adds `.codex/config.toml`, which starts [the MCP server for Codex](mcp-server.md#codex).
 Nothing here is written unless asked for, and an existing file is left for you to merge by hand.
 
 **Codex takes the Claude Code format.** It needs no `--harness` value. Codex runs a project's

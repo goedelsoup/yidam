@@ -1084,6 +1084,11 @@ fn every_count_the_plugin_prose_writes_is_one_the_repository_produces() {
         if let Some(d) = plugin.get("description").and_then(|d| d.as_str()) {
             prose.push((format!("{name}'s plugin.json"), d.to_string()));
         }
+        // Codex's manifest describes the same folder, and counts the same things (#2559).
+        let codex = dir.join(".codex-plugin/plugin.json");
+        if let Ok(text) = std::fs::read_to_string(&codex) {
+            prose.push((format!("{name}'s Codex manifest"), text));
+        }
         let readme = dir.join("README.md");
         if let Ok(text) = std::fs::read_to_string(&readme) {
             prose.push((format!("{name}'s README.md"), text));

@@ -102,6 +102,9 @@ the tool, and points at the prelude for the reasoning. None restates a rule: a s
 a closed vocabulary is a second thing to hold in step. About 1,200 tokens are always on; the
 rest is paid only when a skill fires.
 
+The same folder installs into [Antigravity](#antigravity) and [Codex](#codex).
+[The plugin's README](../yidam/plugin/README.md) says what differs there.
+
 **It also changes Claude Code itself.** `/yidam-review` opens a pane that reads a corpus
 branch from yidam's own reports. It lists the commits in a range, and the nodes and edges the
 range changes. It shows what `graph-check`, `lint` and `regen --check` say, as CI will. The
@@ -217,16 +220,16 @@ VS Code's newer Copilot configuration reads an `mcpServers` block from `.mcp.jso
 root. It takes the same `type`, `command` and `args`. Its documentation marks `.vscode/mcp.json` as
 the older destination, so check which one your VS Code version offers.
 
-**Codex**: `~/.codex/config.toml`, or `.codex/config.toml` in a trusted project. The table is
-`mcp_servers`, with an underscore.
+**Codex**: `.codex/config.toml` in the project, or `~/.codex/config.toml` for every project. The
+table is `mcp_servers`, with an underscore. In a derived repository, ask for it rather than typing
+it. [Codex](#codex) says what it writes.
 
-```toml
-[mcp_servers.yidam]
-command = "yidam"
-args = ["serve", "--mcp"]
+```bash
+yidam migrate scaffold --entry codex-mcp
 ```
 
-`codex mcp add yidam -- yidam serve --mcp` writes the same table.
+**Antigravity**: `.agents/mcp_config.json` in the project, or `~/.gemini/config/mcp_config.json`
+for every project. [Antigravity](#antigravity) has the entry and what to set in it.
 
 **Gemini CLI**: `.gemini/settings.json` in the project, or `~/.gemini/settings.json`.
 
@@ -243,6 +246,95 @@ args = ["serve", "--mcp"]
 
 `gemini mcp add yidam yidam serve --mcp` writes the same entry. Its `cwd` key names the directory the
 server starts in; see [the working directory](#the-working-directory-is-load-bearing).
+
+### Codex
+
+`yidam migrate scaffold --entry codex-mcp` writes `.codex/config.toml`. Nothing writes it unless
+you ask, and nothing touches `~/.codex/config.toml`.
+
+```toml
+[mcp_servers.yidam]
+command = "sh"
+args = ["-c", 'root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); PATH="$root/.yidam/bin:$PATH:$root/.local/bin"; exec "${YIDAM_BIN:-yidam}" serve --mcp']
+env_vars = ["YIDAM_ROOT", "YIDAM_BIN", "YIDAM_SERVE_TOOLS"]
+```
+
+The command names no directory, so it survives a move and can be committed. It takes the binary
+from `YIDAM_BIN`, else `.yidam/bin/`, else `PATH`, else `.local/bin/`. `env_vars` hands the server
+the three variables from your shell. It runs `sh`, and it has not been tried on Windows.
+
+A file of your own is not edited. The command prints the table to add, or to replace a bare
+`yidam` with. `yidam doctor` warns about a bare one where the repository holds a pin.
+
+**Trust the project.** Codex reads a project's `.codex/config.toml` only once you do. `codex mcp
+list` shows whether `yidam` is configured, and `/mcp` shows it inside a session. Check both if you
+also have a `yidam` entry in `~/.codex/config.toml`. `codex mcp add yidam -- yidam serve --mcp`
+writes the bare form, which skips the pin.
+
+**Check what it serves.** The [banner](#4-check-what-you-are-connected-to) names the binary and the
+corpus. From a shell in the project, this prints it and exits:
+
+```bash
+.yidam/bin/yidam serve --mcp </dev/null
+```
+
+**A linked worktree has no pin of its own** until you run `mise run yidam-build` there. Until then
+it serves the worktree's corpus with the `yidam` on `PATH`.
+
+**Fewer tools.** Set [`[serve] tools`](configuration.md#serve-tools) in the corpus, or export
+`YIDAM_SERVE_TOOLS`. Codex can also filter on its side, with `enabled_tools` in the table.
+
+**One shared corpus.** Export `YIDAM_ROOT`, or add `env = { YIDAM_ROOT = "/path" }` to the table.
+
+**Local or HTTP.** The table above starts a local server for the folder you work in. To reach a
+[server over HTTP](#over-http-for-a-client-that-cannot-spawn-a-process), give the table
+`url` instead of `command`, and `bearer_token_env_var` for a token. That server answers for the
+corpus it was started on, whatever folder you are in.
+
+**After editing files, reconnect.** The server answers from what it
+[read at startup](#3-choose-the-right-tool). Quit Codex and start it again, or restart the app or
+the IDE extension.
+
+### Antigravity
+
+This section is written from Antigravity's documentation. No live Antigravity has run it.
+
+**The plugin may be enough.** It registers the server and installs the skills.
+[Install it](../yidam/plugin/README.md#antigravity) to get both. Write the entry below for a
+server of your own instead.
+
+```json
+{
+  "mcpServers": {
+    "yidam": {
+      "command": "yidam",
+      "args": ["serve", "--mcp"]
+    }
+  }
+}
+```
+
+No `yidam migrate scaffold` entry writes this file. This entry runs the `yidam` on `PATH`, not a
+repository's pin in `.yidam/bin/`. The `antigravity-hooks` entry wires the session brief, not the server.
+
+**Share it through `.agents/`.** Commit `.agents/mcp_config.json`, and everyone who opens the
+repository gets the server. Antigravity blocks a repository's MCP servers until you trust the
+workspace.
+
+**Name the corpus if the server refuses the directory.** Antigravity does not document which
+directory it starts a server in. Add `"env": { "YIDAM_ROOT": "/path/to/your/corpus" }` to the
+entry. Antigravity documents no `${workspaceFolder}` expansion for this file. An absolute path is
+yours alone, so keep that entry in the file under your home directory.
+
+**Fewer tools.** Set [`[serve] tools`](configuration.md#serve-tools) in the corpus, or
+`YIDAM_SERVE_TOOLS` in the entry's `env`. Antigravity can also filter on its side, with
+`enabledTools` or `disabledTools` in the entry.
+
+**Beside the plugin.** Antigravity names a plugin's server `yidam_yidam`. A server of your own
+named `yidam` therefore does not replace it, as it does in Codex. Disable the one you do not want.
+
+**After editing files, reconnect.** The server answers from what it
+[read at startup](#3-choose-the-right-tool). Restart the server or Antigravity.
 
 ### The working directory is load-bearing
 
@@ -263,7 +355,7 @@ to know a folder was answering it.
 A repository bootstrapped an hour ago with nothing written into it yet is still served. The
 test is `.yidam/`, not corpus content.
 
-The two blocks above are correct for a client that starts its servers in the project
+The entries above are correct for a client that starts its servers in the project
 directory. For one that does not, or when you are unsure, **say which corpus you mean**:
 
 ```json

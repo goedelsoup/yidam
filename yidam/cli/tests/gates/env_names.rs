@@ -40,6 +40,10 @@ const FIXED_BY_A_TOOL: &[(&str, &str)] = &[
         "Claude Code, which names the project a hook runs for",
     ),
     ("CI", "the convention every CI service follows"),
+    (
+        "CODEX_HOME",
+        "Codex, which keeps its installed plugins there",
+    ),
     ("GITHUB_REF_NAME", "GitHub Actions"),
     ("HOME", "the shell and the C library"),
     ("LANG", "the C library's locale"),

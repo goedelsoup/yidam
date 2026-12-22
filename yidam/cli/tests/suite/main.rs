@@ -44,6 +44,7 @@ mod class_of_a_nested_node;
 mod claude_plugin;
 mod cli_reference;
 mod cluster_run;
+mod codex_plugin;
 mod cohort;
 mod commit_registers;
 mod computed_signals;

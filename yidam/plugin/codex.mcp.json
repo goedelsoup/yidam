@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "yidam": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec sh \"${CODEX_HOME:-$HOME/.codex}/plugins/cache/yidam/yidam/0.5.2/scripts/serve.sh\" --no-project-build"
+      ],
+      "env_vars": [
+        "CODEX_HOME",
+        "YIDAM_ROOT",
+        "YIDAM_BIN",
+        "YIDAM_SERVE_TOOLS",
+        "YIDAM_CACHE_DIR",
+        "XDG_CACHE_HOME",
+        "HF_HOME",
+        "FASTEMBED_CACHE_DIR"
+      ]
+    }
+  }
+}
