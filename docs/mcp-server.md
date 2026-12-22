@@ -90,14 +90,14 @@ tools in the same install.
 /plugin install yidam@yidam
 ```
 
-What arrives: the MCP server, registered, plus eleven skills. Each fires at the point a
+What arrives: the MCP server, registered, plus twelve skills. Each fires at the point a
 decision is made. `writing-a-corpus-commit` fires before a commit subject and
 `tagging-a-claim` before an evidence tag. `linking-a-node` fires before a link,
 `citing-a-dependency` before a `cites:`. `reading-a-corpus` fires before answering from the
 corpus rather than the model. `starting-a-session` fires at the start of a session, where
 what to do next is the decision. `running-a-round` fires when the work is the loop itself. It
 takes the first act a tool can take, verifies it, records it, and repeats. `starting-a-corpus` fires where there is no corpus yet. It
-calls no tool, because there is no server to call. Three more call none, because the server has no act for them. `upgrading-a-corpus` fires on a re-vendor or a migration. `resolving-in-a-sangha` fires when electors disagree. `storing-an-artifact` fires when bytes are too large or too licensed for git. They run the CLI. Each of the others names
+calls no tool, because there is no server to call. Four more call none, because the server has no act for them. `revising-a-class` fires when a class no longer fits its instances. `upgrading-a-corpus` fires on a re-vendor or a migration. `resolving-in-a-sangha` fires when electors disagree. `storing-an-artifact` fires when bytes are too large or too licensed for git. They run the CLI. Each of the others names
 the tool, and points at the prelude for the reasoning. None restates a rule: a second copy of
 a closed vocabulary is a second thing to hold in step. About 1,200 tokens are always on; the
 rest is paid only when a skill fires.
@@ -789,12 +789,13 @@ the read tools and declares `act: false`. It says why at startup, and every refu
 tool carries the same sentence ([contract 0.32.0](rfcs/0029-write-tier.md)). A fresh clone
 with no `user.name` still serves every read.
 
-**`propose` may write one thing: a branch.** Three verbs are drafted as commits onto
-`propose/<head>`: `open`, `withdraw`, `close`. Each asserts only what a finding or the corpus's
+**`propose` may write one thing: a branch.** Four verbs are drafted as commits onto
+`propose/<head>`: `open`, `withdraw`, `close`, `revise`. Each asserts only what a finding or the corpus's
 own declarations already assert.
 
 Nothing lands on the baseline, nothing is merged, and nothing is synthesized. There is no
-`establish`, no new node, no edge and no retag. You review the branch as commits, and you reject
+`establish`, no new node, no edge between nodes and no retag. `revise` adds one declaration to one
+class, and only under `[propose] revise_class_after` ([contract 0.62.0](rfcs/0096-the-ontology-is-revised-in-a-dialogue.md)). You review the branch as commits, and you reject
 it by deleting it.
 
 It takes `dry_run` and no `force`. Replacing a proposal branch discards commits nobody has read,
@@ -1043,7 +1044,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.61.0",
+{"contract": "0.62.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

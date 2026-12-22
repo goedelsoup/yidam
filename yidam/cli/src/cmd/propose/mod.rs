@@ -19,9 +19,10 @@
 //! answered is the resolution event Article V confines to a sangha. There is no oversized-node
 //! check, and a split authors nodes.
 //!
-//! So: **nothing merges itself, and nothing synthesizes.** Three acts, each asserting only
+//! So: **nothing merges itself, and nothing synthesizes.** Four acts, each asserting only
 //! what a finding or the corpus's own declarations already assert — `open`, `withdraw`,
-//! `close`. No edges, no retags, no new nodes.
+//! `close`, and `revise` on a class file ([`ontology`]). No instance gains an edge, no claim
+//! is retagged, no node is new.
 //!
 //! # Why a branch and not the working tree
 //!
@@ -29,6 +30,7 @@
 //! see and is safe mid-edit. The branch is reviewed as commits and rejected by deleting it.
 
 pub mod draft;
+pub mod ontology;
 pub mod write;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,6 +131,12 @@ pub struct ProposeReport {
     /// What the corpus licensed. `null` means no withdrawal may ever be drafted here, which
     /// is every corpus that has not said otherwise.
     pub withdraw_uncited_after: Option<usize>,
+    /// Class changes past the threshold that a decision record declined, and which record
+    /// (RFC-0096). Empty where none was.
+    pub withheld: Vec<ontology::Withheld>,
+    /// Nodes that must show a class lacks a declaration before one is drafted. `null` means
+    /// no class change may ever be drafted here.
+    pub revise_class_after: Option<usize>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -146,6 +154,74 @@ pub struct Drafted {
 /// Read a repo-relative path, or empty.
 fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap_or_default()
+}
+
+/// The proposals a run has drafted so far, and the text each leaves behind.
+///
+/// A commit writes whole files and the commits stack, so a draft made from the text on disk
+/// takes back out whatever an earlier commit put in that file. Every draft therefore reads
+/// through [`Drafts::text`] and lands through [`Drafts::push`].
+struct Drafts<'a> {
+    root: &'a Path,
+    proposals: Vec<Proposal>,
+    skipped: Vec<Skipped>,
+    /// What the last proposal on each path wrote there.
+    left: BTreeMap<String, String>,
+}
+
+impl<'a> Drafts<'a> {
+    fn new(root: &'a Path) -> Self {
+        Self {
+            root,
+            proposals: Vec::new(),
+            skipped: Vec::new(),
+            left: BTreeMap::new(),
+        }
+    }
+
+    /// `rel` as the last proposal on it left it, or as it is on disk where none has.
+    fn text(&self, rel: &str) -> String {
+        self.left
+            .get(rel)
+            .cloned()
+            .unwrap_or_else(|| read(self.root, rel))
+    }
+
+    /// Take `p`, or report it as skipped where it does not carry its finding. Whether it was
+    /// taken.
+    ///
+    /// The carriage rule, enforced rather than assumed. No drafter should be able to produce
+    /// a proposal that fails it, which is exactly why the check is here: the failure it
+    /// guards against is a future edit to a message template, and that edit will not think of
+    /// itself as a constitutional change. It is asked before the next draft builds on this
+    /// one, so a refused proposal leaves nothing behind in the text.
+    fn push(&mut self, p: Proposal) -> bool {
+        if !p.carries() {
+            self.skip(
+                &p.check,
+                &p.node,
+                "the drafted message does not quote the finding, so it would assert something \
+                 the finding did not — refusing to draft it",
+            );
+            return false;
+        }
+        for change in &p.changes {
+            match change {
+                Change::Write { path, content } => self.left.insert(path.clone(), content.clone()),
+                Change::Remove { path } => self.left.insert(path.clone(), String::new()),
+            };
+        }
+        self.proposals.push(p);
+        true
+    }
+
+    fn skip(&mut self, check: &str, node: &str, reason: impl Into<String>) {
+        self.skipped.push(Skipped {
+            check: check.into(),
+            node: node.into(),
+            reason: reason.into(),
+        });
+    }
 }
 
 fn rel(root: &Path, p: &Path) -> String {
@@ -169,12 +245,12 @@ fn gating(root: &Path, checks: &[lint::model::Check]) -> Result<BTreeSet<(String
 ///
 /// Withdrawals first: a node being proposed for deletion must not also be asked a question,
 /// and ordering the verbs is how that is arranged rather than by a special case.
-fn plan(
-    root: &Path,
+fn plan<'a>(
+    root: &'a Path,
     checks: &[lint::model::Check],
     threshold: Option<usize>,
     head: &str,
-) -> Result<(Vec<Proposal>, Vec<Skipped>)> {
+) -> Result<Drafts<'a>> {
     let gates = gating(root, checks)?;
 
     // Findings that are live but do not gate, because the corpus licensed being asked about
@@ -193,8 +269,7 @@ fn plan(
         .collect();
     // What `close:` measures against: everything still true, however it became true.
     let live: BTreeSet<(String, String)> = gates.union(&licensed).cloned().collect();
-    let mut proposals = Vec::new();
-    let mut skipped = Vec::new();
+    let mut drafts = Drafts::new(root);
 
     // ── withdraw ────────────────────────────────────────────────────────────
     let mut withdrawn: BTreeSet<String> = BTreeSet::new();
@@ -202,7 +277,7 @@ fn plan(
         for e in draft::uncited(checks) {
             if let Some(p) = draft::withdraw_proposal(head, &e, limit) {
                 withdrawn.insert(e.node.clone());
-                proposals.push(p);
+                drafts.push(p);
             }
         }
     }
@@ -211,42 +286,16 @@ fn plan(
     //
     // Skipping a node already carrying this check's question is what makes a re-run at a
     // later HEAD additive rather than a second copy of everything still outstanding.
-    let mut asked: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for e in draft::eligible(checks, &gates) {
+    //
+    // One pass over the gating findings and the licensed ones, because both can land on one
+    // catalog entry and the commits on a file have to be drafted in the order they are made.
+    for e in draft::eligible(checks, &live) {
         if withdrawn.contains(&e.node) {
             continue;
         }
-        let text = read(root, &e.node);
+        let text = drafts.text(&e.node);
         // Records first, legacy paragraphs beside them: a corpus mid-migration carries both,
         // and a question already asked in either form must not be asked again.
-        let already = asked.entry(e.node.clone()).or_insert_with(|| {
-            crate::findings::parse(&text)
-                .into_iter()
-                .map(|f| f.check)
-                .chain(draft::marked(&text).into_iter().map(|m| m.check))
-                .collect()
-        });
-        if already.contains(&e.check) {
-            continue;
-        }
-        match draft::open_proposal(head, &e, &text) {
-            Some(p) => {
-                already.insert(e.check.clone());
-                proposals.push(p);
-            }
-            None => skipped.push(Skipped {
-                check: e.check.clone(),
-                node: e.node.clone(),
-                reason: "it already carries this finding, or has no YAML the record could be \
-                         written into"
-                    .into(),
-            }),
-        }
-    }
-
-    // ── open, on the sources themselves ─────────────────────────────────────
-    for e in draft::eligible(checks, &licensed) {
-        let text = read(root, &e.node);
         if crate::findings::parse(&text)
             .iter()
             .any(|f| f.check == e.check)
@@ -254,15 +303,24 @@ fn plan(
         {
             continue;
         }
-        match draft::open_source_proposal(head, &e, &text) {
-            Some(p) => proposals.push(p),
-            None => skipped.push(Skipped {
-                check: e.check.clone(),
-                node: e.node.clone(),
-                reason: "it has no closing frontmatter fence, so the record cannot be written \
-                         where a reader would find it"
-                    .into(),
-            }),
+        let (drafted, refusal) = if licensed.contains(&(e.check.clone(), e.node.clone())) {
+            (
+                draft::open_source_proposal(head, &e, &text),
+                "it has no closing frontmatter fence, so the record cannot be written where a \
+                 reader would find it",
+            )
+        } else {
+            (
+                draft::open_proposal(head, &e, &text),
+                "it already carries this finding, or has no YAML the record could be written \
+                 into",
+            )
+        };
+        match drafted {
+            Some(p) => {
+                drafts.push(p);
+            }
+            None => drafts.skip(&e.check, &e.node, refusal),
         }
     }
 
@@ -279,67 +337,44 @@ fn plan(
         if withdrawn.contains(&node) {
             continue;
         }
-        let mut text = read(root, &node);
         // Records, by id. A question whose prose an author rewrote is still closable, which
         // is the failure the marker could not survive.
         //
         // A reader's doubt is not a lint finding and is never in `live`, so without the first
         // clause this arm would retire every one of them on the next run (RFC-0088 §3).
-        loop {
-            let Some(f) = crate::findings::parse(&text).into_iter().find(|f| {
-                f.check != crate::findings::READER_DOUBT
-                    && !live.contains(&(f.check.clone(), node.clone()))
-            }) else {
-                break;
-            };
-            let Some(p) = draft::close_record_proposal(&node, &text, &f) else {
-                break;
-            };
-            text = match p.changes.first() {
-                Some(Change::Write { content, .. }) => content.clone(),
-                _ => break,
-            };
-            proposals.push(p);
+        for f in crate::findings::parse(&drafts.text(&node)) {
+            if f.check == crate::findings::READER_DOUBT
+                || live.contains(&(f.check.clone(), node.clone()))
+            {
+                continue;
+            }
+            if let Some(p) = draft::close_record_proposal(&node, &drafts.text(&node), &f) {
+                drafts.push(p);
+            }
         }
         // Legacy paragraphs, for a corpus carrying questions an earlier release wrote.
         // Re-read after each removal: a second marked paragraph's line numbers move when the
         // first one goes.
         loop {
+            let text = drafts.text(&node);
             let Some(m) = draft::marked(&text)
                 .into_iter()
                 .find(|m| !live.contains(&(m.check.clone(), node.clone())))
             else {
                 break;
             };
-            let p = draft::close_proposal(&node, &text, &m);
-            text = match p.changes.first() {
-                Some(Change::Write { content, .. }) => content.clone(),
-                _ => break,
-            };
-            proposals.push(p);
+            if !drafts.push(draft::close_proposal(&node, &text, &m)) {
+                break;
+            }
         }
     }
 
-    // The carriage rule, enforced rather than assumed. Nothing above should be able to
-    // produce a proposal that fails it, which is exactly why the check is here: the failure
-    // it guards against is a future edit to a message template, and that edit will not think
-    // of itself as a constitutional change.
-    proposals.retain(|p| {
-        if p.carries() {
-            return true;
-        }
-        skipped.push(Skipped {
-            check: p.check.clone(),
-            node: p.node.clone(),
-            reason: "the drafted message does not quote the finding, so it would assert \
-                     something the finding did not — refusing to draft it"
-                .into(),
-        });
-        false
-    });
-
-    proposals.sort_by(|a, b| (a.verb, &a.node, &a.check).cmp(&(b.verb, &b.node, &b.check)));
-    Ok((proposals, skipped))
+    // Stable, and by verb and node only: each proposal on a file holds the text the one
+    // before it left, so two on one node must keep the order they were drafted in.
+    drafts
+        .proposals
+        .sort_by(|a, b| (a.verb, &a.node).cmp(&(b.verb, &b.node)));
+    Ok(drafts)
 }
 
 pub fn propose(opts: Options) -> Result<()> {
@@ -387,7 +422,16 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
             history: Default::default(),
         },
     );
-    let (proposals, skipped) = plan(root, &checks, cfg.propose.withdraw_uncited_after, &head)?;
+    let mut drafts = plan(root, &checks, cfg.propose.withdraw_uncited_after, &head)?;
+    // Last, as `revise:` sorts last: a class file may already hold an `open:` drafted above.
+    let withheld = ontology::candidates(
+        &crate::corpus::Corpus::open(root),
+        cfg.propose.revise_class_after,
+        &mut drafts,
+    );
+    let Drafts {
+        proposals, skipped, ..
+    } = drafts;
 
     let written = if opts.dry_run || proposals.is_empty() {
         None
@@ -413,7 +457,32 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
         skipped,
         written,
         withdraw_uncited_after: cfg.propose.withdraw_uncited_after,
+        withheld,
+        revise_class_after: cfg.propose.revise_class_after,
     })
+}
+
+/// What was seen and not drafted: the rows no commit could be made for, and the class changes
+/// a record declined.
+fn undrafted(r: &ProposeReport) -> String {
+    let mut out = String::new();
+    if !r.skipped.is_empty() {
+        let _ = write!(out, "\n{} finding(s) with no proposal:\n", r.skipped.len());
+        for s in &r.skipped {
+            let _ = writeln!(out, "    [{}] {} — {}", s.check, s.node, s.reason);
+        }
+    }
+    if !r.withheld.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} class change(s) declined on the record:\n",
+            r.withheld.len()
+        );
+        for w in &r.withheld {
+            let _ = writeln!(out, "    {} — `{}`, by {}", w.node, w.declined, w.record);
+        }
+    }
+    out
 }
 
 /// The text report.
@@ -425,11 +494,21 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
 fn render(r: &ProposeReport, dry_run: bool) -> String {
     if r.proposals.is_empty() {
         let mut out = "Nothing to propose: no finding is failing the gate.".to_string();
+        let notes = undrafted(r);
+        if !notes.is_empty() {
+            let _ = write!(out, "\n{}", notes.trim_end());
+        }
         if r.withdraw_uncited_after.is_none() {
             out.push_str(
                 "\n\n`[propose] withdraw_uncited_after` is not declared, so no withdrawal is \
                  ever drafted here. That is the default, and turning it on is a decision \
                  about this corpus.",
+            );
+        }
+        if r.revise_class_after.is_none() {
+            out.push_str(
+                "\n\n`[propose] revise_class_after` is not declared, so no class change is \
+                 ever drafted here. `yidam fit` reports what one would be drafted from.",
             );
         }
         return out;
@@ -445,12 +524,7 @@ fn render(r: &ProposeReport, dry_run: bool) -> String {
         let _ = writeln!(out, "    {}: {}", p.verb, p.subject);
     }
 
-    if !r.skipped.is_empty() {
-        let _ = write!(out, "\n{} finding(s) with no proposal:\n", r.skipped.len());
-        for s in &r.skipped {
-            let _ = writeln!(out, "    [{}] {} — {}", s.check, s.node, s.reason);
-        }
-    }
+    out.push_str(&undrafted(r));
 
     let head = match (&r.written, dry_run) {
         (Some(w), _) => format!(

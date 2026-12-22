@@ -357,7 +357,7 @@ whose vendored `GRAPH.md` does not hold the sentence. No rate is normalised by a
   unused", and this RFC does not start that vocabulary.
 - **`due` and `cycle`.** Whether the ontology is on a clock is #2132, which reads this
   report. Nothing here is owed.
-- **`propose`.** Drafting a declaration from a row is #2134.
+- **`propose`.** Drafting a declaration from a row is #2134, answered by RFC-0096.
 - **What was asked for and not modeled.** `covers`, `record` and `query` compare the
   declarations with the questions. That is #2135. This report compares them with the
   instances. (Since RFC-0095 its last section makes the other comparison.)

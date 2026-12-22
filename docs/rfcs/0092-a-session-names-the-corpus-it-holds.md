@@ -97,7 +97,7 @@ reads other corpora in a shared remote index, and `query` takes `across`, which 
 installed dependency at once.
 
 The plugin's `.mcp.json` and the bundle's manifest both name the server `yidam`. A second
-server for a second corpus would have to take another name, and the plugin's eleven skills
+server for a second corpus would have to take another name, and the plugin's twelve skills
 name their tools under the first.
 
 So a session on `cloud-inventory` that wants to read one node of `fleet-controls`, the rule

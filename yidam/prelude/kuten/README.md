@@ -61,7 +61,7 @@ mechanical form of the failure this layer keeps finding in itself — a surface 
 | `dialogue` | What the bootstrap asks | `none` |
 | `skills` | What the practice routes through | `none` |
 | `clocks` | Proposed `[due]` intervals — a proposal the corpus's own config holds or declines | `none` |
-| `thresholds` | The `[lint]`/`[propose]` values — `escalate_after`, `withdraw_uncited_after`. Named, and proposed by no kuten: one decides when a finding fails the build, the other licenses a drafted deletion, and a kuten reaches neither act | `none` |
+| `thresholds` | The `[lint]`/`[propose]` values — `escalate_after`, `withdraw_uncited_after`, `revise_class_after`. Named, and proposed by no kuten: the first decides when a finding fails the build, the others license a draft, and a kuten reaches none of these acts | `none` |
 | `policy` | ~~Proposed severity overrides~~ — **refused when populated (#1305)**: nothing would apply one. Named, and empty, so that every vendored revision still parses | `none` |
 | `object` | The artifact outside the corpus, and the direction of the arrow between them | `block` |
 | `rubric` | The criteria a contribution is scored by | `block` |

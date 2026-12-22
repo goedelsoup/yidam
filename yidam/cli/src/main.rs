@@ -519,12 +519,14 @@ enum Command {
     /// Draft findings as proposed epistemic commits on a `propose/<head>` branch
     ///
     /// Turns findings that are failing the gate into commits a person reviews and
-    /// merges, amends, or deletes. Three acts only — `open` records a finding's
+    /// merges, amends, or deletes. Four acts only — `open` records a finding's
     /// question against the node it is about, `withdraw` deletes a node this corpus
-    /// declared over-collected via `[propose] withdraw_uncited_after`, and `close`
-    /// retires a question this command opened whose finding is gone.
+    /// declared over-collected via `[propose] withdraw_uncited_after`, `close`
+    /// retires a question this command opened whose finding is gone, and `revise`
+    /// adds a declaration to a class that `[propose] revise_class_after` instances
+    /// already show it lacks (RFC-0096).
     ///
-    /// Nothing merges itself and nothing synthesizes: no edge is drawn, no claim is
+    /// Nothing merges itself and nothing synthesizes: no node is linked, no claim is
     /// re-tagged, and no node is authored. Writes git objects and one ref — the working
     /// tree, the index and HEAD are untouched, so it is safe to run mid-edit. `.yidam/`
     /// must be committed, because the findings are read from the working tree and the

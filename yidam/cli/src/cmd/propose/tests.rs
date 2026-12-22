@@ -128,7 +128,8 @@ fn plan_at(root: &Path, threshold: Option<usize>) -> (Vec<Proposal>, Vec<Skipped
         }
     }
     let head = write::head(root).unwrap().1;
-    plan(root, &checks, threshold, &head).unwrap()
+    let drafts = plan(root, &checks, threshold, &head).unwrap();
+    (drafts.proposals, drafts.skipped)
 }
 
 #[test]
@@ -245,6 +246,37 @@ fn a_question_is_closed_when_its_finding_is_gone_and_the_node_is_restored() {
         *content, before,
         "the node is exactly what it was before the question"
     );
+}
+
+/// Two on one node, recorded in the reverse of their checks' order. Each commit holds the
+/// whole file, so taking them out of drafting order would put the first one back.
+#[test]
+fn two_questions_on_one_node_close_in_an_order_that_removes_both() {
+    let dir = repo();
+    let root = dir.path();
+    link_lonely(root);
+    let p = ".yidam/corpus/concept/lonely.yml";
+    let before = read(root, p);
+    let mut text = before.clone();
+    for check in ["orphan-out", "dangling-links"] {
+        let f = crate::findings::Finding::open(check, "It was so.", "abc1234");
+        text = crate::findings::add(&text, &f).unwrap();
+    }
+    std::fs::write(root.join(p), &text).unwrap();
+
+    let (proposals, _) = plan_at(root, None);
+    let closed: Vec<&Proposal> = proposals.iter().filter(|q| q.node == p).collect();
+    assert_eq!(closed.len(), 2, "{:?}", subjects(&proposals));
+    let mut left = 2;
+    for q in closed {
+        let Change::Write { content, .. } = &q.changes[0] else {
+            panic!("a close writes its file");
+        };
+        left -= 1;
+        assert_eq!(crate::findings::parse(content).len(), left, "{content}");
+        text = content.clone();
+    }
+    assert_eq!(text, before);
 }
 
 /// Prose a person wrote is never this command's to retire, however much it looks like one of
@@ -450,6 +482,8 @@ fn the_report_says_nothing_was_merged() {
             commits: vec!["deadbee".into()],
         }),
         withdraw_uncited_after: None,
+        withheld: Vec::new(),
+        revise_class_after: None,
     };
     let text = render(&r, false);
     assert!(
@@ -477,6 +511,8 @@ fn a_quiet_run_says_the_withdrawal_threshold_is_undeclared() {
         skipped: vec![],
         written: None,
         withdraw_uncited_after: None,
+        withheld: Vec::new(),
+        revise_class_after: None,
     };
     let text = render(&r, false);
     assert!(text.contains("withdraw_uncited_after"), "{text}");

@@ -834,6 +834,15 @@
       "additionalProperties": false,
       "description": "What this corpus has licensed `yidam propose` to draft.\n\nEmpty by default, and the default is the design rather than caution. `propose` drafts a\nquestion from any finding, because recording a question asserts nothing the finding did\nnot already assert. Drafting a *deletion* asserts that the node should go, and no finding\nsays that — so it is licensed only by a corpus that says so here, about itself.",
       "properties": {
+        "revise_class_after": {
+          "description": "Instances that must show a class lacks something before `propose` drafts the\ndeclaration (RFC-0096).\n\nCounted in nodes and not in links: one node that needed a word is a coinage, and a\nword many nodes each reached for is a kind the class has not named. It holds all three\ndrafts to one number: a relationship to declare, a set to close, a policy to state.\n\nAbsent means no class change is ever drafted, for\n[`Self::withdraw_uncited_after`]'s reason. How many instances make a kind depends on\nhow many the corpus holds, which no default can know.\n\n```toml\n[propose]\nrevise_class_after = 5\n```\n\nIt drafts and never gates: `edge_policy: characteristic` licenses the coinage before\nthe draft, beside it and after a person declines it.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "withdraw_uncited_after": {
           "description": "Corpus-touching commits an uncited node may hold before `propose` drafts its\nwithdrawal.\n\nAbsent means no withdrawal is ever drafted, which is every corpus until someone turns\nit on. The reasoning is [`LintConfig::escalate_after`]'s and is not repeated: a number\ncompiled into the binary would be one repository's judgement arriving as a proposed\ndeletion in another that never agreed to it.\n\n```toml\n[propose]\nwithdraw_uncited_after = 400\n```\n\n**Not `escalate_after` under another name.** That declares when a finding becomes a\nbuild failure, which is a statement about the gate. This declares when an uncited node\nstops being a sweep in progress and becomes over-collection, which is a statement\nabout the corpus. A repository may reasonably hold the first and not the second, and\nmost will: failing the build asks a person to look, and deleting the node decides what\nthey would have concluded.",
           "format": "uint",
