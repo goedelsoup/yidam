@@ -182,8 +182,8 @@ Linux keyword build, below.
 | `vector-read` *(default)* | `index build`, and makes `serve --mcp`'s `retrieve` fuse vector and keyword rankings | fastembed and ONNX Runtime. **+78 packages, +32.6 MB** — the largest cost in the default set. On an Intel Mac the runtime is loaded at run time rather than linked (see below) |
 | `index` | An alias for `vector-read`, kept so existing `--features index` installs still build | Same as `vector-read` |
 | `export-sqlite` | `export --format sqlite` | Bundled SQLite + sqlite-vec, compiled from C |
-| `vault-s3` *(default)* | The `s3://` transport for `yidam vault`. The rest of the vault — addressing, cache, `file://` — is ungated | hmac + reqwest (rustls) + tokio |
-| `s3-vectors` *(default)* | The S3 Vectors transport — `index push`, and answering `retrieve` out of a vector bucket instead of a local index. Everything that decides *what* would be sent is ungated | **+0 packages**; hmac, reqwest and tokio are already here for `vault-s3` |
+| `vault-s3` *(default)* | The `s3://` transport for `yidam vault`. The rest of the vault — addressing, cache, `file://` — is ungated | reqwest (rustls) + tokio |
+| `s3-vectors` *(default)* | The S3 Vectors transport — `index push`, and answering `retrieve` out of a vector bucket instead of a local index. Everything that decides *what* would be sent is ungated | **+0 packages**; reqwest and tokio are already here for `vault-s3` |
 | `export-graph` *(default)* | `export --format rdf` | Pure Rust |
 | `serve-http` *(default)* | `serve --mcp --http` — MCP over a URL, the transport every remote agent platform needs | hyper 1.x server features. **+1 package** (`httpdate`); hyper is already here for reqwest |
 | `catalog-fetch` *(default)* | `catalog fetch` against a `url` or `url_template` location. The `kind: file` path — and everything that decides *what* would be fetched — is ungated | **+0 packages**; reqwest and tokio are already here for `tonpa` and `vault-s3` |

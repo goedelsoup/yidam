@@ -990,6 +990,10 @@ server answers callers it cannot tell apart, token or no token. The record must 
 of their questions. A request the token refuses never reaches a tool, so it is never recorded. The digest is stable, so the same call digests alike. *This was asked forty times* is
 still answerable.
 
+That digest stays on the serving machine. The one a fold commits is keyed under a secret kept
+there. So nobody can check a guessed question against the repository. See
+[Configuration](configuration.md#the-question-secret).
+
 A line also says why an answer held nothing. It keeps the code the answer carried, and the class
 or relationship of this corpus the code is about. `yidam fit` lists the ones that recur.
 

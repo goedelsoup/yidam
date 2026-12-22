@@ -2364,7 +2364,7 @@ compiled-in mapping and reads no corpus.
 | `serve --mcp --tools <names>` | Only the named canonical tools, comma-separated; every other refuses with `not-in-profile`. Overrides `[serve] tools`. Not with `--profile`. See [Connecting an agent](mcp-server.md#serving-fewer-tools) |
 | `serve --lsp` | LSP over stdio — the editor surface. See [Editor setup](editor-setup.md) |
 | `record` | What `serve --mcp` was asked, read from the record `[serve] record` keeps. Reads only, and exits 0 |
-| `record --fold` | Commits the record's new lines into `.yidam/consumption.json` as one `refresh:` commit. Commits nothing when nothing is new |
+| `record --fold` | Commits the record's new lines into `.yidam/consumption.json` as one `refresh:` commit, naming each question by a keyed digest. Commits nothing when nothing is new |
 
 **`--root <DIR>` matters most here**, and `serve` is where it started (#421). A client
 configures a command line, not a working directory. Without the flag the corpus depends on
@@ -2395,8 +2395,13 @@ A record line also carries `unmatched`. For a `covers` call it counts the questi
 matched no corpus name. It is null for every other tool, and it never holds the words.
 
 `reason`, `class` and `relationship` say why an answer held nothing. The first is the code the
-answer carried. The other two are names the corpus has. `--fold` commits all three, with the
+answer carried. The other two are names the corpus has. `--fold` commits all three, with a keyed
 digest of the question. `yidam fit` is what reads them.
+
+**`--fold` keeps a secret in `.yidam/record/question.key`**, and makes it the first time it needs
+one. It keys the digests, so that nobody with the repository can check a guessed question against
+them. Losing it gives repeat questions new ids. See
+[Configuration](configuration.md#the-question-secret).
 
 ## Measuring the corpus
 
@@ -2449,8 +2454,9 @@ the report to one class, and the totals with it.
 | `empty` | One question that keeps coming back empty, for a reason naming no declaration |
 
 A row needs a second call. Rows are ordered by the days from the first call to the last. What
-was wanted for longest comes first. **Each row names its questions**, as a tool and the
-digest the record holds. The text shows three of them and the JSON shows all.
+was wanted for longest comes first. **Each row names its questions**, as a tool and a
+digest. It is the keyed digest a fold commits, or the plain one where this clone has never folded.
+The text shows three of them and the JSON shows all.
 
 The first two lists hold callers' words. They need
 [`[serve] record_words`](configuration.md#serve-record_words). They are read only on the

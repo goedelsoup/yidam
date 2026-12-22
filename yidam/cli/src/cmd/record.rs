@@ -49,6 +49,7 @@ use crate::cmd::serve::record::PATH;
 use crate::report::Format;
 
 pub(crate) mod fold;
+pub(crate) mod key;
 pub(crate) mod tally;
 
 use tally::{Retrieved, Tally};
@@ -87,7 +88,7 @@ pub struct Consumption {
     pub last_at: Option<u64>,
     /// Calls that answered, with a row count of zero, and were not rejected.
     pub empty: usize,
-    /// Distinct `args_digest`s among [`Self::empty`]: how many *questions* came back empty,
+    /// Distinct questions among [`Self::empty`], by digest: how many *questions* came back empty,
     /// where `empty` counts how many times.
     pub empty_questions: usize,
     /// Calls whose outcome was `error`.
@@ -151,7 +152,7 @@ pub(crate) fn read(
     contract: &[(String, String)],
     nodes: &[String],
 ) -> Consumption {
-    read_folded(None, text, declared, contract, nodes)
+    read_folded(None, text, None, declared, contract, nodes)
 }
 
 /// The report over what has been folded into the history and what the file holds past it.
@@ -161,16 +162,12 @@ pub(crate) fn read(
 pub(crate) fn read_folded(
     folded: Option<&fold::Folded>,
     text: Option<&str>,
+    key: Option<&key::Key>,
     declared: bool,
     contract: &[(String, String)],
     nodes: &[String],
 ) -> Consumption {
-    let mut tally = folded.map(|f| f.tally.clone()).unwrap_or_default();
-    let unfolded = text.map(|t| match folded {
-        Some(f) => f.unfolded(t),
-        None => t,
-    });
-    tally.merge(&Tally::of_text(unfolded.unwrap_or_default()));
+    let tally = fold::total(folded, text.unwrap_or_default(), key);
     // With no record at all, no tool was *never called* — none was recorded either way.
     let contract = match (folded, text) {
         (None, None) => &[],
@@ -542,6 +539,7 @@ pub fn record(root: Option<&Path>, format: Format) -> Result<()> {
         consumption: read_folded(
             folded.as_ref(),
             text.as_deref(),
+            key::Key::load(&root)?.as_ref(),
             declared,
             &contract,
             &nodes,
@@ -852,8 +850,8 @@ mod tests {
     /// A fold over the first two lines, as `--fold` would have committed it.
     fn folded_over(text: &str, upto: usize) -> fold::Folded {
         let mut f = fold::Folded::default();
-        f.sources
-            .insert(fold::source_of(text).unwrap(), upto as u64);
+        let to = fold::Counted::Now { bytes: upto as u64 };
+        f.sources.insert(fold::source_of(text).unwrap(), to);
         f.tally = Tally::of_text(&text[..upto]);
         f
     }
@@ -867,6 +865,7 @@ mod tests {
         let after = read_folded(
             Some(&folded_over(&text, upto)),
             Some(&text),
+            None,
             true,
             &contract(),
             &[],
@@ -884,7 +883,14 @@ mod tests {
         let text = [line("retrieve"), line("retrieve"), line("get_node")].join("\n") + "\n";
         let upto = 2 * (line("retrieve").len() + 1);
         let f = folded_over(&text, upto);
-        let both = render(&read_folded(Some(&f), Some(&text), true, &contract(), &[]));
+        let both = render(&read_folded(
+            Some(&f),
+            Some(&text),
+            None,
+            true,
+            &contract(),
+            &[],
+        ));
         assert!(
             both.contains(
                 "3 calls over 1 commit, 2025-09-25 — 2 folded into .yidam/consumption.json, 1 in"
@@ -892,7 +898,7 @@ mod tests {
             "{both}"
         );
 
-        let gone = render(&read_folded(Some(&f), None, true, &contract(), &[]));
+        let gone = render(&read_folded(Some(&f), None, None, true, &contract(), &[]));
         assert!(
             gone.starts_with(".yidam/record/calls.jsonl is not here"),
             "{gone}"
