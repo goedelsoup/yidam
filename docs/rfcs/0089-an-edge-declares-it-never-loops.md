@@ -319,8 +319,9 @@ Each reads one node's own links, so neither walks a chain. A set of nodes with n
 has both ends, so `edge-cycle` is what makes the answers complete. In a loop, no node is an
 end: its nodes are missing from the answer, and `edge-cycle` is what names them.
 
-- **Ties and disconnected nodes** are all returned, in corpus order. Two units that require
-  nothing are two places to start, and the answer says so.
+- **Ties and disconnected nodes** are all in the answer, in corpus order. `query` prints 50 by
+  default, and `--limit <n>` raises that. Two units that require nothing are two places to
+  start, and the answer says so.
 - **Direction** is written by the reader. `#rel` counts the links a node writes and `#^rel`
   the links that reach it. Which end the declaration sits on changes neither count.
 - **A group** is a conjunction: `unit[#requires=0, #builds-on=0]`.

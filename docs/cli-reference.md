@@ -791,7 +791,8 @@ yidam query 'unit[#requires=0]'
 yidam query 'section[#^amends=0]'
 ```
 
-Every node that ties is returned. A node inside a loop has no zero count, so it is missing.
+Every node that ties is in the answer. `query` prints 50 by default; `--limit <n>` raises that.
+A node inside a loop has no zero count, so it is missing.
 `edge-cycle` is the lint check that names it. No command lists the whole order between the two
 ends. [RFC-0089](rfcs/0089-an-edge-declares-it-never-loops.md) says why, and gives a one-line
 sort over `yidam graph --format json`.
