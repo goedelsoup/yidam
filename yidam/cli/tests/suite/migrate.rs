@@ -1247,6 +1247,189 @@ fn migrate_scaffold_wires_codex_only_when_asked() {
     assert!(!c.dirty(), "a refused migration wrote to the tree");
 }
 
+/// `--entry codex-mcp` writes the server's table, previews it, and leaves an owner's file alone
+/// (#2560).
+#[test]
+fn migrate_scaffold_wires_codex_mcp_only_when_asked() {
+    const CONFIG: &str = ".codex/config.toml";
+    const ASK: [&str; 4] = ["migrate", "scaffold", "--entry", "codex-mcp"];
+
+    let c = Corpus::new();
+    with_old_scaffold(&c);
+    let (ok, out) = c.run(&["migrate", "scaffold"]);
+    assert!(ok, "{out}");
+    assert!(!c.path().join(".codex").exists(), "{out}");
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-q", "-m", "migrate: scaffold"]);
+
+    let (ok, out) = c.run(&["migrate", "--dry-run", "scaffold", "--entry", "codex-mcp"]);
+    assert!(ok, "{out}");
+    assert!(out.contains(CONFIG), "{out}");
+    assert!(!c.path().join(".codex").exists(), "a dry run wrote: {out}");
+
+    let (ok, out) = c.run(&ASK);
+    assert!(ok, "{out}");
+    assert!(out.contains("trust the project"), "{out}");
+    let written = c.read(CONFIG);
+    assert!(written.starts_with("[mcp_servers.yidam]\n"), "{written}");
+    // Relocatable: it names no directory of this checkout's.
+    assert!(
+        !written.contains(&c.path().display().to_string()),
+        "{written}"
+    );
+
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-q", "-m", "migrate: codex"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(ok, "{out}");
+    assert!(out.contains("Nothing to migrate"), "{out}");
+    assert!(
+        out.contains(".codex/config.toml  already in place"),
+        "{out}"
+    );
+    assert!(!c.dirty(), "a second run wrote to the tree");
+
+    // The snippet the docs gave before: refused, saying what to put there.
+    let owner = "model = \"o\"\n\n[mcp_servers.yidam]\ncommand = \"yidam\"\n";
+    std::fs::write(c.path().join(CONFIG), owner).unwrap();
+    c.git(&["commit", "-q", "-am", "edit: our server"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(!ok, "{out}");
+    assert!(out.contains("skips the pin"), "{out}");
+    assert!(out.contains("command = \"sh\""), "{out}");
+    assert_eq!(c.read(CONFIG), owner);
+    assert!(!c.dirty(), "a refused migration wrote to the tree");
+}
+
+/// The server `.codex/config.toml` declares serves the corpus Codex was started in, from that
+/// corpus's own pin (#2560). Two corpora with different pins, a linked worktree, a path with a
+/// space, a nested start directory and a move.
+#[cfg(unix)]
+#[test]
+fn the_codex_server_answers_for_its_own_corpus_from_its_own_pin() {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::path::PathBuf;
+    use std::process::Stdio;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap().join("my repos");
+    let exe = |path: &Path, says: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("#!/bin/sh\necho \"{says} $*\"\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let corpus = |name: &str| -> PathBuf {
+        let root = base.join(name);
+        std::fs::create_dir_all(root.join(".yidam")).unwrap();
+        std::fs::create_dir_all(root.join("notes/deep")).unwrap();
+        std::fs::write(root.join(".yidam/.keep"), "").unwrap();
+        common::git::init(&root, "fixture@yidam.test", "Fixture");
+        let (ok, out) = {
+            let r = common::run(&root, &["migrate", "scaffold", "--entry", "codex-mcp"]);
+            (r.code == 0, r.stderr)
+        };
+        assert!(ok, "{out}");
+        common::git::git(&root, &["add", "-A"]);
+        common::git::git(&root, &["commit", "-q", "-m", "genesis: fixture"]);
+        root
+    };
+    // Codex's own PATH: a `yidam` that is nobody's pin.
+    let global = base.join("global");
+    exe(&global.join("yidam"), "global");
+    let path = format!("{}:{}", global.display(), std::env::var("PATH").unwrap());
+
+    let serve = |root: &Path, env: &[(&str, &Path)]| {
+        let config: toml::Table =
+            toml::from_str(&std::fs::read_to_string(root.join(".codex/config.toml")).unwrap())
+                .unwrap();
+        let server = &config["mcp_servers"]["yidam"];
+        let mut cmd = common::cleared(server["command"].as_str().unwrap());
+        // Untracked while empty, so a worktree has none.
+        std::fs::create_dir_all(root.join("notes/deep")).unwrap();
+        cmd.current_dir(root.join("notes/deep"))
+            .args(
+                server["args"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|a| a.as_str().unwrap()),
+            )
+            .env("PATH", &path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        let mut child = cmd.spawn().unwrap();
+        // A stub exits without reading, so a broken pipe here is not a failure.
+        let _ =
+            child.stdin.take().unwrap().write_all(
+                b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n",
+            );
+        let out = child.wait_with_output().unwrap();
+        (
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let serves = |err: &str, root: &Path, pin: &Path| {
+        assert!(
+            err.contains(&format!("corpus {}\n", root.display())),
+            "{err}"
+        );
+        let binary = err.lines().find(|l| l.starts_with("binary: yidam "));
+        let pin = pin.join(".yidam/bin/yidam").display().to_string();
+        assert!(binary.is_some_and(|l| l.ends_with(&pin)), "{err}");
+    };
+
+    let one = corpus("one");
+    let two = corpus("two");
+    common::install_pin(&one);
+    exe(&two.join(".yidam/bin/yidam"), "two's pin");
+
+    let (out, err) = serve(&one, &[]);
+    serves(&err, &one, &one);
+    let head = common::git::out(&one, &["rev-parse", "--short", "HEAD"]);
+    assert!(
+        out.contains(&format!("\"commit\":\"{}\"", head.trim())),
+        "{out}"
+    );
+    let (out, _) = serve(&two, &[]);
+    assert_eq!(out, "two's pin serve --mcp\n");
+
+    // A linked worktree has no pin until it is built, and then has its own.
+    let linked = base.join("one linked");
+    common::git::git(
+        &one,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            linked.to_str().unwrap(),
+        ],
+    );
+    let (out, _) = serve(&linked, &[]);
+    assert_eq!(out, "global serve --mcp\n");
+    common::install_pin(&linked);
+    let (_, err) = serve(&linked, &[]);
+    serves(&err, &linked, &linked);
+
+    // Moved: nothing in the file names where it was.
+    let moved = base.join("one moved");
+    std::fs::rename(&one, &moved).unwrap();
+    let (_, err) = serve(&moved, &[]);
+    serves(&err, &moved, &moved);
+
+    // A shared corpus is still the reader's to name, and a binary too.
+    let (_, err) = serve(&moved, &[("YIDAM_ROOT", &two)]);
+    serves(&err, &two, &moved);
+    let (out, _) = serve(&moved, &[("YIDAM_BIN", &global.join("yidam"))]);
+    assert_eq!(out, "global serve --mcp\n");
+}
+
 /// An owner's section between two of the template's refuses: wrapping it would hand it to the
 /// re-vendor. hermetic-ch's `CLAUDE.md` has one.
 #[test]

@@ -62,6 +62,13 @@
 //! its hook input and what it takes back are Claude Code's, so the file is Claude Code's hooks
 //! with one change: Codex sets no `$CLAUDE_PROJECT_DIR` and runs a hook in the session's working
 //! directory, so the command asks git for the root. `yidam hook` needs no Codex format.
+//!
+//! Codex reads MCP servers from `.codex/config.toml` in a trusted project (#2560), so
+//! `--entry codex-mcp` writes one. The command is a shell line rather than a bare `yidam`: Codex
+//! starts the server in the session's directory with its own `PATH`, so the line finds the root
+//! from git and puts that root's pin first, as the hooks do. It holds no absolute path, so it
+//! moves with the repository. Codex passes a server only a short list of variables, so the three
+//! that choose a corpus, a binary or a tool list are named in `env_vars`.
 
 use std::path::Path;
 
@@ -92,6 +99,9 @@ pub(crate) const ANTIGRAVITY_HOOKS: &str = ".agents/hooks.json";
 /// The project hooks Codex reads, relative to the repository root.
 pub(crate) const CODEX_HOOKS: &str = ".codex/hooks.json";
 
+/// The project configuration Codex reads MCP servers from, relative to the repository root.
+pub(crate) const CODEX_MCP: &str = ".codex/config.toml";
+
 /// An optional entry point `yidam migrate scaffold --entry <name>` writes.
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
@@ -103,6 +113,8 @@ pub enum Entry {
     AntigravityHooks,
     /// `.codex/hooks.json`, running the loop's two `yidam hook` entries, for Codex
     CodexHooks,
+    /// `.codex/config.toml`, registering `yidam serve --mcp` at this root's pin, for Codex
+    CodexMcp,
 }
 
 impl Entry {
@@ -113,6 +125,7 @@ impl Entry {
             Self::VscodeMcp => VSCODE_MCP,
             Self::AntigravityHooks => ANTIGRAVITY_HOOKS,
             Self::CodexHooks => CODEX_HOOKS,
+            Self::CodexMcp => CODEX_MCP,
         }
     }
 }
@@ -214,6 +227,66 @@ fn wrap_antigravity(text: &str) -> Planned {
          this does not edit it — add this member to its top-level object by hand, under another \
          name if `yidam` is taken:\n  {ANTIGRAVITY_HOOK}"
     ))
+}
+
+/// The shell line Codex's server runs. The pin in `.yidam/bin` is ahead of `PATH`, and
+/// `.local/bin` behind it, as the plugin's launcher resolves them; `YIDAM_BIN` beats all three.
+const CODEX_LAUNCH: &str = "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); \
+     PATH=\"$root/.yidam/bin:$PATH:$root/.local/bin\"; exec \"${YIDAM_BIN:-yidam}\" serve --mcp";
+
+/// The table `.codex/config.toml` holds. It is the whole file [`codex_mcp_scaffold`] writes,
+/// and what a refusal tells an owner to add.
+pub(crate) fn codex_mcp_scaffold() -> String {
+    format!(
+        "[mcp_servers.yidam]\ncommand = \"sh\"\nargs = [\"-c\", '{CODEX_LAUNCH}']\n\
+         env_vars = [\"YIDAM_ROOT\", \"YIDAM_BIN\", \"YIDAM_SERVE_TOOLS\"]\n"
+    )
+}
+
+/// Codex's `yidam` server in this file, `None` where it declares none or does not parse.
+fn codex_server(text: &str) -> Option<toml::Value> {
+    let config: toml::Table = toml::from_str(text).ok()?;
+    config.get("mcp_servers")?.get("yidam").cloned()
+}
+
+/// Whether the server is a bare `yidam`, which Codex resolves on `PATH`, past any pin.
+pub(crate) fn codex_server_skips_the_pin(text: &str) -> bool {
+    codex_server(text).is_some_and(|s| s.get("command").and_then(|c| c.as_str()) == Some("yidam"))
+}
+
+/// Whether Codex's configuration has a `yidam` server to leave alone: a `url`, or a command
+/// other than a bare `yidam`. Either is a choice the owner made.
+pub(crate) fn codex_has_server(text: &str) -> bool {
+    codex_server(text).is_some_and(|s| {
+        s.get("url").is_some() || (s.get("command").is_some() && !codex_server_skips_the_pin(text))
+    })
+}
+
+/// `.codex/config.toml`, created holding the server; a file with text of its own is not edited.
+fn wrap_codex_mcp(text: &str) -> Planned {
+    if text.trim().is_empty() {
+        return Ok((codex_mcp_scaffold(), vec!["yidam".to_string()]));
+    }
+    let table = codex_mcp_scaffold();
+    Err(if let Err(e) = toml::from_str::<toml::Table>(text) {
+        format!(
+            "{CODEX_MCP} is not TOML this can read ({}) — fix it, then run this again",
+            e.message()
+        )
+    } else if codex_server_skips_the_pin(text) {
+        format!(
+            "{CODEX_MCP} runs a bare `yidam`, which skips the pin in `.yidam/bin`, and this does \
+             not edit it — replace its `[mcp_servers.yidam]` table, and any table under it, \
+             with:\n{table}"
+        )
+    } else if codex_server(text).is_some() {
+        format!(
+            "{CODEX_MCP} has a `yidam` server with no `command` or `url`, and this does not \
+             edit it — replace it with:\n{table}"
+        )
+    } else {
+        format!("{CODEX_MCP} has no `yidam` server, and this does not edit it — add:\n{table}")
+    })
 }
 
 /// How a command in [`HOOKS`] reaches the project root, and how one in Codex's file does: as
@@ -665,7 +738,17 @@ const KINDS: [Kind; 3] = [
 ];
 
 /// The optional files, by the entry that asks for each.
-const OPTIONAL: [(Entry, Kind); 4] = [
+const OPTIONAL: [(Entry, Kind); 5] = [
+    (
+        Entry::CodexMcp,
+        Kind {
+            rel: CODEX_MCP,
+            has: codex_has_server,
+            template: |_| true,
+            wrap: wrap_codex_mcp,
+            create: true,
+        },
+    ),
     (
         Entry::Gemini,
         Kind {
@@ -1013,6 +1096,47 @@ jobs:
         for owner in ["{}", "{\"hooks\": {\"Stop\": []}}", "{ no"] {
             let why = wrap_codex(owner).unwrap_err();
             assert!(why.contains(&codex_scaffold()), "{why}");
+        }
+    }
+
+    #[test]
+    fn codex_mcp_is_created_or_refused_with_the_table_to_add() {
+        let table = codex_mcp_scaffold();
+        assert_eq!(wrap_codex_mcp("").unwrap().0, table);
+        assert!(codex_has_server(&table), "{table}");
+        assert!(!codex_server_skips_the_pin(&table), "{table}");
+        let parsed: toml::Table = toml::from_str(&table).unwrap();
+        let args = parsed["mcp_servers"]["yidam"]["args"].as_array().unwrap();
+        assert_eq!(args[1].as_str(), Some(CODEX_LAUNCH));
+
+        for (owner, says) in [
+            ("model = \"o\"\n", "add:"),
+            ("[mcp_servers.other]\ncommand = \"x\"\n", "add:"),
+            (
+                "[mcp_servers.yidam]\ncommand = \"yidam\"\n",
+                "skips the pin",
+            ),
+            (
+                "mcp_servers = { yidam = { command = \"yidam\" } }\n",
+                "skips the pin",
+            ),
+            (
+                "[mcp_servers.yidam]\nenabled = false\n",
+                "no `command` or `url`",
+            ),
+            ("[mcp_servers", "not TOML"),
+        ] {
+            assert!(!codex_has_server(owner), "{owner}");
+            let why = wrap_codex_mcp(owner).unwrap_err();
+            assert!(why.contains(says), "{owner}: {why}");
+            assert!(says == "not TOML" || why.contains(&table), "{why}");
+        }
+        // The owner's own choice of server is left as it is.
+        for owner in [
+            "[mcp_servers.yidam]\nurl = \"http://127.0.0.1:8000/mcp\"\n",
+            "[mcp_servers.yidam]\ncommand = \"/opt/yidam\"\n",
+        ] {
+            assert!(codex_has_server(owner), "{owner}");
         }
     }
 

@@ -245,6 +245,7 @@ instead. Antigravity documents that event as firing once, when a new conversatio
 `--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`.
 `--entry antigravity-hooks` adds `.agents/hooks.json`, which runs `session-start` for Antigravity.
 `--entry codex-hooks` adds `.codex/hooks.json`, which runs both events for Codex.
+`--entry codex-mcp` adds `.codex/config.toml`, which starts [the MCP server for Codex](mcp-server.md#codex).
 Nothing here is written unless asked for, and an existing file is left for you to merge by hand.
 
 **Codex takes the Claude Code format.** It needs no `--harness` value. Codex runs a project's
