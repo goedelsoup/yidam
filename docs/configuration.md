@@ -1391,7 +1391,8 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 
 | Variable | Type | Default | Empty | Read by | Effect |
 |---|---|---|---|---|---|
-| `YIDAM_ROOT` | path | — | unset | every command that reads a corpus, the Claude Code plugin's launcher, `yidam-edit` | The corpus to act on when `--root` is not passed. The flag wins. The launcher serves it in place of the project's git toplevel. `bin/yidam-edit.mjs` sets it from `--root` for the editor's server |
+| `YIDAM_ROOT` | path | — | unset | every command that reads a corpus, `yidam-edit` | The corpus to act on when `--root` is not passed. The flag wins. A directory in no corpus is refused naming the variable. `bin/yidam-edit.mjs` sets it from `--root` for the editor's server |
+| `YIDAM_SERVE_TOOLS` | string | every tool | unset | `serve --mcp` | A comma-separated list of the canonical tools to serve, as `--tools`. The flag wins; naming it beside `--profile` is refused. See [`[serve] tools`](#serve-tools) |
 | `YIDAM_SERVE_TOKEN` | string | — | refused | `serve --mcp --http` | The bearer token every request must carry. Setting it beside `--token-file` is refused. A secret: never printed |
 | `YIDAM_FETCH_IDLE_SECS` | secs | `30` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when no bytes arrive for this long. Whole seconds, positive; anything else is refused before a request is sent |
 | `YIDAM_FETCH_TOTAL_SECS` | secs | `300` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when it is not complete within this long. Validated as `YIDAM_FETCH_IDLE_SECS` is |
@@ -1466,7 +1467,6 @@ say what each process may write.
 | `YIDAM_REF` | string | the newest `cli/v*` release | unset | `yidam-vendor-update`, `yidam-vendor-status` | Target a tag, a branch or `HEAD` instead |
 | `YIDAM_SOURCE_ORIGIN`, `YIDAM_SOURCE_COMMIT` | string | — | unset | `yidam-build-source` | The repository and commit to build. `yidam-vendor-update` sets both; the task refuses to run without them |
 | `YIDAM_BIN` | path | `yidam` on `PATH` | unset | the Claude Code plugin's launcher; the extension tests | The binary to run. The launcher refuses one that is not executable |
-| `YIDAM_SERVE_TOOLS` | string | every tool | unset | the Claude Code plugin's launcher | Passed to `serve --mcp` as `--tools`, a comma-separated list of the canonical tools to serve. See [`[serve] tools`](#serve-tools) |
 | `YIDAM_CODE` | string | `code` | unset | `ext-dev` | The editor CLI |
 | `YIDAM_EDIT_PORT` | number | the editor's own | unset | `edit-dev` | Passed to `yidam-edit` as `--port` |
 | `YIDAM_BUILD_COMMIT` | string | the checkout's `HEAD` | unset | `build.rs` | The commit `yidam --version` reports |

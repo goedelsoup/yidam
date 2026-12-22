@@ -1,0 +1,15 @@
+class: obligation
+label: Final report to the arts board
+description: |
+  The clause counts thirty days from the end of the grant period, 31 December 2026, and the date is that count: 30 January 2027. The clause does not name it. [inference]
+properties:
+  due: 2027-01-30
+  clause:
+    - of: arts-grant-2026
+      span: "within thirty days of the end of the grant period"
+  claim_tag: inference
+links:
+  - target: ../obligation.ont.yml
+    relationship: instance-of
+  - target: ../agreement/arts-grant-2026.yml
+    relationship: arises-under

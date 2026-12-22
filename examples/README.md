@@ -18,6 +18,7 @@ ontology rather than someone else's eight nodes. It is compiled into the binary 
 | [site-controls/](site-controls/) | A site's own custody rule | A second, smaller rule corpus in its own words: one role, one rule holding a lower limit, and its own formula. `cloud-inventory` reads it beside `fleet-controls` as a second layer |
 | [genealogy/](genealogy/) | Family history from parish and census records | Two records that disagree about a birth year held as one `[open]` event rather than a field, a person node that carries nothing a record could contradict, and a **domain article with its Rego rule** sealed into the constitution at genesis, which `lint` tests and evaluates |
 | [language-documentation/](language-documentation/) | Documenting Japanese from recorded sessions | **Multi-script content** — orthography, kana and romanization as three fields of one lexeme — consent recorded per session rather than per speaker, and an etymology left `[open]` because the corpus will not adopt a view on secondary authority |
+| [obligations/](obligations/) | What a small organisation owes under the agreements it has signed | A **quotation** property checked against the signed text, whose bytes ship in an in-repository `file:vault`; an **interval** class where one counterparty may have one agreement in force at a time; an edge of **cardinality** exactly one; a `date` compared by order in a query; and a rejected `clause` class |
 
 ## The pages are transcripts, and they are re-run
 

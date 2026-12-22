@@ -1,0 +1,12 @@
+class: party
+label: Brightline Print Limited
+description: |
+  The printer of exhibition catalogues and posters. Named in the print services agreement. [verified]
+properties:
+  role: supplier
+  claim_tag: verified
+links:
+  - target: ../party.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/print-services-2025.md
+    relationship: sourced-from

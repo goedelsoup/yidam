@@ -1,0 +1,15 @@
+class: obligation
+label: Notice to renew the lease
+description: |
+  Falls due on the date the clause names. The 2023 lease was renewed, so this one is discharged in fact; the register keeps it because it is what the renewal rests on. [verified]
+properties:
+  due: 2025-12-31
+  clause:
+    - of: studio-lease-2023
+      span: "written notice of renewal to the Landlord not later than 31 December 2025"
+  claim_tag: verified
+links:
+  - target: ../obligation.ont.yml
+    relationship: instance-of
+  - target: ../agreement/studio-lease-2023.yml
+    relationship: arises-under
