@@ -252,6 +252,9 @@ enum Command {
     /// commits each has stood undeclared; the edges it declares that no link exercises; and
     /// the properties it declares that no instance carries. `lint` is silent about the first
     /// under `edge_policy: characteristic`, by design. This counts what `lint` may not refuse.
+    ///
+    /// Then what was asked for more than once and is not modeled, from the record
+    /// `[serve] record` keeps: words, undeclared names, and the reasons answers were empty.
     Fit(yidam::FitArgs),
     /// Search corpus nodes, fusing vector and keyword rankings — as `serve --mcp` does, in a shell
     ///
