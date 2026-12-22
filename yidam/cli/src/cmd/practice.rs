@@ -46,7 +46,7 @@ use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::git::subjects::{is_merge, read_subjects, split_scope, Subject};
+use crate::git::subjects::{is_merge, read_subjects, read_subjects_of, split_scope, Subject};
 use crate::kuten;
 
 /// Where the document lives in a derived repository. A repository without one has opted
@@ -180,10 +180,11 @@ fn sample_indices(len: usize, max: usize) -> Vec<usize> {
 /// The positions come from the population's single-parent commits, so a merge can neither
 /// be a point nor shift the stride. [`point`] still counts the merges behind each point.
 fn series(root: &Path) -> Result<Vec<Point>> {
-    let Some(rev) = population_rev(root) else {
+    let revs = population_revs(root);
+    if revs.is_empty() {
         return Ok(Vec::new());
-    };
-    let subjects = read_subjects(root, Some(rev));
+    }
+    let subjects = read_subjects_of(root, &revs);
     // Newest first from the reader; a conduct series reads forward.
     let mut candidates: Vec<&Subject> = subjects
         .iter()
@@ -196,12 +197,12 @@ fn series(root: &Path) -> Result<Vec<Point>> {
         .collect()
 }
 
-/// The revision whose ancestry is the population: the carrier's strict ancestors.
+/// The revisions whose ancestry is the population: the carrier's strict ancestors.
 ///
-/// `HEAD` when the block is for the commit about to be made, whose one parent is `HEAD`.
-/// `HEAD^@` when `HEAD` itself carries it, and `None` when `HEAD` is a root commit with no
+/// [`next_parents`](crate::git::next_parents) when the block is for the commit about to be
+/// made. `HEAD^@` when `HEAD` itself carries it, and none when `HEAD` is a root commit with no
 /// parents to read — `git log` given nothing would read `HEAD` instead, and count the carrier.
-fn population_rev(root: &Path) -> Option<&'static str> {
+fn population_revs(root: &Path) -> Vec<&'static str> {
     use crate::regen::Carrier;
     let head_carries = match crate::regen::carrier() {
         Carrier::Next => false,
@@ -213,13 +214,16 @@ fn population_rev(root: &Path) -> Option<&'static str> {
             .succeeded(),
     };
     if !head_carries {
-        return Some("HEAD");
+        return crate::git::next_parents(root);
     }
     let parents = crate::git::Git::new(root)
         .args(["rev-parse", "HEAD^@"])
         .try_run()
         .unwrap_or_default();
-    (!parents.trim().is_empty()).then_some("HEAD^@")
+    if parents.trim().is_empty() {
+        return Vec::new();
+    }
+    vec!["HEAD^@"]
 }
 
 /// Read one point: the measurement up to `sha`, against the baseline `sha`'s tree vendored.

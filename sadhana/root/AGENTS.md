@@ -73,6 +73,10 @@ mise run ci              # the whole gate; the README's gate table lists its ste
 run it whole: `graph-check` is blind to a stale REGEN block and `regen --check` to a broken
 edge.
 
+**A merge conflict inside a REGEN block** is right on neither side. Resolve and `git add` any
+conflicted node first, then run `yidam regen --resolve`: it regenerates those blocks and lists
+every conflict it left for you. It stages nothing.
+
 `yidam lint` gates against `.yidam/lint-baseline.yml`, not against zero: it asks whether
 *this change* made the corpus less clean. It fails on an error-severity violation not in the
 baseline, and on a baseline entry that no longer occurs, because a baseline that over-lists

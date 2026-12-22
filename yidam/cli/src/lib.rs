@@ -52,6 +52,7 @@ mod cmd;
 /// owns the record format and `embed`, `doctor` and `status` consume it.
 mod computed;
 mod config;
+mod conflict;
 /// What a corpus is made of (#924). Private, like [`cmd`]: nothing outside the crate reads
 /// a [`corpus::Node`] today, and the point of the module is which way the dependency runs —
 /// the library owns the corpus model and `lint` consumes it, rather than the reverse.

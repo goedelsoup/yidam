@@ -3,6 +3,8 @@
 use anyhow::{Context, Result};
 use std::fmt::Write as _;
 
+mod resolve;
+
 /// A named generator: the block's name, and the function behind it.
 ///
 /// The name is the command's, bar the two #2446 moved under a group: the `index-status` block
@@ -366,6 +368,8 @@ pub enum Mode {
     Commit,
     /// Refresh them into `HEAD` by amending it (RFC-0054 §2.3).
     Fold,
+    /// Regenerate the blocks a merge left in conflict ([`resolve`]).
+    Resolve,
 }
 
 /// Refresh every REGEN block, or — with `check` — report which ones would change, or — with
@@ -398,8 +402,25 @@ pub fn regen(
         }
         Mode::Commit => refresh_and_commit(generators, root, &resolved),
         Mode::Fold => fold(generators, root, &resolved),
+        Mode::Resolve => {
+            let claimed = |command: &str| writes(only, command);
+            resolve::resolve(generators, root, &resolved, &claimed)
+        }
         Mode::Write => run_all(&generators, root),
     }
+}
+
+/// Whether a run of `yidam regen [only]` writes blocks whose command is `command`.
+///
+/// [`claimable`]'s partition, so a bare `yidam count` is no more written here than there.
+fn writes(only: Option<&str>, command: &str) -> bool {
+    let (mut whole, mut prefixes) = claimable();
+    if let Some(only) = only {
+        whole.retain(|name| *name == only);
+        prefixes.retain(|name| *name == only);
+    }
+    command.starts_with("yidam ")
+        && crate::regen::unclaimed_among(vec![command.to_string()], &whole, &prefixes).is_empty()
 }
 
 fn run_all(generators: &[&'static Generator], root: Option<&std::path::Path>) -> Result<()> {
@@ -794,6 +815,12 @@ pub struct RegenArgs {
     /// file with uncommitted edits.
     #[arg(long, conflicts_with_all = ["check", "commit"])]
     fold: bool,
+    /// Resolve a merge's conflicts that lie wholly inside a REGEN block, by regenerating it.
+    /// Every other conflict stays as it is and is listed, and the exit is nonzero while one
+    /// remains. Refuses while a file the blocks are generated from is unresolved. Stages
+    /// nothing: `git add` the files yourself.
+    #[arg(long, conflicts_with_all = ["check", "commit", "fold"])]
+    resolve: bool,
     /// Check the tree the next commit would hold — the index — not the working tree.
     /// Needs a commit at HEAD.
     #[arg(long, requires = "check")]
@@ -816,16 +843,17 @@ impl RegenArgs {
     /// The plan these flags select. `--staged` is decided first, whatever else is set: the
     /// rerun carries the other flags to the child, which decides again without it.
     ///
-    /// Clap refuses `--commit` or `--fold` beside `--check`, and `--fold` beside `--commit`;
+    /// Clap refuses any two of `--check`, `--commit`, `--fold` and `--resolve` together;
     /// the order here is what a caller that skipped clap would get, `check` first.
     pub(crate) fn plan(&self) -> Plan {
         if self.staged {
             return Plan::Staged;
         }
-        Plan::Here(match (self.check, self.commit, self.fold) {
-            (true, _, _) => Mode::Check,
-            (_, true, _) => Mode::Commit,
-            (_, _, true) => Mode::Fold,
+        Plan::Here(match (self.check, self.commit, self.fold, self.resolve) {
+            (true, _, _, _) => Mode::Check,
+            (_, true, _, _) => Mode::Commit,
+            (_, _, true, _) => Mode::Fold,
+            (_, _, _, true) => Mode::Resolve,
             _ => Mode::Write,
         })
     }
@@ -875,6 +903,7 @@ mod args_tests {
         assert_eq!(parse(&["--check"]).plan(), Plan::Here(Mode::Check));
         assert_eq!(parse(&["--commit"]).plan(), Plan::Here(Mode::Commit));
         assert_eq!(parse(&["--fold"]).plan(), Plan::Here(Mode::Fold));
+        assert_eq!(parse(&["--resolve"]).plan(), Plan::Here(Mode::Resolve));
     }
 
     #[test]

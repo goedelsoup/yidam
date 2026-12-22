@@ -524,11 +524,13 @@ pub fn update_file_regen(path: &Path, command: &str, new_content: &str) -> Resul
     let original =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let node = is_node_path(path);
-    let updated = if node {
-        update_inline_regen(&original, command, new_content)
-    } else {
-        update_regen(&original, command, new_content)
-    };
+    let updated = crate::conflict::respecting(path, &original, |text| {
+        if node {
+            update_inline_regen(text, command, new_content)
+        } else {
+            update_regen(text, command, new_content)
+        }
+    });
     if updated == original {
         return Ok(());
     }

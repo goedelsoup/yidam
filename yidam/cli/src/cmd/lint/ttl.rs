@@ -128,6 +128,7 @@ pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
     // the names below are matched against the directory listing.
     let Some(text) = crate::git::Git::new(root)
         .args(["log", "--date=short", "--format=%x00%ad", "--name-only"])
+        .revs(crate::git::next_parents(root))
         .paths([rel])
         .try_run()
     else {

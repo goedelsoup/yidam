@@ -382,6 +382,10 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// to revisit a class, the drafts and the declines, in *Changing a class*. The other 16 are
 /// `revise` as the fourth verb a tool may write, in the commit vocabulary a phase reads. The 28
 /// are the `declines:` key, in the `.yidam/decisions/` section.
+///
+/// **Raised by 40 on every occasion of `sadhana/root/AGENTS.md`, when it gained the way to
+/// settle a merge conflict inside a REGEN block (#2538).** The delta is the one paragraph in
+/// *The gate* naming `yidam regen --resolve`.
 const READ_CEILING: &[(&str, &str, usize)] = &[
     ("AGENTS.md", "Before you write or revise a node", 7_876),
     ("AGENTS.md", "Before you run a phase", 4_943),
@@ -395,16 +399,16 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_655,
+        8_695,
     ),
-    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_722),
+    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_762),
     (
         "sadhana/root/AGENTS.md",
         "Before a claim crosses a corpus boundary",
-        5_755,
+        5_795,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_917),
-    ("sadhana/root/AGENTS.md", "Before you retrieve", 4_095),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_957),
+    ("sadhana/root/AGENTS.md", "Before you retrieve", 4_135),
 ];
 
 /// Ceiling on the bootstrap path, in words: **the measured figure at `b52e031`, with no slack.**
