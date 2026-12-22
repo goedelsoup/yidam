@@ -596,7 +596,7 @@ pub(crate) fn class_landings(root: &Path) -> Option<(Landing, Landing)> {
             ts: c.ts,
         });
     let first = touched.next()?;
-    let last = touched.last().unwrap_or_else(|| first.clone());
+    let last = touched.next_back().unwrap_or_else(|| first.clone());
     Some((first, last))
 }
 
