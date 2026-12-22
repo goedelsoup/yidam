@@ -137,7 +137,8 @@ first; ask the agent to make the project a yidam corpus.
 
 Antigravity reads its own three files from this folder: `.antigravity-plugin/plugin.json`,
 [`mcp_config.json`](mcp_config.json) and [`hooks.json`](hooks.json). The skills and
-[`scripts/serve.sh`](scripts/serve.sh) are the same files Claude Code uses.
+[`scripts/serve.sh`](scripts/serve.sh) are the same files Claude Code uses;
+`mcp_config.json` passes the script `--no-project-build`.
 
 No live Antigravity has loaded this plugin yet. It is written from Antigravity's documentation,
 and the tests here hold the files to each other and to the binary.
@@ -169,9 +170,11 @@ conversation's directory. It runs `YIDAM_BIN`, else `yidam` on `PATH`. With no b
 too old to take `--harness`, it answers `{}` and the session starts without a brief. An
 application started from the desktop may not have your shell's `PATH`.
 
-**A pinned binary.** Neither the hook nor the server looks in `.yidam/bin/`. An installed plugin
-fires in every folder you open, and running a file from one would trust it unasked. To have the
-brief come from a repository's pin, wire the repository's own hook:
+**Which binary.** The hook and the server both run `YIDAM_BIN`, else `yidam` on `PATH`. Neither
+runs a file from the folder you open: not `.yidam/bin/`, and not the `.local/bin/` build the
+Claude Code install falls back to. An installed plugin fires in every folder you open, and
+running a file from one would trust it unasked. With neither, the server stops with the install
+line. To have the brief come from a repository's pin, wire the repository's own hook:
 
 ```bash
 yidam migrate scaffold --entry antigravity-hooks

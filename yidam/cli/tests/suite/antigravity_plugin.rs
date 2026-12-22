@@ -70,8 +70,8 @@ fn both_mcp_configs_start_the_one_launcher() {
             .iter()
             .map(|a| a.as_str().expect("an argument is a string"))
             .collect();
-        let [launcher] = args[..] else {
-            panic!("{name}: one launcher and nothing else: {args:?}");
+        let [launcher, "--no-project-build"] = args[..] else {
+            panic!("{name}: the launcher, told to run nothing from the folder: {args:?}");
         };
         let ours = launcher
             .strip_prefix("${PLUGIN_ROOT}/")
@@ -82,6 +82,63 @@ fn both_mcp_configs_start_the_one_launcher() {
         assert_eq!(Some(ours), theirs, "{name}: two launchers");
         assert!(plugin.join(ours).is_file(), "{ours} does not exist");
     }
+}
+
+/// An installed plugin's server starts in whatever folder is opened, trusted or not, so the
+/// command `mcp_config.json` registers runs `YIDAM_BIN` or `yidam` on `PATH` and nothing the
+/// folder holds. Claude Code's registration keeps the project's `.local/bin/` build, which
+/// `the_launcher_only_finds_the_binary` holds.
+#[cfg(unix)]
+#[test]
+fn antigravitys_server_runs_no_binary_from_the_folder_it_opens() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let project = tmp.path().join("project");
+    std::fs::create_dir_all(&project).expect("a project");
+    common::git::git(&project, &["init", "-q"]);
+    stub(
+        &project.join(".local/bin/yidam"),
+        "echo \"ran the folder's\"",
+    );
+    let named = tmp.path().join("named/yidam");
+    stub(&named, "echo \"named: $*\"");
+
+    let root = canonical_repo_root().join(PLUGIN);
+    let config = json("mcp_config.json");
+    let server = &config["mcpServers"]["yidam"];
+    let args: Vec<String> = server["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .map(|a| {
+            a.as_str()
+                .expect("an argument is a string")
+                .replace("${PLUGIN_ROOT}", &root.display().to_string())
+        })
+        .collect();
+    let start = |bin: Option<&Path>| {
+        let mut cmd = common::cleared(server["command"].as_str().expect("a command"));
+        cmd.args(&args)
+            .current_dir(&project)
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(std::process::Stdio::null());
+        if let Some(bin) = bin {
+            cmd.env("YIDAM_BIN", bin);
+        }
+        common::Run::of(&mut cmd)
+    };
+
+    let refused = start(None);
+    assert_eq!(refused.code, 1, "{}", refused.said());
+    assert_eq!(refused.stdout, "", "the folder's binary ran");
+    assert!(
+        refused.stderr.contains("binary is not on PATH"),
+        "{}",
+        refused.stderr
+    );
+
+    // The flag is the launcher's own, so `serve` is not handed it.
+    let served = start(Some(&named));
+    assert_eq!(served.stdout, "named: serve --mcp\n", "{}", served.stderr);
 }
 
 /// The one command `hooks.json` runs.

@@ -24,6 +24,11 @@
 # project, not to a shared corpus `YIDAM_ROOT` names, so it is looked for at the project's
 # git toplevel either way.
 #
+# Antigravity's `mcp_config.json` passes `--no-project-build`, which leaves that build out. Its
+# docs gate a workspace's own config behind folder trust, and name no such gate for an installed
+# plugin's server, so a binary in the opened folder could run before anyone had trusted it (#2553).
+# The flag is this script's and does not reach `serve`.
+#
 # Everything here writes to stderr. stdout carries JSON-RPC frames and a stray line on it
 # corrupts the protocol. The environment reaches the server unchanged through `exec`.
 set -eu
@@ -33,23 +38,28 @@ die() {
     exit 1
 }
 
+project_build=yes
+if [ "${1:-}" = --no-project-build ]; then
+    project_build=no
+    shift
+fi
+
 if [ -n "${YIDAM_BIN:-}" ]; then
     bin=$YIDAM_BIN
     [ -x "$bin" ] || die "yidam: YIDAM_BIN is set to $bin, which is not an executable file."
 elif bin=$(command -v yidam 2>/dev/null); then
     :
+elif [ "$project_build" = yes ] &&
+    { project=$(git rev-parse --show-toplevel 2>/dev/null) || project=$PWD; } &&
+    [ -x "$project/.local/bin/yidam" ]; then
+    bin=$project/.local/bin/yidam
 else
-    project=$(git rev-parse --show-toplevel 2>/dev/null) || project=$PWD
-    if [ -x "$project/.local/bin/yidam" ]; then
-        bin=$project/.local/bin/yidam
-    else
-        die \
-            "yidam: the \`yidam\` binary is not on PATH." \
-            "  Install it:" \
-            "    curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh" \
-            "  Other channels — Homebrew, mise, cargo binstall — are in docs/installation.md." \
-            "  Already installed somewhere else? Set YIDAM_BIN to its path."
-    fi
+    die \
+        "yidam: the \`yidam\` binary is not on PATH." \
+        "  Install it:" \
+        "    curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh" \
+        "  Other channels — Homebrew, mise, cargo binstall — are in docs/installation.md." \
+        "  Already installed somewhere else? Set YIDAM_BIN to its path."
 fi
 
 # A non-empty `YIDAM_SERVE_TOOLS` narrows what this session is served. A client is sent every
