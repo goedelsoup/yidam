@@ -216,11 +216,10 @@ fn the_antigravity_hook_command_runs_from_inside_dot_agents() {
 
     // No `yidam` on `PATH`, so only the pin can answer.
     let run = || {
-        let mut child = std::process::Command::new("sh")
+        let mut child = common::cleared("sh")
             .args(["-c", command])
             .current_dir(root.join(".agents"))
             .env("PATH", "/usr/bin:/bin")
-            .env_remove("YIDAM_ROOT")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .spawn()
@@ -244,7 +243,7 @@ fn the_antigravity_hook_command_runs_from_inside_dot_agents() {
     assert_eq!(run(), "{}\n", "with an older binary");
 
     std::fs::remove_file(&pin).unwrap();
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_yidam"), &pin).unwrap();
+    common::install_pin(root);
     let out: Value = serde_json::from_str(&run()).unwrap();
     let brief = &out["injectSteps"][0]["systemMessage"]["systemMessage"];
     assert!(
