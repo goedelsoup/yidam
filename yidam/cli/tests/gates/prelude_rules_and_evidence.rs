@@ -357,6 +357,9 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// **Raised by 20 on the node and class occasions of both routes, when `yidam lint` warned on
 /// an edge key outside the edge shape (#2440).** The delta is **20 words in `GRAPH.md`**: the
 /// `edge-key-undeclared` row of the class-contract table. Each of the four moved by the same 20.
+/// **Raised by 16 on the class occasion of both routes, when `due` gained the ontology clock
+/// (#2132, RFC-0093).** The delta is **16 words in `directories.md`**: the sentence in the
+/// `.yidam/decisions/` section naming the `reviews: ontology` mark, which is what discharges it.
 const READ_CEILING: &[(&str, &str, usize)] = &[
     ("AGENTS.md", "Before you write or revise a node", 7_674),
     ("AGENTS.md", "Before you run a phase", 4_927),
@@ -365,7 +368,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         4_976,
     ),
-    ("AGENTS.md", "Before you change a class", 5_892),
+    ("AGENTS.md", "Before you change a class", 5_908),
     ("AGENTS.md", "Before you retrieve", 3_316),
     (
         "sadhana/root/AGENTS.md",
@@ -378,7 +381,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_755,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_671),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_687),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_095),
 ];
 
@@ -741,7 +744,11 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **24 words in `directories.md`**: the sentence in the `.yidam/intersections/` section saying
 /// a file with `[template]` and `[[seats]]` is a collation, read by `intersect collate`. The
 /// section is on no read route, so only this ceiling moves. 22,238 + 24 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 22_262;
+///
+/// **Raised to 22,278 when `due` gained the ontology clock (#2132, RFC-0093).** The delta is
+/// **16 words in `directories.md`**: the sentence in the `.yidam/decisions/` section naming the
+/// `reviews: ontology` mark. 22,262 + 16 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_278;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
