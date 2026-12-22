@@ -51,7 +51,7 @@ how each may be written — tens of tokens instead of a prose file held in conte
 A node whose subject *is* the evidence vocabulary has to write the tokens in order to talk
 about them, and a scanner reading bytes cannot tell that from an assertion. It is resolved by
 **grammar, not typography**, on four sentence shapes and no others — the table is in the
-prelude section below. If you are writing prose about the tags, read it first; anything
+prelude's `agent-conduct.md`, named under "Where the reasoning is" below. If you are writing prose about the tags, read it first; anything
 inside a fenced block is shown rather than said and is never counted.
 
 ## Where the reasoning is
