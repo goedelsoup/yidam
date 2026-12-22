@@ -224,6 +224,10 @@ scaffold installs it, and `yidam migrate scaffold` adds it to an older repositor
 **A hook never fails the session.** It exits zero on every path. Outside a corpus, or on any
 failure, it prints nothing.
 
+**The root comes from the working directory first.** `--root` and `YIDAM_ROOT` win, then the
+directory the hook runs in, then `CLAUDE_PROJECT_DIR`, then the `cwd` in the event. The output is
+Claude Code's, and it is the only one: no other agent's hook protocol is pinned yet.
+
 **A quiet turn costs one `git status`.** The round records a fingerprint of the checkout. A stop
 that matches it reads nothing else.
 
