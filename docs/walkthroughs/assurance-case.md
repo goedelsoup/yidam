@@ -203,8 +203,10 @@ yidam due
 ```
 
 Only the lines for the catalog clock are shown; `due` prints one line for each of its clocks,
-and those not declared in the scratch corpus read `undeclared`. The nodes it names are the
-evidence, one step below the claim. A hop reaches the goals:
+and those not declared in the scratch corpus read `undeclared`. It names the expired catalog
+entries and only counts the nodes citing each. The `lint` findings above name those nodes, as
+does `due --format json`: each is an evidence node, one step below the claim. To reach the
+goals, anchor a query on the letter's node and hop back:
 
 ```sh
 yidam query 'evidence~"Independent audit" <-solved-by- goal' --select label
@@ -255,12 +257,23 @@ and delete the rest.
 
 ## What this example does not show
 
-**A chain of any depth.** `#solved-by` counts the evidence one goal reaches directly. A goal
-that rests on subgoals, which rest on evidence, gets its count from the leaves, and a query
-that reads that count reads it one level at a time: the page shows the one hop from evidence
-to goals and does not show the hop to the top-level goal. The scratch corpus has one strategy
-and a depth of three. There is no query here that says "through any chain" and the page does
-not claim one.
+**A chain of any depth.** `#solved-by` counts the evidence one goal cites directly, and a query
+walks only the hops it writes out. No query here says "through any chain". One of a fixed depth
+does reach the top-level goal in this example, where one strategy sits between it and the three
+goals under it:
+
+```sh
+yidam query 'evidence~"Independent audit" <-solved-by- goal <-splits-into- strategy <-argued-by- goal' --select label
+```
+
+```text
+1 result(s)
+  The braking controller is acceptably safe  ()
+```
+
+The same query anchored on `evidence~"Bench test"`, the other expired record, returns the same
+goal. A case with a second layer of strategies needs two more hops written, and nothing says
+when there are enough.
 
 **Which goal is weakened and which is lost.** The two queries together say that H3 rests on
 one record and that the record is expired. Reading that off is a person's job. Nothing returns
