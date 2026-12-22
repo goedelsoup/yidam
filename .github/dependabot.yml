@@ -22,8 +22,8 @@
 # dependency is red until it is too.
 version: 2
 updates:
-  # ── cargo ×4 ───────────────────────────────────────────────────────────────
-  # Three separate workspaces with three separate lockfiles. Named individually because
+  # ── cargo ×5 ───────────────────────────────────────────────────────────────
+  # Separate workspaces with separate lockfiles. Named individually because
   # dependabot resolves per-manifest; a single entry would update one and leave the others
   # to drift, which is how yidam/cli's lock came to be the only one anybody maintained.
   - package-ecosystem: cargo
@@ -46,6 +46,15 @@ updates:
     open-pull-requests-limit: 2
     groups:
       cargo-harness:
+        patterns: ["*"]
+  # The fuzz targets (#2544), a workspace of their own as `cargo fuzz` lays one out. What it
+  # resolves beyond the CLI's own dependencies is libFuzzer's wrapper.
+  - package-ecosystem: cargo
+    directory: /yidam/cli/fuzz
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 1
+    groups:
+      cargo-fuzz:
         patterns: ["*"]
   # The parity testkit, which every domain crate reaches by path. Its `toml` is the only direct
   # registry dependency behind any of the fifteen `Cargo.lock`s under `yidam/domains`, so

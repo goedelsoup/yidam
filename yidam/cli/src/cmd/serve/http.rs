@@ -43,14 +43,15 @@ use std::cell::{OnceCell, RefCell};
 use std::convert::Infallible;
 use std::io::Write;
 use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use http_body_util::{BodyExt, Full};
+use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::body::Bytes;
 use hyper::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -72,6 +73,21 @@ pub(crate) const READYZ: &str = "/readyz";
 /// an RST. 64 KiB — larger than any legitimate JSON-RPC call this server takes, and small
 /// enough that reading it costs an unwelcome caller more than it costs the server.
 const DRAIN_LIMIT: usize = 64 * 1024;
+
+/// The most a request body may hold: 1 MiB. Small because parsed JSON can take seventy times
+/// its bytes, and because parsing holds the one thread every client shares. No tool takes an
+/// argument near it.
+const MAX_BODY: usize = 1024 * 1024;
+
+/// How long a caller may take to send a body, a welcome one or a refused one.
+const BODY_TIMEOUT: Duration = Duration::from_secs(30);
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a connection may sit without a request's headers, between requests included.
+const HEAD_TIMEOUT: Duration = Duration::from_secs(75);
+
+/// The most connections held at once. One past it is closed unanswered.
+const MAX_CONNECTIONS: usize = 128;
 
 /// Why a request was refused, frozen the way the MCP contract's own reason strings are.
 ///
@@ -658,11 +674,34 @@ fn json_response(status: StatusCode, value: &Value) -> Response<Full<Bytes>> {
 ///
 /// Bounded, because this runs before any check that the caller is welcome: hyper's `Limited`
 /// stops reading past the cap, and a body larger than that is an oversized request being
-/// refused, which has no claim on politeness.
+/// refused, which has no claim on politeness. A caller that sends nothing gets
+/// [`DRAIN_TIMEOUT`].
 async fn drain(req: Request<hyper::body::Incoming>) {
-    let _ = http_body_util::Limited::new(req.into_body(), DRAIN_LIMIT)
-        .collect()
-        .await;
+    let body = Limited::new(req.into_body(), DRAIN_LIMIT).collect();
+    let _ = tokio::time::timeout(DRAIN_TIMEOUT, body).await;
+}
+
+/// Read a welcome request's body, within [`MAX_BODY`] and `limit`, or the refusal.
+async fn read_body<B>(body: B, limit: Duration) -> Result<Bytes, (StatusCode, String)>
+where
+    B: hyper::body::Body,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    match tokio::time::timeout(limit, Limited::new(body, MAX_BODY).collect()).await {
+        Ok(Ok(body)) => Ok(body.to_bytes()),
+        Ok(Err(e)) if e.is::<LengthLimitError>() => Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("body-too-large: a request body may hold {MAX_BODY} bytes"),
+        )),
+        Ok(Err(e)) => Err((StatusCode::BAD_REQUEST, format!("body-unreadable: {e}"))),
+        Err(_) => Err((
+            StatusCode::REQUEST_TIMEOUT,
+            format!(
+                "body-timeout: the body did not arrive within {} s",
+                limit.as_secs()
+            ),
+        )),
+    }
 }
 
 /// Serve one HTTP request. The only function here that touches hyper types.
@@ -738,9 +777,9 @@ async fn serve_one(
         return text(StatusCode::SERVICE_UNAVAILABLE, LOADING.to_string());
     };
 
-    let body = match req.into_body().collect().await {
-        Ok(b) => b.to_bytes(),
-        Err(e) => return text(StatusCode::BAD_REQUEST, format!("body-unreadable: {e}")),
+    let body = match read_body(req.into_body(), BODY_TIMEOUT).await {
+        Ok(b) => b,
+        Err((status, why)) => return text(status, why),
     };
     let msg: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
@@ -835,6 +874,7 @@ pub(crate) fn serve(
         // endpoint is served, and it is not yet.
         eprintln!("yidam: bound {bound}, loading the corpus; {HEALTHZ} answers now");
 
+        let slots = Rc::new(());
         let mut loading = tokio::task::spawn_blocking(load);
         let mut announce = Some(announce);
         loop {
@@ -860,9 +900,15 @@ pub(crate) fn serve(
                 }
                 accepted = listener.accept() => {
                     let (stream, _peer) = accepted?;
+                    // Counted by the clones the connection tasks hold.
+                    if Rc::strong_count(&slots) > MAX_CONNECTIONS {
+                        continue;
+                    }
+                    let slot = Rc::clone(&slots);
                     let state = Rc::clone(&state);
                     let policy = Rc::clone(&policy);
                     tokio::task::spawn_local(async move {
+                        let _slot = slot;
                         let service = service_fn(move |req| {
                             let state = Rc::clone(&state);
                             let policy = Rc::clone(&policy);
@@ -880,6 +926,8 @@ pub(crate) fn serve(
                         // could take the server down through its logging. A server whose log
                         // can kill it is worse than one that loses a log line.
                         if let Err(e) = hyper::server::conn::http1::Builder::new()
+                            .timer(TokioTimer::new())
+                            .header_read_timeout(HEAD_TIMEOUT)
                             .serve_connection(TokioIo::new(stream), service)
                             .await
                         {
@@ -898,6 +946,42 @@ mod tests {
 
     fn origins(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    // ── the body ──────────────────────────────────────────────────────────────
+
+    fn read(body: Full<Bytes>) -> Result<Bytes, (StatusCode, String)> {
+        crate::runtime::block_on(read_body(body, BODY_TIMEOUT))
+    }
+
+    #[test]
+    fn a_body_is_read_up_to_its_limit_and_refused_past_it() {
+        let at = Full::new(Bytes::from(vec![b' '; MAX_BODY]));
+        assert_eq!(read(at).unwrap().len(), MAX_BODY);
+        let past = Full::new(Bytes::from(vec![b' '; MAX_BODY + 1]));
+        let (status, why) = read(past).unwrap_err();
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(why.starts_with("body-too-large:"), "{why}");
+    }
+
+    /// A client that sends its headers and then nothing.
+    #[test]
+    fn a_body_that_never_arrives_is_given_up_on() {
+        struct Silent;
+        impl hyper::body::Body for Silent {
+            type Data = Bytes;
+            type Error = Infallible;
+            fn poll_frame(
+                self: std::pin::Pin<&mut Self>,
+                _: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, Infallible>>>
+            {
+                std::task::Poll::Pending
+            }
+        }
+        let waited = read_body(Silent, Duration::from_millis(20));
+        let (status, _) = crate::runtime::block_on(waited).unwrap_err();
+        assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
     }
 
     // ── Origin ────────────────────────────────────────────────────────────────

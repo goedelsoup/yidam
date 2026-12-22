@@ -97,6 +97,11 @@ const fn with_default(mut v: Var, default: &'static str) -> Var {
 pub const ROOT: Var = var("YIDAM_ROOT", Kind::Input, Type::Path);
 /// The contact address sent in the catalog fetcher's user agent.
 pub const CONTACT: Var = var("YIDAM_CONTACT", Kind::Input, Type::String);
+/// The most one `catalog fetch` answer may hold.
+pub const FETCH_MAX_BYTES: Var = with_default(
+    var("YIDAM_FETCH_MAX_BYTES", Kind::Input, Type::Count),
+    "1073741824",
+);
 /// The bearer token `serve --http` requires. Empty is refused, not read as "no token".
 pub const SERVE_TOKEN: Var = Var {
     secret: true,
@@ -227,6 +232,7 @@ pub const REGISTRY: &[&Var] = &[
     &SERVE_TOKEN,
     &SERVE_TOOLS,
     &FETCH_IDLE_SECS,
+    &FETCH_MAX_BYTES,
     &FETCH_TOTAL_SECS,
     &GITHUB_URL,
     &CACHE_DIR,
@@ -370,15 +376,26 @@ impl Env {
 
     /// A positive whole number.
     pub fn count(&self, var: &Var) -> Result<Option<u32>> {
+        self.whole(var, u32::MAX)
+    }
+
+    /// A positive number of bytes, which can pass what [`Self::count`] holds.
+    pub fn bytes(&self, var: &Var) -> Result<Option<u64>> {
+        self.whole(var, u64::MAX)
+    }
+
+    fn whole<N>(&self, var: &Var, most: N) -> Result<Option<N>>
+    where
+        N: std::str::FromStr + Default + PartialOrd + std::fmt::Display,
+    {
         let Some(text) = self.string(var)? else {
             return Ok(None);
         };
-        match text.parse::<u32>() {
-            Ok(n) if n > 0 => Ok(Some(n)),
+        match text.parse::<N>() {
+            Ok(n) if n > N::default() => Ok(Some(n)),
             _ => bail!(
-                "{} is {text:?}; set it to a positive whole number (at most {})",
-                var.name,
-                u32::MAX
+                "{} is {text:?}; set it to a positive whole number (at most {most})",
+                var.name
             ),
         }
     }

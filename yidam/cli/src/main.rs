@@ -649,6 +649,14 @@ fn main() {
 }
 
 fn run() -> Result<()> {
+    // The PDF extractor's own process (`reading.rs`), before clap can call it a mistake.
+    #[cfg(feature = "pdf-text")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == yidam::READ_PDF_CHILD)
+    {
+        std::process::exit(yidam::read_pdf_child());
+    }
     let cli = match command()
         .try_get_matches()
         .and_then(|m| Cli::from_arg_matches(&m))

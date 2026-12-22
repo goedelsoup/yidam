@@ -489,6 +489,27 @@ fn verify(
     }
 }
 
+/// `token`'s subject under a key set holding one key, for [`crate::fuzz::bearer_token`]. The
+/// key is the P-256 generator, a published constant, so it stands for no one's secret.
+#[cfg(any(test, fuzzing))]
+pub(crate) fn fuzz_verify(token: &str) -> Option<String> {
+    let settings: Settings = serde_json::from_value(json!({
+        "resource": "https://corpus.example/mcp",
+        "authorization_servers": ["https://idp.example"],
+        "issuer": "https://idp.example",
+        "jwks_uri": "https://idp.example/keys",
+    }))
+    .ok()?;
+    let keys = parse_jwks(&json!({"keys": [{
+        "kty": "EC", "crv": "P-256", "use": "sig", "kid": "k1",
+        "x": "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY",
+        "y": "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU",
+    }]}));
+    assert_eq!(keys.len(), 1, "the fuzzing key did not decode");
+    let _ = kid(token);
+    verify(&settings, &keys, token, 1_800_000_000).ok()
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

@@ -38,7 +38,7 @@ async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
         )
     };
     let client = client(idle, reqwest::redirect::Policy::default())?;
-    let resp = match client.get(url).send().await {
+    let mut resp = match client.get(url).send().await {
         Ok(r) => r,
         Err(e) if e.is_timeout() => return Err(idle_error()),
         Err(e) => return Err(anyhow::Error::new(e).context(format!("GET {url}"))),
@@ -46,10 +46,25 @@ async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
     if !resp.status().is_success() {
         bail!("HTTP {} fetching {url}", resp.status());
     }
-    match resp.bytes().await {
-        Ok(b) => Ok(b.to_vec()),
-        Err(e) if e.is_timeout() => Err(idle_error()),
-        Err(e) => Err(anyhow::Error::new(e).context(format!("reading response body from {url}"))),
+    // Packed bytes are never more than what they unpack to, so the one limit serves both.
+    let max = crate::archive::MAX_UNPACKED;
+    let too_large = || anyhow::anyhow!("GET {url} answered with more than {max} bytes");
+    if resp.content_length().is_some_and(|n| n > max) {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    loop {
+        match resp.chunk().await {
+            Ok(Some(chunk)) if (bytes.len() + chunk.len()) as u64 > max => return Err(too_large()),
+            Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+            Ok(None) => return Ok(bytes),
+            Err(e) if e.is_timeout() => return Err(idle_error()),
+            Err(e) => {
+                return Err(
+                    anyhow::Error::new(e).context(format!("reading response body from {url}"))
+                )
+            }
+        }
     }
 }
 

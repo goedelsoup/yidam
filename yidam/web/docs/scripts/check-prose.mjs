@@ -61,7 +61,7 @@ export const TIER2 = new Set([
   'vocabulary.md', 'information-architecture.md', 'git-branch-model.md', 'bootstrap-flow.md',
   'domain-computer.md', 'web-interface.md', 'sangha-resolution-flow.md',
   'constitutional-governance.md', 'conduct-norms.md', 'quality-rubric.md', 'test-harness.md',
-  'post-genesis-measurement.md', 'style-guide.md',
+  'post-genesis-measurement.md', 'style-guide.md', 'threat-model.md',
   'ontology/what-an-ontology-is.md', 'ontology/choosing-an-alignment.md',
   'ontology/alignment-in-practice.md',
 ]);

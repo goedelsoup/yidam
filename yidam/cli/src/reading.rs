@@ -163,22 +163,134 @@ fn continues(h: &[u8], mut i: usize, s: &[u8], mut j: usize) -> bool {
     }
 }
 
+/// The argument that makes this binary the extractor's process rather than a CLI. Not a
+/// subcommand: nobody types it, and it is answered before the arguments are parsed.
+#[cfg(feature = "pdf-text")]
+pub const CHILD: &str = "__read-pdf";
+
+/// How long a PDF may take to read. The largest of the 300 measured above took seconds.
+#[cfg(feature = "pdf-text")]
+const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The most text one PDF may give: 64 MiB, a few hundred thousand pages of it.
+#[cfg(feature = "pdf-text")]
+const MAX_TEXT: u64 = 64 << 20;
+
 /// Take a reading of a PDF, or say why there is none.
 ///
-/// `pdf-extract` panics on some malformed fonts rather than returning an error, and a panic in
-/// one entry's reading must not end a run over a catalog, so it is caught and reported.
+/// In a process of its own. `pdf-extract` recurses into a document's page tree and its forms
+/// without checking for a cycle, so a PDF whose page is its own ancestor runs until it is
+/// killed, and one whose form draws itself ends the process it is in. Neither is a panic, and
+/// neither can be caught here. The process can: it is ended at [`TIME_LIMIT`], and however it
+/// ends is this entry's answer, and the run goes on to the next.
 #[cfg(feature = "pdf-text")]
 pub fn extract(bytes: &[u8]) -> Result<String, String> {
+    // A unit test's binary is not this CLI and cannot be run as it.
+    if cfg!(test) {
+        return refuse_empty(in_process(bytes)?);
+    }
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("{EXTRACTOR} was not started: finding this binary: {e}"))?;
+    let mut child = std::process::Command::new(exe);
+    child.arg(CHILD);
+    refuse_empty(from_child(child, bytes, TIME_LIMIT)?)
+}
+
+/// What the extractor's process does: a PDF on stdin, its text on stdout, exit 0. A document it
+/// cannot read is the reason on stdout and exit 1.
+#[cfg(feature = "pdf-text")]
+pub fn child() -> i32 {
+    use std::io::{Read, Write};
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        return 2;
+    }
+    let (out, code) = match in_process(&bytes) {
+        Ok(text) => (text, 0),
+        Err(why) => (why, 1),
+    };
+    match std::io::stdout().write_all(out.as_bytes()) {
+        Ok(()) => code,
+        Err(_) => 2,
+    }
+}
+
+/// `pdf-extract` panics on some malformed fonts rather than returning an error.
+#[cfg(feature = "pdf-text")]
+fn in_process(bytes: &[u8]) -> Result<String, String> {
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let read = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(bytes));
     std::panic::set_hook(hook);
-    let text = match read {
-        Ok(Ok(text)) => text,
-        Ok(Err(e)) => return Err(format!("{EXTRACTOR} could not read it: {e}")),
-        Err(_) => return Err(format!("{EXTRACTOR} failed partway through reading it")),
-    };
-    refuse_empty(text)
+    match read {
+        Ok(Ok(text)) => Ok(text),
+        Ok(Err(e)) => Err(format!("{EXTRACTOR} could not read it: {e}")),
+        Err(_) => Err(format!("{EXTRACTOR} failed partway through reading it")),
+    }
+}
+
+/// Run `child` over `bytes`, and end it at `limit`.
+#[cfg(feature = "pdf-text")]
+fn from_child(
+    mut child: std::process::Command,
+    bytes: &[u8],
+    limit: std::time::Duration,
+) -> Result<String, String> {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+    let mut child = child
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{EXTRACTOR} was not started: {e}"))?;
+    let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+    std::thread::scope(|s| {
+        // Both pipes at once: a document and its text can each outgrow a pipe's buffer.
+        s.spawn(move || {
+            if let Some(mut stdin) = stdin {
+                let _ = stdin.write_all(bytes);
+            }
+        });
+        let said = s.spawn(move || {
+            let mut said = Vec::new();
+            if let Some(stdout) = stdout {
+                // Dropped at the limit, which closes the pipe the child is writing to.
+                let _ = stdout.take(MAX_TEXT + 1).read_to_end(&mut said);
+            }
+            said
+        });
+        let started = std::time::Instant::now();
+        let ended = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if started.elapsed() < limit => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+            }
+        };
+        let said = said.join().unwrap_or_default();
+        if said.len() as u64 > MAX_TEXT {
+            return Err(format!(
+                "{EXTRACTOR} read more than {MAX_TEXT} bytes of text from it"
+            ));
+        }
+        let said = String::from_utf8_lossy(&said).into_owned();
+        match ended.map(|status| status.code()) {
+            Some(Some(0)) => Ok(said),
+            Some(Some(1)) => Err(said),
+            Some(_) => Err(format!("{EXTRACTOR} crashed reading it")),
+            None => Err(format!(
+                "{EXTRACTOR} had not read it after {} s and was stopped",
+                limit.as_secs_f32()
+            )),
+        }
+    })
 }
 
 /// A build without the `pdf-text` feature links no extractor, and says so rather than
@@ -211,6 +323,23 @@ pub(crate) fn refuse_empty(text: String) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(unix, feature = "pdf-text"))]
+    fn ran(script: &str) -> Result<String, String> {
+        let mut sh = std::process::Command::new("sh");
+        sh.args(["-c", script]);
+        from_child(sh, b"in", std::time::Duration::from_millis(500))
+    }
+
+    /// Every way the extractor's process can end, each as one entry's answer.
+    #[test]
+    #[cfg(all(unix, feature = "pdf-text"))]
+    fn however_the_extractor_ends_it_is_an_answer() {
+        assert_eq!(ran("cat").unwrap(), "in");
+        assert_eq!(ran("echo no; exit 1").unwrap_err(), "no\n");
+        assert!(ran("kill -ABRT $$").unwrap_err().contains("crashed"));
+        assert!(ran("exec sleep 60").unwrap_err().contains("was stopped"));
+    }
 
     const PAGE: &str =
         "Plan for the Allen-Champaign-Hardin-\nMadison-Shelby-Union Joint Solid Waste\n\

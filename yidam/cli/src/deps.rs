@@ -617,7 +617,20 @@ pub fn roles_digests(dir: &Path) -> anyhow::Result<std::collections::BTreeMap<St
 /// Every file under `dir` as `(path relative to dir, bytes)`, `/`-separated.
 pub fn tree_entries(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
     use anyhow::Context;
-    let mut entries = Vec::new();
+    tree_files(dir)?
+        .into_iter()
+        .map(|(rel, path)| {
+            let bytes =
+                std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+            Ok((rel, bytes))
+        })
+        .collect()
+}
+
+/// Every file under `dir`: its `/`-joined path below it, and where it is.
+fn tree_files(dir: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
+    use anyhow::Context;
+    let mut files = Vec::new();
     for e in walkdir::WalkDir::new(dir) {
         let e = e.with_context(|| format!("walking {}", dir.display()))?;
         if !e.file_type().is_file() {
@@ -631,11 +644,9 @@ pub fn tree_entries(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
             .map(|c| c.as_os_str().to_string_lossy().into_owned())
             .collect::<Vec<_>>()
             .join("/");
-        let bytes =
-            std::fs::read(e.path()).with_context(|| format!("reading {}", e.path().display()))?;
-        entries.push((rel, bytes));
+        files.push((rel, e.into_path()));
     }
-    Ok(entries)
+    Ok(files)
 }
 
 /// The file whose existence says an entry was installed at all: the cached `bundle.yiz` for
@@ -702,8 +713,10 @@ pub fn verify_installed(
 const UNPACKED_TREES: [&str; 2] = ["corpus", "roles"];
 
 /// Do `<dir>/corpus/` and `<dir>/roles/` hold exactly the archive's entries under them?
+///
+/// Compared by digest, one file at a time, so neither side is held in memory.
 fn unpacked_matches_archive(archive: &[u8], dir: &Path) -> anyhow::Result<bool> {
-    use std::io::Read;
+    crate::archive::check(archive)?;
     let mut want = std::collections::BTreeMap::new();
     let gz = flate2::read::GzDecoder::new(std::io::Cursor::new(archive));
     let mut tar = tar::Archive::new(gz);
@@ -727,9 +740,7 @@ fn unpacked_matches_archive(archive: &[u8], dir: &Path) -> anyhow::Result<bool> 
         {
             continue;
         }
-        let mut buf = Vec::new();
-        entry.read_to_end(&mut buf)?;
-        want.insert(rel, buf);
+        want.insert(rel, digest(&mut entry)?);
     }
     let mut have = std::collections::BTreeMap::new();
     for tree in UNPACKED_TREES {
@@ -737,11 +748,27 @@ fn unpacked_matches_archive(archive: &[u8], dir: &Path) -> anyhow::Result<bool> 
         if !root.is_dir() {
             continue;
         }
-        for (rel, bytes) in tree_entries(&root)? {
-            have.insert(format!("{tree}/{rel}"), bytes);
+        for (rel, path) in tree_files(&root)? {
+            have.insert(
+                format!("{tree}/{rel}"),
+                digest(&mut std::fs::File::open(path)?)?,
+            );
         }
     }
     Ok(have == want)
+}
+
+/// The SHA-256 of everything `r` holds, read in pieces.
+fn digest(r: &mut impl std::io::Read) -> std::io::Result<[u8; 32]> {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    let mut buf = [0; 8192];
+    loop {
+        match r.read(&mut buf)? {
+            0 => return Ok(h.finalize().into()),
+            n => h.update(&buf[..n]),
+        }
+    }
 }
 
 /// The sibling repository and locked commit `query --dependency <name>` reads (RFC-0063 §2).
@@ -1007,6 +1034,8 @@ pub fn extract_bundle(
 ) -> anyhow::Result<(BundleManifest, Option<String>)> {
     use anyhow::Context;
     use std::io::Read;
+    // Before anything is written: a refused bundle leaves nothing behind.
+    crate::archive::check(data)?;
     std::fs::create_dir_all(dest).with_context(|| format!("creating {}", dest.display()))?;
 
     // Cache the raw archive for future verify / reinstall without re-fetch
@@ -1035,16 +1064,22 @@ pub fn extract_bundle(
             std::fs::create_dir_all(parent)?;
         }
 
-        let mut buf = Vec::new();
-        entry.read_to_end(&mut buf)?;
-
         if rel.to_string_lossy() == "manifest.yml" {
+            let size = entry.size();
+            if size > crate::archive::MAX_MANIFEST {
+                anyhow::bail!("the bundle's manifest.yml is {size} bytes, too large to read");
+            }
+            let mut buf = Vec::new();
+            entry.read_to_end(&mut buf)?;
             manifest_yaml = String::from_utf8_lossy(&buf).to_string();
-        }
-
-        // Don't overwrite the bundle.yiz sentinel we wrote above
-        if rel.to_string_lossy() != "bundle.yiz" {
             std::fs::write(&dest_path, &buf)
+                .with_context(|| format!("writing {}", dest_path.display()))?;
+        } else if rel.to_string_lossy() != "bundle.yiz" {
+            // Not over the bundle.yiz sentinel written above. Streamed, so an entry's size is
+            // not held in memory.
+            let mut file = std::fs::File::create(&dest_path)
+                .with_context(|| format!("writing {}", dest_path.display()))?;
+            std::io::copy(&mut entry, &mut file)
                 .with_context(|| format!("writing {}", dest_path.display()))?;
         }
     }
@@ -2077,6 +2112,23 @@ mod tests {
                 .expect_err(text)
                 .to_string();
             assert!(err.contains("zz_probe"), "{text}: {err}");
+        }
+    }
+
+    /// Each is refused before the destination is made, so nothing is left to clean up.
+    #[test]
+    fn a_bundle_that_claims_more_than_it_sent_writes_nothing() {
+        use crate::archive::hostile;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dest = tmp.path().join("dep");
+        for archive in [
+            hostile::sparse(1 << 30),
+            hostile::long_name(1 << 20),
+            hostile::pax_size(),
+        ] {
+            assert!(extract_bundle(&archive, &dest).is_err());
+            assert!(unpacked_matches_archive(&archive, &dest).is_err());
+            assert!(!dest.exists());
         }
     }
 }

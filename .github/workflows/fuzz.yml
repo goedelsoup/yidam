@@ -1,0 +1,62 @@
+# The fuzzers, weekly (#2544).
+#
+# `docs/threat-model.md` names each parser in the binary that reads bytes another party wrote,
+# and each has a target under `yidam/cli/fuzz/`. A pull request runs every target over its
+# committed seeds, as one test in the CLI suite (`yidam/cli/src/cmd/fuzz.rs`). This is the search
+# for new inputs. It takes minutes per target and finds something or nothing at random, so it
+# is not a gate on anyone's change, and a file whose only triggers are the schedule and a
+# dispatch cannot become one.
+#
+# A failing target leaves its input in this run's `fuzz-artifacts` upload. Read
+# `.github/SECURITY.md` before opening an issue about it: what a fuzzer finds may be a
+# vulnerability, and those are reported privately. The fix commits the input as a seed.
+
+name: Fuzz
+
+on:
+  schedule:
+    # Mondays 09:00 UTC, after `ci.yml` (06:00), the install channels (07:00) and the macOS
+    # journeys (08:00), so a failure here reads against a main those have just passed.
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 'Seconds to search with each target'
+        default: '300'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: fuzz (every target)
+    runs-on: ubuntu-latest
+    # Ten targets at five minutes each is 50, and a cold build of the CLI under coverage
+    # instrumentation is on top. No run of this job exists to measure.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Ensure the pinned toolchain
+        run: mise exec -- rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yidam/cli/fuzz
+          key: fuzz
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Fuzz every target
+        env:
+          FUZZ_SECONDS: ${{ inputs.seconds || '300' }}
+        run: mise run fuzz
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: yidam/cli/fuzz/artifacts/
+          if-no-files-found: ignore

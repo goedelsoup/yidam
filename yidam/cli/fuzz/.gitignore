@@ -1,0 +1,6 @@
+# What a run writes: the build, the inputs it grew, and the ones that failed. A failing input
+# worth keeping goes to `seeds/<target>/`, which is committed.
+target
+corpus
+artifacts
+coverage

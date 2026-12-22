@@ -1,0 +1,14 @@
+a: 00060
+b: 1_000
+c: yes
+d: .inf
+e: ~
+f: "x: y"
+g: |
+  two
+  lines
+h: [1, 2.50, -0, 1e3]
+i: &x {k: v}
+j: *x
+? [a, b]
+: c

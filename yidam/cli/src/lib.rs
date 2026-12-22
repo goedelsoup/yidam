@@ -35,6 +35,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 #![cfg_attr(test, allow(unfulfilled_lint_expectations))]
 
+mod archive;
 mod asks;
 mod authorship;
 mod capabilities;
@@ -95,6 +96,9 @@ mod prose;
 mod prose_link;
 pub mod provenance;
 mod reading;
+#[cfg(feature = "pdf-text")]
+#[doc(hidden)]
+pub use reading::{child as read_pdf_child, CHILD as READ_PDF_CHILD};
 mod regen;
 pub mod report;
 /// Which of a node's properties belong in its embedding although they are not prose (#717).
@@ -170,6 +174,12 @@ pub mod outbound;
 pub mod runtime;
 
 pub mod model;
+
+/// What each fuzz target does with its bytes (#2544). In no build but the fuzzers' and this
+/// crate's own tests.
+#[cfg(any(test, fuzzing))]
+#[doc(hidden)]
+pub use cmd::fuzz;
 
 #[doc(hidden)]
 pub use cmd::regen_generator_command;

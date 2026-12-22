@@ -54,7 +54,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::env::{Env, CONTACT};
+use crate::env::{Env, CONTACT, FETCH_MAX_BYTES};
 use crate::sources::endpoint::host_of;
 use crate::sources::manifest::Place;
 
@@ -230,6 +230,26 @@ pub const MAX_INFLATION: u64 = 200;
 /// The decoded size every body may reach whatever its ratio: 64 MiB.
 pub const INFLATION_FLOOR: u64 = 64 << 20;
 
+/// The most one answer may hold, as sent and as decoded, unless [`FETCH_MAX_BYTES`] says: 1 GiB.
+pub const MAX_BODY: u64 = 1 << 30;
+
+/// The most an answer read into memory may hold: a search's results, not a source.
+const MAX_READ: u64 = 64 << 20;
+
+/// How long a publisher may go silent, before its answer or during it. Long, because a service
+/// that assembles a dataset per request says nothing while it does.
+#[cfg(feature = "catalog-fetch")]
+const IDLE: Duration = Duration::from_secs(300);
+
+#[cfg_attr(not(feature = "catalog-fetch"), allow(dead_code))]
+fn too_large(max: u64) -> std::io::Error {
+    std::io::Error::other(format!(
+        "it is larger than {max} bytes, the most this fetch holds; {} raises the limit for a \
+         source that is",
+        FETCH_MAX_BYTES.name
+    ))
+}
+
 /// Whether a body served with `content_encoding` is decoded before it is held.
 ///
 /// Only a lone `gzip` (or `x-gzip`) coding, the one the request names: any other coding is held
@@ -264,11 +284,17 @@ struct Capped<W> {
     inner: W,
     written: u64,
     limit: u64,
+    /// [`MAX_BODY`], or what the environment set, which holds whatever the ratio allows.
+    max: u64,
 }
 
 impl<W: std::io::Write> std::io::Write for Capped<W> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.written + buf.len() as u64 > self.limit {
+        let after = self.written + buf.len() as u64;
+        if after > self.max {
+            return Err(too_large(self.max));
+        }
+        if after > self.limit {
             return Err(std::io::Error::other(format!(
                 "the body decodes past {} bytes, the most {MAX_INFLATION} times what was sent \
                  allows; decoding stopped and nothing is held",
@@ -287,49 +313,71 @@ impl<W: std::io::Write> std::io::Write for Capped<W> {
 /// Where a body's chunks go: to the file as served, or through a gzip decoder.
 #[cfg_attr(not(feature = "catalog-fetch"), allow(dead_code))]
 enum Sink {
-    Served(std::fs::File),
+    Served {
+        file: std::fs::File,
+        sent: u64,
+        max: u64,
+    },
     Decoded {
         decoder: Box<flate2::write::MultiGzDecoder<Capped<std::fs::File>>>,
         sent: u64,
         floor: u64,
+        max: u64,
     },
 }
 
 #[cfg_attr(not(feature = "catalog-fetch"), allow(dead_code))]
 impl Sink {
-    fn new(f: std::fs::File, decode: bool) -> Self {
-        Self::with_floor(f, decode, INFLATION_FLOOR)
+    fn new(f: std::fs::File, decode: bool, max: u64) -> Self {
+        Self::with_floor(f, decode, INFLATION_FLOOR, max)
     }
 
     /// [`Self::new`] with another floor, so a test can trip the cap without 64 MiB of zeros.
-    fn with_floor(f: std::fs::File, decode: bool, floor: u64) -> Self {
+    fn with_floor(f: std::fs::File, decode: bool, floor: u64, max: u64) -> Self {
         if !decode {
-            return Self::Served(f);
+            return Self::Served {
+                file: f,
+                sent: 0,
+                max,
+            };
         }
         let capped = Capped {
             inner: f,
             written: 0,
             limit: floor,
+            max,
         };
         Self::Decoded {
             decoder: Box::new(flate2::write::MultiGzDecoder::new(capped)),
             sent: 0,
             floor,
+            max,
         }
     }
 
     fn write(&mut self, chunk: &[u8]) -> std::io::Result<()> {
         use std::io::Write;
         match self {
-            Self::Served(f) => f.write_all(chunk),
+            Self::Served { file, sent, max } => {
+                *sent += chunk.len() as u64;
+                if *sent > *max {
+                    return Err(too_large(*max));
+                }
+                file.write_all(chunk)
+            }
             Self::Decoded {
                 decoder,
                 sent,
                 floor,
+                max,
             } => {
                 *sent += chunk.len() as u64;
+                if *sent > *max {
+                    return Err(too_large(*max));
+                }
                 let limit = sent.saturating_mul(MAX_INFLATION).max(*floor);
                 decoder.get_mut().limit = limit;
+                decoder.get_mut().max = *max;
                 decoder.write_all(chunk)
             }
         }
@@ -339,7 +387,7 @@ impl Sink {
     fn finish(self) -> std::io::Result<()> {
         use std::io::Write;
         match self {
-            Self::Served(mut f) => f.flush(),
+            Self::Served { mut file, .. } => file.flush(),
             Self::Decoded { decoder, .. } => (*decoder).finish()?.inner.flush(),
         }
     }
@@ -355,14 +403,41 @@ fn partial(dest: &Path) -> PathBuf {
 
 /// The requests of one run, which share their spacing.
 #[cfg_attr(not(feature = "catalog-fetch"), allow(dead_code))]
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Session {
     spacing: Spacing,
+    /// The most one answer may hold.
+    max: u64,
 }
 
 impl Session {
-    pub fn new() -> Self {
-        Self::default()
+    /// A session whose answers hold at most `max` bytes each.
+    pub fn within(max: u64) -> Self {
+        Self {
+            spacing: Spacing::default(),
+            max,
+        }
+    }
+
+    /// A session holding answers to what [`FETCH_MAX_BYTES`] says, or to [`MAX_BODY`].
+    pub fn from_env(env: &Env) -> Result<Self> {
+        Ok(Self::within(
+            env.bytes(&FETCH_MAX_BYTES)?.unwrap_or(MAX_BODY),
+        ))
+    }
+
+    /// The most a paged read may hold across its pages, which are parsed in memory.
+    pub fn max_paged(&self) -> u64 {
+        self.max / 4
+    }
+
+    /// Do `ask` with answers held to what is read into memory.
+    fn small<T>(&mut self, ask: impl FnOnce(&mut Self) -> T) -> T {
+        let max = self.max;
+        self.max = max.min(MAX_READ);
+        let answer = ask(self);
+        self.max = max;
+        answer
     }
 
     #[cfg_attr(not(feature = "catalog-fetch"), allow(dead_code))]
@@ -395,6 +470,7 @@ impl Session {
         let sent = with_query_credentials(url, &policy.credentials);
         let credentialed = !policy.credentials.is_empty();
         let client = client(credentialed)?;
+        let max = self.max;
         crate::runtime::block_on(async {
             let mut req = client
                 .get(&sent)
@@ -427,6 +503,9 @@ impl Session {
                     reason,
                 }));
             }
+            if resp.content_length().is_some_and(|n| n > max) {
+                return Err(too_large(max)).with_context(|| format!("GET {url}"));
+            }
             let media_type = resp
                 .headers()
                 .get(reqwest::header::CONTENT_TYPE)
@@ -452,7 +531,7 @@ impl Session {
             let written: Result<()> = async {
                 let f = std::fs::File::create(&tmp)
                     .with_context(|| format!("creating {}", tmp.display()))?;
-                let mut sink = Sink::new(f, decode);
+                let mut sink = Sink::new(f, decode, max);
                 while let Some(chunk) = resp
                     .chunk()
                     .await
@@ -520,7 +599,7 @@ impl Session {
         use anyhow::Context;
         let scratch =
             std::env::temp_dir().join(format!("yidam-source-read.{}", std::process::id()));
-        let answer = self.get(url, policy, &scratch)?;
+        let answer = self.small(|s| s.get(url, policy, &scratch))?;
         Ok(match answer {
             Ok(_) => {
                 let body = std::fs::read(&scratch)
@@ -547,7 +626,7 @@ impl Session {
     ) -> Result<std::result::Result<Option<String>, Refused>> {
         use anyhow::Context;
         let asked = availability_url(api, url, at);
-        let answer = self.get(&asked, policy, scratch)?;
+        let answer = self.small(|s| s.get(&asked, policy, scratch))?;
         let found = match answer {
             Ok(_) => {
                 let body = std::fs::read_to_string(scratch)
@@ -568,7 +647,10 @@ impl Session {
 #[cfg(feature = "catalog-fetch")]
 fn client(credentialed: bool) -> Result<reqwest::Client> {
     use anyhow::Context;
-    let mut options = crate::outbound::Options::default();
+    let mut options = crate::outbound::Options {
+        read_timeout: Some(IDLE),
+        ..Default::default()
+    };
     if credentialed {
         options.redirect = Some(reqwest::redirect::Policy::custom(|attempt| {
             let from = attempt
@@ -640,7 +722,7 @@ mod tests {
     #[cfg(not(feature = "catalog-fetch"))]
     #[test]
     fn a_build_without_the_feature_names_it() {
-        let err = Session::new()
+        let err = Session::within(MAX_BODY)
             .get("https://x/y", &Policy::default(), Path::new("/tmp/x"))
             .unwrap_err()
             .to_string();
@@ -806,13 +888,13 @@ mod tests {
         let gz = gzip(b"id,n\n1,2\n");
 
         let served = dir.path().join("served");
-        let mut sink = Sink::new(std::fs::File::create(&served).unwrap(), false);
+        let mut sink = Sink::new(std::fs::File::create(&served).unwrap(), false, MAX_BODY);
         sink.write(&gz).unwrap();
         sink.finish().unwrap();
         assert_eq!(std::fs::read(&served).unwrap(), gz);
 
         let decoded = dir.path().join("decoded");
-        let mut sink = Sink::new(std::fs::File::create(&decoded).unwrap(), true);
+        let mut sink = Sink::new(std::fs::File::create(&decoded).unwrap(), true, MAX_BODY);
         for chunk in gz.chunks(3) {
             sink.write(chunk).unwrap();
         }
@@ -832,7 +914,8 @@ mod tests {
             bomb.len()
         );
         let dest = dir.path().join("bomb");
-        let mut sink = Sink::with_floor(std::fs::File::create(&dest).unwrap(), true, 1024);
+        let file = std::fs::File::create(&dest).unwrap();
+        let mut sink = Sink::with_floor(file, true, 1024, MAX_BODY);
         let stopped = bomb
             .chunks(256)
             .try_for_each(|c| sink.write(c))
@@ -906,7 +989,7 @@ mod tests {
                 ],
                 min_interval: None,
             };
-            let got = Session::new()
+            let got = Session::within(MAX_BODY)
                 .get(&format!("http://127.0.0.1:{port}/data.csv"), &policy, &dest)
                 .unwrap();
             assert_eq!(
@@ -940,7 +1023,7 @@ mod tests {
             ]);
             let dir = tempfile::tempdir().unwrap();
             let dest = dir.path().join("staged");
-            let got = Session::new()
+            let got = Session::within(MAX_BODY)
                 .get(
                     &format!("http://127.0.0.1:{port}/x"),
                     &Policy::default(),
@@ -977,7 +1060,7 @@ mod tests {
             let (port, server) = serve(vec![gzipped("text/csv", &gz)]);
             let dir = tempfile::tempdir().unwrap();
             let dest = dir.path().join("staged");
-            let got = Session::new()
+            let got = Session::within(MAX_BODY)
                 .get(
                     &format!("http://127.0.0.1:{port}/data.csv"),
                     &Policy::default(),
@@ -997,7 +1080,7 @@ mod tests {
             let (port, server) = serve(vec![gzipped("application/gzip", &gz)]);
             let dir = tempfile::tempdir().unwrap();
             let dest = dir.path().join("staged");
-            let got = Session::new()
+            let got = Session::within(MAX_BODY)
                 .get(
                     &format!("http://127.0.0.1:{port}/dump.csv.gz"),
                     &Policy::default(),
@@ -1020,7 +1103,7 @@ mod tests {
             let (port, server) = serve(vec![gzipped("text/csv", b"plainly not gzip")]);
             let dir = tempfile::tempdir().unwrap();
             let dest = dir.path().join("staged");
-            let err = Session::new()
+            let err = Session::within(MAX_BODY)
                 .get(
                     &format!("http://127.0.0.1:{port}/data.csv"),
                     &Policy::default(),
@@ -1038,7 +1121,7 @@ mod tests {
                 r#"{"archived_snapshots":{"closest":{"status":"200","available":true,"timestamp":"20240102030405"}}}"#,
             )]);
             let dir = tempfile::tempdir().unwrap();
-            let got = Session::new()
+            let got = Session::within(MAX_BODY)
                 .closest_capture(
                     &format!("http://127.0.0.1:{port}/wayback/available"),
                     "https://x/a",

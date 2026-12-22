@@ -1,0 +1,21 @@
+label: Base flow
+class: concept
+description: |
+  Base flow is the part of streamflow that groundwater sustains [verified].
+  Up to <!-- REGEN: yidam signal max_s -->0.75<!-- /REGEN --> s.
+claims:
+  - text: It falls through a dry season [inference]
+links:
+  - relationship: measured-by
+    target: ../gauge/usgs-01.yml
+    source: usgs-manual
+cites:
+  - package: up
+    node: concept/recession
+    span: >-
+      a recession curve
+    tag: verified
+yidam:
+  findings:
+    - id: ab12
+      detail: "see <!-- REGEN: x -->y<!-- /REGEN -->"

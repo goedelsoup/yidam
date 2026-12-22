@@ -186,8 +186,9 @@ impl<'a> Pager<'a> {
 /// Whether the file at `path` is a JSON object saying it was cut short:
 /// `"exceededTransferLimit": true` at its top level.
 ///
-/// Only a file whose first character is `{` and that names the key is parsed, so a CSV, a PDF or
-/// a JSON document that says nothing about its length costs a peek.
+/// Only a file whose first character is `{` is parsed, so a CSV or a PDF costs a peek. The parse
+/// reads the file in pieces and keeps nothing but this one key: what the publisher sent may be
+/// a gigabyte, and a parsed document takes many times its bytes.
 pub(crate) fn truncated(path: &Path) -> std::io::Result<bool> {
     use std::io::Read;
     let mut head = [0u8; 512];
@@ -195,15 +196,85 @@ pub(crate) fn truncated(path: &Path) -> std::io::Result<bool> {
     if head[..n].iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
         return Ok(false);
     }
-    let bytes = std::fs::read(path)?;
-    let key = format!("\"{TRUNCATED}\"");
-    if !bytes.windows(key.len()).any(|w| w == key.as_bytes()) {
-        return Ok(false);
+    let file = std::io::BufReader::new(std::fs::File::open(path)?);
+    match serde_json::from_reader::<_, SaysTruncated>(file) {
+        Ok(said) => Ok(said.0),
+        Err(e) if e.is_io() => Err(e.into()),
+        Err(_) => Ok(false),
     }
-    Ok(serde_json::from_slice::<Value>(&bytes)
-        .ok()
-        .and_then(|v| v.get(TRUNCATED).cloned())
-        == Some(Value::Bool(true)))
+}
+
+/// Whether a JSON object holds `"exceededTransferLimit": true`, with every other value skipped.
+struct SaysTruncated(bool);
+
+impl<'de> serde::Deserialize<'de> for SaysTruncated {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Top;
+        impl<'de> serde::de::Visitor<'de> for Top {
+            type Value = SaysTruncated;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut said = false;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == TRUNCATED {
+                        said = map.next_value::<Flag>()?.0;
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                Ok(SaysTruncated(said))
+            }
+        }
+        d.deserialize_map(Top)
+    }
+}
+
+/// Whether a value is `true`. Any other is read past and not kept, however large.
+struct Flag(bool);
+
+impl<'de> serde::Deserialize<'de> for Flag {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+        struct Any;
+        impl<'de> Visitor<'de> for Any {
+            type Value = Flag;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_bool<E: Error>(self, b: bool) -> Result<Flag, E> {
+                Ok(Flag(b))
+            }
+            fn visit_i64<E: Error>(self, _: i64) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_u64<E: Error>(self, _: u64) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_f64<E: Error>(self, _: f64) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_str<E: Error>(self, _: &str) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_unit<E: Error>(self) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Flag, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Flag(false))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Flag, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Flag(false))
+            }
+        }
+        d.deserialize_any(Any)
+    }
 }
 
 fn at_mut<'v>(v: &'v mut Value, path: &[&str]) -> Option<&'v mut Value> {
@@ -480,6 +551,18 @@ mod tests {
         };
         assert!(at("cut", &page(&[1], true)));
         assert!(!at("whole", &page(&[1], false)));
+        for other in [
+            "1",
+            "-1",
+            "1.5",
+            "null",
+            "\"true\"",
+            "[true, {}]",
+            "{\"a\": true}",
+        ] {
+            let doc = format!("{{\"exceededTransferLimit\": {other}, \"features\": []}}");
+            assert!(!at("other", doc.as_bytes()), "{other}");
+        }
         assert!(!at(
             "false",
             b"{\"exceededTransferLimit\": false, \"features\": []}"

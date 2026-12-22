@@ -236,11 +236,54 @@ pub(crate) fn select(catalog: &Path, filter: Option<&str>) -> Result<Vec<PathBuf
 /// into place under its digest, and `rename` is atomic only within a filesystem. This is the
 /// same reasoning `Cache::put_file` states about its `.part` files, and staging across a
 /// filesystem boundary would silently undo it.
-pub(super) fn staging(cache: &Cache, n: usize) -> PathBuf {
-    cache
-        .root()
-        .join("staging")
-        .join(format!("{}-{n}", std::process::id()))
+///
+/// The file goes with the guard, on every way out: what a refused or failed fetch leaves is
+/// the bytes that were too many to keep.
+pub(super) fn staging(cache: &Cache, n: usize) -> Staged {
+    Staged(staging_dir(cache).join(format!("{}-{n}", std::process::id())))
+}
+
+fn staging_dir(cache: &Cache) -> PathBuf {
+    cache.root().join("staging")
+}
+
+/// A staged file, removed when this goes out of scope.
+pub(super) struct Staged(PathBuf);
+
+impl std::ops::Deref for Staged {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Staged {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Remove what an interrupted run left staged: every `<pid>-<n>` file, `.partial` or not, whose
+/// process has exited. Best-effort, since a leftover costs disk and nothing else.
+fn sweep_staging(cache: &Cache) {
+    let Ok(entries) = std::fs::read_dir(staging_dir(cache)) else {
+        return;
+    };
+    for path in entries.flatten().map(|e| e.path()) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let Some(pid) = name.split_once('-').and_then(|(pid, _)| pid.parse().ok()) else {
+            continue;
+        };
+        if pid != std::process::id() && !crate::staged::alive(pid, &path) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 /// Where one run's requests go and what they carry.
@@ -310,7 +353,6 @@ fn obtain(
         && !matches!(plan, Plan::File { .. })
         && paging::truncated(&staged).with_context(|| format!("reading {}", staged.display()))?
     {
-        let _ = std::fs::remove_file(&staged);
         let how = match plan {
             Plan::Identifier { .. } => "its scheme declares no `paginate`",
             _ => "a `url` is fetched in one request; cite it by an identifier whose scheme declares `paginate`",
@@ -332,9 +374,6 @@ fn obtain(
         .len();
     let cached = cache.contains(&hash);
     cache.put_file(&staged, &hash)?;
-    // Best-effort: a staging file left behind is noise, not corruption, and failing the fetch
-    // over it would discard bytes already safely filed under their digest.
-    let _ = std::fs::remove_file(&staged);
 
     // Routed but not recorded — see `artifact_for`. Reported so a person can see where
     // `vault push` would send it before they run it.
@@ -374,6 +413,7 @@ fn obtain_pages(
 ) -> Result<std::result::Result<(transport::Fetched, usize), PageRefused>> {
     let mut pager = paging::Pager::new(p, url);
     let mut first = None;
+    let (mut held, most) = (0, net.session.max_paged());
     loop {
         let asked = pager.url();
         let fetched = match net.session.get(&asked, policy, staged)? {
@@ -387,6 +427,17 @@ fn obtain_pages(
                 return Ok(Err((asked, r.status, why)));
             }
         };
+        held += std::fs::metadata(staged)
+            .with_context(|| format!("sizing {}", staged.display()))?
+            .len();
+        if held > most {
+            let why = format!(
+                "page {} brings the pages to more than {most} bytes, a quarter of {}, which is the most one paged read holds",
+                pager.pages() + 1,
+                crate::env::FETCH_MAX_BYTES.name
+            );
+            return Ok(Err((asked, 200, why)));
+        }
         let bytes =
             std::fs::read(staged).with_context(|| format!("reading {}", staged.display()))?;
         let step = pager.take(bytes);
@@ -394,10 +445,7 @@ fn obtain_pages(
         match step {
             Ok(paging::Step::More) => continue,
             Ok(paging::Step::Done) => break,
-            Err(why) => {
-                let _ = std::fs::remove_file(staged);
-                return Ok(Err((asked, 200, why)));
-            }
+            Err(why) => return Ok(Err((asked, 200, why))),
         }
     }
     let n = pager.pages();
@@ -864,6 +912,7 @@ pub(crate) fn fetch_in(
     let entries = select(&catalog, opts.entry.as_deref())?;
     let vaults = crate::vault::resolve(&crate::config::Config::at(&root).strict()?.vault, &root)?;
     let cache = Cache::resolve(env)?;
+    sweep_staging(&cache);
     let contact = transport::contact(env).map_err(anyhow::Error::msg)?;
     let packs = Enabled::load(&root)?;
     // The archive's own spacing and contact come from the pack that declares `wayback:`, so a
@@ -895,7 +944,7 @@ pub(crate) fn fetch_in(
         env,
     };
     let mut net = Network {
-        session: Session::new(),
+        session: Session::from_env(env)?,
         plain: Policy {
             contact: contact.clone(),
             ..Policy::default()

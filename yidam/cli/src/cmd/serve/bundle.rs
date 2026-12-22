@@ -8,8 +8,9 @@
 //!
 //! # Read-only by construction
 //!
-//! The bundle is unpacked into scratch, which is not a git repository and holds no
-//! `.yidam/config.toml`. So `[serve] act` cannot be declared, no write tool is listed, and a
+//! The bundle is unpacked into scratch, which is not a git repository, and a `config.toml` the
+//! bundle carries is discarded: `yidam bundle` writes none, and one in the archive is the
+//! bundle's author declaring what this server may do. So `[serve] act` cannot be declared, no write tool is listed, and a
 //! write would have no branch to land on and nowhere it would last past the pod. That is
 //! not a setting a deployment could get wrong; there is nothing to set.
 //!
@@ -80,6 +81,16 @@ pub(crate) fn unpack(arg: &str, vault: Option<&VaultArgs>) -> Result<Unpacked> {
     let unpacked = scratch.path().join("bundle");
     let (manifest, unreadable) = crate::deps::extract_bundle(&bytes, &unpacked.join(".yidam"))
         .context("unpacking the bundle")?;
+    let config = unpacked.join(".yidam/config.toml");
+    if config.exists() {
+        if config.is_dir() {
+            std::fs::remove_dir_all(&config)
+        } else {
+            std::fs::remove_file(&config)
+        }
+        .context("discarding the bundle's config.toml")?;
+        eprintln!("[warn] the bundle carries a config.toml, which is ignored: a served bundle is configured by its flags");
+    }
     if let Some(reason) = unreadable {
         eprintln!("[warn] the bundle's manifest.yml did not decode ({reason}); serving it without a commit or a domain");
     }
@@ -138,6 +149,23 @@ fn fetch(hash: &ContentHash, vault: &VaultArgs) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `[serve] act = true` in the archive used to list the write tools.
+    #[test]
+    fn a_config_the_bundle_carries_is_discarded() {
+        use crate::archive::hostile::{file, gz};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("b.yiz");
+        let entries = [
+            file("manifest.yml", b"domain: demo\n"),
+            file("config.toml", b"[serve]\nact = true\n"),
+            file("corpus/concept.ont.yml", b"label: C\n"),
+        ];
+        std::fs::write(&path, gz(&entries)).unwrap();
+        let served = unpack(path.to_str().unwrap(), None).unwrap();
+        assert!(served.root.join(".yidam/corpus/concept.ont.yml").is_file());
+        assert!(!served.root.join(".yidam/config.toml").exists());
+    }
 
     const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

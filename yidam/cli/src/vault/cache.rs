@@ -167,13 +167,17 @@ impl Cache {
             .with_context(|| format!("creating cache directory {}", dir.display()))?;
 
         let tmp = dir.join(format!(".{}.{}.part", hash.as_str(), std::process::id()));
-        std::fs::copy(src, &tmp).with_context(|| {
-            format!(
-                "copying {} into the cache at {}",
-                src.display(),
-                tmp.display()
-            )
-        })?;
+        if let Err(e) = std::fs::copy(src, &tmp) {
+            // Half a copy, most often of a full disk, which keeping it would leave full.
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e).with_context(|| {
+                format!(
+                    "copying {} into the cache at {}",
+                    src.display(),
+                    tmp.display()
+                )
+            });
+        }
         std::fs::rename(&tmp, &dest).with_context(|| {
             // Leave the temp behind on failure rather than cleaning up: it is evidence, and
             // `gc` sweeps a `.part` file once the process it names has exited.

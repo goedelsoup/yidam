@@ -1381,3 +1381,37 @@ fn a_loopback_server_that_declares_act_proposes_and_the_branch_it_names_exists()
         "the commit on {branch} is not committed by the checkout's identity"
     );
 }
+
+/// A megabyte is the most a body may hold, declared or chunked, and the server answers the next
+/// caller after refusing one.
+#[test]
+fn a_body_past_the_limit_is_refused_and_the_server_serves_on() {
+    let repo = fixture_repo();
+    let server = start(repo.path(), &[]);
+    let send = |head: &str, body: &[u8]| {
+        let mut stream = TcpStream::connect(&server.addr).unwrap();
+        let head = format!(
+            "POST /mcp HTTP/1.1\r\nHost: {}\r\n{head}\r\n\r\n",
+            server.addr
+        );
+        stream.write_all(head.as_bytes()).unwrap();
+        // The server may answer and close before all of it is sent.
+        let _ = stream.write_all(body);
+        let mut line = String::new();
+        let _ = BufReader::new(stream).read_line(&mut line);
+        line
+    };
+    let big = vec![b' '; (1 << 20) + 1];
+    let declared = send(&format!("Content-Length: {}", big.len()), &big);
+    assert!(declared.contains("413"), "{declared:?}");
+    let mut chunked = format!("{:x}\r\n", big.len()).into_bytes();
+    chunked.extend(&big);
+    let answered = send("Transfer-Encoding: chunked", &chunked);
+    assert!(answered.contains("413"), "{answered:?}");
+
+    let (status, _) = rpc(
+        &server.addr,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
+    );
+    assert_eq!(status, 200);
+}

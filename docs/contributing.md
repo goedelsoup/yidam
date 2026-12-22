@@ -58,6 +58,16 @@ mise run test-cli rename_         # only the tests whose name contains this
 Anything after the task name reaches `cargo nextest`. The command itself is `ci-cli`'s own,
 held to it by a gate, so a filtered run is the gate on a subset.
 
+A change to a parser the [threat model](threat-model.md#parsers) names is worth a minute of
+fuzzing, which no pull-request job does:
+
+```sh
+FUZZ_SECONDS=60 mise run fuzz query   # one target; with no name, all of them
+```
+
+A failing input goes in `yidam/cli/fuzz/seeds/<target>/` with its fix, and every later run of the
+suite replays it.
+
 CI runs `ci-cli-cov`, not `ci-cli`: the same steps, with the test run measured for coverage
 instead of run twice. A gate holds the two equal, so `mise run ci` is still the gate you get.
 
