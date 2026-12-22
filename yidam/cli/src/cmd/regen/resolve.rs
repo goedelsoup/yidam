@@ -18,6 +18,7 @@
 //! that a file is resolved, and this command does not say it for them.
 
 use anyhow::{Context, Result};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::Selected;
@@ -522,11 +523,7 @@ fn render(files: &[Unmerged], refreshed: &[&(String, String)]) -> String {
     ];
     let mut out = String::new();
     for (what, lines) in sections.iter().filter(|(_, lines)| !lines.is_empty()) {
-        out.push_str(&format!(
-            "{} {what}:\n{}\n\n",
-            lines.len(),
-            lines.join("\n")
-        ));
+        let _ = writeln!(out, "{} {what}:\n{}\n", lines.len(), lines.join("\n"));
     }
     out.push_str(
         "Line numbers are the conflicted file's, before this run. Nothing was staged: \
