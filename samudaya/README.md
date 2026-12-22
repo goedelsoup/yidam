@@ -53,7 +53,7 @@ augmentation so it can be checked against the constitution before genesis.
 ## Examples
 
 [`examples/`](examples/README.md) holds one stub per `kind`, showing the format, and complete
-seed sets for three domains — genealogy, museum provenance, language documentation — showing
+seed sets for four domains — genealogy, museum provenance, language documentation, curriculum map — showing
 what a seed set actually says. Nothing there is a seed of *this* repository: both consumers
 skip `examples/`, so the sets are inert here and a derived repository inherits none of them.
 

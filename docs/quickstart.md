@@ -212,7 +212,7 @@ If you already know some of it, write it into `samudaya/` before you start — a
 corpus must contain, hints about relationships, constraints on scope. See
 [`samudaya/README.md`](../samudaya/README.md) for what each kind means, and
 [`samudaya/examples/`](../samudaya/examples/README.md) for complete seed sets to read or copy
-— genealogy, museum provenance and language documentation, one file per commitment. The
+— genealogy, museum provenance, language documentation and a curriculum map, one file per commitment. The
 bootstrap folds those into the dialogue and then deletes the directory as an explicit
 consumption event.
 
