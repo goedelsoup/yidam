@@ -829,7 +829,7 @@ impl<'a> Input<'a> {
     pub(crate) fn article_checks(&self) -> &articles::Checks {
         self.article_checks.get_or_init(|| {
             articles::checks(&articles::read(self.root, || {
-                articles::input(self.sangha(), self.nodes())
+                articles::input(self.sangha(), self.nodes(), self.edges())
             }))
         })
     }

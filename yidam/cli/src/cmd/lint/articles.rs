@@ -38,12 +38,14 @@
 //! the clone's tip holds, so nothing is evaluated there, and the directory is reported as
 //! unverifiable.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
+use yidam_core::yaml::Value;
 
 use super::model::{Check, CheckSpec, Severity, Violation};
+use crate::corpus::{Edges, Node};
 use crate::git::Git;
 use crate::policy::Policies;
 
@@ -296,17 +298,73 @@ fn evaluate(
 }
 
 /// The document a rule is asked about: the sangha report and the corpus's nodes.
+///
+/// A node is its `file` and `class`, and then its `properties` and `links` in the shape an
+/// `intersect` rule reads (`Reduct::to_json`), so a rule learns one node record (#2301). Three
+/// things differ, because this rule reads its own corpus and not another's through a role. The
+/// names are the corpus's own, every property is here, and a link's `to` is the target's
+/// `file`, which is what names a node in this document.
+///
+/// Every node has both keys, empty where it wrote nothing, so a rule asks for a property the
+/// same way of each.
 pub(crate) fn input(
     sangha: &crate::cmd::sangha::SanghaReport,
-    nodes: &[crate::corpus::Node],
+    nodes: &[Node],
+    edges: &Edges,
 ) -> Json {
-    serde_json::json!({
+    json!({
         "sangha": sangha,
         "nodes": nodes
             .iter()
-            .map(|n| serde_json::json!({"file": n.rel, "class": n.inst.class}))
+            .enumerate()
+            .map(|(i, n)| json!({
+                "file": n.rel,
+                "class": n.inst.class,
+                "properties": properties(n),
+                "links": links(nodes, edges, i),
+            }))
             .collect::<Vec<_>>(),
     })
+}
+
+/// A node's properties as JSON. A null is left out, as the reduct leaves it out: a key with
+/// nothing after it is a property the node lacks.
+///
+/// A value JSON cannot spell, such as a mapping keyed by a list, is carried as the YAML that
+/// writes it. Dropping it would tell a rule the node lacks the property. Refusing to build the
+/// document would fail every sealed rule, including one that reads no property at all.
+fn properties(node: &Node) -> serde_json::Map<String, Json> {
+    node.inst
+        .properties
+        .iter()
+        .flatten()
+        .filter(|(_, value)| !matches!(value, Value::Null))
+        .filter_map(|(key, value)| {
+            let value = serde_json::to_value(value)
+                .or_else(|_| yidam_core::yaml::to_string(value).map(Json::String))
+                .ok()?;
+            Some((key.as_str()?.to_string(), value))
+        })
+        .collect()
+}
+
+/// Node `i`'s links that name a relationship and land on another node, sorted and without
+/// repeats, as the reduct writes them.
+///
+/// A link into the catalog is not here, and neither is one to a file that is not there: `to`
+/// always names an entry of this document.
+fn links(nodes: &[Node], edges: &Edges, i: usize) -> Vec<Json> {
+    let found: BTreeSet<(&str, &str)> = edges
+        .instance_links(i)
+        .filter_map(|(edge, t)| {
+            let relationship = edge.written_as(&nodes[i]).relationship.as_deref()?;
+            Some((nodes[t].rel.as_str(), relationship))
+        })
+        .collect();
+    found
+        .into_iter()
+        .map(|(to, relationship)| json!({"relationship": relationship, "to": to}))
+        .collect()
 }
 
 pub const DOMAIN_ARTICLE_VIOLATED: CheckSpec = CheckSpec {
@@ -434,7 +492,6 @@ pub(crate) fn checks(sealed: &Sealed) -> Checks {
 mod tests {
     use super::*;
     use crate::git::fixture::{commit, git, init, write};
-    use serde_json::json;
 
     /// The samudaya example, read from where it ships.
     fn example(suffix: &str) -> String {
@@ -762,5 +819,70 @@ mod tests {
         assert_eq!(unverifiable.severity, Severity::Warn);
         assert_eq!(unverifiable.violations.len(), 1);
         assert!(unverifiable.violations[0].detail.contains("shallow clone"));
+    }
+
+    /// The entries of `input.nodes` for a corpus of `(path under the corpus, text)`.
+    fn entries(files: &[(&str, &str)]) -> Vec<Json> {
+        let nodes: Vec<Node> = files
+            .iter()
+            .map(|(at, text)| {
+                let rel = format!(".yidam/corpus/{at}");
+                Node::parse(Path::new("/r").join(&rel), rel, text.to_string())
+            })
+            .collect();
+        let tmp = tempfile::TempDir::new().unwrap();
+        let sangha = crate::cmd::sangha::sangha_data(tmp.path());
+        let doc = input(&sangha, &nodes, &Edges::build(&nodes));
+        doc["nodes"].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn a_node_carries_its_properties_and_links_beside_its_file_and_class() {
+        let got = entries(&[
+            (
+                "provision/quorum.yml",
+                "class: provision\nproperties:\n  number: 4\n  repealed:\n  \
+                 words: [a, b]\n  heard: {on: 2026-03-01}\nlinks:\n  \
+                 - {target: ../resolution/march.yml, relationship: adopted-by}\n  \
+                 - {target: ../resolution/march.yml, relationship: adopted-by}\n  \
+                 - {target: ../resolution/march.yml, relationship: Amended-by}\n  \
+                 - {target: ../resolution/march.yml}\n  \
+                 - {target: ../resolution/absent.yml, relationship: adopted-by}\n  \
+                 - {target: ../../catalog/minutes.md, relationship: cites}\n",
+            ),
+            ("resolution/march.yml", "class: resolution\n"),
+        ]);
+        let march = ".yidam/corpus/resolution/march.yml";
+        assert_eq!(
+            got,
+            [
+                json!({
+                    "file": ".yidam/corpus/provision/quorum.yml",
+                    "class": "provision",
+                    "properties": {
+                        "number": 4,
+                        "words": ["a", "b"],
+                        "heard": {"on": "2026-03-01"},
+                    },
+                    "links": [
+                        {"relationship": "Amended-by", "to": march},
+                        {"relationship": "adopted-by", "to": march},
+                    ],
+                }),
+                json!({"file": march, "class": "resolution", "properties": {}, "links": []}),
+            ]
+        );
+    }
+
+    /// The document is built whole for every rule, so one odd value must not cost a rule that
+    /// never reads it its answer, and must not read as a property the node lacks.
+    #[test]
+    fn a_value_json_cannot_spell_is_carried_as_yaml() {
+        let got = entries(&[(
+            "provision/odd.yml",
+            "class: provision\nproperties:\n  odd:\n    ? [a, b]\n    : 1\n",
+        )]);
+        let odd = got[0]["properties"]["odd"].as_str().expect("text");
+        assert!(odd.contains("- a") && odd.contains('1'), "{odd}");
     }
 }

@@ -103,7 +103,7 @@ A gather asks a peer a question. It does not evaluate a rule.
 
 **Rego** reads a document the binary builds from the local repository. Each family is
 declared in Rust, and its input is local. `cmd/lint/articles.rs`'s `input` hands a rule the
-sangha report and each node's file and class, and nothing else. No family loads a
+sangha report and the local corpus's nodes, and nothing else. No family loads a
 dependency's module, and none is handed another corpus's nodes.
 
 **Gluon** reads `gluon_arm::marshal::Corpus`, built from the local corpus for a capability

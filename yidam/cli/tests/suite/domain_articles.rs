@@ -216,3 +216,85 @@ fn the_language_documentation_example_seals_an_article_with_no_rule() {
     );
     assert!(!out.status.success(), "an edited article must fail lint");
 }
+
+/// A provision in force names the resolution that adopted it: a rule that reads a property and
+/// a link of each node, which the sangha report says nothing about.
+const ADOPTED: &str = r#"package constitution.provisions_are_adopted
+
+deny contains msg if {
+	some n in input.nodes
+	n.class == "provision"
+	not n.properties.adopted_on
+	msg := sprintf("%s states no adopted_on", [n.file])
+}
+
+deny contains msg if {
+	some n in input.nodes
+	n.class == "provision"
+	not adopted(n)
+	msg := sprintf("%s names no resolution that adopted it", [n.file])
+}
+
+adopted(n) if {
+	some l in n.links
+	l.relationship == "adopted-by"
+	some r in input.nodes
+	r.file == l.to
+	r.class == "resolution"
+}
+"#;
+
+/// **An article's rule reads what a node says** (#2301). The three provisions differ only in
+/// the property and the link, so each refusal is that difference and names its node.
+#[test]
+fn a_rule_reads_a_nodes_properties_and_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".yidam/constitution/adopted.rego", ADOPTED);
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["config", "user.email", "tester@example.org"]);
+    git(root, &["config", "user.name", "Tester"]);
+    git(root, &["add", "-A"]);
+    git(
+        root,
+        &["commit", "-q", "-m", "genesis: born with an article"],
+    );
+
+    let provision = |name: &str, property: &str, link: &str| {
+        write(
+            root,
+            &format!(".yidam/corpus/provision/{name}.yml"),
+            &format!("class: provision\nlabel: {name}\n{property}{link}"),
+        );
+    };
+    let on = "properties:\n  adopted_on: 2026-03-01\n";
+    let by = "links:\n  - target: ../resolution/march.yml\n    relationship: adopted-by\n";
+    write(
+        root,
+        ".yidam/corpus/resolution/march.yml",
+        "class: resolution\nlabel: March\n",
+    );
+    provision("held", on, by);
+
+    let (_, report) = lint(root);
+    let found = violations(&report, "domain-article-violated");
+    assert!(found.is_empty(), "{found:?}");
+
+    provision("undated", "", by);
+    let (_, report) = lint(root);
+    let found = violations(&report, "domain-article-violated");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains(".yidam/corpus/provision/undated.yml states no adopted_on"),
+        "{found:?}"
+    );
+
+    provision("undated", on, "");
+    let (_, report) = lint(root);
+    let found = violations(&report, "domain-article-violated");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("provision/undated.yml names no resolution"),
+        "{found:?}"
+    );
+}
