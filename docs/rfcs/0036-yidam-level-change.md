@@ -307,4 +307,4 @@ currently zero, and the falsifier above is what would start it.
 - **Re-vendor latency is measured once and is not tracked.** 3 of 15 on the current constitution is
   a snapshot. Whether that is a healthy pin-and-review discipline or a distribution problem needs
   the same number at two dates, and nothing takes it on a schedule. *Still open 2026-12-22: no second
-  reading is recorded in this repository.*
+  reading is recorded in this repository. [#2611](https://github.com/goedelsoup/yidam/issues/2611) tracks it.*
