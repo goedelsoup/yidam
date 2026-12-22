@@ -52,6 +52,11 @@
 //! which Gemini CLI's memory import resolves, so `AGENTS.md` stays the one copy and a re-vendor
 //! has nothing to update in it. A file the owner already wrote is refused with what to add, as
 //! `hooks` is: this does not edit an owner's own.
+//!
+//! Antigravity reads its hooks from `.agents/hooks.json` (#2554), so `--entry antigravity-hooks`
+//! writes one. It wires `SessionStart` alone: `yidam hook stop` tells an Antigravity session
+//! nothing. The command differs from Claude Code's because Antigravity runs it in `.agents/` and
+//! wants a JSON object back, but both run the pinned binary, spelled once in this module's tests.
 
 use std::path::Path;
 
@@ -76,6 +81,9 @@ pub(crate) const GEMINI: &str = "GEMINI.md";
 /// The MCP servers VS Code reads, relative to the repository root.
 pub(crate) const VSCODE_MCP: &str = ".vscode/mcp.json";
 
+/// The workspace hooks Antigravity reads, relative to the repository root.
+pub(crate) const ANTIGRAVITY_HOOKS: &str = ".agents/hooks.json";
+
 /// An optional entry point `yidam migrate scaffold --entry <name>` writes.
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
@@ -83,6 +91,8 @@ pub enum Entry {
     Gemini,
     /// `.vscode/mcp.json`, registering `yidam serve --mcp`, for VS Code
     VscodeMcp,
+    /// `.agents/hooks.json`, running `yidam hook session-start`, for Antigravity
+    AntigravityHooks,
 }
 
 impl Entry {
@@ -91,6 +101,7 @@ impl Entry {
         match self {
             Self::Gemini => GEMINI,
             Self::VscodeMcp => VSCODE_MCP,
+            Self::AntigravityHooks => ANTIGRAVITY_HOOKS,
         }
     }
 }
@@ -140,6 +151,57 @@ fn wrap_vscode_mcp(text: &str) -> Planned {
     Err(format!(
         "{VSCODE_MCP} exists without a `yidam` server, and this does not edit it — add one \
          under `servers` by hand"
+    ))
+}
+
+/// The member `.agents/hooks.json` holds: a hook named `yidam`. It is the whole file
+/// [`antigravity_scaffold`] writes, and what a refusal tells an owner to add.
+///
+/// Antigravity runs the command in `.agents/`, so it starts with `cd ..`. It wants a JSON object
+/// from every hook, so a missing binary, or one too old for `--harness`, answers `{}`: that
+/// injects nothing, where printing nothing would be logged as invalid output.
+const ANTIGRAVITY_HOOK: &str = r#""yidam": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "cd .. && PATH=\".yidam/bin:$PATH\" yidam hook session-start --harness antigravity 2>/dev/null || echo '{}'; exit 0",
+        "timeout": 30
+      }
+    ]
+  }"#;
+
+/// The text of `.agents/hooks.json`.
+pub(crate) fn antigravity_scaffold() -> String {
+    format!("{{\n  {ANTIGRAVITY_HOOK}\n}}\n")
+}
+
+/// Whether any named hook in Antigravity's file runs `yidam hook session-start` at SessionStart.
+pub(crate) fn antigravity_has_hook(text: &str) -> bool {
+    let Ok(serde_json::Value::Object(hooks)) = serde_json::from_str(text) else {
+        return false;
+    };
+    hooks.values().any(|hook| {
+        hook.get("SessionStart")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|handlers| {
+                handlers.iter().any(|h| {
+                    h.get("command")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|c| c.contains("yidam hook session-start"))
+                })
+            })
+    })
+}
+
+/// `.agents/hooks.json`, created holding the hook; a file with text of its own is not edited.
+fn wrap_antigravity(text: &str) -> Planned {
+    if text.trim().is_empty() {
+        return Ok((antigravity_scaffold(), vec!["SessionStart".to_string()]));
+    }
+    Err(format!(
+        "{ANTIGRAVITY_HOOKS} has no SessionStart hook running `yidam hook session-start`, and \
+         this does not edit it — add this member to its top-level object by hand, under another \
+         name if `yidam` is taken:\n  {ANTIGRAVITY_HOOK}"
     ))
 }
 
@@ -569,7 +631,7 @@ const KINDS: [Kind; 3] = [
 ];
 
 /// The optional files, by the entry that asks for each.
-const OPTIONAL: [(Entry, Kind); 2] = [
+const OPTIONAL: [(Entry, Kind); 3] = [
     (
         Entry::Gemini,
         Kind {
@@ -587,6 +649,16 @@ const OPTIONAL: [(Entry, Kind); 2] = [
             has: vscode_has_server,
             template: |_| true,
             wrap: wrap_vscode_mcp,
+            create: true,
+        },
+    ),
+    (
+        Entry::AntigravityHooks,
+        Kind {
+            rel: ANTIGRAVITY_HOOKS,
+            has: antigravity_has_hook,
+            template: |_| true,
+            wrap: wrap_antigravity,
             create: true,
         },
     ),
@@ -829,6 +901,50 @@ jobs:
         assert_eq!(wrap_vscode_mcp("\n").unwrap().0, VSCODE_MCP_SCAFFOLD);
         assert!(wrap_gemini("# mine\n").unwrap_err().contains("by hand"));
         assert!(wrap_vscode_mcp("{}").unwrap_err().contains("by hand"));
+    }
+
+    /// What both harnesses' session-start commands run: the binary `.yidam/bin` pins.
+    const PINNED_SESSION_START: &str = r#"PATH=".yidam/bin:$PATH" yidam hook session-start"#;
+
+    /// The Antigravity file is one named hook holding a flat handler list, running the binary
+    /// Claude Code's does, with the same timeout, and naming its harness.
+    #[test]
+    fn the_antigravity_hook_runs_what_the_claude_code_one_does() {
+        let text = antigravity_scaffold();
+        assert!(antigravity_has_hook(&text), "{text}");
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let handler = &v["yidam"]["SessionStart"][0];
+        let command = handler["command"].as_str().unwrap();
+        assert!(command.contains(PINNED_SESSION_START), "{command}");
+        assert!(command.contains("--harness antigravity"), "{command}");
+        assert_eq!(handler["timeout"], HOOK_TIMEOUT_SECS);
+        assert!(v["yidam"].get("Stop").is_none(), "{text}");
+        let claude: serde_json::Value = serde_json::from_str(&settings_scaffold()).unwrap();
+        let theirs = claude["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        assert!(theirs.contains(PINNED_SESSION_START), "{theirs}");
+    }
+
+    /// Created from nothing; an owner's file is refused with the member to add, and one that
+    /// already runs the hook is installed, whatever it is named.
+    #[test]
+    fn antigravity_hooks_are_created_or_refused() {
+        assert_eq!(wrap_antigravity("").unwrap().0, antigravity_scaffold());
+        for owner in [
+            "{}",
+            "{\"mine\": {\"Stop\": []}}",
+            "{\"yidam\": {}}",
+            "{ no",
+        ] {
+            let why = wrap_antigravity(owner).unwrap_err();
+            assert!(why.contains(ANTIGRAVITY_HOOK), "{why}");
+            assert!(!antigravity_has_hook(owner), "{owner}");
+        }
+        let renamed = antigravity_scaffold().replace("\"yidam\": {", "\"ours\": {");
+        assert!(antigravity_has_hook(&renamed));
+        let stop_only = antigravity_scaffold().replace("\"SessionStart\"", "\"Stop\"");
+        assert!(!antigravity_has_hook(&stop_only));
     }
 
     /// Nothing optional is planned, or written, unless asked for: a repository that names no

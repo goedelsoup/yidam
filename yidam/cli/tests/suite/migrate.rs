@@ -1158,6 +1158,54 @@ fn migrate_scaffold_adds_hooks_to_an_owner_s_settings_or_refuses() {
     assert!(!c.dirty(), "a refused migration wrote to the tree");
 }
 
+/// `.agents/hooks.json` is written only when asked for, once, and an owner's own is left as it
+/// was with the member to add (#2554).
+#[test]
+fn migrate_scaffold_wires_antigravity_only_when_asked() {
+    const HOOKS: &str = ".agents/hooks.json";
+    const ASK: [&str; 4] = ["migrate", "scaffold", "--entry", "antigravity-hooks"];
+
+    let c = Corpus::new();
+    with_old_scaffold(&c);
+    let (ok, out) = c.run(&["migrate", "scaffold"]);
+    assert!(ok, "{out}");
+    assert!(!c.path().join(".agents").exists(), "{out}");
+
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-q", "-m", "migrate: scaffold"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(ok, "{out}");
+    let written = c.read(HOOKS);
+    assert!(
+        written.contains("yidam hook session-start --harness antigravity"),
+        "{written}"
+    );
+
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-q", "-m", "migrate: antigravity"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(ok, "{out}");
+    assert!(out.contains("Nothing to migrate"), "{out}");
+    assert!(
+        out.contains(".agents/hooks.json  already in place"),
+        "{out}"
+    );
+    assert!(!c.dirty(), "a second run wrote to the tree");
+
+    let owner = "{ \"mine\": { \"Stop\": [] } }\n";
+    std::fs::write(c.path().join(HOOKS), owner).unwrap();
+    c.git(&["commit", "-q", "-am", "edit: our hooks"]);
+    let (ok, out) = c.run(&ASK);
+    assert!(!ok, "{out}");
+    assert!(out.contains("\"yidam\": {"), "{out}");
+    assert!(
+        out.contains("yidam hook session-start --harness antigravity"),
+        "{out}"
+    );
+    assert_eq!(c.read(HOOKS), owner);
+    assert!(!c.dirty(), "a refused migration wrote to the tree");
+}
+
 /// An owner's section between two of the template's refuses: wrapping it would hand it to the
 /// re-vendor. hermetic-ch's `CLAUDE.md` has one.
 #[test]
