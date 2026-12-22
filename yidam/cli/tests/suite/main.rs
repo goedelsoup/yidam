@@ -23,6 +23,7 @@
 mod common;
 
 mod absolute_root_dotdot;
+mod acyclic_ends;
 mod apt_install;
 mod asks;
 mod backslash_link_target;

@@ -790,6 +790,11 @@ Two rules for that reconstruction:
    written out (`concept -refines-> concept -refines-> concept`), which is honest about its
    bound. See the open question — #264's measurement showed the two arms converging by depth 3
    on a small corpus, and an unbounded closure is exactly where the distinction stops existing.
+   **Kept for a relationship declared `acyclic:`** (#2384). That declaration does settle the
+   bound, and the refusal stands for other reasons, which
+   [RFC-0089's amendment](0089-an-edge-declares-it-never-loops.md#amendment--an-order-is-read-from-its-ends-and-not-listed-2026-12-22)
+   gives. The two ends of such an order need no closure: `unit[#requires=0]` and
+   `section[#^amends=0]` are degree filters.
 6. **No writes**, ever. Read-only.
 7. **No dependency corpora**, including through the anchor. Traversing across a package
    boundary is E3 (#251). The report carries `"scope": "local"` and, per the anchor rule above,
