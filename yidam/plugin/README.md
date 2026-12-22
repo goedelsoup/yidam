@@ -310,6 +310,8 @@ in `/plugin list`; bump it when the skills, the launcher or the hooks module cha
 [`.antigravity-plugin/plugin.json`](.antigravity-plugin/plugin.json) and
 [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json) with it. The path in
 [`codex.mcp.json`](codex.mcp.json) names the version too, and a test holds the two together.
+Without a bump, `claude plugin update` tells everyone who has the plugin that it is current. A test
+fails when these files differ from the last `cli/v*` release and the version is not higher.
 
 Validate before pushing:
 
