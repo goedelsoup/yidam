@@ -551,12 +551,12 @@ Exit **2** is not available and must not be borrowed. `run` exits 2 at three sit
 *before* `match command`, so no command body can produce it:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:659-674`](../../yidam/cli/src/main.rs#L659-L674): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:661-676`](../../yidam/cli/src/main.rs#L661-L676): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:676`](../../yidam/cli/src/main.rs#L676): *"Err(e) => e.exit()"*);
+  ([`main.rs:678`](../../yidam/cli/src/main.rs#L678): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:685-690`](../../yidam/cli/src/main.rs#L685-L690): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:687-692`](../../yidam/cli/src/main.rs#L687-L692): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
@@ -569,7 +569,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. It
 carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L639): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L641): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. The exit code did not move; the call to `exit` did.
 

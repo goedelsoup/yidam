@@ -112,15 +112,15 @@ again and close it — is a literal English string, [`MARKER`](../../yidam/cli/s
 Reading it back out was line arithmetic over a block scalar: one function located the block by
 scanning for a key whose value is a block-scalar sigil and measuring the indent of the line
 beneath it, another spliced,
-[`marked`](../../yidam/cli/src/cmd/propose/draft.rs#L283) found its own paragraphs by
-substring, and [`strip`](../../yidam/cli/src/cmd/propose/draft.rs#L333) removed one by index.
+[`marked`](../../yidam/cli/src/cmd/propose/draft.rs#L288) found its own paragraphs by
+substring, and [`strip`](../../yidam/cli/src/cmd/propose/draft.rs#L338) removed one by index.
 That machinery had already been wrong in the case that always occurs:
 
 > Stopping only on the blank was wrong in the one case that always occurs: an appended paragraph
 > is the last thing in `description:`, so the next non-blank line is `properties:` — and the
 > removal took the rest of the node with it.
 >
-> — [`draft.rs:305-307`](../../yidam/cli/src/cmd/propose/draft.rs#L305-L307)
+> — [`draft.rs:310-312`](../../yidam/cli/src/cmd/propose/draft.rs#L310-L312)
 
 Four consequences follow from identity-by-sentence, and none of them is a bug in the code that
 implements it:

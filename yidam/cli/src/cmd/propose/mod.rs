@@ -19,9 +19,10 @@
 //! answered is the resolution event Article V confines to a sangha. There is no oversized-node
 //! check, and a split authors nodes.
 //!
-//! So: **nothing merges itself, and nothing synthesizes.** Three acts, each asserting only
+//! So: **nothing merges itself, and nothing synthesizes.** Four acts, each asserting only
 //! what a finding or the corpus's own declarations already assert — `open`, `withdraw`,
-//! `close`. No edges, no retags, no new nodes.
+//! `close`, and `revise` on a class file ([`ontology`]). No instance gains an edge, no claim
+//! is retagged, no node is new.
 //!
 //! # Why a branch and not the working tree
 //!
@@ -29,6 +30,7 @@
 //! see and is safe mid-edit. The branch is reviewed as commits and rejected by deleting it.
 
 pub mod draft;
+pub mod ontology;
 pub mod write;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,6 +131,12 @@ pub struct ProposeReport {
     /// What the corpus licensed. `null` means no withdrawal may ever be drafted here, which
     /// is every corpus that has not said otherwise.
     pub withdraw_uncited_after: Option<usize>,
+    /// Class changes past the threshold that a decision record declined, and which record
+    /// (RFC-0096). Empty where none was.
+    pub withheld: Vec<ontology::Withheld>,
+    /// Nodes that must show a class lacks a declaration before one is drafted. `null` means
+    /// no class change may ever be drafted here.
+    pub revise_class_after: Option<usize>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -387,7 +395,16 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
             history: Default::default(),
         },
     );
-    let (proposals, skipped) = plan(root, &checks, cfg.propose.withdraw_uncited_after, &head)?;
+    let (mut proposals, mut skipped) =
+        plan(root, &checks, cfg.propose.withdraw_uncited_after, &head)?;
+    // After `plan`'s sort and not through it: each class commit holds the file the one before
+    // it left, so their order is not a matter of presentation.
+    let classes = ontology::candidates(
+        &crate::corpus::Corpus::open(root),
+        cfg.propose.revise_class_after,
+    );
+    proposals.extend(classes.proposals);
+    skipped.extend(classes.skipped);
 
     let written = if opts.dry_run || proposals.is_empty() {
         None
@@ -413,7 +430,32 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
         skipped,
         written,
         withdraw_uncited_after: cfg.propose.withdraw_uncited_after,
+        withheld: classes.withheld,
+        revise_class_after: cfg.propose.revise_class_after,
     })
+}
+
+/// What was seen and not drafted: the rows no commit could be made for, and the class changes
+/// a record declined.
+fn undrafted(r: &ProposeReport) -> String {
+    let mut out = String::new();
+    if !r.skipped.is_empty() {
+        let _ = write!(out, "\n{} finding(s) with no proposal:\n", r.skipped.len());
+        for s in &r.skipped {
+            let _ = writeln!(out, "    [{}] {} — {}", s.check, s.node, s.reason);
+        }
+    }
+    if !r.withheld.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} class change(s) declined on the record:\n",
+            r.withheld.len()
+        );
+        for w in &r.withheld {
+            let _ = writeln!(out, "    {} — `{}`, by {}", w.node, w.declined, w.record);
+        }
+    }
+    out
 }
 
 /// The text report.
@@ -425,11 +467,21 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
 fn render(r: &ProposeReport, dry_run: bool) -> String {
     if r.proposals.is_empty() {
         let mut out = "Nothing to propose: no finding is failing the gate.".to_string();
+        let notes = undrafted(r);
+        if !notes.is_empty() {
+            let _ = write!(out, "\n{}", notes.trim_end());
+        }
         if r.withdraw_uncited_after.is_none() {
             out.push_str(
                 "\n\n`[propose] withdraw_uncited_after` is not declared, so no withdrawal is \
                  ever drafted here. That is the default, and turning it on is a decision \
                  about this corpus.",
+            );
+        }
+        if r.revise_class_after.is_none() {
+            out.push_str(
+                "\n\n`[propose] revise_class_after` is not declared, so no class change is \
+                 ever drafted here. `yidam fit` reports what one would be drafted from.",
             );
         }
         return out;
@@ -445,12 +497,7 @@ fn render(r: &ProposeReport, dry_run: bool) -> String {
         let _ = writeln!(out, "    {}: {}", p.verb, p.subject);
     }
 
-    if !r.skipped.is_empty() {
-        let _ = write!(out, "\n{} finding(s) with no proposal:\n", r.skipped.len());
-        for s in &r.skipped {
-            let _ = writeln!(out, "    [{}] {} — {}", s.check, s.node, s.reason);
-        }
-    }
+    out.push_str(&undrafted(r));
 
     let head = match (&r.written, dry_run) {
         (Some(w), _) => format!(

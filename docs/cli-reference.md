@@ -1021,14 +1021,38 @@ into the migration record.
 
 ### `propose` is deliberately small
 
-Three acts only. `open` records a finding's question against the node it is about. `withdraw`
+Four acts only. `open` records a finding's question against the node it is about. `withdraw`
 deletes a node this corpus declared over-collected via `[propose] withdraw_uncited_after`.
-`close` retires a question this command opened whose finding is gone.
+`close` retires a question this command opened whose finding is gone. `revise` adds one declaration
+to a class, where `[propose] revise_class_after` instances already show it is missing.
 
-Nothing merges itself and nothing synthesizes — no edge is drawn, no claim is re-tagged, no node
+Nothing merges itself and nothing synthesizes — no node is linked, no claim is re-tagged, no node
 is authored. It writes git objects and one ref. The working tree, the index and `HEAD` are
 untouched, so it is safe to run mid-edit. [RFC-0020](rfcs/0020-proposal-surface.md) has the
 argument for why the surface is this small.
+
+`revise` reads three rows of `yidam fit`:
+
+| The row | What is drafted |
+|---|---|
+| A relationship instances author and the class does not declare | an `edges:` entry for each class it lands on |
+| A set the description of a `string` property lists, as `a \| b \| c` | `values:` holding that set |
+| A class with no `edge_policy:`, whose instances keep coining | `edge_policy: characteristic` |
+
+`edge_policy: exhaustive` is never drafted. A set is skipped, with the reason, while an instance
+holds a value outside it. No instance is changed.
+
+**A person who declines one writes it down, and it is not drafted again.** The decision record
+names it under `declines:`, and `propose` lists it as withheld beside that record:
+
+```yaml
+declines:
+  - class: well
+    edge: near        # or `values: <property>`, or `edge_policy: characteristic`
+```
+
+It stands until another record names this one in `supersedes:`.
+[RFC-0096](rfcs/0096-the-ontology-is-revised-in-a-dialogue.md) has the argument.
 
 ### `gather` cites its peers and merges nothing
 

@@ -39,6 +39,10 @@ pub(crate) const SKILLS: &[(&str, &str)] = &[
         include_str!("../../../plugin-skills/resolving-in-a-sangha/SKILL.md"),
     ),
     (
+        "revising-a-class",
+        include_str!("../../../plugin-skills/revising-a-class/SKILL.md"),
+    ),
+    (
         "running-a-round",
         include_str!("../../../plugin-skills/running-a-round/SKILL.md"),
     ),

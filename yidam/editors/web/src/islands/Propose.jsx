@@ -115,6 +115,25 @@ function Proposals({ report, dryRun }) {
         </details>
       )}
 
+      {report.withheld?.length > 0 && (
+        <details>
+          <summary>
+            {report.withheld.length} class {report.withheld.length === 1 ? 'change' : 'changes'}{' '}
+            declined on the record
+          </summary>
+          <ul className="proposals skipped">
+            {report.withheld.map((w, index) => (
+              <li key={`${w.node}:${w.declined}:${index}`}>
+                <code>{w.node}</code> <code>{w.declined}</code>
+                <p className="rationale">
+                  <code>{w.record}</code>
+                </p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {wrote && (
         <ul className="proposal-commits">
           {report.written.commits.map((line, index) => (

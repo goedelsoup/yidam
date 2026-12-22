@@ -521,8 +521,15 @@ edge is licensed depends on where its target resolves and no schema can see that
 
 ### Changing a class
 
+Revisit a class when several instances author the same undeclared relationship, when its
+description lists a set `values:` does not, or when the `ontology` clock is due. A coinage is
+no reason by itself.
+
 Read `yidam fit` first: it lists, per class, what the instances author and the class does not
-declare, and what the class declares and no instance uses.
+declare, and what the class declares and no instance uses. Where the corpus sets
+`[propose] revise_class_after`, `yidam propose` drafts the missing declarations and a person
+takes or declines each. A decline goes in a decision record under `declines:`, and is not
+drafted again. Declare a relationship before migrating it.
 
 `yidam migrate` does both halves of a class change as one event:
 
@@ -763,20 +770,21 @@ which means one thing only: a transient bootstrap layer consumed at genesis.
 | `vendor` | The prelude re-vendored |
 | `consume` | A transient bootstrap layer consumed |
 
-### A tool may write three of these verbs
+### A tool may write four of these verbs
 
-`yidam propose` drafts `open`, `withdraw` and `close` commits onto a `propose/<head>` branch,
-and nothing else in this list. What licenses it is `transport`'s licence: **carriage is not
+`yidam propose` drafts `open`, `withdraw`, `close` and `revise` commits onto a `propose/<head>`
+branch, and nothing else in this list. Its `revise` adds a declaration to a class and never
+touches a node. What licenses it is `transport`'s licence: **carriage is not
 synthesis.** Each asserts only what was already asserted.
 
 What it may never do follows from the same rule: **no `establish`** (authoring a node), **no
-`revise`** (retagging a claim, or splitting one node into two), **no `synthesize`**, **no
-`resolve`**. Drawing an edge asserts a relationship; retagging asserts a standing; splitting
+`revise` of a node** (retagging a claim, or splitting one into two), **no `synthesize`**, **no
+`resolve`**. Linking two nodes asserts a relationship; retagging asserts a standing; splitting
 asserts two nodes and a partition of claims. None of those is in any finding.
 
 **Nothing merges itself.** The branch is reviewed as commits and rejected by deleting it. See
 [RFC-0020](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0020-proposal-surface.md)
-for the argument. [why](GRAPH.evidence.md#a-tool-writes-three-verbs)
+for the argument. [why](GRAPH.evidence.md#a-tool-writes-four-verbs)
 
 **Why closed.** A verb outside this list is not a richer description, it is an unclassifiable
 one. [why](GRAPH.evidence.md#why-the-vocabulary-is-closed)

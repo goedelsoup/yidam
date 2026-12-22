@@ -44,10 +44,11 @@ wants a build, and an unanswered question, a phase in flight, a node citing a ch
 ask whose corpus has moved, a list member nothing covers, a template release past the pin, a date coming near and an ontology due a review all want a person. Deciding a
 question is answered is a resolution event, and no tool performs one.
 
-For that one, `propose` drafts the commits the corpus's own findings license. Three verbs —
-`open`, `withdraw`, `close` — each asserting only what a finding or a declaration already
-asserts. There is no `establish` here, no new node and no edge: proposing a synthesis would be
-asserting something nobody authored.
+For that one, `propose` drafts the commits the corpus's own findings license. Four verbs —
+`open`, `withdraw`, `close`, `revise` — each asserting only what a finding or a declaration already
+asserts. There is no `establish` here, no new node and no edge between nodes: proposing a synthesis would be
+asserting something nobody authored. A `revise` adds one declaration to a class and is the
+`revising-a-class` skill's to settle.
 
 What comes back:
 

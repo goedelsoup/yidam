@@ -2592,6 +2592,19 @@ const UNREACHED: &[(&str, &str)] = &[
          `suite/fit.rs` serves one and holds every emitted path to this schema (RFC-0095)",
     ),
     (
+        "classes[].prose_sets",
+        "`fit` lists a property only when its description writes a closed set, and no class \
+         here does. A property that did would move every golden graded against this commit. \
+         `ontology_dialogue.rs` stages one and holds every emitted path to this schema \
+         (RFC-0096)",
+    ),
+    (
+        "withheld[]",
+        "`propose` withholds a class change only where a decision record declines it, and this \
+         fixture has no config to draft one under. `ontology_dialogue.rs` declines one and \
+         holds every emitted path to this schema (RFC-0096)",
+    ),
+    (
         "stale_dependencies[]",
         "`index-status` names a dependency only when one is installed, and this fixture \
          installs none. `upgrade_offers.rs` installs one the index does not hold and holds \

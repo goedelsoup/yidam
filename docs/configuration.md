@@ -105,6 +105,7 @@ escalate_after = 100
 
 [propose]
 withdraw_uncited_after = 400
+revise_class_after = 5
 
 [catalog]
 ttl_days = 180
@@ -209,6 +210,20 @@ becomes a build failure — a statement about the gate. This declares when an un
 being a sweep in progress and becomes over-collection — a statement about the corpus. A
 repository may reasonably hold the first and not the second, and most will. Failing the build
 asks a person to look; drafting a deletion decides what they would have concluded.
+
+### `[propose] revise_class_after`
+
+Instances that must show a class lacks a declaration before [`yidam propose`](cli-reference.md#propose-is-deliberately-small)
+drafts it. It counts nodes and not links. One number holds for all three drafts: a relationship to
+declare, a set to close and a policy to state. `0` reads as `1`.
+
+Absent means no class change is ever drafted. `yidam fit` reports the same rows either way.
+
+How many instances make a kind depends on how many the corpus holds, so no default is offered.
+`yidam fit` prints the counts to choose from. A coinage below the number is not a fault, and
+neither is one above it: nothing gates on this key.
+
+A person declines a draft with `declines:` in a decision record, and it is not drafted again.
 
 ### `[catalog] ttl_days`
 

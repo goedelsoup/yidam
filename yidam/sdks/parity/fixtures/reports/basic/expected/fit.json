@@ -38,7 +38,8 @@
           }
         }
       ],
-      "uncarried": []
+      "uncarried": [],
+      "prose_sets": []
     },
     {
       "class": "gauge",
@@ -70,7 +71,8 @@
             "commit": "<REVIEW_COMMIT>"
           }
         }
-      ]
+      ],
+      "prose_sets": []
     }
   ],
   "asked": {

@@ -181,15 +181,15 @@ export interface YidamReportEnvelope {
    */
   proposals?: {
     /**
-     * The epistemic verb the commit subject carries.
+     * The epistemic verb the commit subject carries. `revise` is a change to a class declaration and never to a node (RFC-0096).
      */
-    verb: "open" | "withdraw" | "close";
+    verb: "open" | "withdraw" | "close" | "revise";
     /**
      * The commit subject, in the closed vocabulary `lint --commits` checks.
      */
     subject: string;
     /**
-     * The lint check whose finding this proposal answers.
+     * The lint check whose finding this proposal answers, or, on a `revise`, the `fit` row it was drafted from: `fit/undeclared`, `fit/prose_sets` or `fit/edge_policy`.
      */
     check: string;
     /**
@@ -226,6 +226,31 @@ export interface YidamReportEnvelope {
      */
     commits: string[];
   } | null;
+  /**
+   * `propose` only. What the corpus licensed via `[propose] revise_class_after`, counted in nodes. Null means no class change is ever drafted there, which is every corpus that has not said otherwise (RFC-0096).
+   */
+  revise_class_after?: number | null;
+  /**
+   * `propose` only. Class changes a decision record declined under `declines:`, so nothing was drafted for them. A decline stands until another record supersedes the one named here (RFC-0096).
+   */
+  withheld?: {
+    /**
+     * The `fit` row the change would have been drafted from.
+     */
+    check: string;
+    /**
+     * Repo-relative path of the class file.
+     */
+    node: string;
+    /**
+     * What was declined, as the record spells it: `edge: <relationship>`, `values: <property>` or `edge_policy: characteristic`.
+     */
+    declined: string;
+    /**
+     * Repo-relative path of the decision record.
+     */
+    record: string;
+  }[];
   /**
    * `propose` only. What the corpus licensed via `[propose] withdraw_uncited_after`. Null means no withdrawal may ever be drafted there, which is every corpus that has not said otherwise.
    */
@@ -1529,6 +1554,27 @@ export interface YidamReportEnvelope {
              */
             commit: string;
           };
+        }[];
+        /**
+         * The `string` properties whose description lists a closed set, as `a | b | c`, and whose declaration has no `values:`. Nothing holds an instance to such a set. In declaration order (RFC-0096).
+         */
+        prose_sets?: {
+          name: string;
+          /**
+           * The set, in the order the description gives it.
+           */
+          values: string[];
+          /**
+           * Instances holding one of those values.
+           */
+          nodes: number;
+          /**
+           * Values instances hold that the description does not list, sorted. `propose` drafts no `values:` while one is here.
+           */
+          outside: {
+            value: string;
+            nodes: number;
+          }[];
         }[];
         /**
          * The `properties:` entries no instance of the class carries, in declaration order. A property is carried when its key is present under an instance's `properties:`, whatever the value. A class with no instances lists every property.

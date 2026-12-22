@@ -518,6 +518,26 @@ pub struct ProposeConfig {
     /// most will: failing the build asks a person to look, and deleting the node decides what
     /// they would have concluded.
     pub withdraw_uncited_after: Option<usize>,
+
+    /// Instances that must show a class lacks something before `propose` drafts the
+    /// declaration (RFC-0096).
+    ///
+    /// Counted in nodes and not in links: one node that needed a word is a coinage, and a
+    /// word many nodes each reached for is a kind the class has not named. It holds all three
+    /// drafts to one number: a relationship to declare, a set to close, a policy to state.
+    ///
+    /// Absent means no class change is ever drafted, for
+    /// [`Self::withdraw_uncited_after`]'s reason. How many instances make a kind depends on
+    /// how many the corpus holds, which no default can know.
+    ///
+    /// ```toml
+    /// [propose]
+    /// revise_class_after = 5
+    /// ```
+    ///
+    /// It drafts and never gates: `edge_policy: characteristic` licenses the coinage before
+    /// the draft, beside it and after a person declines it.
+    pub revise_class_after: Option<usize>,
 }
 
 /// What this corpus has decided about how its sources age.
