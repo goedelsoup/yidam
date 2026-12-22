@@ -180,7 +180,17 @@ pub(super) fn check_path(root: &Path, path_var: Option<&std::ffi::OsStr>) -> Ans
         return Answer::skipped("PATH is unset");
     };
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    // Codex starts its server with its own PATH, so this shell's says nothing about it (#2560).
+    let codex = {
+        use super::super::migrate_scaffold as m;
+        std::fs::read_to_string(root.join(m::CODEX_MCP))
+            .is_ok_and(|t| m::codex_server_skips_the_pin(&t))
+    };
     match first_yidam_on_path(path_var) {
+        Some(first) if real(&first) == real(&pinned) && codex => Answer::warn(
+            "`.codex/config.toml` runs a bare `yidam`, which Codex resolves past the pin",
+            Some("`yidam migrate scaffold --entry codex-mcp` prints the table to put there"),
+        ),
         Some(first) if real(&first) == real(&pinned) => Answer::ok(format!(
             "PATH resolves yidam to the pin at {}",
             pinned.display()
@@ -585,6 +595,26 @@ mod tests {
             check_path(tmp.path(), Some(&path_var(&[&cargo_bin]))).verdict,
             Verdict::Ok
         );
+    }
+
+    /// The shell's PATH says nothing about Codex's, so a bare `yidam` in its file is said (#2560).
+    #[test]
+    fn a_codex_server_resolving_past_the_pin_warns() {
+        let tmp = derived_repo();
+        let pin_dir = tmp.path().join(".yidam").join("bin");
+        std::fs::create_dir_all(&pin_dir).unwrap();
+        std::fs::write(yidam_bin_path(tmp.path()), b"#!/bin/sh\n").unwrap();
+        let path = path_var(&[&pin_dir]);
+        std::fs::create_dir_all(tmp.path().join(".codex")).unwrap();
+        let config = tmp.path().join(".codex/config.toml");
+
+        std::fs::write(&config, "[mcp_servers.yidam]\ncommand = \"yidam\"\n").unwrap();
+        let c = check_path(tmp.path(), Some(&path));
+        assert_eq!(c.verdict, Verdict::Warn, "{}", c.detail);
+        assert!(c.detail.contains(".codex/config.toml"), "{}", c.detail);
+
+        std::fs::write(&config, crate::cmd::migrate_scaffold::codex_mcp_scaffold()).unwrap();
+        assert_eq!(check_path(tmp.path(), Some(&path)).verdict, Verdict::Ok);
     }
 
     // ── prelude ──────────────────────────────────────────────────────────────
