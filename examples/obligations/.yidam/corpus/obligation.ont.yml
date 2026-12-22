@@ -1,0 +1,24 @@
+class: obligation
+label: Obligation
+description: |
+  One duty the organisation owes under an agreement, with the date it falls due and the
+  words of the clause that creates it.
+
+  The clause is a property and not a node (`decisions/a-clause-is-not-a-class`). A signed document is the only place its words
+  exist, and `clause` holds them as a quotation checked against that document.
+properties:
+  - name: due
+    type: date
+    description: The day the duty falls due. Where the clause says "not later than", the day it names; where it counts from another date, the day counted.
+  - name: clause
+    type: quotation
+    description: The words of the clause that creates the duty, copied from the signed document.
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges:
+  - relationship: arises-under
+    target: agreement
+    direction: out
+    cardinality: one
+    description: The agreement whose clause creates the duty. Exactly one.

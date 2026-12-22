@@ -1,0 +1,17 @@
+class: obligation
+label: Notice to renew or vacate, 2028
+description: |
+  Not less than six months before the end of the renewed term, 31 March 2029. The clause does
+  not define "six months": in calendar months the last day is 30 September 2028, and counted as
+  180 days it is 2 October 2028. The register holds the first and does not choose. [open]
+properties:
+  due: 2028-09-30
+  clause:
+    - of: studio-lease-renewal-2026
+      span: "not less than six months before the end of the renewed term"
+  claim_tag: open
+links:
+  - target: ../obligation.ont.yml
+    relationship: instance-of
+  - target: ../agreement/studio-lease-renewal-2026.yml
+    relationship: arises-under

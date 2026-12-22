@@ -1,0 +1,17 @@
+class: agreement
+label: Studio lease, 2023
+description: |
+  The three-year lease of the ground-floor studio. The term runs 1 April 2023 to 31 March 2026;
+  `expires` is the day after, because an interval's end is the first day it no longer holds.
+  [verified]
+properties:
+  effective: 2023-04-01
+  expires: 2026-04-01
+  claim_tag: verified
+links:
+  - target: ../agreement.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/studio-lease-2023.md
+    relationship: sourced-from
+  - target: ../party/halvorsen-property.yml
+    relationship: with

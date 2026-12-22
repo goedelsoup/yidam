@@ -1,0 +1,15 @@
+class: agreement
+label: Print services, 2025
+description: |
+  The two-year print services agreement, 1 July 2025 to 30 June 2027. [verified]
+properties:
+  effective: 2025-07-01
+  expires: 2027-07-01
+  claim_tag: verified
+links:
+  - target: ../agreement.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/print-services-2025.md
+    relationship: sourced-from
+  - target: ../party/brightline-print.yml
+    relationship: with
