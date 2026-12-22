@@ -122,6 +122,27 @@ fn a_policy_goes_above_the_edges_and_their_comment() {
     assert!(after.contains("edge_policy: characteristic\n# What it touches.\nedges:"));
 }
 
+/// A CRLF class gets the same lines in its own ending, whether or not its last line has one.
+#[test]
+fn a_crlf_class_keeps_its_ending() {
+    let crlf = |t: &str| t.replace('\n', "\r\n");
+    for text in [WELL, WELL.trim_end(), "class: well\nedges: []\n"] {
+        assert_eq!(
+            edge(&crlf(text), "taps", &["aquifer"]),
+            edge(text, "taps", &["aquifer"]).map(|t| crlf(&t)),
+        );
+        assert_eq!(
+            apply(&crlf(text), &Declaration::Characteristic),
+            apply(text, &Declaration::Characteristic).map(|t| crlf(&t)),
+        );
+    }
+    let set = values(&crlf(WELL), "status", &["active", "plugged"]).unwrap();
+    assert_eq!(
+        set,
+        crlf(&values(WELL, "status", &["active", "plugged"]).unwrap())
+    );
+}
+
 /// Each of these would need more than an added line, so nothing is offered.
 #[test]
 fn a_shape_the_edit_cannot_reach_is_refused() {

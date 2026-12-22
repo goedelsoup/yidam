@@ -32,7 +32,7 @@ use std::collections::BTreeSet;
 use yidam_core::yaml::{Mapping, Value};
 
 use super::draft::{self, Change, Proposal, Verb};
-use super::Skipped;
+use super::{Drafts, Skipped};
 use crate::cmd::fit::{fit_data, ClassFit};
 use crate::cmd::lint::checks::undeclared_links;
 use crate::cmd::review::Reviews;
@@ -52,14 +52,6 @@ pub struct Withheld {
     pub declined: String,
     /// The decision record that says so, by repo-relative path.
     pub record: String,
-}
-
-/// What one run drafted about classes, and what it did not.
-#[derive(Default)]
-pub(super) struct Candidates {
-    pub proposals: Vec<Proposal>,
-    pub skipped: Vec<Skipped>,
-    pub withheld: Vec<Withheld>,
 }
 
 /// One declaration a class could gain.
@@ -103,13 +95,18 @@ impl Declaration<'_> {
     }
 }
 
-/// Draft every class change `after` licenses, in class order.
-pub(super) fn candidates(corpus: &Corpus, after: Option<usize>) -> Candidates {
-    let mut out = Candidates::default();
+/// Draft every class change `after` licenses into `drafts`, in class order. Returns the ones a
+/// record declined.
+pub(super) fn candidates(
+    corpus: &Corpus,
+    after: Option<usize>,
+    drafts: &mut Drafts,
+) -> Vec<Withheld> {
+    let mut withheld = Vec::new();
     let Some(after) = after.map(|n| n.max(1)) else {
-        return out;
+        return withheld;
     };
-    let declines = Declines::read(corpus.decisions(), &mut out.skipped);
+    let declines = Declines::read(corpus.decisions(), &mut drafts.skipped);
     let fit = fit_data(corpus, None, &Default::default(), &Reviews::default());
 
     for row in &fit.classes {
@@ -122,9 +119,9 @@ pub(super) fn candidates(corpus: &Corpus, after: Option<usize>) -> Candidates {
         };
         let mut drafting = Drafting {
             class,
-            text: class.text.clone(),
             declines: &declines,
-            out: &mut out,
+            drafts: &mut *drafts,
+            withheld: &mut withheld,
         };
         let declared = drafting.relationships(row, after);
         drafting.sets(row, after);
@@ -138,21 +135,18 @@ pub(super) fn candidates(corpus: &Corpus, after: Option<usize>) -> Candidates {
             drafting.policy(row, coined.len(), after);
         }
     }
-    out
+    withheld
 }
 
-/// One class's candidates, each edit made on the text the one before it left.
-///
-/// The commits stack and each holds the whole file, so a second drafted from the original
-/// would take the first back out.
-struct Drafting<'a> {
+/// One class's candidates.
+struct Drafting<'a, 'r> {
     class: &'a Class,
-    text: String,
     declines: &'a Declines,
-    out: &'a mut Candidates,
+    drafts: &'a mut Drafts<'r>,
+    withheld: &'a mut Vec<Withheld>,
 }
 
-impl Drafting<'_> {
+impl Drafting<'_, '_> {
     /// Relationships past the threshold. Returns the ones drafted.
     fn relationships<'r>(&mut self, row: &'r ClassFit, after: usize) -> BTreeSet<&'r str> {
         let mut declared = BTreeSet::new();
@@ -246,11 +240,7 @@ impl Drafting<'_> {
     }
 
     fn skip(&mut self, check: &str, reason: String) {
-        self.out.skipped.push(Skipped {
-            check: check.into(),
-            node: self.class.rel.clone(),
-            reason,
-        });
+        self.drafts.skip(check, &self.class.rel, reason);
     }
 
     /// Whether a record declined `change`, noting the first that did.
@@ -265,8 +255,8 @@ impl Drafting<'_> {
             declined: format!("{key}: {value}"),
             record: record.into(),
         };
-        if !self.out.withheld.contains(&withheld) {
-            self.out.withheld.push(withheld);
+        if !self.withheld.contains(&withheld) {
+            self.withheld.push(withheld);
         }
         true
     }
@@ -276,7 +266,7 @@ impl Drafting<'_> {
         if self.declined(change) {
             return false;
         }
-        let Some(text) = apply(&self.text, change) else {
+        let Some(text) = apply(&self.drafts.text(&self.class.rel), change) else {
             self.skip(
                 change.check(),
                 format!(
@@ -304,17 +294,10 @@ impl Drafting<'_> {
             detail: detail.into(),
             changes: vec![Change::Write {
                 path: self.class.rel.clone(),
-                content: text.clone(),
+                content: text,
             }],
         };
-        // The rule `plan` holds its own proposals to, asked before the next edit builds on
-        // this one.
-        if !proposal.carries() {
-            return false;
-        }
-        self.text = text;
-        self.out.proposals.push(proposal);
-        true
+        self.drafts.push(proposal)
     }
 }
 
@@ -411,7 +394,19 @@ fn decline(entry: &Value, record: &str) -> Vec<Decline> {
 /// exactly that change.
 fn apply(text: &str, change: &Declaration) -> Option<String> {
     let mut want: Mapping = yidam_core::yaml::from_str(text).ok()?;
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    // Each line keeps its own ending and a new one takes the file's, so a CRLF class is not
+    // rewritten around the lines added to it.
+    let cr = match text.split_once('\n') {
+        Some((first, _)) if first.ends_with('\r') => "\r",
+        _ => "",
+    };
+    let mut lines: Vec<String> = match text.strip_suffix('\n') {
+        Some(body) => body.to_string(),
+        None => format!("{text}{cr}"),
+    }
+    .split('\n')
+    .map(str::to_string)
+    .collect();
     match change {
         Declaration::Edge {
             relationship,
@@ -429,7 +424,7 @@ fn apply(text: &str, change: &Declaration) -> Option<String> {
                     ]
                 })
                 .collect();
-            add_edges(&mut lines, &entries)?;
+            add_edges(&mut lines, &entries, cr)?;
             let edges = want
                 .entry(Value::from("edges"))
                 .or_insert_with(|| Value::Sequence(Vec::new()));
@@ -448,7 +443,7 @@ fn apply(text: &str, change: &Declaration) -> Option<String> {
             }));
         }
         Declaration::Values { property, values } => {
-            add_values(&mut lines, property, values)?;
+            add_values(&mut lines, property, values, cr)?;
             let Some(Value::Sequence(properties)) = want.get_mut("properties") else {
                 return None;
             };
@@ -463,7 +458,7 @@ fn apply(text: &str, change: &Declaration) -> Option<String> {
         }
         Declaration::Characteristic => {
             let at = top_key(&lines, "edges").map_or(lines.len(), |i| above_comments(&lines, i));
-            lines.insert(at, "edge_policy: characteristic".into());
+            lines.insert(at, format!("edge_policy: characteristic{cr}"));
             want.insert(Value::from("edge_policy"), Value::from("characteristic"));
         }
     }
@@ -525,16 +520,16 @@ fn scalar(value: &str) -> Option<String> {
     )
 }
 
-fn add_edges(lines: &mut Vec<String>, entries: &[[(&str, &str); 4]]) -> Option<()> {
+fn add_edges(lines: &mut Vec<String>, entries: &[[(&str, &str); 4]], cr: &str) -> Option<()> {
     let at = match top_key(lines, "edges") {
         Some(at) => at,
         None => {
-            lines.push("edges:".into());
+            lines.push(format!("edges:{cr}"));
             lines.len() - 1
         }
     };
     if lines[at].trim_end() == "edges: []" {
-        lines[at] = "edges:".into();
+        lines[at] = format!("edges:{cr}");
     }
     let end = block_end(lines, at);
     let pad = item_indent(&lines[at + 1..end]).unwrap_or(2);
@@ -544,14 +539,14 @@ fn add_edges(lines: &mut Vec<String>, entries: &[[(&str, &str); 4]]) -> Option<(
             let lead = if i == 0 { "- " } else { "  " };
             let head = format!("{:pad$}{lead}{key}:", "");
             if *key == "description" {
-                new.push(format!("{head} >-"));
+                new.push(format!("{head} >-{cr}"));
                 new.extend(
                     draft::wrap_at(value, pad + 4, 90)
                         .lines()
-                        .map(str::to_string),
+                        .map(|l| format!("{l}{cr}")),
                 );
             } else {
-                new.push(format!("{head} {}", scalar(value)?));
+                new.push(format!("{head} {}{cr}", scalar(value)?));
             }
         }
     }
@@ -560,7 +555,7 @@ fn add_edges(lines: &mut Vec<String>, entries: &[[(&str, &str); 4]]) -> Option<(
 }
 
 /// Write `values:` under the `type:` of the property named `name`.
-fn add_values(lines: &mut Vec<String>, name: &str, values: &[String]) -> Option<()> {
+fn add_values(lines: &mut Vec<String>, name: &str, values: &[String], cr: &str) -> Option<()> {
     let at = top_key(lines, "properties")?;
     let end = block_end(lines, at);
     let pad = item_indent(&lines[at + 1..end])?;
@@ -598,7 +593,7 @@ fn add_values(lines: &mut Vec<String>, name: &str, values: &[String]) -> Option<
         .map(|v| scalar(v))
         .collect::<Option<Vec<_>>>()?
         .join(", ");
-    lines.insert(ty + 1, format!("{:1$}values: [{set}]", "", pad + 2));
+    lines.insert(ty + 1, format!("{:1$}values: [{set}]{cr}", "", pad + 2));
     Some(())
 }
 

@@ -98,7 +98,10 @@ the set or the instance is wrong is a question for a person.
 
 The edit is a line inserted in the file, so comments and wrapping survive. The result is parsed
 and compared with the same change made to the parsed original. Where they differ, nothing is
-drafted and the report says so.
+drafted and the report says so. A file with CRLF endings keeps them.
+
+Each draft starts from the text the commit before it left in that file. The file may already hold
+a finding an `open:` commit recorded on the same branch, and both have to reach the tip.
 
 ### 3. A decline is recorded, in the decision record
 

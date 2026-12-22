@@ -306,3 +306,76 @@ fn a_set_an_instance_steps_outside_is_reported_and_not_drafted() {
     assert_eq!(skipped["check"], "fit/prose_sets", "{report:#}");
     assert!(skipped["reason"].as_str().unwrap().contains("silted"));
 }
+
+/// Run `propose` and hold every commit on its branch to adding lines and taking none away,
+/// then return the subjects in commit order and `rel` as the branch leaves it.
+fn proposed(root: &Path, rel: &str) -> (Vec<String>, String) {
+    let report = json(root, &["propose"]);
+    let branch = report["branch"].as_str().unwrap();
+    let range = format!("HEAD..{branch}");
+    let log = git(root, &["log", "--reverse", "--format=%h %s", &range]);
+    let mut subjects = Vec::new();
+    for line in log.lines() {
+        let (sha, subject) = line.split_once(' ').unwrap();
+        let diff = git(root, &["show", "--format=", "--numstat", sha]);
+        let counts: Vec<&str> = diff.split_whitespace().collect();
+        assert_ne!(counts[0], "0", "{subject} adds nothing");
+        assert_eq!(counts[1..], ["0", rel], "{subject} takes a line away");
+        subjects.push(subject.to_string());
+    }
+    let tip = git(root, &["show", &format!("{branch}:{rel}")]);
+    (subjects, tip)
+}
+
+const WELL: &str = ".yidam/corpus/well.ont.yml";
+
+/// The well class with `extra` on its end, committed.
+fn well_with(root: &Path, extra: &str) {
+    let text = std::fs::read_to_string(root.join(WELL)).unwrap();
+    write(root, WELL, &format!("{text}{extra}"));
+    commit(root, "revise: the well class says what it is");
+}
+
+/// Each commit holds the whole file, so a class change drafted from the text on disk took back
+/// out the finding the commit before it had recorded.
+#[test]
+fn a_finding_and_class_changes_on_one_file_all_reach_the_branch() {
+    let dir = fixture();
+    let root = dir.path();
+    well_with(root, "foundational_type:\n  ontology: nope\n  type: x\n");
+    let (subjects, tip) = proposed(root, WELL);
+    assert_eq!(subjects.len(), 5, "{subjects:#?}");
+    assert!(subjects[0].starts_with("open: well"), "{subjects:#?}");
+    assert!(
+        subjects[1..].iter().all(|s| s.starts_with("revise: ")),
+        "{subjects:#?}"
+    );
+    for held in [
+        "foundational-type-malformed",
+        "relationship: drilled-by",
+        "relationship: overlies",
+        "relationship: near",
+        "values: [active, plugged]",
+    ] {
+        assert_eq!(tip.matches(held).count(), 1, "{held}:\n{tip}");
+    }
+}
+
+/// The same, for two checks that gate on one node.
+#[test]
+fn two_findings_on_one_node_both_reach_the_branch() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::remove_file(root.join(".yidam/config.toml")).unwrap();
+    well_with(
+        root,
+        "bfo_type: site\nfoundational_type:\n  ontology: nope\n  type: x\n",
+    );
+    let (subjects, tip) = proposed(root, WELL);
+    assert_eq!(subjects.len(), 2, "{subjects:#?}");
+    assert!(
+        subjects.iter().all(|s| s.starts_with("open: well")),
+        "{subjects:#?}"
+    );
+    assert_eq!(tip.matches("check:").count(), 2, "{tip}");
+}

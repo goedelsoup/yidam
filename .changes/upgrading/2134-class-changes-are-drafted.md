@@ -17,3 +17,9 @@ The MCP contract is 0.62.0.
 An older binary refuses a `config.toml` that holds a key it does not know.
 
 The Claude Code plugin gains a skill, `revising-a-class`, that runs the whole dialogue.
+
+**`propose` no longer drops a finding when two of its commits touch one file.**
+Each commit was drafted from the file on disk, so the later one took the earlier one's record out.
+Now each starts from what the commit before it left.
+This affects any corpus where two checks gate on one node, with or without the new key.
+**If you merged such a branch, run `yidam propose` again:** it drafts whatever is still failing and unrecorded.
