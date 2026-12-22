@@ -117,6 +117,10 @@ to decide.
 no word. [RFC-0095](0095-what-was-asked-for-and-is-not-modeled.md) §2 answers the reason given
 here. What a word should be offered *as* is still #1909's to decide.
 
+**Amended 2026-12-22 (#2552).** The digest a line keeps is plain, and stays on the machine that
+served the call. The digest `yidam record --fold` commits is keyed under a secret that stays there
+too, so that nobody can check a guessed question against it. RFC-0095 §4 says how.
+
 ## Known limits
 
 - **It is advisory.** A pass says the words are present. It does not say the corpus can answer.

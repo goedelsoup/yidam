@@ -13,8 +13,11 @@
 //!
 //! # A row names its questions and never quotes one
 //!
-//! A question is its tool and its `args_digest`. Whoever asked can compute the digest again;
-//! nobody else can read the question out of it.
+//! A question is its tool and its digest. A fold commits that digest keyed under a secret that
+//! stays in the serving working tree (#2552), so a guess at the question cannot be checked
+//! against the history. Where the secret is, this machine's own lines are keyed the same way and
+//! one question is one row. Before the first fold there is no secret, and a digest is the plain
+//! `args_digest` of the ignored record.
 //!
 //! # Recurrence is more than one call, ranked by how long
 //!
@@ -37,6 +40,7 @@ use super::{count, rows};
 use crate::cmd::check_diff::near::same_word;
 use crate::cmd::record::day;
 use crate::cmd::record::fold::{self, Folded};
+use crate::cmd::record::key::Key;
 use crate::cmd::record::tally::{self, Line, Tally};
 use crate::cmd::serve::covers::Names;
 use crate::corpus::{fold_label, Corpus};
@@ -45,7 +49,7 @@ use crate::corpus::{fold_label, Corpus};
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub(crate) struct Question {
     pub tool: String,
-    /// `args_digest`, as the record holds it.
+    /// The keyed digest a fold commits, or `args_digest` where this working tree has no secret.
     pub digest: String,
     pub calls: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -465,11 +469,20 @@ fn gap_rows(t: &Tally, named: &BTreeSet<(String, String)>, now: &Now, out: &mut 
 }
 
 /// The record's text and the committed fold, read against the corpus as it is now.
-fn read_record(folded: Option<&Folded>, text: &str, now: &Now) -> Read {
-    let mut t = folded.map(|f| f.tally.clone()).unwrap_or_default();
-    t.merge(&Tally::of_text(folded.map_or(text, |f| f.unfolded(text))));
+fn read_record(folded: Option<&Folded>, text: &str, key: Option<&Key>, now: &Now) -> Read {
+    let t = fold::total(folded, text, key);
     // Every line of the file, folded or not: a fold counts a line and keeps none of its words.
-    let lines: Vec<Line> = text.lines().filter_map(tally::parse).collect();
+    // Its question is named as the tally names it, or `gaps` would list a named one again.
+    let lines: Vec<Line> = text
+        .lines()
+        .filter_map(tally::parse)
+        .map(|mut l| {
+            if let (Some(key), Some(digest)) = (key, &l.digest) {
+                l.digest = Some(key.id(digest));
+            }
+            l
+        })
+        .collect();
 
     let counted: BTreeSet<&String> = t.gaps.iter().flat_map(|g| g.questions.keys()).collect();
     let mut out = Read {
@@ -532,6 +545,7 @@ pub(super) fn asked(root: &Path, read: &Corpus) -> Result<Asked> {
             Some(read_record(
                 folded.as_ref(),
                 text.as_deref().unwrap_or_default(),
+                Key::load(root)?.as_ref(),
                 &now,
             ))
         }
@@ -566,7 +580,7 @@ fn recurrence_text(a: &Recurrence) -> String {
         .iter()
         .take(NAMED)
         .map(|q| {
-            let hex = q.digest.strip_prefix("sha256:").unwrap_or(&q.digest);
+            let hex = q.digest.rsplit(':').next().unwrap_or(&q.digest);
             format!("{} {}", q.tool, hex.get(..12).unwrap_or(hex))
         })
         .collect();
@@ -777,7 +791,7 @@ mod tests {
             read: &read,
             names: Names::of_corpus(root).unwrap(),
         };
-        read_record(folded, &lines.join("\n"), &now)
+        read_record(folded, &lines.join("\n"), None, &now)
     }
 
     #[test]
@@ -965,6 +979,21 @@ mod tests {
         let split = read_lines(tmp.path(), Some(&folded), &[gap(4)]);
         assert_eq!(whole.gaps, split.gaps);
         assert_eq!((split.calls, split.calls_here), (2, 1));
+
+        // The fold's half is keyed and the file's is plain, and it is still one question.
+        let key = Key::fixed(7);
+        let mut keyed = folded.clone();
+        keyed.tally.key(&key);
+        let read = Corpus::open(tmp.path());
+        let now = Now {
+            read: &read,
+            names: Names::of_corpus(tmp.path()).unwrap(),
+        };
+        let r = read_record(Some(&keyed), &gap(4), Some(&key), &now);
+        let questions = &r.gaps[0].asked.questions;
+        assert_eq!(questions.len(), 1, "{questions:#?}");
+        assert_eq!(questions[0].calls, 2);
+        assert!(questions[0].digest.starts_with("hmac-sha256:"));
     }
 
     /// A line and a fold from before reasons were kept say what they cannot, and list nothing

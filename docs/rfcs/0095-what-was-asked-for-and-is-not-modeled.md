@@ -17,7 +17,8 @@
   - **CLI.** `yidam fit` gains a section. No flag is added, and its exit code is still zero.
   - **Reports.** `fit --format json` gains `asked`. No field is removed or retyped.
   - **The call record.** Each line gains `reason`, `class`, `relationship` and `words`. The
-    committed `.yidam/consumption.json` gains `reasoned` and `gaps`.
+    committed `.yidam/consumption.json` gains `reasoned` and `gaps`, names a question by a keyed
+    digest, and records its `sources` in a shape an older binary refuses (#2552).
   - **Template.** `sadhana/config.toml` offers the key, commented out.
   - **MCP contract, SDKs, parity cases, class schema, lint, prelude, plugin.** None. No tool
     answers differently.
@@ -97,13 +98,14 @@ terms. There are four:
 - **Only on the machine that served them.** They are written to `.yidam/record/calls.jsonl`,
   which the server refuses to start without ignoring.
 - **Never committed.** `yidam record --fold` counts a line and leaves its words behind. What
-  reaches `.yidam/consumption.json` is codes, digests, and names the corpus already had. A
+  reaches `.yidam/consumption.json` is codes, keyed digests, and names the corpus already had. A
   commit is for ever and travels to every clone, and no later change of mind takes it back.
 
 **What the terms do not remove.** A list of unmatched words is a list of things people asked
 about, and on a small corpus with few callers that can point at one of them. A reader of the
 report sees the words, in the text and in the JSON. Whoever shares that output has shared
-them. Deleting `.yidam/record/calls.jsonl` deletes every word kept.
+them. Deleting `.yidam/record/calls.jsonl` deletes every word kept. The secret of §4 is a separate file
+beside it, and should stay.
 
 `record_words` without `record` has nothing to write to. The server refuses to start and says
 so, because an operator who set it believes something is being kept.
@@ -147,9 +149,33 @@ Words are grouped by the rule `check-diff` and `covers` already use, so `hospita
 A question under `undeclared` is not repeated under `gaps`. Without its name kept, it is under
 `gaps`, where the code and the class still say something.
 
-**A question is its tool and its digest.** The digest is what the record has always held.
-Whoever asked can compute it again, and find their question in the list. Nobody else can read
-it out. That is as close as a row can come to its question without quoting it.
+**A question is its tool and its digest.** A line in `.yidam/record/calls.jsonl` holds a plain
+SHA-256 of the call's arguments. What the fold commits is that digest **keyed**: an HMAC-SHA-256
+of it, written `hmac-sha256:…`, under a secret in `.yidam/record/question.key` (#2552).
+
+A plain digest does not hide a question that can be guessed. Anyone with the repository can hash
+a surname or a property value and look for the result. The keyed one cannot be checked without the
+secret, and the secret never leaves the machine that served the call. The cost is that a caller
+cannot find their own question in the list either. An operator who holds the secret can.
+
+- **The first fold with a question to key makes the secret**, from the operating system's random
+  source, readable by its owner only. It first checks that git ignores the file. `fit` and
+  `yidam record` read the secret where there is one and never make one.
+- **A secret that cannot be read stops the command.** Replacing it would give every question a new
+  id, and nothing would say so.
+- **The input is the plain digest.** So a digest an older fold committed is keyed where it stands,
+  without the call behind it, and gets the id a later call for that question gets.
+- **A digest that is keyed already is left alone.** It may be another machine's.
+
+What this does not do:
+
+- **It does not join machines.** One question served from two machines, or two worktrees, is two
+  questions. Copying the secret between them before either folds makes it one.
+- **It does not survive losing the secret.** Repeat questions then get new ids, and their counts
+  start again. `git clean -fdX` removes it, and so does deleting `.yidam/record/`.
+- **It does not reach back.** A plain digest already in git history stays there.
+- **It cannot tell whose plain digest it is keying.** Where two machines fold into one branch, the
+  first to fold keys both machines' old digests. Fold first on the machine that recorded them.
 
 **A gap that has closed is not listed.** The record is about the corpus as it was. Listing a
 class someone declared last week would send a reader to work already done. So the present
@@ -193,7 +219,8 @@ narrowed section could only be a partial one.
 
 #1909 said a proposal needs a count per code and name, and that a count per digest tells one
 stuck caller from many. The fold's `gaps` holds both, so #1909 can be built on what is
-committed. It also said an anchor's text and a predicate's value must never be stored. They
+committed. Its per-question counts hold across folds on one machine, and count a question once
+for each secret it was served under (§4). It also said an anchor's text and a predicate's value must never be stored. They
 are not.
 
 It did not settle the words. A draft made from them would have to put them in a commit, which
@@ -216,11 +243,19 @@ with two false fields.
 
 A corpus that records starts keeping reasons at its first call on this release. Its older lines
 are read as far as they go. **Its next fold commits more than the last one did**: the codes, the
-names of its own classes and relationships, and the digests of questions that were refused. The
-digests of empty questions were committed already.
+names of its own classes and relationships, and the keyed digests of questions that were refused.
 
-An older binary reads the new lines and the new fold, and ignores what it does not know. If it
-*folds*, it writes the file without the new counts, so fold with one release. Declare
+The digests of empty questions were committed already, in plain. The next fold replaces them with
+keyed ones, and commits that even when there is no new call to count. The counts do not change.
+The commits that hold the plain ones stay in history.
+
+An older binary reads the new lines, and ignores what it does not know. **It refuses the new
+fold**, for `yidam record` and for `--fold` alike, once this release has counted a call on that
+branch. That is deliberate. Until #2552 a record file was known by a hash of its first line, which
+holds that call's plain digest and so could be guessed at. It is now known by when that call ran,
+the commit, the tool and the time taken. An older binary would not recognise that, and would count
+the whole file again. An older binary that folds *before* this release has still commits plain
+digests, and the next fold here keys them. So fold with one release. Declare
 `record_words` only once every reader has this release, because an older binary refuses a
 configuration key it does not know.
 
@@ -231,6 +266,9 @@ configuration key it does not know.
 - **Keep a hash of each word.** It would group without revealing. A hash of a single word is
   undone by hashing a dictionary, so it protects little, and a row nobody can read is not a
   row.
+- **Commit the plain digest.** This RFC did at first, and no release did so for a refused question. §4.
+- **Commit no digest.** Then one stuck caller looks like many, and #1909 needs to tell them apart.
+- **A salt in the repository.** Whoever can read the file can read the salt, and guess as before.
 - **Commit the words with the fold.** Another clone would see them. So would everyone who ever
   clones it. The cost falls on callers who were never asked.
 - **Keep the question.** The best evidence and the worst exposure. A word is enough to act on.

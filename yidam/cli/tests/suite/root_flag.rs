@@ -668,6 +668,8 @@ fn record_fold_folds_the_record_of_the_corpus_named_by_root() {
     let record = corpus.join(".yidam/record/calls.jsonl");
     std::fs::create_dir_all(record.parent().unwrap()).unwrap();
     std::fs::write(&record, call(1) + &call(2)).unwrap();
+    // `serve` refuses to record without this rule, and the fold keeps its secret under it.
+    std::fs::write(corpus.join(".yidam/record/.gitignore"), "*\n").unwrap();
     let before = common::git::out(&corpus, &["rev-parse", "HEAD"]);
 
     let elsewhere = tempfile::tempdir().unwrap();
