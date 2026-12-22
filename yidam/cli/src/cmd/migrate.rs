@@ -8,7 +8,7 @@
 //! failing its own gate in the interval — which is a strong incentive to leave the
 //! definition wrong.
 //!
-//! # The three operations
+//! # The operations that change a class
 //!
 //! | Operation | What it touches |
 //! |---|---|
@@ -17,6 +17,12 @@
 //! | property retype | the declaration, plus every instance value the new type only rewrites the *quoting* of — and it **refuses** a value the new type cannot admit at all |
 //! | value rename | one item of the declaration's `values:` list, and the value on every instance holding it |
 //! | edge re-target | the declaration at both ends, plus a report of the instances now in violation |
+//! | promote | a list property's entries, each into a node of another class, linked back; the declaration goes ([`crate::cmd::migrate_promote`]) |
+//! | move property | the declaration, and each value to the one instance of the new class its owner is linked with ([`crate::cmd::migrate_move`]) |
+//! | move edge | the declaration and its mirror, and each link to the one instance of the new class its author is linked with |
+//!
+//! Each of them names the decision record it belongs to, or drafts one (RFC-0093 §3). The rest
+//! of [`Operation`] moves data or scaffolding between shapes and changes no class.
 //!
 //! # What it refuses to guess
 //!
@@ -100,6 +106,14 @@ pub enum Operation {
         relationship: String,
         new_target: String,
     },
+    /// A list property's entries become nodes of another class, linked back to their owners
+    /// (RFC-0093 §4). See [`crate::cmd::migrate_promote`].
+    Promote(super::migrate_promote::Promote),
+    /// Move a property's declaration and its values to another class (RFC-0093 §4). See
+    /// [`crate::cmd::migrate_move`].
+    MoveProperty(super::migrate_move::MoveProperty),
+    /// Move an edge's declaration and its links to another class (RFC-0093 §4).
+    MoveEdge(super::migrate_move::MoveEdge),
     /// Every reference written inside an evidence tag becomes a `references:` entry.
     ///
     /// The one operation here that migrates *data* rather than the ontology over it, and the
@@ -125,7 +139,9 @@ pub enum Operation {
     ///
     /// Migrates the scaffold, as [`Self::Routes`] does, and for the same reason. See
     /// [`crate::cmd::migrate_scaffold`].
-    Scaffold,
+    Scaffold {
+        entries: Vec<super::migrate_scaffold::Entry>,
+    },
     /// Every catalog location of kind `doi` or `pmc` becomes `kind: identifier` (RFC-0048 §2).
     ///
     /// Migrates data, as [`Self::References`] does, and for the same reason. See
@@ -146,6 +162,37 @@ pub enum Operation {
 }
 
 impl Operation {
+    /// Whether this changes a class definition, and so belongs to a decision record.
+    ///
+    /// Every variant is named, so a new operation cannot be added without answering.
+    pub(crate) fn changes_a_class(&self) -> bool {
+        match self {
+            Self::ClassRename { .. }
+            | Self::PropertyRename { .. }
+            | Self::PropertyRetype { .. }
+            | Self::ValueRename { .. }
+            | Self::EdgeRetarget { .. }
+            | Self::Promote(_)
+            | Self::MoveProperty(_)
+            | Self::MoveEdge(_) => true,
+            Self::References
+            | Self::Findings
+            | Self::Routes
+            | Self::Scaffold { .. }
+            | Self::Locations
+            | Self::Pins
+            | Self::UsedBy => false,
+        }
+    }
+
+    /// Whether the plan holds whole files, which [`super::migrate_restructure::apply`] writes.
+    fn restructures(&self) -> bool {
+        matches!(
+            self,
+            Self::Promote(_) | Self::MoveProperty(_) | Self::MoveEdge(_)
+        )
+    }
+
     /// The kind, as the migration record and the report name it.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -154,10 +201,13 @@ impl Operation {
             Self::PropertyRetype { .. } => "property-retype",
             Self::ValueRename { .. } => "value-rename",
             Self::EdgeRetarget { .. } => "edge-retarget",
+            Self::Promote(_) => "promote",
+            Self::MoveProperty(_) => "move-property",
+            Self::MoveEdge(_) => "move-edge",
             Self::References => "references",
             Self::Findings => "findings",
             Self::Routes => "routes",
-            Self::Scaffold => "scaffold",
+            Self::Scaffold { .. } => "scaffold",
             Self::Locations => "locations",
             Self::Pins => "pins",
             Self::UsedBy => "used-by",
@@ -187,6 +237,9 @@ impl Operation {
                 relationship,
                 new_target,
             } => format!("`{class}` — `{relationship}` now targets `{new_target}`"),
+            Self::Promote(p) => p.summary(),
+            Self::MoveProperty(m) => m.summary(),
+            Self::MoveEdge(m) => m.summary(),
             // Replaced once planned: what this migration *is* is how much of the corpus it
             // reaches, which is not known until the corpus has been read. This stable form is
             // what `record_path` slugs, so it must not begin with the operation's own name —
@@ -198,9 +251,11 @@ impl Operation {
             // Replaced once planned, and for the same reasons as the two above.
             Self::Routes => "AGENTS.md reading list into a generated block".to_string(),
             // A stable form that does not begin with the operation's own name, as above.
-            Self::Scaffold => "ci.yml and CLAUDE.md regions a re-vendor updates, and the loop's \
+            Self::Scaffold { .. } => {
+                "ci.yml and CLAUDE.md regions a re-vendor updates, and the loop's \
                                hooks in .claude/settings.json"
-                .to_string(),
+                    .to_string()
+            }
             // A stable form that does not begin with the operation's own name, as above.
             Self::Locations => "doi and pmc catalog locations into identifiers".to_string(),
             // A stable form that does not begin with the operation's own name, as above.
@@ -226,7 +281,7 @@ pub struct Violation {
 #[derive(Debug, serde::Serialize)]
 pub struct MigrateReport {
     pub corpus_dir: String,
-    /// `class-rename`, `property-rename`, `property-retype`, `value-rename`, `edge-retarget`.
+    /// The operation, as [`Operation::kind`] names it: `class-rename`, `promote`, `pins`.
     pub operation: &'static str,
     pub summary: String,
     /// Whether anything was written. False for `--dry-run`, and false whenever `blocked` is
@@ -240,6 +295,21 @@ pub struct MigrateReport {
     /// Reported under the instance's new path. Empty for every other operation.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub moved_from: Vec<Edit>,
+    /// Files this migration creates, repository-relative: the nodes a promotion writes, and the
+    /// class it drafts for them. Empty for every other operation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub created: Vec<String>,
+    /// The decision record a class change belongs to. `None` for a migration that changes no
+    /// class.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<super::migrate_restructure::DecisionNote>,
+    /// What a restructuring writes. Not reported: `edits` and `created` say the same in the
+    /// terms a reader wants.
+    #[serde(skip)]
+    pub changes: Vec<super::migrate_restructure::FileChange>,
+    /// What a restructuring counts, and how many: `value`, `link`. Its edits are several to each.
+    #[serde(skip)]
+    pub units: Option<(usize, &'static str)>,
     /// Instances this migration leaves in violation. Reported, never silently fixed.
     pub violations: Vec<Violation>,
     /// Markdown references to a renamed path. Reported, never rewritten.
@@ -292,7 +362,7 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-fn slash(p: &Path) -> String {
+pub(super) fn slash(p: &Path) -> String {
     crate::paths::slash(p)
 }
 
@@ -306,6 +376,10 @@ impl MigrateReport {
             moves: vec![],
             edits: vec![],
             moved_from: vec![],
+            created: vec![],
+            decision: None,
+            changes: vec![],
+            units: None,
             violations: vec![],
             unhandled: vec![],
             lifted: vec![],
@@ -323,7 +397,7 @@ impl MigrateReport {
 }
 
 /// The class file for `name`, whether or not it exists.
-fn ont_path(corpus: &Path, name: &str) -> PathBuf {
+pub(super) fn ont_path(corpus: &Path, name: &str) -> PathBuf {
     corpus.join(format!("{name}.ont.yml"))
 }
 
@@ -413,7 +487,7 @@ fn top_level_blocks(text: &str) -> Vec<&str> {
 /// instance's keys sit at the column of the first line under `properties:`. A `- ` line is
 /// never a key at the level, which is what keeps a sequence written at its key's own column
 /// — `fields:` then `- name: order` beneath it — out.
-fn property_level(text: &str) -> Vec<bool> {
+pub(super) fn property_level(text: &str) -> Vec<bool> {
     let mut dash: Option<usize> = None;
     let mut keys: Option<usize> = None;
     let mut first = true;
@@ -459,7 +533,7 @@ fn property_level(text: &str) -> Vec<bool> {
 /// written: a `name:` after the item's `type:` still names it, and a `list` property's
 /// field, whose `name:` sits deeper, never does (#2036). An item opens at a key line that
 /// starts with `- `, or at the first key after a bare `-`.
-fn property_owners(text: &str) -> Vec<Option<String>> {
+pub(super) fn property_owners(text: &str) -> Vec<Option<String>> {
     let mut names: Vec<Option<String>> = vec![];
     let mut bare = false;
     let items: Vec<Option<usize>> = text
@@ -497,7 +571,7 @@ fn property_owners(text: &str) -> Vec<Option<String>> {
 
 /// Whether a line opens a block value for `key`: `key:` with nothing after it but a comment.
 /// A class list item's first key may share its `- ` line.
-fn opens_block(line: &str, key: &str) -> bool {
+pub(super) fn opens_block(line: &str, key: &str) -> bool {
     let trimmed = line.trim_start();
     trimmed
         .strip_prefix("- ")
@@ -585,7 +659,7 @@ fn list_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
 /// which is what keeps `true`, `24` and `null` from silently leaving the set they were renamed
 /// into — and double-quoted otherwise. The flow-list separators are quoted whether or not the
 /// parser would mind them in a block, because the declaration may be written either way.
-fn yaml_token(value: &str) -> String {
+pub(super) fn yaml_token(value: &str) -> String {
     let plain = !value.is_empty()
         && value.trim() == value
         && !value.contains(['"', '\'', ',', '[', ']', '{', '}', '#', '\n'])
@@ -653,6 +727,11 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
             relationship,
             new_target,
         } => plan_edge_retarget(root, corpus, class, relationship, new_target, &mut report),
+        Operation::Promote(p) => super::migrate_promote::plan(root, corpus, p, &mut report),
+        Operation::MoveProperty(m) => {
+            super::migrate_move::plan_property(root, corpus, m, &mut report)
+        }
+        Operation::MoveEdge(m) => super::migrate_move::plan_edge(root, corpus, m, &mut report),
         Operation::References => {
             super::migrate_references::plan(root, corpus, &mut report);
             report.summary = super::migrate_references::summary(&report);
@@ -665,9 +744,9 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
             super::migrate_routes::plan(root, &mut report);
             report.summary = super::migrate_routes::summary(&report);
         }
-        Operation::Scaffold => {
-            super::migrate_scaffold::plan(root, &mut report);
-            report.summary = super::migrate_scaffold::summary(&report);
+        Operation::Scaffold { entries } => {
+            super::migrate_scaffold::plan(root, entries, &mut report);
+            report.summary = super::migrate_scaffold::summary(entries);
         }
         Operation::Locations => super::migrate_locations::plan(root, &mut report),
         Operation::Pins => super::migrate_pins::plan(root, &mut report),
@@ -742,6 +821,15 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
             // Nor a scaffold migration: its unit is a file given a region.
             let n = scaffold.files.iter().filter(|f| f.to_write()).count();
             (n, "file", n)
+        } else if matches!(op, Operation::Promote(_)) {
+            // Its unit is a node written; the edits are the lists those came out of.
+            (
+                super::migrate_promote::promoted(&report),
+                "node",
+                report.changes.len(),
+            )
+        } else if let Some((n, unit)) = report.units {
+            (n, unit, report.changes.len())
         } else {
             (
                 report.edits.len(),
@@ -763,7 +851,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
 }
 
 /// A class must exist to be migrated, and the name it is going to must be free.
-fn check_class(corpus: &Path, class: &str, report: &mut MigrateReport) -> bool {
+pub(super) fn check_class(corpus: &Path, class: &str, report: &mut MigrateReport) -> bool {
     if !ont_path(corpus, class).is_file() {
         report
             .blocked
@@ -1215,7 +1303,7 @@ fn property_value_line(text: &str, property: &str) -> Option<(usize, String)> {
 }
 
 /// What a retype can do with one instance value.
-enum Requote {
+pub(super) enum Requote {
     /// The bytes to write in place of the ones there now.
     Write(String),
     /// The other spelling was tried and is no better, and this says what it would have been
@@ -1247,7 +1335,7 @@ enum Requote {
 /// 2. It still says what the corpus wrote. `"0x1A"` unquoted is the number **26** — the YAML
 ///    reader reads bases the gate's own parser does not — and a retype that turned a code into 26
 ///    while reporting success would be the invention this module exists to refuse.
-fn requote(new_type: &str, value: &yidam_core::yaml::Value, written: &str) -> Requote {
+pub(super) fn requote(new_type: &str, value: &yidam_core::yaml::Value, written: &str) -> Requote {
     use yidam_core::yaml::Value;
     // The line has to be the one this value was read from. `written` comes from a text scan
     // and `value` from a parse of the whole document, and a key that is not the property's
@@ -1570,7 +1658,7 @@ fn plan_edge_retarget(
 /// declaring nothing, so a property rename reported "declares no property" about a property
 /// the file plainly declares. Read through [`crate::corpus::Class`], so the verdict is the
 /// one `lint` reports as `malformed-yaml`.
-fn read_declaration(
+pub(super) fn read_declaration(
     corpus: &Path,
     class: &str,
     report: &mut MigrateReport,
@@ -1620,7 +1708,7 @@ fn declared_edge_target(
         .map(|e| e.target.clone())
 }
 
-fn instances_of(corpus: &Path, class: &str) -> Vec<PathBuf> {
+pub(super) fn instances_of(corpus: &Path, class: &str) -> Vec<PathBuf> {
     let dir = corpus.join(class);
     walk_corpus_instances(corpus)
         .into_iter()
@@ -1635,7 +1723,7 @@ fn instances_of(corpus: &Path, class: &str) -> Vec<PathBuf> {
 /// is worth seeing even when it is not a link. The built-in authorship regions —
 /// `.yidam/.vendor/` and the unpacked dependencies under `.yidam/tonpa/` — are excluded: a
 /// finding there is one nobody can act on.
-fn prose_mentions(root: &Path, needle: &str) -> Vec<Unhandled> {
+pub(super) fn prose_mentions(root: &Path, needle: &str) -> Vec<Unhandled> {
     let mut out = Vec::new();
     for path in crate::walk::walk_linkable_files(&root.join(".yidam")) {
         let builtin = crate::authorship::Authorship::builtin_covering(&rel(root, &path));
@@ -1677,7 +1765,7 @@ fn prose_mentions(root: &Path, needle: &str) -> Vec<Unhandled> {
 /// not — a corpus is free to carry its own fields there and this is generated output.
 #[derive(Debug, serde::Serialize)]
 pub struct MigrationRecord {
-    /// `class-rename`, `property-rename`, `property-retype`, `value-rename`, `edge-retarget`.
+    /// The operation, as [`Operation::kind`] names it: `class-rename`, `promote`, `pins`.
     pub operation: &'static str,
     pub summary: String,
     /// Files rewritten, repository-relative.
@@ -1692,6 +1780,10 @@ pub struct MigrationRecord {
     /// because the deleted lines are the one thing that migration loses (RFC-0053 §2.2).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub claimed_not_citing: BTreeMap<String, Vec<String>>,
+    /// The decision record this change belongs to, repository-relative. Absent for a migration
+    /// that changes no class.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<String>,
 }
 
 const RECORD_HEADER: &str = "\
@@ -1713,7 +1805,7 @@ fn record_path(root: &Path, op: &Operation, slug_hint: &str) -> PathBuf {
 }
 
 /// A filename-safe form of the thing being migrated.
-fn slug(text: &str) -> String {
+pub(super) fn slug(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars() {
         match c {
@@ -1731,6 +1823,14 @@ fn slug(text: &str) -> String {
 /// The same ordering `rename` uses and for the same reason: an edit is located by
 /// `(file, line)`, and moving a file first would invalidate every path recorded against it.
 fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport) -> Result<()> {
+    // A restructuring creates files and deletes runs of lines, so its plan holds whole files.
+    if op.restructures() {
+        let written = super::migrate_restructure::apply(root, report)?;
+        if !report.blocked.is_empty() {
+            return Ok(());
+        }
+        return write_record(root, op, report, written);
+    }
     // A reference lift rewrites byte spans inside prose and appends a block, neither of which
     // the `(file, line, from, to)` model below can express. Its own apply re-derives the plan
     // for the same reason this one re-locates every edit.
@@ -1780,11 +1880,11 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
         return write_record(root, op, report, vec![routes.file]);
     }
     // A scaffold migration wraps a span of lines in markers, and may move one: the same escape.
-    if matches!(op, Operation::Scaffold) {
+    if let Operation::Scaffold { entries } = &op {
         if report.scaffold.as_ref().is_none_or(|s| s.nothing_to_do()) {
             return Ok(());
         }
-        let written = super::migrate_scaffold::apply(root, report)?;
+        let written = super::migrate_scaffold::apply(root, entries, report)?;
         return write_record(root, op, report, written);
     }
     // A pin inserts lines below a `value:`, which a one-for-one line edit cannot express: the
@@ -1948,6 +2048,7 @@ fn write_record(
             .iter()
             .map(|c| (c.entry.clone(), c.names.clone()))
             .collect(),
+        decision: report.decision.as_ref().map(|d| d.file.clone()),
     };
     // `op.summary()` and not the report's: they are the same string for every ontology
     // operation, and a reference lift recomputes its summary from what it found — which would
@@ -1959,6 +2060,7 @@ fn write_record(
     let body = yidam_core::yaml::to_string(&record)?;
     std::fs::write(&path, format!("{RECORD_HEADER}{body}"))?;
     report.record = rel(root, &path);
+    super::migrate_restructure::write_draft(root, &report.record, report)?;
     report.applied = true;
     Ok(())
 }
@@ -2009,7 +2111,16 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
             .len()
     );
     for e in &r.edits {
-        let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
+        if e.to.is_empty() {
+            let _ = writeln!(out, "  {}:{}  {} removed", e.file, e.line, e.from);
+        } else if e.from.is_empty() {
+            let _ = writeln!(out, "  {}:{}  {} added", e.file, e.line, e.to);
+        } else {
+            let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
+        }
+    }
+    for c in &r.created {
+        let _ = writeln!(out, "  new   {c}");
     }
     for m in &r.moves {
         let _ = writeln!(out, "  move  {} → {}", m.from, m.to);
@@ -2051,6 +2162,18 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
     }
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    if let Some(d) = &r.decision {
+        let _ = write!(
+            out,
+            "\ndecision: {}{}",
+            d.file,
+            if d.drafted {
+                " (drafted: its rationale is yours to write)"
+            } else {
+                ""
+            }
+        );
     }
     let _ = write!(out, "\ncommit: {}", r.commit_subject);
     out.trim_end().to_string()
@@ -2419,6 +2542,17 @@ fn render_scaffold(r: &MigrateReport) -> String {
         let _ = writeln!(out, "{verb} {}:", r.summary);
     }
     for f in &scaffold.files {
+        // Not a region: an entry point is created once, and a re-vendor never touches it.
+        if f.file == super::migrate_scaffold::GEMINI
+            || f.file == super::migrate_scaffold::VSCODE_MCP
+        {
+            if f.already {
+                let _ = writeln!(out, "  {}  already in place", f.file);
+            } else {
+                let _ = writeln!(out, "  {}  creates it: {}", f.file, f.wrapped.join(", "));
+            }
+            continue;
+        }
         // Not a region: the hooks are installed once and a re-vendor never touches them.
         if f.file == super::migrate_scaffold::SETTINGS {
             if f.already {
@@ -2475,12 +2609,22 @@ fn render_scaffold(r: &MigrateReport) -> String {
 }
 
 /// Perform one ontology migration.
-pub fn migrate(op: Operation, dry_run: bool, format: crate::report::Format) -> Result<()> {
+///
+/// `decision` is the record the change belongs to, for a migration that changes a class; one is
+/// drafted where it is absent.
+pub fn migrate(
+    op: Operation,
+    decision: Option<&str>,
+    dry_run: bool,
+    format: crate::report::Format,
+) -> Result<()> {
     let root = crate::paths::working_root()?;
     crate::paths::require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "migrate")?;
     let corpus = yidam_corpus_dir(&root);
     let mut report = plan(&root, &corpus, &op);
+    let stem = format!("{}-{}", op.kind(), slug(&op.summary()));
+    super::migrate_restructure::decide(&root, &op, decision, &stem, &mut report);
 
     if report.blocked.is_empty() && !dry_run {
         apply(&root, &corpus, &op, &mut report)?;
@@ -2495,8 +2639,8 @@ pub fn migrate(op: Operation, dry_run: bool, format: crate::report::Format) -> R
 
 /// The ontology migrations, each naming exactly what it changes.
 ///
-/// Subcommands rather than flags on one command: the four take different arguments and
-/// mean different things, and a single `--operation` with four optional operands would let
+/// Subcommands rather than flags on one command: they take different arguments and mean
+/// different things, and a single `--operation` with every operand optional would let
 /// a caller ask for a retype while naming a relationship.
 #[derive(clap::Subcommand, Debug, Clone, PartialEq, Eq)]
 pub enum MigrateCommand {
@@ -2571,8 +2715,15 @@ pub enum MigrateCommand {
     /// sections, in the regions the re-vendor rewrites. A workflow with neither job gets an
     /// empty region the re-vendor fills. It also adds the loop's two `yidam hook` entries to
     /// `.claude/settings.json`, creating it if absent, and refuses a file that declares its own
-    /// `hooks`. Idempotent; run it with `--dry-run` first.
-    Scaffold,
+    /// `hooks`. `--entry gemini` and `--entry vscode-mcp` also create `GEMINI.md` (one line,
+    /// importing `AGENTS.md`) and `.vscode/mcp.json` (the `yidam serve --mcp` server), where
+    /// absent, and refuse a file already there; nothing is written for either unless asked.
+    /// Idempotent; run it with `--dry-run` first.
+    Scaffold {
+        /// Another harness's entry point to create too; repeat for both
+        #[arg(long = "entry", value_enum)]
+        entries: Vec<super::migrate_scaffold::Entry>,
+    },
     /// Rewrite every catalog location of kind `doi` or `pmc` as `kind: identifier`
     ///
     /// RFC-0048 gave the catalog one kind for every identifier scheme. `kind: doi, value: X`
@@ -2606,6 +2757,83 @@ pub enum MigrateCommand {
         /// The class it should target instead
         new_target: String,
     },
+    /// Turn each entry of a list property into a node of another class, linked back to its owner
+    ///
+    /// A class holding `parameters:` as a list of mappings has a class inside it. This writes
+    /// one node per entry, links it to the node it came from, removes the list and its
+    /// declaration, and drafts the class if there is none. A key the class does not declare, a
+    /// value it does not admit, or an entry with no name is refused before anything is written.
+    /// Run it with `--dry-run` first.
+    Promote {
+        /// The class that declares the list
+        class: String,
+        /// The list property to promote
+        property: String,
+        /// The class its entries become, drafted if it does not exist
+        to: String,
+        /// Another class holding the same list, promoted in the same act. Repeatable
+        #[arg(long, value_name = "CLASS")]
+        also: Vec<String>,
+        /// The entry key each node is named from, after its owner's name
+        #[arg(long, value_name = "KEY", default_value = "name")]
+        name_from: String,
+        /// The relationship each node carries to its owner. `<TO>-of` if not given
+        #[arg(long, value_name = "RELATIONSHIP")]
+        link: Option<String>,
+        /// Write an entry's key as a differently named property. Repeatable
+        #[arg(long, value_name = "KEY=PROPERTY", value_parser = key_property)]
+        map: Vec<(String, String)>,
+        /// The entry key holding a catalog entry's name, written as a `cites` link
+        #[arg(long, value_name = "KEY")]
+        cites: Option<String>,
+    },
+    /// Move a property, and the values held under it, to another class
+    ///
+    /// Each value goes to the one instance of <TO> its owner is linked with. Where that is none
+    /// or several, --assign names it.
+    MoveProperty {
+        /// The class that declares the property
+        from: String,
+        /// The property to move
+        property: String,
+        /// The class it moves to
+        to: String,
+        /// Follow only links by this relationship to find where a value goes
+        #[arg(long, value_name = "RELATIONSHIP")]
+        via: Option<String>,
+        /// Send one instance's value to a named instance of <TO>. Repeatable
+        #[arg(long, value_name = "FROM=TO", value_parser = super::migrate_move::assignment)]
+        assign: Vec<(String, String)>,
+        /// Leave the declaration on <FROM>, with every value that has no single destination
+        #[arg(long)]
+        keep: bool,
+    },
+    /// Move an edge, and the links made by it, to another class
+    ///
+    /// Each link goes to the one instance of <TO> its author is linked with. Where that is none
+    /// or several, --assign names it.
+    MoveEdge {
+        /// The class that declares the edge and authors its links
+        from: String,
+        /// The relationship to move
+        relationship: String,
+        /// The class it moves to
+        to: String,
+        /// Follow only links by this relationship to find where a link goes
+        #[arg(long, value_name = "RELATIONSHIP")]
+        via: Option<String>,
+        /// Send one instance's links to a named instance of <TO>. Repeatable
+        #[arg(long, value_name = "FROM=TO", value_parser = super::migrate_move::assignment)]
+        assign: Vec<(String, String)>,
+    },
+}
+
+/// `key=property`, both present.
+fn key_property(text: &str) -> std::result::Result<(String, String), String> {
+    match text.split_once('=') {
+        Some((k, p)) if !k.is_empty() && !p.is_empty() => Ok((k.to_string(), p.to_string())),
+        _ => Err("write it as KEY=PROPERTY".to_string()),
+    }
 }
 
 impl From<MigrateCommand> for Operation {
@@ -2638,7 +2866,7 @@ impl From<MigrateCommand> for Operation {
             MigrateCommand::References => Self::References,
             MigrateCommand::Findings => Self::Findings,
             MigrateCommand::Routes => Self::Routes,
-            MigrateCommand::Scaffold => Self::Scaffold,
+            MigrateCommand::Scaffold { entries } => Self::Scaffold { entries },
             MigrateCommand::Locations => Self::Locations,
             MigrateCommand::Pins => Self::Pins,
             MigrateCommand::UsedBy => Self::UsedBy,
@@ -2651,13 +2879,60 @@ impl From<MigrateCommand> for Operation {
                 relationship,
                 new_target,
             },
+            MigrateCommand::Promote {
+                class,
+                property,
+                to,
+                also,
+                name_from,
+                link,
+                map,
+                cites,
+            } => Self::Promote(super::migrate_promote::Promote {
+                class,
+                property,
+                to,
+                also,
+                name_from,
+                link,
+                map,
+                cites,
+            }),
+            MigrateCommand::MoveProperty {
+                from,
+                property,
+                to,
+                via,
+                assign,
+                keep,
+            } => Self::MoveProperty(super::migrate_move::MoveProperty {
+                from,
+                property,
+                to,
+                via,
+                assign,
+                keep,
+            }),
+            MigrateCommand::MoveEdge {
+                from,
+                relationship,
+                to,
+                via,
+                assign,
+            } => Self::MoveEdge(super::migrate_move::MoveEdge {
+                from,
+                relationship,
+                to,
+                via,
+                assign,
+            }),
         }
     }
 }
 
 /// `yidam migrate`'s arguments (#1629).
 ///
-/// The subcommands, the mapping from each onto an [`Operation`], and the two flags every
+/// The subcommands, the mapping from each onto an [`Operation`], and the flags every
 /// migration shares were declared in the binary. They are one file with the migrations now,
 /// so [`MigrateArgs::operation`] is a function a unit test can call.
 #[derive(clap::Args, Debug)]
@@ -2667,6 +2942,10 @@ pub struct MigrateArgs {
     /// Print the plan and change nothing
     #[arg(long)]
     dry_run: bool,
+    /// The decision record this change belongs to, by id. Drafted if not given; refused for a
+    /// migration that changes no class
+    #[arg(long, value_name = "ID")]
+    decision: Option<String>,
     #[command(flatten)]
     format: crate::cmd::FormatArg,
 }
@@ -2679,7 +2958,12 @@ impl MigrateArgs {
 
     /// Run `yidam migrate` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        migrate(self.operation(), self.dry_run, self.format.value)
+        migrate(
+            self.operation(),
+            self.decision.as_deref(),
+            self.dry_run,
+            self.format.value,
+        )
     }
 }
 
@@ -2779,6 +3063,75 @@ mod args_tests {
                 new_target: s("reach"),
             }
         );
+        assert_eq!(
+            op(&[
+                "promote",
+                "gage",
+                "ratings",
+                "rating",
+                "--also",
+                "reach",
+                "--map",
+                "tag=claim_tag",
+            ]),
+            Operation::Promote(super::super::migrate_promote::Promote {
+                class: s("gage"),
+                property: s("ratings"),
+                to: s("rating"),
+                also: vec![s("reach")],
+                name_from: s("name"),
+                link: None,
+                map: vec![(s("tag"), s("claim_tag"))],
+                cites: None,
+            })
+        );
+        assert_eq!(
+            op(&[
+                "move-property",
+                "reach",
+                "status",
+                "gage",
+                "--assign",
+                "a=b",
+                "--keep"
+            ]),
+            Operation::MoveProperty(super::super::migrate_move::MoveProperty {
+                from: s("reach"),
+                property: s("status"),
+                to: s("gage"),
+                via: None,
+                assign: vec![(s("a"), s("b"))],
+                keep: true,
+            })
+        );
+        assert_eq!(
+            op(&[
+                "move-edge",
+                "reach",
+                "exhibits",
+                "gage",
+                "--via",
+                "measured-by"
+            ]),
+            Operation::MoveEdge(super::super::migrate_move::MoveEdge {
+                from: s("reach"),
+                relationship: s("exhibits"),
+                to: s("gage"),
+                via: Some(s("measured-by")),
+                assign: vec![],
+            })
+        );
+    }
+
+    #[test]
+    fn a_decision_is_read_before_the_subcommand_and_a_map_needs_both_halves() {
+        let args = parse(&["--decision", "why", "class", "gage", "station"]);
+        assert_eq!(args.decision.as_deref(), Some("why"));
+        assert_eq!(parse(&["routes"]).decision, None);
+        for bad in ["tag", "=claim_tag", "tag="] {
+            let argv = ["migrate", "promote", "a", "b", "c", "--map", bad];
+            assert!(Harness::try_parse_from(argv).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -2787,7 +3140,7 @@ mod args_tests {
             ("references", Operation::References),
             ("findings", Operation::Findings),
             ("routes", Operation::Routes),
-            ("scaffold", Operation::Scaffold),
+            ("scaffold", Operation::Scaffold { entries: vec![] }),
             ("locations", Operation::Locations),
             ("pins", Operation::Pins),
             ("used-by", Operation::UsedBy),

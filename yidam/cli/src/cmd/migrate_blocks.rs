@@ -1,0 +1,609 @@
+//! Editing a file's top-level blocks, `properties:`, `links:` and `edges:`, as lines.
+//!
+//! A restructuring that moves or removes something takes an item out of a block here and may
+//! put it into one there, sometimes several times in one file. [`Doc`] holds the file's lines
+//! and, beside them, what the file should parse to once they are written. Every step changes
+//! both, and [`Docs::finish`] plans the file only where the two agree. The lines carry the
+//! comments and the spelling; the parse carries the meaning; neither is trusted alone.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use yidam_core::yaml::{Mapping, Value};
+
+use super::migrate::{file_eol, opens_block, rel, settle_ends, unquoted, MigrateReport};
+use super::migrate_restructure::{block_end, cut, drop_if_empty, FileChange};
+use super::rename::{join_lines, split_lines, Edit};
+
+/// The blocks a restructuring edits. Absent, null and empty mean the same thing for each.
+const BLOCKS: [&str; 3] = ["properties", "links", "edges"];
+
+/// One item taken out of a block: its lines at column 0, comments above it included, and what
+/// it parses to.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Taken {
+    pub lines: Vec<String>,
+    pub value: Value,
+}
+
+/// One file being rewritten.
+pub(super) struct Doc {
+    /// Repository-relative.
+    pub file: String,
+    was: String,
+    lines: Vec<(String, &'static str)>,
+    /// What the file should parse to.
+    want: Mapping,
+    edits: Vec<Edit>,
+}
+
+pub(super) fn column(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The key a line at its own column opens, inside its quotes where it has them.
+pub(super) fn key_of(line: &str) -> Option<&str> {
+    let raw = key_token(line)?;
+    Some(unquoted(raw).unwrap_or(raw))
+}
+
+/// That key as written.
+pub(super) fn key_token(line: &str) -> Option<&str> {
+    let end = match line.chars().next()? {
+        q @ ('"' | '\'') => line[1..].find(q)? + 2,
+        _ => line
+            .match_indices(':')
+            .map(|(i, _)| i)
+            .find(|i| line[i + 1..].is_empty() || line[i + 1..].starts_with([' ', '\t']))?,
+    };
+    line[end..]
+        .trim_start()
+        .starts_with(':')
+        .then(|| &line[..end])
+}
+
+fn is_comment(line: &str) -> bool {
+    line.trim_start().starts_with('#')
+}
+
+impl Doc {
+    fn read(root: &Path, path: &Path) -> Result<Self, String> {
+        let file = rel(root, path);
+        let was =
+            std::fs::read_to_string(path).map_err(|_| format!("{file}: could not be read"))?;
+        let Ok(Value::Mapping(want)) = yidam_core::yaml::from_str::<Value>(&was) else {
+            return Err(format!(
+                "{file}: does not parse — fix it first; `yidam lint` reports it as malformed-yaml"
+            ));
+        };
+        Ok(Self {
+            file,
+            lines: split_lines(&was),
+            was,
+            want,
+            edits: vec![],
+        })
+    }
+
+    /// The items of a list block, as they stand now.
+    pub fn items(&self, block: &str) -> &[Value] {
+        self.want
+            .get(block)
+            .and_then(Value::as_sequence)
+            .map_or(&[], |s| s.as_slice())
+    }
+
+    /// One entry of `properties:` on an instance.
+    pub fn property(&self, key: &str) -> Option<&Value> {
+        self.want.get("properties")?.as_mapping()?.get(key)
+    }
+
+    fn header(&self, block: &str) -> Option<usize> {
+        self.lines
+            .iter()
+            .position(|(l, _)| column(l) == 0 && key_of(l) == Some(block))
+    }
+
+    /// Where each item of a block starts, in order. An error where the scan and the parse
+    /// count differently, which is a block written in a form this cannot edit.
+    fn starts(&self, block: &str) -> Result<Vec<usize>, String> {
+        let unplaced = || {
+            format!(
+                "{}: `{block}:` is written in a form this cannot edit — write it in block style, \
+                 one entry to a line",
+                self.file
+            )
+        };
+        let expected = match self.want.get(block) {
+            None | Some(Value::Null) => 0,
+            Some(Value::Sequence(s)) => s.len(),
+            Some(Value::Mapping(m)) => m.len(),
+            Some(_) => return Err(unplaced()),
+        };
+        let mut found = vec![];
+        if let Some(at) = self.header(block) {
+            let mut col = None;
+            for i in at + 1..block_end(&self.lines, at, 0) {
+                let line = &self.lines[i].0;
+                if line.trim().is_empty() || is_comment(line) {
+                    continue;
+                }
+                if column(line) == *col.get_or_insert(column(line)) {
+                    found.push(i);
+                }
+            }
+        }
+        if found.len() == expected {
+            Ok(found)
+        } else {
+            Err(unplaced())
+        }
+    }
+
+    /// The lines of the item starting at `at`, with the comment lines directly above it.
+    fn span(&self, at: usize) -> (usize, usize) {
+        let col = column(&self.lines[at].0);
+        let mut from = at;
+        while from > 0
+            && is_comment(&self.lines[from - 1].0)
+            && column(&self.lines[from - 1].0) == col
+        {
+            from -= 1;
+        }
+        (from, block_end(&self.lines, at, col))
+    }
+
+    fn dedented(&self, at: usize, from: usize, end: usize) -> Vec<String> {
+        let col = column(&self.lines[at].0);
+        self.lines[from..end]
+            .iter()
+            .map(|(l, _)| l[col.min(column(l))..].to_string())
+            .collect()
+    }
+
+    /// Take the item starting at line `at` out of the file. `value` is what it parses to,
+    /// already out of `want`.
+    fn lift(&mut self, block: &str, at: usize, value: Value) -> Taken {
+        let (from, end) = self.span(at);
+        let lines = self.dedented(at, from, end);
+        self.edits.push(Edit {
+            file: self.file.clone(),
+            line: at + 1,
+            from: self.lines[at].0.trim().to_string(),
+            to: String::new(),
+        });
+        cut(&mut self.lines, from, end);
+        drop_if_empty(&mut self.lines, block);
+        Taken { lines, value }
+    }
+
+    /// The `i`th item of a list block, which stays where it is.
+    pub fn copy_item(&self, block: &str, i: usize) -> Result<Taken, String> {
+        let at = self.starts(block)?[i];
+        let (from, end) = self.span(at);
+        Ok(Taken {
+            lines: self.dedented(at, from, end),
+            value: self.items(block).get(i).cloned().unwrap_or_default(),
+        })
+    }
+
+    /// Take the `i`th item out of a list block.
+    ///
+    /// Taking several, take the last first: each edit is reported at the line it had.
+    pub fn take_item(&mut self, block: &str, i: usize) -> Result<Taken, String> {
+        let at = self.starts(block)?[i];
+        let value = match self.want.get_mut(block).and_then(Value::as_sequence_mut) {
+            Some(items) => items.remove(i),
+            None => Value::Null,
+        };
+        Ok(self.lift(block, at, value))
+    }
+
+    /// Take a key out of an instance's `properties:`. `None` where it holds none.
+    pub fn take_property(&mut self, key: &str) -> Result<Option<Taken>, String> {
+        if self.property(key).is_none() {
+            return Ok(None);
+        }
+        let at = self
+            .starts("properties")?
+            .into_iter()
+            .find(|i| key_of(self.lines[*i].0.trim_start()) == Some(key))
+            .ok_or_else(|| {
+                format!(
+                    "{}: holds `{key}`, written in a form this cannot edit — one key to a line, \
+                     please",
+                    self.file
+                )
+            })?;
+        let value = self
+            .want
+            .get_mut("properties")
+            .and_then(Value::as_mapping_mut)
+            .and_then(|m| m.shift_remove(key))
+            .unwrap_or(Value::Null);
+        Ok(Some(self.lift("properties", at, value)))
+    }
+
+    /// Add an item to the end of a list block, or a key to the end of a mapping block when
+    /// `key` is given. The block is written where the file has none.
+    pub fn insert(&mut self, block: &str, key: Option<&str>, item: &Taken) -> Result<(), String> {
+        let starts = self.starts(block)?;
+        let eol = file_eol(&self.lines);
+        let trailing = self.lines.last().is_none_or(|(_, e)| !e.is_empty());
+        let (at, col, apart) = match (starts.last(), self.header(block)) {
+            (Some(&last), _) => {
+                let col = column(&self.lines[last].0);
+                // A block that spaces its items out keeps doing so.
+                let apart = starts.len() > 1 && self.blank_above(last);
+                (block_end(&self.lines, last, col), col, apart)
+            }
+            (None, Some(header)) => {
+                self.open(header, block)?;
+                (block_end(&self.lines, header, 0), 2, false)
+            }
+            (None, None) => (self.write_header(block, eol), 2, false),
+        };
+        let pad = " ".repeat(col);
+        let mut added: Vec<(String, &'static str)> = vec![];
+        if apart {
+            added.push((String::new(), eol));
+        }
+        added.extend(item.lines.iter().map(|l| match l.is_empty() {
+            true => (String::new(), eol),
+            false => (format!("{pad}{l}"), eol),
+        }));
+        let own = item.lines.iter().position(|l| !is_comment(l)).unwrap_or(0);
+        self.edits.push(Edit {
+            file: self.file.clone(),
+            line: at + usize::from(apart) + own + 1,
+            from: String::new(),
+            to: item.lines.get(own).cloned().unwrap_or_default(),
+        });
+        self.lines.splice(at..at, added);
+        settle_ends(&mut self.lines, eol, trailing);
+
+        let empty = |v: Option<&Value>| match v {
+            Some(Value::Sequence(s)) => s.is_empty(),
+            Some(Value::Mapping(m)) => m.is_empty(),
+            _ => true,
+        };
+        if empty(self.want.get(block)) {
+            let fresh = match key {
+                Some(_) => Value::Mapping(Mapping::new()),
+                None => Value::Sequence(vec![]),
+            };
+            self.want.insert(block.into(), fresh);
+        }
+        match (key, self.want.get_mut(block)) {
+            (Some(key), Some(Value::Mapping(m))) => {
+                m.insert(key.into(), item.value.clone());
+            }
+            (None, Some(Value::Sequence(s))) => s.push(item.value.clone()),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Whether a blank line stands above the item at `at` and its comments.
+    fn blank_above(&self, at: usize) -> bool {
+        self.lines[..at]
+            .iter()
+            .rev()
+            .find(|(l, _)| !is_comment(l))
+            .is_some_and(|(l, _)| l.trim().is_empty())
+    }
+
+    /// Make an empty block's header open one: `links: []` becomes `links:`.
+    fn open(&mut self, header: usize, block: &str) -> Result<(), String> {
+        let line = &self.lines[header].0;
+        if opens_block(line, block) {
+            return Ok(());
+        }
+        let Some((key, rest)) = line.split_once(':') else {
+            return Err(format!("{}: `{block}:` could not be read", self.file));
+        };
+        let rest = rest.trim();
+        let after = ["[]", "{}", "null", "~"]
+            .iter()
+            .find_map(|e| rest.strip_prefix(e))
+            .ok_or_else(|| {
+                format!(
+                    "{}: `{block}:` is written in a form this cannot edit — write it in block style",
+                    self.file
+                )
+            })?;
+        self.lines[header].0 = format!("{key}:{after}");
+        Ok(())
+    }
+
+    /// Write `block:` where the file has none, and give the line its first item goes on.
+    ///
+    /// `properties:` goes above `links:` or `edges:`, which is where every scaffold has it; the
+    /// other two go last.
+    fn write_header(&mut self, block: &str, eol: &'static str) -> usize {
+        let spaced = self
+            .lines
+            .windows(2)
+            .any(|w| w[0].0.trim().is_empty() && column(&w[1].0) == 0 && key_of(&w[1].0).is_some());
+        let mut at = self.lines.len();
+        while at > 0 && self.lines[at - 1].0.trim().is_empty() {
+            at -= 1;
+        }
+        if block == "properties" {
+            if let Some(next) = self.header("links").or_else(|| self.header("edges")) {
+                at = next;
+                while at > 0 && is_comment(&self.lines[at - 1].0) {
+                    at -= 1;
+                }
+                if spaced {
+                    self.lines.insert(at, (String::new(), eol));
+                }
+                self.lines.insert(at, (format!("{block}:"), eol));
+                return at + 1;
+            }
+        }
+        // The line above may be the file's last, with no ending of its own.
+        if let Some((_, e)) = at.checked_sub(1).and_then(|i| self.lines.get_mut(i)) {
+            if e.is_empty() {
+                *e = eol;
+            }
+        }
+        if spaced {
+            self.lines.insert(at, (String::new(), eol));
+            at += 1;
+        }
+        self.lines.insert(at, (format!("{block}:"), eol));
+        at + 1
+    }
+
+    /// Give one field of the `i`th item of a list block another value, in place.
+    pub fn set(&mut self, block: &str, i: usize, field: &str, to: &str) -> Result<(), String> {
+        let start = self.starts(block)?[i];
+        let end = block_end(&self.lines, start, column(&self.lines[start].0));
+        let found = (start..end).find_map(|n| {
+            let (from, till, value) = field_on(&self.lines[n].0, field, n == start)?;
+            Some((n, from, till, value))
+        });
+        let Some((n, from, till, value)) = found else {
+            return Err(format!(
+                "{}:{}: `{field}` is written in a form this cannot edit",
+                self.file,
+                start + 1
+            ));
+        };
+        self.lines[n].0.replace_range(from..till, to);
+        self.edits.push(Edit {
+            file: self.file.clone(),
+            line: n + 1,
+            from: value,
+            to: to.to_string(),
+        });
+        if let Some(item) = self
+            .want
+            .get_mut(block)
+            .and_then(Value::as_sequence_mut)
+            .and_then(|s| s.get_mut(i))
+            .and_then(Value::as_mapping_mut)
+        {
+            item.insert(field.into(), to.into());
+        }
+        Ok(())
+    }
+}
+
+/// `field:` on a line of a list item, as [`super::rename::value_on`] reads it.
+fn field_on(line: &str, field: &str, first: bool) -> Option<(usize, usize, String)> {
+    let body = line.trim_start();
+    let key = match first {
+        true => body.strip_prefix('-')?.trim_start(),
+        false => body,
+    };
+    if key_of(key) != Some(field) {
+        return None;
+    }
+    super::rename::value_on(line, field)
+}
+
+impl Taken {
+    /// Give a link another `target:`, in its lines and in its value.
+    pub fn retarget(&mut self, to: &str) -> bool {
+        let start = self.lines.iter().position(|l| !is_comment(l)).unwrap_or(0);
+        for (n, line) in self.lines.iter_mut().enumerate().skip(start) {
+            if let Some((from, till, _)) = field_on(line, "target", n == start) {
+                line.replace_range(from..till, to);
+                if let Some(m) = self.value.as_mapping_mut() {
+                    m.insert("target".into(), to.into());
+                }
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Every file a restructuring reads, by path, and what it does to each.
+#[derive(Default)]
+pub(super) struct Docs(BTreeMap<String, Doc>);
+
+impl Docs {
+    /// Read a file, or block the plan. Returns the key it is held under.
+    pub fn read(&mut self, root: &Path, path: &Path, report: &mut MigrateReport) -> Option<String> {
+        let file = rel(root, path);
+        if !self.0.contains_key(&file) {
+            match Doc::read(root, path) {
+                Ok(doc) => {
+                    self.0.insert(file.clone(), doc);
+                }
+                Err(why) => {
+                    report.blocked.push(why);
+                    return None;
+                }
+            }
+        }
+        Some(file)
+    }
+
+    pub fn get(&self, file: &str) -> Option<&Doc> {
+        self.0.get(file)
+    }
+
+    /// Run one step against a held file. A step that cannot be made blocks the plan.
+    pub fn edit<T>(
+        &mut self,
+        file: &str,
+        report: &mut MigrateReport,
+        step: impl FnOnce(&mut Doc) -> Result<T, String>,
+    ) -> Option<T> {
+        match step(self.0.get_mut(file)?) {
+            Ok(done) => Some(done),
+            Err(why) => {
+                if !report.blocked.contains(&why) {
+                    report.blocked.push(why);
+                }
+                None
+            }
+        }
+    }
+
+    /// Plan every file that changed, once its new text reads as what was meant.
+    pub fn finish(self, report: &mut MigrateReport) {
+        for doc in self.0.into_values() {
+            let now = join_lines(&doc.lines);
+            if doc.edits.is_empty() {
+                continue;
+            }
+            let reads = yidam_core::yaml::from_str::<Value>(&now).ok();
+            let same = match reads {
+                Some(Value::Mapping(got)) => settled(got) == settled(doc.want),
+                _ => false,
+            };
+            if !same {
+                report.blocked.push(format!(
+                    "{}: this edit would change something else in the file, so it is left alone — \
+                     rewrite the blocks it touches in block style and try again",
+                    doc.file
+                ));
+                continue;
+            }
+            report.edits.extend(doc.edits);
+            report.changes.push(FileChange {
+                file: doc.file,
+                was: Some(doc.was),
+                now: Some(now),
+            });
+        }
+    }
+}
+
+/// A document without its empty blocks: `links: []`, `links:` and no `links:` are one thing.
+fn settled(mut doc: Mapping) -> Mapping {
+    for block in BLOCKS {
+        let empty = match doc.get(block) {
+            Some(Value::Null) => true,
+            Some(Value::Sequence(s)) => s.is_empty(),
+            Some(Value::Mapping(m)) => m.is_empty(),
+            _ => false,
+        };
+        if empty {
+            doc.shift_remove(block);
+        }
+    }
+    doc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc(text: &str) -> Doc {
+        let Ok(Value::Mapping(want)) = yidam_core::yaml::from_str::<Value>(text) else {
+            panic!("the fixture does not parse");
+        };
+        Doc {
+            file: "f.yml".into(),
+            was: text.into(),
+            lines: split_lines(text),
+            want,
+            edits: vec![],
+        }
+    }
+
+    fn text(d: &Doc) -> String {
+        let now = join_lines(&d.lines);
+        let Ok(Value::Mapping(got)) = yidam_core::yaml::from_str::<Value>(&now) else {
+            panic!("does not parse:\n{now}");
+        };
+        assert_eq!(settled(got), settled(d.want.clone()), "{now}");
+        now
+    }
+
+    #[test]
+    fn an_item_moves_with_its_comments_and_takes_the_other_blocks_column() {
+        let mut a = doc("links:\n    # why\n    - target: x\n      note: |\n        two\n\n        lines\n    - target: y\n");
+        let taken = a.take_item("links", 0).unwrap();
+        assert_eq!(text(&a), "links:\n    - target: y\n");
+        for (into, want) in [
+            (
+                "class: c\nlinks:\n- target: z\n",
+                "class: c\nlinks:\n- target: z\n# why\n- target: x\n  note: |\n    two\n\n    lines\n",
+            ),
+            (
+                "class: c\nlinks: [] # none\n",
+                "class: c\nlinks: # none\n  # why\n  - target: x\n    note: |\n      two\n\n      lines\n",
+            ),
+            (
+                "class: c",
+                "class: c\nlinks:\n  # why\n  - target: x\n    note: |\n      two\n\n      lines",
+            ),
+            (
+                "class: c\r\n\r\nlabel: d\r\n",
+                "class: c\r\n\r\nlabel: d\r\n\r\nlinks:\r\n  # why\r\n  - target: x\r\n    note: |\r\n      two\r\n\r\n      lines\r\n",
+            ),
+        ] {
+            let mut b = doc(into);
+            b.insert("links", None, &taken).unwrap();
+            assert_eq!(text(&b), want);
+        }
+    }
+
+    #[test]
+    fn a_property_goes_above_the_links_where_there_is_no_block_for_it() {
+        let mut a = doc("properties:\n  k: 1.50 # dimensionless\nlinks:\n  - target: x\n");
+        let taken = a.take_property("k").unwrap().unwrap();
+        assert_eq!(text(&a), "links:\n  - target: x\n");
+        assert_eq!(a.take_property("k"), Ok(None));
+        a.insert("properties", Some("k"), &taken).unwrap();
+        assert_eq!(
+            text(&a),
+            "properties:\n  k: 1.50 # dimensionless\nlinks:\n  - target: x\n"
+        );
+    }
+
+    #[test]
+    fn a_block_in_flow_style_is_refused_and_not_guessed_at() {
+        let mut a = doc("links: [{target: x}]\nproperties: {k: 1}\n");
+        assert!(a.take_item("links", 0).is_err());
+        assert!(a.take_property("k").is_err());
+        let one = Taken {
+            lines: vec!["- target: y".into()],
+            value: yidam_core::yaml::from_str("target: y").unwrap(),
+        };
+        assert!(a.insert("links", None, &one).is_err());
+    }
+
+    #[test]
+    fn a_target_is_respelled_wherever_the_item_writes_it() {
+        let mut a = doc("links:\n  - relationship: r\n    target: '../a/x.yml' # here\n");
+        let mut taken = a.take_item("links", 0).unwrap();
+        assert!(taken.retarget("x.yml"));
+        assert_eq!(
+            taken.value.get("target").and_then(Value::as_str),
+            Some("x.yml")
+        );
+        let mut b = doc("class: c\nlinks:\n");
+        b.insert("links", None, &taken).unwrap();
+        text(&b);
+        b.set("links", 0, "target", "y.yml").unwrap();
+        assert!(text(&b).contains("y.yml"));
+    }
+}

@@ -551,12 +551,12 @@ Exit **2** is not available and must not be borrowed. `run` exits 2 at three sit
 *before* `match command`, so no command body can produce it:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:653-668`](../../yidam/cli/src/main.rs#L653-L668): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:655-670`](../../yidam/cli/src/main.rs#L655-L670): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:670`](../../yidam/cli/src/main.rs#L670): *"Err(e) => e.exit()"*);
+  ([`main.rs:672`](../../yidam/cli/src/main.rs#L672): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:679-684`](../../yidam/cli/src/main.rs#L679-L684): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:681-686`](../../yidam/cli/src/main.rs#L681-L686): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
@@ -569,7 +569,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. It
 carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L633): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L635): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. The exit code did not move; the call to `exit` did.
 
@@ -790,6 +790,11 @@ Two rules for that reconstruction:
    written out (`concept -refines-> concept -refines-> concept`), which is honest about its
    bound. See the open question — #264's measurement showed the two arms converging by depth 3
    on a small corpus, and an unbounded closure is exactly where the distinction stops existing.
+   **Kept for a relationship declared `acyclic:`** (#2384). That declaration does settle the
+   bound, and the refusal stands for other reasons, which
+   [RFC-0089's amendment](0089-an-edge-declares-it-never-loops.md#amendment--an-order-is-read-from-its-ends-and-not-listed-2026-12-22)
+   gives. The two ends of such an order need no closure: `unit[#requires=0]` and
+   `section[#^amends=0]` are degree filters.
 6. **No writes**, ever. Read-only.
 7. **No dependency corpora**, including through the anchor. Traversing across a package
    boundary is E3 (#251). The report carries `"scope": "local"` and, per the anchor rule above,

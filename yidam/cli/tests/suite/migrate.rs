@@ -14,12 +14,12 @@ use crate::common;
 
 use common::{repo_root, tracked_under};
 
-struct Corpus {
+pub(crate) struct Corpus {
     dir: tempfile::TempDir,
 }
 
 impl Corpus {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = repo_root();
         let dir = tempfile::tempdir().unwrap();
         let prefix = "examples/streamflow/";
@@ -48,15 +48,15 @@ impl Corpus {
         me
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         self.dir.path()
     }
 
-    fn git(&self, args: &[&str]) {
+    pub(crate) fn git(&self, args: &[&str]) {
         common::git::git(self.path(), args);
     }
 
-    fn run(&self, args: &[&str]) -> (bool, String) {
+    pub(crate) fn run(&self, args: &[&str]) -> (bool, String) {
         let out = yidam()
             .current_dir(self.path())
             .args(args)
@@ -69,17 +69,17 @@ impl Corpus {
 
     /// `lint` empty at every severity **and** `graph-check` clean — the standard the
     /// example corpus is held to elsewhere, applied to the corpus a migration produced.
-    fn gate_is_clean(&self) -> bool {
+    pub(crate) fn gate_is_clean(&self) -> bool {
         let (_, lint) = self.run(&["lint", "--warn"]);
         let (graph_ok, _) = self.run(&["graph-check"]);
         lint.contains("0 finding(s)") && graph_ok
     }
 
-    fn read(&self, rel: &str) -> String {
+    pub(crate) fn read(&self, rel: &str) -> String {
         std::fs::read_to_string(self.path().join(rel)).unwrap_or_default()
     }
 
-    fn dirty(&self) -> bool {
+    pub(crate) fn dirty(&self) -> bool {
         !common::git::out(self.path(), &["status", "--porcelain"]).is_empty()
     }
 }

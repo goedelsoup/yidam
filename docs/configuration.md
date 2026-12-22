@@ -1346,6 +1346,8 @@ may both mean "taken first". When both write `acyclic: prerequisite`, a loop thr
 one `edge-cycle` finding, and it names both. A group name is kebab-case. `true` is a group of
 one, so two relationships that each say `true` are still walked apart. A relationship and its
 inverse loop by construction, so never put the two in one group. See the amendment to RFC-0089.
+To ask which node comes first or last, see
+[Counting links](cli-reference.md#counting-links).
 
 **Both are read back as written.** `yidam graph --format json` gives each class a `metrics`
 list and each edge its `cardinality`. A metric is listed when it has a name, valid or not. It
@@ -1407,6 +1409,7 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 | `HF_ENDPOINT`, `HF_TOKEN` | string | — | unset | the model download | Read by fastembed, not by `yidam`: a mirror, and a token for a gated model |
 | `ORT_DYLIB_PATH` | path | `libonnxruntime.dylib` | unset | embedding, on an Intel Mac build | The ONNX Runtime library to load. Unset leaves the search to the system loader |
 | `GIT_INDEX_FILE` | path | — | unset | the staged gates, under a git hook | The index git exported to the hook. A relative path is taken against the top level |
+| `CLAUDE_PROJECT_DIR` | path | — | unset | `hook` | The project Claude Code runs a hook for. The hook reads it after its working directory |
 | `GIT_SSH_COMMAND`, `GIT_SSH` | string | — | unset | `due` | The ssh `due` probes a remote with. It adds batch-mode flags to the first, and leaves a `GIT_SSH` wrapper alone |
 
 ### Credentials

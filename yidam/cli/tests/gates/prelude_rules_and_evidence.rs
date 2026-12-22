@@ -357,20 +357,28 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// **Raised by 20 on the node and class occasions of both routes, when `yidam lint` warned on
 /// an edge key outside the edge shape (#2440).** The delta is **20 words in `GRAPH.md`**: the
 /// `edge-key-undeclared` row of the class-contract table. Each of the four moved by the same 20.
+///
+/// **Raised by 37 on the node and class occasions of both routes, when `yidam migrate` gained
+/// `promote` and `--decision` (#2133, RFC-0093).** The delta is **37 words in `GRAPH.md`**: the
+/// `promote` row of the migrate table, and the sentence saying which decision record a class
+/// change names. Each of the four moved by the same 37.
+///
+/// **Raised by 32 on the same four, when it gained `move-property` and `move-edge`** (#2133). The
+/// delta is the one row of that table naming both.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_674),
+    ("AGENTS.md", "Before you write or revise a node", 7_743),
     ("AGENTS.md", "Before you run a phase", 4_927),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_976,
     ),
-    ("AGENTS.md", "Before you change a class", 5_892),
+    ("AGENTS.md", "Before you change a class", 5_961),
     ("AGENTS.md", "Before you retrieve", 3_316),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_453,
+        8_522,
     ),
     ("sadhana/root/AGENTS.md", "Before you run a phase", 5_706),
     (
@@ -378,7 +386,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_755,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_671),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_740),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_095),
 ];
 
@@ -741,7 +749,14 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **24 words in `directories.md`**: the sentence in the `.yidam/intersections/` section saying
 /// a file with `[template]` and `[[seats]]` is a collation, read by `intersect collate`. The
 /// section is on no read route, so only this ceiling moves. 22,238 + 24 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 22_262;
+///
+/// **Raised to 22,299 when `yidam migrate` gained `promote` and `--decision` (#2133).** The
+/// delta is **37 words in `GRAPH.md`**, the same 37 the node and class routes moved by.
+/// 22,262 + 37 is this figure exactly.
+///
+/// **Raised to 22,331 when it gained `move-property` and `move-edge` (#2133).** The delta is **32
+/// words in `GRAPH.md`**, one table row. 22,299 + 32 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_331;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

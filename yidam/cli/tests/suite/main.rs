@@ -23,6 +23,7 @@
 mod common;
 
 mod absolute_root_dotdot;
+mod acyclic_ends;
 mod apt_install;
 mod asks;
 mod backslash_link_target;
@@ -97,6 +98,8 @@ mod mcp_profile;
 mod mcp_serve;
 mod mcpb_bundle;
 mod migrate;
+mod migrate_move;
+mod migrate_restructure;
 mod near_copies;
 mod node_id_spellings;
 mod notes_import;

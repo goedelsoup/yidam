@@ -224,6 +224,14 @@ scaffold installs it, and `yidam migrate scaffold` adds it to an older repositor
 **A hook never fails the session.** It exits zero on every path. Outside a corpus, or on any
 failure, it prints nothing.
 
+**The root comes from the working directory first.** `--root` and `YIDAM_ROOT` win, then the
+directory the hook runs in, then `CLAUDE_PROJECT_DIR`, then the `cwd` in the event. The output is
+Claude Code's, and it is the only one: no other agent's hook protocol is pinned yet.
+
+`yidam migrate scaffold --entry gemini` adds a `GEMINI.md` that imports `AGENTS.md`, and
+`--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`. Neither is written unless
+asked for, and an existing file is left for you to merge by hand.
+
 **A quiet turn costs one `git status`.** The round records a fingerprint of the checkout. A stop
 that matches it reads nothing else.
 
@@ -773,6 +781,21 @@ number. It is checked as the hop it counts, so a relationship the class may not 
 `unlicensed-hop`. `retrieve --where` refuses a count, because it filters nodes without their
 links.
 
+A count of zero finds the ends of a relationship declared `acyclic:`:
+
+```sh
+# the units that can be taken first: they require nothing
+yidam query 'unit[#requires=0]'
+
+# the wording in force: nothing amends it
+yidam query 'section[#^amends=0]'
+```
+
+Every node that ties is returned. A node inside a loop has no zero count, so it is missing.
+`edge-cycle` is the lint check that names it. No command lists the whole order between the two
+ends. [RFC-0089](rfcs/0089-an-edge-declares-it-never-loops.md) says why, and gives a one-line
+sort over `yidam graph --format json`.
+
 | Flag | Applies to | Effect |
 |---|---|---|
 | `--select` | `query`, `estimate` | Fields to project: `node`, `class`, `label`, `description`, `body`, `properties.<name>` |
@@ -798,6 +821,9 @@ record of what they touched.
 | `retype` | Change a declared property's type; requotes an instance value where only the quoting differs, refuses the rest |
 | `value` | Rename one value of a declared `values:` set, on the declaration and on every instance holding it |
 | `edge` | Point a declared relationship at a different class, at both ends |
+| `promote` | Turn each entry of a list property into a node of its own class, linked back to its owner |
+| `move-property` | Move a property's declaration and its values to another class |
+| `move-edge` | Move a relationship's declaration and its links to another class |
 | `references` | Lift every reference written inside an evidence tag into the node's `references:` field |
 | `findings` | Lift every paragraph an earlier `propose` spliced into prose into a `yidam:` record |
 | `routes` | Put the `yidam routes` block into `AGENTS.md`, in place of its whole-file reading list |
@@ -817,6 +843,53 @@ is reported and blocks. Widening the set or fixing the value is the author's cal
 rewrites the item on the declaration and the value on every instance holding it, in one event.
 The quoting follows what was written. A value outside the set is refused. So is a rename onto a
 value the set already holds, which would merge two.
+
+`promote` is for a list that has outgrown its node. Each entry becomes a node, and the list goes
+from every instance and from the class:
+
+```sh
+yidam migrate --dry-run promote model parameters parameter --name-from symbol --cites source
+```
+
+| Option | Does |
+|---|---|
+| `--name-from <key>` | Makes each filename from this key of the entry. The default is `name` |
+| `--cites <key>` | Reads this key as a catalog entry, and writes a `cites` link instead of a property |
+| `--map <key>=<property>` | Renames a key on the way |
+| `--also <class>` | Promotes the same list from a second class |
+| `--link <relationship>` | Names the link back to the owner. The default is `<to>-of` |
+
+Values keep the bytes they were written with. A class that does not exist is drafted from the
+entries. A class that does exist holds the entries to what it declares.
+
+**An entry with nothing to be named by is refused.** So are two entries that would share a
+filename. The report gives the line of each. A `required` property no entry supplies is reported
+and left to you.
+
+`move-property` and `move-edge` are for something declared on the wrong class. The declaration
+moves. Each value or link then goes to the instance of the new class its owner is linked with:
+
+```sh
+yidam migrate --dry-run move-property scene lineage band --assign birmingham=napalm-death
+yidam migrate --dry-run move-edge recording "covers material by" session
+```
+
+| Option | Does |
+|---|---|
+| `--via <relationship>` | Follows only this relationship when looking for the linked instance |
+| `--assign <from>=<to>` | Names the instance one value or link moves to. Repeat it for each |
+| `--keep` | `move-property` only. Leaves the declaration, and any value with no single destination, on the class it came from |
+
+**A value linked with no instance of the new class, or with several, is refused** until
+`--assign` names one. So are two different values that would land on one instance. A link's target
+is respelled for its new file, and the declaration at the other end follows. An edge declared
+`direction: in` is refused, and the report names the class that authors it.
+
+**A class change names its decision.** Every subcommand from `class` to `move-edge` in the
+table writes a migration record that names a decision record. Pass `--decision <id>` before the
+subcommand to name one you have written. Without it, one is drafted in `.yidam/decisions/`, and its
+rationale is marked `[open]` for you to write. [RFC-0093](rfcs/0093-a-restructuring-is-one-command.md)
+has the argument.
 
 `references`, `findings`, `locations`, `pins` and `used-by` migrate data rather than the ontology over it.
 

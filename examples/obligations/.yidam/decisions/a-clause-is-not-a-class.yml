@@ -1,0 +1,21 @@
+id: a-clause-is-not-a-class
+summary: A clause is words in a signed document; the catalog holds the document and the obligation quotes it, so there is no clause class.
+context: |
+  The genesis dialogue proposed `clause` as a class between an agreement and an obligation:
+  an agreement has clauses, a clause creates an obligation. That is how the documents are laid
+  out, and a reader of a lease thinks in clauses.
+decision: |
+  No `clause` class. The obligation carries the clause as a `quotation` property, `of:` the
+  catalog entry for the signed document.
+rationale: |
+  A clause node would hold the clause's words as text, and the same words are already in the
+  catalog's artifact. The node would be a second copy with nothing to say it is a copy. The
+  day someone retypes a number in it, the register says one thing and the contract says
+  another, and nothing in the corpus can tell them apart.
+
+  A quotation is checked against the artifact's bytes. If the words are not in the signed
+  document, `quotation-span-drift` says so, and it is an error. That is the check a clause
+  node could not have, and it is the reason to keep the words in one place.
+
+  What the register loses is a clause's number as an object to link to. The obligation keeps
+  the number in the words it quotes, and nothing in the questions this corpus asks needs more.

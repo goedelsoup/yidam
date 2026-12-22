@@ -1,0 +1,27 @@
+# The order this corpus was written in. The mechanism is described in
+# `examples/incidents/history.toml`; this one only has to say why it ships a history at all.
+#
+# The walkthrough retypes a clause and links an obligation to two agreements, and each of those
+# is a change to the working tree after a clean commit. A corpus that arrived as one genesis
+# commit would have nothing for `git diff` to show the change against.
+
+[[commit]]
+message = "genesis: obligations — the register of what is owed"
+date = "2026-11-02T09:00:00+00:00"
+paths = ["README.md", ".yidam/corpus/party.ont.yml", ".yidam/corpus/agreement.ont.yml",
+         ".yidam/corpus/obligation.ont.yml", ".yidam/config.toml", ".yidam/decisions"]
+
+[[commit]]
+message = "extract: the four signed agreements and their parties"
+date = "2026-11-02T14:30:00+00:00"
+paths = [".yidam/catalog", "vault", ".yidam/corpus/party", ".yidam/corpus/agreement"]
+
+[[commit]]
+message = "extract: the six dated duties and the clauses that create them"
+date = "2026-11-03T10:15:00+00:00"
+paths = [".yidam/corpus/obligation"]
+
+[[commit]]
+message = "decide: what an obligation is not, and how to add one"
+date = "2026-11-04T11:00:00+00:00"
+paths = [".yidam/skills"]

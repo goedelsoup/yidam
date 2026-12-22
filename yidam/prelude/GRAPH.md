@@ -533,6 +533,8 @@ declare, and what the class declares and no instance uses.
 | `migrate retype <class> <prop> <type>` | the declaration, plus any instance value it can requote — and **refuses** the rest |
 | `migrate value <class> <prop> <from> <to>` | one item of the declaration's `values:` list, and the value on every instance holding it |
 | `migrate edge <class> <rel> <target>` | the declaration at both ends, plus a report of the instances now in violation |
+| `migrate promote <class> <prop> <new>` | each entry of a list property becomes a `<new>` node linked to its owner, and the list goes |
+| `migrate move-property <class> <prop> <to>`, `migrate move-edge <class> <rel> <to>` | the declaration moves to `<to>`, and each value or link to the `<to>` instance its owner is linked with |
 
 `--dry-run` prints the plan and writes nothing.
 
@@ -548,7 +550,7 @@ it does not repoint them. [why](GRAPH.evidence.md#changing-a-class)
 Each applied migration writes a record to `.yidam/migrations/` naming the operation, the files
 it rewrote, and any violations it left behind. That is the *mechanical* half of the event. The
 **argument** — why the class was wrong — belongs in `.yidam/decisions/`, and the two are meant
-to be read together.
+to be read together. `--decision <id>` names it; otherwise one is drafted, its rationale `[open]`.
 
 ## Residence time
 

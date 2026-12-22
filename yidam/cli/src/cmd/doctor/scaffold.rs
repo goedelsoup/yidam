@@ -110,6 +110,9 @@ pub(super) fn check_routes(root: &Path) -> Answer {
 /// installs once. Without markers `yidam-vendor-update` reaches neither, so a gate added
 /// upstream never reaches this repository's CI, and nothing else would say so.
 ///
+/// The hooks half is asked wherever `.claude/` exists, so a repository whose `.claude/` holds
+/// a `settings.json` and no `CLAUDE.md` gets the question too (#2232).
+///
 /// A `warn`, for the reason `routes` gives. A `CLAUDE.md` with none of the template's sections
 /// is the owner's whole, and asks for no region: `migrate scaffold` leaves it unmarked, and a
 /// finding it cannot resolve would be one to live with forever.
@@ -117,7 +120,10 @@ pub(super) fn check_scaffold(root: &Path) -> Answer {
     use super::super::migrate_scaffold as m;
     let ci = std::fs::read_to_string(root.join(m::CI)).ok();
     let claude = std::fs::read_to_string(root.join(m::CLAUDE)).ok();
-    if ci.is_none() && claude.is_none() {
+    // The harness is present when its directory is: an agent that works here reads `.claude/`,
+    // whether or not anyone wrote a `CLAUDE.md` into it (#2232).
+    let harness = root.join(m::HARNESS_DIR).is_dir();
+    if ci.is_none() && claude.is_none() && !harness {
         return Answer::skipped(format!(
             "no `{}` and no `{}`, so there is nothing a re-vendor could update",
             m::CI,
@@ -153,9 +159,10 @@ pub(super) fn check_scaffold(root: &Path) -> Answer {
         )
     };
     let mut offers = vec![regions];
-    // The hooks, asked of a repository an agent works in: one with a `CLAUDE.md`. Without
-    // them no session is handed where the loop stands, and nothing else would say so (#1444).
-    if claude.is_some() {
+    // The hooks, asked of a repository the harness works in: one with a `.claude/` directory,
+    // `CLAUDE.md` or none (#2232). Without them no session is handed where the loop stands, and
+    // nothing else would say so (#1444).
+    if harness {
         let installed = std::fs::read_to_string(root.join(m::SETTINGS))
             .is_ok_and(|t| m::settings_has_hooks(&t));
         offers.push(if installed {
