@@ -103,13 +103,16 @@ and the inherited mise tasks as editor tasks.
 
 ### Installing
 
-**On VSCodium, Cursor, Windsurf, Gitpod or code-server** — anything reading
-[Open VSX](https://open-vsx.org/extension/goedelsoup/yidam-vscode) — search for *yidam* in the
+**On VSCodium, Cursor, Windsurf, Antigravity IDE, Gitpod or code-server.** These read
+[Open VSX](https://open-vsx.org/extension/goedelsoup/yidam-vscode). Search for *yidam* in the
 extensions panel, or:
 
 ```sh
 codium --install-extension goedelsoup.yidam-vscode
 ```
+
+Google's documentation does not say which extension gallery Antigravity IDE reads. Users report
+that it reads Open VSX; we have not tried it. If the search finds nothing, install the `.vsix` below.
 
 **On VS Code itself**, download the `.vsix` from the
 [latest `editor/v*` release](https://github.com/goedelsoup/yidam/releases) and install it by
