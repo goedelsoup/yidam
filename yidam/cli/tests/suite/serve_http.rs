@@ -768,6 +768,13 @@ fn the_http_transport_refuses_a_non_corpus_before_it_binds() {
         stderr.contains("not a yidam repository"),
         "the refusal does not say what is wrong:\n{stderr}"
     );
+    // The same hint the stdio transport gives (#2230): this is the ordinary refusal, in a
+    // project the client was registered for and that is not a corpus.
+    assert!(
+        stderr.contains("stop starting the yidam server"),
+        "the refusal does not say how to stop being refused:\n{stderr}"
+    );
+    assert!(out.stdout.is_empty(), "the refusal wrote to stdout");
     assert!(
         !stderr.contains("http://"),
         "the server announced an address it should never have bound:\n{stderr}"
