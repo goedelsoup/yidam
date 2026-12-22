@@ -47,6 +47,102 @@ pub enum HookEvent {
     Stop,
 }
 
+/// The harness a hook speaks to: how its input is read and how an answer is worded for it.
+///
+/// The round logic — what a brief says, what moved, when to stay silent — is [`session_start`]
+/// and [`stop_message`], and knows no harness. Everything a harness decides lives here, so
+/// another one is one more variant and no change to the logic (#2231).
+///
+/// Claude Code is the only variant. Gemini CLI documents hooks of its own (`SessionStart`
+/// takes `hookSpecificOutput.additionalContext`, `AfterAgent` a `systemMessage`), but its
+/// reference gives no example output to pin a format against and says the CLI was replaced in
+/// June 2026, so no format is written from it. The loop itself is every agent's contract, hook
+/// or not (#2228).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Harness {
+    ClaudeCode,
+}
+
+impl Harness {
+    /// What a SessionStart hook prints for `brief`. Claude Code adds its stdout to the context.
+    fn session_start_output(self, brief: String) -> String {
+        match self {
+            Self::ClaudeCode => brief,
+        }
+    }
+
+    /// What a Stop hook prints for `message`, told to the person.
+    fn stop_output(self, message: &str) -> String {
+        match self {
+            Self::ClaudeCode => serde_json::json!({ "systemMessage": message }).to_string(),
+        }
+    }
+
+    /// Whether the harness is already continuing the conversation after an earlier stop hook.
+    fn continuing(self, input: &serde_json::Value) -> bool {
+        match self {
+            Self::ClaudeCode => {
+                input
+                    .get("stop_hook_active")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true)
+            }
+        }
+    }
+
+    /// Why the session began: `startup`, `resume`, `clear` or `compact`.
+    fn source(self, input: &serde_json::Value) -> Option<&str> {
+        match self {
+            Self::ClaudeCode => input.get("source").and_then(serde_json::Value::as_str),
+        }
+    }
+
+    /// The directory the harness reports the session is in.
+    fn cwd(self, input: &serde_json::Value) -> Option<std::path::PathBuf> {
+        match self {
+            Self::ClaudeCode => input
+                .get("cwd")
+                .and_then(serde_json::Value::as_str)
+                .map(Into::into),
+        }
+    }
+}
+
+/// The corpus root a hook runs for (#2231), from the first of these that names one:
+///
+/// 1. `--root`, then `YIDAM_ROOT`: what the person said.
+/// 2. The working directory, when it is inside a corpus. The scaffolded command `cd`s to the
+///    project first, and a harness that starts hooks in the project needs nothing more.
+/// 3. `$CLAUDE_PROJECT_DIR`, for a hook started elsewhere.
+/// 4. The `cwd` the harness's input reports.
+///
+/// Not a corpus by every route is `Err`, which the hook reads as silence.
+pub(crate) fn hook_root(
+    explicit: Option<&Path>,
+    input: &serde_json::Value,
+    env: &crate::env::Env,
+    harness: Harness,
+) -> anyhow::Result<std::path::PathBuf> {
+    if explicit.is_some() || env.path(&crate::env::ROOT).is_some() {
+        return crate::paths::resolve_root_in(explicit, env);
+    }
+    let first = crate::paths::resolve_root_in(None, env);
+    if first.is_ok() {
+        return first;
+    }
+    let others = [
+        env.named("CLAUDE_PROJECT_DIR")
+            .map(std::path::PathBuf::from),
+        harness.cwd(input),
+    ];
+    for dir in others.into_iter().flatten() {
+        if let Ok(root) = crate::paths::resolve_root_in(Some(&dir), env) {
+            return Ok(root);
+        }
+    }
+    first
+}
+
 /// Lines of the delta a stop shows before counting the rest. A `systemMessage` is read in
 /// passing; the full delta is `yidam cycle --since-last`.
 const STOP_LINES: usize = 5;
@@ -54,18 +150,13 @@ const STOP_LINES: usize = 5;
 /// `yidam hook <event>`. Always `Ok`: see the module's first rule.
 pub fn hook(root: Option<&Path>, event: HookEvent) -> anyhow::Result<()> {
     let input = read_input();
-    let Ok(root) = crate::paths::resolve_root(root) else {
+    let env = crate::env::Env::process();
+    let Ok(root) = hook_root(root, &input, &env, Harness::ClaudeCode) else {
         return Ok(());
     };
     let today = crate::dates::today_days();
     let out = match event {
-        HookEvent::SessionStart => session_start(
-            &root,
-            &input,
-            &crate::env::Env::process(),
-            today,
-            session::now_secs(),
-        ),
+        HookEvent::SessionStart => session_start(&root, &input, &env, today, session::now_secs()),
         HookEvent::Stop => stop(&root, &input, today),
     };
     if let Some(out) = out {
@@ -74,7 +165,7 @@ pub fn hook(root: Option<&Path>, event: HookEvent) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Claude Code's hook input, or `Null`. Never waits on a terminal: run by hand, there is no
+/// The harness's hook input, or `Null`. Never waits on a terminal: run by hand, there is no
 /// input coming.
 fn read_input() -> serde_json::Value {
     let stdin = std::io::stdin();
@@ -108,7 +199,7 @@ fn read_round(root: &Path, today: i64) -> Option<(super::cycle::CycleReport, Rou
 
 /// The brief, the round recorded and the session's ledger opened. `None` outside a corpus.
 ///
-/// Claude Code's `source` says whether the session goes on: after a `compact` or a `resume`
+/// The harness's `source` says whether the session goes on: after a `compact` or a `resume`
 /// the ledger is kept, so the brief says what the run has spent as well as what it may.
 pub(crate) fn session_start(
     root: &Path,
@@ -118,7 +209,7 @@ pub(crate) fn session_start(
     now_secs: u64,
 ) -> Option<String> {
     let (mut report, now) = read_round(root, today)?;
-    let source = input.get("source").and_then(serde_json::Value::as_str);
+    let source = Harness::ClaudeCode.source(input);
     let ledger = session::begin(root, env, now_secs, source);
     match round::load(root, now.branch.as_deref()) {
         Ok(Some(last)) => report.since_last = Some(SinceLast::between(&last, &now)),
@@ -127,24 +218,27 @@ pub(crate) fn session_start(
     }
     // A record that cannot be written costs the next stop its comparison, not this brief.
     let _ = round::store(root, &now);
-    Some(render_brief(
+    Some(Harness::ClaudeCode.session_start_output(render_brief(
         &report,
         &now,
         BRIEF_BUDGET,
         &ledger.brief_lines(now_secs),
-    ))
+    )))
 }
 
-/// The `systemMessage` for what moved this turn, and the round recorded. `None` when nothing
-/// moved, when there was no round to compare with, or when Claude Code is already continuing.
+/// What moved this turn, worded for the harness, and the round recorded. `None` when nothing
+/// moved, when there was no round to compare with, or when the harness is already continuing.
 pub(crate) fn stop(root: &Path, input: &serde_json::Value, today: i64) -> Option<String> {
-    if input
-        .get("stop_hook_active")
-        .and_then(serde_json::Value::as_bool)
-        == Some(true)
-    {
+    let harness = Harness::ClaudeCode;
+    if harness.continuing(input) {
         return None;
     }
+    stop_message(root, today).map(|m| harness.stop_output(&m))
+}
+
+/// The plain text of what moved since the last round, with the round recorded: the logic
+/// every harness shares.
+fn stop_message(root: &Path, today: i64) -> Option<String> {
     crate::paths::require_yidam_repo(root).ok()?;
     let branch = crate::cmd::propose::write::current_branch(root);
     let last = round::load(root, branch.as_deref()).ok().flatten();
@@ -186,7 +280,7 @@ pub(crate) fn stop(root: &Path, input: &serde_json::Value, today: i64) -> Option
             report.blocked.len()
         );
     }
-    Some(serde_json::json!({ "systemMessage": msg }).to_string())
+    Some(msg)
 }
 
 /// `yidam hook`'s arguments (#1629).
