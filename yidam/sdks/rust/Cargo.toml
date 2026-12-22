@@ -58,7 +58,7 @@ serde_json = "1"
 # its own; `src/yaml/convert.rs` converts to and from the owned one. Pinned exactly because the
 # option set in `src/yaml/backend.rs` was measured against this release (2.1.0 is yanked, and
 # 3.0.0 was a release candidate), and a minor release of a parser can move a scalar.
-serde-saphyr = "=2.2.0"
+serde-saphyr = "=3.1.0"
 # What the owned tree is built from: an insertion-ordered map for `Mapping`, and the integer
 # and float formatters `Number` prints with.
 indexmap = "2"
