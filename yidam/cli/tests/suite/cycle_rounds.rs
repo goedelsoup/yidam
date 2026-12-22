@@ -171,3 +171,68 @@ fn a_hook_reads_the_corpus_its_root_names() {
     assert!(root.join(".yidam/loop/main.json").exists());
     assert!(!elsewhere.path().join(".yidam").exists());
 }
+
+/// `yidam hook <args>` from `dir` with `stdin` on its input; its stdout. Always exit 0.
+fn hook(dir: &Path, args: &[&str], stdin: &str) -> String {
+    use std::io::Write as _;
+    let mut child = crate::common::yidam()
+        .arg("hook")
+        .args(args)
+        .current_dir(dir)
+        .env_remove("CLAUDE_PROJECT_DIR")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    pipe.write_all(stdin.as_bytes()).unwrap();
+    drop(pipe);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "hook {args:?} on {stdin}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// Each harness gets its own format from the binary, malformed input included (#2231). An
+/// Antigravity hook runs beside its `hooks.json`, so it is started somewhere else here.
+#[test]
+fn a_hook_answers_each_harness_in_its_own_format() {
+    let tmp = repo();
+    let root = tmp.path();
+    let elsewhere = tempfile::TempDir::new().unwrap();
+    let away = elsewhere.path();
+    let input = |event: &str| {
+        serde_json::json!({
+            "conversationId": "a", "workspacePaths": [root], "cwd": "", "hookEventName": event,
+        })
+        .to_string()
+    };
+    let brief = |out: &str| {
+        let v: Value = serde_json::from_str(out).unwrap();
+        let step = &v["injectSteps"][0]["systemMessage"]["systemMessage"];
+        step.as_str().unwrap_or_default().to_string()
+    };
+    let ag = ["--harness", "antigravity"];
+
+    // Named by the flag, and recognised from the input without it.
+    for flag in [&ag[..], &[]] {
+        let args = [&["session-start"], flag].concat();
+        let out = hook(away, &args, &input("SessionStart"));
+        assert!(brief(&out).starts_with("yidam cycle --brief"), "{out}");
+        let args = [&["stop"], flag].concat();
+        assert_eq!(hook(away, &args, &input("Stop")), "{}\n");
+    }
+
+    for broken in ["", "{", "[]", "null", "\"x\"", "{\"cwd\":3}"] {
+        // Outside a corpus, each harness gets its own silence.
+        for event in ["session-start", "stop"] {
+            assert_eq!(hook(away, &[event], broken), "", "{event} on {broken}");
+            let args = [&[event], &ag[..]].concat();
+            assert_eq!(hook(away, &args, broken), "{}\n", "{event} on {broken}");
+        }
+        // Inside one, the brief still arrives, in the format of the harness that was named.
+        let out = hook(root, &["session-start"], broken);
+        assert!(out.starts_with("yidam cycle --brief"), "{broken}: {out}");
+        let out = hook(root, &["session-start", ag[0], ag[1]], broken);
+        assert!(brief(&out).starts_with("yidam cycle --brief"), "{out}");
+    }
+}

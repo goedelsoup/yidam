@@ -1,4 +1,4 @@
-//! `yidam hook`: the loop's two session hooks for Claude Code (#1444).
+//! `yidam hook`: the loop's two session hooks, for Claude Code (#1444) and Antigravity (#2231).
 //!
 //! #1443 gave `cycle` a memory, and a memory nobody consults is the state #1438 started from:
 //! the 2026-11-04 scan found 25 of 29 derived-repo sessions resuming after a compaction and,
@@ -18,11 +18,18 @@
 //! Every path exits zero, and every failure prints nothing: not a corpus, not bootstrapped,
 //! git refusing, a record unread. A hook that errors is a hook a person removes, and a hook
 //! removed is the state this exists to end. So the functions here return `Option`, and
-//! `None` is silence.
+//! `None` is silence. Where a harness wants an answer even then, [`Harness::silence`] is it.
 //!
 //! The Stop hook does not continue the conversation — no `decision: "block"`, no exit 2 —
 //! and it returns at once when Claude Code reports `stop_hook_active`: what moved is told to
 //! the person, and it is the next session's brief that tells the agent.
+//!
+//! # Antigravity gets the delta at the next session start
+//!
+//! Its `Stop` accepts `decision` and `reason` and nothing else, and shows `reason` only with
+//! `decision: "continue"`, which makes the model take another turn. So `stop` tells an
+//! Antigravity session nothing, and leaves the round record alone: the next `session-start`
+//! then reports everything that moved since the last one. Recording there would lose it.
 //!
 //! # Cheap when nothing moved
 //!
@@ -32,7 +39,7 @@
 
 use std::fmt::Write as _;
 use std::io::{IsTerminal as _, Read as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::cycle::round::{self, Round, SinceLast};
 use super::cycle::session;
@@ -41,45 +48,83 @@ use super::cycle::{read_cycle_with, render_brief, BRIEF_BUDGET};
 /// Which hook is firing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum HookEvent {
-    /// Claude Code's SessionStart: print the brief into the session's context.
+    /// The harness's SessionStart: put the brief into the session's context.
     SessionStart,
-    /// Claude Code's Stop: record the round and tell the person what moved.
+    /// The harness's Stop: record the round and tell the person what moved.
     Stop,
 }
 
 /// The harness a hook speaks to: how its input is read and how an answer is worded for it.
 ///
-/// The round logic — what a brief says, what moved, when to stay silent — is [`session_start`]
-/// and [`stop_message`], and knows no harness. Everything a harness decides lives here, so
-/// another one is one more variant and no change to the logic (#2231).
+/// The round logic — what a brief says, what moved — is [`session_start`] and
+/// [`stop_message`], and knows no harness. Everything a harness decides lives here (#2231).
 ///
-/// Claude Code is the only variant. Gemini CLI documents hooks of its own (`SessionStart`
-/// takes `hookSpecificOutput.additionalContext`, `AfterAgent` a `systemMessage`), but its
-/// reference gives no example output to pin a format against and says the CLI was replaced in
-/// June 2026, so no format is written from it. The loop itself is every agent's contract, hook
-/// or not (#2228).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Antigravity's format is its native `hooks.json` one, read from
+/// <https://antigravity.google/docs/hooks.md> on 2026-12-22 and checked against the hooks guide
+/// bundled with Antigravity 2.42.0. It parses a hook's stdout strictly: one key it does not
+/// know and the whole answer is dropped.
+///
+/// Gemini CLI documents hooks of its own, but its reference gives no example output to pin a
+/// format against and says the CLI was replaced in June 2026, so no format is written from it.
+/// The loop itself is every agent's contract, hook or not (#2228).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum Harness {
     ClaudeCode,
+    Antigravity,
 }
 
 impl Harness {
-    /// What a SessionStart hook prints for `brief`. Claude Code adds its stdout to the context.
+    /// The harness that was named, else the one `input` is recognised as, else Claude Code.
+    ///
+    /// The flag decides, because input can be missing or malformed and the answer still has to
+    /// be in the harness's format. Without it, Antigravity's camelCase `hookEventName` or
+    /// `conversationId` gives it away; Claude Code sends neither (`hook_event_name`,
+    /// `session_id`). Claude Code is the default because the command every scaffolded
+    /// repository already runs names no harness.
+    fn choose(named: Option<Self>, input: &serde_json::Value) -> Self {
+        let antigravity = ["hookEventName", "conversationId"]
+            .iter()
+            .any(|key| input.get(key).is_some());
+        match named {
+            Some(harness) => harness,
+            None if antigravity => Self::Antigravity,
+            None => Self::ClaudeCode,
+        }
+    }
+
+    /// What a SessionStart hook prints for `brief`. Claude Code adds its stdout to the context;
+    /// Antigravity adds the steps a JSON object names.
     fn session_start_output(self, brief: String) -> String {
         match self {
             Self::ClaudeCode => brief,
+            Self::Antigravity => serde_json::json!({
+                "injectSteps": [{ "systemMessage": { "systemMessage": brief } }]
+            })
+            .to_string(),
         }
     }
 
-    /// What a Stop hook prints for `message`, told to the person.
-    fn stop_output(self, message: &str) -> String {
+    /// What a Stop hook prints for `message`, told to the person. `None` where the harness has
+    /// no way to tell them without another model turn.
+    fn stop_output(self, message: &str) -> Option<String> {
         match self {
-            Self::ClaudeCode => serde_json::json!({ "systemMessage": message }).to_string(),
+            Self::ClaudeCode => Some(serde_json::json!({ "systemMessage": message }).to_string()),
+            Self::Antigravity => None,
         }
     }
 
-    /// Whether the harness is already continuing the conversation after an earlier stop hook.
-    fn continuing(self, input: &serde_json::Value) -> bool {
+    /// What a hook with nothing to say prints. Antigravity asks for a JSON object from every
+    /// hook, and an empty one injects nothing and lets a stop through.
+    fn silence(self) -> Option<String> {
+        match self {
+            Self::ClaudeCode => None,
+            Self::Antigravity => Some("{}".to_string()),
+        }
+    }
+
+    /// Whether a stop is to be left alone, the round record included: the harness is already
+    /// continuing after an earlier stop hook, or it is one [`Self::stop_output`] cannot reach.
+    fn skips_stop(self, input: &serde_json::Value) -> bool {
         match self {
             Self::ClaudeCode => {
                 input
@@ -87,64 +132,86 @@ impl Harness {
                     .and_then(serde_json::Value::as_bool)
                     == Some(true)
             }
+            Self::Antigravity => true,
         }
     }
 
-    /// Why the session began: `startup`, `resume`, `clear` or `compact`.
+    /// Why the session began: `startup`, `resume`, `clear` or `compact`. Antigravity does not
+    /// say; it documents SessionStart as firing once, for a new conversation.
     fn source(self, input: &serde_json::Value) -> Option<&str> {
         match self {
             Self::ClaudeCode => input.get("source").and_then(serde_json::Value::as_str),
+            Self::Antigravity => None,
         }
     }
 
-    /// The directory the harness reports the session is in.
-    fn cwd(self, input: &serde_json::Value) -> Option<std::path::PathBuf> {
+    /// Where to look for the corpus, best first. `None` is the process's working directory.
+    ///
+    /// Claude Code's scaffolded command `cd`s to the project, so the working directory leads,
+    /// then `$CLAUDE_PROJECT_DIR`, then the `cwd` the input reports. Antigravity runs a hook
+    /// in the directory of its `hooks.json`, which for a plugin is nowhere near the project, so
+    /// the input leads: `cwd` (empty with no workspace, and absent before CLI 1.5.4), then each
+    /// of `workspacePaths`. The working directory is last, and serves `.agents/hooks.json`.
+    fn places(self, input: &serde_json::Value, env: &crate::env::Env) -> Vec<Option<PathBuf>> {
+        let path = |v: &serde_json::Value| {
+            v.as_str()
+                .filter(|p| !p.is_empty())
+                .map(|p| Some(PathBuf::from(p)))
+        };
+        let cwd = input.get("cwd").and_then(path);
         match self {
-            Self::ClaudeCode => input
-                .get("cwd")
-                .and_then(serde_json::Value::as_str)
-                .map(Into::into),
+            Self::ClaudeCode => {
+                let project = env.path(&crate::env::CLAUDE_PROJECT_DIR).map(Some);
+                std::iter::once(None).chain(project).chain(cwd).collect()
+            }
+            Self::Antigravity => {
+                let workspaces = input
+                    .get("workspacePaths")
+                    .and_then(serde_json::Value::as_array);
+                cwd.into_iter()
+                    .chain(workspaces.into_iter().flatten().filter_map(path))
+                    .chain([None])
+                    .collect()
+            }
         }
     }
 }
 
-/// The corpus root a hook runs for (#2231), from the first of these that names one:
+/// The corpus root a hook runs for (#2231): `--root`, then `YIDAM_ROOT`, which are what the
+/// person said, then the first of [`Harness::places`] that is inside a corpus.
 ///
-/// 1. `--root`, then `YIDAM_ROOT`: what the person said.
-/// 2. The working directory, when it is inside a corpus (it has a `.yidam/`). The scaffolded command `cd`s to the
-///    project first, and a harness that starts hooks in the project needs nothing more.
-/// 3. `$CLAUDE_PROJECT_DIR`, for a hook started elsewhere.
-/// 4. The `cwd` the harness's input reports.
-///
-/// Not a corpus by every route is `Err`, which the hook reads as silence.
+/// Not a corpus by every route is the working directory's own answer, or `Err`; the hook reads
+/// both as silence.
 pub(crate) fn hook_root(
     explicit: Option<&Path>,
     input: &serde_json::Value,
     env: &crate::env::Env,
     harness: Harness,
-) -> anyhow::Result<std::path::PathBuf> {
+) -> anyhow::Result<PathBuf> {
+    let here = || crate::paths::resolve_root_in(explicit, env);
     if explicit.is_some() || env.path(&crate::env::ROOT).is_some() {
-        return crate::paths::resolve_root_in(explicit, env);
+        return here();
     }
-    let dirs = [
-        None,
-        env.path(&crate::env::CLAUDE_PROJECT_DIR),
-        harness.cwd(input),
-    ];
-    let mut first = None;
-    for dir in dirs {
-        if dir.is_none() && first.is_some() {
-            continue;
-        }
-        let found = crate::paths::resolve_root_in(dir.as_deref(), env);
-        match found {
-            Ok(root) if root.join(".yidam").is_dir() => return Ok(root),
-            found => {
-                first.get_or_insert(found);
-            }
-        }
-    }
-    first.unwrap_or_else(|| crate::paths::resolve_root_in(None, env))
+    harness
+        .places(input, env)
+        .into_iter()
+        .find_map(|place| match place {
+            Some(dir) => corpus_holding(&dir),
+            None => here().ok().filter(|root| root.join(".yidam").is_dir()),
+        })
+        .map_or_else(here, Ok)
+}
+
+/// The nearest corpus at or above `dir`, looking no higher than the git repository `dir` is in.
+///
+/// Nobody named `dir` as a corpus, so this is not `--root`'s walk: a repository that is not a
+/// corpus, checked out inside one, is not that corpus's session.
+fn corpus_holding(dir: &Path) -> Option<PathBuf> {
+    let dir = crate::corpus::normalize(&std::path::absolute(dir).ok()?);
+    dir.ancestors()
+        .find(|d| d.join(".yidam").is_dir() || d.join(".git").exists())
+        .filter(|d| d.join(".yidam").is_dir())
+        .map(Path::to_path_buf)
 }
 
 /// Lines of the delta a stop shows before counting the rest. A `systemMessage` is read in
@@ -152,18 +219,24 @@ pub(crate) fn hook_root(
 const STOP_LINES: usize = 5;
 
 /// `yidam hook <event>`. Always `Ok`: see the module's first rule.
-pub fn hook(root: Option<&Path>, event: HookEvent) -> anyhow::Result<()> {
+pub(crate) fn hook(
+    root: Option<&Path>,
+    event: HookEvent,
+    named: Option<Harness>,
+) -> anyhow::Result<()> {
     let input = read_input();
     let env = crate::env::Env::process();
-    let Ok(root) = hook_root(root, &input, &env, Harness::ClaudeCode) else {
-        return Ok(());
-    };
+    let harness = Harness::choose(named, &input);
     let today = crate::dates::today_days();
-    let out = match event {
-        HookEvent::SessionStart => session_start(&root, &input, &env, today, session::now_secs()),
-        HookEvent::Stop => stop(&root, &input, today),
-    };
-    if let Some(out) = out {
+    let out = hook_root(root, &input, &env, harness)
+        .ok()
+        .and_then(|root| match event {
+            HookEvent::SessionStart => {
+                session_start(&root, harness, &input, &env, today, session::now_secs())
+            }
+            HookEvent::Stop => stop(&root, harness, &input, today),
+        });
+    if let Some(out) = out.or_else(|| harness.silence()) {
         println!("{out}");
     }
     Ok(())
@@ -207,13 +280,14 @@ fn read_round(root: &Path, today: i64) -> Option<(super::cycle::CycleReport, Rou
 /// the ledger is kept, so the brief says what the run has spent as well as what it may.
 pub(crate) fn session_start(
     root: &Path,
+    harness: Harness,
     input: &serde_json::Value,
     env: &crate::env::Env,
     today: i64,
     now_secs: u64,
 ) -> Option<String> {
     let (mut report, now) = read_round(root, today)?;
-    let source = Harness::ClaudeCode.source(input);
+    let source = harness.source(input);
     let ledger = session::begin(root, env, now_secs, source);
     match round::load(root, now.branch.as_deref()) {
         Ok(Some(last)) => report.since_last = Some(SinceLast::between(&last, &now)),
@@ -222,7 +296,7 @@ pub(crate) fn session_start(
     }
     // A record that cannot be written costs the next stop its comparison, not this brief.
     let _ = round::store(root, &now);
-    Some(Harness::ClaudeCode.session_start_output(render_brief(
+    Some(harness.session_start_output(render_brief(
         &report,
         &now,
         BRIEF_BUDGET,
@@ -231,13 +305,17 @@ pub(crate) fn session_start(
 }
 
 /// What moved this turn, worded for the harness, and the round recorded. `None` when nothing
-/// moved, when there was no round to compare with, or when the harness is already continuing.
-pub(crate) fn stop(root: &Path, input: &serde_json::Value, today: i64) -> Option<String> {
-    let harness = Harness::ClaudeCode;
-    if harness.continuing(input) {
+/// moved, when there was no round to compare with, or when the harness skips this stop.
+pub(crate) fn stop(
+    root: &Path,
+    harness: Harness,
+    input: &serde_json::Value,
+    today: i64,
+) -> Option<String> {
+    if harness.skips_stop(input) {
         return None;
     }
-    stop_message(root, today).map(|m| harness.stop_output(&m))
+    stop_message(root, today).and_then(|m| harness.stop_output(&m))
 }
 
 /// The plain text of what moved since the last round, with the round recorded: the logic
@@ -295,12 +373,15 @@ pub struct HookArgs {
     /// Which hook is firing.
     #[arg(value_enum)]
     event: HookEvent,
+    /// The agent harness running the hook; read from the hook's input when not given.
+    #[arg(long, value_enum)]
+    harness: Option<Harness>,
 }
 
 impl HookArgs {
     /// Run `yidam hook` as these arguments ask.
     pub fn run(self) -> anyhow::Result<()> {
-        hook(self.root.as_deref(), self.event)
+        hook(self.root.as_deref(), self.event, self.harness)
     }
 }
 
@@ -312,7 +393,7 @@ mod args_tests {
     use clap::Parser;
     use std::path::Path;
 
-    use super::{HookArgs, HookEvent};
+    use super::{Harness, HookArgs, HookEvent};
 
     #[derive(Parser)]
     struct HookArgsHarness {
@@ -326,14 +407,16 @@ mod args_tests {
     }
 
     #[test]
-    fn hook_declares_its_event_and_root() {
+    fn hook_declares_its_event_root_and_harness() {
         assert_eq!(
             crate::cmd::args::declared::<HookArgsHarness>(),
             [
                 crate::cmd::args::ROOT_DECLARED,
-                "<EVENT> required [possible: session-start (Claude Code's SessionStart: print \
-                 the brief into the session's context) | stop (Claude Code's Stop: record the \
+                "<EVENT> required [possible: session-start (The harness's SessionStart: put \
+                 the brief into the session's context) | stop (The harness's Stop: record the \
                  round and tell the person what moved)] — Which hook is firing",
+                "--harness <HARNESS> [possible: claude-code | antigravity] — The agent harness \
+                 running the hook; read from the hook's input when not given",
             ]
         );
     }
@@ -350,6 +433,9 @@ mod args_tests {
         let a = hook_args(&["--root", "there", "stop"]).unwrap();
         assert_eq!(a.root.as_deref(), Some(Path::new("there")));
         assert_eq!(a.event, HookEvent::Stop);
+        assert_eq!(a.harness, None);
+        let a = hook_args(&["stop", "--harness", "antigravity"]).unwrap();
+        assert_eq!(a.harness, Some(Harness::Antigravity));
     }
 
     #[test]
