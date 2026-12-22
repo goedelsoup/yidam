@@ -176,6 +176,8 @@ What this does not do:
 - **It does not reach back.** A plain digest already in git history stays there.
 - **It cannot tell whose plain digest it is keying.** Where two machines fold into one branch, the
   first to fold keys both machines' old digests. Fold first on the machine that recorded them.
+- **It needs a filesystem with hard links**, because that is how two folds racing to make the
+  secret agree on one. Elsewhere the fold fails and commits nothing.
 
 **A gap that has closed is not listed.** The record is about the corpus as it was. Listing a
 class someone declared last week would send a reader to work already done. So the present
@@ -253,7 +255,9 @@ An older binary reads the new lines, and ignores what it does not know. **It ref
 fold**, for `yidam record` and for `--fold` alike, once this release has counted a call on that
 branch. That is deliberate. Until #2552 a record file was known by a hash of its first line, which
 holds that call's plain digest and so could be guessed at. It is now known by when that call ran,
-the commit, the tool and the time taken. An older binary would not recognise that, and would count
+the commit, the tool and the time taken. Two files alike in all four would be taken for one, and
+that needs two servers to answer the same tool in the same second and millisecond count. An older
+binary would not recognise that, and would count
 the whole file again. An older binary that folds *before* this release has still commits plain
 digests, and the next fold here keys them. So fold with one release. Declare
 `record_words` only once every reader has this release, because an older binary refuses a
