@@ -98,6 +98,7 @@ mod mcp_profile;
 mod mcp_serve;
 mod mcpb_bundle;
 mod migrate;
+mod migrate_restructure;
 mod near_copies;
 mod node_id_spellings;
 mod notes_import;
