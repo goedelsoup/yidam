@@ -1346,6 +1346,8 @@ may both mean "taken first". When both write `acyclic: prerequisite`, a loop thr
 one `edge-cycle` finding, and it names both. A group name is kebab-case. `true` is a group of
 one, so two relationships that each say `true` are still walked apart. A relationship and its
 inverse loop by construction, so never put the two in one group. See the amendment to RFC-0089.
+To ask which node comes first or last, see
+[Counting links](cli-reference.md#counting-links).
 
 **Both are read back as written.** `yidam graph --format json` gives each class a `metrics`
 list and each edge its `cardinality`. A metric is listed when it has a name, valid or not. It

@@ -158,9 +158,9 @@ The LSP reports `edge-cycle` as a diagnostic, as it reports every lint check.
   and back by `part-of` is reported only when both name one acyclic group. Each `true` still
   bounds its own relationship. The amendment below records how #2382 settled it.
 - **A topological order.** Nothing lists the order a loop-free relationship implies. A
-  curriculum's reading order is not a check, and no query lists it either: RFC-0018 declines
-  transitive closure. #2384 asks whether a relationship declared acyclic is reason to revisit
-  that.
+  curriculum's reading order is not a check, and no query lists it either. #2384 asked whether
+  one should, and it was declined. A query does give the two ends of the order, and the graph
+  report holds the links to sort the rest. The last amendment below says how, and why.
 
 ## What this does not touch
 
@@ -293,3 +293,73 @@ declaration names, is not compared.
 
 **4. TextQL.** `## Links` gains a Loop-free column on a class that declares one, as it gains a
 Bound column for a bound. A page whose class declares neither is unchanged.
+
+## Amendment — an order is read from its ends, and not listed (2026-12-22)
+
+§5 left a topological order out, and first called it "a query, not a check". No query could
+answer it. #2384 asked whether a relationship declared acyclic is reason to revisit RFC-0018's
+refusal of transitive closure for that one question. Three options were offered: a query form
+such as `unit[order:requires]`, a command such as `yidam order`, or declining. **It was
+declined.** This records why, and what a reader does instead.
+
+**1. What the declaration does settle.** RFC-0018 refused an unbounded closure because it has
+no honest bound. Over a relationship with no loop, the bound is the corpus: an order names each
+node once. So that reason does not hold here, and it is not the reason for declining.
+
+**2. The two questions asked most need no closure.** RFC-0084 lets a step filter on how many
+links a node has. #2384 did not consider it.
+
+| Question | Query |
+|---|---|
+| Which unit can be taken first? | `unit[#requires=0]` |
+| Which wording is current? | `section[#^amends=0]` |
+
+The first is every unit that requires nothing. The second is every section that nothing amends.
+Each reads one node's own links, so neither walks a chain. A set of nodes with no loop always
+has both ends, so `edge-cycle` is what makes the answers complete. In a loop, no node is an
+end: its nodes are missing from the answer, and `edge-cycle` is what names them.
+
+- **Ties and disconnected nodes** are all returned, in corpus order. Two units that require
+  nothing are two places to start, and the answer says so.
+- **Direction** is written by the reader. `#rel` counts the links a node writes and `#^rel`
+  the links that reach it. Which end the declaration sits on changes neither count.
+- **A group** is a conjunction: `unit[#requires=0, #builds-on=0]`.
+- **One section among many** takes a second step. `query --paths` from a current wording to
+  the section shows the chain between them, or says at what depth one exists.
+
+**3. A list would answer the second question worse.** A rulebook has one chain for each section
+that was amended. One order over all of them interleaves the chains, and its last node is the
+current wording of only one.
+
+**4. A list says more than the corpus does.** The links state a partial order. Most pairs of
+units have no order between them. A single list has to put one first, and corpus order, the
+obvious tie-break, is the order of file names. Printed as a reading order, that is a claim
+nobody wrote.
+
+**5. The sort needs nothing only the CLI knows.** `yidam graph --format json` holds every node,
+every resolved link and every `acyclic` declaration. RFC-0018 draws the line there: the CLI
+computes verdicts, and a client computes affordances. The verdict is whether an order exists,
+and `edge-cycle` gives it. This lists one valid order, each unit after all it requires:
+
+```sh
+yidam graph --format json | jq -r '
+  .nodes[] | select(.class == "unit") | .node as $n
+  | "\($n) \($n)",
+    (.links[] | select(.relationship == "requires" and .exists) | "\(.resolved) \($n)")
+' | tsort
+```
+
+The `$n $n` pair keeps a unit that has no links in the list. `tsort` chooses among ties, so the
+choice is visibly the tool's. Run `yidam lint` first. On a loop `tsort` still prints a list
+beside its warning, and some versions exit 0.
+
+**6. The cost accepted.** A client that has only the MCP tools has no graph report, so it gets
+the two ends and not the sequence. A reader without `jq` and `tsort` writes the sort.
+
+**7. What would reopen this.** A workflow that needs the whole sequence often, or a client that
+needs it over MCP. The command is then the better option of the two. A step's brackets hold
+filters, and an order is not one. It would be refused on a live loop by walking the links
+itself, since a finding can sit in the lint baseline.
+
+No behaviour changes, so no version moves. `yidam/cli/tests/suite/acyclic_ends.rs` holds the
+queries above to their answers, over ties, disconnected nodes, a group and a loop.

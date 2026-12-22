@@ -773,6 +773,21 @@ number. It is checked as the hop it counts, so a relationship the class may not 
 `unlicensed-hop`. `retrieve --where` refuses a count, because it filters nodes without their
 links.
 
+A count of zero finds the ends of a relationship declared `acyclic:`:
+
+```sh
+# the units that can be taken first: they require nothing
+yidam query 'unit[#requires=0]'
+
+# the wording in force: nothing amends it
+yidam query 'section[#^amends=0]'
+```
+
+Every node that ties is returned. A node inside a loop has no zero count, so it is missing.
+`edge-cycle` is the lint check that names it. No command lists the whole order between the two
+ends. [RFC-0089](rfcs/0089-an-edge-declares-it-never-loops.md) says why, and gives a one-line
+sort over `yidam graph --format json`.
+
 | Flag | Applies to | Effect |
 |---|---|---|
 | `--select` | `query`, `estimate` | Fields to project: `node`, `class`, `label`, `description`, `body`, `properties.<name>` |
