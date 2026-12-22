@@ -111,7 +111,7 @@ impl Harness {
 /// The corpus root a hook runs for (#2231), from the first of these that names one:
 ///
 /// 1. `--root`, then `YIDAM_ROOT`: what the person said.
-/// 2. The working directory, when it is inside a corpus. The scaffolded command `cd`s to the
+/// 2. The working directory, when it is inside a corpus (it has a `.yidam/`). The scaffolded command `cd`s to the
 ///    project first, and a harness that starts hooks in the project needs nothing more.
 /// 3. `$CLAUDE_PROJECT_DIR`, for a hook started elsewhere.
 /// 4. The `cwd` the harness's input reports.
@@ -126,21 +126,25 @@ pub(crate) fn hook_root(
     if explicit.is_some() || env.path(&crate::env::ROOT).is_some() {
         return crate::paths::resolve_root_in(explicit, env);
     }
-    let first = crate::paths::resolve_root_in(None, env);
-    if first.is_ok() {
-        return first;
-    }
-    let others = [
-        env.named("CLAUDE_PROJECT_DIR")
-            .map(std::path::PathBuf::from),
+    let dirs = [
+        None,
+        env.path(&crate::env::CLAUDE_PROJECT_DIR),
         harness.cwd(input),
     ];
-    for dir in others.into_iter().flatten() {
-        if let Ok(root) = crate::paths::resolve_root_in(Some(&dir), env) {
-            return Ok(root);
+    let mut first = None;
+    for dir in dirs {
+        if dir.is_none() && first.is_some() {
+            continue;
+        }
+        let found = crate::paths::resolve_root_in(dir.as_deref(), env);
+        match found {
+            Ok(root) if root.join(".yidam").is_dir() => return Ok(root),
+            found => {
+                first.get_or_insert(found);
+            }
         }
     }
-    first
+    first.unwrap_or_else(|| crate::paths::resolve_root_in(None, env))
 }
 
 /// Lines of the delta a stop shows before counting the rest. A `systemMessage` is read in

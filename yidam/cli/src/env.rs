@@ -175,6 +175,8 @@ pub const ORT_DYLIB_PATH: Var = with_default(
 );
 pub const GIT_INDEX_FILE: Var = var("GIT_INDEX_FILE", Kind::ThirdParty, Type::Path);
 pub const GIT_SSH_COMMAND: Var = var("GIT_SSH_COMMAND", Kind::ThirdParty, Type::String);
+/// Claude Code names the project a hook runs for; `yidam hook` reads it after the working directory.
+pub const CLAUDE_PROJECT_DIR: Var = var("CLAUDE_PROJECT_DIR", Kind::ThirdParty, Type::Path);
 pub const GIT_SSH: Var = var("GIT_SSH", Kind::ThirdParty, Type::String);
 
 // --- What a step or an elector is handed besides its contract (RFC-0082, #2245) ---
@@ -245,6 +247,7 @@ pub const REGISTRY: &[&Var] = &[
     &GIT_INDEX_FILE,
     &GIT_SSH_COMMAND,
     &GIT_SSH,
+    &CLAUDE_PROJECT_DIR,
     &STEP_IN,
     &STEP_OUT,
     &STEP,

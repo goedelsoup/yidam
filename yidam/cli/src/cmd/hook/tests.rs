@@ -354,21 +354,19 @@ fn the_root_comes_from_several_sources() {
     let far = far.path().canonicalize().unwrap();
     let h = Harness::ClaudeCode;
 
-    // The test process's own working directory is not a corpus root here, so each source below
-    // is the one that decides.
+    // This repository is the template and holds no `.yidam/`, so the test process's own working
+    // directory is no corpus here and each source below is the one that decides.
+    std::fs::create_dir_all(root.join("sub")).unwrap();
     let by_env = Env::of(&[("CLAUDE_PROJECT_DIR", root.as_os_str())]);
-    let got = hook_root(None, &Value::Null, &by_env, h);
-    if let Ok(got) = got {
-        // Run from inside a corpus (the repository's own checkout has none): the working
-        // directory wins over the variable.
-        assert_ne!(got, root);
-    }
+    assert_eq!(hook_root(None, &Value::Null, &by_env, h).unwrap(), root);
     let by_input = json!({ "cwd": root.join("sub") });
     let none = Env::default();
-    let got = hook_root(None, &by_input, &none, h);
-    if let Ok(got) = got {
-        assert_ne!(got, far);
-    }
+    assert_eq!(hook_root(None, &by_input, &none, h).unwrap(), root);
+    // With no corpus anywhere, the working directory's own answer stands and the hook goes quiet.
+    assert_ne!(
+        hook_root(None, &Value::Null, &none, h).ok(),
+        Some(root.clone())
+    );
     // A named root is the answer, or a refusal, and never another source.
     let named = hook_root(Some(&far), &by_input, &by_env, h);
     assert!(named.is_err(), "{named:?}");
