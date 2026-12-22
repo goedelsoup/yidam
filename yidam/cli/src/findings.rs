@@ -319,9 +319,13 @@ pub fn write(text: &str, findings: &[Finding]) -> Option<String> {
     let r = region(text)?;
     let yaml = &text[r.start..r.end];
     let mut lines: Vec<String> = yaml.split('\n').map(str::to_string).collect();
-    // A header opened by `---\r\n` gets its new lines in the same ending, so a CRLF entry is
-    // not left with two.
-    let cr = if text[..r.start].ends_with("\r\n") {
+    // New lines end as the file's own first line does, so a CRLF file is not left with two
+    // endings. Not the line before the YAML: a `.yml` node has none (#2573).
+    let first = text
+        .trim_start_matches(['\r', '\n'])
+        .split_inclusive('\n')
+        .next();
+    let cr = if first.is_some_and(|l| l.ends_with("\r\n")) {
         "\r"
     } else {
         ""
@@ -335,16 +339,28 @@ pub fn write(text: &str, findings: &[Finding]) -> Option<String> {
     };
 
     if let Some((start, end)) = block_lines(yaml) {
+        // A block that ran to the last byte had no newline after it, and gets none back.
+        let unterminated = end == lines.len();
         lines.drain(start..end);
         if !findings.is_empty() {
             for (i, l) in rendered().into_iter().enumerate() {
                 lines.insert(start + i, l);
             }
         }
+        if unterminated {
+            // A `\r` with no `\n` after it is not a line ending.
+            if let Some(last) = lines.last_mut() {
+                last.truncate(last.len() - usize::from(last.ends_with('\r')));
+            }
+        }
     } else if !findings.is_empty() {
         // Append at the end of the mapping, after any trailing blank lines.
         while lines.last().is_some_and(|l| l.trim().is_empty()) {
             lines.pop();
+        }
+        // A last line with no newline is about to get one.
+        if let Some(last) = lines.last_mut().filter(|l| !l.ends_with(cr)) {
+            last.push_str(cr);
         }
         lines.extend(rendered());
         lines.push(String::new());
@@ -589,6 +605,81 @@ mod tests {
         let text = add(&text, &open("dangling-edge", "two")).unwrap();
         assert_eq!(text.matches("yidam:").count(), 1, "{text}");
         assert_eq!(parse(&text).len(), 2);
+    }
+
+    // ── the file's own line ending (#2573) ─────────────────────────────────
+
+    fn crlf(text: &str) -> String {
+        text.replace('\n', "\r\n")
+    }
+
+    /// A `.yml` node is all YAML, so there is no line before it to copy the ending from.
+    #[test]
+    fn a_crlf_node_takes_the_block_in_crlf_and_gives_its_bytes_back() {
+        let node = crlf(NODE);
+        let f = open("orphan-in", "nothing links here");
+        let text = add(&node, &f).expect("written");
+        assert_eq!(text, crlf(&add(NODE, &f).unwrap()), "{text:?}");
+        assert_eq!(parse(&text), vec![f.clone()]);
+        assert_eq!(remove(&text, &f.id), Some(node));
+    }
+
+    #[test]
+    fn a_crlf_block_is_found_and_rewritten_in_crlf() {
+        let (a, b) = (open("orphan-in", "one"), open("dangling-edge", "two"));
+        let lf = add(&add(NODE, &a).unwrap(), &b).unwrap();
+        let text = add(&add(&crlf(NODE), &a).unwrap(), &b).unwrap();
+        assert_eq!(text, crlf(&lf), "{text:?}");
+        assert_eq!(
+            remove(&text, &a.id).unwrap(),
+            crlf(&remove(&lf, &a.id).unwrap())
+        );
+    }
+
+    /// A key a hand put after the block, with a blank line between.
+    #[test]
+    fn a_crlf_block_in_the_middle_of_a_node_keeps_what_follows_it() {
+        let f = open("orphan-in", "one");
+        let lf = format!("{}\nlabel: after\n", add("class: c\n", &f).unwrap());
+        let g = open("dangling-edge", "two");
+        assert_eq!(add(&crlf(&lf), &g), Some(crlf(&add(&lf, &g).unwrap())));
+        assert_eq!(
+            remove(&crlf(&lf), &f.id),
+            Some(crlf("class: c\n\nlabel: after\n"))
+        );
+    }
+
+    /// The last line had no newline. It gets the file's own, and `remove` returns what the LF
+    /// file does: the original with one newline after it.
+    #[test]
+    fn a_crlf_node_with_no_final_newline_takes_the_block_in_crlf() {
+        let lf = NODE.trim_end();
+        let node = crlf(lf);
+        let f = open("orphan-in", "d");
+        let text = add(&node, &f).expect("written");
+        assert_eq!(text, crlf(&add(lf, &f).unwrap()), "{text:?}");
+        assert_eq!(remove(&text, &f.id), Some(format!("{node}\r\n")));
+    }
+
+    /// A block that ends the file with no newline is rewritten with none, and no `\r` is
+    /// left on its own.
+    #[test]
+    fn a_crlf_block_with_no_final_newline_leaves_no_bare_carriage_return() {
+        let (a, b) = (open("orphan-in", "one"), open("dangling-edge", "two"));
+        let lf = add(NODE, &a).unwrap().trim_end().to_string();
+        let text = crlf(&lf);
+        assert_eq!(add(&text, &b), Some(crlf(&add(&lf, &b).unwrap())));
+        assert_eq!(
+            remove(&text, &a.id),
+            Some(crlf(&remove(&lf, &a.id).unwrap()))
+        );
+    }
+
+    #[test]
+    fn a_crlf_entry_with_an_empty_header_takes_the_record_in_crlf() {
+        let f = open("catalog-expired", "d");
+        let lf = "---\n---\nBody.\n";
+        assert_eq!(add(&crlf(lf), &f), Some(crlf(&add(lf, &f).unwrap())));
     }
 
     // ── the block that does not read (#1081) ─────────────────────────────────

@@ -774,3 +774,33 @@ fn a_config_toml_that_does_not_load_is_refused_rather_than_read_as_the_defaults(
         );
     }
 }
+
+/// The block `propose` adds takes the node's own line ending (#2573).
+#[test]
+fn a_crlf_node_with_a_gating_finding_is_proposed_in_crlf_throughout() {
+    let dir = fixture();
+    let root = dir.path();
+    // So git stores and checks out the bytes as written, whatever this machine configures.
+    git(root, &["config", "core.autocrlf", "false"]);
+    let lonely = ".yidam/corpus/concept/lonely.yml";
+    let crlf = std::fs::read_to_string(root.join(lonely))
+        .unwrap()
+        .replace('\n', "\r\n");
+    std::fs::write(root.join(lonely), &crlf).unwrap();
+    commit(root, "revise: saved with CRLF endings");
+
+    let run = propose(root, &[]);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("open: lonely"), "{}", run.stdout);
+
+    git(root, &["checkout", "-q", &branch(root)]);
+    let tip = std::fs::read_to_string(root.join(lonely)).unwrap();
+    assert!(
+        tip.starts_with(&crlf) && tip.contains("yidam:\r\n"),
+        "{tip:?}"
+    );
+    assert!(
+        tip.split_inclusive('\n').all(|l| l.ends_with("\r\n")),
+        "a line does not end in CRLF: {tip:?}"
+    );
+}
