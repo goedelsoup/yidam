@@ -276,6 +276,40 @@ mod tests {
         );
     }
 
+    /// The hooks question follows the harness (#2232): a `.claude/` with no `CLAUDE.md` is asked,
+    /// and a repository with no `.claude/` is not.
+    #[test]
+    fn the_hooks_offer_follows_the_harness_and_not_claude_md() {
+        let with_dir = derived_repo();
+        std::fs::create_dir_all(with_dir.path().join(".claude")).unwrap();
+        let a = check_scaffold(with_dir.path());
+        let ids: Vec<_> = a.offers.iter().map(|o| (o.id, o.state)).collect();
+        assert!(
+            ids.contains(&("scaffold-hooks", OfferState::Open)),
+            "{ids:?}"
+        );
+
+        let without = derived_repo();
+        let a = check_scaffold(without.path());
+        assert_eq!(a.verdict, Verdict::Skipped, "{}", a.detail);
+        assert!(a.offers.is_empty());
+
+        // Installed hooks settle it, `CLAUDE.md` or not.
+        std::fs::write(
+            with_dir.path().join(".claude/settings.json"),
+            crate::cmd::migrate_scaffold::settings_scaffold(),
+        )
+        .unwrap();
+        let a = check_scaffold(with_dir.path());
+        assert!(
+            a.offers
+                .iter()
+                .any(|o| o.id == "scaffold-hooks" && o.state == OfferState::Adopted),
+            "{:?}",
+            a.offers.iter().map(|o| (o.id, o.state)).collect::<Vec<_>>()
+        );
+    }
+
     /// Every open offer declined against a held record: `declined`, with the record named.
     #[test]
     fn an_offer_declined_against_a_held_record_reads_declined() {
