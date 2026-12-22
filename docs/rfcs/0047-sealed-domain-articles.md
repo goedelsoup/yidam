@@ -45,8 +45,33 @@ Bootstrap copies a `constitutional: true` augmentation to `.yidam/constitution/<
 genesis commit. When the seed has `<stem>.rego` and `<stem>_test.rego` beside it, those are copied
 too. Nothing is appended to the vendored constitution.
 
-The rule is ordinary Rego with one required shape: a partial set `deny` of messages. Its input is
-the sangha report (`yidam sangha --format json`) and the corpus's nodes as `{file, class}`.
+The rule is ordinary Rego with one required shape: a partial set `deny` of messages. Its input
+holds two things. `input.sangha` is the sangha report (`yidam sangha --format json`).
+`input.nodes` lists each corpus node:
+
+```json
+{
+  "file": ".yidam/corpus/provision/quorum.yml",
+  "class": "provision",
+  "properties": { "adopted_on": "2026-03-01" },
+  "links": [
+    { "relationship": "adopted-by", "to": ".yidam/corpus/resolution/march.yml" }
+  ]
+}
+```
+
+`properties` and `links` were added by #2301, in the shape an `intersect` rule reads
+([RFC-0079](0079-rules-read-another-corpus-through-a-role.md) §5). Both keys are on every node,
+and are empty where the node wrote nothing.
+
+- A property is under the name the node wrote, with its value as JSON. One written with no value
+  is left out, so `not n.properties.adopted_on` holds for it as for one never written. A value
+  JSON cannot spell is carried as YAML text.
+- A link's `to` is the target's `file`, so it always names another entry of `input.nodes`. A link
+  into the catalog, one whose target is missing, and one with no relationship are not listed.
+
+A rule sealed before #2301 may describe the input as `{file, class}` in its own comment. That
+comment is sealed with the rule, so this section is where the input is described.
 
 ### 2 — The genesis commit is the pin
 
@@ -97,10 +122,9 @@ it, or a rule with no cases.
 
 ## What this does not do
 
-- **It does not give a rule the whole corpus.** The input is the sangha report and each node's
-  file and class. The language-documentation article asks that a source state what it forbids,
-  and a rule for it needs catalog frontmatter in the input. It ships as prose, and the audit says
-  so.
+- **It does not give a rule the catalog.** The language-documentation article asks that a source
+  state what it forbids, and a rule for it needs catalog frontmatter in the input. It ships as
+  prose, and the audit says so.
 - **It does not check that an article is consistent with Articles I–VI.** The shape keeps an
   article from removing a refusal. Whether its prose contradicts an article is still the review
   `samudaya-audit` asks a person for.
