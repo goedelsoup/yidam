@@ -1,0 +1,28 @@
+class: agreement
+label: Agreement
+description: |
+  A signed agreement, in force for a term. The document is in the catalog and the node says
+  what it is: who with, from when, until when.
+
+  A renewal is another agreement, not an edit to the one it renews, because the first stays
+  true of the years it covered. Two agreements with one party may follow each other and may
+  not overlap, and the interval below is how this class says so.
+interval:
+  start: effective
+  end: expires
+  exclusive_over: with
+properties:
+  - name: effective
+    type: date
+    description: The day the term begins, inclusive.
+  - name: expires
+    type: date
+    description: The first day the agreement is no longer in force. The day after the last day of the term.
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges:
+  - relationship: with
+    target: party
+    direction: out
+    description: The counterparty.

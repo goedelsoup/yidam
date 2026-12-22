@@ -1,0 +1,22 @@
+id: an-obligation-has-no-status
+summary: The register holds what the contracts say is owed and when; it holds no field saying a duty was done.
+context: |
+  The genesis dialogue proposed a `status` on `obligation` — open, done, overdue — because a
+  register that cannot say what has been discharged looks unfinished, and every spreadsheet of
+  duties has the column.
+decision: |
+  No status property. An obligation is a date and the words that create it. Whether the duty
+  was performed is not recorded here.
+rationale: |
+  A contract says what is owed. It does not say that the owing was met, and a property that
+  claims so is an assertion about an event, kept in a place whose sources are the contracts.
+  Nothing in the catalog could support it, so it would be an unsourced claim on every node
+  that carried it, and the day somebody forgot to update it the register would say a notice
+  was outstanding that had been sent a year ago.
+
+  `overdue` is worse: it is a function of today's date and a value written in a file, and a
+  stored one is wrong the moment the date moves. The register asks the question each time — a
+  query over `due` — and does not keep the answer.
+
+  The cost is that a reader cannot see which of the six duties are finished. That belongs in
+  the system that sent the notice, and a corpus that guessed at it would be the wrong place.

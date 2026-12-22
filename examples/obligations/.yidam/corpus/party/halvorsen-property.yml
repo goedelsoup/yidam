@@ -1,0 +1,12 @@
+class: party
+label: Halvorsen Property Company
+description: |
+  The landlord of the studio at 14 Carrow Lane. Named in both lease documents. [verified]
+properties:
+  role: landlord
+  claim_tag: verified
+links:
+  - target: ../party.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/studio-lease-2023.md
+    relationship: sourced-from
