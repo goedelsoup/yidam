@@ -2765,8 +2765,18 @@ pub fn migrate(
     crate::paths::require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "migrate")?;
     let corpus = yidam_corpus_dir(&root);
-    let mut report = plan(&root, &corpus, &op);
-    super::migrate_restructure::decide(&root, &op, decision, &mut report);
+    let stopped = super::migrate_write::unfinished(&root)?;
+    let mut report = if stopped.is_empty() {
+        let mut report = plan(&root, &corpus, &op);
+        super::migrate_restructure::decide(&root, &op, decision, &mut report);
+        report
+    } else {
+        // Not planned, dry run or not: a plan over files a stopped run half changed is a plan
+        // for a corpus nobody wrote, and its own refusals would bury this one.
+        let mut report = MigrateReport::new(&root, &corpus, &op);
+        report.blocked = stopped;
+        report
+    };
 
     if report.blocked.is_empty() && !dry_run {
         apply(&root, &corpus, &op, &mut report)?;

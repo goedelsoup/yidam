@@ -12,12 +12,14 @@
 //! 4. The finished record, renamed over the unfinished one.
 //!
 //! Every original is therefore on disk or in the record at every point, and a record without
-//! the mark is one whose migration finished.
+//! the mark is one whose migration finished. [`unfinished`] is what reads the mark back: a run
+//! that was killed printed nothing, so the next one is what has to say it.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
+use yidam_core::yaml::Value;
 
 use super::migrate_restructure::FileChange;
 
@@ -92,6 +94,65 @@ pub(super) fn write_whole(path: &Path, text: &str) -> io::Result<()> {
     staged.place().inspect_err(|_| staged.discard())
 }
 
+/// Why no migration may run here: one line for each record in `.yidam/migrations/` whose run
+/// stopped partway, or that cannot be read to tell. Empty where every record is a finished one.
+///
+/// A record that does not read is refused rather than passed over. This writes each one whole, so
+/// something else has been at it, and what it can no longer say may be that its run stopped.
+pub(super) fn unfinished(root: &Path) -> Result<Vec<String>> {
+    let dir = root.join(".yidam/migrations");
+    let reading = || format!("reading {}", dir.display());
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e).with_context(reading),
+    };
+    let mut names = vec![];
+    for entry in entries {
+        let name = entry.with_context(reading)?.file_name();
+        let name = name.to_string_lossy().into_owned();
+        if name.ends_with(".yml") || name.ends_with(".yaml") {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names
+        .iter()
+        .filter_map(|name| {
+            let why = match finished(&dir.join(name)) {
+                Ok(true) => return None,
+                Ok(false) => {
+                    "is marked `unfinished: true`: that migration stopped partway. It holds every \
+                     file it was changing or deleting, as it was, under `before:`. Put those \
+                     back, delete the record and every file it lists under `creating:`, and run \
+                     the migration again"
+                        .to_string()
+                }
+                Err(e) => format!(
+                    "does not read as a migration record, so it cannot say whether its migration \
+                     finished: {e}. Repair it, or restore it from git, and run the migration again"
+                ),
+            };
+            Some(format!(".yidam/migrations/{name} {why}"))
+        })
+        .collect())
+}
+
+/// Whether the record at `path` is of a run that finished, which is any without the mark. A
+/// version that did not write the mark wrote its record last.
+fn finished(path: &Path) -> std::result::Result<bool, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let record: Value = yidam_core::yaml::from_str(&text).map_err(|e| e.to_string())?;
+    if record.as_mapping().is_none() {
+        return Err("it is not a mapping".into());
+    }
+    match record.get("unfinished") {
+        None | Some(Value::Bool(false)) => Ok(true),
+        Some(Value::Bool(true)) => Ok(false),
+        Some(_) => Err("`unfinished:` is neither true nor false".into()),
+    }
+}
+
 /// Carry out `changes`, with `record` saying throughout how far that has got. `beside` is
 /// written with them: the decision record this migration drafts.
 pub(super) fn perform(
@@ -157,7 +218,6 @@ fn place(root: &Path, changes: &[FileChange], staged: &[Staged], step: Step) -> 
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
-    use yidam_core::yaml::Value;
 
     const RECORD: &str = ".yidam/migrations/remove-x.yml";
 
@@ -330,5 +390,48 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "a: 2\n");
         let mode = std::fs::metadata(&real).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
+    }
+
+    /// What each text left in `.yidam/migrations/` does to the next run.
+    #[test]
+    fn a_record_blocks_unless_it_reads_as_finished() {
+        let blocks = |name: &str, text: &[u8]| {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join(".yidam/migrations");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(name), text).unwrap();
+            unfinished(tmp.path()).unwrap()
+        };
+        // As every version before the mark wrote one, and as this one does.
+        let old = "# One ontology migration, as performed.\noperation: class-rename\n\
+                   summary: a to b\nfiles:\n- x.yml\nedits: 1\nmoves: 0\n";
+        assert!(blocks("a.yml", old.as_bytes()).is_empty());
+        assert!(blocks("a.yml", b"unfinished: false\noperation: retire\n").is_empty());
+        // The mark counts where it is a key, and not where a value quotes it.
+        let quoting = b"operation: retire\nremoved:\n  a: ['unfinished: true']\n";
+        assert!(blocks("a.yml", quoting).is_empty());
+        assert!(blocks("README.md", b"unfinished: true\n").is_empty());
+        assert!(blocks(".a.yml.migrating", b"unfinished: true\n").is_empty());
+
+        for name in ["a.yml", "a.yaml"] {
+            let why = blocks(name, b"unfinished: true\noperation: retire\n");
+            assert_eq!(why.len(), 1);
+            let marked = format!(".yidam/migrations/{name} is marked `unfinished: true`");
+            assert!(why[0].starts_with(&marked), "{why:?}");
+        }
+        for unreadable in [
+            &b"<<<<<<< HEAD\nunfinished: true\n=======\n"[..],
+            b"unfinished: true\nbefore: {\n",
+            b"unfinished: 'true'\n",
+            b"",
+            b"operation: \xff\xfe\n",
+        ] {
+            let why = blocks("a.yml", unreadable);
+            assert_eq!(why.len(), 1, "{unreadable:?}");
+            assert!(why[0].contains("cannot say whether"), "{why:?}");
+        }
+        assert!(unfinished(tempfile::tempdir().unwrap().path())
+            .unwrap()
+            .is_empty());
     }
 }

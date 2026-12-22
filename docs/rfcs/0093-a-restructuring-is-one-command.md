@@ -181,6 +181,16 @@ A full disk or a kill can land between any two. So the order is chosen by what e
 A record that is still marked is a run that stopped, and it says how to undo it. One that is not
 marked is a run that finished.
 
+**The next migration refuses until that is done.** A killed run prints nothing, so the next command
+is the first that can say it. Left to run, it would take the name `-2` and plan over half-changed
+files. So every operation reads the records first, whichever one stopped. A marked record refuses it,
+and the refusal repeats the steps. A dry run is refused too, because it would print a plan for a
+corpus nobody wrote.
+
+A record that does not parse also refuses. These files are written whole, so something else changed
+it, such as a merge conflict. Read as finished, it could hide a run that stopped. A record from a
+version before the mark has no mark, and it was written last, so it reads as finished.
+
 **An uncommitted file does not block the run.** Blocking would ask git to hold what the order above
 already holds: each original is on disk or in the record at every point. Afterwards, a deleted
 value is under `removed:` as its source text, and a moved file's text is at its new path. A block
