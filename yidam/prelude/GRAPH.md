@@ -534,6 +534,7 @@ declare, and what the class declares and no instance uses.
 | `migrate value <class> <prop> <from> <to>` | one item of the declaration's `values:` list, and the value on every instance holding it |
 | `migrate edge <class> <rel> <target>` | the declaration at both ends, plus a report of the instances now in violation |
 | `migrate promote <class> <prop> <new>` | each entry of a list property becomes a `<new>` node linked to its owner, and the list goes |
+| `migrate move-property <class> <prop> <to>`, `migrate move-edge <class> <rel> <to>` | the declaration moves to `<to>`, and each value or link to the `<to>` instance its owner is linked with |
 
 `--dry-run` prints the plan and writes nothing.
 

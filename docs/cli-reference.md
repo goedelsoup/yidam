@@ -824,6 +824,8 @@ record of what they touched.
 | `value` | Rename one value of a declared `values:` set, on the declaration and on every instance holding it |
 | `edge` | Point a declared relationship at a different class, at both ends |
 | `promote` | Turn each entry of a list property into a node of its own class, linked back to its owner |
+| `move-property` | Move a property's declaration and its values to another class |
+| `move-edge` | Move a relationship's declaration and its links to another class |
 | `references` | Lift every reference written inside an evidence tag into the node's `references:` field |
 | `findings` | Lift every paragraph an earlier `propose` spliced into prose into a `yidam:` record |
 | `routes` | Put the `yidam routes` block into `AGENTS.md`, in place of its whole-file reading list |
@@ -866,8 +868,27 @@ entries. A class that does exist holds the entries to what it declares.
 filename. The report gives the line of each. A `required` property no entry supplies is reported
 and left to you.
 
-**A class change names its decision.** `class`, `property`, `retype`, `value`, `edge` and `promote`
-each write a migration record that names a decision record. Pass `--decision <id>` before the
+`move-property` and `move-edge` are for something declared on the wrong class. The declaration
+moves. Each value or link then goes to the instance of the new class its owner is linked with:
+
+```sh
+yidam migrate --dry-run move-property scene lineage band --assign birmingham=napalm-death
+yidam migrate --dry-run move-edge recording "covers material by" session
+```
+
+| Option | Does |
+|---|---|
+| `--via <relationship>` | Follows only this relationship when looking for the linked instance |
+| `--assign <from>=<to>` | Names the instance one value or link moves to. Repeat it for each |
+| `--keep` | `move-property` only. Leaves the declaration, and any value with no single destination, on the class it came from |
+
+**A value linked with no instance of the new class, or with several, is refused** until
+`--assign` names one. So are two different values that would land on one instance. A link's target
+is respelled for its new file, and the declaration at the other end follows. An edge declared
+`direction: in` is refused, and the report names the class that authors it.
+
+**A class change names its decision.** Every subcommand from `class` to `move-edge` in the
+table writes a migration record that names a decision record. Pass `--decision <id>` before the
 subcommand to name one you have written. Without it, one is drafted in `.yidam/decisions/`, and its
 rationale is marked `[open]` for you to write. [RFC-0093](rfcs/0093-a-restructuring-is-one-command.md)
 has the argument.

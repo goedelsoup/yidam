@@ -17,8 +17,9 @@ use yidam_core::yaml::{Mapping, Value};
 
 use super::migrate::{
     check_class, instances_of, ont_path, property_level, property_owners, prose_mentions, rel,
-    requote, slug, unquoted, MigrateReport, Requote, Violation,
+    requote, slug, MigrateReport, Requote, Violation,
 };
+use super::migrate_blocks::{column, key_of, key_token};
 use super::migrate_restructure::{block_end, cut, drop_if_empty, reads_as, token, FileChange};
 use super::rename::{join_lines, split_lines, Edit};
 use crate::corpus::{Class, ClassProperty};
@@ -191,7 +192,7 @@ pub(super) fn plan(root: &Path, corpus: &Path, op: &Promote, report: &mut Migrat
 }
 
 /// The class, where it declares the property and nothing else in it depends on the property.
-fn source_class(
+pub(super) fn source_class(
     corpus: &Path,
     name: &str,
     property: &str,
@@ -361,31 +362,6 @@ fn create(root: &Path, path: &Path, text: String, report: &mut MigrateReport) {
         was: None,
         now: Some(text),
     });
-}
-
-fn column(line: &str) -> usize {
-    line.len() - line.trim_start().len()
-}
-
-/// The key a line at its own column opens, inside its quotes where it has them.
-fn key_of(line: &str) -> Option<&str> {
-    let raw = key_token(line)?;
-    Some(unquoted(raw).unwrap_or(raw))
-}
-
-/// That key as written.
-fn key_token(line: &str) -> Option<&str> {
-    let end = match line.chars().next()? {
-        q @ ('"' | '\'') => line[1..].find(q)? + 2,
-        _ => line
-            .match_indices(':')
-            .map(|(i, _)| i)
-            .find(|i| line[i + 1..].is_empty() || line[i + 1..].starts_with([' ', '\t']))?,
-    };
-    line[end..]
-        .trim_start()
-        .starts_with(':')
-        .then(|| &line[..end])
 }
 
 /// The entries `at..end` holds, each paired with the parsed item it is.
