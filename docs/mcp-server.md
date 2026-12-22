@@ -124,12 +124,12 @@ the project's git toplevel. The rest of the environment reaches the server uncha
 corpus root by default.
 
 **A project can be served fewer tools.** Set `YIDAM_SERVE_TOOLS` for it, such as
-`retrieve,get_node,open_questions`. The launcher passes it as [`--tools`](#serving-fewer-tools).
+`retrieve,get_node,open_questions`. The server reads it as [`--tools`](#serving-fewer-tools).
 
 **It refuses to serve a directory that is not a corpus.** A plugin is installed once, and
-Claude Code starts its servers in every project you open. So the launcher checks for `.yidam/`
-before spawning anything. `serve` itself refuses too. The launcher says it in the plugin's
-terms, and avoids starting a binary just to be told no.
+Claude Code starts its servers in every project you open. `serve` refuses a directory with no
+`.yidam/`. It says which variable named the directory when `YIDAM_ROOT` did. Every client gets the
+same refusal. The launcher only finds the binary.
 
 **The refusal now names a repair that works.** It used to offer `yidam clone` and `yidam
 overlay`. Both derive from the checkout the shell is standing in. Neither did anything in the
@@ -169,6 +169,75 @@ them rediscovers. You get the server and none of the skills.
 Transport is stdio. The server reads newline-delimited JSON-RPC on stdin and writes frames to
 stdout. **The startup banner and every warning go to stderr.** A client that merges the two
 streams corrupts the protocol.
+
+### Configuring other clients
+
+Each snippet starts the same `yidam serve --mcp` over stdio and gives the client the same tools. The
+server refuses a directory that is not a corpus. It names `YIDAM_ROOT` when that pointed it there.
+It reads `YIDAM_SERVE_TOOLS`. A client configured by hand therefore gets what the plugin's launcher
+gives. To serve one shared corpus to every project, add `YIDAM_ROOT` to the entry's `env`.
+What none of them gets is the install line. A client whose entry names a `yidam` that is not on
+`PATH` reports a server that failed to start. The launcher turns that into
+[installation](installation.md). Use an absolute `command` if the client's `PATH` is not your shell's.
+
+**Cursor**: `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every project.
+
+```json
+{
+  "mcpServers": {
+    "yidam": {
+      "command": "yidam",
+      "args": ["serve", "--mcp"]
+    }
+  }
+}
+```
+
+**VS Code and GitHub Copilot**: `.vscode/mcp.json` in the workspace. The top-level key is `servers`,
+not `mcpServers`, and `type` is named.
+
+```json
+{
+  "servers": {
+    "yidam": {
+      "type": "stdio",
+      "command": "yidam",
+      "args": ["serve", "--mcp"]
+    }
+  }
+}
+```
+
+VS Code's newer Copilot configuration reads an `mcpServers` block from `.mcp.json` at the workspace
+root. It takes the same `type`, `command` and `args`. Its documentation marks `.vscode/mcp.json` as
+the older destination, so check which one your VS Code version offers.
+
+**Codex**: `~/.codex/config.toml`, or `.codex/config.toml` in a trusted project. The table is
+`mcp_servers`, with an underscore.
+
+```toml
+[mcp_servers.yidam]
+command = "yidam"
+args = ["serve", "--mcp"]
+```
+
+`codex mcp add yidam -- yidam serve --mcp` writes the same table.
+
+**Gemini CLI**: `.gemini/settings.json` in the project, or `~/.gemini/settings.json`.
+
+```json
+{
+  "mcpServers": {
+    "yidam": {
+      "command": "yidam",
+      "args": ["serve", "--mcp"]
+    }
+  }
+}
+```
+
+`gemini mcp add yidam yidam serve --mcp` writes the same entry. Its `cwd` key names the directory the
+server starts in; see [the working directory](#the-working-directory-is-load-bearing).
 
 ### The working directory is load-bearing
 
@@ -433,8 +502,8 @@ yidam serve --mcp --tools retrieve,get_node,open_questions
 ```
 
 The same list can live in the corpus, as [`[serve] tools`](configuration.md#serve-tools). The flag
-overrides it for one run. The plugin's launcher passes `YIDAM_SERVE_TOOLS` as `--tools`. Set it for
-a project that reads a shared corpus, so its sessions are served the small list.
+overrides it for one run. `serve --mcp` reads `YIDAM_SERVE_TOOLS` as `--tools` for any client, and the
+flag wins. Set it for a project that reads a shared corpus, so its sessions are served the small list.
 
 | Repository | Tools |
 |---|---|
@@ -934,7 +1003,7 @@ Three signals, at three different moments.
 ```text
 yidam MCP server — domain "streamflow", 8 node(s), 1 skill(s), 2 decision(s)
 vector index: absent (no_index) — `retrieve` degrades to keyword search; run `yidam embed && yidam index build` to build one
-serving MCP over stdio
+serving MCP over stdio — corpus /home/you/streamflow
 ```
 
 That first line is the check that matters. A domain you do not recognise, or `0 node(s)`, means

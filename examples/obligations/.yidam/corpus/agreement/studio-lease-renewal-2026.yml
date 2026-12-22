@@ -1,0 +1,16 @@
+class: agreement
+label: Studio lease, renewed 2026
+description: |
+  The renewal for a further three years, 1 April 2026 to 31 March 2029. It begins on the day the
+  first lease expires, which is allowed: the two intervals touch and do not overlap. [verified]
+properties:
+  effective: 2026-04-01
+  expires: 2029-04-01
+  claim_tag: verified
+links:
+  - target: ../agreement.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/studio-lease-renewal-2026.md
+    relationship: sourced-from
+  - target: ../party/halvorsen-property.yml
+    relationship: with

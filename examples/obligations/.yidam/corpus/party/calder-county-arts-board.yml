@@ -1,0 +1,12 @@
+class: party
+label: Calder County Arts Board
+description: |
+  The funder of the 2026 community studio programme. Named in the grant agreement. [verified]
+properties:
+  role: funder
+  claim_tag: verified
+links:
+  - target: ../party.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/arts-grant-2026.md
+    relationship: sourced-from

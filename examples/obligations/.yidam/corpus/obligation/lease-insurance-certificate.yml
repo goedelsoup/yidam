@@ -1,0 +1,15 @@
+class: obligation
+label: Insurance certificate, 2027
+description: |
+  Yearly, and the register holds the next one: 1 April 2027. The clause says 'in each year', so the date is the next of a series and not the only one. [inference]
+properties:
+  due: 2027-04-01
+  clause:
+    - of: studio-lease-renewal-2026
+      span: "deliver a certificate of public liability insurance to the Landlord on or before 1 April in each year of the renewed term"
+  claim_tag: inference
+links:
+  - target: ../obligation.ont.yml
+    relationship: instance-of
+  - target: ../agreement/studio-lease-renewal-2026.yml
+    relationship: arises-under

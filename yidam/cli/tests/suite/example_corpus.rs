@@ -102,11 +102,38 @@ fn every_example_passes_graph_check() {
     }
 }
 
+/// The artifact cache a reader would have after `yidam vault pull`, for an example that ships
+/// the bytes of its own sources.
+///
+/// An example whose catalog holds a document its corpus quotes (`type: quotation`) is only
+/// checked against those bytes when they are in the cache, and a freshly materialised copy has
+/// none: every quotation would read as `quotation-unchecked`, an Info finding, and the bar
+/// below would be asking whether the example is clean while the check that matters had not
+/// run. So an example that declares a `file:` vault pulls it first, into a cache beside the
+/// copy that is removed with it. Nothing else changes for an example without one.
+fn pulled_cache(ex: &Example) -> Vec<(String, String)> {
+    let declares_file_vault = std::fs::read_to_string(ex.path().join(".yidam/config.toml"))
+        .map(|c| c.contains("\"file:"))
+        .unwrap_or(false);
+    if !declares_file_vault {
+        return Vec::new();
+    }
+    let cache = ex.path().parent().unwrap().join("vault-cache");
+    let env = vec![("YIDAM_CACHE_DIR".to_string(), cache.display().to_string())];
+    let (stdout, stderr, code) = ex.run_with_env(&["vault", "pull"], &env);
+    assert_eq!(
+        code, 0,
+        "vault pull failed for an example that declares a file: vault\n{stdout}\n{stderr}"
+    );
+    env
+}
+
 #[test]
 fn every_example_lints_clean_at_every_severity() {
     for name in examples() {
         let ex = Example::materialize(&name);
-        let (stdout, stderr, code) = ex.run(&["lint"]);
+        let env = pulled_cache(&ex);
+        let (stdout, stderr, code) = ex.run_with_env(&["lint"], &env);
         assert_eq!(code, 0, "lint failed for {name}\n{stdout}\n{stderr}");
         // Not `gate.passed`: warn and info do not gate, and an example must carry neither.
         assert!(

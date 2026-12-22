@@ -1,0 +1,15 @@
+class: party
+label: Party
+description: |
+  A counterparty to at least one agreement: a landlord, a funder, a supplier.
+
+  The organisation keeping the register is not a party node. It is on one side of every
+  agreement, so a node for it would be linked from all of them and would answer nothing.
+properties:
+  - name: role
+    type: string
+    description: What the party is to the organisation — landlord, funder, supplier.
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges: []
