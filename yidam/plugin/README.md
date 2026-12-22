@@ -1,4 +1,7 @@
-# The yidam Claude Code plugin
+# The yidam plugin, for Claude Code and Antigravity
+
+One folder, installed by either tool. The sections below describe the Claude Code install;
+[Antigravity](#antigravity) says what differs there.
 
 `/plugin install yidam@yidam` — the MCP server and the practice it enforces, in one step.
 
@@ -130,6 +133,84 @@ non-corpus project to be told no. The refusal names the repair that works from a
 `yidam init`. It does not name the `starting-a-corpus` skill, which is for deciding the classes
 first; ask the agent to make the project a yidam corpus.
 
+## Antigravity
+
+Antigravity reads its own three files from this folder: `.antigravity-plugin/plugin.json`,
+[`mcp_config.json`](mcp_config.json) and [`hooks.json`](hooks.json). The skills and
+[`scripts/serve.sh`](scripts/serve.sh) are the same files Claude Code uses.
+
+No live Antigravity has loaded this plugin yet. It is written from Antigravity's documentation,
+and the tests here hold the files to each other and to the binary.
+
+### Install
+
+Install `yidam` first ([docs/installation.md](../../docs/installation.md)). Then install the
+plugin from a clone, since no install from a subdirectory of a repository is documented:
+
+```bash
+git clone https://github.com/goedelsoup/yidam
+```
+
+```bash
+agy plugin install "$PWD/yidam/yidam/plugin"
+```
+
+Without `agy`, copy the folder to `~/.gemini/config/plugins/yidam` for every project, or to
+`.agents/plugins/yidam` in one.
+
+### Use
+
+**The server** is named `yidam_yidam`. **The skills** are `/starting-a-session` and the others,
+with no plugin prefix.
+
+**The brief.** A conversation started in a corpus is handed `yidam cycle --brief` by
+[`scripts/antigravity-hook.sh`](scripts/antigravity-hook.sh). It finds the corpus from the
+conversation's directory. It runs `YIDAM_BIN`, else `yidam` on `PATH`. With no binary, or one
+too old to take `--harness`, it answers `{}` and the session starts without a brief. An
+application started from the desktop may not have your shell's `PATH`.
+
+**A pinned binary.** Neither the hook nor the server looks in `.yidam/bin/`. An installed plugin
+fires in every folder you open, and running a file from one would trust it unasked. To have the
+brief come from a repository's pin, wire the repository's own hook:
+
+```bash
+yidam migrate scaffold --entry antigravity-hooks
+```
+
+**Both hooks at once.** Antigravity runs every hook it finds, so two would hand out two briefs.
+The plugin's hook answers `{}` wherever `.agents/hooks.json` names `yidam hook session-start`.
+The repository's hook is then the only one, and it runs once you trust the folder. The plugin
+reads the text of that file only: a hook you have set to `"enabled": false` still stands it
+down, so delete the entry to hand the brief back to the plugin.
+
+**Which corpus the server serves.** `serve` takes `YIDAM_ROOT`, else the git toplevel of the
+directory it was started in. Antigravity does not document that directory for a plugin's server.
+If `yidam_yidam` reports that it is not in a corpus, name one in a server of your own, in
+`~/.gemini/config/mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "yidam-corpus": {
+      "command": "yidam",
+      "args": ["serve", "--mcp"],
+      "env": { "YIDAM_ROOT": "/path/to/your/corpus" }
+    }
+  }
+}
+```
+
+### What the Claude Code plugin has and this one does not
+
+- The branch review: no `/yidam-review` pane and no `review_range` tool.
+- The loop row above the prompt.
+- A one-line install from a marketplace.
+- A check at the end of a turn. `yidam hook stop` prints nothing Antigravity reads, so it is not
+  wired, and the next conversation's brief reports what moved.
+
+One skill's text mentions Claude Code. `upgrading-a-corpus` names `CLAUDE.md` and
+`.claude/settings.json` as files a re-vendor touches, which holds in any tool.
+
 ## Releasing
 
 The marketplace is [`.claude-plugin/marketplace.json`](../../.claude-plugin/marketplace.json)
@@ -137,7 +218,8 @@ at the repository root, so `/plugin marketplace add goedelsoup/yidam` reads the 
 and no tag is involved. That is deliberate: four layers already publish onto one release list
 (see [VERSIONING.md](../../VERSIONING.md)), and a fifth tag prefix on it buys nothing here.
 `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) is what a person sees
-in `/plugin list`; bump it when the skills, the launcher or the hooks module change.
+in `/plugin list`; bump it when the skills, the launcher or the hooks module change, and in
+[`.antigravity-plugin/plugin.json`](.antigravity-plugin/plugin.json) with it.
 
 Validate before pushing:
 
@@ -145,8 +227,9 @@ Validate before pushing:
 claude plugin validate --strict .              # the marketplace manifest
 claude plugin validate --strict yidam/plugin   # the plugin manifest and the hooks module
 claude plugin test yidam/plugin                # the hooks module's own tests
+agy plugin validate --strict yidam/plugin      # the Antigravity manifest, config and hooks
 ```
 
-No CI job runs the last one. The hooks module is written against types Claude Code generates
+No CI job runs the last two. The hooks module is written against types Claude Code generates
 when it loads the plugin, into `.claude-plugin/types/`, which is ignored; nothing in this
 repository can install them. What CI does hold is the table of commands, as above.

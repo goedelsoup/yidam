@@ -24,6 +24,7 @@ mod common;
 
 mod absolute_root_dotdot;
 mod acyclic_ends;
+mod antigravity_plugin;
 mod apt_install;
 mod asks;
 mod backslash_link_target;

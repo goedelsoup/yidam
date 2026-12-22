@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "yidam": {
+      "command": "sh",
+      "args": ["${PLUGIN_ROOT}/scripts/serve.sh"]
+    }
+  }
+}
