@@ -152,7 +152,7 @@ corpus has drifted, and however a contribution reads.
 
 | Command | What it answers |
 |---|---|
-| `due` | What is due? Nine clocks read together — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries. `--strict` exits nonzero on a due clock |
+| `due` | What is due? Ten clocks read together — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries, an ontology nobody has reviewed. `--strict` exits nonzero on a due clock |
 | `cycle` | Where is this repository in its loop, and what is the next act? Owed, in flight, blocked, next — composed from `due`, `phases`, `lint` and `graph-check`. `--strict` exits nonzero on owed or blocked |
 | `hook <event>` | The loop's Claude Code hooks. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
 | `kuten` | What is this corpus's practice aimed at? Prints the declaration's `AGENTS.md` block; `regen kuten` writes it. `kuten check` reads the history against it; `kuten adopt <name>` declares one |
@@ -169,7 +169,7 @@ a session runs none of them, or one.
 
 | Half | What it reads |
 |---|---|
-| **owed** | `due`'s nine clocks, through `due`'s own reader |
+| **owed** | `due`'s ten clocks, through `due`'s own reader |
 | **in flight** | the unsettled inquiry refs `yidam phases` lists — `active`, never a settled phase or a standing position |
 | **blocked** | what `lint`'s baseline ratchet and `graph-check` would fail on **today** |
 | **next** | one act per half, each carrying the finding, clock or declaration behind it |
@@ -376,6 +376,7 @@ corpus said about itself, never a number in the binary. The reasoning is
 | `coverage` | Members of a declared universe that no instance carries | `[[due.coverage]]` | members |
 | `template` | Releases the origin has cut past the one this pin installs | `[due] template_after` | releases |
 | `dates` | Dates a node carries that fall inside a declared window | `[[due.dates]]` | days ahead |
+| `ontology` | How long the ontology has gone without a recorded review | `[due] ontology_after` | corpus commits |
 
 The catalog clock reads the interval [where it already lived](configuration.md#catalog-ttl_days)
 rather than restating it under `[due]`. A source's TTL is a statement about the source. Two places
@@ -445,7 +446,7 @@ one. The clock reads `declined`, still prints what it measured, and prints the d
 behind it. The record is required, so a decline is something a corpus wrote down and can be
 asked about.
 
-Five of the nine count days and four do not, which is deliberate. How long a question has gone
+Five of the ten count days and five do not, which is deliberate. How long a question has gone
 unanswered is a fact about the repository, so its clock is `HEAD`. A corpus that has not committed
 has not ignored anything. A source's TTL and a phase's time in flight are facts about the world. So are a source's new version and a re-pin of a corpus you asked.
 So is a date a node carries.
@@ -453,7 +454,7 @@ The world does not stop moving because nobody committed.
 
 ### What discharges a clock
 
-`due` reports; it does not act. Only one of the nine clocks is discharged by something
+`due` reports; it does not act. Only one of the ten clocks is discharged by something
 [`propose`](#propose-is-deliberately-small) can draft:
 
 | Clock | What discharges it |
@@ -467,6 +468,7 @@ The world does not stop moving because nobody committed.
 | `coverage` | A person adding an instance for each missing member, or narrowing the universe that lists it |
 | `template` | A person reading the release notes since the pin, then running `mise run yidam-vendor-update` |
 | `dates` | A person seeing to what the date names, then a commit that moves the date, removes it or ends the instance |
+| `ontology` | A person reading the classes, then committing a decision record marked `reviews: ontology`. An edit to a class does not count |
 
 Each clock names its own remedy in the report. The distinction is visible where it matters, not
 only here.
@@ -799,7 +801,7 @@ sort over `yidam graph --format json`.
 
 | Flag | Applies to | Effect |
 |---|---|---|
-| `--select` | `query`, `estimate` | Fields to project: `node`, `class`, `label`, `description`, `body`, `properties.<name>` |
+| `--select` | `query`, `estimate` | Fields to project: `node`, `class`, `label`, `description`, `body`, `properties.<name>`. A list of scalars prints comma-joined; a quotation or a list of records prints as JSON |
 | `--limit` | `query`, `estimate` | Bounds the *projection*, not the traversal — the reported count is always the full one (default 50). With `--paths`, the number of paths printed (default 5) |
 | `--budget` | `pack`, `estimate` | Approximate token budget, 1 token ≈ 4 chars. `pack` is **unbudgeted by default**, because a default budget would silently truncate the first pack anybody builds |
 | `--at <ref>` | `query` | Answer as of a commit, reconstructed from git objects; the working tree is never touched |

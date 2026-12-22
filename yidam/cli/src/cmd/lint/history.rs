@@ -135,6 +135,11 @@ struct CommitChanges {
 /// [`super::scope::adding_commits`] carries identity by another route, because a resolution
 /// record has one apart from its path: its evolution.
 fn change_stream(root: &Path) -> Vec<CommitChanges> {
+    changes_under(root, ".yidam/corpus", &[])
+}
+
+/// [`change_stream`], over any one directory, with `walk` added to the `git log` flags.
+fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Vec<CommitChanges> {
     // `core.quotepath=false` comes from the runner, and it matters here: `--raw` quotes a
     // non-ASCII path exactly as `--name-status` does, and the parser below tests a prefix.
     let Some(text) = crate::git::Git::new(root)
@@ -146,7 +151,8 @@ fn change_stream(root: &Path) -> Vec<CommitChanges> {
             "--no-renames",
             "--format=C %H %at",
         ])
-        .paths([".yidam/corpus"])
+        .args(walk)
+        .paths([dir])
         .try_run()
     else {
         return Vec::new();
@@ -571,6 +577,150 @@ pub fn corpus_commits(root: &Path) -> Vec<String> {
 pub fn commits_since(commits: &[String], sha: &str) -> Option<usize> {
     let at = commits.iter().position(|c| c == sha)?;
     Some(commits.len() - at)
+}
+
+/// The commit something first appeared in, and when it was committed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Landing {
+    pub sha: String,
+    /// Author time, in seconds since the epoch.
+    pub ts: i64,
+}
+
+/// The first commit to touch a class file and the last. `None` where none ever has.
+pub(crate) fn class_landings(root: &Path) -> Option<(Landing, Landing)> {
+    let mut touched = change_stream(root)
+        .into_iter()
+        .filter(|c| c.changes.iter().any(|x| is_class(&x.path)))
+        .map(|c| Landing {
+            sha: c.sha,
+            ts: c.ts,
+        });
+    let first = touched.next()?;
+    let last = touched.next_back().unwrap_or_else(|| first.clone());
+    Some((first, last))
+}
+
+/// How many corpus-touching commits `HEAD` holds that `sha` does not.
+///
+/// A range and not a position in [`corpus_commits`]: `sha` need not have touched the corpus,
+/// and a commit on a branch merged after it is one it did not see, wherever its date falls.
+pub(crate) fn corpus_commits_after(root: &Path, sha: &str) -> Option<usize> {
+    crate::git::Git::new(root)
+        .args(["rev-list", "--count"])
+        .rev(format!("{sha}..HEAD"))
+        .paths([".yidam/corpus"])
+        .try_run()?
+        .parse()
+        .ok()
+}
+
+/// What the replay in [`review_landings`] holds for one path under `.yidam/decisions`.
+struct Held {
+    id: String,
+    /// The first commit whose version of this record was marked, and its place in the replay.
+    marked: Option<(usize, Landing)>,
+    /// Where in the replay the file was last deleted. `None` while it stands.
+    gone: Option<usize>,
+}
+
+/// The commit each review was made in, in `records`' order: the first one whose version of
+/// the record carries the marker. `None` where no commit holds a marked version.
+///
+/// The first and never the last, so an edit to a review does not date it again. An unmarked
+/// version dates nothing, so marking an old decision is a review made by the marking commit.
+///
+/// A date crosses to another path only from a file that is gone and answered to the same id,
+/// which is a move. While the old file stands, the new one is a copy with a date of its own.
+pub(crate) fn review_landings(
+    root: &Path,
+    records: &[&crate::corpus::DecisionRecord],
+) -> Vec<Option<Landing>> {
+    if records.is_empty() {
+        return Vec::new();
+    }
+    // `-m`, because `git log` prints no changes for a merge and a review can be written in
+    // one. It repeats what the branches brought, which the replay already holds, and
+    // `--topo-order` is what puts their commits before the merge.
+    let commits = changes_under(root, ".yidam/decisions", &["-m", "--topo-order"]);
+    let blobs: std::collections::BTreeSet<String> = commits
+        .iter()
+        .flat_map(|c| &c.changes)
+        .filter(|x| x.status != b'D')
+        .map(|x| x.blob.clone())
+        .collect();
+    let texts = read_blobs(root, &blobs.into_iter().collect::<Vec<_>>());
+
+    let mut held: HashMap<String, Held> = HashMap::new();
+    for (at, c) in commits.iter().enumerate() {
+        // Deletions first: a move is both halves of one commit, in either order.
+        for x in c.changes.iter().filter(|x| x.status == b'D') {
+            if let Some(h) = held.get_mut(&x.path) {
+                h.gone = Some(at);
+            }
+        }
+        for x in c.changes.iter().filter(|x| x.status != b'D') {
+            let Some(text) = texts.get(&x.blob) else {
+                continue;
+            };
+            let record = crate::corpus::DecisionRecord::parse(root.join(&x.path), &x.path, text);
+            let id = record.id();
+            let before = match held.get(&x.path) {
+                Some(h) if h.gone.is_none() => h.marked.clone(),
+                _ => carried_date(&held, &id, |_, h| h.gone),
+            };
+            let marked = before.or_else(|| {
+                record.decision.reviews_ontology().then(|| {
+                    let landing = Landing {
+                        sha: c.sha.clone(),
+                        ts: c.ts,
+                    };
+                    (at, landing)
+                })
+            });
+            held.insert(
+                x.path.clone(),
+                Held {
+                    id,
+                    marked,
+                    gone: None,
+                },
+            );
+        }
+    }
+
+    // The working tree is one more step of the replay, so a move not yet committed keeps its
+    // date and a copy not yet committed has none.
+    records
+        .iter()
+        .map(|r| {
+            let marked = match held.get(&r.rel) {
+                Some(h) if h.gone.is_none() => h.marked.clone(),
+                _ => carried_date(&held, &r.id(), |path, h| {
+                    h.gone
+                        .or_else(|| (!root.join(path).exists()).then_some(commits.len()))
+                }),
+            };
+            marked.map(|(_, landing)| landing)
+        })
+        .collect()
+}
+
+/// The date a record answering to `id` brings from the path it was moved from: the path most
+/// lately gone, since an older one may be a different review that shared the id.
+fn carried_date(
+    held: &HashMap<String, Held>,
+    id: &str,
+    gone: impl Fn(&str, &Held) -> Option<usize>,
+) -> Option<(usize, Landing)> {
+    held.iter()
+        .filter(|(_, h)| h.id == id)
+        .filter_map(|(path, h)| {
+            let (at, landing) = h.marked.as_ref()?;
+            Some(((gone(path, h)?, *at), landing))
+        })
+        .max_by_key(|(order, _)| *order)
+        .map(|((_, at), landing)| (at, landing.clone()))
 }
 
 /// How long a corpus-state condition has held, for one node.

@@ -109,6 +109,28 @@ fn scalars(value: &yidam_core::yaml::Value) -> Vec<String> {
     }
 }
 
+/// A property value as a row carries it.
+///
+/// A scalar, or a list of scalars, is one string — the elements joined with `, `. A value
+/// holding a mapping is carried as written, as `show --select` carries it: a `quotation`
+/// (RFC-0046) or a `list` of records (RFC-0050). [`scalars`] has nothing to read out of one,
+/// so joining it printed an empty string.
+fn projected(value: &yidam_core::yaml::Value) -> serde_json::Value {
+    fn holds_mapping(value: &yidam_core::yaml::Value) -> bool {
+        match value {
+            yidam_core::yaml::Value::Mapping(_) => true,
+            yidam_core::yaml::Value::Sequence(items) => items.iter().any(holds_mapping),
+            _ => false,
+        }
+    }
+    if holds_mapping(value) {
+        // A mapping keyed by something JSON cannot spell is the one value left out.
+        serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
+    } else {
+        serde_json::Value::String(scalars(value).join(", "))
+    }
+}
+
 /// Order two numbers, or `None` if either is not one.
 ///
 /// Exact, with no precision rule: `7` and `7.0` denote the same point, where `1893` denotes
@@ -454,11 +476,10 @@ pub fn project(
                 // the working tree there would answer with the wrong revision's prose under a
                 // report that says which commit it is about.
                 "body" => Some(serde_json::Value::String(node.text.clone())),
-                other => other.strip_prefix("properties.").map(|name| {
-                    property(node, name)
-                        .map(|v| serde_json::Value::String(scalars(v).join(", ")))
-                        .unwrap_or(serde_json::Value::Null)
-                }),
+                other => other
+                    .strip_prefix("properties.")
+                    .and_then(|name| property(node, name))
+                    .map(projected),
             };
             row.insert(field.clone(), value.unwrap_or(serde_json::Value::Null));
         }
@@ -1331,6 +1352,46 @@ mod tests {
         assert_eq!(rows[0]["class"], serde_json::json!("gage"));
         assert_eq!(rows[0]["properties.parameter"], serde_json::json!("00060"));
         assert!(chars > 0);
+    }
+
+    #[test]
+    fn a_selected_property_holding_entries_is_carried_as_written() {
+        let yaml = |s: &str| -> yidam_core::yaml::Value { yidam_core::yaml::from_str(s).unwrap() };
+        let nodes = vec![node(
+            "obligation/notice.yml",
+            "obligation",
+            &[
+                (
+                    "clause",
+                    yaml("[{of: lease, span: not later than 31 December}]"),
+                ),
+                ("cited", yaml("{of: lease, span: in writing}")),
+                ("tags", yaml("[verified, open]")),
+            ],
+            &[],
+        )];
+        let (rows, _) = project(
+            &["obligation/notice.yml".to_string()],
+            &nodes,
+            ".yidam/corpus",
+            &[
+                "properties.clause".into(),
+                "properties.cited".into(),
+                "properties.tags".into(),
+            ],
+        );
+        assert_eq!(
+            rows[0]["properties.clause"],
+            serde_json::json!([{"of": "lease", "span": "not later than 31 December"}])
+        );
+        assert_eq!(
+            rows[0]["properties.cited"],
+            serde_json::json!({"of": "lease", "span": "in writing"})
+        );
+        assert_eq!(
+            rows[0]["properties.tags"],
+            serde_json::json!("verified, open")
+        );
     }
 
     #[test]

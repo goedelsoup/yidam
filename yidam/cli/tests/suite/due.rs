@@ -209,6 +209,7 @@ fn the_json_report_carries_the_envelope_and_every_clock() {
             "coverage",
             "dates",
             "index",
+            "ontology",
             "phases",
             "questions",
             "superseded",
@@ -386,9 +387,9 @@ fn a_declined_clock_reaches_the_json_as_its_own_state_and_is_not_owed() {
     // Three clocks remain due, and the declined one is neither owed nor counted as unset.
     assert_eq!(v["due"], 3, "{}", serde_json::to_string_pretty(&v).unwrap());
     assert_eq!(v["declined"], 1);
-    // `coverage` and `dates` are the two left unset: one is declared by a universe and the
-    // other by a window, not an interval, and this fixture declares neither.
-    assert_eq!(v["undeclared"], 2);
+    // `coverage`, `dates` and `ontology` are the three left unset: this fixture declares no
+    // universe, no window and no `ontology_after`.
+    assert_eq!(v["undeclared"], 3);
     assert_eq!(v["unknown_declines"].as_array().unwrap().len(), 0);
 
     // And `--strict` still reads the decline as settled rather than as something owed.
@@ -399,10 +400,10 @@ fn a_declined_clock_reaches_the_json_as_its_own_state_and_is_not_owed() {
         "{}",
         text.stdout
     );
-    // Two clocks are unset — `coverage`, which this fixture gives no universe, and `dates`,
-    // which it gives no window — and the declined `index` must not be counted beside them.
+    // Three clocks are unset — `coverage`, `dates` and `ontology` — and the declined `index`
+    // must not be counted beside them.
     assert!(
-        text.stdout.contains("2 clock(s) have no interval declared"),
+        text.stdout.contains("3 clock(s) have no interval declared"),
         "{}",
         text.stdout
     );

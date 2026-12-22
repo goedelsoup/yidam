@@ -371,6 +371,10 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 ///
 /// **Raised by 34 on the same four, when it gained `split`, `merge` and `retire`** (#2133). The
 /// delta is the one row naming the three.
+///
+/// **Raised by 16 on the class occasion of both routes, when `due` gained the ontology clock
+/// (#2132, RFC-0094).** The delta is **16 words in `directories.md`**: the sentence in the
+/// `.yidam/decisions/` section naming the `reviews: ontology` mark, which is what discharges it.
 const READ_CEILING: &[(&str, &str, usize)] = &[
     ("AGENTS.md", "Before you write or revise a node", 7_803),
     ("AGENTS.md", "Before you run a phase", 4_927),
@@ -379,7 +383,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         4_976,
     ),
-    ("AGENTS.md", "Before you change a class", 6_021),
+    ("AGENTS.md", "Before you change a class", 6_037),
     ("AGENTS.md", "Before you retrieve", 3_316),
     (
         "sadhana/root/AGENTS.md",
@@ -392,7 +396,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before a claim crosses a corpus boundary",
         5_755,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_800),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_816),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_095),
 ];
 
@@ -768,7 +772,11 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 ///
 /// **Raised to 22,391 when it gained `split`, `merge` and `retire` (#2133).** The delta is
 /// **34 words in `GRAPH.md`**, one table row. 22,357 + 34 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 22_391;
+///
+/// **Raised to 22,407 when `due` gained the ontology clock (#2132, RFC-0094).** The delta is
+/// **16 words in `directories.md`**: the sentence in the `.yidam/decisions/` section naming the
+/// `reviews: ontology` mark. 22,391 + 16 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_407;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
