@@ -101,6 +101,7 @@ const sidebar = [
       { slug: 'walkthroughs/genealogy', label: 'Genealogy' },
       { slug: 'walkthroughs/museum-provenance', label: 'Museum provenance (sketch)' },
       { slug: 'walkthroughs/language-documentation', label: 'Language documentation' },
+      { slug: 'walkthroughs/obligations-register', label: 'Obligations register' },
       { slug: 'walkthroughs/curriculum-map', label: 'Curriculum map (sketch)' },
       { slug: 'walkthroughs/assurance-case', label: 'Assurance case (sketch)' },
     ],

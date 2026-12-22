@@ -1,0 +1,15 @@
+# One store, in the repository.
+#
+# The agreements are the primary sources of this corpus, and a contract is not something a
+# newsroom-style public store should hold: its readership is the people who may read the
+# contract. That is the audience below, and it is the sentence a reader of this example is
+# meant to ask of their own corpus.
+#
+# `file:vault` names `vault/` beside `.yidam/`, so the store is the same in every copy of the
+# repository and the quotations in the corpus can be compared with their bytes on any machine
+# that runs `yidam vault pull`. Every agreement here is invented, which is what lets the bytes
+# be committed. A real contracts office would use an `s3://` store and keep the bytes out of
+# git.
+[vault.default]
+url      = "file:vault"
+audience = "The contracts office, and the trustees it reports to. A signed agreement names a counterparty and its terms."

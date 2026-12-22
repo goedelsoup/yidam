@@ -1,0 +1,15 @@
+class: obligation
+label: Print price review
+description: |
+  Falls due on the date the clause names. [verified]
+properties:
+  due: 2026-12-01
+  clause:
+    - of: print-services-2025
+      span: "reviewed in writing on or before 1 December 2026"
+  claim_tag: verified
+links:
+  - target: ../obligation.ont.yml
+    relationship: instance-of
+  - target: ../agreement/print-services-2025.yml
+    relationship: arises-under
