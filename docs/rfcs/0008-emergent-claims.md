@@ -245,4 +245,4 @@ genesis event has no resolutions to check — the line would have had nothing to
   decision on who executes a resolution. *Still open 2026-12-22. RFC-0009 has since decided who
   executes: any recognized elector. That does not answer this. Article V's commentary names
   committing `C` to a `ma/*` branch as "the sanctioned move", and neither it nor `PROTOCOL.md` says
-  whether a synthesizer who sees `C` has to make it.*
+  whether a synthesizer who sees `C` has to make it. [#2608](https://github.com/goedelsoup/yidam/issues/2608) asks.*

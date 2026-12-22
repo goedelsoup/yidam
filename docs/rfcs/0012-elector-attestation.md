@@ -333,7 +333,8 @@ so it does not touch the parity surface.
   > configuration". For a seat `yidam dispatch` runs, the scope is decided too (#477): the argv, the
   > files the seat's `config` globs name, and the names in `pass_env`. **Still open:** what the hash
   > covers for a seat launched any other way. `electors.md` says "the agent's operative
-  > configuration" and does not list what that includes.
+  > configuration" and does not list what that includes. [#2610](https://github.com/goedelsoup/yidam/issues/2610)
+  > asks.
 - **Re-attestation churn.** Does every model upgrade require a new row/commit? Lean: record material
   changes only, with the config-hash making "material" detectable. *Decided as leaned (`a25c7662`),
   and a model upgrade counts. `PROTOCOL.md`'s "What a registration records" says "A material change
