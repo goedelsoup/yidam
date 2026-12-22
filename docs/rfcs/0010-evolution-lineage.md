@@ -1,6 +1,7 @@
 # RFC-0010 — Evolution lineage: what a position is measured against
 
-- **Status:** Accepted
+- **Status:** Implemented
+- **Surface:** `check elector-baseline-unmet`, `check elector-baseline-undeclared`
 - **Track:** G3 (governance)
 - **Relates to:** RFC-0009 (resolution record schema), RFC-0011 (partial-sangha binding),
   `CONSTITUTION.md` Article III, `sangha/PROTOCOL.md`, `prelude/GRAPH.md`, `sangha/README.md`
@@ -116,9 +117,19 @@ before any did, and no migration may assume an empty sangha.
 
 - **Who updates the declaration, and when.** Adoption is a merge; the trailer is on a commit. A
   merge commit can carry it, which makes adopting and declaring one act. Confirm that is the shape.
+  *Decided (`fd248874`, `090a6831`): it is. The elector declares, on the merge commit.
+  `PROTOCOL.md`'s "What binds, and what does not" gives the recipe, which merges `main` and amends
+  that commit with the `Baseline:` trailer.*
 - **Staleness.** A declared baseline the branch does not contain is a clear finding. A declared
   baseline that is *behind* the current head is normal — divergence is expected (Article VI) — so
-  staleness is reportable and not an error. What, if anything, escalates it?
+  staleness is reportable and not an error. What, if anything, escalates it? *Decided (`fd248874`):
+  nothing does. `PROTOCOL.md` says "A baseline that is merely old is not a finding", and
+  `elector-baseline-unmet` gates only on an evolution that no record carries or that the branch does
+  not contain.*
 - **What a merge-through-`main` declares.** An elector who merges `main` picks up every settlement on
   it, not one evolution. Does the declaration then name the latest evolution on `main`, or the one
-  the elector means to be measured against? These differ, and the second is the useful one.
+  the elector means to be measured against? These differ, and the second is the useful one. *Decided
+  (`fd248874`, `090a6831`): the second. The merge declares nothing: `PROTOCOL.md` calls what it
+  brings "what arrived, not what you stand on". The trailer names the elector's choice, and
+  `elector-baseline-unmet` accepts any settled evolution the branch holds. For a branch that has
+  declared nothing, `elector-baseline-undeclared` suggests the latest one.*
