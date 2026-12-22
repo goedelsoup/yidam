@@ -65,12 +65,17 @@ yidam migrate <subcommand>
 not commit either. It prints the subject, and the verb is `migrate:`. Commit each migration on its
 own.
 
-Two traps:
+Three traps:
 
 - **A scaffold's regions are the re-vendor's to rewrite.** `yidam migrate scaffold` wraps the CI
   jobs and `CLAUDE.md` sections a re-vendor owns. A step the corpus added inside one is replaced
-  by the next re-vendor, so read the dry run for files that were edited by hand. It refuses a
-  `.claude/settings.json`, Claude Code's hook file, that already declares its own hooks.
+  by the next re-vendor, so read the dry run for files that were edited by hand. `CLAUDE.md` is
+  Claude Code's file, and its region only imports `AGENTS.md`. Antigravity and Codex read
+  `AGENTS.md` itself, which a re-vendor does not rewrite.
+- **Hook files are wired once.** A re-vendor does not touch them. `yidam migrate scaffold` wires
+  `.claude/settings.json` for Claude Code. It wires `.agents/hooks.json` for Antigravity with
+  `--entry antigravity-hooks`, and `.codex/hooks.json` for Codex with `--entry codex-hooks`. It
+  does not merge into hooks you wrote; it prints what to add.
 - **A class rename is not a find-and-replace.** `yidam migrate class <old> <new>` rewrites the
   definition, the directory and every edge into it as one event. Editing by hand puts every
   instance in violation until each is fixed.

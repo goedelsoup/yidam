@@ -9,13 +9,16 @@ copies only `yidam/prelude/`, so derived repositories carry none of this.
 
 ## Install
 
-**VSCodium, Cursor, Windsurf, Gitpod, code-server** — anything that reads
+**VSCodium, Cursor, Windsurf, Antigravity IDE, Gitpod, code-server** — anything that reads
 [Open VSX](https://open-vsx.org/extension/goedelsoup/yidam-vscode): search for *yidam* in the
 extensions panel, or
 
 ```sh
 codium --install-extension goedelsoup.yidam-vscode
 ```
+
+Google's documentation does not say which extension gallery Antigravity IDE reads. Users report
+that it reads Open VSX; this has not been tried. If the search finds nothing, install the `.vsix` below.
 
 **VS Code itself** — download `yidam-vscode-<version>.vsix` from the latest `editor/v*` release
 on [GitHub](https://github.com/goedelsoup/yidam/releases) and install it by hand:

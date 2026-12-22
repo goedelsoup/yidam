@@ -203,6 +203,13 @@ If `yidam_yidam` reports that it is not in a corpus, name one in a server of you
 }
 ```
 
+Antigravity does not document whether a plugin's server gets your shell's variables. To be sure of
+`YIDAM_SERVE_TOOLS` too, set it in that `env`. [The MCP server docs](../../docs/mcp-server.md#antigravity)
+cover a server of your own, and sharing one through `.agents/`.
+
+**One rule file is limited to 24,000 bytes.** Antigravity cuts off a longer one. Do not wire
+`bootstrap.md`, which is over twice that, as a rule or include it in one with `@`.
+
 ### What the Claude Code plugin has and this one does not
 
 - The branch review: no `/yidam-review` pane and no `review_range` tool.
@@ -210,9 +217,6 @@ If `yidam_yidam` reports that it is not in a corpus, name one in a server of you
 - A one-line install from a marketplace.
 - A check at the end of a turn. `yidam hook stop` prints nothing Antigravity reads, so it is not
   wired, and the next conversation's brief reports what moved.
-
-One skill's text mentions Claude Code. `upgrading-a-corpus` names `CLAUDE.md` and
-`.claude/settings.json` as files a re-vendor touches, which holds in any tool.
 
 ## ChatGPT and Codex
 
@@ -295,9 +299,6 @@ codex plugin remove yidam@yidam
 - A hook. The plugin wires none. A repository that wants the brief wires its own, which Codex
   runs once you trust it: `yidam migrate scaffold --entry codex-hooks`.
 - The branch review and the loop row above the prompt, which are Claude Code's.
-
-The note on `upgrading-a-corpus` under [Antigravity](#what-the-claude-code-plugin-has-and-this-one-does-not)
-holds here too.
 
 ## Releasing
 

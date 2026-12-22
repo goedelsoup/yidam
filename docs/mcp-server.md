@@ -102,6 +102,9 @@ the tool, and points at the prelude for the reasoning. None restates a rule: a s
 a closed vocabulary is a second thing to hold in step. About 1,200 tokens are always on; the
 rest is paid only when a skill fires.
 
+The same folder installs into [Antigravity](#antigravity) and [Codex](#codex).
+[The plugin's README](../yidam/plugin/README.md) says what differs there.
+
 **It also changes Claude Code itself.** `/yidam-review` opens a pane that reads a corpus
 branch from yidam's own reports. It lists the commits in a range, and the nodes and edges the
 range changes. It shows what `graph-check`, `lint` and `regen --check` say, as CI will. The
@@ -225,6 +228,9 @@ it. [Codex](#codex) says what it writes.
 yidam migrate scaffold --entry codex-mcp
 ```
 
+**Antigravity**: `.agents/mcp_config.json` in the project, or `~/.gemini/config/mcp_config.json`
+for every project. [Antigravity](#antigravity) has the entry and what to set in it.
+
 **Gemini CLI**: `.gemini/settings.json` in the project, or `~/.gemini/settings.json`.
 
 ```json
@@ -289,6 +295,47 @@ corpus it was started on, whatever folder you are in.
 [read at startup](#3-choose-the-right-tool). Quit Codex and start it again, or restart the app or
 the IDE extension.
 
+### Antigravity
+
+This section is written from Antigravity's documentation. No live Antigravity has run it.
+
+**The plugin may be enough.** It registers the server and installs the skills.
+[Install it](../yidam/plugin/README.md#antigravity) to get both. Write the entry below for a
+server of your own instead.
+
+```json
+{
+  "mcpServers": {
+    "yidam": {
+      "command": "yidam",
+      "args": ["serve", "--mcp"]
+    }
+  }
+}
+```
+
+No `yidam migrate scaffold` entry writes this file. This entry runs the `yidam` on `PATH`, not a
+repository's pin in `.yidam/bin/`. The `antigravity-hooks` entry wires the session brief, not the server.
+
+**Share it through `.agents/`.** Commit `.agents/mcp_config.json`, and everyone who opens the
+repository gets the server. Antigravity blocks a repository's MCP servers until you trust the
+workspace.
+
+**Name the corpus if the server refuses the directory.** Antigravity does not document which
+directory it starts a server in. Add `"env": { "YIDAM_ROOT": "/path/to/your/corpus" }` to the
+entry. Antigravity documents no `${workspaceFolder}` expansion for this file. An absolute path is
+yours alone, so keep that entry in the file under your home directory.
+
+**Fewer tools.** Set [`[serve] tools`](configuration.md#serve-tools) in the corpus, or
+`YIDAM_SERVE_TOOLS` in the entry's `env`. Antigravity can also filter on its side, with
+`enabledTools` or `disabledTools` in the entry.
+
+**Beside the plugin.** Antigravity names a plugin's server `yidam_yidam`. A server of your own
+named `yidam` therefore does not replace it, as it does in Codex. Disable the one you do not want.
+
+**After editing files, reconnect.** The server answers from what it
+[read at startup](#3-choose-the-right-tool). Restart the server or Antigravity.
+
 ### The working directory is load-bearing
 
 `serve` locates the corpus with `git rev-parse --show-toplevel`, from wherever the process was
@@ -308,7 +355,7 @@ to know a folder was answering it.
 A repository bootstrapped an hour ago with nothing written into it yet is still served. The
 test is `.yidam/`, not corpus content.
 
-The two blocks above are correct for a client that starts its servers in the project
+The entries above are correct for a client that starts its servers in the project
 directory. For one that does not, or when you are unsure, **say which corpus you mean**:
 
 ```json
