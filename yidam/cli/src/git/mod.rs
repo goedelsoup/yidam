@@ -119,6 +119,21 @@ pub fn is_shallow(root: &Path) -> bool {
         .is_some_and(|s| s == "true")
 }
 
+/// The parents of the commit about to be made: `HEAD`, and `MERGE_HEAD` while a merge is open.
+///
+/// A block committed by the merge is checked against the merge's history, so one read from
+/// `HEAD` alone is stale the moment it lands (#2538).
+pub(crate) fn next_parents(root: &Path) -> Vec<&'static str> {
+    let merging = Git::new(root)
+        .args(["rev-parse", "-q", "--verify", "MERGE_HEAD"])
+        .succeeded();
+    if merging {
+        vec!["HEAD", "MERGE_HEAD"]
+    } else {
+        vec!["HEAD"]
+    }
+}
+
 /// Does the repository at `root` hold the whole of its history: every commit and every blob?
 ///
 /// What a reading of past revisions has to ask first, and `false` in the three places such a

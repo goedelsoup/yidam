@@ -122,6 +122,7 @@ mod reading_surface;
 mod receipt_compat;
 mod recovery_journeys;
 mod regen_check;
+mod regen_resolve;
 mod relative_root_links;
 mod release_script;
 mod repo_detection;

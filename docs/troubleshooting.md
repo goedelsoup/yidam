@@ -224,6 +224,23 @@ git fetch --unshallow                        # locally
 # in CI: actions/checkout with fetch-depth: 0
 ```
 
+## A merge conflicts inside a REGEN block
+
+Two branches each added a node and ran `yidam regen`. The merge conflicts in
+`.yidam/corpus/README.md`, in lines neither author wrote. Neither side is right, because the merged
+corpus holds both nodes. Regenerate the block:
+
+```sh
+yidam regen --resolve   # rewrites conflicts inside REGEN blocks, leaves every other one
+git add .yidam/corpus/README.md
+```
+
+It lists what it resolved and what it left for you. It stages nothing.
+
+**`REGEN blocks are generated from these files, and they are not resolved yet`.** A node or another
+input is in conflict too, so any block written now could be wrong. Resolve the files it names,
+`git add` them, and run it again. [`regen`](cli-reference.md#readme-blocks) has the full rule.
+
 ## A REGEN block names a command no generator writes
 
 **`1 REGEN block(s) name a command no generator writes`.** No generator writes that block, so

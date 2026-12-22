@@ -95,6 +95,11 @@ impl Subject {
 /// `%b` does: a record is `hash\0parents\0subject\0body\0`, and every non-empty line after
 /// the last NUL is a path. `%b` rather than `%B`, because `%B` repeats the subject.
 pub fn read_subjects(root: &Path, range: Option<&str>) -> Vec<Subject> {
+    read_subjects_of(root, range.as_slice())
+}
+
+/// [`read_subjects`] over the ancestry of several revisions, which is what a merge has.
+pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
     let mut args = vec![
         // Without this git renders a path holding any byte above ASCII as a C-quoted
         // string — `"docs/\303\251tude.md"` — and the register globs would then be matched
@@ -111,9 +116,7 @@ pub fn read_subjects(root: &Path, range: Option<&str>) -> Vec<Subject> {
         // a presentation of a diff rather than a fact about them (#697).
         "--no-renames".to_string(),
     ];
-    if let Some(r) = range {
-        args.push(r.to_string());
-    }
+    args.extend(revs.iter().map(|r| r.to_string()));
     // The range, when there is one, is already the last element of `args` — a `.rev()` here
     // would need the caller to hand the two apart, and every caller's range comes from
     // `lint`'s own `--since`, not from a revision a person typed at this command.

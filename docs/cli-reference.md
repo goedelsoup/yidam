@@ -552,7 +552,7 @@ index-status` refreshes the second.
 
 | Command | Block content |
 |---|---|
-| `regen [block]` * | Refresh every REGEN block in one pass, or one generator's. `--check` reports staleness and writes nothing, and `--check --staged` reports it for the index; `--commit` authors the `regen:` commit for exactly the files that changed; `--fold` amends them into an unpushed HEAD |
+| `regen [block]` * | Refresh every REGEN block in one pass, or one generator's. `--check` reports staleness and writes nothing, and `--check --staged` reports it for the index; `--commit` authors the `regen:` commit for exactly the files that changed; `--fold` amends them into an unpushed HEAD; `--resolve` regenerates the blocks a merge left in conflict |
 | `status` | Repository overview: nodes, open questions, catalog, index freshness, genesis |
 | `open-questions` | Unresolved questions, newest first |
 | `corpus-index` | Every corpus node by class, with label and link count |
@@ -587,7 +587,22 @@ ref holds, and a block file with uncommitted edits. A pushed commit gets `--comm
 `yidam run` folds on its own: each `compute:` commit carries the blocks stale against it.
 
 The practice block reads the history before the commit that carries it. Folded into HEAD, it reads
-HEAD's parents. Written but not committed, it reads HEAD.
+HEAD's parents. Written but not committed, it reads HEAD, and the other parent during a merge.
+
+**A merge conflict inside a block is resolved by regenerating it.** Two branches that each add a
+node conflict in the node index, and neither side is right. Run `yidam regen --resolve`:
+
+- A conflict wholly inside a block's body is replaced by the block for the merged tree. So is a
+  line whose sides differ only in an inline block's figure.
+- Every other conflict keeps its bytes and its markers. That includes one that reaches a block's
+  tags, and a block another program writes.
+- Every other stale block is refreshed too. A count can merge without a conflict and be wrong.
+- The report lists which conflicts were resolved and which were left. The exit is nonzero while
+  one is left.
+- Nothing is staged. `git add` the files, then finish the merge.
+
+It refuses, and writes nothing, while a file the blocks are generated from is unmerged. A node, a
+catalog entry, the configuration and `ci.yml` are such files. Resolve and `git add` those first.
 
 **A block naming a generator that does not exist is a failing build too.** No generator
 answers for it, so `yidam regen` never writes it and it keeps whatever it holds. A typo in a
