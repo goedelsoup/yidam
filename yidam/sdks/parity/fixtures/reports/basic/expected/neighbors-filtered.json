@@ -1,0 +1,64 @@
+{
+  "format_version": "1",
+  "yidam": {
+    "version": "<VERSION>",
+    "commit": "<COMMIT>",
+    "features": [
+      "<FEATURES>"
+    ]
+  },
+  "root": "<ROOT>",
+  "corpus_dir": ".yidam/corpus",
+  "node": "concept/low-flow.yml",
+  "class": "concept",
+  "label": "Low flow",
+  "description": "A discharge regime. Carries one deliberately broken edge, and draws on [the stage–discharge relation](../../catalog/stage-discharge.md).",
+  "depth": 3,
+  "followed": {
+    "direction": "in",
+    "relationships": [
+      "relates-to",
+      "measured-by",
+      "relate-to"
+    ],
+    "diagnostics": [
+      {
+        "level": "warn",
+        "code": "undeclared-relationship",
+        "message": "`relate-to` is declared by no class, and no link in this corpus carries it; `relates-to` differs by one character"
+      }
+    ]
+  },
+  "neighbors": [
+    {
+      "node": "concept/mixing-zone.yml",
+      "class": "concept",
+      "label": "? Does the mixing zone reach the bridge at design low flow",
+      "description": "Open by its label rather than by a tag. The predicate has two arms and a corpus implementing either one alone answers identically on a fixture that uses only the other — which is the defect the MCP cases were split to expose.",
+      "relationship": "relates-to",
+      "direction": "in",
+      "hops": 1,
+      "is_node": true
+    },
+    {
+      "node": "concept/tailwater.yml",
+      "class": "concept",
+      "label": "Tailwater",
+      "description": "Water downstream of a structure. [inference] The control node — it trips nothing, including when it names the vocabulary rather than using it: no claim here is `[open]`, and nobody has written `[verified]` against this node. Both are mentions because the sentences negate and report them, not because they are in code — the backticks decide nothing, and the counted claim on [the gauge](../gauge/riffle-station.yml) is backticked too. It draws on [the stage–discharge relation](../../catalog/stage-discharge.md).",
+      "relationship": "relates-to",
+      "direction": "in",
+      "hops": 1,
+      "is_node": true
+    },
+    {
+      "node": "gauge/riffle-station.yml",
+      "class": "gauge",
+      "label": "Riffle station",
+      "description": "A stage gauge at the riffle. [verified] Whether it reads low flow comparably is `[open]`. Its series is a `gauge-record` — the slug is named, not cited, and no link here resolves to the catalog entry of that name.",
+      "relationship": "measured-by",
+      "direction": "in",
+      "hops": 1,
+      "is_node": true
+    }
+  ]
+}

@@ -438,7 +438,7 @@ postinstall hook as a warning and exits 0 regardless, so run `mise run tonpa-ins
 own and read its exit code. [why](directories.evidence.md#tonpa-install-exits-quietly)
 
 **Reading a dependency needs no network, and the light build can do it.** The `tonpa` feature
-buys resolving, fetching and locking. `query --across`, `neighbors` and `get_node` read a
+buys resolving, fetching and locking. `query --across`, `retrieve` and `get_node` read a
 corpus already on disk, and a path dependency is never on disk under `.yidam/tonpa/` at all —
 its declaration is the only record it exists.
 

@@ -629,7 +629,7 @@ only mean to read. `yidam doctor` is the read-only check.
 | Command | What it does |
 |---|---|
 | `graph` | The corpus graph: nodes, resolved edges, and the classes that license them |
-| `neighbors <node>` | One node's neighbourhood — the traversal `serve --mcp` performs. `--depth` |
+| `neighbors <node>` | One node's neighbourhood — the traversal `serve --mcp` performs. `--depth`, `--in` or `--out`, `--rel` |
 | `show <node>` | One node — what `serve --mcp`'s `get_node` answers. `--select` prints only the named fields: `id`, `class`, `label`, `description`, `links`, `aliases`, `origin`, `body`, `properties.<name>`. One field prints bare, so `--select body` is the file's text |
 | `claims` | The claims the corpus makes and the standing each is made at — what `serve --mcp`'s `claims` tool answers. `--node`, `--standing`, `--class`, `--k` |
 | `retrieve <words>` | Search over corpus nodes, fusing vector and keyword rankings — the retrieval `serve --mcp` performs. `--k`, `--class` (a class name or one of its aliases), `--corpora`, `--where`, `--text` (`snippet`, the default, or `passage`) |
@@ -708,6 +708,38 @@ Only a shared remote index can answer a span. A local `.yidam/index/` is one cor
 construction. So a `--corpora` against one is not an error. It is not silently honoured
 either. The local index answers, and the report reads `scope local`. That is what tells you
 your request did not take effect.
+
+### What rests on a node
+
+`neighbors` follows every link both ways. Three flags restrict it, at every hop:
+
+| Flag | Follows |
+|---|---|
+| `--in` | Links in only: the nodes that point here, then what points at those |
+| `--out` | Links out only |
+| `--rel <relationship>` | Only that relationship. Repeatable, and any one named is followed |
+
+`--in` with `--rel` lists the dependents of a node. This one is from `examples/streamflow`:
+
+```
+$ yidam neighbors gage/canyon-outlet --in --rel measured-by --rel downstream-of --depth 5
+Canyon Outlet gage — gage/canyon-outlet.yml
+2 neighbour(s) within 5 hop(s), inbound by measured-by or downstream-of
+  ←- measured-by Tailwater reach  (reach/tailwater.yml)
+    ←- downstream-of Lower canyon reach  (reach/lower-canyon.yml)
+```
+
+Each node is listed once, at its shortest distance, so a cycle ends. The indent is the distance.
+**You name the relationships that carry support.** An ontology declares names and directions, and
+not which ones mean "rests on". A node on the list is one to read again, not a defect.
+
+A `--rel` that no class declares and no link carries is reported as a `[warn]` line. It names a
+relationship one character away, if there is one. Where every class sets
+`edge_policy: exhaustive`, the name is refused as `unlicensed-hop` and the exit is 1. Under
+`--format json` the flags and the warnings are in `followed`, and a refusal is in `rejected`.
+
+**The walk stays in this corpus.** It follows no link into the catalog or an installed
+dependency. A dependency's node, such as `pkg::class/name`, is refused as a start.
 
 ### Asking whether the corpus has words for a question
 

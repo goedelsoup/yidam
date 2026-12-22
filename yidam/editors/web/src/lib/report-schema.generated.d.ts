@@ -1643,7 +1643,34 @@ export interface YidamReportEnvelope {
    */
   depth?: number;
   /**
-   * `neighbors` only. Breadth-first over the UNDIRECTED view of the graph: each reached node once, at its shortest hop distance, carrying the direction of the edge it was reached by. This is the same traversal `serve --mcp`'s `neighbors` tool performs, from the same function — half the interesting connections are inbound, which is why `orphan-in` exists at all.
+   * `neighbors` only. Which links the walk followed, at every hop. Absent when no `--in`, `--out` or `--rel` was given, and the walk followed every link both ways.
+   */
+  followed?: {
+    /**
+     * The one direction followed, or null when both were.
+     */
+    direction: "out" | "in" | null;
+    /**
+     * The relationships followed, as asked for. Any one of them is followed. EMPTY means every relationship.
+     */
+    relationships: string[];
+    /**
+     * One per relationship asked for that no class declares and no followed link carries. The walk ran anyway.
+     */
+    diagnostics: {
+      level: string;
+      /**
+       * `undeclared-relationship`, the code `query` gives the same mistake.
+       */
+      code: string;
+      /**
+       * The diagnosis in prose, naming the nearest known relationship where one differs by a character.
+       */
+      message: string;
+    }[];
+  };
+  /**
+   * `neighbors` only. Breadth-first over the UNDIRECTED view of the graph, or over the links `followed` names: each reached node once, at its shortest hop distance, carrying the direction of the edge it was reached by. This is the same traversal `serve --mcp`'s `neighbors` tool performs, from the same function — half the interesting connections are inbound, which is why `orphan-in` exists at all.
    */
   neighbors?: {
     /**
@@ -2584,7 +2611,7 @@ export interface YidamReportEnvelope {
    */
   matched?: number | null;
   /**
-   * `count` only. Why the query could not typecheck against this corpus, or null when it ran. Present-and-null rather than absent, so a consumer testing for the key cannot read `accepted` off a binary too old to say.
+   * `count` and `neighbors`. On `count`, why the query could not typecheck against this corpus, or null when it ran. Present-and-null rather than absent, so a consumer testing for the key cannot read `accepted` off a binary too old to say. On `neighbors`, why the walk was refused, and absent otherwise: a `--rel` no class declares and no followed link carries, where every class's `edge_policy` is `exhaustive`.
    */
   rejected?: {
     /**
