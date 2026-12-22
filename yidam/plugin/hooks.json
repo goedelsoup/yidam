@@ -1,0 +1,11 @@
+{
+  "yidam": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "sh ./scripts/antigravity-hook.sh",
+        "timeout": 30
+      }
+    ]
+  }
+}
