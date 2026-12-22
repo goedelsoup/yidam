@@ -413,6 +413,11 @@ pub struct Decision {
     ///
     /// Untyped for [`Self::supersedes`]'s reason. [`Self::reviews_ontology`] is the reading.
     pub reviews: Option<yidam_core::yaml::Value>,
+    /// The class changes `propose` drafts that this record decided against (RFC-0096).
+    ///
+    /// Untyped for [`Self::supersedes`]'s reason. `propose` holds the reading, because what an
+    /// entry names is one of its candidates.
+    pub declines: Option<yidam_core::yaml::Value>,
 }
 
 impl Decision {

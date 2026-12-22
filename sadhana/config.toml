@@ -139,6 +139,12 @@
 # the corpus. Most repositories will hold the first and not the second — failing the build
 # asks a person to look, and deleting the node decides what they would have concluded.
 # withdraw_uncited_after = 400
+#
+# Instances that must show a class lacks a declaration before `yidam propose` drafts it: a
+# relationship they author, a set its description lists, a policy it never stated. Counted in
+# nodes. Absent means none is drafted; `yidam fit` reports them either way. To decline one,
+# name it under `declines:` in a decision record.
+# revise_class_after = 5
 
 [doctor]
 # Offers this repository examined and does not want, each naming the record that argues it.

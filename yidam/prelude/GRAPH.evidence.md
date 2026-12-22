@@ -559,11 +559,13 @@ anywhere but its commit bodies.
 `adopt` is the routine follow-on, which happens once per elector per resolution and is the single
 most repeated act in a collective repository.
 
-## a-tool-writes-three-verbs
+## a-tool-writes-four-verbs
 
 `yidam propose` is the only tool that writes an epistemic commit. A proposal records a question a
 finding already phrased, withdraws a node this corpus declared over-collected in its own
-`.yidam/config.toml`, or retires a question `propose` itself opened once the finding is gone.
+`.yidam/config.toml`, retires a question `propose` itself opened once the finding is gone, or
+adds the declaration a class's own instances already show, past the number the corpus declared
+(RFC-0096).
 
 The boundary is worth stating because it is easy to cross by accident. RFC-0020 carries the
 argument, including why three of the four acts originally proposed for the surface are not there.

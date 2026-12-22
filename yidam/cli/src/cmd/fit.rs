@@ -24,8 +24,12 @@
 //! undeclared. A count of links is a level, and a level has no clock. The other two readings
 //! carry the `review` RFC-0078 derives for the declaration, whose writer commit is the only
 //! clock they get.
+//!
+//! A third thing is read off the class alone: a closed set its prose lists and `values:` does
+//! not declare ([`prose_set`], RFC-0096).
 
 mod asked;
+mod prose_set;
 
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -101,6 +105,11 @@ pub(crate) struct ClassFit {
     pub undeclared: Vec<Undeclared>,
     pub unauthored: Vec<Unauthored>,
     pub uncarried: Vec<Uncarried>,
+    /// Sets a description lists and `values:` does not declare (RFC-0096).
+    ///
+    /// Not read by [`Self::fits`]: the instances and the declaration may agree entirely. What
+    /// is missing is a declaration a check could read.
+    pub prose_sets: Vec<prose_set::ProseSet>,
 }
 
 impl ClassFit {
@@ -279,15 +288,17 @@ pub(crate) fn fit_data(
     }
 
     let mut carried: HashMap<&str, HashSet<&str>> = HashMap::new();
+    // class → (property, value) per instance, for the values a string can hold.
+    let mut held: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
     for (i, n) in nodes.iter().enumerate() {
-        let keys = carried.entry(&class_names[i]).or_default();
-        keys.extend(
-            n.inst
-                .properties
-                .iter()
-                .flatten()
-                .filter_map(|(k, _)| k.as_str()),
-        );
+        let pairs = || n.inst.properties.iter().flatten();
+        carried
+            .entry(&class_names[i])
+            .or_default()
+            .extend(pairs().filter_map(|(k, _)| k.as_str()));
+        held.entry(&class_names[i])
+            .or_default()
+            .extend(pairs().filter_map(|(k, v)| Some((k.as_str()?, v.as_str()?))));
     }
 
     let mut ordered: Vec<&Class> = classes
@@ -343,6 +354,15 @@ pub(crate) fn fit_data(
             })
             .collect();
 
+        let prose_sets = class
+            .properties
+            .iter()
+            .filter_map(|p| {
+                let held = held.get(name).into_iter().flatten();
+                prose_set::prose_set(p, held.filter(|(k, _)| *k == p.name).map(|(_, v)| *v))
+            })
+            .collect();
+
         out.push(ClassFit {
             class: name.to_string(),
             edge_policy: policy_word(&class.edge_policy).to_string(),
@@ -352,6 +372,7 @@ pub(crate) fn fit_data(
             undeclared: rows,
             unauthored,
             uncarried,
+            prose_sets,
         });
     }
 
@@ -492,7 +513,6 @@ fn render_classes(r: &FitReport) -> String {
         }
         if c.fits() {
             let _ = writeln!(out, "  fits what it declares");
-            continue;
         }
         let name_width = c
             .undeclared
@@ -548,6 +568,30 @@ fn render_classes(r: &FitReport) -> String {
             .map(|p| (p.name.clone(), review_text(p.review.as_ref())))
             .collect();
         rows(&mut out, "declared properties nothing carries", &uncarried);
+        let prose_sets: Vec<(String, String)> = c
+            .prose_sets
+            .iter()
+            .map(|p| {
+                let mut right = format!("held by {}", count(p.nodes, "node", "nodes"));
+                if !p.outside.is_empty() {
+                    let _ = write!(
+                        right,
+                        ", and outside it: {}",
+                        p.outside
+                            .iter()
+                            .map(|o| format!("{} ({})", o.value, o.nodes))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+                (format!("{}: {}", p.name, p.values.join(" | ")), right)
+            })
+            .collect();
+        rows(
+            &mut out,
+            "sets a description lists and `values:` does not",
+            &prose_sets,
+        );
     }
     out.trim_end().to_string()
 }

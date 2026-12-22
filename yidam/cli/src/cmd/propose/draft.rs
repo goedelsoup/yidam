@@ -36,12 +36,13 @@ use crate::cmd::lint::model::Check;
 /// `propose` opened, and never one a person wrote.
 pub const MARKER: &str = "Opened by `yidam propose` at ";
 
-/// The three verbs, and the only three.
+/// The four verbs, and the only four.
 ///
 /// Each is in `GRAPH.md`'s closed epistemic vocabulary, so a proposal passes
 /// `lint --commits` by construction rather than by luck. What is *not* here is the whole
-/// argument: no `establish` (authoring a node), no `revise` (retagging a claim, or splitting
-/// one node into two), no `synthesize` and no `resolve`.
+/// argument: no `establish` (authoring a node), no `synthesize` and no `resolve`. `revise` is
+/// here for a class declaration and nothing else (RFC-0096): never a claim retagged, never one
+/// node split into two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Verb {
     /// Deletes a node the corpus itself declared over-collected. Ordered first because a
@@ -51,6 +52,9 @@ pub enum Verb {
     Open,
     /// Retires a question this command opened, whose finding is gone.
     Close,
+    /// Adds to a class a declaration its instances already show it lacks. Drafted only by
+    /// [`super::ontology`].
+    Revise,
 }
 
 impl Verb {
@@ -59,6 +63,7 @@ impl Verb {
             Self::Withdraw => "withdraw",
             Self::Open => "open",
             Self::Close => "close",
+            Self::Revise => "revise",
         }
     }
 }
@@ -233,7 +238,7 @@ fn subject_tail(detail: &str, spent: usize) -> String {
 const MESSAGE_WRAP: usize = 72;
 
 /// Wrap `text` to `width` columns at `indent` spaces.
-fn wrap_at(text: &str, indent: usize, width: usize) -> String {
+pub(super) fn wrap_at(text: &str, indent: usize, width: usize) -> String {
     let mut out = String::new();
     let mut line = " ".repeat(indent);
     let base = line.len();

@@ -41,6 +41,12 @@
 > never drafts a `close` for it. The three acts of `yidam propose` are unchanged, and so is
 > everything this RFC forbids a tool: no new node, no edge, no retag.
 
+> **Amended 2026-12-22, by [RFC-0096](0096-the-ontology-is-revised-in-a-dialogue.md) (#2134).**
+> A fourth act: `revise` adds one declaration to a class, from a row of `yidam fit`. The licence is
+> this RFC's own, a declaration the corpus wrote (`[propose] revise_class_after`), and
+> `Proposal::carries` checks the quoted row as it checks a finding. "No edges" below reads as no
+> link between nodes. A tool still never revises a node.
+
 ## Summary
 
 Every gate this repository ships names a task and hands it to a human who may never come
@@ -64,7 +70,7 @@ The test that decides all three is not new. `prelude/GRAPH.md` already licenses 
 epistemic commit written outside a resolution event, and licenses it on exactly this ground:
 
 > It is carriage and not synthesis, which is what makes it legal outside a resolution event.
-> — [`GRAPH.md:737`](../../yidam/prelude/GRAPH.md#L737), on `transport`
+> — [`GRAPH.md:744`](../../yidam/prelude/GRAPH.md#L744), on `transport`
 
 The reason sits in the evidence beside it: *"`transport` is legal outside a resolution event
 because Article V confines synthesis to resolutions, and copying a file verbatim introduces no

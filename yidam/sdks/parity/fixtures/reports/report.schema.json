@@ -1944,9 +1944,10 @@
             "enum": [
               "open",
               "withdraw",
-              "close"
+              "close",
+              "revise"
             ],
-            "description": "The epistemic verb the commit subject carries."
+            "description": "The epistemic verb the commit subject carries. `revise` is a change to a class declaration and never to a node (RFC-0096)."
           },
           "subject": {
             "type": "string",
@@ -1954,7 +1955,7 @@
           },
           "check": {
             "type": "string",
-            "description": "The lint check whose finding this proposal answers."
+            "description": "The lint check whose finding this proposal answers, or, on a `revise`, the `fit` row it was drafted from: `fit/undeclared`, `fit/prose_sets` or `fit/edge_policy`."
           },
           "node": {
             "type": "string",
@@ -2018,6 +2019,44 @@
             "type": "string"
           },
           "description": "Short shas, oldest first \u2014 the order `git log --reverse` prints them in."
+        }
+      }
+    },
+    "revise_class_after": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "`propose` only. What the corpus licensed via `[propose] revise_class_after`, counted in nodes. Null means no class change is ever drafted there, which is every corpus that has not said otherwise (RFC-0096)."
+    },
+    "withheld": {
+      "type": "array",
+      "description": "`propose` only. Class changes a decision record declined under `declines:`, so nothing was drafted for them. A decline stands until another record supersedes the one named here (RFC-0096).",
+      "items": {
+        "type": "object",
+        "required": [
+          "check",
+          "node",
+          "declined",
+          "record"
+        ],
+        "properties": {
+          "check": {
+            "type": "string",
+            "description": "The `fit` row the change would have been drafted from."
+          },
+          "node": {
+            "type": "string",
+            "description": "Repo-relative path of the class file."
+          },
+          "declined": {
+            "type": "string",
+            "description": "What was declined, as the record spells it: `edge: <relationship>`, `values: <property>` or `edge_policy: characteristic`."
+          },
+          "record": {
+            "type": "string",
+            "description": "Repo-relative path of the decision record."
+          }
         }
       }
     },
@@ -4205,6 +4244,54 @@
                           }
                         }
                       }
+                  }
+                }
+              },
+              "prose_sets": {
+                "type": "array",
+                "description": "The `string` properties whose description lists a closed set, as `a | b | c`, and whose declaration has no `values:`. Nothing holds an instance to such a set. In declaration order (RFC-0096).",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "values",
+                    "nodes",
+                    "outside"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "values": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The set, in the order the description gives it."
+                    },
+                    "nodes": {
+                      "type": "integer",
+                      "description": "Instances holding one of those values."
+                    },
+                    "outside": {
+                      "type": "array",
+                      "description": "Values instances hold that the description does not list, sorted. `propose` drafts no `values:` while one is here.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "value",
+                          "nodes"
+                        ],
+                        "properties": {
+                          "value": {
+                            "type": "string"
+                          },
+                          "nodes": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               },

@@ -375,28 +375,35 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// **Raised by 16 on the class occasion of both routes, when `due` gained the ontology clock
 /// (#2132, RFC-0094).** The delta is **16 words in `directories.md`**: the sentence in the
 /// `.yidam/decisions/` section naming the `reviews: ontology` mark, which is what discharges it.
+///
+/// **Raised when `propose` gained a class change to draft (#2134, RFC-0096)**: by 73 on the node
+/// occasion of both routes, by 16 on the phase occasion, and by 101 on the class occasion. The
+/// delta is **89 words in `GRAPH.md`** and **28 in `directories.md`**. In `GRAPH.md`, 73 are when
+/// to revisit a class, the drafts and the declines, in *Changing a class*. The other 16 are
+/// `revise` as the fourth verb a tool may write, in the commit vocabulary a phase reads. The 28
+/// are the `declines:` key, in the `.yidam/decisions/` section.
 const READ_CEILING: &[(&str, &str, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 7_803),
-    ("AGENTS.md", "Before you run a phase", 4_927),
+    ("AGENTS.md", "Before you write or revise a node", 7_876),
+    ("AGENTS.md", "Before you run a phase", 4_943),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         4_976,
     ),
-    ("AGENTS.md", "Before you change a class", 6_037),
+    ("AGENTS.md", "Before you change a class", 6_138),
     ("AGENTS.md", "Before you retrieve", 3_316),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
-        8_582,
+        8_655,
     ),
-    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_706),
+    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_722),
     (
         "sadhana/root/AGENTS.md",
         "Before a claim crosses a corpus boundary",
         5_755,
     ),
-    ("sadhana/root/AGENTS.md", "Before you change a class", 6_816),
+    ("sadhana/root/AGENTS.md", "Before you change a class", 6_917),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_095),
 ];
 
@@ -776,7 +783,11 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **Raised to 22,407 when `due` gained the ontology clock (#2132, RFC-0094).** The delta is
 /// **16 words in `directories.md`**: the sentence in the `.yidam/decisions/` section naming the
 /// `reviews: ontology` mark. 22,391 + 16 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 22_407;
+///
+/// **Raised to 22,524 when `propose` gained a class change to draft (#2134, RFC-0096).** The delta
+/// is **89 words in `GRAPH.md`** and **28 in `directories.md`**, the same words [`READ_CEILING`]
+/// names. 22,407 + 117 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_524;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
