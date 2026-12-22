@@ -918,7 +918,7 @@ and every link to it is respelled.
   `remove-edge` then narrow each class.
 - **`merge`** keeps the declarations of the class that stays. It is refused where the two classes
   declare one property differently, or where two filenames collide. It is also refused where an
-  instance holds a property, or a link, that the class that stays does not declare.
+  instance holds a property or a link that class does not declare.
 - **`retire`** is refused while the class has an instance, or while a node links to the class file.
 
 `merge` and `retire` keep each deleted declaration in the migration record, under `removed:`.
