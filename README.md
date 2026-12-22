@@ -57,6 +57,8 @@ They add the MCP server registration and twelve skills, each one saying when to 
 rather than guess. The plugin carries no binary, so install the CLI first. Without the plugin,
 `claude mcp add yidam -- yidam serve --mcp` registers the server alone, and
 [Connecting an agent](https://goedelsoup.github.io/yidam/mcp-server/) covers every other client.
+The same folder installs into [Antigravity](yidam/plugin/README.md#antigravity) and into
+[ChatGPT and Codex](yidam/plugin/README.md#chatgpt-and-codex).
 
 MCP Registry name: `mcp-name: io.github.goedelsoup/yidam`
 
@@ -168,7 +170,7 @@ Code extension renders the same verdicts.
 |---|---|
 | [`yidam/prelude/`](yidam/prelude/) | The inherited model: scripture, identity, graph model, constitution, phases, conduct guidelines, skills, SDKs |
 | [`yidam/cli/`](yidam/cli/) | The `yidam` binary — corpus analysis, linting, indexing, export, MCP server |
-| [`yidam/plugin/`](yidam/plugin/) | The Claude Code plugin — server registration, skills, hooks module |
+| [`yidam/plugin/`](yidam/plugin/) | The plugin, for Claude Code, [Antigravity](yidam/plugin/README.md#antigravity) and [Codex](yidam/plugin/README.md#chatgpt-and-codex) — server registration, skills, hooks |
 | [`sadhana/`](sadhana/) | The scaffold copied into derived repos — directory shape, README stubs, root files, CI |
 | [`samudaya/`](samudaya/) | Seed layer — axioms, hints, constraints, augmentations; consumed at genesis |
 | [`docs/`](docs/README.md) | Documentation for yidam itself: design docs, RFCs, vocabulary |

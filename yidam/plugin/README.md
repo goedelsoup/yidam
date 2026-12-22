@@ -1,7 +1,7 @@
-# The yidam plugin, for Claude Code and Antigravity
+# The yidam plugin, for Claude Code, Antigravity and Codex
 
-One folder, installed by either tool. The sections below describe the Claude Code install;
-[Antigravity](#antigravity) says what differs there.
+One folder, installed by any of the three. The sections below describe the Claude Code install;
+[Antigravity](#antigravity) and [ChatGPT and Codex](#chatgpt-and-codex) say what differs there.
 
 `/plugin install yidam@yidam` — the MCP server and the practice it enforces, in one step.
 
@@ -214,6 +214,91 @@ If `yidam_yidam` reports that it is not in a corpus, name one in a server of you
 One skill's text mentions Claude Code. `upgrading-a-corpus` names `CLAUDE.md` and
 `.claude/settings.json` as files a re-vendor touches, which holds in any tool.
 
+## ChatGPT and Codex
+
+For Codex's CLI and the ChatGPT desktop app, which run the same plugins on your machine.
+Hosted ChatGPT cannot start a server there, and this plugin does not serve it. The marketplace
+is [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json), the manifest is
+[`.codex-plugin/plugin.json`](.codex-plugin/plugin.json) and the server is
+[`codex.mcp.json`](codex.mcp.json). The skills and [`scripts/serve.sh`](scripts/serve.sh) are
+the same files Claude Code uses.
+
+It was tried with Codex 0.179.0: installed into an empty `CODEX_HOME`, updated, disabled and
+removed, with the server answering from an example corpus. The desktop app's own screens have
+not been tried.
+
+### Install
+
+Install `yidam` first ([docs/installation.md](../../docs/installation.md)). Then:
+
+```bash
+codex plugin marketplace add goedelsoup/yidam
+```
+
+```bash
+codex plugin add yidam@yidam
+```
+
+Start a new session afterwards. **The server** is named `yidam`, and **the skills** are
+`yidam:starting-a-session` and the others.
+
+### Update
+
+```bash
+codex plugin marketplace upgrade yidam
+```
+
+A marketplace added from a folder on disk has nothing to upgrade. Run
+`codex plugin add yidam@yidam` again after changing the folder.
+
+### Choose the corpus and the binary
+
+`serve` takes `YIDAM_ROOT`, else the git toplevel of the session's directory. Outside a corpus
+the server does not start, and Codex reports the MCP startup as failed.
+
+The server runs `YIDAM_BIN`, else `yidam` on `PATH`. It never runs a file from the folder the
+session opened, so the `.local/bin/` build the Claude Code install falls back to is not used.
+
+Codex hands a server only the variables its config lists. This one lists `YIDAM_ROOT`,
+`YIDAM_BIN`, `YIDAM_SERVE_TOOLS`, `CODEX_HOME` and the four that move the model cache. Set
+them in the environment Codex starts from. An application started from the desktop may not have
+your shell's variables or its `PATH`. A server of your own names a corpus without them:
+
+```bash
+codex mcp add yidam-corpus --env YIDAM_ROOT=/path/to/your/corpus -- yidam serve --mcp
+```
+
+### Beside a repository's own server
+
+`yidam migrate scaffold --entry codex-mcp` writes a server named `yidam` into a repository's
+`.codex/config.toml` ([the MCP server docs](../../docs/mcp-server.md#codex)). In a project you
+trust, that server replaces the plugin's, so there is one `yidam` server. It starts from the
+repository's pin. The plugin's skills stay.
+
+### Disable or remove
+
+In `~/.codex/config.toml`:
+
+```toml
+[plugins."yidam@yidam"]
+enabled = false
+```
+
+Or remove it:
+
+```bash
+codex plugin remove yidam@yidam
+```
+
+### What this install does not have
+
+- A hook. The plugin wires none. A repository that wants the brief wires its own, which Codex
+  runs once you trust it: `yidam migrate scaffold --entry codex-hooks`.
+- The branch review and the loop row above the prompt, which are Claude Code's.
+
+The note on `upgrading-a-corpus` under [Antigravity](#what-the-claude-code-plugin-has-and-this-one-does-not)
+holds here too.
+
 ## Releasing
 
 The marketplace is [`.claude-plugin/marketplace.json`](../../.claude-plugin/marketplace.json)
@@ -222,7 +307,9 @@ and no tag is involved. That is deliberate: four layers already publish onto one
 (see [VERSIONING.md](../../VERSIONING.md)), and a fifth tag prefix on it buys nothing here.
 `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) is what a person sees
 in `/plugin list`; bump it when the skills, the launcher or the hooks module change, and in
-[`.antigravity-plugin/plugin.json`](.antigravity-plugin/plugin.json) with it.
+[`.antigravity-plugin/plugin.json`](.antigravity-plugin/plugin.json) and
+[`.codex-plugin/plugin.json`](.codex-plugin/plugin.json) with it. The path in
+[`codex.mcp.json`](codex.mcp.json) names the version too, and a test holds the two together.
 
 Validate before pushing:
 
@@ -233,6 +320,7 @@ claude plugin test yidam/plugin                # the hooks module's own tests
 agy plugin validate --strict yidam/plugin      # the Antigravity manifest, config and hooks
 ```
 
-No CI job runs the last two. The hooks module is written against types Claude Code generates
+No CI job runs the last two. Codex has no validate command: install into an empty
+`CODEX_HOME` and read `codex mcp list`. The hooks module is written against types Claude Code generates
 when it loads the plugin, into `.claude-plugin/types/`, which is ignored; nothing in this
 repository can install them. What CI does hold is the table of commands, as above.

@@ -1,0 +1,20 @@
+{
+  "name": "yidam",
+  "interface": {
+    "displayName": "yidam"
+  },
+  "plugins": [
+    {
+      "name": "yidam",
+      "source": {
+        "source": "local",
+        "path": "./yidam/plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
