@@ -13,12 +13,19 @@
 //! the same predicate is read here with its two exemptions lifted
 //! ([`crate::cmd::lint::checks::undeclared_links`]). Nothing here calls a coinage wrong.
 //!
+//! # What was asked for
+//!
+//! The readings above need only the corpus. [`asked`] needs the corpus to have recorded how it
+//! was used, and reports what was asked for more than once and has no declaration (#2135).
+//!
 //! # What is dated, and what is not
 //!
 //! An undeclared relationship carries `since`: how many corpus-touching commits it has stood
 //! undeclared. A count of links is a level, and a level has no clock. The other two readings
 //! carry the `review` RFC-0078 derives for the declaration, whose writer commit is the only
 //! clock they get.
+
+mod asked;
 
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -140,6 +147,10 @@ pub(crate) struct FitReport {
     pub corpus_dir: String,
     pub totals: FitTotals,
     pub classes: Vec<ClassFit>,
+    /// What was asked for and is not modeled. Absent under `--class`: a word nothing declares
+    /// belongs to no class.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked: Option<asked::Asked>,
 }
 
 /// The word a policy is reported as, spelled as `yidam schema` spells it.
@@ -362,6 +373,7 @@ pub(crate) fn fit_data(
         corpus_dir: crate::paths::slash(read.dir().strip_prefix(read.root()).unwrap_or(read.dir())),
         totals,
         classes: out,
+        asked: None,
     }
 }
 
@@ -434,6 +446,14 @@ fn rows(out: &mut String, title: &str, rows: &[(String, String)]) {
 }
 
 pub(crate) fn render_fit(r: &FitReport) -> String {
+    let mut out = render_classes(r);
+    if let Some(a) = &r.asked {
+        let _ = write!(out, "\n\n{}", asked::render(a));
+    }
+    out
+}
+
+fn render_classes(r: &FitReport) -> String {
     let t = &r.totals;
     if t.classes == 0 {
         return format!("fit: no class definitions under {}", r.corpus_dir);
@@ -558,7 +578,7 @@ pub(crate) fn fit(
     // class has an undeclared relationship, which is what the replay would date.
     let none = HashMap::new();
     let bare = fit_data(&read, class, &none, &Reviews::default());
-    let data = if bare.classes.iter().all(ClassFit::fits) {
+    let mut data = if bare.classes.iter().all(ClassFit::fits) {
         bare
     } else {
         let ages = if bare.totals.undeclared_relationships > 0 {
@@ -569,6 +589,9 @@ pub(crate) fn fit(
         let reviews = crate::cmd::review::reviews(read.root(), read.classes());
         fit_data(&read, class, &ages, &reviews)
     };
+    if class.is_none() {
+        data.asked = Some(asked::asked(&root, &read)?);
+    }
     crate::report::finish(&root, format, data, |r| println!("{}", render_fit(r)))
 }
 

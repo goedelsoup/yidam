@@ -17,6 +17,10 @@
 //! neighbours, so the history carries *how often this node came back* and nothing that groups
 //! one caller's answers together. `args_digest` survives only for the calls that came back
 //! empty, because *how many distinct questions came back empty* is a set and cannot be summed.
+//! For those calls and for refused ones, [`Gap`] also keeps the reason's code, the declared
+//! name it is about, and how often and when each question was asked (#2135). A line's `words`
+//! are the caller's text. They are parsed for the report on this machine and tallied by
+//! nothing, so the committed file cannot hold one.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,6 +40,16 @@ pub(crate) struct Line {
     pub rejected: Option<bool>,
     pub ms: Option<u64>,
     pub node_ids: Option<Vec<String>>,
+    /// Whether the line carries a `reason` key at all. A writer older than #2135 has none.
+    pub reasoned: bool,
+    pub reason: Option<String>,
+    pub class: Option<String>,
+    pub relationship: Option<String>,
+    /// How many words `covers` could not place.
+    pub unmatched: Option<u64>,
+    /// Those words, or an undeclared name. `None` where the corpus does not keep them.
+    /// Nothing here tallies them, so a fold cannot commit them.
+    pub words: Option<Vec<String>>,
 }
 
 /// A line as a [`Line`], or `None` for one that is not an object naming a tool.
@@ -43,6 +57,15 @@ pub(crate) fn parse(text: &str) -> Option<Line> {
     let v: Value = serde_json::from_str(text).ok()?;
     let o = v.as_object()?;
     let str_of = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
+    let list_of = |k: &str| {
+        o.get(k).and_then(Value::as_array).map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+    };
     Some(Line {
         at: o.get("at").and_then(Value::as_u64),
         commit: str_of("commit"),
@@ -53,12 +76,13 @@ pub(crate) fn parse(text: &str) -> Option<Line> {
         degraded: o.get("degraded").and_then(Value::as_bool),
         rejected: o.get("rejected").and_then(Value::as_bool),
         ms: o.get("ms").and_then(Value::as_u64),
-        node_ids: o.get("node_ids").and_then(Value::as_array).map(|ids| {
-            ids.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        }),
+        node_ids: list_of("node_ids"),
+        reasoned: o.contains_key("reason"),
+        reason: str_of("reason"),
+        class: str_of("class"),
+        relationship: str_of("relationship"),
+        unmatched: o.get("unmatched").and_then(Value::as_u64),
+        words: list_of("words"),
     })
 }
 
@@ -90,6 +114,64 @@ pub(crate) struct Tally {
     pub errors: usize,
     pub tools: BTreeMap<String, ToolTally>,
     pub retrieved: Retrieved,
+    /// Calls whose line could say why the answer held nothing. The rest are an older writer's,
+    /// and `calls - reasoned` counts them in an older fold as well.
+    pub reasoned: usize,
+    /// Every answer that held nothing, by why and by which question (#2135). Sorted by
+    /// [`Gap::key`], one entry per key.
+    pub gaps: Vec<Gap>,
+}
+
+/// The questions one reason answered: a tool, a code, and the declared name it is about.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Gap {
+    pub tool: String,
+    /// Null where the answer was empty and gave no reason, or the line is an older writer's.
+    pub code: Option<String>,
+    pub class: Option<String>,
+    pub relationship: Option<String>,
+    /// The call was refused, so the code is about the call and not a quiet corpus.
+    pub rejected: bool,
+    /// By `args_digest`.
+    pub questions: BTreeMap<String, Asked>,
+}
+
+/// One question's calls: how many, and the first and last of them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Asked {
+    pub calls: usize,
+    pub first_at: Option<u64>,
+    pub last_at: Option<u64>,
+}
+
+impl Asked {
+    pub fn once(at: Option<u64>) -> Self {
+        Self {
+            calls: 1,
+            first_at: at,
+            last_at: at,
+        }
+    }
+
+    pub fn merge(&mut self, other: &Self) {
+        self.calls += other.calls;
+        self.first_at = min_of(self.first_at, other.first_at);
+        self.last_at = max_of(self.last_at, other.last_at);
+    }
+}
+
+impl Gap {
+    fn key(&self) -> (&str, Option<&str>, Option<&str>, Option<&str>, bool) {
+        (
+            &self.tool,
+            self.code.as_deref(),
+            self.class.as_deref(),
+            self.relationship.as_deref(),
+            self.rejected,
+        )
+    }
 }
 
 /// One tool's share.
@@ -164,6 +246,22 @@ impl Tally {
             *tool.ms.entry(ms).or_default() += 1;
         }
 
+        self.reasoned += usize::from(line.reasoned);
+        // A code marks an answer that held nothing even where `results` could not count it:
+        // `query` answers with several arrays, so its empty answers record null rows.
+        if !line.error && (line.reason.is_some() || line.empty()) {
+            if let Some(d) = &line.digest {
+                self.add_gap(&Gap {
+                    tool: line.tool.clone(),
+                    code: line.reason.clone(),
+                    class: line.class.clone(),
+                    relationship: line.relationship.clone(),
+                    rejected: line.rejected == Some(true),
+                    questions: BTreeMap::from([(d.clone(), Asked::once(line.at))]),
+                });
+            }
+        }
+
         // Only answered calls, from any writer: a refusal returned nothing to name.
         if line.tool == "retrieve" && !line.error {
             match &line.node_ids {
@@ -175,6 +273,21 @@ impl Tally {
                 }
                 None => self.retrieved.unnamed += 1,
             }
+        }
+    }
+
+    fn add_gap(&mut self, gap: &Gap) {
+        match self.gaps.binary_search_by(|g| g.key().cmp(&gap.key())) {
+            Ok(i) => {
+                for (digest, asked) in &gap.questions {
+                    self.gaps[i]
+                        .questions
+                        .entry(digest.clone())
+                        .or_default()
+                        .merge(asked);
+                }
+            }
+            Err(i) => self.gaps.insert(i, gap.clone()),
         }
     }
 
@@ -205,6 +318,10 @@ impl Tally {
         }
         self.retrieved.named += other.retrieved.named;
         self.retrieved.unnamed += other.retrieved.unnamed;
+        self.reasoned += other.reasoned;
+        for gap in &other.gaps {
+            self.add_gap(gap);
+        }
     }
 }
 
@@ -276,6 +393,47 @@ mod tests {
         assert_eq!(whole.unreadable, 1);
         assert_eq!(whole.retrieved.nodes["concept/a"], 2);
         assert_eq!((whole.retrieved.named, whole.retrieved.unnamed), (2, 1));
+    }
+
+    /// The same property for the reasons (#2135), over one question asked for two reasons and
+    /// two questions asked for one. The words of a line reach no tally, so they reach no fold.
+    #[test]
+    fn a_merge_keeps_every_gap_and_no_word() {
+        let gap = |ms, digest: &str, reason: &str| {
+            line(
+                "query",
+                ms,
+                &format!(
+                    r#","reason":"{reason}","class":"gage","relationship":null,"words":["hospital"]"#
+                ),
+            )
+            .replace(&format!("sha256:{ms}"), &format!("sha256:{digest}"))
+        };
+        let lines = [
+            gap(5, "a", "class-unpopulated"),
+            gap(1, "b", "class-unpopulated"),
+            gap(9, "a", "class-unpopulated"),
+            gap(2, "a", "no-match"),
+            line("list_nodes", 3, r#","reason":null"#),
+            line("list_nodes", 4, ""),
+        ];
+        let whole = Tally::of_text(&lines.join("\n"));
+        for cut in 0..=lines.len() {
+            let mut merged = Tally::of_text(&lines[..cut].join("\n"));
+            merged.merge(&Tally::of_text(&lines[cut..].join("\n")));
+            assert_eq!(merged, whole, "cut at {cut}");
+        }
+        assert_eq!((whole.calls, whole.reasoned), (6, 5));
+        assert_eq!(whole.gaps.len(), 2, "{:#?}", whole.gaps);
+        let asked = whole.gaps[0].questions["sha256:a"];
+        assert_eq!(asked.calls, 2);
+        assert_eq!(
+            (asked.first_at, asked.last_at),
+            (Some(1_758_758_405), Some(1_758_758_409))
+        );
+        let json = serde_json::to_string(&whole).unwrap();
+        assert!(!json.contains("hospital"), "{json}");
+        assert_eq!(serde_json::from_str::<Tally>(&json).unwrap(), whole);
     }
 
     /// The histogram's median is the sorted list's, lower middle on an even count.

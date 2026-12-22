@@ -984,10 +984,18 @@ answering from keyword search for a month.* *Did anything ever act on a clock.*
 A refusal is recorded too, on the same shape with `outcome: "error"`. That is the path answering
 *which queries returned nothing*. Dropping it would drop the reason to keep the file.
 
-**Your query text is never written.** A digest of the arguments, and nothing else. Over `--http` a
+**Your query text is not written.** A digest of the arguments is. `record_words` below is the
+one exception. Over `--http` a
 server answers callers it cannot tell apart, token or no token. The record must not become a file
 of their questions. A request the token refuses never reaches a tool, so it is never recorded. The digest is stable, so the same call digests alike. *This was asked forty times* is
 still answerable.
+
+A line also says why an answer held nothing. It keeps the code the answer carried, and the class
+or relationship of this corpus the code is about. `yidam fit` lists the ones that recur.
+
+`record_words = true`, beside `record`, also keeps the words this corpus has no name for. Those
+are words you typed. They stay on the serving machine and are never committed. See
+[Configuration](configuration.md#serve-record_words).
 
 A `retrieve` line also carries `node_ids`: which nodes came back, in rank order. That is how
 `yidam record` names the nodes nothing ever retrieved. The ids are names `list_nodes` already gives

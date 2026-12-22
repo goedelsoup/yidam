@@ -253,6 +253,13 @@ act = "when-identity"
 # every served session.
 # record = true
 
+# Whether a line of that record also keeps the words this corpus had no name for: what `covers`
+# could not place, and a class or relationship a query named that is not declared. `yidam fit`
+# lists the ones asked for more than once. They are callers' words, so this is a key of its own
+# and needs `record` beside it. They stay in the gitignored file: `yidam record --fold` counts
+# the line and commits none of them.
+# record_words = true
+
 # Who each verified caller of `serve --http --oauth` commits as: a token's `sub`, mapped to a
 # committer written `Name <email>`. Configured here, never read from a token's claims, because
 # who may commit to this corpus is the corpus's decision. Absent maps no one. Nothing writes as

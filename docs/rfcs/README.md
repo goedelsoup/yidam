@@ -124,6 +124,7 @@ re-deriving it.
 | [0092](0092-a-session-names-the-corpus-it-holds.md) | I75 | A session names the corpus it holds, and reaches another one by name | Draft |
 | [0093](0093-a-restructuring-is-one-command.md) | I76 | A restructuring is one command, and names its decision | Implemented |
 | [0094](0094-the-ontology-comes-due.md) | I77 | The ontology comes due: a tenth `due` clock, discharged by a recorded review | Implemented |
+| [0095](0095-what-was-asked-for-and-is-not-modeled.md) | I78 | What was asked for and is not modeled: a section of `fit` over the call record | Implemented |
 
 ## Reading order
 

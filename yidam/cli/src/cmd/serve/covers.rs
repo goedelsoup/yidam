@@ -67,12 +67,46 @@ const SLUG: &str = "slug";
 /// Every word the corpus names, with the kinds of name it appears in.
 type Vocabulary = BTreeMap<String, BTreeSet<&'static str>>;
 
+/// A class file's stem and its contract, or why it did not parse.
+type ClassFile = (String, Result<yidam_core::ontology::OntologyClass, String>);
+
 /// The `covers` tool.
 pub(crate) fn covers(state: &ServerState, args: &Value) -> Result<Value, String> {
     let question = args["question"]
         .as_str()
         .ok_or("invalid-argument: question is required")?;
     Ok(answer(&vocabulary(state), question))
+}
+
+/// This tool's vocabulary over a corpus nobody is serving, for `yidam fit` (#2135).
+///
+/// Through the server's own loaders, so a word recorded as unmatched is asked again of the
+/// same names, and stops being reported once one of them holds it.
+pub(crate) struct Names(Vocabulary);
+
+impl Names {
+    pub(crate) fn of_corpus(root: &std::path::Path) -> anyhow::Result<Self> {
+        let model = crate::model::load_domain_model(root)?;
+        let mut nodes = crate::model::corpus_nodes(&model);
+        nodes.extend(crate::model::all_dependency_nodes(root)?);
+        let classes: Vec<ClassFile> = model
+            .classes
+            .iter()
+            .map(|c| {
+                let class = crate::corpus::Class::parse(
+                    c.filename.clone(),
+                    String::from_utf8_lossy(&c.content).into_owned(),
+                );
+                (class.name.clone(), class.contract())
+            })
+            .collect();
+        Ok(Self(vocabulary_of(&classes, nodes.iter())))
+    }
+
+    /// Whether `covers` would now mark this word matched.
+    pub(crate) fn hold(&self, word: &str) -> bool {
+        row(&self.0, word).is_none_or(|r| r["matched"] == true)
+    }
 }
 
 /// A name split into its words: lowercased, on every non-alphanumeric character.
@@ -103,8 +137,15 @@ fn add_properties(vocab: &mut Vocabulary, props: &[yidam_core::ontology::Ontolog
 /// dependency can answer is a question this server can answer. A node's own `class:` is read
 /// as a class name too, so a corpus with no `.ont.yml` still knows the classes it uses.
 fn vocabulary(state: &ServerState) -> Vocabulary {
+    vocabulary_of(&state.classes, state.nodes.iter().chain(&state.dep_nodes))
+}
+
+fn vocabulary_of<'a>(
+    classes: &[ClassFile],
+    nodes: impl Iterator<Item = &'a super::Node>,
+) -> Vocabulary {
     let mut vocab = Vocabulary::new();
-    for (stem, contract) in &state.classes {
+    for (stem, contract) in classes {
         add(&mut vocab, stem, CLASS);
         // A class file that does not parse still names a class by its file; what it declares
         // is unreadable, so nothing past the stem is taken from it.
@@ -115,7 +156,7 @@ fn vocabulary(state: &ServerState) -> Vocabulary {
             add(&mut vocab, &edge.relationship, RELATIONSHIP);
         }
     }
-    for node in state.nodes.iter().chain(&state.dep_nodes) {
+    for node in nodes {
         add(&mut vocab, &node.class, CLASS);
         add(&mut vocab, &node.label, LABEL);
         let slug = node.id.rsplit('/').next().unwrap_or(&node.id);

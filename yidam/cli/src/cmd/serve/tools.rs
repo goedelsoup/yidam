@@ -439,8 +439,13 @@ pub(crate) fn call_as(
     let outcome = dispatch(state, name, args);
     // `state.record` and `state.commit` are disjoint fields, and the commit is read here rather
     // than cached at open because an `act` call reloads the snapshot underneath this line.
+    let elapsed = started.elapsed();
+    let reason = match state.record {
+        Some(_) => super::reason::of(state, name, args, &outcome),
+        None => super::reason::Reason::default(),
+    };
     if let Some(record) = state.record.as_mut() {
-        record.append(&state.commit, name, args, &outcome, started.elapsed());
+        record.append(&state.commit, name, args, &outcome, &reason, elapsed);
     }
     wrap(outcome)
 }

@@ -12,3 +12,6 @@ gauge  (characteristic, declares edges · 1 instance, 2 links)
     calibrated-against  1 link from 1 node, onto concept   since 2026-01-01, 2 commit(s)
   declared properties nothing carries
     operator   unattested <REVIEW_COMMIT>
+
+asked for and not modeled: not known, because this corpus records no calls
+  `[serve] record = true` in .yidam/config.toml records them

@@ -4,7 +4,8 @@
 //! goldens pin one row of each over the staged fixture. What is held here is what neither can
 //! say: that the command exits zero and writes nothing, that `--class` narrows the totals
 //! with the list, that the commit under `since` is one git names, and that the report and
-//! `lint` count the same links wherever `lint` is not silent.
+//! `lint` count the same links wherever `lint` is not silent. The last part is RFC-0095: a real
+//! server records real calls, and `fit` says what they asked for and did not find.
 
 use std::path::{Path, PathBuf};
 
@@ -255,4 +256,206 @@ fn outside_git_the_readings_stand_and_the_history_is_absent() {
             .is_none(),
         "{doc:#}"
     );
+}
+
+// ── what was asked for (RFC-0095) ─────────────────────────────────────────────
+
+/// The MCP conformance corpus, asked for things it does not have, twice each.
+///
+/// `config` is the `[serve]` table under test. The calls go through a real server, because the
+/// reason on a line is read from the answer the server gave and from nothing a test could type.
+fn asked_corpus(config: &str) -> tempfile::TempDir {
+    let repo = super::mcp_serve::stage_corpus("corpus");
+    let root = repo.path();
+    std::fs::write(root.join(".yidam/config.toml"), config).unwrap();
+    std::fs::write(root.join(".gitignore"), ".yidam/record/\n").unwrap();
+    let mut client = super::mcp_serve::McpClient::spawn(root);
+    client.initialize();
+    for _ in 0..2 {
+        for query in [
+            "note",
+            "concept -supersedes-> concept",
+            "concept -sponsors-> concept",
+            "concept -enables-> note",
+            "hospital",
+        ] {
+            client.tool_json("query", serde_json::json!({"query": query}));
+        }
+        client.tool_json(
+            "covers",
+            serde_json::json!({"question": "Which knowledge graph enables zzqqxxwv hospitals?"}),
+        );
+    }
+    repo
+}
+
+fn rows<'a>(doc: &'a serde_json::Value, list: &str) -> Vec<&'a serde_json::Value> {
+    doc["asked"]["read"][list]
+        .as_array()
+        .unwrap_or_else(|| panic!("no `{list}`: {doc:#}"))
+        .iter()
+        .collect()
+}
+
+#[test]
+fn a_recorded_corpus_says_what_was_asked_for_and_has_no_declaration() {
+    let repo = asked_corpus("[serve]\nrecord = true\nrecord_words = true\n");
+    let doc = fit(repo.path(), &[]);
+
+    let words: Vec<_> = rows(&doc, "words")
+        .iter()
+        .map(|w| w["word"].clone())
+        .collect();
+    assert_eq!(words, ["hospitals", "zzqqxxwv"], "{doc:#}");
+    let names: Vec<_> = rows(&doc, "undeclared")
+        .iter()
+        .map(|n| (n["kind"].clone(), n["name"].clone()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("class".into(), "hospital".into()),
+            ("relationship".into(), "sponsors".into())
+        ],
+        "{doc:#}"
+    );
+    let gaps = rows(&doc, "gaps");
+    let has = |code: &str, class: &str, relationship: Option<&str>| {
+        gaps.iter().any(|g| {
+            g["code"] == code && g["class"] == class && g["relationship"].as_str() == relationship
+        })
+    };
+    assert!(has("class-unpopulated", "note", None), "{doc:#}");
+    assert!(
+        has("relationship-unauthored", "concept", Some("supersedes")),
+        "{doc:#}"
+    );
+    // `enables` is declared, toward `concept`. Asked for toward `note` it was refused, and the
+    // declaration that refused it is no sign that anything has been modeled since.
+    assert!(has("unlicensed-hop", "concept", Some("enables")), "{doc:#}");
+    assert_eq!(doc["asked"]["read"]["modeled_since"], 0, "{doc:#}");
+
+    // Every row names the question it came from, by the digest the record holds.
+    let record = std::fs::read_to_string(repo.path().join(".yidam/record/calls.jsonl")).unwrap();
+    for list in ["words", "undeclared", "gaps", "empty"] {
+        for row in rows(&doc, list) {
+            assert_eq!(row["calls"], 2, "{row:#}");
+            let q = &row["questions"][0];
+            assert!(record.contains(q["digest"].as_str().unwrap()), "{row:#}");
+        }
+    }
+
+    // Every path a populated report emits is declared. The golden fixture serves nothing.
+    let schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(basic().join("../report.schema.json")).unwrap(),
+    )
+    .unwrap();
+    let mut emitted = std::collections::BTreeSet::new();
+    common::paths_of(&doc, "", &mut emitted);
+    for path in &emitted {
+        assert!(
+            common::declares(&schema, path),
+            "`fit` emits `{path}`, which report.schema.json does not declare"
+        );
+    }
+    assert!(
+        emitted.contains("asked.read.gaps[].questions[].digest"),
+        "{emitted:?}"
+    );
+
+    // A class is one part of the corpus and a word nothing declares is in none of them.
+    let one = fit(repo.path(), &["--class", "concept"]);
+    assert!(one.get("asked").is_none(), "{one:#}");
+}
+
+/// The first key alone keeps the reason and the declared names, and none of the caller's text.
+/// A fold commits none of it under either key.
+#[test]
+fn the_callers_words_need_the_second_key_and_never_reach_a_commit() {
+    let repo = asked_corpus("[serve]\nrecord = true\n");
+    let doc = fit(repo.path(), &[]);
+    let text = doc.to_string();
+    for word in ["hospital", "sponsors", "zzqqxxwv"] {
+        assert!(!text.contains(word), "`{word}` in {doc:#}");
+    }
+    assert_eq!(doc["asked"]["read"]["words_not_kept"], 3, "{doc:#}");
+    assert!(!rows(&doc, "gaps").is_empty(), "{doc:#}");
+    let text = common::run(repo.path(), &["fit"]).ok().stdout.clone();
+    assert!(text.contains("record_words = true"), "{text}");
+
+    let kept = asked_corpus("[serve]\nrecord = true\nrecord_words = true\n");
+    let before = fit(kept.path(), &[]);
+    common::run(kept.path(), &["record", "--fold"]).ok();
+    let committed = git::out(kept.path(), &["show", "HEAD"]);
+    assert!(committed.contains("class-unpopulated"), "{committed}");
+    for word in ["hospital", "sponsors", "zzqqxxwv"] {
+        assert!(!committed.contains(word), "`{word}` in {committed}");
+    }
+    // The fold moved where the calls are counted and changed nothing the report says.
+    assert_eq!(fit(kept.path(), &[])["asked"], before["asked"]);
+
+    // Another clone has the fold and not the file: the gaps, and no word.
+    std::fs::remove_dir_all(kept.path().join(".yidam/record")).unwrap();
+    let clone = fit(kept.path(), &[]);
+    assert_eq!(clone["asked"]["read"]["calls_here"], 0, "{clone:#}");
+    assert!(rows(&clone, "words").is_empty(), "{clone:#}");
+    assert!(!rows(&clone, "gaps").is_empty(), "{clone:#}");
+}
+
+/// Declaring what was asked for takes it off the list.
+#[test]
+fn a_word_declared_since_is_not_listed() {
+    let repo = asked_corpus("[serve]\nrecord = true\nrecord_words = true\n");
+    std::fs::write(
+        repo.path().join(".yidam/corpus/hospital.ont.yml"),
+        "class: hospital\nlabel: Hospital\ndescription: Where beds are.\n",
+    )
+    .unwrap();
+    let doc = fit(repo.path(), &[]);
+    let words: Vec<_> = rows(&doc, "words")
+        .iter()
+        .map(|w| w["word"].clone())
+        .collect();
+    assert_eq!(words, ["zzqqxxwv"], "{doc:#}");
+    let names: Vec<_> = rows(&doc, "undeclared")
+        .iter()
+        .map(|n| n["name"].clone())
+        .collect();
+    assert_eq!(names, ["sponsors"], "{doc:#}");
+    assert!(doc["asked"]["read"]["modeled_since"].as_u64().unwrap() >= 2);
+}
+
+/// A server that is not recording is not a corpus nobody asked.
+#[test]
+fn a_corpus_that_records_nothing_says_so() {
+    let tmp = staged();
+    let doc = fit(tmp.path(), &[]);
+    assert_eq!(
+        doc["asked"],
+        serde_json::json!({"recording": false, "recording_words": false})
+    );
+    let text = common::run(tmp.path(), &["fit"]).ok().stdout.clone();
+    assert!(
+        text.contains("not known, because this corpus records no calls"),
+        "{text}"
+    );
+}
+
+#[test]
+fn keeping_words_without_a_record_refuses_the_server() {
+    let repo = super::mcp_serve::stage_corpus("corpus");
+    std::fs::write(
+        repo.path().join(".yidam/config.toml"),
+        "[serve]\nrecord_words = true\n",
+    )
+    .unwrap();
+    let out = common::yidam()
+        .args(["serve", "--mcp"])
+        .current_dir(repo.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("without `record = true`"), "{err}");
 }

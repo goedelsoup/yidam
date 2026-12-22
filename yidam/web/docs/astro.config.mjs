@@ -243,6 +243,7 @@ const sidebar = [
       { slug: 'rfcs/0092-a-session-names-the-corpus-it-holds', label: '0092 · a session names the corpus it holds' },
       { slug: 'rfcs/0093-a-restructuring-is-one-command', label: '0093 · a restructuring is one command' },
       { slug: 'rfcs/0094-the-ontology-comes-due', label: '0094 · the ontology comes due' },
+      { slug: 'rfcs/0095-what-was-asked-for-and-is-not-modeled', label: '0095 · what was asked for and is not modeled' },
     ],
   },
   {

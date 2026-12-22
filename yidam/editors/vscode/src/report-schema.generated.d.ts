@@ -1059,6 +1059,265 @@ export interface YidamReportEnvelope {
    */
   collations?: IntersectCollation[];
   /**
+   * `fit` only, and absent under `--class` (RFC-0095). What was asked for more than once and is not modeled, read from the consumption record `[serve] record` makes a server keep. A consumer MUST NOT read an absent `read` as a corpus nobody asked: it means nothing was recorded.
+   */
+  asked?: {
+    /**
+     * Whether `.yidam/config.toml` declares `[serve] record = true` now. `read` can be present without it: it is what was kept while the key was set.
+     */
+    recording: boolean;
+    /**
+     * Whether it declares `[serve] record_words = true` now. Without it `words` and `undeclared` stay empty, and `words_not_kept` counts the questions they would have come from.
+     */
+    recording_words: boolean;
+    /**
+     * Absent where there is neither a record file on this machine nor a committed fold. In every list, a row needs a second call, and rows are ordered by `days`, then by how many questions, then by `calls`.
+     */
+    read?: {
+      /**
+       * Calls read, from the committed fold and this machine's file together.
+       */
+      calls: number;
+      /**
+       * Calls in this machine's file. `words` and `undeclared` are read from these alone, because a fold commits no caller's text.
+       */
+      calls_here: number;
+      /**
+       * The day of the earliest call, `YYYY-MM-DD`, UTC. Absent where no line carried a time.
+       */
+      first?: string;
+      /**
+       * The day of the latest call. Absent with `first`.
+       */
+      last?: string;
+      /**
+       * Words `covers` could not place and the present corpus still does not hold. The caller's text, so empty unless `[serve] record_words` was set when they were asked.
+       */
+      words: {
+        /**
+         * The form asked most.
+         */
+        word: string;
+        /**
+         * Every form asked, sorted, `word` among them. Two forms are one word by the rule `check-diff` groups words with.
+         */
+        forms: string[];
+        /**
+         * Calls that asked for it, always 2 or more.
+         */
+        calls: number;
+        /**
+         * Whole days from the first call to the last: how long it has been asked for. It ends at the last call and not today. Absent where no line carried a time.
+         */
+        days?: number;
+        /**
+         * The day of the first call, `YYYY-MM-DD`, UTC. Absent with `days`.
+         */
+        first?: string;
+        /**
+         * The day of the last call. Absent with `days`.
+         */
+        last?: string;
+        /**
+         * The questions it came from, most called first. A question is its tool and its digest, because the record never holds the question itself.
+         */
+        questions: {
+          /**
+           * The MCP tool the question was put to.
+           */
+          tool: string;
+          /**
+           * `args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again.
+           */
+          digest: string;
+          calls: number;
+          /**
+           * The day it was first asked. Absent where its lines carry no time.
+           */
+          first?: string;
+          /**
+           * The day it was last asked. Absent with `first`.
+           */
+          last?: string;
+        }[];
+      }[];
+      /**
+       * Classes and relationships a query named that the corpus does not have. The caller's text, kept on the same terms as `words`.
+       */
+      undeclared: {
+        kind: "class" | "relationship";
+        /**
+         * The name the query used.
+         */
+        name: string;
+        /**
+         * Calls that asked for it, always 2 or more.
+         */
+        calls: number;
+        /**
+         * Whole days from the first call to the last: how long it has been asked for. It ends at the last call and not today. Absent where no line carried a time.
+         */
+        days?: number;
+        /**
+         * The day of the first call, `YYYY-MM-DD`, UTC. Absent with `days`.
+         */
+        first?: string;
+        /**
+         * The day of the last call. Absent with `days`.
+         */
+        last?: string;
+        /**
+         * The questions it came from, most called first. A question is its tool and its digest, because the record never holds the question itself.
+         */
+        questions: {
+          /**
+           * The MCP tool the question was put to.
+           */
+          tool: string;
+          /**
+           * `args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again.
+           */
+          digest: string;
+          calls: number;
+          /**
+           * The day it was first asked. Absent where its lines carry no time.
+           */
+          first?: string;
+          /**
+           * The day it was last asked. Absent with `first`.
+           */
+          last?: string;
+        }[];
+      }[];
+      /**
+       * Why answers held nothing, by reason and by the declaration it is about. A question already named under `undeclared` is not repeated here.
+       */
+      gaps: {
+        /**
+         * The `absence` or `rejected` code the answer carried, from the MCP contract's frozen lists.
+         */
+        code: string;
+        /**
+         * The declared class the code is about. Absent where the step was `*`, or where the class is the name the corpus does not have.
+         */
+        class?: string;
+        /**
+         * The declared or authored relationship the code is about. Absent where the code is about a class, or where the name was not one the corpus has.
+         */
+        relationship?: string;
+        /**
+         * Calls that asked for it, always 2 or more.
+         */
+        calls: number;
+        /**
+         * Whole days from the first call to the last: how long it has been asked for. It ends at the last call and not today. Absent where no line carried a time.
+         */
+        days?: number;
+        /**
+         * The day of the first call, `YYYY-MM-DD`, UTC. Absent with `days`.
+         */
+        first?: string;
+        /**
+         * The day of the last call. Absent with `days`.
+         */
+        last?: string;
+        /**
+         * The questions it came from, most called first. A question is its tool and its digest, because the record never holds the question itself.
+         */
+        questions: {
+          /**
+           * The MCP tool the question was put to.
+           */
+          tool: string;
+          /**
+           * `args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again.
+           */
+          digest: string;
+          calls: number;
+          /**
+           * The day it was first asked. Absent where its lines carry no time.
+           */
+          first?: string;
+          /**
+           * The day it was last asked. Absent with `first`.
+           */
+          last?: string;
+        }[];
+      }[];
+      /**
+       * Questions that kept coming back empty for a reason that names no declaration. Each row holds one question.
+       */
+      empty: {
+        /**
+         * The reason the answer gave. Absent where it gave none, or an older yidam wrote the line.
+         */
+        code?: string;
+        /**
+         * Calls that asked for it, always 2 or more.
+         */
+        calls: number;
+        /**
+         * Whole days from the first call to the last: how long it has been asked for. It ends at the last call and not today. Absent where no line carried a time.
+         */
+        days?: number;
+        /**
+         * The day of the first call, `YYYY-MM-DD`, UTC. Absent with `days`.
+         */
+        first?: string;
+        /**
+         * The day of the last call. Absent with `days`.
+         */
+        last?: string;
+        /**
+         * The questions it came from, most called first. A question is its tool and its digest, because the record never holds the question itself.
+         */
+        questions: {
+          /**
+           * The MCP tool the question was put to.
+           */
+          tool: string;
+          /**
+           * `args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again.
+           */
+          digest: string;
+          calls: number;
+          /**
+           * The day it was first asked. Absent where its lines carry no time.
+           */
+          first?: string;
+          /**
+           * The day it was last asked. Absent with `first`.
+           */
+          last?: string;
+        }[];
+      }[];
+      /**
+       * What every list would hold if one call were enough, less what it does hold.
+       */
+      asked_once: number;
+      /**
+       * What was asked for and the present corpus now has, so is not listed. Only what the corpus can settle is checked, and a row of any other reason stays.
+       */
+      modeled_since: number;
+      /**
+       * Questions refused for how they were written, which no declaration would answer.
+       */
+      refused: number;
+      /**
+       * Questions in this machine's file that used a name the corpus does not have, whose words were not kept.
+       */
+      words_not_kept: number;
+      /**
+       * Calls recorded by a yidam from before a line said why its answer was empty. An empty `query` among them cannot be told from one that answered.
+       */
+      before_reasons: number;
+      /**
+       * Empty questions folded by such a yidam, which kept no count of their calls. Whether they recurred is not known.
+       */
+      uncounted: number;
+    };
+  };
+  /**
    * `corpus-index`, `fit`, `graph`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` — the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`.
    */
   corpus_dir?: string;
