@@ -73,8 +73,6 @@ pub struct Var {
     /// Whether the value must never be printed.
     pub secret: bool,
     pub empty: Empty,
-    /// The name this variable had before it was renamed, still read for one minor release.
-    pub old_name: Option<&'static str>,
 }
 
 const fn var(name: &'static str, kind: Kind, ty: Type) -> Var {
@@ -85,26 +83,8 @@ const fn var(name: &'static str, kind: Kind, ty: Type) -> Var {
         default: None,
         secret: matches!(kind, Kind::Credential),
         empty: Empty::Unset,
-        old_name: None,
     }
 }
-
-const fn renamed_from(mut v: Var, old: &'static str) -> Var {
-    v.old_name = Some(old);
-    v
-}
-
-// --- Names renamed in cli/v0.32.0 (#2247) ---
-//
-// Each old name is read with a warning, and reaches a child beside the new one (the cache when
-// `pass_env` names either). Both stop in cli/v0.33.0. One place per name, so a gate can find them.
-
-/// [`CACHE_DIR`]'s name before cli/v0.32.0.
-pub const OLD_VAULT_CACHE: &str = "YIDAM_VAULT_CACHE";
-/// [`ELECTOR_CONFIG_DIGEST`]'s name before cli/v0.32.0.
-pub const OLD_ELECTOR_CONFIG: &str = "YIDAM_CONFIG";
-/// The release that stops reading the old names.
-pub const OLD_NAMES_UNTIL: &str = "cli/v0.33.0";
 
 const fn with_default(mut v: Var, default: &'static str) -> Var {
     v.default = Some(default);
@@ -138,12 +118,9 @@ pub const GITHUB_URL: Var = with_default(
 );
 /// Where vault artifacts are cached on this machine.
 ///
-/// Not `YIDAM_VAULT_CACHE_DIR`: a name under `YIDAM_VAULT_` reads as one of a vault's own
-/// credentials. It is yidam's only machine-wide cache; the model cache is per corpus.
-pub const CACHE_DIR: Var = renamed_from(
-    var("YIDAM_CACHE_DIR", Kind::Input, Type::Path),
-    OLD_VAULT_CACHE,
-);
+/// Not a name under `YIDAM_VAULT_`, which reads as one of a vault's own credentials. It is
+/// yidam's only machine-wide cache; the model cache is per corpus.
+pub const CACHE_DIR: Var = var("YIDAM_CACHE_DIR", Kind::Input, Type::Path);
 /// How many rounds an unattended run of the loop may take (#2406).
 pub const BUDGET_ROUNDS: Var = var("YIDAM_BUDGET_ROUNDS", Kind::Input, Type::Count);
 /// How many minutes an unattended run of the loop may take (#2406).
@@ -231,10 +208,8 @@ pub const ELECTOR_MODEL: Var = var("YIDAM_MODEL", Kind::ChildContract, Type::Str
 pub const ELECTOR_MODEL_VERSION: Var =
     var("YIDAM_MODEL_VERSION", Kind::ChildContract, Type::String);
 /// The digest of the seat's declaration. Not a config path, which the old name read as.
-pub const ELECTOR_CONFIG_DIGEST: Var = renamed_from(
-    var("YIDAM_CONFIG_DIGEST", Kind::ChildContract, Type::String),
-    OLD_ELECTOR_CONFIG,
-);
+pub const ELECTOR_CONFIG_DIGEST: Var =
+    var("YIDAM_CONFIG_DIGEST", Kind::ChildContract, Type::String);
 
 // --- Build ---
 
@@ -285,24 +260,6 @@ pub const REGISTRY: &[&Var] = &[
     &BUILD_COMMIT,
 ];
 
-/// Say once per process that `old` was read in place of `new`.
-fn warn_renamed(old: &'static str, new: &'static str) {
-    use std::collections::BTreeSet;
-    use std::sync::{Mutex, OnceLock};
-    static WARNED: OnceLock<Mutex<BTreeSet<&'static str>>> = OnceLock::new();
-    let first = WARNED
-        .get_or_init(Default::default)
-        .lock()
-        .map(|mut seen| seen.insert(old))
-        .unwrap_or(false);
-    if first {
-        eprintln!(
-            "warning: {old} is renamed {new}, and {OLD_NAMES_UNTIL} stops reading {old}. Set \
-             {new} instead."
-        );
-    }
-}
-
 /// A snapshot of an environment.
 ///
 /// Owned and cheap to clone, so it can sit in a struct that outlives the call that built it.
@@ -350,36 +307,18 @@ impl Env {
         self.get(var).map(OsString::as_os_str)
     }
 
-    /// The value under `var`'s name or, where that is unset or blank, under its old name.
-    ///
-    /// Reading the old name warns on stderr, once per name in a process, so a renamed variable
-    /// keeps working for a release and says what to set instead (#2247).
+    /// The value under `var`'s name.
     fn get(&self, var: &Var) -> Option<&OsString> {
-        let blank = |v: &OsString| v.to_str().is_some_and(|t| t.trim().is_empty());
-        let current = self.0.get(var.name);
-        if current.is_some_and(|v| !blank(v)) {
-            return current;
-        }
-        let Some(old) = var.old_name else {
-            return current;
-        };
-        match self.0.get(old).filter(|v| !blank(v)) {
-            Some(v) => {
-                warn_renamed(old, var.name);
-                Some(v)
-            }
-            None => current,
-        }
+        self.0.get(var.name)
     }
 
-    /// Which name `var`'s value comes from: its own, its old one, or neither.
+    /// Which name `var`'s value comes from: its own, or none.
     pub fn source(&self, var: &Var) -> Option<&'static str> {
         let blank = |v: &OsString| v.to_str().is_some_and(|t| t.trim().is_empty());
-        if self.0.get(var.name).is_some_and(|v| !blank(v)) {
-            return Some(var.name);
-        }
-        var.old_name
-            .filter(|old| self.0.get(*old).is_some_and(|v| !blank(v)))
+        self.0
+            .get(var.name)
+            .is_some_and(|v| !blank(v))
+            .then_some(var.name)
     }
 
     /// A string, trimmed. Empty is unset; a value that is not UTF-8 is an error.
@@ -608,37 +547,5 @@ mod tests {
             .map(|v| v.name)
             .collect();
         assert_eq!(shared, Vec::<&str>::new());
-    }
-
-    const NEW: Var = renamed_from(var("NEW", Kind::Input, Type::Path), "OLD");
-
-    #[test]
-    fn a_renamed_variable_reads_its_old_name_when_the_new_one_is_unset_or_blank() {
-        let env = Env::of(&[("OLD", "/old")]);
-        assert_eq!(env.path(&NEW), Some(PathBuf::from("/old")));
-        assert_eq!(env.source(&NEW), Some("OLD"));
-        let env = Env::of(&[("OLD", "/old"), ("NEW", " ")]);
-        assert_eq!(env.path(&NEW), Some(PathBuf::from("/old")));
-        let env = Env::of(&[("OLD", "/old"), ("NEW", "/new")]);
-        assert_eq!(env.path(&NEW), Some(PathBuf::from("/new")));
-        assert_eq!(env.source(&NEW), Some("NEW"));
-        let env = Env::of(&[("OLD", "")]);
-        assert_eq!(env.path(&NEW), None);
-        assert_eq!(env.source(&NEW), None);
-    }
-
-    #[test]
-    fn only_the_renamed_variables_have_an_old_name() {
-        let renamed: Vec<(&str, &str)> = REGISTRY
-            .iter()
-            .filter_map(|v| Some((v.name, v.old_name?)))
-            .collect();
-        assert_eq!(
-            renamed,
-            [
-                (CACHE_DIR.name, OLD_VAULT_CACHE),
-                (ELECTOR_CONFIG_DIGEST.name, OLD_ELECTOR_CONFIG)
-            ]
-        );
     }
 }

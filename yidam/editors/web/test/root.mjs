@@ -164,16 +164,10 @@ test('it is a plain comparison, so canonicalisation stays session.ts’s job', (
   assert.ok(describeRootMismatch('/tmp/corpus', '/private/tmp/corpus', 'flag'))
 })
 
-// The root is asked for under the CLI's own name; the old one answers, with a warning, until
-// cli/v0.33.0 (#2247).
-test('YIDAM_ROOT names the corpus, and the old name still answers with a warning', () => {
-  const warned = []
-  const warn = (m) => warned.push(m)
-  assert.equal(requestedRoot('/srv/a', '/srv/b', '/cwd', warn), '/srv/a')
-  assert.deepEqual(warned, [])
-  assert.equal(requestedRoot('  ', '/srv/b', '/cwd', warn), '/srv/b')
-  assert.equal(warned.length, 1)
-  assert.match(warned[0], /YIDAM_EDIT_ROOT is renamed YIDAM_ROOT/)
-  assert.equal(requestedRoot(undefined, undefined, '/cwd', warn), '/cwd')
-  assert.equal(warned.length, 1)
+// The root is asked for under the CLI's own name.
+test('YIDAM_ROOT names the corpus, and a blank or unset one falls back to the working directory', () => {
+  assert.equal(requestedRoot('/srv/a', '/cwd'), '/srv/a')
+  assert.equal(requestedRoot('  /srv/a  ', '/cwd'), '/srv/a')
+  assert.equal(requestedRoot('  ', '/cwd'), '/cwd')
+  assert.equal(requestedRoot(undefined, '/cwd'), '/cwd')
 })

@@ -71,7 +71,7 @@ corpus fails the day this ships.
 ### The bytes come from the vault cache
 
 A lint run can reach only the bytes this machine has fetched. It resolves the cache the way
-`yidam vault` does (`YIDAM_VAULT_CACHE`, then `XDG_CACHE_HOME`, then `~/.cache/yidam/vault`).
+`yidam vault` does (`YIDAM_CACHE_DIR`, then `XDG_CACHE_HOME`, then `~/.cache/yidam/vault`).
 A CI runner usually has none, and there every quotation is `quotation-unchecked`. That is
 reported rather than passed, because a quotation nobody compared is a different fact from one
 that was compared and held. It is not failed either, because an empty cache is not a defect in

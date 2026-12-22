@@ -430,20 +430,6 @@ mod tests {
         assert_eq!(c.root(), Path::new("/scratch/vault"));
     }
 
-    /// `YIDAM_VAULT_CACHE` answers until cli/v0.33.0, and the new name outranks it (#2247).
-    #[test]
-    fn the_old_name_still_places_the_cache_and_the_new_one_wins() {
-        let old = [("YIDAM_VAULT_CACHE", "/scratch/old"), ("HOME", "/home/x")];
-        let c = Cache::resolve(&env(&old)).unwrap();
-        assert_eq!(c.root(), Path::new("/scratch/old"));
-        let both = [
-            ("YIDAM_VAULT_CACHE", "/scratch/old"),
-            ("YIDAM_CACHE_DIR", "/scratch/new"),
-        ];
-        let c = Cache::resolve(&env(&both)).unwrap();
-        assert_eq!(c.root(), Path::new("/scratch/new"));
-    }
-
     #[test]
     fn xdg_wins_over_home_and_home_is_the_fallback() {
         let c = Cache::resolve(&env(&[("XDG_CACHE_HOME", "/xdg"), ("HOME", "/home/x")])).unwrap();

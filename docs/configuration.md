@@ -1395,7 +1395,6 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 | `YIDAM_FETCH_TOTAL_SECS` | secs | `300` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when it is not complete within this long. Validated as `YIDAM_FETCH_IDLE_SECS` is |
 | `YIDAM_GITHUB_URL` | string | `https://github.com` | unset | `tonpa add`, `install`, `update` | The host an `org/repo` dependency resolves against: its latest release is read from the redirect at `<host>/org/repo/releases/latest/download/bundle.yiz`. Set it for a GitHub Enterprise host |
 | `YIDAM_CACHE_DIR` | path | `$XDG_CACHE_HOME/yidam/vault` | unset | every vault command, `catalog`, `source` | Where vault artifacts are cached on this machine. It wins outright; a step sees it only through `pass_env` |
-| `YIDAM_VAULT_CACHE` | path | — | unset | as `YIDAM_CACHE_DIR` | Its name before cli/v0.32.0. Read with a warning when `YIDAM_CACHE_DIR` is unset, until cli/v0.33.0 |
 | `YIDAM_BUDGET_ROUNDS` | count | — | unset | `hook session-start`, `cycle --record` | How many rounds an unattended run of the loop may take. Read once, when the session opens. Told in the brief, not enforced |
 | `YIDAM_BUDGET_MINUTES` | count | — | unset | `hook session-start`, `cycle --record` | How many minutes an unattended run of the loop may take. Read as `YIDAM_BUDGET_ROUNDS` is |
 | `YIDAM_CONTACT` | string | — | unset | `catalog fetch`, `source` | Appended to the fetcher's user agent as `(+<contact>)`. A pack declaring `contact = "required"` is refused without it |
@@ -1447,7 +1446,6 @@ step contract, an elector the elector contract. Both also get `PATH`, `HOME`, `T
 | `YIDAM_POSITION` | string | — | unset | an elector | Where its position is expected, under `YIDAM_OUT` |
 | `YIDAM_MODEL`, `YIDAM_MODEL_VERSION` | string | — | unset | an elector | The model and version the seat's registry row records |
 | `YIDAM_CONFIG_DIGEST` | string | — | unset | an elector | The digest of the seat's declaration that row records. Not a config path |
-| `YIDAM_CONFIG` | string | — | unset | an elector | Its name before cli/v0.32.0, set beside it with the same value until cli/v0.33.0 |
 
 [`dispatch`](cli-reference.md#dispatch-runs-an-agent-seat-and-proposes-what-it-wrote) and
 [`run`](cli-reference.md#run-is-a-plan-and-only-an-operational-commit-advances-your-branch)
@@ -1467,7 +1465,6 @@ say what each process may write.
 | `YIDAM_BIN` | path | `yidam` on `PATH` | unset | the Claude Code plugin's launcher; the extension tests | The binary to run. The launcher refuses one that is not executable |
 | `YIDAM_SERVE_TOOLS` | string | every tool | unset | the Claude Code plugin's launcher | Passed to `serve --mcp` as `--tools`, a comma-separated list of the canonical tools to serve. See [`[serve] tools`](#serve-tools) |
 | `YIDAM_CODE` | string | `code` | unset | `ext-dev` | The editor CLI |
-| `YIDAM_EDIT_ROOT` | path | — | unset | `yidam-edit` | `YIDAM_ROOT`'s name in the editor before cli/v0.32.0. Read with a warning when `YIDAM_ROOT` is unset, until cli/v0.33.0 |
 | `YIDAM_EDIT_PORT` | number | the editor's own | unset | `edit-dev` | Passed to `yidam-edit` as `--port` |
 | `YIDAM_BUILD_COMMIT` | string | the checkout's `HEAD` | unset | `build.rs` | The commit `yidam --version` reports |
 

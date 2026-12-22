@@ -229,25 +229,6 @@ mod tests {
         assert!(a.detail.contains("YIDAM_CACHE_DIR"), "{}", a.detail);
     }
 
-    /// The old name still answers until cli/v0.33.0, and the report names it (#2247).
-    #[test]
-    fn the_old_cache_name_is_named_where_it_is_what_is_read() {
-        let tmp = repo();
-        let env = Env::of(&[("HOME", "/home/you"), ("YIDAM_VAULT_CACHE", "/scratch/old")]);
-        let a = check_env(
-            tmp.path(),
-            &crate::config::Config::at(tmp.path()),
-            "the working directory",
-            &env,
-        );
-        assert!(
-            a.detail
-                .contains("vault cache /scratch/old (YIDAM_VAULT_CACHE)"),
-            "{}",
-            a.detail
-        );
-    }
-
     /// A credential is named by its variable, and its value never reaches the report.
     #[cfg(feature = "vault-s3")]
     #[test]

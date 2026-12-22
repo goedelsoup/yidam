@@ -12,14 +12,13 @@
 //! - a size ends in `_BYTES`.
 //!
 //! Names the shell scan finds are only checked when they start with `YIDAM_`: a shell script's
-//! `$ROOT` is as likely a local as a variable, and the scan cannot tell them apart. The two
-//! names kept until [`OLD_NAMES_UNTIL`] are exempt, since renaming them is why they are
-//! deprecated. Both lists must stay true: an entry nothing reads fails, so the lists shrink as
+//! `$ROOT` is as likely a local as a variable, and the scan cannot tell them apart. Both lists
+//! must stay true: an entry nothing reads fails, so the lists shrink as
 //! names are renamed.
 
 use std::collections::BTreeSet;
 
-use yidam::env::{Type, OLD_ELECTOR_CONFIG, OLD_NAMES_UNTIL, OLD_VAULT_CACHE};
+use yidam::env::Type;
 
 use crate::env_reference::{all_reads, registered};
 
@@ -147,10 +146,9 @@ fn names() -> Vec<(String, String)> {
 
 #[test]
 fn every_name_the_code_reads_follows_the_naming_standard() {
-    let old = [OLD_VAULT_CACHE, OLD_ELECTOR_CONFIG];
     let bad: Vec<String> = names()
         .into_iter()
-        .filter(|(n, _)| !old.contains(&n.as_str()) && !is_third_party(n) && !grandfathered(n))
+        .filter(|(n, _)| !is_third_party(n) && !grandfathered(n))
         .filter_map(|(n, site)| fault(&n).map(|why| format!("{n} ({site}) {why}")))
         .collect();
     assert!(
@@ -200,7 +198,7 @@ fn the_lists_name_only_what_is_still_read() {
     assert!(
         stale.is_empty(),
         "yidam/cli/tests/gates/env_names.rs lists names that no longer need an exception:\n  {}\n\
-         Until {OLD_NAMES_UNTIL}, only the deprecated names are exempt on their own.",
+         Drop the entry.",
         stale.join("\n  ")
     );
 }
