@@ -172,13 +172,14 @@ enum Command {
     /// Read-only and offline. Exits nonzero when something is wrong now; warnings — no
     /// index, an old pin — are reported and do not affect the exit code unless `--strict`.
     Doctor(yidam::DoctorArgs),
-    /// What is due? The nine clocks, read together, on a schedule.
+    /// What is due? The ten clocks, read together, on a schedule.
     ///
     /// Index staleness, a catalog entry's TTL, how long a question has gone unanswered,
     /// how long a phase has been in flight, which nodes cite a source that has since
     /// changed, which questions put to another corpus were asked at a stale pin, which
     /// members of a declared list no instance covers, how many releases the template has
-    /// cut past the pin, and which dates a node carries are near. None said it was time.
+    /// cut past the pin, which dates a node carries are near, and how long the ontology has
+    /// gone without a review. None said it was time.
     ///
     /// **What is due is not what is wrong.** A corpus with three expired sources is not
     /// unhealthy, it is owed — so this exits zero however much is due, and `yidam doctor`
@@ -192,7 +193,7 @@ enum Command {
     Due(yidam::DueArgs),
     /// Where is this repository in its loop, and what is the next act?
     ///
-    /// One report in four halves: what is **owed** (`due`'s nine clocks), what is **in
+    /// One report in four halves: what is **owed** (`due`'s ten clocks), what is **in
     /// flight** (the unsettled inquiry refs `phases` lists), what is **blocked** (what
     /// `lint`'s ratchet and `graph-check` would fail on today), and what is **next**.
     ///

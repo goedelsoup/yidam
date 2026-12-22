@@ -135,6 +135,11 @@ struct CommitChanges {
 /// [`super::scope::adding_commits`] carries identity by another route, because a resolution
 /// record has one apart from its path: its evolution.
 fn change_stream(root: &Path) -> Vec<CommitChanges> {
+    changes_under(root, ".yidam/corpus")
+}
+
+/// [`change_stream`], over any one directory.
+fn changes_under(root: &Path, dir: &str) -> Vec<CommitChanges> {
     // `core.quotepath=false` comes from the runner, and it matters here: `--raw` quotes a
     // non-ASCII path exactly as `--name-status` does, and the parser below tests a prefix.
     let Some(text) = crate::git::Git::new(root)
@@ -146,7 +151,7 @@ fn change_stream(root: &Path) -> Vec<CommitChanges> {
             "--no-renames",
             "--format=C %H %at",
         ])
-        .paths([".yidam/corpus"])
+        .paths([dir])
         .try_run()
     else {
         return Vec::new();
@@ -571,6 +576,94 @@ pub fn corpus_commits(root: &Path) -> Vec<String> {
 pub fn commits_since(commits: &[String], sha: &str) -> Option<usize> {
     let at = commits.iter().position(|c| c == sha)?;
     Some(commits.len() - at)
+}
+
+/// The commit something first appeared in, and when it was committed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Landing {
+    pub sha: String,
+    /// Author time, in seconds since the epoch.
+    pub ts: i64,
+}
+
+/// The first commit to touch a class file and the last. `None` where none ever has.
+pub(crate) fn class_landings(root: &Path) -> Option<(Landing, Landing)> {
+    let mut touched = change_stream(root)
+        .into_iter()
+        .filter(|c| c.changes.iter().any(|x| is_class(&x.path)))
+        .map(|c| Landing {
+            sha: c.sha,
+            ts: c.ts,
+        });
+    let first = touched.next()?;
+    let last = touched.last().unwrap_or_else(|| first.clone());
+    Some((first, last))
+}
+
+/// How many corpus-touching commits `HEAD` holds that `sha` does not.
+///
+/// A range and not a position in [`corpus_commits`]: `sha` need not have touched the corpus,
+/// and a commit on a branch merged after it is one it did not see, wherever its date falls.
+pub(crate) fn corpus_commits_after(root: &Path, sha: &str) -> Option<usize> {
+    crate::git::Git::new(root)
+        .args(["rev-list", "--count"])
+        .rev(format!("{sha}..HEAD"))
+        .paths([".yidam/corpus"])
+        .try_run()?
+        .parse()
+        .ok()
+}
+
+/// The commit each decision record first appeared in, in `records`' order. `None` for one no
+/// commit holds.
+///
+/// The first commit and never the last, so an edit to a record does not date it again. A
+/// record is the one at its path or the one answering to its id, so a move does not either.
+pub(crate) fn landings(
+    root: &Path,
+    records: &[&crate::corpus::DecisionRecord],
+) -> Vec<Option<Landing>> {
+    if records.is_empty() {
+        return Vec::new();
+    }
+    let commits = changes_under(root, ".yidam/decisions");
+    let blobs: Vec<String> = commits
+        .iter()
+        .flat_map(|c| &c.changes)
+        .filter(|x| x.status != b'D')
+        .map(|x| x.blob.clone())
+        .collect();
+    let texts = read_blobs(root, &blobs);
+
+    let mut first_at: HashMap<String, Landing> = HashMap::new();
+    let mut first_named: HashMap<String, Landing> = HashMap::new();
+    for c in &commits {
+        let here = Landing {
+            sha: c.sha.clone(),
+            ts: c.ts,
+        };
+        for x in c.changes.iter().filter(|x| x.status != b'D') {
+            first_at
+                .entry(x.path.clone())
+                .or_insert_with(|| here.clone());
+            if let Some(text) = texts.get(&x.blob) {
+                let id =
+                    crate::corpus::DecisionRecord::parse(root.join(&x.path), &x.path, text).id();
+                first_named.entry(id).or_insert_with(|| here.clone());
+            }
+        }
+    }
+    let position = |l: &Landing| commits.iter().position(|c| c.sha == l.sha);
+    records
+        .iter()
+        .map(|r| {
+            [first_at.get(&r.rel), first_named.get(&r.id())]
+                .into_iter()
+                .flatten()
+                .min_by_key(|l| position(l))
+                .cloned()
+        })
+        .collect()
 }
 
 /// How long a corpus-state condition has held, for one node.

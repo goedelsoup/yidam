@@ -90,7 +90,7 @@ fn find<'a>(clocks: &'a [Clock], id: &str) -> &'a Clock {
 fn a_corpus_that_declared_nothing_is_owed_nothing() {
     let tmp = repo();
     let all = clocks(tmp.path());
-    assert_eq!(all.len(), 9, "nine clocks: {all:?}");
+    assert_eq!(all.len(), 10, "ten clocks: {all:?}");
     for c in &all {
         assert_ne!(
             c.state,
@@ -1068,7 +1068,7 @@ fn a_clock_declined_in_writing_is_not_a_clock_nobody_set() {
     // And it leaves the sentence about unset clocks to the clocks that really are unset.
     let report = DueReport::new(all, false);
     assert_eq!(report.declined, 1);
-    assert_eq!(report.undeclared, 8, "a decline was counted as an absence");
+    assert_eq!(report.undeclared, 9, "a decline was counted as an absence");
     assert_eq!(report.due, 0);
 }
 
@@ -2710,7 +2710,7 @@ c999\trefs/tags/cli/v0.26
         })
         .unwrap();
         assert!(all.iter().all(|c| c.id != "template"), "{all:?}");
-        assert_eq!(all.len(), 8);
+        assert_eq!(all.len(), 9);
     }
 
     #[test]
@@ -3288,11 +3288,10 @@ mod dates_clock {
 
     /// No table is an unset clock: it names the table that would set it and reads no corpus.
     #[test]
-    fn no_table_is_an_unset_clock_and_the_last_row() {
+    fn no_table_is_an_unset_clock() {
         let tmp = repo();
         let all = clocks(tmp.path());
-        let c = all.last().unwrap();
-        assert_eq!(c.id, "dates", "the ninth clock is the last row: {all:?}");
+        let c = find(&all, "dates");
         assert_eq!(c.state, State::Undeclared);
         assert_eq!(c.detail, "no date declared");
         let remedy = c.remedy.clone().unwrap_or_default();
@@ -3471,5 +3470,263 @@ mod template_kept {
             accepted.load(std::sync::atomic::Ordering::SeqCst) >= 1,
             "the read reached the listener"
         );
+    }
+}
+
+/// The ontology clock (RFC-0093, #2132).
+mod ontology_clock {
+    use super::*;
+
+    /// A corpus of three classes and five corpus commits, the first of which adds the classes.
+    ///
+    /// `alluvium` fits its instances but for a link it never declared, `gauge` for two, and
+    /// `reach` fits. So the order a review reads them in is not the order of their names.
+    fn written() -> tempfile::TempDir {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        for class in ["alluvium", "gauge", "reach"] {
+            node(
+                root,
+                &format!("{class}.ont.yml"),
+                &format!("class: {class}\nlabel: {class}\ndescription: A {class}.\nedges: []\n"),
+            );
+        }
+        commit(root, "2026-01-01", "establish: the ontology");
+        node(root, "reach/r.yml", "class: reach\nlabel: R\n");
+        commit(root, "2026-01-02", "add: r");
+        node(
+            root,
+            "alluvium/a.yml",
+            "class: alluvium\nlabel: A\nlinks:\n  - relationship: near\n    target: ../reach/r.yml\n",
+        );
+        commit(root, "2026-01-03", "add: a");
+        for (stem, day) in [("g", "2026-01-04"), ("h", "2026-01-05")] {
+            node(
+                root,
+                &format!("gauge/{stem}.yml"),
+                &format!(
+                    "class: gauge\nlabel: {stem}\nlinks:\n  - relationship: on\n    target: ../reach/r.yml\n"
+                ),
+            );
+            commit(root, day, "add: a gauge");
+        }
+        tmp
+    }
+
+    fn review(root: &Path, id: &str) {
+        let dir = root.join(".yidam/decisions");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{id}.yml")),
+            format!("id: {id}\nsummary: Read, and left alone.\nreviews: ontology\n"),
+        )
+        .unwrap();
+    }
+
+    fn ontology(root: &Path) -> Clock {
+        find(&clocks(root), "ontology").clone()
+    }
+
+    /// The bytes of every class file, so a test can say none was edited.
+    fn classes(root: &Path) -> Vec<Vec<u8>> {
+        ["alluvium", "gauge", "reach"]
+            .iter()
+            .map(|c| std::fs::read(root.join(format!(".yidam/corpus/{c}.ont.yml"))).unwrap())
+            .collect()
+    }
+
+    /// The case #2132 asks for: due, then discharged with no class file edited, then due
+    /// again once as many commits have landed since.
+    #[test]
+    fn a_declared_interval_comes_due_and_a_recorded_review_discharges_it() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 4\n");
+        let before = classes(root);
+
+        let c = ontology(root);
+        assert_eq!(c.state, State::Due, "{c:?}");
+        assert_eq!(c.overdue, 1, "{c:?}");
+        assert_eq!(c.actor, Some(Actor::Person), "{c:?}");
+        assert_eq!(c.interval.as_deref(), Some("[due] ontology_after = 4"));
+        assert!(
+            c.detail.starts_with(
+                "4 corpus commit(s) since the first class file (2026-01-01), no review recorded"
+            ),
+            "{c:?}"
+        );
+
+        review(root, "ontology-review-1");
+        commit(root, "2026-02-01", "decide: the ontology stands");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Ok, "{c:?}");
+        assert_eq!(
+            c.detail,
+            "0 corpus commit(s) since `ontology-review-1` reviewed it (2026-02-01); last class \
+             change 2026-01-01"
+        );
+        assert_eq!(classes(root), before, "a class file was edited");
+
+        for n in 1..=4 {
+            node(root, &format!("reach/n{n}.yml"), "class: reach\nlabel: N\n");
+            commit(root, &format!("2026-02-0{}", n + 1), "add: a reach");
+        }
+        assert_eq!(ontology(root).state, State::Due);
+    }
+
+    /// The names are in `subjects` for a machine and in the detail for `cycle`'s text.
+    #[test]
+    fn a_due_row_names_the_worst_fitting_classes_first() {
+        let tmp = written();
+        config(tmp.path(), "[due]\nontology_after = 1\n");
+        let c = ontology(tmp.path());
+        assert_eq!(c.subjects, ["gauge", "alluvium"], "{c:?}");
+        assert!(
+            c.detail.ends_with(
+                "2 of 3 class(es) part from their instances, read first: gauge, alluvium"
+            ),
+            "{c:?}"
+        );
+    }
+
+    #[test]
+    fn cycle_shows_it_as_owed_and_names_the_classes_to_read_first() {
+        let tmp = written();
+        config(tmp.path(), "[due]\nontology_after = 1\n");
+        let r = crate::cmd::cycle::read_cycle(tmp.path(), false, today()).unwrap();
+        let clock = r.owed.iter().find(|c| c.id == "ontology").unwrap();
+        assert_eq!(clock.state, State::Due);
+        let act = r
+            .next
+            .iter()
+            .find(|a| Some(&a.act) == clock.remedy.as_ref())
+            .expect("the due clock names an act");
+        assert_eq!(act.targets, ["gauge", "alluvium"]);
+        assert!(act.why.contains("read first: gauge, alluvium"), "{act:?}");
+    }
+
+    /// Measured, and never owed.
+    #[test]
+    fn with_nothing_declared_it_reports_the_age_and_is_never_due() {
+        let tmp = written();
+        let c = ontology(tmp.path());
+        assert_eq!(c.state, State::Undeclared, "{c:?}");
+        assert_eq!(c.overdue, 0, "{c:?}");
+        assert_eq!(
+            c.detail,
+            "3 class(es); 4 corpus commit(s) since the first class file (2026-01-01), no review \
+             recorded; last class change 2026-01-01"
+        );
+        let remedy = c.remedy.unwrap_or_default();
+        assert!(
+            remedy.starts_with("declare `[due] ontology_after` in .yidam/config.toml"),
+            "{remedy}"
+        );
+    }
+
+    /// The reading #2132 warns about: a typo fix is not a review.
+    #[test]
+    fn an_edit_to_a_class_does_not_discharge_it() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 4\n");
+        node(
+            root,
+            "gauge.ont.yml",
+            "class: gauge\nlabel: gauge\ndescription: One gauge.\nedges: []\n",
+        );
+        commit(root, "2026-01-20", "revise: a typo");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Due, "{c:?}");
+        assert!(c.detail.starts_with("5 corpus commit(s)"), "{c:?}");
+        assert!(c.detail.contains("last class change 2026-01-20"), "{c:?}");
+    }
+
+    /// A record is dated by the commit that added it: neither an edit nor a move re-dates it.
+    #[test]
+    fn an_edit_to_an_old_review_is_not_a_new_one() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 2\n");
+        review(root, "first");
+        commit(root, "2026-02-01", "decide: the ontology stands");
+        for n in 1..=2 {
+            node(root, &format!("reach/n{n}.yml"), "class: reach\nlabel: N\n");
+            commit(root, "2026-02-02", "add: a reach");
+        }
+        let dir = root.join(".yidam/decisions");
+        let mended = "id: first\nsummary: Read, and left as it was.\nreviews: [ontology]\n";
+        std::fs::write(dir.join("first.yml"), mended).unwrap();
+        commit(root, "2026-02-03", "revise: a typo in the review");
+        assert_eq!(ontology(root).state, State::Due);
+
+        std::fs::rename(dir.join("first.yml"), dir.join("moved.yml")).unwrap();
+        commit(root, "2026-02-04", "revise: the review's file name");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Due, "{c:?}");
+        assert!(c.detail.contains("(2026-02-01)"), "{c:?}");
+    }
+
+    #[test]
+    fn a_review_nobody_committed_discharges_nothing_and_is_named() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 1\n");
+        review(root, "drafted");
+        let c = ontology(root);
+        assert_eq!(c.state, State::Due, "{c:?}");
+        assert!(
+            c.detail.contains("1 review(s) written and not committed"),
+            "{c:?}"
+        );
+    }
+
+    /// `0` would otherwise stay due straight after the act that discharges it.
+    #[test]
+    fn an_interval_of_zero_is_dischargeable() {
+        let tmp = written();
+        let root = tmp.path();
+        config(root, "[due]\nontology_after = 0\n");
+        assert_eq!(ontology(root).state, State::Due);
+        review(root, "r");
+        commit(root, "2026-02-01", "decide: the ontology stands");
+        assert_eq!(ontology(root).state, State::Ok);
+    }
+
+    /// A shallow clone would date the ontology from its boundary and report a young one.
+    #[test]
+    fn a_shallow_clone_is_unmeasurable_and_not_ok() {
+        let tmp = written();
+        config(tmp.path(), "[due]\nontology_after = 4\n");
+        commit(tmp.path(), "2026-01-06", "revise: the interval");
+        let far = tempfile::TempDir::new().unwrap();
+        let url = format!("file://{}", tmp.path().display());
+        git(far.path(), &["clone", "-q", "--depth", "1", &url, "c"]);
+        let c = ontology(&far.path().join("c"));
+        assert_eq!(c.state, State::Unmeasurable, "{c:?}");
+        assert!(c.detail.contains("whole history"), "{c:?}");
+    }
+
+    #[test]
+    fn a_corpus_with_no_class_has_nothing_to_review() {
+        let tmp = repo();
+        config(tmp.path(), "[due]\nontology_after = 1\n");
+        let c = ontology(tmp.path());
+        assert_eq!(c.state, State::Unmeasurable, "{c:?}");
+        assert!(c.detail.contains("defines no class"), "{c:?}");
+    }
+
+    #[test]
+    fn the_clock_can_be_declined() {
+        let tmp = written();
+        let root = tmp.path();
+        decision(
+            root,
+            "no-reviews",
+            "this ontology is fixed by its publisher",
+        );
+        config(root, "[due.declined]\nontology = \"no-reviews\"\n");
+        assert_eq!(ontology(root).state, State::Declined);
     }
 }

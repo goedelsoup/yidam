@@ -693,6 +693,20 @@ pub struct DueConfig {
     /// template_after = 2
     /// ```
     pub template_after: Option<u32>,
+    /// Corpus-touching commits the ontology may go without a review before one is due
+    /// (RFC-0093, #2132).
+    ///
+    /// **Commits, not days**, as [`Self::questions_after`] counts them: an ontology is strained
+    /// by the instances written against it, and a year with no commits strains nothing. Counted
+    /// from the commit that added the latest decision record marked `reviews: ontology`, or
+    /// from the first class file where there is none. Editing a class does not discharge it.
+    /// `0` reads as `1`, since a review just made leaves nothing to read.
+    ///
+    /// ```toml
+    /// [due]
+    /// ontology_after = 200
+    /// ```
+    pub ontology_after: Option<usize>,
     /// The external, listable sets this corpus means to cover, each read against the class
     /// whose instances should cover it (#1491).
     ///
@@ -735,7 +749,7 @@ pub struct DueConfig {
     /// permanently due, which is a clock a reader learns to skip.
     ///
     /// The key is the clock's `id` — `index`, `catalog`, `questions`, `phases`, `superseded`,
-    /// `asks`, `coverage`, `template`, `dates` — and the value is a decision record in `.yidam/decisions/`, by its `id:` or its file stem.
+    /// `asks`, `coverage`, `template`, `dates`, `ontology` — and the value is a decision record in `.yidam/decisions/`, by its `id:` or its file stem.
     /// **The record is required**, and that is the whole of what makes this a declaration
     /// rather than a mute button: a decline naming a record this repository does not hold
     /// is not honoured, and `due` says so. It is `.yidam/lint-baseline.yml`'s property —

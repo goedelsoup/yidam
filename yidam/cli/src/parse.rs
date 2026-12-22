@@ -408,9 +408,24 @@ pub struct Decision {
     /// field would turn every record spelling it the other way into a parse failure that
     /// `malformed-yaml` reports as an Error. [`Self::superseded`] is the reading.
     pub supersedes: Option<yidam_core::yaml::Value>,
+    /// What this record says was read, whatever it decided. `ontology` is the one value a
+    /// tool reads, and it discharges `due`'s ontology clock (RFC-0093).
+    ///
+    /// Untyped for [`Self::supersedes`]'s reason. [`Self::reviews_ontology`] is the reading.
+    pub reviews: Option<yidam_core::yaml::Value>,
 }
 
 impl Decision {
+    /// Whether [`Self::reviews`] names the ontology, alone or in a list.
+    pub fn reviews_ontology(&self) -> bool {
+        let names = |v: &yidam_core::yaml::Value| v.as_str().map(str::trim) == Some("ontology");
+        match &self.reviews {
+            Some(yidam_core::yaml::Value::Sequence(items)) => items.iter().any(names),
+            Some(v) => names(v),
+            None => false,
+        }
+    }
+
     /// The ids [`Self::supersedes`] names: a string, or each string in a list. Anything else
     /// names nothing.
     pub fn superseded(&self) -> Vec<&str> {

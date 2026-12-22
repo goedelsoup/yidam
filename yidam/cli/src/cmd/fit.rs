@@ -102,6 +102,23 @@ impl ClassFit {
     }
 }
 
+/// The classes that part from their instances, the worst first (RFC-0093 §5).
+///
+/// The report itself is in name order and ranks nothing. This is for a reader with time for
+/// some of it: most undeclared links, since each is an instance that needed a word the class
+/// lacked; then most declarations nothing uses, which may only be early; then the name.
+pub(crate) fn worst_first(report: &FitReport) -> Vec<&ClassFit> {
+    let undeclared = |c: &ClassFit| c.undeclared.iter().map(|u| u.links).sum::<usize>();
+    let unused = |c: &ClassFit| c.unauthored.len() + c.uncarried.len();
+    let mut ranked: Vec<&ClassFit> = report.classes.iter().filter(|c| !c.fits()).collect();
+    ranked.sort_by(|a, b| {
+        (undeclared(b), unused(b))
+            .cmp(&(undeclared(a), unused(a)))
+            .then_with(|| a.class.cmp(&b.class))
+    });
+    ranked
+}
+
 /// The report's sums, over the classes it lists.
 #[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct FitTotals {

@@ -1,4 +1,4 @@
-//! `yidam due` — the nine clocks, read together, on a schedule.
+//! `yidam due` — the ten clocks, read together, on a schedule.
 //!
 //! Four clocks existed in a derived repository and nothing read them as a set: index
 //! staleness, a catalog entry's TTL, how long a question has gone unanswered, and how long a
@@ -26,6 +26,10 @@
 //! other eight measure ages the repository keeps about itself, and a date about the world was
 //! a property nothing compared with today. `query` takes a literal date and has no clock.
 //!
+//! The tenth is the ontology's (RFC-0093, #2132): how many corpus commits have landed since
+//! anyone recorded reading it. A class nobody has opened since genesis breaks nothing, so no
+//! check could say so.
+//!
 //! A practice is not performed because you suspect something. It is performed because it is
 //! time, and nothing here said it was time.
 //!
@@ -44,18 +48,18 @@
 //! So [`State`] is its own enum rather than a reuse of `doctor`'s `Verdict`, and this command
 //! exits zero however much is due unless `--strict` asks otherwise.
 //!
-//! # Intervals are declared, and six of the seven that count were not
+//! # Intervals are declared, and seven of the eight that count were not
 //!
 //! A clock is an age and an interval, and the interval is never compiled in — the argument is
 //! [`crate::config::LintConfig::escalate_after`]'s and applies unchanged: a number in the
 //! binary is one corpus's judgement arriving in another that never agreed to it.
 //!
-//! One of the seven already had its interval declared in the right place: a source's TTL, per
+//! One of the eight already had its interval declared in the right place: a source's TTL, per
 //! entry or as `[catalog] ttl_days`. This command reads it there rather than restating it.
-//! The other six are `[due]` keys, absent by default, and a clock with no interval reports
-//! what it measured and calls nothing due. The seventh's declaration is not an interval but a
+//! The other seven are `[due]` keys, absent by default, and a clock with no interval reports
+//! what it measured and calls nothing due. The coverage clock's declaration is not an interval but a
 //! universe — `[[due.coverage]]` — and with none declared it is unset in the same way. The
-//! ninth's is a window, `[[due.dates]]`, and it is unset the same way again.
+//! dates clock's is a window, `[[due.dates]]`, and it is unset the same way again.
 //!
 //! # What discharges a clock, checked rather than assumed
 //!
@@ -74,8 +78,9 @@
 //! | coverage | A person adding an instance per missing member, or narrowing the universe. Whether a listed bill belongs in this corpus is scope, which is a judgement. |
 //! | template | A person re-vendoring with `mise run yidam-vendor-update`. A release can change the commit vocabulary or a check's severity, and whether to take it now is a judgement. |
 //! | dates | A person doing what the date names, then committing the date it moves to. A drafted bump would discharge the clock with no renewal made. |
+//! | ontology | A person reading the classes, then committing a decision record marked `reviews: ontology`. An edit to a class does not: a typo fix is not a review. |
 //!
-//! One of nine. That is the honest surface, and the remedy column says so per clock rather
+//! One of ten. That is the honest surface, and the remedy column says so per clock rather
 //! than this command growing a `--propose` that would shell into a command a reader can run.
 
 use anyhow::Result;
@@ -296,10 +301,12 @@ pub struct Clock {
     /// What is owed, one line each, on a [`State::Due`] clock whose remedy is an act per
     /// subject. Omitted when empty.
     ///
-    /// Five clocks fill it: `catalog` (the pinned reads whose file changed), `superseded`,
-    /// `asks`, `coverage` and `dates`. Each one's remedy is an act per subject, and a count
-    /// with no names would send a reader to reconstruct from history the list this read
-    /// already holds. The other clocks name a command that prints its own list.
+    /// Six clocks fill it: `catalog` (the pinned reads whose file changed), `superseded`,
+    /// `asks`, `coverage`, `dates` and `ontology`. For the first five the remedy is an act per
+    /// subject, and a count with no names would send a reader to reconstruct from history the
+    /// list this read already holds. `ontology` names the classes a review reads first, at most
+    /// five, and is one act however many it names. The other clocks name a command that prints
+    /// its own list.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub subjects: Vec<String>,
     /// The source records past their TTL, each with the nodes citing it. Omitted when empty.
@@ -322,6 +329,7 @@ impl Clock {
     const COVERAGE: &'static str = "coverage";
     const TEMPLATE: &'static str = "template";
     const DATES: &'static str = "dates";
+    const ONTOLOGY: &'static str = "ontology";
 
     fn new(
         id: &'static str,
@@ -479,7 +487,7 @@ impl DueReport {
     }
 }
 
-// ── the nine clocks ──────────────────────────────────────────────────────────
+// ── the ten clocks ──────────────────────────────────────────────────────────
 
 /// Is the index built against the corpus as it stands?
 ///
@@ -589,7 +597,7 @@ fn clock_index(root: &Path, after: Option<usize>, can_build: bool) -> Clock {
 /// where it already lived. Reading it from a `[due]` key instead would be a second place to
 /// set one number.
 ///
-/// **No network, and none is possible from here.** That is true of eight clocks; the
+/// **No network, and none is possible from here.** That is true of nine clocks; the
 /// template's is the exception, because the releases it counts are cut after the pin and are
 /// recorded only at the origin. Every age here is computed from what is
 /// recorded — the entry's `retrieved:`, or the commit that last touched its file. An expiry
@@ -1380,8 +1388,9 @@ fn read_clocks_given(
         cfg.declined.contains_key(Clock::TEMPLATE),
         list,
     ));
-    // Last, after the row that may be absent, so the eight before it keep their order.
+    // After the row that may be absent, so the eight before them keep their order.
     clocks.push(dates::clock(root, &cfg.dates, today));
+    clocks.push(ontology::clock(root, cfg.ontology_after));
     Ok(clocks
         .into_iter()
         .map(|c| match cfg.declined.get(c.id) {
@@ -1574,6 +1583,7 @@ impl DueArgs {
 
 mod coverage;
 mod dates;
+mod ontology;
 pub(crate) mod template;
 
 pub(crate) use template::Origin as TemplateRead;

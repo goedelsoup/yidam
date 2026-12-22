@@ -122,6 +122,7 @@ re-deriving it.
 | [0090](0090-a-date-a-node-carries-comes-due.md) | I73 | A date a node carries comes due: a ninth `due` clock over `[[due.dates]]` | Implemented |
 | [0091](0091-a-verified-claim-rests-on-a-decision-record.md) | I74 | A `[verified]` claim may rest on a decision record | Implemented |
 | [0092](0092-a-session-names-the-corpus-it-holds.md) | I75 | A session names the corpus it holds, and reaches another one by name | Draft |
+| [0093](0093-the-ontology-comes-due.md) | I76 | The ontology comes due: a tenth `due` clock, discharged by a recorded review | Implemented |
 
 ## Reading order
 

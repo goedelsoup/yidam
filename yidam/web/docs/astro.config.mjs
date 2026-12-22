@@ -240,6 +240,7 @@ const sidebar = [
       { slug: 'rfcs/0090-a-date-a-node-carries-comes-due', label: '0090 · a date a node carries comes due' },
       { slug: 'rfcs/0091-a-verified-claim-rests-on-a-decision-record', label: '0091 · a verified claim rests on a decision record' },
       { slug: 'rfcs/0092-a-session-names-the-corpus-it-holds', label: '0092 · a session names the corpus it holds' },
+      { slug: 'rfcs/0093-the-ontology-comes-due', label: '0093 · the ontology comes due' },
     ],
   },
   {

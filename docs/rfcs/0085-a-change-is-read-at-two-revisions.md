@@ -213,18 +213,18 @@ writes the line, and so does a class rename under `yidam migrate`. A node at pat
 4. `q` is not a node at `base`;
 5. no other node at `head` claims `p`.
 
-These are the rules the age fold, [`age_while`](../../yidam/cli/src/cmd/lint/history.rs#L768),
+These are the rules the age fold, [`age_while`](../../yidam/cli/src/cmd/lint/history.rs#L861),
 already applies to the same line. Rule 3 is its copy rule:
 *"If the declared node is still in the tree when the new path arrives, the new path is a
 second node"*
-([`history.rs:756-757`](../../yidam/cli/src/cmd/lint/history.rs#L756-L757)). Rule 4 is its
+([`history.rs:849-850`](../../yidam/cli/src/cmd/lint/history.rs#L849-L850)). Rule 4 is its
 arrival rule:
 *"The declaration is read in the frame where a path first appears."*
-([`history.rs:760`](../../yidam/cli/src/cmd/lint/history.rs#L760)) A line left in a file from
+([`history.rs:853`](../../yidam/cli/src/cmd/lint/history.rs#L853)) A line left in a file from
 an older move names a path that was already gone at `base`, so it fails rule 2 and pairs
 nothing. The fold gives the same reason:
 *"so a later node that reuses the old path is not mistaken for it"*
-([`history.rs:762`](../../yidam/cli/src/cmd/lint/history.rs#L762)).
+([`history.rs:855`](../../yidam/cli/src/cmd/lint/history.rs#L855)).
 
 **Two endpoints, not a walk.** The age fold reads every commit between two frames. This
 reading has two states and nothing between them. A node renamed twice inside the range

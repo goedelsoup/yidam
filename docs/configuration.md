@@ -524,6 +524,37 @@ without the property is not a subject.
 The clock reads this repository's nodes only. Its remedy is a person's. It is never a reason
 for [a cluster run](cluster-runs.md), because no step of a run moves a date.
 
+### `[due] ontology_after`
+
+How many corpus commits the ontology may go without a review, for `due`'s `ontology` clock
+(RFC-0093).
+
+```toml
+[due]
+ontology_after = 200
+```
+
+The clock counts commits that touch `.yidam/corpus/`. It counts from the latest recorded review.
+Where there is none, it counts from the first class file. `0` reads as `1`.
+
+**A review is a decision record marked `reviews: ontology`.** Write a new one each time, whether
+or not a class changed:
+
+```yaml
+id: ontology-review-2027-03
+summary: Read every class against its instances; none changed.
+reviews: ontology
+```
+
+The commit that adds the record is the date of the review. Editing the record later does not
+move it. A record nobody has committed does not count, and the row says so.
+
+**Editing a class does not discharge the clock.** A typo fix is not a review. The row reports
+when a class last changed, and does not count from it.
+
+A due row names up to five classes to read first. They are the ones `yidam fit` finds furthest
+from their instances. A clone without the whole history reads `unmeasurable`.
+
 ### `[due.declined]`
 
 Clocks this corpus decided it does not want, each naming the record that argues it.
@@ -533,7 +564,7 @@ Clocks this corpus decided it does not want, each naming the record that argues 
 index = "due-clocks"
 ```
 
-The key is the clock's id: `index`, `catalog`, `questions`, `phases`, `superseded`, `asks`, `coverage`, `template` or `dates`. The value
+The key is the clock's id: `index`, `catalog`, `questions`, `phases`, `superseded`, `asks`, `coverage`, `template`, `dates` or `ontology`. The value
 is a decision record in `.yidam/decisions/`, by its `id:` or its file stem.
 
 **Unset and declined are different states.** Without this key they report the same. A corpus
