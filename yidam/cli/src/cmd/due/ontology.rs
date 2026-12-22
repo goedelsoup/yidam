@@ -1,4 +1,4 @@
-//! The tenth clock: how long has the ontology gone without a review? (RFC-0093, #2132)
+//! The tenth clock: how long has the ontology gone without a review? (RFC-0094, #2132)
 //!
 //! An ontology is written at genesis and seldom opened again, and `yidam fit` can say where
 //! its classes and their instances have parted without anything saying when to read it.

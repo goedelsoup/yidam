@@ -3473,7 +3473,7 @@ mod template_kept {
     }
 }
 
-/// The ontology clock (RFC-0093, #2132).
+/// The ontology clock (RFC-0094, #2132).
 mod ontology_clock {
     use super::*;
 

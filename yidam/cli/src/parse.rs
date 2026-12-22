@@ -409,7 +409,7 @@ pub struct Decision {
     /// `malformed-yaml` reports as an Error. [`Self::superseded`] is the reading.
     pub supersedes: Option<yidam_core::yaml::Value>,
     /// What this record says was read, whatever it decided. `ontology` is the one value a
-    /// tool reads, and it discharges `due`'s ontology clock (RFC-0093).
+    /// tool reads, and it discharges `due`'s ontology clock (RFC-0094).
     ///
     /// Untyped for [`Self::supersedes`]'s reason. [`Self::reviews_ontology`] is the reading.
     pub reviews: Option<yidam_core::yaml::Value>,

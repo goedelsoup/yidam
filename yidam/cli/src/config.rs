@@ -694,7 +694,7 @@ pub struct DueConfig {
     /// ```
     pub template_after: Option<u32>,
     /// Corpus-touching commits the ontology may go without a review before one is due
-    /// (RFC-0093, #2132).
+    /// (RFC-0094, #2132).
     ///
     /// **Commits, not days**, as [`Self::questions_after`] counts them: an ontology is strained
     /// by the instances written against it, and a year with no commits strains nothing. Counted

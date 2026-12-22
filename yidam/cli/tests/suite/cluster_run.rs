@@ -612,7 +612,7 @@ fn a_push_is_admitted_once_and_the_landers_own_push_is_not() {
     assert!(s(&after["because"]).contains("nothing is owed"), "{after}");
 }
 
-/// RFC-0093. A review of the ontology is a person's reading, so one coming due admits no run.
+/// RFC-0094. A review of the ontology is a person's reading, so one coming due admits no run.
 #[test]
 fn an_ontology_due_a_review_is_owed_to_a_person_and_admits_no_run() {
     let c = Cluster::new();

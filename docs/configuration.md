@@ -527,7 +527,7 @@ for [a cluster run](cluster-runs.md), because no step of a run moves a date.
 ### `[due] ontology_after`
 
 How many corpus commits the ontology may go without a review, for `due`'s `ontology` clock
-(RFC-0093).
+(RFC-0094).
 
 ```toml
 [due]

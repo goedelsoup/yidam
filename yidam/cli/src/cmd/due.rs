@@ -26,7 +26,7 @@
 //! other eight measure ages the repository keeps about itself, and a date about the world was
 //! a property nothing compared with today. `query` takes a literal date and has no clock.
 //!
-//! The tenth is the ontology's (RFC-0093, #2132): how many corpus commits have landed since
+//! The tenth is the ontology's (RFC-0094, #2132): how many corpus commits have landed since
 //! anyone recorded reading it. A class nobody has opened since genesis breaks nothing, so no
 //! check could say so.
 //!

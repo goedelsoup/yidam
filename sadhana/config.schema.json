@@ -680,7 +680,7 @@
           ]
         },
         "ontology_after": {
-          "description": "Corpus-touching commits the ontology may go without a review before one is due\n(RFC-0093, #2132).\n\n**Commits, not days**, as [`Self::questions_after`] counts them: an ontology is strained\nby the instances written against it, and a year with no commits strains nothing. Counted\nfrom the commit that added the latest decision record marked `reviews: ontology`, or\nfrom the first class file where there is none. Editing a class does not discharge it.\n`0` reads as `1`, since a review just made leaves nothing to read.\n\n```toml\n[due]\nontology_after = 200\n```",
+          "description": "Corpus-touching commits the ontology may go without a review before one is due\n(RFC-0094, #2132).\n\n**Commits, not days**, as [`Self::questions_after`] counts them: an ontology is strained\nby the instances written against it, and a year with no commits strains nothing. Counted\nfrom the commit that added the latest decision record marked `reviews: ontology`, or\nfrom the first class file where there is none. Editing a class does not discharge it.\n`0` reads as `1`, since a review just made leaves nothing to read.\n\n```toml\n[due]\nontology_after = 200\n```",
           "format": "uint",
           "minimum": 0,
           "type": [

@@ -358,7 +358,7 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// an edge key outside the edge shape (#2440).** The delta is **20 words in `GRAPH.md`**: the
 /// `edge-key-undeclared` row of the class-contract table. Each of the four moved by the same 20.
 /// **Raised by 16 on the class occasion of both routes, when `due` gained the ontology clock
-/// (#2132, RFC-0093).** The delta is **16 words in `directories.md`**: the sentence in the
+/// (#2132, RFC-0094).** The delta is **16 words in `directories.md`**: the sentence in the
 /// `.yidam/decisions/` section naming the `reviews: ontology` mark, which is what discharges it.
 const READ_CEILING: &[(&str, &str, usize)] = &[
     ("AGENTS.md", "Before you write or revise a node", 7_674),
@@ -745,7 +745,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// a file with `[template]` and `[[seats]]` is a collation, read by `intersect collate`. The
 /// section is on no read route, so only this ceiling moves. 22,238 + 24 is this figure exactly.
 ///
-/// **Raised to 22,278 when `due` gained the ontology clock (#2132, RFC-0093).** The delta is
+/// **Raised to 22,278 when `due` gained the ontology clock (#2132, RFC-0094).** The delta is
 /// **16 words in `directories.md`**: the sentence in the `.yidam/decisions/` section naming the
 /// `reviews: ontology` mark. 22,262 + 16 is this figure exactly.
 const BOOTSTRAP_CEILING: usize = 22_278;

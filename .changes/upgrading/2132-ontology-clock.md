@@ -1,6 +1,6 @@
 ### `due` gains a tenth clock, for an ontology nobody has reviewed
 
-**`yidam due` now reads an `ontology` clock, declared as `[due] ontology_after` (#2132, RFC-0093).**
+**`yidam due` now reads an `ontology` clock, declared as `[due] ontology_after` (#2132, RFC-0094).**
 It counts the corpus commits since the last recorded review of the ontology.
 A decision record marked `reviews: ontology` is that review, whether or not a class changed.
 Editing a class file does not discharge the clock.

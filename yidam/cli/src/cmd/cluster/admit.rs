@@ -56,7 +56,7 @@ pub(super) fn admit_in(root: &Path) -> Result<Admission> {
     // what moves it is a person's commit after the act it names. No step of a run does that,
     // so admitting on it would admit on every tick from the window's first day to the commit.
     //
-    // Nor is the ontology clock (RFC-0093). What discharges it is a person's reading of the
+    // Nor is the ontology clock (RFC-0094). What discharges it is a person's reading of the
     // classes, committed as a decision record, and no step of a run writes one.
     let owed: Vec<String> = crate::cmd::due::read_clocks_with(
         root,

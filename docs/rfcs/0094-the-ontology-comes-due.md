@@ -1,8 +1,8 @@
-# RFC-0093 — The ontology comes due
+# RFC-0094 — The ontology comes due
 
 - **Status:** Implemented
 - **Surface:** `path yidam/cli/src/cmd/due/ontology.rs`
-- **Track:** I76
+- **Track:** I77
 - **Relates to:**
   - #2132, which this answers, and its epic #2130 (the ontology is written once).
   - RFC-0080 (the ontology fit report). It is what a review reads, and it said the interval

@@ -102,7 +102,7 @@ impl ClassFit {
     }
 }
 
-/// The classes that part from their instances, the worst first (RFC-0093 §5).
+/// The classes that part from their instances, the worst first (RFC-0094 §5).
 ///
 /// The report itself is in name order and ranks nothing. This is for a reader with time for
 /// some of it: most undeclared links, since each is an instance that needed a word the class
