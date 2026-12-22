@@ -14,7 +14,8 @@ use std::path::Path;
 
 use yidam_core::yaml::Value;
 
-use super::migrate::{MigrateReport, Operation};
+use super::migrate::{record_file, record_text, MigrateReport, Operation, Unfinished};
+use super::migrate_write::{perform, Record, Step, Text};
 
 /// One file as a plan read it and as it leaves it. `None` is a file that does not exist.
 #[derive(Debug, Clone)]
@@ -35,9 +36,16 @@ pub struct DecisionNote {
     pub drafted: bool,
 }
 
-/// Write every planned change, or nothing: `blocked` is filled where a file is no longer what
-/// the plan read. Returns the files written.
-pub(crate) fn apply(root: &Path, report: &mut MigrateReport) -> Result<Vec<String>> {
+/// Write every planned change and the records of it, or nothing: `blocked` is filled where a
+/// file is no longer what the plan read.
+///
+/// Uncommitted files do not block it: [`super::migrate_write`] keeps each original on disk or in
+/// the record throughout, so nothing here is git's to recover (RFC-0093 §3).
+pub(crate) fn apply(root: &Path, op: &Operation, report: &mut MigrateReport) -> Result<()> {
+    apply_by(root, op, report, &mut || Ok(()))
+}
+
+fn apply_by(root: &Path, op: &Operation, report: &mut MigrateReport, step: Step) -> Result<()> {
     for c in &report.changes {
         if read(root, &c.file)? != c.was {
             report.blocked.push(format!(
@@ -47,21 +55,34 @@ pub(crate) fn apply(root: &Path, report: &mut MigrateReport) -> Result<Vec<Strin
         }
     }
     if !report.blocked.is_empty() {
-        return Ok(vec![]);
+        return Ok(());
     }
-    for c in &report.changes {
-        let path = root.join(&c.file);
-        match &c.now {
-            Some(text) => {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&path, text)?;
-            }
-            None => std::fs::remove_file(&path)?,
-        }
-    }
-    Ok(report.changes.iter().map(|c| c.file.clone()).collect())
+    report.record = record_file(&report.stem);
+    let draft = drafted(report);
+    let files: Vec<String> = report.changes.iter().map(|c| c.file.clone()).collect();
+    let unfinished = Unfinished {
+        unfinished: true,
+        creating: report
+            .changes
+            .iter()
+            .filter(|c| c.was.is_none())
+            .map(|c| c.file.clone())
+            .chain(draft.iter().map(|d| d.file.clone()))
+            .collect(),
+        before: report
+            .changes
+            .iter()
+            .filter_map(|c| Some((c.file.clone(), c.was.clone()?)))
+            .collect(),
+    };
+    let record = Record {
+        file: report.record.clone(),
+        unfinished: record_text(op, report, files.clone(), Some(unfinished))?,
+        finished: record_text(op, report, files, None)?,
+    };
+    perform(root, &report.changes, draft.as_ref(), &record, step)?;
+    report.applied = true;
+    Ok(())
 }
 
 /// A file's text, or `None` where there is no file. Any other failure is an error: read as
@@ -76,16 +97,10 @@ fn read(root: &Path, file: &str) -> Result<Option<String>> {
 
 /// Name the decision record this migration belongs to: the one asked for, or a draft.
 ///
-/// `stem` is the migration record's, so the pair is found together in a listing. A record
-/// already at that name is somebody's argument, or an earlier run's draft that somebody may
-/// have filled in, and it is cited rather than written over.
-pub(crate) fn decide(
-    root: &Path,
-    op: &Operation,
-    named: Option<&str>,
-    stem: &str,
-    report: &mut MigrateReport,
-) {
+/// It takes the migration record's name, so the pair is found together in a listing. No earlier
+/// run has that name, so a decision already at it was written for this one, and it is cited
+/// rather than written over.
+pub(crate) fn decide(root: &Path, op: &Operation, named: Option<&str>, report: &mut MigrateReport) {
     if !op.changes_a_class() {
         if named.is_some() {
             report.blocked.push(format!(
@@ -113,6 +128,7 @@ pub(crate) fn decide(
         }
         return;
     }
+    let stem = report.stem.as_str();
     let file = format!(".yidam/decisions/{stem}.yml");
     let existing = found(stem).or_else(|| root.join(&file).exists().then(|| file.clone()));
     report.decision = Some(DecisionNote {
@@ -122,17 +138,13 @@ pub(crate) fn decide(
     });
 }
 
-/// Write the draft [`decide`] planned, once the migration itself is written.
-pub(crate) fn write_draft(root: &Path, record: &str, report: &MigrateReport) -> Result<()> {
-    let Some(d) = report.decision.as_ref().filter(|d| d.drafted) else {
-        return Ok(());
-    };
-    let path = root.join(&d.file);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, draft(&d.id, record, report))?;
-    Ok(())
+/// The draft [`decide`] planned, which cites `report.record`.
+pub(super) fn drafted(report: &MigrateReport) -> Option<Text> {
+    let d = report.decision.as_ref().filter(|d| d.drafted)?;
+    Some(Text {
+        file: d.file.clone(),
+        text: draft(&d.id, &report.record, report),
+    })
 }
 
 /// The drafted record. It states what was done, which the command knows, and leaves the
@@ -221,7 +233,92 @@ pub(super) fn drop_if_empty(lines: &mut Vec<(String, &'static str)>, key: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd::migrate::plan;
+    use crate::cmd::migrate_remove::RemoveProperty;
     use crate::cmd::rename::{join_lines, split_lines};
+    use std::collections::BTreeMap;
+
+    const COEF: &str =
+        "class: reach\nproperties:\n  # by hand\n  coef: -0.00920 # surveyed twice\n  km: 6\n";
+
+    fn reaches() -> (tempfile::TempDir, Operation) {
+        let tmp = tempfile::tempdir().unwrap();
+        let corpus = tmp.path().join(".yidam/corpus");
+        std::fs::create_dir_all(corpus.join("reach")).unwrap();
+        let class = "class: reach\ndescription: A reach.\nproperties:\n  - name: coef\n    \
+                     type: number\n  - name: km\n    type: number\n";
+        std::fs::write(corpus.join("reach.ont.yml"), class).unwrap();
+        for name in ["a", "b"] {
+            std::fs::write(corpus.join(format!("reach/{name}.yml")), COEF).unwrap();
+        }
+        let op = Operation::RemoveProperty(RemoveProperty {
+            class: "reach".into(),
+            property: "coef".into(),
+        });
+        (tmp, op)
+    }
+
+    fn files(root: &Path) -> BTreeMap<String, String> {
+        walkdir::WalkDir::new(root.join(".yidam"))
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file())
+            .map(|e| {
+                let file = crate::paths::slash(e.path().strip_prefix(root).unwrap());
+                (file, std::fs::read_to_string(e.path()).unwrap())
+            })
+            .collect()
+    }
+
+    /// The real record, over a real plan: stopped anywhere, following what it says puts the
+    /// corpus back byte for byte.
+    #[test]
+    fn a_run_that_stops_partway_can_be_put_back_from_its_record() {
+        let mut stopped = 0;
+        for at in 1.. {
+            let (tmp, op) = reaches();
+            let root = tmp.path();
+            let original = files(root);
+            let mut report = plan(root, &root.join(".yidam/corpus"), &op);
+            decide(root, &op, None, &mut report);
+            assert!(report.blocked.is_empty(), "{:?}", report.blocked);
+            let mut n = 0;
+            let ran = apply_by(root, &op, &mut report, &mut || {
+                n += 1;
+                match n == at {
+                    true => Err(std::io::Error::other("no space left on device")),
+                    false => Ok(()),
+                }
+            });
+            if ran.is_ok() {
+                assert!(n < at && report.applied);
+                let record = files(root).remove(&report.record).unwrap();
+                assert!(!record.contains("unfinished:"), "{record}");
+                assert!(!record.contains("before:"), "{record}");
+                assert!(
+                    record.contains("coef: -0.00920 # surveyed twice"),
+                    "{record}"
+                );
+                assert!(record.contains("# by hand"), "{record}");
+                break;
+            }
+            assert!(!report.applied);
+            let mut now = files(root);
+            if let Some(record) = now.remove(&report.record) {
+                stopped += 1;
+                let held: Value = yidam_core::yaml::from_str(&record).unwrap();
+                assert_eq!(held.get("unfinished"), Some(&Value::Bool(true)));
+                for file in held.get("creating").and_then(Value::as_sequence).unwrap() {
+                    now.remove(file.as_str().unwrap());
+                }
+                for (file, text) in held.get("before").and_then(Value::as_mapping).unwrap() {
+                    now.insert(file.as_str().unwrap().into(), text.as_str().unwrap().into());
+                }
+            }
+            assert_eq!(now, original, "stopped at step {at}");
+        }
+        assert!(stopped > 0, "no step left a record behind");
+    }
 
     #[test]
     fn a_block_ends_before_the_next_key_and_the_comment_above_it() {

@@ -14,7 +14,7 @@
     on the command itself. The five existing class-change operations now write a second file
     (§3), which is the one change to behaviour a corpus already has.
   - **Reports.** `migrate --format json` gains `decision` and `created`, and with the removals
-    `removed`. Each is absent when empty.
+    `removed`. `move-property --keep` adds `kept`. Each is absent when empty.
   - **Prelude.** The table in GRAPH.md "Changing a class" names the new operations.
   - **MCP contract, bundle format, lock, SDKs' parity functions, class schema.** None. The
     operations write ontologies that are already legal.
@@ -157,9 +157,35 @@ for, and it is the part a command cannot know. So the draft says `[open]` there,
 other reader of the corpus already understands as a question. The command prints the draft's path
 and says what is missing.
 
+**A second run gets its own pair.** One operation can run twice over a corpus: a merge, a split
+that undoes it, and the merge again. The first record may hold the only copy of what that run
+deleted, and the first decision argues for that run. So a record is never written over. The second
+run takes `-2` for its record and its decision.
+
 The operations that migrate data rather than a class (`references`, `findings`, `routes`,
 `scaffold`, `locations`, `pins`, `used-by`) have no decision to name. `--decision` with one of
 them is refused.
+
+#### A run that stops partway loses nothing
+
+A restructuring writes, creates and deletes files as one change, and a filesystem has no such step.
+A full disk or a kill can land between any two. So the order is chosen by what each leaves:
+
+1. The migration record is written first, marked `unfinished: true`. It holds every file about to
+   change or go, whole, under `before:`, and names each new one under `creating:`.
+2. Every new text is written in full to a temporary file beside its target. A full disk fails here,
+   and the run deletes the temporaries and the record.
+3. The temporaries are renamed into place. Deletions come after the last of them.
+4. The finished record is renamed over the unfinished one, without the three keys above.
+
+A record that is still marked is a run that stopped, and it says how to undo it. One that is not
+marked is a run that finished.
+
+**An uncommitted file does not block the run.** Blocking would ask git to hold what the order above
+already holds: each original is on disk or in the record at every point. Afterwards, a deleted
+value is under `removed:` as its source text, and a moved file's text is at its new path. A block
+would also refuse the second of two migrations made before one commit, which is how a corpus tries
+one and undoes it.
 
 ### 4. Moves follow a link, and refuse where there is a choice
 
@@ -170,7 +196,8 @@ instance of `<to>` that its owner is linked with. Where there is none, or more t
 `grindcore` is the evidence for refusing. Its Birmingham scene had three bands, and the commit
 exists because one `lineage` had been standing for all three. Copying the value to each would have
 written the error the commit removes. `--keep` leaves the declaration and any unassigned value on
-the class it came from, which is what that commit did.
+the class it came from, which is what that commit did. The report lists each instance that kept
+its value, and why.
 
 An edge moves the same way. The link's target is respelled for its new file, and the mirror
 declaration at the other end follows. An edge declared `direction: in` is refused, naming the class
@@ -179,7 +206,10 @@ that authors it.
 ### 5. A removal says what it removed
 
 `remove-property` and `remove-edge` delete values that may exist nowhere else. Each one is printed
-by the dry run and written into the migration record under `removed:`, by node. A property that a
+by the dry run and written into the migration record under `removed:`, by node. It is kept as
+source text. Parsed and printed again, `coef: -0.00920 # surveyed twice` would lose its last digit
+and its comment, which is the reason these operations edit lines. A move that drops an item because
+an equal one is already there records it the same way. A property that a
 metric reads is refused until the metric goes. `remove-edge --target <class>` narrows a removal to
 one of the classes a relationship is declared at.
 

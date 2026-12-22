@@ -8,4 +8,4 @@ yidam migrate --dry-run move-property scene lineage band --assign birmingham=nap
 ```
 
 An owner linked with none, or with several, is refused until `--assign` names one. `--keep` leaves
-those values and the declaration where they were.
+those values and the declaration where they were, and lists the values.

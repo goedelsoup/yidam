@@ -1,8 +1,8 @@
 //! `yidam migrate remove-property` and `migrate remove-edge`: a declaration, and everything the
 //! instances hold under it, taken out (RFC-0093 §5).
 //!
-//! What these delete may be written nowhere else, so each value goes into the migration record
-//! under `removed:`, by the file it came from. The dry run prints the same list.
+//! What these delete may be written nowhere else, so each value's source text goes into the
+//! migration record under `removed:`, by the file it came from. The dry run prints the same.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -65,7 +65,7 @@ fn take_items(
     let n = taken.len();
     if n > 0 {
         let held = report.removed.entry(file.to_string()).or_default();
-        held.extend(taken.into_iter().rev().map(|t| t.value));
+        held.extend(taken.into_iter().rev().map(|t| t.text()));
     }
     n
 }
@@ -95,7 +95,7 @@ pub(super) fn plan_property(
         };
         if let Some(Some(taken)) = docs.edit(&file, report, |d| d.take_property(property)) {
             values += 1;
-            report.removed.entry(file).or_default().push(taken.value);
+            report.removed.entry(file).or_default().push(taken.text());
         }
     }
     let named = |p: &Value| text_of(p, "name") == Some(property);
@@ -221,8 +221,7 @@ pub(super) fn render(report: &MigrateReport) -> String {
         out.push_str("  ");
         out.push_str(file);
         out.push('\n');
-        let text = yidam_core::yaml::to_string(values).unwrap_or_default();
-        for line in text.lines() {
+        for line in values.iter().flat_map(|v| v.lines()) {
             out.push_str("    ");
             out.push_str(line);
             out.push('\n');

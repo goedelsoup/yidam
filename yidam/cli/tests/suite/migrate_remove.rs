@@ -61,7 +61,70 @@ fn a_property_goes_and_the_record_keeps_what_it_held() {
     ] {
         assert!(removed.contains(held), "{held} in {record}");
     }
-    c.gate_is_clean();
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
+}
+
+#[test]
+fn the_record_keeps_the_source_and_not_what_it_parses_to() {
+    let c = Corpus::new();
+    let held = "  # from the 1998 survey\n  length_km: -0.00920 # surveyed twice\n";
+    edit(&c, TAILWATER, "  length_km: 6\n", held);
+    let args = ["remove-property", "reach", "length_km"];
+    let dry = runs(&c, &[&["migrate", "--dry-run"][..], &args].concat());
+    assert!(
+        dry.contains("length_km: -0.00920 # surveyed twice"),
+        "{dry}"
+    );
+    runs(&c, &[&["migrate"][..], &args].concat());
+    let record = c.read(".yidam/migrations/remove-property-length-km-from-reach.yml");
+    assert!(
+        record.contains("# from the 1998 survey\n")
+            && record.contains("length_km: -0.00920 # surveyed twice"),
+        "{record}"
+    );
+}
+
+#[test]
+fn a_second_run_leaves_the_first_one_its_record_and_its_decision() {
+    let c = Corpus::new();
+    let was = [REACH, LOWER, TAILWATER].map(|f| (f, c.read(f)));
+    let args = ["migrate", "remove-property", "reach", "regulated"];
+    runs(&c, &args);
+    let name = "remove-property-regulated-from-reach";
+    let paths = [
+        format!(".yidam/migrations/{name}.yml"),
+        format!(".yidam/decisions/{name}.yml"),
+    ];
+    let first = paths.each_ref().map(|p| c.read(p));
+    for (file, text) in &was {
+        crate::migrate_restructure::write(&c, file, text);
+    }
+    edit(&c, LOWER, "inherited from upstream", "said again");
+    runs(&c, &args);
+    assert_eq!(paths.each_ref().map(|p| c.read(p)), first);
+    leaves_the_pair(&c, name);
+    leaves_the_pair(&c, &format!("{name}-2"));
+    let second = c.read(&format!(".yidam/migrations/{name}-2.yml"));
+    assert!(second.contains("said again"), "{second}");
+}
+
+/// The write that fails is a real one: the directory refuses it.
+#[cfg(unix)]
+#[test]
+fn a_write_that_fails_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let c = Corpus::new();
+    let dir = c.path().join(".yidam/corpus/reach");
+    let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    // Root writes through the mode, so there is no failure to see.
+    let refused = std::fs::write(dir.join("probe"), "").is_err();
+    let (ok, out) = c.run(&["migrate", "remove-property", "reach", "regulated"]);
+    mode(0o755);
+    if refused {
+        assert!(!ok && out.contains("Nothing was migrated"), "{out}");
+        assert!(!c.dirty(), "{out}");
+    }
 }
 
 #[test]
@@ -122,7 +185,8 @@ fn an_edge_goes_from_both_ends_with_every_link() {
     ] {
         assert!(record.contains(held), "{held} in {record}");
     }
-    c.gate_is_clean();
+    // `exhibits` was all that reached the concept, and removing it was the request.
+    c.gate_reports_only(&["concept/instream-flow-right.yml: nothing links to this node"]);
 }
 
 #[test]
@@ -137,7 +201,7 @@ fn an_edge_from_a_class_to_itself_goes_with_its_mirror() {
     runs(&c, &["migrate", "remove-edge", "reach", "downstream-of"]);
     assert!(!c.read(REACH).contains("downstream-of"));
     assert!(!c.read(LOWER).contains("downstream-of"));
-    c.gate_is_clean();
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
 #[test]
@@ -169,7 +233,7 @@ fn a_target_narrows_the_removal_to_one_class() {
     assert!(!text.contains("valley-bridge"), "{text}");
     assert!(text.contains("hydropeaking.yml\n    relationship: exhibits"));
     leaves_the_pair(&c, "remove-edge-exhibits-gage-from-reach");
-    c.gate_is_clean();
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
 #[test]

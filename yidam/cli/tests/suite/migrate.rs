@@ -69,10 +69,24 @@ impl Corpus {
 
     /// `lint` empty at every severity **and** `graph-check` clean — the standard the
     /// example corpus is held to elsewhere, applied to the corpus a migration produced.
+    #[must_use]
     pub(crate) fn gate_is_clean(&self) -> bool {
         let (_, lint) = self.run(&["lint", "--warn"]);
         let (graph_ok, _) = self.run(&["graph-check"]);
-        lint.contains("0 finding(s)") && graph_ok
+        lint.contains("lint: 0 finding(s)") && graph_ok
+    }
+
+    /// `graph-check` clean and `lint` reporting exactly `findings` — for an operation whose own
+    /// request leaves something advisory behind, such as a node whose last inbound link went.
+    pub(crate) fn gate_reports_only(&self, findings: &[&str]) {
+        let (ok, lint) = self.run(&["lint", "--warn"]);
+        let (graph_ok, graph) = self.run(&["graph-check"]);
+        assert!(ok && graph_ok, "{lint}{graph}");
+        let total = format!("lint: {} finding(s)", findings.len());
+        assert!(lint.contains(&total), "{lint}");
+        for finding in findings {
+            assert!(lint.contains(finding), "{finding} in {lint}");
+        }
     }
 
     pub(crate) fn read(&self, rel: &str) -> String {

@@ -405,6 +405,11 @@ fn field_on(line: &str, field: &str, first: bool) -> Option<(usize, usize, Strin
 }
 
 impl Taken {
+    /// The item as its file had it, for a record of what was deleted.
+    pub fn text(&self) -> String {
+        self.lines.join("\n")
+    }
+
     /// Give a link another `target:`, in its lines and in its value.
     pub fn retarget(&mut self, to: &str) -> bool {
         let start = self.lines.iter().position(|l| !is_comment(l)).unwrap_or(0);

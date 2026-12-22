@@ -259,7 +259,7 @@ impl Operation {
             Self::RemoveEdge(m) => m.summary(),
             // Replaced once planned: what this migration *is* is how much of the corpus it
             // reaches, which is not known until the corpus has been read. This stable form is
-            // what `record_path` slugs, so it must not begin with the operation's own name —
+            // what `free_stem` slugs, so it must not begin with the operation's own name —
             // `references-references-out-of-evidence-tags.yml` is a filename a corpus keeps.
             Self::References => "evidence tags into the reference field".to_string(),
             // Replaced once planned, for the reason above, and a stable form that does not
@@ -316,10 +316,14 @@ pub struct MigrateReport {
     /// class it drafts for them. Empty for every other operation.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub created: Vec<String>,
-    /// What a removal deletes, by the file it came from: each value whole, as it parsed. Empty
-    /// for every other operation.
+    /// What this deletes and writes nowhere else, by the file it came from: each item's source
+    /// text, comments and spelling included. Parsed, `-0.00920` would come back `-0.0092`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub removed: BTreeMap<String, Vec<yidam_core::yaml::Value>>,
+    pub removed: BTreeMap<String, Vec<String>>,
+    /// Instances `move-property --keep` left holding their value, and why each had nowhere to
+    /// send it. Empty for every other operation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<Violation>,
     /// The decision record a class change belongs to. `None` for a migration that changes no
     /// class.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -328,6 +332,9 @@ pub struct MigrateReport {
     /// terms a reader wants.
     #[serde(skip)]
     pub changes: Vec<super::migrate_restructure::FileChange>,
+    /// What the migration record is named, and the decision beside it. See [`free_stem`].
+    #[serde(skip)]
+    pub stem: String,
     /// What a restructuring counts, and how many: `value`, `link`. Its edits are several to each.
     #[serde(skip)]
     pub units: Option<(usize, &'static str)>,
@@ -399,8 +406,10 @@ impl MigrateReport {
             moved_from: vec![],
             created: vec![],
             removed: BTreeMap::new(),
+            kept: vec![],
             decision: None,
             changes: vec![],
+            stem: free_stem(root, op),
             units: None,
             violations: vec![],
             unhandled: vec![],
@@ -1791,6 +1800,10 @@ pub(super) fn prose_mentions(root: &Path, needle: &str) -> Vec<Unhandled> {
 /// not — a corpus is free to carry its own fields there and this is generated output.
 #[derive(Debug, serde::Serialize)]
 pub struct MigrationRecord {
+    /// Set while a restructuring is being written, and gone once it is. A record that carries
+    /// it belongs to a run that stopped partway.
+    #[serde(flatten)]
+    pub unfinished: Option<Unfinished>,
     /// The operation, as [`Operation::kind`] names it: `class-rename`, `promote`, `pins`.
     pub operation: &'static str,
     pub summary: String,
@@ -1810,10 +1823,20 @@ pub struct MigrationRecord {
     /// that changes no class.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision: Option<String>,
-    /// What a removal deleted, by the file it came from. It may be written nowhere else
-    /// (RFC-0093 §5).
+    /// The source text of what this deleted, by the file it came from. It may be written
+    /// nowhere else (RFC-0093 §5).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub removed: BTreeMap<String, Vec<yidam_core::yaml::Value>>,
+    pub removed: BTreeMap<String, Vec<String>>,
+}
+
+/// What a record holds until its migration has finished: enough to put everything back.
+#[derive(Debug, serde::Serialize)]
+pub struct Unfinished {
+    pub unfinished: bool,
+    /// Files this was creating, repository-relative.
+    pub creating: Vec<String>,
+    /// Files this was changing or deleting, whole, as they were.
+    pub before: BTreeMap<String, String>,
 }
 
 const RECORD_HEADER: &str = "\
@@ -1828,10 +1851,38 @@ const RECORD_HEADER: &str = "\
 # produced them or what it refused to touch.
 ";
 
-fn record_path(root: &Path, op: &Operation, slug_hint: &str) -> PathBuf {
-    root.join(".yidam")
-        .join("migrations")
-        .join(format!("{}-{}.yml", op.kind(), slug_hint))
+const UNFINISHED_HEADER: &str = "\
+# A migration that did not finish.
+#
+# `yidam migrate` writes this before it changes a file and replaces it when it is done, so
+# this text on disk means the run stopped partway. `before:` holds every file it was changing
+# or deleting, whole. To undo it: put those back, delete the files under `creating:`, delete
+# this record, and run the migration again.
+";
+
+pub(super) fn record_file(stem: &str) -> String {
+    format!(".yidam/migrations/{stem}.yml")
+}
+
+/// The first name for this migration's record that no earlier run took.
+///
+/// The same operation can run twice over one corpus: a merge, a split that undoes it, and the
+/// merge again. The first record may hold the only copy of what that run deleted, and the
+/// decision beside it argues for that run, so the second takes `-2` for both.
+///
+/// `op.summary()` and not the report's: they are the same string for every ontology operation,
+/// and a reference lift recomputes its summary from what it found, which would put the corpus's
+/// finding counts in the record's filename and change it on every run.
+fn free_stem(root: &Path, op: &Operation) -> String {
+    let stem = format!("{}-{}", op.kind(), slug(&op.summary()));
+    let taken = |stem: &str| root.join(record_file(stem)).symlink_metadata().is_ok();
+    if !taken(&stem) {
+        return stem;
+    }
+    (2..)
+        .map(|n: usize| format!("{stem}-{n}"))
+        .find(|s| !taken(s))
+        .unwrap_or(stem)
 }
 
 /// A filename-safe form of the thing being migrated.
@@ -1855,11 +1906,7 @@ pub(super) fn slug(text: &str) -> String {
 fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport) -> Result<()> {
     // A restructuring creates files and deletes runs of lines, so its plan holds whole files.
     if op.restructures() {
-        let written = super::migrate_restructure::apply(root, report)?;
-        if !report.blocked.is_empty() {
-            return Ok(());
-        }
-        return write_record(root, op, report, written);
+        return super::migrate_restructure::apply(root, op, report);
     }
     // A reference lift rewrites byte spans inside prose and appends a block, neither of which
     // the `(file, line, from, to)` model below can express. Its own apply re-derives the plan
@@ -2055,14 +2102,19 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
     )
 }
 
-/// The record, and the `applied` flag that says it was written.
-fn write_record(
-    root: &Path,
+/// The text of the record `report` leaves.
+pub(super) fn record_text(
     op: &Operation,
-    report: &mut MigrateReport,
+    report: &MigrateReport,
     files: Vec<String>,
-) -> Result<()> {
+    unfinished: Option<Unfinished>,
+) -> Result<String> {
+    let header = match unfinished {
+        Some(_) => UNFINISHED_HEADER,
+        None => RECORD_HEADER,
+    };
     let record = MigrationRecord {
+        unfinished,
         operation: op.kind(),
         summary: report.summary.clone(),
         files,
@@ -2081,17 +2133,24 @@ fn write_record(
         decision: report.decision.as_ref().map(|d| d.file.clone()),
         removed: report.removed.clone(),
     };
-    // `op.summary()` and not the report's: they are the same string for every ontology
-    // operation, and a reference lift recomputes its summary from what it found — which would
-    // put the corpus's finding counts in the record's filename and change it on every run.
-    let path = record_path(root, op, &slug(&op.summary()));
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
     let body = yidam_core::yaml::to_string(&record)?;
-    std::fs::write(&path, format!("{RECORD_HEADER}{body}"))?;
-    report.record = rel(root, &path);
-    super::migrate_restructure::write_draft(root, &report.record, report)?;
+    Ok(format!("{header}{body}"))
+}
+
+/// The record, and the `applied` flag that says it was written.
+fn write_record(
+    root: &Path,
+    op: &Operation,
+    report: &mut MigrateReport,
+    files: Vec<String>,
+) -> Result<()> {
+    let text = record_text(op, report, files, None)?;
+    let file = record_file(&report.stem);
+    super::migrate_write::write_whole(&root.join(&file), &text)?;
+    report.record = file;
+    if let Some(draft) = super::migrate_restructure::drafted(report) {
+        super::migrate_write::write_whole(&root.join(&draft.file), &draft.text)?;
+    }
     report.applied = true;
     Ok(())
 }
@@ -2157,6 +2216,16 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         let _ = writeln!(out, "  move  {} → {}", m.from, m.to);
     }
     out.push_str(&super::migrate_remove::render(r));
+    if !r.kept.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} instance(s) kept their value, with no one instance to send it to:\n",
+            r.kept.len()
+        );
+        for k in &r.kept {
+            let _ = writeln!(out, "  {}: {}", k.node, k.detail);
+        }
+    }
     if !r.moved_from.is_empty() {
         let _ = writeln!(
             out,
@@ -2655,8 +2724,7 @@ pub fn migrate(
     crate::projection::refuse_if_projection(&root, "migrate")?;
     let corpus = yidam_corpus_dir(&root);
     let mut report = plan(&root, &corpus, &op);
-    let stem = format!("{}-{}", op.kind(), slug(&op.summary()));
-    super::migrate_restructure::decide(&root, &op, decision, &stem, &mut report);
+    super::migrate_restructure::decide(&root, &op, decision, &mut report);
 
     if report.blocked.is_empty() && !dry_run {
         apply(&root, &corpus, &op, &mut report)?;
