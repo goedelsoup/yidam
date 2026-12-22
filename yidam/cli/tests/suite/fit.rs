@@ -269,6 +269,12 @@ fn asked_corpus(config: &str) -> tempfile::TempDir {
     let root = repo.path();
     std::fs::write(root.join(".yidam/config.toml"), config).unwrap();
     std::fs::write(root.join(".gitignore"), ".yidam/record/\n").unwrap();
+    ask(root);
+    repo
+}
+
+/// Fourteen calls, seven questions twice each, all of them empty or refused.
+fn ask(root: &Path) {
     let mut client = super::mcp_serve::McpClient::spawn(root);
     client.initialize();
     for _ in 0..2 {
@@ -285,8 +291,82 @@ fn asked_corpus(config: &str) -> tempfile::TempDir {
             "covers",
             serde_json::json!({"question": "Which knowledge graph enables zzqqxxwv hospitals?"}),
         );
+        client.tool_json("retrieve", serde_json::json!({"query": "zzqqxxwv"}));
     }
-    repo
+}
+
+const COMMITTED: &str = ".yidam/consumption.json";
+const RECORD: &str = ".yidam/record/calls.jsonl";
+const SECRET: &str = ".yidam/record/question.key";
+
+fn read(root: &Path, file: &str) -> String {
+    std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"))
+}
+
+/// Fold, and give back the committed file and the whole commit as anyone would see it.
+fn fold(root: &Path) -> (serde_json::Value, String) {
+    common::run(root, &["record", "--fold"]).ok();
+    let committed = serde_json::from_str(&read(root, COMMITTED)).unwrap();
+    (committed, git::out(root, &["show", "HEAD"]))
+}
+
+/// Every question a committed file names, with its calls summed over the reasons it was given.
+fn asked_of(committed: &serde_json::Value) -> std::collections::BTreeMap<String, u64> {
+    let mut asked = std::collections::BTreeMap::new();
+    for gap in committed["tally"]["gaps"].as_array().unwrap() {
+        for (id, q) in gap["questions"].as_object().unwrap() {
+            *asked.entry(id.clone()).or_default() += q["calls"].as_u64().unwrap();
+        }
+    }
+    asked
+}
+
+/// Every digest a guess could be checked against: each call's own, and the first line's.
+fn plain_digests(root: &Path) -> std::collections::BTreeSet<String> {
+    use sha2::Digest as _;
+    let text = read(root, RECORD);
+    let first = text.split_inclusive('\n').next().unwrap();
+    text.lines()
+        .map(|l| {
+            let line: serde_json::Value = serde_json::from_str(l).unwrap();
+            line["args_digest"].as_str().unwrap().to_string()
+        })
+        .chain([format!(
+            "sha256:{}",
+            hex::encode(sha2::Sha256::digest(first))
+        )])
+        .collect()
+}
+
+/// `commit` is read less the lines it removes, which a conversion has to show.
+fn assert_no_plain(root: &Path, commit: &str) {
+    let secret = read(root, SECRET);
+    let added: Vec<&str> = commit.lines().filter(|l| !l.starts_with('-')).collect();
+    let public = added.join("\n") + &read(root, COMMITTED);
+    for digest in plain_digests(root) {
+        let hex = digest.strip_prefix("sha256:").unwrap();
+        assert!(!public.contains(hex), "{digest} in {public}");
+    }
+    assert!(!public.contains(secret.trim()), "the secret is committed");
+}
+
+/// `doc` without what names a question, which a first fold changes from plain to keyed.
+fn unnamed(mut doc: serde_json::Value) -> serde_json::Value {
+    fn strip(v: &mut serde_json::Value) {
+        if let Some(o) = v.as_object_mut() {
+            o.remove("digest");
+        }
+        match v {
+            serde_json::Value::Object(o) => o.values_mut().for_each(strip),
+            serde_json::Value::Array(a) => {
+                a.iter_mut().for_each(strip);
+                a.sort_by_key(ToString::to_string);
+            }
+            _ => {}
+        }
+    }
+    strip(&mut doc);
+    doc
 }
 
 fn rows<'a>(doc: &'a serde_json::Value, list: &str) -> Vec<&'a serde_json::Value> {
@@ -392,7 +472,11 @@ fn the_callers_words_need_the_second_key_and_never_reach_a_commit() {
         assert!(!committed.contains(word), "`{word}` in {committed}");
     }
     // The fold moved where the calls are counted and changed nothing the report says.
-    assert_eq!(fit(kept.path(), &[])["asked"], before["asked"]);
+    let after = fit(kept.path(), &[]);
+    assert_eq!(
+        unnamed(after["asked"].clone()),
+        unnamed(before["asked"].clone())
+    );
 
     // Another clone has the fold and not the file: the gaps, and no word.
     std::fs::remove_dir_all(kept.path().join(".yidam/record")).unwrap();
@@ -400,6 +484,136 @@ fn the_callers_words_need_the_second_key_and_never_reach_a_commit() {
     assert_eq!(clone["asked"]["read"]["calls_here"], 0, "{clone:#}");
     assert!(rows(&clone, "words").is_empty(), "{clone:#}");
     assert!(!rows(&clone, "gaps").is_empty(), "{clone:#}");
+    let theirs = rows(&clone, "gaps");
+    for row in rows(&after, "gaps") {
+        assert!(theirs.contains(&row), "{row:#} is not in {clone:#}");
+    }
+    common::run(kept.path(), &["record"]).ok();
+    assert!(
+        !kept.path().join(".yidam/record").exists(),
+        "a read made it"
+    );
+}
+
+/// #2552: a committed digest anyone can compute from a guess gives the question away.
+#[test]
+fn a_fold_commits_no_digest_a_guess_can_be_checked_against() {
+    let repo = asked_corpus("[serve]\nrecord = true\n");
+    let root = repo.path();
+    fit(root, &[]);
+    assert!(!root.join(SECRET).exists(), "a read made a secret");
+
+    let (first, commit) = fold(root);
+    assert_no_plain(root, &commit);
+    let empty = first["tally"]["empty_questions"].as_array().unwrap();
+    assert!(!empty.is_empty(), "{first:#}");
+    // `covers` answers with its unmatched words and gives no reason, so it is under none.
+    let asked = asked_of(&first);
+    assert_eq!(asked.values().collect::<Vec<_>>(), [&2; 6], "{first:#}");
+    for id in empty
+        .iter()
+        .filter_map(|id| id.as_str())
+        .chain(asked.keys().map(String::as_str))
+    {
+        assert!(id.starts_with("hmac-sha256:"), "{id}");
+    }
+    let secret = read(root, SECRET);
+    let said = common::run(root, &["fit"]).ok().stdout.clone() + &fit(root, &[]).to_string();
+    assert!(!said.contains(secret.trim()));
+
+    // The same questions again: before the next fold they are the committed ones, and after it.
+    ask(root);
+    let doc = fit(root, &[]);
+    for row in rows(&doc, "gaps") {
+        let questions = row["questions"].as_array().unwrap();
+        assert!(questions.iter().all(|q| q["calls"] == 4), "{row:#}");
+    }
+    let (second, commit) = fold(root);
+    assert_no_plain(root, &commit);
+    let again: std::collections::BTreeMap<_, _> =
+        asked.into_iter().map(|(id, n)| (id, n * 2)).collect();
+    assert_eq!(asked_of(&second), again);
+    assert_eq!(
+        second["tally"]["empty_questions"],
+        first["tally"]["empty_questions"]
+    );
+    assert_eq!(read(root, SECRET), secret);
+}
+
+/// What an older binary committed is converted where it stands: no call is counted again, none
+/// is lost, and the converted question is the one a later call asks.
+#[test]
+fn a_fold_keys_what_an_older_one_committed_plain() {
+    use sha2::Digest as _;
+    let repo = asked_corpus("[serve]\nrecord = true\n");
+    let root = repo.path();
+    let text = read(root, RECORD);
+    let first: serde_json::Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    let plain = first["args_digest"].as_str().unwrap();
+    let line = text.split_inclusive('\n').next().unwrap();
+    let source = format!("sha256:{}", hex::encode(sha2::Sha256::digest(line)));
+    let theirs = format!("hmac-sha256:{}", "0".repeat(64));
+    let old = serde_json::json!({
+        "sources": {source: text.len(), "sha256:another-tree": 7},
+        "tally": {
+            "calls": 14, "empty": 3, "empty_questions": [plain, theirs],
+            "gaps": [{
+                "tool": "query", "code": "class-unpopulated", "class": "note",
+                "relationship": null, "rejected": false,
+                "questions": {plain: {"calls": 2, "first_at": 1, "last_at": 2}},
+            }],
+        },
+    });
+    std::fs::write(root.join(COMMITTED), format!("{old:#}\n")).unwrap();
+    git::git(root, &["add", COMMITTED]);
+    git::git(root, &["commit", "-qm", "refresh: an older fold"]);
+
+    // Nothing is new, and the fold still has the plain digests to replace.
+    let (converted, commit) = fold(root);
+    assert_no_plain(root, &commit);
+    assert!(commit.contains("No call was counted"), "{commit}");
+    assert_eq!(converted["tally"]["calls"], 14);
+    let asked = asked_of(&converted);
+    assert_eq!(asked.values().collect::<Vec<_>>(), [&2]);
+    let empty = converted["tally"]["empty_questions"].to_string();
+    assert!(
+        empty.contains(&theirs),
+        "another tree's id was keyed again: {empty}"
+    );
+    assert_eq!(converted["sources"]["sha256:another-tree"], 7);
+    let head = git::out(root, &["rev-parse", "HEAD"]);
+    fold(root);
+    assert_eq!(
+        git::out(root, &["rev-parse", "HEAD"]),
+        head,
+        "a second fold had work"
+    );
+
+    ask(root);
+    let (after, commit) = fold(root);
+    assert_no_plain(root, &commit);
+    assert_eq!(after["tally"]["calls"], 28);
+    let (id, _) = asked.first_key_value().unwrap();
+    assert_eq!(asked_of(&after)[id], 4, "{after:#}");
+}
+
+/// A secret that cannot be read stops the command. Replacing it would rename every question.
+#[test]
+fn a_damaged_secret_stops_a_fold_and_a_read() {
+    let repo = asked_corpus("[serve]\nrecord = true\n");
+    let root = repo.path();
+    std::fs::write(root.join(SECRET), "c0ffee\n").unwrap();
+    for args in [&["record", "--fold"][..], &["record"], &["fit"]] {
+        let r = common::run(root, args);
+        let said = format!("{}{}", r.stdout, r.stderr);
+        assert!(
+            said.contains("is not a question secret"),
+            "{args:?}: {said}"
+        );
+        assert!(!said.contains("c0ffee"), "{args:?}: {said}");
+    }
+    assert_eq!(read(root, SECRET), "c0ffee\n");
+    assert!(!root.join(COMMITTED).exists());
 }
 
 /// Declaring what was asked for takes it off the list.

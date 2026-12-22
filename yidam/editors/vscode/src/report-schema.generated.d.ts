@@ -1152,7 +1152,7 @@ export interface YidamReportEnvelope {
            */
           tool: string;
           /**
-           * `args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again.
+           * The question's id: `hmac-sha256:` and the call's `args_digest` keyed under the secret in `.yidam/record/question.key`, as `record --fold` commits it. In a working tree with no secret, a call not folded yet has its plain `args_digest`: `sha256:` and the hash of the call's arguments.
            */
           digest: string;
           calls: number;
@@ -1200,7 +1200,7 @@ export interface YidamReportEnvelope {
            */
           tool: string;
           /**
-           * `args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again.
+           * The question's id: `hmac-sha256:` and the call's `args_digest` keyed under the secret in `.yidam/record/question.key`, as `record --fold` commits it. In a working tree with no secret, a call not folded yet has its plain `args_digest`: `sha256:` and the hash of the call's arguments.
            */
           digest: string;
           calls: number;
@@ -1255,7 +1255,7 @@ export interface YidamReportEnvelope {
            */
           tool: string;
           /**
-           * `args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again.
+           * The question's id: `hmac-sha256:` and the call's `args_digest` keyed under the secret in `.yidam/record/question.key`, as `record --fold` commits it. In a working tree with no secret, a call not folded yet has its plain `args_digest`: `sha256:` and the hash of the call's arguments.
            */
           digest: string;
           calls: number;
@@ -1302,7 +1302,7 @@ export interface YidamReportEnvelope {
            */
           tool: string;
           /**
-           * `args_digest` as `.yidam/record/calls.jsonl` holds it: `sha256:` and the hash of the call's arguments. Whoever asked can compute it again.
+           * The question's id: `hmac-sha256:` and the call's `args_digest` keyed under the secret in `.yidam/record/question.key`, as `record --fold` commits it. In a working tree with no secret, a call not folded yet has its plain `args_digest`: `sha256:` and the hash of the call's arguments.
            */
           digest: string;
           calls: number;
@@ -2697,7 +2697,7 @@ export interface YidamReportEnvelope {
      */
     to: number;
     /**
-     * The `refresh:` commit this fold authored, or null when there was nothing new to fold.
+     * The `refresh:` commit this fold authored, or null when there was nothing to write. Not null beside zero `calls` when the fold only replaced an older fold's plain digests with keyed ones.
      */
     commit: {
       sha: string;
@@ -2753,7 +2753,7 @@ export interface YidamReportEnvelope {
      */
     empty: number;
     /**
-     * Distinct `args_digest`s among `empty`: how many questions came back empty, where `empty` counts how many times.
+     * Distinct questions among `empty`, by digest: how many questions came back empty, where `empty` counts how many times.
      */
     empty_questions: number;
     /**

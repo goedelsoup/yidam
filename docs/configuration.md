@@ -1067,6 +1067,8 @@ nothing else. Over `--http` a server answers callers it cannot authenticate. A p
 would be a file of their questions, accumulating in a working tree. The digest still answers every
 question above — *which queries came back empty* is a set with counts either way. It answers them
 identically on both transports, so no transport-conditional shape exists for anyone to reason about.
+This digest is plain, so whoever can read the file can check a guessed question against it. What
+`yidam record --fold` commits is [keyed](#the-question-secret) instead.
 
 **`node_ids` is closer to the query, and is kept anyway.** It is on `retrieve` lines only, and null
 on every other tool. Two calls that got the same ids asked related things. That is more than a
@@ -1100,14 +1102,34 @@ node keeps how often it came back, and loses which call it came back with. The f
 truncates the file. It remembers how many bytes it has counted, and takes only complete lines past
 that point. A line a server is writing during the fold is the next fold's, so none is lost or
 counted twice. With nothing new, it writes no commit, so it is safe on a clock. `yidam record`
-then reads both: the committed counts, and whatever the file has gained since. Deleting the file
-after a fold loses nothing, but only the operator knows no server is still writing to it.
+then reads both: the committed counts, and whatever the file has gained since. Deleting
+`calls.jsonl` after a fold loses nothing, but only the operator knows no server is still writing to
+it. Delete that file and not the directory, because [the question secret](#the-question-secret) is
+beside it.
 
 **Not `[serve] act` under another name.** `act` declares what a server may write *into the graph*.
 It carries an identity gate, because the history it writes is the knowledge graph. This key
 declares that the server keeps an operational record of what it was asked. It needs no author,
 because nothing it writes is testimony. Nor is this the `record` in `disclose/record` below. That
 one is a catalog entry's record of a source, judged for disclosure.
+
+#### The question secret
+
+**A committed question is named by a keyed digest.** It reads `hmac-sha256:…`. The secret is
+`.yidam/record/question.key`, which the first fold makes and only its owner can read. Without it,
+nobody can check a guessed question against `.yidam/consumption.json`. The fold refuses to make it
+until git ignores it, and nothing prints it.
+
+- **Keep the file.** If it is lost, a question asked again gets a new id and its count starts
+  again. Deleting `.yidam/record/` loses it, and so does `git clean -fdX`.
+- **A damaged one is an error**, for `record`, `record --fold` and `fit`. It is never replaced for
+  you. Restore it, or delete it and accept new ids.
+- **Each working tree makes its own.** One question served from two machines counts as two. To
+  count it as one, copy the file to the second before it folds. Send it as you would a password.
+- **Plain digests an older fold committed are keyed by the next fold.** The commits that already
+  hold them stay in git history.
+- **An older `yidam` refuses the file** once this one has counted a call into it. Upgrade every
+  machine that folds or runs `yidam record`.
 
 ### `[serve] record_words`
 

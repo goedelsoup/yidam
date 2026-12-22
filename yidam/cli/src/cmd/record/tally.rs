@@ -15,10 +15,11 @@
 //! the lines. The per-call `node_ids` set is what makes two calls look related (the module
 //! doc in `serve/record.rs` states that cost); once tallied, an id has a count and no
 //! neighbours, so the history carries *how often this node came back* and nothing that groups
-//! one caller's answers together. `args_digest` survives only for the calls that came back
-//! empty, because *how many distinct questions came back empty* is a set and cannot be summed.
-//! For those calls and for refused ones, [`Gap`] also keeps the reason's code, the declared
-//! name it is about, and how often and when each question was asked (#2135). A line's `words`
+//! one caller's answers together. A question is named only for the calls that came back empty,
+//! because *how many distinct questions came back empty* is a set and cannot be summed. For
+//! those calls and for refused ones, [`Gap`] also keeps the reason's code, the declared name it
+//! is about, and how often and when each question was asked (#2135). A question enters by its
+//! `args_digest`, and [`Tally::key`] replaces that before a fold commits it (#2552). A line's `words`
 //! are the caller's text. They are parsed for the report on this machine and tallied by
 //! nothing, so the committed file cannot hold one.
 
@@ -26,6 +27,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use super::key::{is_keyed, Key};
 
 /// One line, read as far as it can be.
 #[derive(Debug, Default)]
@@ -109,7 +112,7 @@ pub(crate) struct Tally {
     pub first_at: Option<u64>,
     pub last_at: Option<u64>,
     pub empty: usize,
-    /// The `args_digest` of every call that came back empty.
+    /// Every question that came back empty: its `args_digest`, or that [keyed](Tally::key).
     pub empty_questions: BTreeSet<String>,
     pub errors: usize,
     pub tools: BTreeMap<String, ToolTally>,
@@ -133,7 +136,7 @@ pub(crate) struct Gap {
     pub relationship: Option<String>,
     /// The call was refused, so the code is about the call and not a quiet corpus.
     pub rejected: bool,
-    /// By `args_digest`.
+    /// By `args_digest`, or that [keyed](Tally::key).
     pub questions: BTreeMap<String, Asked>,
 }
 
@@ -291,6 +294,30 @@ impl Tally {
         }
     }
 
+    /// Name every question by its keyed id instead of its plain digest (#2552).
+    ///
+    /// Ids already keyed stay. Where one question is here both ways, its calls are added
+    /// together: a line is tallied once, so the two entries counted different calls.
+    pub fn key(&mut self, key: &Key) {
+        self.empty_questions = self.empty_questions.iter().map(|d| key.id(d)).collect();
+        for gap in &mut self.gaps {
+            let mut keyed: BTreeMap<String, Asked> = BTreeMap::new();
+            for (digest, asked) in &gap.questions {
+                keyed.entry(key.id(digest)).or_default().merge(asked);
+            }
+            gap.questions = keyed;
+        }
+    }
+
+    /// Whether any question is still named by a plain digest.
+    pub fn holds_plain(&self) -> bool {
+        self.gaps
+            .iter()
+            .flat_map(|g| g.questions.keys())
+            .chain(&self.empty_questions)
+            .any(|d| !is_keyed(d))
+    }
+
     /// Fold `other` into this, as if its lines had followed these.
     pub fn merge(&mut self, other: &Self) {
         self.calls += other.calls;
@@ -393,6 +420,34 @@ mod tests {
         assert_eq!(whole.unreadable, 1);
         assert_eq!(whole.retrieved.nodes["concept/a"], 2);
         assert_eq!((whole.retrieved.named, whole.retrieved.unnamed), (2, 1));
+    }
+
+    /// One question an older fold committed plain and a later one keyed is one question, with the
+    /// calls of both.
+    #[test]
+    fn keying_joins_a_question_named_both_ways() {
+        let key = Key::fixed(7);
+        let asked = |at, digest: &str| {
+            line("query", at, r#","reason":"no-match""#)
+                .replace(&format!("sha256:{at}"), digest)
+                .replace(r#""results":1"#, r#""results":0"#)
+        };
+        let plain = "sha256:a";
+        let mut both = Tally::of_text(&asked(1, plain));
+        both.merge(&Tally::of_text(&asked(9, &key.id(plain))));
+        assert_eq!(both.empty_questions.len(), 2);
+        assert!(both.holds_plain());
+
+        both.key(&key);
+        assert!(!both.holds_plain());
+        assert_eq!(both.empty_questions, [key.id(plain)].into());
+        let asked = &both.gaps[0].questions;
+        assert_eq!(asked.len(), 1, "{asked:#?}");
+        assert_eq!(asked[&key.id(plain)].calls, 2);
+
+        let once = both.clone();
+        both.key(&Key::fixed(8));
+        assert_eq!(both, once, "another tree's secret keyed them again");
     }
 
     /// The same property for the reasons (#2135), over one question asked for two reasons and

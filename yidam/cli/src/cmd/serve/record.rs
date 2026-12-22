@@ -53,6 +53,9 @@
 //! is a set with counts either way — and answers them identically on both transports, so there
 //! is no transport-conditional record shape for anyone to reason about.
 //!
+//! The digest is plain, so whoever can read this file can check a guess against it. It stays on
+//! this machine for that reason. The fold commits it only keyed (#2552, `cmd/record/key.rs`).
+//!
 //! # Which nodes, and what that gives away
 //!
 //! The last question above — how much of the corpus the read surface reaches — was not
@@ -373,27 +376,42 @@ fn ensure_ignored(root: &Path, dir: &Path) -> Result<()> {
     // `root` joined with what the caller wrote, so under a relative `--root ../repo` it begins
     // `../repo`, which from inside the repository is outside it (#1915).
     let rel = dir.strip_prefix(root).unwrap_or(dir);
-    let probe = rel.join("probe");
+    refuse_unless_ignored(
+        root,
+        &rel.join("probe"),
+        rel,
+        "`[serve] record` appends to it on every tool call.\n  \
+         Add `.yidam/record/` to `.gitignore`. A tracked record is a working tree that is \
+         dirty after every session anyone served, arriving through `git add -A`.",
+    )
+}
+
+/// Refuse unless git ignores `file`, named from `root`. The refusal calls it `named`, and `why`
+/// finishes the sentence *"it is not ignored by git, and …"* and says what to do about it.
+///
+/// Asked about a tracked file, `git check-ignore` says it is not ignored whatever the rules say,
+/// which is the answer wanted here.
+pub(crate) fn refuse_unless_ignored(
+    root: &Path,
+    file: &Path,
+    named: &Path,
+    why: &str,
+) -> Result<()> {
     let out = match crate::git::Git::new(root)
         .args(["check-ignore", "-q"])
-        .paths([&probe])
+        .paths([file])
         .output()
     {
         Ok(o) => o,
         Err(e) => bail!(
             "could not ask git whether {} is ignored ({e}).\n  \
-             Refusing to append to a working tree without knowing that.",
-            dir.display()
+             Refusing to write to a working tree without knowing that.",
+            named.display()
         ),
     };
     match out.status.code() {
         Some(0) => Ok(()),
-        Some(1) => bail!(
-            "{} is not ignored by git, and `[serve] record` appends to it on every tool call.\n  \
-             Add `.yidam/record/` to `.gitignore`. A tracked record is a working tree that is \
-             dirty after every session anyone served, arriving through `git add -A`.",
-            rel.display()
-        ),
+        Some(1) => bail!("{} is not ignored by git, and {why}", named.display()),
         // Anything but 0 and 1 is git failing to answer, which is not a statement about the
         // ignore rules and must not send the reader to edit them.
         other => {
@@ -405,8 +423,8 @@ fn ensure_ignored(root: &Path, dir: &Path) -> Result<()> {
             let said = said.trim();
             bail!(
                 "git could not answer whether {} is ignored ({status}{}).\n  \
-                 Refusing to append to a working tree without knowing that.",
-                rel.display(),
+                 Refusing to write to a working tree without knowing that.",
+                named.display(),
                 if said.is_empty() {
                     String::new()
                 } else {

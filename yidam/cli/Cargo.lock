@@ -4797,6 +4797,7 @@ dependencies = [
  "csv",
  "fastembed",
  "flate2",
+ "getrandom 0.4.3",
  "gluon",
  "gluon_codegen",
  "hex",

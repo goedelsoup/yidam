@@ -160,6 +160,12 @@ serde_json = "1"
 csv = "1.4"
 sha2 = "0.11"
 hex = "0.4"
+# Keys the question digests `record --fold` commits (#2552), so it is not optional; `vault-s3` and
+# `s3-vectors` sign with it too. RustCrypto, pure Rust, no build script, no C.
+hmac = "0.13"
+# The operating system's random source, for the secret those digests are keyed under. The version
+# the default build already resolves.
+getrandom = "0.4"
 toml = "1.1"
 # The Rego interpreter behind `yidam policy` (RFC-0024). **Ungated**, and for the
 # reason `vault/mod.rs` gives about its own module: a feature buys the *network*,
@@ -394,8 +400,8 @@ base64 = { version = "0.23", optional = true }
 # through `tonpa`, so what is left is HMAC.
 #
 # RustCrypto, pure Rust, no build script, no C — so it cannot affect the aarch64
-# cross-compile, which is the constraint the TLS note above exists to protect.
-hmac = { version = "0.13", optional = true }
+# cross-compile, which is the constraint the TLS note above exists to protect. The fold keys its
+# digests with the same crate since #2552, so `hmac` is declared unconditionally above.
 # Wraps a `tokio::fs::File` as a stream for a `PUT` body. Already in the graph through
 # reqwest's `stream` feature — naming it as a dependency adds no package, and using it
 # without naming it is not allowed.
@@ -576,14 +582,14 @@ tonpa = ["dep:reqwest", "dep:tokio", "tokio/time", "dep:ring", "dep:rustls", "de
 #
 # The rest of the vault — addressing, the cache, the `file://` backend — is ungated and stays
 # that way. This feature buys the network and nothing else.
-vault-s3 = ["dep:hmac", "dep:reqwest", "dep:tokio", "dep:tokio-util", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+vault-s3 = ["dep:reqwest", "dep:tokio", "dep:tokio-util", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
 # The S3 Vectors transport (RFC-0033) — `yidam index push`, and the remote arm of the MCP
 # server's `retrieve`. **In the default set, deliberately**, and for the reason `vault-s3`,
 # `export-graph`, `serve-http` and `catalog-fetch` each give rather than a new one: PR CI never
 # compiles `--features index`, so gated code ships that no pull request has built.
 #
-# **It resolves zero new packages.** `reqwest`, `tokio` and `hmac` are already here through
-# `tonpa` and `vault-s3`, so the released binary and the aarch64 cross-compile are untouched.
+# **It resolves zero new packages.** `reqwest` and `tokio` are already here through
+# `tonpa`, and `hmac` is unconditional, so the released binary and the aarch64 cross-compile are untouched.
 #
 # What sits behind it is I/O and nothing else. Everything that decides *what would be sent* —
 # the request bodies, the filter translation, the batch limits — and everything that reads what
@@ -593,7 +599,7 @@ vault-s3 = ["dep:hmac", "dep:reqwest", "dep:tokio", "dep:tokio-util", "dep:ring"
 # Note what this feature does NOT buy: a remote index is still only queryable by a build that
 # can embed the query, which is `vector-read`. This feature is the network, and a build
 # carrying it without `vector-read` still answers `no_vector_support`.
-s3-vectors = ["dep:hmac", "dep:reqwest", "dep:tokio", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+s3-vectors = ["dep:reqwest", "dep:tokio", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
 # `serve --mcp --http` — MCP over a transport a URL can reach. **In the default set,
 # deliberately**, and for the reason `vault-s3` and `export-graph` give rather than a new one:
 # anything outside `default` ships code no pull request compiled, and this is the one command
