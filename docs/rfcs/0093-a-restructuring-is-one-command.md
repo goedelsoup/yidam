@@ -1,6 +1,6 @@
 # RFC-0093 — A restructuring is one command, and names its decision
 
-- **Status:** Accepted
+- **Status:** Implemented
 - **Commands:** `migrate promote`, `migrate move-property`, `migrate move-edge`, `migrate remove-property`, `migrate remove-edge`, `migrate split`, `migrate merge`, `migrate retire`
 - **Track:** I76
 - **Relates to:**
@@ -211,7 +211,8 @@ source text. Parsed and printed again, `coef: -0.00920 # surveyed twice` would l
 and its comment, which is the reason these operations edit lines. A move that drops an item because
 an equal one is already there records it the same way. A property that a
 metric reads is refused until the metric goes. `remove-edge --target <class>` narrows a removal to
-one of the classes a relationship is declared at.
+one of the classes a relationship is declared at. `merge` and `retire` keep a deleted class file
+there whole.
 
 ### 6. Split, merge and retire are built now
 
@@ -232,7 +233,10 @@ is that, for some of the instances. What is new is deciding which declarations h
 **The refusals are where the risk is, and they are cheap to state.** A split names its instances
 and never infers them. A merge is refused where the two classes declare one property with two
 types, where an instance carries a property `<into>` does not declare, or where two filenames
-collide. A retire is refused while an instance exists.
+collide. It is refused too where a link that some declaration covers would be left with none. That
+is a link an instance of `<class>` writes, or one another class writes at it. The class that writes
+a link is read as the gate reads it: any entry for the relationship counts, whichever way it runs.
+A retire is refused while an instance exists, or while a node links to the class file.
 
 They come last, so a corpus that needs one of the measured operations does not wait on these. If
 the next cohort report shows none used, that is the evidence to stop extending them.

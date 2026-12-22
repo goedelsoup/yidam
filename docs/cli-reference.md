@@ -826,6 +826,9 @@ record of what they touched.
 | `move-edge` | Move a relationship's declaration and its links to another class |
 | `remove-property` | Remove a property's declaration and every value held under it |
 | `remove-edge` | Remove a relationship's declaration, at both ends, and every link made by it |
+| `split` | Declare a new class as an old one is, and move the instances you name to it |
+| `merge` | Move every instance of one class to another, and delete the class |
+| `retire` | Delete classes that have no instances, and every edge declared at them |
 | `references` | Lift every reference written inside an evidence tag into the node's `references:` field |
 | `findings` | Lift every paragraph an earlier `propose` spliced into prose into a `yidam:` record |
 | `routes` | Put the `yidam routes` block into `AGENTS.md`, in place of its whole-file reading list |
@@ -899,7 +902,30 @@ yidam migrate --dry-run remove-edge label implies --target definition
 land in it. A property a metric or `alias_properties` reads is refused until that reader goes. An
 edge declared `direction: in` is refused, as for a move.
 
-**A class change names its decision.** Every subcommand from `class` to `remove-edge` in the
+`split`, `merge` and `retire` change which classes there are:
+
+```sh
+yidam migrate --dry-run split reach canyon lower-canyon upper-canyon
+yidam migrate --dry-run merge canyon reach
+yidam migrate --dry-run retire canyon
+```
+
+An instance that changes class moves to the new directory. It keeps its age through `moved-from:`,
+and every link to it is respelled.
+
+- **`split`** copies the class file whole, so nothing an instance holds goes undeclared. Every edge at
+  the old class is declared at both. The new label and description are yours to write. `remove-property` and
+  `remove-edge` then narrow each class.
+- **`merge`** keeps the declarations of the class that stays. It is refused where the two classes
+  declare one property differently, or where two filenames collide. It is also refused where an
+  instance holds a property that class does not declare. A link that would be left undeclared, at
+  either end of the deleted class, stops it too.
+- **`retire`** is refused while the class has an instance, or while a node links to the class file.
+
+`merge` and `retire` keep the source text of each deleted declaration in the migration record,
+under `removed:`.
+
+**A class change names its decision.** Every subcommand from `class` to `retire` in the
 table writes a migration record that names a decision record. Pass `--decision <id>` before the
 subcommand to name one you have written. Without it, one is drafted in `.yidam/decisions/`, and its
 rationale is marked `[open]` for you to write. [RFC-0093](rfcs/0093-a-restructuring-is-one-command.md)

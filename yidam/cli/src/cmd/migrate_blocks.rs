@@ -30,11 +30,16 @@ pub(super) struct Taken {
 pub(super) struct Doc {
     /// Repository-relative.
     pub file: String,
-    was: String,
+    /// The text read, or `None` for a copy, which is a file that does not exist yet.
+    was: Option<String>,
     lines: Vec<(String, &'static str)>,
     /// What the file should parse to.
     want: Mapping,
     edits: Vec<Edit>,
+    /// Where the file goes, when it moves.
+    to: Option<String>,
+    /// The `moved-from:` it gains, which the report lists apart from the edits.
+    moved_from: Option<Edit>,
 }
 
 pub(super) fn column(line: &str) -> usize {
@@ -79,9 +84,11 @@ impl Doc {
         Ok(Self {
             file,
             lines: split_lines(&was),
-            was,
+            was: Some(was),
             want,
             edits: vec![],
+            to: None,
+            moved_from: None,
         })
     }
 
@@ -93,9 +100,14 @@ impl Doc {
             .map_or(&[], |s| s.as_slice())
     }
 
+    /// An instance's `properties:`.
+    pub fn properties(&self) -> Option<&Mapping> {
+        self.want.get("properties")?.as_mapping()
+    }
+
     /// One entry of `properties:` on an instance.
     pub fn property(&self, key: &str) -> Option<&Value> {
-        self.want.get("properties")?.as_mapping()?.get(key)
+        self.properties()?.get(key)
     }
 
     fn header(&self, block: &str) -> Option<usize> {
@@ -389,6 +401,56 @@ impl Doc {
         }
         Ok(())
     }
+
+    /// Give a top-level key another value, or write the key at the end where the file has none.
+    fn set_key(&mut self, key: &str, to: &str) -> Result<Edit, String> {
+        let (n, from) = match self.header(key) {
+            Some(n) => {
+                let Some((from, till, value)) = super::rename::value_on(&self.lines[n].0, key)
+                else {
+                    return Err(format!(
+                        "{}:{}: `{key}` is written in a form this cannot edit",
+                        self.file,
+                        n + 1
+                    ));
+                };
+                self.lines[n].0.replace_range(from..till, to);
+                (n, value)
+            }
+            None => {
+                let eol = file_eol(&self.lines);
+                let trailing = self.lines.last().is_none_or(|(_, e)| !e.is_empty());
+                self.lines.push((format!("{key}: {to}"), eol));
+                settle_ends(&mut self.lines, eol, trailing);
+                (self.lines.len() - 1, String::new())
+            }
+        };
+        self.want.insert(key.into(), to.into());
+        Ok(Edit {
+            file: self.file.clone(),
+            line: n + 1,
+            from,
+            to: to.to_string(),
+        })
+    }
+
+    /// Make the file `class`'s.
+    pub fn set_class(&mut self, class: &str) -> Result<(), String> {
+        let edit = self.set_key("class", class)?;
+        self.edits.push(edit);
+        Ok(())
+    }
+
+    /// Move the file to `path`, repository-relative, and say in it where it came from.
+    pub fn move_to(&mut self, path: String, moved_from: &str) -> Result<(), String> {
+        let edit = self.set_key("moved-from", moved_from)?;
+        self.moved_from = Some(Edit {
+            file: path.clone(),
+            ..edit
+        });
+        self.to = Some(path);
+        Ok(())
+    }
 }
 
 /// `field:` on a line of a list item, as [`super::rename::value_on`] reads it.
@@ -470,11 +532,40 @@ impl Docs {
         }
     }
 
+    /// Start `new`, repository-relative, as a copy of a held file.
+    pub fn copy(&mut self, file: &str, new: &str) {
+        if let Some(doc) = self.0.get(file) {
+            let copy = Doc {
+                file: new.to_string(),
+                was: None,
+                lines: doc.lines.clone(),
+                want: doc.want.clone(),
+                edits: vec![],
+                to: None,
+                moved_from: None,
+            };
+            self.0.insert(new.to_string(), copy);
+        }
+    }
+
+    /// Delete a held file, and record its source text as removed.
+    pub fn delete(&mut self, file: &str, report: &mut MigrateReport) {
+        if let Some(doc) = self.0.remove(file) {
+            let held = report.removed.entry(doc.file.clone()).or_default();
+            held.extend(doc.was.clone());
+            report.changes.push(FileChange {
+                file: doc.file,
+                was: doc.was,
+                now: None,
+            });
+        }
+    }
+
     /// Plan every file that changed, once its new text reads as what was meant.
     pub fn finish(self, report: &mut MigrateReport) {
         for doc in self.0.into_values() {
             let now = join_lines(&doc.lines);
-            if doc.edits.is_empty() {
+            if doc.edits.is_empty() && doc.to.is_none() {
                 continue;
             }
             let reads = yidam_core::yaml::from_str::<Value>(&now).ok();
@@ -490,10 +581,31 @@ impl Docs {
                 ));
                 continue;
             }
-            report.edits.extend(doc.edits);
+            // A copy is reported as the file it creates, not by where it differs from another.
+            if doc.was.is_some() {
+                report.edits.extend(doc.edits);
+            }
+            report.moved_from.extend(doc.moved_from);
+            let (file, was) = match doc.to {
+                Some(to) => {
+                    report.moves.push(Edit {
+                        file: doc.file.clone(),
+                        line: 0,
+                        from: doc.file.clone(),
+                        to: to.clone(),
+                    });
+                    report.changes.push(FileChange {
+                        file: doc.file,
+                        was: doc.was,
+                        now: None,
+                    });
+                    (to, None)
+                }
+                None => (doc.file, doc.was),
+            };
             report.changes.push(FileChange {
-                file: doc.file,
-                was: Some(doc.was),
+                file,
+                was,
                 now: Some(now),
             });
         }
@@ -526,10 +638,12 @@ mod tests {
         };
         Doc {
             file: "f.yml".into(),
-            was: text.into(),
+            was: Some(text.into()),
             lines: split_lines(text),
             want,
             edits: vec![],
+            to: None,
+            moved_from: None,
         }
     }
 
@@ -610,5 +724,22 @@ mod tests {
         text(&b);
         b.set("links", 0, "target", "y.yml").unwrap();
         assert!(text(&b).contains("y.yml"));
+    }
+
+    #[test]
+    fn a_top_level_key_is_replaced_in_place_or_written_last() {
+        let mut a = doc("class: 'a' # kind\nlabel: |\n  moved-from: no\n");
+        a.set_class("b").unwrap();
+        assert_eq!(text(&a), "class: 'b' # kind\nlabel: |\n  moved-from: no\n");
+        a.move_to("b/x.yml".into(), "../a/x.yml").unwrap();
+        assert!(text(&a).ends_with("  moved-from: no\nmoved-from: ../a/x.yml\n"));
+        assert_eq!(a.moved_from.as_ref().map(|e| e.line), Some(4));
+
+        let mut b = doc("class: a\r\nmoved-from: ../z/x.yml\r\nlabel: c");
+        b.move_to("b/x.yml".into(), "../a/x.yml").unwrap();
+        assert_eq!(text(&b), "class: a\r\nmoved-from: ../a/x.yml\r\nlabel: c");
+        let mut c = doc("class: a\nlabel: c");
+        c.move_to("b/x.yml".into(), "../a/x.yml").unwrap();
+        assert_eq!(text(&c), "class: a\nlabel: c\nmoved-from: ../a/x.yml");
     }
 }

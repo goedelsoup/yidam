@@ -1,0 +1,603 @@
+//! `yidam migrate split`, `migrate merge` and `migrate retire`: one class into two, two into
+//! one, and a class that nothing is an instance of, gone (RFC-0093 §6).
+//!
+//! A split and a merge both move instances from one class to another, which is most of what a
+//! class rename does. What each adds is deciding which declarations hold afterwards. A split
+//! copies every one, and leaves narrowing them to `remove-property` and `remove-edge`. A merge
+//! keeps `<into>`'s, and is refused where an instance would be left holding something `<into>`
+//! does not declare.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use yidam_core::yaml::Value;
+
+use super::migrate::{
+    check_class, instances_of, ont_path, read_declaration, rel, slash, MigrateReport, Violation,
+};
+use super::migrate_blocks::Docs;
+use super::migrate_move::{mentions, resolved, stem, text_of};
+use super::migrate_remove::take_items;
+use super::rename::{relative_target, Unhandled};
+use crate::walk::{walk_corpus_instances, walk_ont_files};
+
+/// `migrate split`'s operands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Split {
+    pub class: String,
+    pub new: String,
+    /// The instances that become `new`'s, by name.
+    pub instances: Vec<String>,
+}
+
+/// `migrate merge`'s operands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Merge {
+    pub class: String,
+    pub into: String,
+}
+
+/// `migrate retire`'s operands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retire {
+    pub classes: Vec<String>,
+}
+
+impl Split {
+    pub(crate) fn summary(&self) -> String {
+        format!("`{}` out of `{}`", self.new, self.class)
+    }
+}
+
+impl Merge {
+    pub(crate) fn summary(&self) -> String {
+        format!("`{}` into `{}`", self.class, self.into)
+    }
+}
+
+impl Retire {
+    /// Names three classes at most: the summary is a commit subject and a filename.
+    pub(crate) fn summary(&self) -> String {
+        let named: Vec<String> = self.classes.iter().map(|c| format!("`{c}`")).collect();
+        match named.as_slice() {
+            [rest @ .., last] if named.len() <= 3 && !rest.is_empty() => {
+                format!("{} and {last}", rest.join(", "))
+            }
+            [first, second, rest @ ..] if named.len() > 3 => {
+                format!("{first}, {second} and {} more", rest.len())
+            }
+            _ => named.concat(),
+        }
+    }
+}
+
+/// The keys of a property's declaration that say what its values are.
+const MEANING: [&str; 5] = ["type", "unit", "items", "fields", "values"];
+
+fn is_in(edge: &Value) -> bool {
+    text_of(edge, "direction") == Some("in")
+}
+
+fn aims_at(item: &Value, class: &str) -> bool {
+    text_of(item, "target") == Some(class)
+}
+
+/// Every class file, by class name.
+fn read_classes(
+    root: &Path,
+    corpus: &Path,
+    docs: &mut Docs,
+    report: &mut MigrateReport,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for path in walk_ont_files(corpus) {
+        let id = slash(path.strip_prefix(corpus).unwrap_or(&path));
+        let Some(name) = id.strip_suffix(".ont.yml") else {
+            continue;
+        };
+        if let Some(file) = docs.read(root, &path, report) {
+            out.insert(name.to_string(), file);
+        }
+    }
+    out
+}
+
+/// Every instance, by corpus id.
+fn read_instances(
+    root: &Path,
+    corpus: &Path,
+    docs: &mut Docs,
+    report: &mut MigrateReport,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for path in walk_corpus_instances(corpus) {
+        let id = slash(path.strip_prefix(corpus).unwrap_or(&path));
+        if let Some(file) = docs.read(root, &path, report) {
+            out.insert(id, file);
+        }
+    }
+    out
+}
+
+/// Give each moving instance its new class, file and `moved-from:`, and respell every link
+/// that either end's move breaks. `everyone` says whether a link to the old class file follows
+/// it from any instance, or only from one that moves.
+fn move_instances(
+    docs: &mut Docs,
+    instances: &BTreeMap<String, String>,
+    moving: &BTreeMap<String, String>,
+    ont: (&str, &str),
+    everyone: bool,
+    report: &mut MigrateReport,
+) {
+    let (from, to) = ont;
+    let (old_ont, new_ont) = (format!("{from}.ont.yml"), format!("{to}.ont.yml"));
+    for (id, file) in instances {
+        let owner = moving.get(id).unwrap_or(id);
+        let links: Vec<Option<String>> = docs.get(file).map_or_else(Vec::new, |d| {
+            let targets = d.items("links").iter();
+            targets
+                .map(|l| text_of(l, "target").map(String::from))
+                .collect()
+        });
+        for (i, written) in links.iter().enumerate() {
+            let Some(written) = written else { continue };
+            let was = resolved(id, written);
+            let lands = if was == old_ont {
+                match everyone || owner != id {
+                    true => new_ont.clone(),
+                    false => continue,
+                }
+            } else if let Some(moved) = moving.get(&was) {
+                moved.clone()
+            } else if instances.contains_key(&was) {
+                was
+            } else {
+                // The catalog, another corpus, or nothing: the instance keeps its depth, so
+                // what it wrote still says the same.
+                continue;
+            };
+            if resolved(owner, written) != lands {
+                let spelled = relative_target(owner, &lands);
+                docs.edit(file, report, |d| d.set("links", i, "target", &spelled));
+            }
+        }
+        if owner != id {
+            let back = relative_target(owner, id);
+            let path = format!("{}/{owner}", report.corpus_dir);
+            docs.edit(file, report, |d| {
+                d.set_class(to)?;
+                d.move_to(path, &back)
+            });
+        }
+    }
+}
+
+/// Files in a class's directory that are not its instances, which stay where they are.
+fn left_behind(root: &Path, corpus: &Path, class: &str, report: &mut MigrateReport) {
+    let Ok(entries) = std::fs::read_dir(corpus.join(class)) else {
+        return;
+    };
+    let mut files: Vec<String> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_none_or(|x| x != "yml"))
+        .map(|p| rel(root, &p))
+        .collect();
+    files.sort();
+    report
+        .unhandled
+        .extend(files.into_iter().map(|file| Unhandled {
+            file,
+            line: 1,
+            text: format!("still in the directory of `{class}`, which is gone"),
+        }));
+}
+
+pub(super) fn plan_split(root: &Path, corpus: &Path, op: &Split, report: &mut MigrateReport) {
+    let (class, new) = (op.class.as_str(), op.new.as_str());
+    if !check_class(corpus, class, report) {
+        return;
+    }
+    if !yidam_core::uri::is_slug(new) {
+        report.blocked.push(format!(
+            "`{new}` is not a class name — lowercase letters, digits and single hyphens"
+        ));
+    } else if ont_path(corpus, new).exists() || corpus.join(new).exists() {
+        report.blocked.push(format!(
+            "`{new}` already exists — a split writes a new class"
+        ));
+    }
+    let ids: BTreeSet<String> = instances_of(corpus, class)
+        .iter()
+        .map(|p| slash(p.strip_prefix(corpus).unwrap_or(p)))
+        .collect();
+    let mut moving = BTreeMap::new();
+    for name in &op.instances {
+        let bare = name.strip_prefix(&format!("{class}/")).unwrap_or(name);
+        let bare = bare.strip_suffix(".yml").unwrap_or(bare);
+        let id = format!("{class}/{bare}.yml");
+        if ids.contains(&id) {
+            moving.insert(id, format!("{new}/{bare}.yml"));
+        } else {
+            report
+                .blocked
+                .push(format!("`{name}` is no instance of `{class}`"));
+        }
+    }
+    if !ids.is_empty() && moving.len() == ids.len() {
+        report.blocked.push(format!(
+            "this names every instance of `{class}`, which is a rename: `yidam migrate class \
+             {class} {new}`"
+        ));
+    }
+    if !report.blocked.is_empty() {
+        return;
+    }
+
+    let mut docs = Docs::default();
+    let classes = read_classes(root, corpus, &mut docs, report);
+    let instances = read_instances(root, corpus, &mut docs, report);
+    if !report.blocked.is_empty() {
+        return;
+    }
+    // Every edge at the class is declared at the new one too: the instances that moved keep
+    // each link they had, and each link at them.
+    for file in classes.values() {
+        let edges = docs
+            .get(file)
+            .map_or_else(Vec::new, |d| d.items("edges").to_vec());
+        for i in (0..edges.len()).filter(|&i| aims_at(&edges[i], class)) {
+            docs.edit(file, report, |d| {
+                let mut copy = d.copy_item("edges", i)?;
+                if !copy.retarget(new) {
+                    return Err(format!(
+                        "{file}: an edge at `{class}` is written in a form this cannot edit"
+                    ));
+                }
+                d.insert("edges", None, &copy)
+            });
+        }
+    }
+    if let Some(file) = classes.get(class) {
+        let copy = rel(root, &ont_path(corpus, new));
+        docs.copy(file, &copy);
+        docs.edit(&copy, report, |d| d.set_class(new));
+        report.created.push(copy);
+    }
+    move_instances(&mut docs, &instances, &moving, (class, new), false, report);
+    docs.finish(report);
+    report.units = Some((moving.len(), "instance"));
+    // `reach/tailwater` finds the file with its extension and without it.
+    let needles = moving
+        .keys()
+        .map(|id| id.strip_suffix(".yml").unwrap_or(id).to_string());
+    mentions(root, needles, report);
+}
+
+/// Who says that instances of one class link to another by a relationship.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said {
+    /// Nobody.
+    Not,
+    /// Only the class linked to, by a mirror. The gate does not read it for the link.
+    There,
+    /// The class that writes the link. This is what the gate reads: any declaration of the
+    /// relationship there, whichever way it runs, that names the class linked to or none.
+    Here,
+}
+
+fn said(
+    docs: &Docs,
+    classes: &BTreeMap<String, String>,
+    from: &str,
+    relationship: &str,
+    to: &str,
+) -> Said {
+    let edges = |class: &str| {
+        let doc = classes.get(class).and_then(|file| docs.get(file));
+        doc.map_or(&[][..], |d| d.items("edges"))
+    };
+    let named = |e: &Value| text_of(e, "relationship") == Some(relationship);
+    let at = |e: &Value| text_of(e, "target").is_none_or(|t| t.is_empty() || t == to);
+    if edges(from).iter().any(|e| named(e) && at(e)) {
+        Said::Here
+    } else if edges(to)
+        .iter()
+        .any(|e| named(e) && is_in(e) && aims_at(e, from))
+    {
+        Said::There
+    } else {
+        Said::Not
+    }
+}
+
+/// Every kind of link with an instance of `class` at either end that some declaration covers:
+/// who declares it, and a file that has one. Keyed by class, relationship and class.
+fn links_at<'a>(
+    docs: &Docs,
+    classes: &BTreeMap<String, String>,
+    instances: &'a BTreeMap<String, String>,
+    class: &str,
+) -> BTreeMap<(String, String, String), (Said, &'a String)> {
+    let mut out = BTreeMap::new();
+    for (id, file) in instances {
+        let Some((from, _)) = id.split_once('/') else {
+            continue;
+        };
+        for link in docs.get(file).map_or(&[][..], |d| d.items("links")) {
+            let (Some(relationship), Some(target)) =
+                (text_of(link, "relationship"), text_of(link, "target"))
+            else {
+                continue;
+            };
+            let lands = resolved(id, target);
+            let Some((to, _)) = lands.split_once('/') else {
+                continue;
+            };
+            if !instances.contains_key(&lands) || (from != class && to != class) {
+                continue;
+            }
+            let by = said(docs, classes, from, relationship, to);
+            if by != Said::Not {
+                let key = (from.to_string(), relationship.to_string(), to.to_string());
+                out.entry(key).or_insert((by, file));
+            }
+        }
+    }
+    out
+}
+
+/// What stops `class` from being read as `into`: one property declared two ways, or a value
+/// `into` has no property for.
+fn check_properties(
+    docs: &Docs,
+    classes: &BTreeMap<String, String>,
+    held: &BTreeMap<&String, &String>,
+    op: &Merge,
+    report: &mut MigrateReport,
+) {
+    let of = |class: &str| -> Vec<Value> {
+        let doc = classes.get(class).and_then(|f| docs.get(f));
+        doc.map_or_else(Vec::new, |d| d.items("properties").to_vec())
+    };
+    let (ours, theirs) = (of(&op.class), of(&op.into));
+    let known: BTreeMap<&str, &Value> = theirs
+        .iter()
+        .filter_map(|p| Some((text_of(p, "name")?, p)))
+        .collect();
+    for p in &ours {
+        let Some(name) = text_of(p, "name") else {
+            continue;
+        };
+        let Some(other) = known.get(name) else {
+            continue;
+        };
+        for key in MEANING.iter().filter(|k| p.get(**k) != other.get(**k)) {
+            report.blocked.push(format!(
+                "`{}` and `{}` both declare `{name}`, with a different `{key}:` — make them one \
+                 first",
+                op.class, op.into
+            ));
+        }
+    }
+    for file in held.values() {
+        let Some(values) = docs.get(file).and_then(|d| d.properties()) else {
+            continue;
+        };
+        for key in values.keys().filter_map(Value::as_str) {
+            if !known.contains_key(key) {
+                report.blocked.push(format!(
+                    "{file}: holds `{key}`, which `{}` does not declare — declare it there, or \
+                     remove it from `{}`, first",
+                    op.into, op.class
+                ));
+            }
+        }
+    }
+}
+
+pub(super) fn plan_merge(root: &Path, corpus: &Path, op: &Merge, report: &mut MigrateReport) {
+    let (class, into) = (op.class.as_str(), op.into.as_str());
+    if class == into {
+        report.blocked.push(format!(
+            "`{class}` is both ends of this merge — name two classes"
+        ));
+        return;
+    }
+    let found = check_class(corpus, class, report);
+    if !check_class(corpus, into, report) || !found {
+        return;
+    }
+    let Some(contract) = read_declaration(corpus, into, report) else {
+        return;
+    };
+    let mut docs = Docs::default();
+    let mut classes = read_classes(root, corpus, &mut docs, report);
+    let instances = read_instances(root, corpus, &mut docs, report);
+    if !report.blocked.is_empty() {
+        return;
+    }
+    let own = format!("{class}/");
+    let held: BTreeMap<&String, &String> = instances
+        .iter()
+        .filter(|(id, _)| id.starts_with(&own))
+        .collect();
+    let mut moving = BTreeMap::new();
+    for (id, file) in &held {
+        let to = format!("{into}/{}.yml", stem(id));
+        if instances.contains_key(&to) {
+            report.blocked.push(format!(
+                "{file}: `{into}` already has an instance of that name — rename one of them first"
+            ));
+        }
+        moving.insert((*id).clone(), to);
+    }
+    check_properties(&docs, &classes, &held, op, report);
+
+    // Which links the old declarations license, before any of them is edited.
+    let used = links_at(&docs, &classes, &instances, class);
+
+    // The class goes, and its whole declaration into the record.
+    if let Some(file) = classes.remove(class) {
+        docs.delete(&file, report);
+    }
+    // What other classes declare at it is declared at `into`, once.
+    for file in classes.values() {
+        let edges = docs
+            .get(file)
+            .map_or_else(Vec::new, |d| d.items("edges").to_vec());
+        let mut dropped = vec![];
+        for (i, e) in edges.iter().enumerate() {
+            if !aims_at(e, class) || is_in(e) {
+                continue;
+            }
+            let twin = |o: &Value| {
+                aims_at(o, into)
+                    && !is_in(o)
+                    && text_of(o, "relationship") == text_of(e, "relationship")
+            };
+            if edges.iter().any(twin) {
+                dropped.push(i);
+            } else {
+                docs.edit(file, report, |d| d.set("edges", i, "target", into));
+            }
+        }
+        take_items(
+            &mut docs,
+            file,
+            "edges",
+            |i, _| dropped.contains(&i),
+            report,
+        );
+    }
+    // A mirror says that `class` authors the edge. It holds for `into` where `into` does.
+    for (name, file) in &classes {
+        let edges = docs
+            .get(file)
+            .map_or_else(Vec::new, |d| d.items("edges").to_vec());
+        let authored = |e: &Value| {
+            let relationship = text_of(e, "relationship").unwrap_or_default();
+            let out = classes.get(into).and_then(|f| docs.get(f));
+            out.is_some_and(|d| {
+                d.items("edges").iter().any(|o| {
+                    !is_in(o)
+                        && aims_at(o, name)
+                        && text_of(o, "relationship") == Some(relationship)
+                })
+            })
+        };
+        let twin = |e: &Value| {
+            edges.iter().any(|o| {
+                is_in(o)
+                    && aims_at(o, into)
+                    && text_of(o, "relationship") == text_of(e, "relationship")
+            })
+        };
+        let (mut kept, mut dropped) = (vec![], vec![]);
+        for (i, e) in edges.iter().enumerate() {
+            if aims_at(e, class) && is_in(e) {
+                match authored(e) && !twin(e) {
+                    true => kept.push(i),
+                    false => dropped.push(i),
+                }
+            }
+        }
+        for i in kept {
+            docs.edit(file, report, |d| d.set("edges", i, "target", into));
+        }
+        take_items(
+            &mut docs,
+            file,
+            "edges",
+            |i, _| dropped.contains(&i),
+            report,
+        );
+    }
+    let after = |c: &str| if c == class { into } else { c }.to_string();
+    for ((from, relationship, to), (before, file)) in &used {
+        let now = said(&docs, &classes, &after(from), relationship, &after(to));
+        if now == Said::Here || now == *before {
+            continue;
+        }
+        let why = if from == class {
+            format!("`{into}` does not declare — declare it there, or remove it from `{class}`")
+        } else if *before == Said::Here {
+            format!("`{from}` would no longer declare — declare it there, at `{into}`")
+        } else {
+            format!("only `{class}` declares — declare it on `{from}`, at `{into}`")
+        };
+        report.blocked.push(format!(
+            "{file}: links to a `{to}` by `{relationship}`, which {why}, first"
+        ));
+    }
+    for p in contract.properties.iter().filter(|p| p.required) {
+        for (id, file) in &held {
+            if docs
+                .get(file)
+                .is_some_and(|d| d.property(&p.name).is_none())
+            {
+                report.violations.push(Violation {
+                    node: moving.get(*id).cloned().unwrap_or_default(),
+                    detail: format!("`{into}` requires `{}`, and it holds none", p.name),
+                });
+            }
+        }
+    }
+    move_instances(&mut docs, &instances, &moving, (class, into), true, report);
+    docs.finish(report);
+    report.units = Some((moving.len(), "instance"));
+    mentions(root, [format!("{}/{class}", report.corpus_dir)], report);
+    left_behind(root, corpus, class, report);
+}
+
+pub(super) fn plan_retire(root: &Path, corpus: &Path, op: &Retire, report: &mut MigrateReport) {
+    let mut going: BTreeSet<&str> = BTreeSet::new();
+    for class in &op.classes {
+        if !check_class(corpus, class, report) || !going.insert(class) {
+            continue;
+        }
+        let n = instances_of(corpus, class).len();
+        if n > 0 {
+            report.blocked.push(format!(
+                "`{class}` has {n} instance(s) — merge it, or remove them, first"
+            ));
+        }
+    }
+    if !report.blocked.is_empty() {
+        return;
+    }
+    let mut docs = Docs::default();
+    let classes = read_classes(root, corpus, &mut docs, report);
+    let instances = read_instances(root, corpus, &mut docs, report);
+    for (id, file) in &instances {
+        for link in docs.get(file).map_or(&[][..], |d| d.items("links")) {
+            let lands = text_of(link, "target").map(|t| resolved(id, t));
+            let class = lands.as_deref().and_then(|l| l.strip_suffix(".ont.yml"));
+            if let Some(class) = class.filter(|c| going.contains(c)) {
+                report.blocked.push(format!(
+                    "{file}: links to `{class}` — remove that link first"
+                ));
+            }
+        }
+    }
+    if !report.blocked.is_empty() {
+        return;
+    }
+    let mut edges = 0;
+    for (name, file) in &classes {
+        if going.contains(name.as_str()) {
+            docs.delete(file, report);
+            continue;
+        }
+        let at = |_: usize, e: &Value| text_of(e, "target").is_some_and(|t| going.contains(t));
+        edges += take_items(&mut docs, file, "edges", at, report);
+    }
+    docs.finish(report);
+    report.units = Some((edges, "edge"));
+    let dir = report.corpus_dir.clone();
+    mentions(root, going.iter().map(|c| format!("{dir}/{c}")), report);
+    for class in going {
+        left_behind(root, corpus, class, report);
+    }
+}
