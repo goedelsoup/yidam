@@ -158,27 +158,24 @@ not forbid.
 
 Two questions, and they are different in kind.
 
-**Which outcomes does nothing assess?** The answer is the lint finding above. A query could
-list the outcomes that assessments point at, and the absence would be the difference between that
-list and the outcomes there are:
+**Which outcomes does nothing assess?** `#^assesses` counts the nodes that link to an outcome
+by `assesses` ([counting links](../cli-reference.md#counting-links)), so a count of zero lists
+them:
 
 ```sh
-yidam query 'outcome <-assesses- assessment'
+yidam query 'outcome[#^assesses=0]'
 ```
 
 ```text
-3 result(s)
-  Coursework: a regression task  (assessment/coursework.yml)
-  Paper 1: data, probability and the normal  (assessment/paper-1.yml)
-  Paper 2: inference  (assessment/paper-2.yml)
-2 step(s), 7 edge(s) walked, 10 of 16 node(s) read, ~72 token(s)
+1 result(s)
+  State a conclusion in context  (outcome/state-a-conclusion.yml)
+1 step(s), 0 edge(s) walked, 7 of 16 node(s) read, ~25 token(s)
 ```
 
-That is the three assessments, which is the wrong shape: a query returns what is there, and the
-outcome that is missing from the answer appears nowhere in it. You would have to run a second
-query and subtract. That is why a standing rule fits better here than a query. The bound states
-once what every outcome must have, `lint` reports each one that does not, and the report is
-there on the day somebody adds an outcome and forgets the paper.
+The lint finding above names the same outcome. The difference is who has to ask. The query
+answers when somebody thinks to run it. The bound states once what every outcome must have,
+`lint` reports each one that does not without being asked, and the report is there on the day
+somebody adds an outcome and forgets the paper.
 
 **What is the route from one unit to another?** A learner who joins at the hypothesis-testing
 unit, or a timetable that moves a term, needs the prerequisite chain between two units. `query

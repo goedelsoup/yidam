@@ -210,31 +210,72 @@ git checkout -- .
 
 ## The question a folder cannot answer
 
-*Which duties fall due by the end of the year, and under which agreement?*
+*Which duties fall due by the end of the year, under which agreement, and in what words?*
 
 A spreadsheet can filter a column. It cannot say which agreement the row rests on without a
 second column somebody keeps, and it cannot say the row is still the contract's words. Here
-`due` is a date, and a query compares it with `<=`:
+`due` is a date, so a query compares it with `<=`. `--select body` prints each matching node's
+file, which holds the date, the quoted clause and the `arises-under` link to its agreement:
 
 ```console
-$ yidam query 'obligation[due<=2026-12-31]'
+$ yidam query 'obligation[due<=2026-12-31]' --select body
 3 result(s)
-  Interim report to the arts board  (obligation/grant-interim-report.yml)
-  Notice to renew the lease  (obligation/lease-renewal-notice.yml)
-  Print price review  (obligation/print-price-review.yml)
-1 step(s), 0 edge(s) walked, 6 of 13 node(s) read, ~77 token(s)
+    body=class: obligation
+label: Interim report to the arts board
+description: |
+  Falls due on the date the clause names. [verified]
+properties:
+  due: 2026-09-30
+  clause:
+    - of: arts-grant-2026
+      span: "no later than 30 September 2026"
+  claim_tag: verified
+links:
+  - target: ../obligation.ont.yml
+    relationship: instance-of
+  - target: ../agreement/arts-grant-2026.yml
+    relationship: arises-under
+
+    body=class: obligation
+label: Notice to renew the lease
+description: |
+  Falls due on the date the clause names. The 2023 lease was renewed, so this one is discharged in fact; the register keeps it because it is what the renewal rests on. [verified]
+properties:
+  due: 2025-12-31
+  clause:
+    - of: studio-lease-2023
+      span: "written notice of renewal to the Landlord not later than 31 December 2025"
+  claim_tag: verified
+links:
+  - target: ../obligation.ont.yml
+    relationship: instance-of
+  - target: ../agreement/studio-lease-2023.yml
+    relationship: arises-under
+
+    body=class: obligation
+label: Print price review
+description: |
+  Falls due on the date the clause names. [verified]
+properties:
+  due: 2026-12-01
+  clause:
+    - of: print-services-2025
+      span: "reviewed in writing on or before 1 December 2026"
+  claim_tag: verified
+links:
+  - target: ../obligation.ont.yml
+    relationship: instance-of
+  - target: ../agreement/print-services-2025.yml
+    relationship: arises-under
+
+1 step(s), 0 edge(s) walked, 6 of 13 node(s) read, ~371 token(s)
 ```
 
-Follow each one to the agreement it arises under, and ask for what is worth printing:
-
-```console
-$ yidam query 'obligation[due<=2026-12-31] -arises-under-> agreement' --select label,properties.expires
-3 result(s)
-  Arts grant, 2026  ()  properties.expires=2027-01-01
-  Print services, 2025  ()  properties.expires=2027-07-01
-  Studio lease, 2023  ()  properties.expires=2026-04-01
-2 step(s), 3 edge(s) walked, 9 of 13 node(s) read, ~49 token(s)
-```
+That is one command, and each file pairs its date and clause with its agreement. A query cannot print the
+two ends of a hop side by side: `obligation[due<=2026-12-31] -arises-under-> agreement` returns
+the three agreements and does not say which obligation arose under which. Nor can the clause be
+selected by name. `--select properties.clause` prints it empty, because a quotation is a list of
+entries and not one value.
 
 The literal is chosen, and it is a literal for a reason: a query transcript has to give the
 same answer every time it is re-run, and "the next ninety days" does not. The relative window
