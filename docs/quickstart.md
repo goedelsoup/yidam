@@ -208,6 +208,10 @@ sequence whose substance is step 2, an **ontology dialogue**. It will ask what t
 irreducible kinds in your domain are, what relates them, and what is out of scope. The corpus
 you get is only as good as those answers, so this is the part to spend time on.
 
+In Antigravity, do not wire `yidam/prelude/skills/bootstrap.md` as a rule. Antigravity cuts a
+rule file off at 24,000 bytes, and this one is over twice that. `AGENTS.md` already has the agent
+read it as a file.
+
 If you already know some of it, write it into `samudaya/` before you start — axioms the
 corpus must contain, hints about relationships, constraints on scope. See
 [`samudaya/README.md`](../samudaya/README.md) for what each kind means, and
