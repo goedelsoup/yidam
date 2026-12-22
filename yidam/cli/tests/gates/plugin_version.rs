@@ -48,11 +48,7 @@ fn version(manifest: &str) -> (u64, u64, u64) {
 }
 
 /// The changed files that need a higher version than the release had, or none if it has one.
-fn unannounced<'a>(
-    changed: &'a [String],
-    released: (u64, u64, u64),
-    now: (u64, u64, u64),
-) -> Vec<&'a str> {
+fn unannounced(changed: &[String], released: (u64, u64, u64), now: (u64, u64, u64)) -> Vec<&str> {
     if now > released {
         return Vec::new();
     }
