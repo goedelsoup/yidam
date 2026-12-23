@@ -804,3 +804,450 @@ fn a_crlf_node_with_a_gating_finding_is_proposed_in_crlf_throughout() {
         "a line does not end in CRLF: {tip:?}"
     );
 }
+
+// ── what a reviewer does with a proposal (#2537) ────────────────────────────
+
+const LONELY: &str = ".yidam/corpus/concept/lonely.yml";
+const OTHER: &str = ".yidam/corpus/concept/other.yml";
+
+/// [`fixture`] with a second orphan, so a proposal holds two drafts.
+fn two_orphans() -> tempfile::TempDir {
+    let dir = fixture();
+    node(
+        dir.path(),
+        "concept",
+        "other",
+        "Nor at this one. [verified]",
+        &[],
+    );
+    commit(dir.path(), "establish: other");
+    dir
+}
+
+fn decline(root: &Path, id: &str, rest: &str) {
+    std::fs::create_dir_all(root.join(".yidam/decisions")).unwrap();
+    std::fs::write(
+        root.join(format!(".yidam/decisions/{id}.yml")),
+        format!("id: {id}\nsummary: A choice.\n{rest}"),
+    )
+    .unwrap();
+    commit(root, "decide: a choice");
+}
+
+fn json(root: &Path, args: &[&str]) -> serde_json::Value {
+    let run = propose(root, &[args, &["--format", "json"]].concat());
+    assert!(run.success(), "{}", run.stderr);
+    let report = run.json();
+    let schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            common::repo_root().join("yidam/sdks/parity/fixtures/reports/report.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut emitted = std::collections::BTreeSet::new();
+    common::paths_of(&report, "", &mut emitted);
+    for path in &emitted {
+        assert!(common::declares(&schema, path), "`{path}` is undeclared");
+    }
+    report
+}
+
+/// The commits a proposal at this HEAD holds, oldest first.
+fn drafts(root: &Path) -> Vec<String> {
+    let range = format!("HEAD..{}", branch(root));
+    git(root, &["log", "--reverse", "--format=%h", &range])
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// Everything a refusal must leave as it was.
+fn state(root: &Path) -> (String, String, String) {
+    (
+        git(root, &["rev-parse", "HEAD"]),
+        git(root, &["status", "--porcelain"]),
+        git(root, &["for-each-ref"]),
+    )
+}
+
+/// The issue's third done-when line, and the reproduction it asked for first: deleting the
+/// branch is not a refusal, and a record is.
+#[test]
+fn a_declined_draft_is_not_drafted_at_a_later_head_and_a_deleted_branch_is() {
+    let dir = two_orphans();
+    let root = dir.path();
+    assert_eq!(drafted(root), [LONELY, OTHER]);
+
+    propose(root, &[]);
+    git(root, &["branch", "-D", &branch(root)]);
+    std::fs::write(root.join("note.md"), "a note\n").unwrap();
+    commit(root, "scaffold: a note");
+    assert_eq!(
+        drafted(root),
+        [LONELY, OTHER],
+        "a deleted branch is no record"
+    );
+
+    decline(
+        root,
+        "0001-lonely-stands",
+        &format!("declines:\n  - node: {LONELY}\n    finding: orphan-in\n"),
+    );
+    for later in ["", "one more\n"] {
+        if !later.is_empty() {
+            std::fs::write(root.join("note.md"), later).unwrap();
+            commit(root, "scaffold: another");
+        }
+        assert_eq!(drafted(root), [OTHER]);
+        let v = json(root, &["--dry-run"]);
+        assert_eq!(
+            v["withheld"],
+            serde_json::json!([{
+                "check": "orphan-in",
+                "node": LONELY,
+                "declined": "finding: orphan-in",
+                "record": ".yidam/decisions/0001-lonely-stands.yml",
+            }])
+        );
+        assert_eq!(v["skipped"], serde_json::json!([]));
+    }
+
+    decline(root, "0002-ask-again", "supersedes: 0001-lonely-stands\n");
+    assert_eq!(drafted(root), [LONELY, OTHER], "superseding brings it back");
+}
+
+fn drafted(root: &Path) -> Vec<String> {
+    json(root, &["--dry-run"])["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["node"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// One decline covers the finding, whichever verb it is drafted under. A refused withdrawal
+/// that came back as a question would be the same thing asked twice.
+#[test]
+fn a_declined_withdrawal_does_not_come_back_as_a_question() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[lint]\nescalate_after = 1\n\n[propose]\nwithdraw_uncited_after = 1\n",
+    )
+    .unwrap();
+    commit(root, "scaffold: withdraw");
+    let v = json(root, &["--dry-run"]);
+    assert_eq!(v["proposals"][0]["verb"], "withdraw", "{v}");
+
+    decline(
+        root,
+        "keep-it",
+        &format!("declines: {{node: {LONELY}, finding: orphan-in}}\n"),
+    );
+    let v = json(root, &["--dry-run"]);
+    assert_eq!(v["proposals"], serde_json::json!([]), "{v}");
+    assert_eq!(v["withheld"].as_array().unwrap().len(), 1, "{v}");
+    let said = propose(root, &["--dry-run"]).stdout;
+    assert!(said.contains("is declined on the record"), "{said}");
+    assert!(said.contains("keep-it.yml"), "{said}");
+}
+
+/// The person who wrote the entry expects it to hold, so one that holds nothing says so.
+#[test]
+fn a_decline_that_matches_nothing_is_reported() {
+    let dir = fixture();
+    let root = dir.path();
+    decline(
+        root,
+        "mistyped",
+        "declines:\n  - {node: concept/lonely.yml, finding: orphan-in}\n  - {node: a.yml}\n",
+    );
+    let v = json(root, &["--dry-run"]);
+    assert_eq!(v["proposals"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["withheld"], serde_json::json!([]));
+    let skipped = v["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 2, "{v}");
+    for row in skipped {
+        assert_eq!(row["check"], "declines");
+        assert_eq!(row["node"], ".yidam/decisions/mistyped.yml");
+    }
+}
+
+/// The issue's first done-when line.
+#[test]
+fn list_shows_what_every_open_proposal_would_change_and_whether_its_base_holds() {
+    let dir = two_orphans();
+    let root = dir.path();
+    assert_eq!(json(root, &["list"])["open"], serde_json::json!([]));
+
+    propose(root, &[]);
+    let first = branch(root);
+    std::fs::write(root.join("note.md"), "a note\n").unwrap();
+    commit(root, "scaffold: a note");
+    propose(root, &[]);
+    let second = branch(root);
+
+    let v = json(root, &["list"]);
+    assert_eq!(v["current"], "main");
+    let open = v["open"].as_array().unwrap();
+    assert_eq!(open.len(), 2, "{v}");
+    for p in open {
+        assert_eq!(p["base_is_ancestor"], true);
+        let drafts = p["drafts"].as_array().unwrap();
+        assert_eq!(drafts.len(), 2, "{p}");
+        for (d, node) in drafts.iter().zip([LONELY, OTHER]) {
+            assert_eq!(d["verb"], "open");
+            assert_eq!(d["check"], "orphan-in");
+            assert_eq!(d["node"], node);
+            assert_eq!(d["paths"], serde_json::json!([node]));
+            assert_eq!(d["taken"], false);
+            assert_eq!(d["declined"], serde_json::Value::Null);
+        }
+    }
+    let said = propose(root, &["list"]).stdout;
+    for shown in [first.as_str(), second.as_str(), "open: lonely", OTHER] {
+        assert!(said.contains(shown), "{shown}: {said}");
+    }
+
+    // The second base is rewritten away. The first is still in the history.
+    git(
+        root,
+        &["commit", "-q", "--amend", "-m", "scaffold: reworded"],
+    );
+    decline(
+        root,
+        "no",
+        &format!("declines: {{node: {OTHER}, finding: orphan-in}}\n"),
+    );
+    let v = json(root, &["list"]);
+    for p in v["open"].as_array().unwrap() {
+        assert_eq!(p["base_is_ancestor"], p["branch"] == first.as_str(), "{p}");
+        assert_eq!(p["drafts"].as_array().unwrap().len(), 2, "{p}");
+        assert_eq!(p["drafts"][1]["declined"], ".yidam/decisions/no.yml");
+    }
+    assert!(propose(root, &["list"]).stdout.contains("does NOT hold"));
+}
+
+/// A branch somebody named by hand is a proposal too, and says nothing about a base.
+#[test]
+fn list_shows_a_branch_that_names_no_base() {
+    let dir = fixture();
+    let root = dir.path();
+    git(root, &["switch", "-q", "-c", "propose/by-hand"]);
+    std::fs::write(root.join("caf\u{e9} one.md"), "x\n").unwrap();
+    commit(root, "a subject with no verb");
+    git(root, &["switch", "-q", "main"]);
+    let v = json(root, &["list"]);
+    let p = &v["open"][0];
+    assert_eq!(p["base"], serde_json::Value::Null);
+    assert_eq!(p["base_is_ancestor"], serde_json::Value::Null);
+    let d = &p["drafts"][0];
+    assert_eq!(d["subject"], "a subject with no verb");
+    assert_eq!(d["verb"], "");
+    assert_eq!(d["check"], serde_json::Value::Null);
+    assert_eq!(d["paths"], serde_json::json!(["caf\u{e9} one.md"]));
+}
+
+/// The issue's second done-when line: a subset, and the gate over it. The gate was red before
+/// on these same findings, so it does not refuse them.
+#[test]
+fn accept_takes_the_named_drafts_and_reports_the_gate() {
+    let dir = two_orphans();
+    let root = dir.path();
+    propose(root, &[]);
+    let from = branch(root);
+    let named = drafts(root);
+    std::fs::write(root.join("README.md"), "unfinished\n").unwrap();
+
+    let run = propose(root, &["accept", &named[1]]);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("still red on 2"), "{}", run.stdout);
+    assert_eq!(git(root, &["diff", "--name-only", "HEAD~1", "HEAD"]), OTHER);
+    assert_eq!(
+        git(root, &["log", "-1", "--format=%ae"]),
+        "propose@yidam",
+        "a taken draft still says who drafted it"
+    );
+    assert_eq!(git(root, &["status", "--porcelain"]), "?? README.md");
+
+    let v = json(root, &["list"]);
+    assert_eq!(v["open"][0]["branch"], from.as_str(), "the branch stands");
+    assert_eq!(v["open"][0]["drafts"][0]["taken"], false);
+    assert_eq!(v["open"][0]["drafts"][1]["taken"], true);
+
+    let before = state(root);
+    let again = propose(root, &["accept", &named[1]]);
+    assert!(!again.success());
+    assert!(
+        again.stderr.contains("already on `main`"),
+        "{}",
+        again.stderr
+    );
+    assert_eq!(state(root), before);
+}
+
+#[test]
+fn accept_says_the_gate_passes_when_it_does() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[lint]\nescalate_after = 1\n\n[propose]\nwithdraw_uncited_after = 1\n",
+    )
+    .unwrap();
+    commit(root, "scaffold: withdraw");
+    propose(root, &[]);
+    let run = propose(root, &["accept", &drafts(root)[0]]);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("The gate passes"), "{}", run.stdout);
+    assert!(!root.join(LONELY).exists());
+}
+
+/// Put one commit on a `propose/` branch by hand, and come back to `main`.
+fn hand_drafted(root: &Path, name: &str, edit: impl FnOnce(&Path)) -> String {
+    let branch = format!("propose/{name}");
+    git(root, &["switch", "-q", "-c", &branch]);
+    edit(root);
+    commit(root, "revise: by hand");
+    let sha = git(root, &["rev-parse", "--short", "HEAD"]);
+    git(root, &["switch", "-q", "main"]);
+    sha
+}
+
+fn append(root: &Path, rel: &str, text: &str) {
+    let path = root.join(rel);
+    let held = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(path, held + text).unwrap();
+}
+
+#[test]
+fn accept_puts_the_branch_back_when_a_draft_brings_a_failure() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(root.join("README.md"), "kept\n").unwrap();
+    commit(root, "scaffold: a readme");
+    let bad = hand_drafted(root, "bad", |root| {
+        append(
+            root,
+            ".yidam/corpus/concept/cited.yml",
+            "  - target: ./gone.yml\n    relationship: refines\n",
+        )
+    });
+    std::fs::write(root.join("README.md"), "an edit in progress\n").unwrap();
+    let before = state(root);
+
+    let run = propose(root, &["accept", &bad]);
+    assert!(!run.success(), "{}", run.stdout);
+    assert!(run.stderr.contains("gone.yml"), "{}", run.stderr);
+    assert!(run.stderr.contains("was put back"), "{}", run.stderr);
+    assert!(
+        !run.stderr.contains("lonely.yml"),
+        "what already failed is not theirs: {}",
+        run.stderr
+    );
+    assert_eq!(state(root), before);
+    assert_eq!(
+        std::fs::read_to_string(root.join("README.md")).unwrap(),
+        "an edit in progress\n"
+    );
+}
+
+/// The orphan was a warning, and this commit is the one that ages it into a failure. Any commit
+/// would have, so it is not the draft's.
+#[test]
+fn accept_does_not_charge_a_draft_with_a_warning_its_commit_escalated() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[lint]\nescalate_after = 2\n",
+    )
+    .unwrap();
+    commit(root, "scaffold: a longer clock");
+    assert!(drafted(root).is_empty(), "nothing gates yet");
+    let good = hand_drafted(root, "good", |root| {
+        append(root, ".yidam/corpus/concept/cited.yml", "# a remark\n")
+    });
+    let run = propose(root, &["accept", &good]);
+    assert!(run.success(), "{}", run.stderr);
+    assert!(run.stdout.contains("still red on 1"), "{}", run.stdout);
+    assert!(run.stdout.contains(LONELY), "{}", run.stdout);
+}
+
+/// Two drafts named, the second conflicts: neither lands, and nothing is left in progress.
+#[test]
+fn accept_aborts_on_a_conflict_and_takes_none_of_the_named_drafts() {
+    let dir = two_orphans();
+    let root = dir.path();
+    std::fs::write(root.join("README.md"), "kept\n").unwrap();
+    commit(root, "scaffold: a readme");
+    propose(root, &[]);
+    let named = drafts(root);
+    append(root, OTHER, "yidam: written by somebody\n");
+    commit(root, "revise: other");
+    std::fs::write(root.join("README.md"), "an edit in progress\n").unwrap();
+    let before = state(root);
+
+    let run = propose(root, &["accept", &named[0], &named[1]]);
+    assert!(!run.success(), "{}", run.stdout);
+    assert!(run.stderr.contains("nothing was taken"), "{}", run.stderr);
+    assert!(
+        run.stderr.contains(&format!("conflicts in {OTHER}")),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(state(root), before);
+    assert!(!root.join(".git/CHERRY_PICK_HEAD").exists());
+    assert!(!root.join(".git/sequencer").exists());
+}
+
+/// Every refusal made before the pick, and that each changes nothing.
+#[test]
+fn accept_refuses_before_it_starts_and_changes_nothing() {
+    let dir = two_orphans();
+    let root = dir.path();
+    propose(root, &[]);
+    let from = branch(root);
+    let named = drafts(root);
+    let elector = hand_drafted(root, "elector/ada/budget/abc", |root| {
+        std::fs::write(root.join("position.md"), "a position\n").unwrap()
+    });
+    let refused = |args: &[&str], says: &str| {
+        let before = state(root);
+        let run = propose(root, &[&["accept"], args].concat());
+        assert!(!run.success(), "{args:?}: {}", run.stdout);
+        assert!(run.stderr.contains(says), "{args:?}: {}", run.stderr);
+        assert!(
+            run.stderr.contains("Nothing was changed"),
+            "{args:?}: {}",
+            run.stderr
+        );
+        assert_eq!(state(root), before, "{args:?}");
+    };
+    refused(&[&from], "is not a draft on any open proposal");
+    refused(&["main"], "is not a draft on any open proposal");
+    refused(
+        &[&named[0], &git(root, &["rev-parse", "HEAD"])],
+        "is not a draft on any open proposal",
+    );
+    refused(&[&elector], "an elector's position");
+
+    append(root, LONELY, "# an edit\n");
+    refused(&[&named[1]], "uncommitted changes");
+    git(root, &["checkout", "-q", "--", "."]);
+
+    std::fs::write(root.join("staged.md"), "x\n").unwrap();
+    git(root, &["add", "staged.md"]);
+    refused(&[&named[1]], "staged.md");
+    git(root, &["rm", "-q", "-f", "staged.md"]);
+
+    let head = git(root, &["rev-parse", "HEAD"]);
+    std::fs::write(root.join(".git/MERGE_HEAD"), format!("{head}\n")).unwrap();
+    refused(&[&named[1]], "MERGE_HEAD exists");
+    std::fs::remove_file(root.join(".git/MERGE_HEAD")).unwrap();
+
+    git(root, &["checkout", "-q", "--detach"]);
+    refused(&[&named[1]], "HEAD is detached");
+}

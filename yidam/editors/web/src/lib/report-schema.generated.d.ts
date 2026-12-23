@@ -231,19 +231,74 @@ export interface YidamReportEnvelope {
    */
   revise_class_after?: number | null;
   /**
-   * `propose` only. Class changes a decision record declined under `declines:`, so nothing was drafted for them. A decline stands until another record supersedes the one named here (RFC-0096).
+   * `propose list` only. The branch the proposals were read against. Null on a detached HEAD.
+   */
+  current?: string | null;
+  /**
+   * `propose list` only. Every `propose/*` branch, whoever wrote it, in branch order.
+   */
+  open?: {
+    branch: string;
+    /**
+     * The commit the proposal was drafted from, read off the branch's name. Null where the name does not end in one.
+     */
+    base: string | null;
+    /**
+     * Whether the current branch still holds `base`. False means the history was rewritten under the proposal, or the proposal is for another branch. Null where there is no `base`.
+     */
+    base_is_ancestor: boolean | null;
+    /**
+     * Oldest first, which is the order they build on one another.
+     */
+    drafts: {
+      /**
+       * Short sha, which `propose accept` takes.
+       */
+      commit: string;
+      /**
+       * The commit subject up to its colon. Empty where it has none.
+       */
+      verb: string;
+      /**
+       * The rest of the commit subject.
+       */
+      subject: string;
+      /**
+       * The check its `Finding:` trailer names. Null on a commit that carries none.
+       */
+      check: string | null;
+      /**
+       * The node its `Finding:` trailer names. Null with `check`.
+       */
+      node: string | null;
+      /**
+       * Every path the commit changes.
+       */
+      paths: string[];
+      /**
+       * Whether the current branch already holds this change, under this sha or another.
+       */
+      taken: boolean;
+      /**
+       * The decision record that declined this finding on this node, by repo-relative path. A class change is not matched here, because its trailer does not say which declaration it adds.
+       */
+      declined: string | null;
+    }[];
+  }[];
+  /**
+   * `propose` only. Drafts a decision record declined under `declines:`, so nothing was drafted for them. A decline stands until another record supersedes the one named here (RFC-0020, RFC-0096).
    */
   withheld?: {
     /**
-     * The `fit` row the change would have been drafted from.
+     * The lint check whose finding the draft would have carried, or the `fit` row a class change would have been drafted from.
      */
     check: string;
     /**
-     * Repo-relative path of the class file.
+     * Repo-relative path of the node the finding is on, or of the class file.
      */
     node: string;
     /**
-     * What was declined, as the record spells it: `edge: <relationship>`, `values: <property>` or `edge_policy: characteristic`.
+     * What was declined, as the record spells it: `finding: <check>`, `edge: <relationship>`, `values: <property>` or `edge_policy: characteristic`.
      */
     declined: string;
     /**

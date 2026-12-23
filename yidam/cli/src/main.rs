@@ -538,8 +538,8 @@ enum Command {
     /// already show it lacks (RFC-0096).
     ///
     /// Nothing merges itself and nothing synthesizes: no node is linked, no claim is
-    /// re-tagged, and no node is authored. Writes git objects and one ref — the working
-    /// tree, the index and HEAD are untouched, so it is safe to run mid-edit. `.yidam/`
+    /// re-tagged, and no node is authored. Drafting writes git objects and one ref, and the
+    /// working tree, index and HEAD are untouched, so it is safe to run mid-edit. `.yidam/`
     /// must be committed, because the findings are read from the working tree and the
     /// commits are built on HEAD.
     ///

@@ -1,4 +1,4 @@
-//! The edit and the declines, over text. The dialogue they serve is `tests/suite`'s
+//! The edit, over text. The dialogue they serve is `tests/suite`'s
 //! `ontology_dialogue`.
 
 use super::*;
@@ -160,55 +160,4 @@ fn a_shape_the_edit_cannot_reach_is_refused() {
         ),
         None
     );
-}
-
-fn record(name: &str, yaml: &str) -> DecisionRecord {
-    let rel = format!(".yidam/decisions/{name}.yml");
-    DecisionRecord {
-        path: rel.clone().into(),
-        rel,
-        decision: yidam_core::yaml::from_str(yaml).unwrap(),
-        malformed: None,
-    }
-}
-
-#[test]
-fn a_decline_is_read_alone_or_in_a_list_and_holds_until_superseded() {
-    let mut skipped = Vec::new();
-    let one = record("one", "id: first\ndeclines: {class: well, edge: near}\n");
-    let many = record(
-        "many",
-        "declines:\n  - {class: well, values: status}\n  - {class: site, edge_policy: characteristic}\n",
-    );
-    let read = Declines::read(&[one, many], &mut skipped);
-    assert_eq!(
-        read.of("well", "edge", "near"),
-        Some(".yidam/decisions/one.yml")
-    );
-    assert!(read.of("well", "values", "status").is_some());
-    assert!(read.of("site", "edge_policy", "characteristic").is_some());
-    assert_eq!(read.of("site", "edge", "near"), None);
-    assert!(skipped.is_empty());
-
-    for by in ["first", "one"] {
-        let one = record("one", "id: first\ndeclines: {class: well, edge: near}\n");
-        let later = record("later", &format!("supersedes: {by}\n"));
-        let read = Declines::read(&[one, later], &mut skipped);
-        assert_eq!(read.of("well", "edge", "near"), None, "{by}");
-    }
-}
-
-#[test]
-fn an_entry_that_names_no_candidate_is_reported() {
-    let mut skipped = Vec::new();
-    for yaml in [
-        "declines: near\n",
-        "declines: [{class: well}]\n",
-        "declines: [{edge: near}]\n",
-    ] {
-        Declines::read(&[record("r", yaml)], &mut skipped);
-    }
-    assert_eq!(skipped.len(), 3);
-    Declines::read(&[record("r", "declines:\n")], &mut skipped);
-    assert_eq!(skipped.len(), 3);
 }

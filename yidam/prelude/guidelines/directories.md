@@ -513,8 +513,8 @@ sangha for subsequent choices. Decision files are permanent records — they are
 a decision is superseded; the new one names the prior one by `id` in `supersedes:`.
 
 A record of reading the ontology is marked `reviews: ontology`, whether or not a class changed.
-A class change put to a person and refused is named under `declines:`, as `class:` with `edge:`,
-`values:` or `edge_policy:`, and `yidam propose` does not draft it again.
+A draft a person refused is named under `declines:`, as `node:` with `finding:`, or `class:` with
+`edge:`, `values:` or `edge_policy:`, and `yidam propose` does not draft it again.
 
 ---
 

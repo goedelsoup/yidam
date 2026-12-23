@@ -581,6 +581,8 @@ const LIVE: &[(&str, &[&str])] = &[
     ("cycle", &["cycle"]),
     ("regen", &["regen", "--check"]),
     ("propose", &["propose", "--dry-run"]),
+    // A child of a group that carries `--format` itself, so the population does not ask for it.
+    ("propose-list", &["propose", "list"]),
     // Not a golden, and for `redact_first_commit`'s reason rather than the calendar's: every
     // `register` evidence line carries a short sha, so a golden would put a screen of
     // unreadable hex in front of whoever next extends `stage.toml` — and any sha matches any
@@ -2618,9 +2620,14 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "withheld[]",
-        "`propose` withholds a class change only where a decision record declines it, and this \
-         fixture has no config to draft one under. `ontology_dialogue.rs` declines one and \
-         holds every emitted path to this schema (RFC-0096)",
+        "`propose` withholds a draft only where a decision record declines it, and this \
+         fixture declines none. `ontology_dialogue.rs` declines a class change, `propose.rs` a \
+         finding, and each holds every emitted path to this schema (RFC-0020, RFC-0096)",
+    ),
+    (
+        "open[]",
+        "`propose list` lists `propose/*` branches, and this fixture has none. `propose.rs` \
+         lists several and holds every emitted path to this schema (#2537)",
     ),
     (
         "stale_dependencies[]",

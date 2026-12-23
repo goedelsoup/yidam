@@ -118,8 +118,8 @@ function Proposals({ report, dryRun }) {
       {report.withheld?.length > 0 && (
         <details>
           <summary>
-            {report.withheld.length} class {report.withheld.length === 1 ? 'change' : 'changes'}{' '}
-            declined on the record
+            {report.withheld.length} {report.withheld.length === 1 ? 'draft' : 'drafts'} declined
+            on the record
           </summary>
           <ul className="proposals skipped">
             {report.withheld.map((w, index) => (

@@ -1115,17 +1115,60 @@ argument for why the surface is this small.
 `edge_policy: exhaustive` is never drafted. A set is skipped, with the reason, while an instance
 holds a value outside it. No instance is changed.
 
-**A person who declines one writes it down, and it is not drafted again.** The decision record
-names it under `declines:`, and `propose` lists it as withheld beside that record:
+### Reviewing what `propose` drafted
+
+`yidam propose list` shows every open `propose/*` branch, whoever wrote it. Each draft is listed
+with its commit, its verb and the files it changes. It says whether the current branch still holds
+the commit the proposal was drafted from. It marks a draft the branch already holds, and one a
+decision record declined.
+
+`yidam propose accept` takes the drafts you name onto the current branch and runs the gate over
+the result:
+
+```sh
+yidam propose list
+yidam propose accept 57f3909 a1b2c3d
+```
+
+**Either every draft you name lands, or the branch stays where it was.** A non-zero exit always
+means the second. Nothing is pushed, and the proposal branch is not touched.
+
+| What it meets | What it does |
+|---|---|
+| `.yidam/` is uncommitted, or something is staged | Refuses. The gate would judge those edits too |
+| An unstaged edit elsewhere | Leaves it alone. If a draft changes that file, nothing is taken |
+| A conflict | Aborts, and names the files. It also names an earlier draft on the same file that you left out |
+| A finding the drafts bring to the gate | Puts the branch back, and prints the finding |
+| A gate that was already red | Takes the drafts, and lists what still fails |
+
+The last row is deliberate. An `open:` draft records a failing finding and does not fix it.
+
+A seat's position on `propose/elector/*` is refused here. It belongs on that seat's `ma/` branch.
+
+#### Refusing a draft
+
+**Deleting the branch refuses nothing for long.** The same draft comes back at the next `HEAD`.
+To refuse it for good, name it under `declines:` in a decision record and commit that:
 
 ```yaml
+id: low-flow-stands-alone
+summary: Nothing cites low-flow yet, and it stays.
 declines:
+  - node: .yidam/corpus/concept/low-flow.yml
+    finding: orphan-in
   - class: well
     edge: near        # or `values: <property>`, or `edge_policy: characteristic`
 ```
 
-It stands until another record names this one in `supersedes:`.
-[RFC-0096](rfcs/0096-the-ontology-is-revised-in-a-dialogue.md) has the argument.
+A finding's draft is named by its node and its check. The commit's `Finding:` trailer holds both.
+One entry covers every verb, so a declined withdrawal does not come back as a question.
+A class change is named by its class.
+
+`propose` lists each one as withheld, beside the record that declined it. The finding still fails
+the gate. A `node:` entry that held nothing back is reported too, since its path may be mistyped.
+A decline stands until another record names this one in `supersedes:`.
+[RFC-0020](rfcs/0020-proposal-surface.md#what-a-reviewer-does) has the argument, and
+[RFC-0096](rfcs/0096-the-ontology-is-revised-in-a-dialogue.md) has it for class changes.
 
 ### `gather` cites its peers and merges nothing
 

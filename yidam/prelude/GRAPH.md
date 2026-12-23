@@ -782,7 +782,9 @@ What it may never do follows from the same rule: **no `establish`** (authoring a
 `resolve`**. Linking two nodes asserts a relationship; retagging asserts a standing; splitting
 asserts two nodes and a partition of claims. None of those is in any finding.
 
-**Nothing merges itself.** The branch is reviewed as commits and rejected by deleting it. See
+**Nothing merges itself.** `yidam propose list` shows every open draft, and `yidam propose accept`
+takes the ones a person names. Deleting the branch rejects the rest, but the next `HEAD` drafts
+them again unless a decision record names them under `declines:`. See
 [RFC-0020](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0020-proposal-surface.md)
 for the argument. [why](GRAPH.evidence.md#a-tool-writes-four-verbs)
 
