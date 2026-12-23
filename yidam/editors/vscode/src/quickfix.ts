@@ -53,6 +53,15 @@ export interface Asked {
 export type ReadLinted = (file: string) => Promise<string | null>
 
 /**
+ * How far a file's change time can lag `Date.now()`, in milliseconds.
+ *
+ * Linux stamps files from a clock that moves once a tick, which is 10 ms at the slowest. A file
+ * written just after the lint began can so carry a time from just before it. Twice a tick, and
+ * far less than the debounce between a save and its lint.
+ */
+export const CLOCK_LAG = 20
+
+/**
  * Read files as a lint started at `since` read them.
  *
  * The report names a range and not the text in it, so the text has to be read again, and a
@@ -71,7 +80,7 @@ export function diskAt(root: string, since: number): ReadLinted {
         return null
       }
       const bytes = await fs.readFile(real)
-      if ((await fs.stat(real)).ctimeMs >= since) return null
+      if ((await fs.stat(real)).ctimeMs >= since - CLOCK_LAG) return null
       return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
     } catch {
       return null

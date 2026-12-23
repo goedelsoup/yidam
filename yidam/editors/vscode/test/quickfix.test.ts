@@ -13,7 +13,7 @@ import * as path from 'node:path'
 import { test } from 'node:test'
 
 import { fromLint, type Finding } from '../src/diagnostics.ts'
-import { columnOf, diskAt, quickFixes, withEdits, type QuickFix } from '../src/quickfix.ts'
+import { CLOCK_LAG, columnOf, diskAt, quickFixes, withEdits, type QuickFix } from '../src/quickfix.ts'
 import { runReports } from '../src/report-run.ts'
 import type { LintReport, ReportedFix } from '../src/reports.ts'
 import { spawn, type Spawn } from '../src/runner.ts'
@@ -241,7 +241,9 @@ test('a file written since the lint began is not taken for what lint read', asyn
   // An old mtime, which is what a file moved into place keeps.
   fs.utimesSync(path.join(root, 'a.md'), 1, 1)
   const { ctimeMs } = fs.statSync(path.join(root, 'a.md'))
-  assert.equal(await diskAt(root, ctimeMs + 1)('a.md'), 'text\n')
+  assert.equal(await diskAt(root, ctimeMs + CLOCK_LAG + 1)('a.md'), 'text\n')
+  // Within a clock tick of the start, which side it fell on cannot be told.
+  assert.equal(await diskAt(root, ctimeMs + 10)('a.md'), null)
   assert.equal(await diskAt(root, ctimeMs)('a.md'), null)
 })
 
@@ -259,6 +261,9 @@ test('a file that is missing, not UTF-8, or outside the repository is not read',
   }
   assert.equal(await read('..ours.md'), 'text\n')
 })
+
+/** Long enough that a file just written is plainly older than a lint started now. */
+const settled = () => new Promise((r) => setTimeout(r, CLOCK_LAG * 5))
 
 // ── the report ───────────────────────────────────────────────────────────────
 
@@ -306,8 +311,7 @@ test('a report run places the edits, and drops them where the file changed under
   const file = path.join(root, 'a.md')
   const text = 'one old\n'
   fs.writeFileSync(file, text)
-  // A file's change time is from a coarser clock than `Date.now` on some systems.
-  await new Promise((r) => setTimeout(r, 50))
+  await settled()
   const report = JSON.stringify(
     lintReport({ fix: [reported('a.md', text, 1, 'old', 'new')] }),
   )
@@ -355,7 +359,7 @@ test('a quick fix leaves what `yidam lint --fix` leaves', async (t) => {
     put('.yidam/notes/target.md', PASSAGE)
     put('yidam/𝒜.md', 'A tool.\n')
     put(file, text)
-    await new Promise((r) => setTimeout(r, 50))
+    await settled()
 
     const out = await runReports(bin, root, { showBaselined: true }, spawn)
     assert.ok(out.ok)
