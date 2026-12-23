@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::common::git::{git, git_at, FIXTURE_DATE};
 use crate::common::{run, Run};
 use crate::intersect::{
-    commit_rules_again, judged, pinned_world, repin, world, write, READS_FIRST,
+    commit_rules_again, judged, pinned_world, reads, repin, world, write, READS_FIRST,
 };
 
 fn commit(dir: &Path, subject: &str) {
@@ -1075,6 +1075,60 @@ fn each_reason_says_why_a_side_has_no_verdict() {
         .map(|g| g["term"].as_str().unwrap_or("-"))
         .collect();
     assert!(opened.contains(&"rests-on"), "{report:#}");
+}
+
+/// A binding that stops binding a property a norm lists leaves that norm `partial` at `head`,
+/// and its nodes `not-selected`. A norm that lists nothing is still judged (#2511).
+#[test]
+fn unbinding_a_listed_property_leaves_the_norm_partial_and_its_nodes_unasked() {
+    let (tmp, root) = judged_diff_world();
+    let rules = tmp.path().join("rules");
+    reads(&rules, "claims", "[certainty]");
+    judged(&rules, "unlisted", "claim", "judged.rego", SOURCED);
+    // `judged` writes the role again, without the key.
+    let role = rules.join(".yidam/roles/evidence/role.toml");
+    let text = std::fs::read_to_string(&role).unwrap();
+    std::fs::write(
+        &role,
+        text.replace(
+            "judges = \"judges\"\n",
+            "judges = \"judges\"\nreads = \"reads\"\n",
+        ),
+    )
+    .unwrap();
+    let sha = commit_rules_again(&rules, "feat: claims lists what it reads");
+    repin(&root, &sha);
+    commit(&root, "chore: repin");
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    let bound = "[layers.properties.claim.filing]\ncertainty = \"status\"\n";
+    assert!(text.contains(bound), "{text}");
+    std::fs::write(&binding, text.replace(bound, "")).unwrap();
+    commit(&root, "fix: the binding reads no certainty");
+
+    let report = diff_json(&root, "HEAD~1..HEAD");
+    let claims = norm(&report, "norm/claims");
+    assert_eq!(claims["alignment"]["from"], "aligned", "{report:#}");
+    assert_eq!(claims["alignment"]["to"], "partial", "{report:#}");
+    assert_eq!(
+        verdict_rows(&report, "norm/claims"),
+        [
+            "filing/brief: violated -> null (not-selected)",
+            "filing/motion: satisfied -> null (not-selected)"
+        ],
+        "{report:#}"
+    );
+    let unlisted = norm(&report, "norm/unlisted");
+    assert!(unlisted.get("alignment").is_none(), "{report:#}");
+    assert_eq!(unlisted["unchanged"], 2, "{report:#}");
+    let opened = report["gaps"]["opened"].as_array().unwrap();
+    let gap = opened
+        .iter()
+        .find(|g| g["kind"] == "unbound-term")
+        .unwrap_or_else(|| panic!("{report:#}"));
+    let named = gap["norms"].as_array().unwrap();
+    assert!(named.contains(&"norm/claims".into()), "{gap:#}");
+    assert!(!named.contains(&"norm/unlisted".into()), "{gap:#}");
 }
 
 /// The pure rename: one node moved with `yidam rename`, and one bound class renamed with

@@ -2445,6 +2445,209 @@ fn the_report_records_the_hash_of_every_rule_file() {
     }
 }
 
+// ── what a rule reads (#2511) ────────────────────────────────────────────────
+
+/// The norm `name` lists `list` as what its rule reads, under a role that names the property.
+pub(crate) fn reads(rules: &Path, name: &str, list: &str) {
+    let role = rules.join(".yidam/roles/evidence/role.toml");
+    let text = std::fs::read_to_string(&role).unwrap();
+    if !text.contains("reads = \"reads\"") {
+        let declared = "selects = \"selects\"\nreads = \"reads\"\n";
+        std::fs::write(&role, text.replace("selects = \"selects\"\n", declared)).unwrap();
+    }
+    let node = rules.join(format!(".yidam/corpus/norm/{name}.yml"));
+    let text = std::fs::read_to_string(&node).unwrap();
+    std::fs::write(&node, format!("{text}  reads: {list}\n")).unwrap();
+}
+
+/// Bind `memo` as a second kind of claim, with no property bound for it.
+fn memos_are_claims(root: &Path) {
+    write(
+        root,
+        ".yidam/corpus/memo.ont.yml",
+        "class: memo\nlabel: Memo\ndescription: A memo.\nedges:\n  - relationship: cites\n    target: exhibit\n    direction: out\nedge_policy: exhaustive\n",
+    );
+    bind(
+        root,
+        &BINDING.replace("claim = [\"filing\"]", "claim = [\"filing\", \"memo\"]"),
+    );
+}
+
+/// The gap for `claim.certainty` on `class`.
+fn certainty_gap<'a>(report: &'a Value, class: &str) -> &'a Value {
+    report["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| {
+            g["kind"] == "unbound-term"
+                && g["term"] == "claim.certainty"
+                && g["subject_class"] == class
+        })
+        .unwrap_or_else(|| panic!("no gap for {class}: {report:#}"))
+}
+
+#[test]
+fn a_class_that_leaves_a_listed_property_unbound_is_not_judged() {
+    let tmp = judged_world();
+    let (root, rules) = (tmp.path().join("host"), tmp.path().join("rules"));
+    memos_are_claims(&root);
+
+    // The control: with no list the memo is handed to the rule without its certainty.
+    let before = run_json(&root);
+    let row = norm_row(&before, "norm/claims");
+    assert_eq!(row["alignment"], "aligned", "{before:#}");
+    assert!(verdicts(&before, "norm/claims")
+        .unwrap()
+        .contains(&("memo/note".into(), "undetermined".into())));
+    let named = |r: &Value| certainty_gap(r, "memo")["norms"].clone();
+    assert_eq!(
+        named(&before),
+        serde_json::json!(["norm/disputed", "norm/settled"])
+    );
+
+    // One name and a list of one say the same thing.
+    let mut runs = Vec::new();
+    let node = rules.join(".yidam/corpus/norm/claims.yml");
+    let unlisted = std::fs::read_to_string(&node).unwrap();
+    for list in ["[certainty]", "certainty"] {
+        std::fs::write(&node, &unlisted).unwrap();
+        reads(&rules, "claims", list);
+        let report = run_json(&root);
+        let row = norm_row(&report, "norm/claims");
+        assert_eq!(row["alignment"], "partial", "{report:#}");
+        assert_eq!(row["unasked"], serde_json::json!(["memo"]));
+        assert_eq!(
+            verdicts(&report, "norm/claims"),
+            Some(pairs(&[
+                ("filing/appeal", "violated"),
+                ("filing/brief", "undetermined"),
+                ("filing/motion", "satisfied"),
+            ])),
+            "{report:#}"
+        );
+        assert_eq!(
+            named(&report),
+            serde_json::json!(["norm/claims", "norm/disputed", "norm/settled"])
+        );
+        runs.push(row.clone());
+    }
+    assert_eq!(runs[0], runs[1]);
+}
+
+/// A binding that leaves the property unbound for every class asks the norm of nothing.
+#[test]
+fn a_listed_property_no_class_binds_leaves_the_norm_partial_and_empty() {
+    let tmp = judged_world();
+    let root = tmp.path().join("host");
+    reads(&tmp.path().join("rules"), "claims", "[certainty]");
+    bind(
+        &root,
+        &BINDING.replace(
+            "[layers.properties.claim.filing]\ncertainty = \"status\"\n\n",
+            "",
+        ),
+    );
+    let report = run_json(&root);
+    let row = norm_row(&report, "norm/claims");
+    assert_eq!(row["alignment"], "partial", "{report:#}");
+    assert_eq!(row["unasked"], serde_json::json!(["filing"]));
+    assert_eq!(row["applies_to"], serde_json::json!([]));
+    assert!(report["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|g| g["kind"] == "empty-norm" && g["norms"] == serde_json::json!(["norm/claims"])));
+}
+
+/// A name the role does not declare on the class the norm selects is refused as the same
+/// mistake in a `selects` is: a failure in `check` of the role and in `run` of a binding.
+#[test]
+fn a_listed_property_the_role_does_not_declare_is_a_failure() {
+    for (selects, list, class) in [
+        ("claim", "[certainty, colour]", "claim"),
+        // Declared on `claim`, and the norm selects a `source`.
+        ("claim -rests-on-> source", "[certainty]", "source"),
+    ] {
+        let tmp = judged_world();
+        let rules = tmp.path().join("rules");
+        judged(&rules, "claims", selects, "certainty.rego", CERTAINTY);
+        reads(&rules, "claims", list);
+        let checked = intersect(&rules, &["check", "--format", "json"])
+            .failed()
+            .json();
+        let ran = intersect(
+            &tmp.path().join("host"),
+            &["run", "evidence", "--format", "json"],
+        )
+        .failed()
+        .json();
+        for failures in [&checked["roles"][0]["failures"], &ran["failures"]] {
+            let failures = failures.as_array().unwrap();
+            assert_eq!(failures.len(), 1, "{failures:#?}");
+            assert_eq!(failures[0]["norm"], "norm/claims");
+            assert_eq!(failures[0]["code"], "undeclared-property");
+            let said = failures[0]["message"].as_str().unwrap();
+            assert!(said.contains(&format!("on `{class}`")), "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_list_that_cannot_be_read_or_has_no_rule_is_a_load_error() {
+    for (name, list, needle) in [
+        ("claims", "3", "not a property's name or a list of them"),
+        ("claims", "[certainty, 3]", "not a property's name"),
+        ("claims", "{certainty: true}", "not a property's name"),
+        ("settled", "[certainty]", "names no rule"),
+    ] {
+        let tmp = judged_world();
+        reads(&tmp.path().join("rules"), name, list);
+        let out = intersect(&tmp.path().join("host"), &["run", "evidence"]);
+        out.failed();
+        assert!(
+            out.stderr.contains(needle) && out.stderr.contains(&format!("norm/{name}")),
+            "{list}: {}",
+            out.stderr
+        );
+    }
+}
+
+/// A measure is held to the same list, in every build: what it is asked of does not depend on
+/// whether this binary can run it.
+#[test]
+fn a_class_that_leaves_a_listed_property_unbound_is_not_measured() {
+    let tmp = measured_world();
+    let root = tmp.path().join("host");
+    memos_are_claims(&root);
+    let before = run_json(&root);
+    let applies = |r: &Value| norm_row(r, "norm/claims")["applies_to"].clone();
+    assert_eq!(
+        applies(&before),
+        serde_json::json!(["filing/brief", "filing/motion", "memo/note"])
+    );
+    reads(&tmp.path().join("rules"), "claims", "[certainty]");
+    let report = run_json(&root);
+    let row = norm_row(&report, "norm/claims");
+    assert_eq!(row["alignment"], "partial", "{report:#}");
+    assert_eq!(row["unasked"], serde_json::json!(["memo"]));
+    assert_eq!(
+        applies(&report),
+        serde_json::json!(["filing/brief", "filing/motion"])
+    );
+    #[cfg(feature = "calculators-gluon")]
+    {
+        let nodes: Vec<&str> = row["quantities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|q| q["node"].as_str().unwrap())
+            .collect();
+        assert_eq!(nodes, ["filing/brief", "filing/motion"], "{report:#}");
+        assert_eq!(row["summary"][0]["value"], 2, "{report:#}");
+    }
+}
+
 // ── measures (RFC-0079 Phase 4) ──────────────────────────────────────────────
 
 /// For each selected claim, how many sources it rests on; and how many claims there were.

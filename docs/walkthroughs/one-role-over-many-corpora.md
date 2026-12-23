@@ -29,6 +29,7 @@ description = "A submission to a reviewed venue, and who reviewed it."
 class = "standard"
 selects = "selects"
 judges = "judges"
+reads = "reads"
 
 [classes.paper]
 description = "Something submitted for review."
@@ -58,7 +59,18 @@ properties:
 
 The second, `standard/decision-recorded`, selects every `paper` and is judged by a Rego
 module beside the role. A paper with a `decision` is `satisfied`, and one without is
-`violated`:
+`violated`. The standard lists what the module reads of a paper under `reads`:
+
+```yaml
+# review-standards/.yidam/corpus/standard/decision-recorded.yml
+class: standard
+label: decision-recorded
+description: decision-recorded
+properties:
+  selects: 'paper'
+  judges: recorded.rego
+  reads: [decision]
+```
 
 ```rego
 # review-standards/.yidam/roles/submission/recorded.rego
@@ -188,15 +200,15 @@ reviewing: template `.` role `submission` (local)
   seat `ridgeline` (`ridgeline-2026`) (unpinned)  read
   seat `tidewater` (`tidewater-2026`) (unpinned)  read
 
-  norm                        harbor                        ridgeline                     tidewater
-  standard/decision-recorded  3 of 4 satisfied, 1 violated  2 of 3 satisfied, 1 violated  2 of 3 satisfied, 1 violated
-  standard/under-reviewed     applies to 2                  applies to 2                  not asked
+  norm                        harbor                        ridgeline                                            tidewater
+  standard/decision-recorded  3 of 4 satisfied, 1 violated  2 of 2 satisfied, partial (unasked: position-paper)  2 of 3 satisfied, 1 violated
+  standard/under-reviewed     applies to 2                  applies to 2                                         not asked
 
   harbor:
     missing-property  paper.decision  on submission  at submission/h-103  (standard/decision-recorded, standard/under-reviewed)
 
   ridgeline:
-    unbound-term  paper.decision  on position-paper
+    unbound-term  paper.decision  on position-paper  (standard/decision-recorded)
 
   tidewater:
     unbound-term  reviewer
@@ -222,6 +234,12 @@ count, the ids it counted in the venue's own vocabulary: `submission/h-102` and
 ridgeline. Ridgeline's link is written the other way round, and the count is still of
 referees per paper, because the seat said `reversed`.
 
+**Partial is not violated.** Ridgeline's seat binds `decision` for `main-track-paper` and not
+for `position-paper`. The rule could not tell a position paper whose verdict is unbound from
+one that has none. So `position-paper` is `unasked`, and `p-2` is neither counted nor judged.
+The gap `unbound-term paper.decision on position-paper` names the standard it cost. The fix is
+one more table in the collation, `[seats.properties.paper.position-paper]`.
+
 **The gaps are per venue.** Harbor's `h-103` has no outcome, so it is a `missing-property`, listed
 under both standards that select it. The seat binds `decision`, and the node has none. Tidewater's `t-33`
 is the same. These are true things about the venues, and none of them stops the run.
@@ -237,15 +255,15 @@ reviewing: template `.` role `submission` (local)
   seat `ridgeline` (`ridgeline-2026`) (unpinned)  read
   seat `tidewater` (`tidewater-2026`) (unpinned)  read
 
-  norm                        harbor                        ridgeline                     tidewater
-  standard/decision-recorded  3 of 4 satisfied, 1 violated  2 of 3 satisfied, 1 violated  2 of 3 satisfied, 1 violated
-  standard/under-reviewed     applies to 2                  applies to 2                  not asked
+  norm                        harbor                        ridgeline                                            tidewater
+  standard/decision-recorded  3 of 4 satisfied, 1 violated  2 of 2 satisfied, partial (unasked: position-paper)  2 of 3 satisfied, 1 violated
+  standard/under-reviewed     applies to 2                  applies to 2                                         not asked
 
   harbor:
     missing-property  paper.decision  on submission  at submission/h-103  (standard/decision-recorded, standard/under-reviewed)
 
   ridgeline:
-    unbound-term  paper.decision  on position-paper
+    unbound-term  paper.decision  on position-paper  (standard/decision-recorded)
 
   tidewater:
     unbound-term  reviewer
@@ -263,16 +281,14 @@ withheld from both, with its column still printed.
 
 ## What the table does not say
 
-**Ridgeline's violation is the office's.** `standard/decision-recorded` reads `2 of 3
-satisfied, 1 violated` for ridgeline. The violated paper is `p-2`, and `p-2` has a verdict,
-`accepted`. The seat binds `decision` for `main-track-paper` and not for `position-paper`, so
-the rule was handed `p-2` with no decision and judged it. The gap that explains it,
-`unbound-term paper.decision on position-paper`, is printed, but it names no standard. A
-standard's `selects` is translated, so the report knows which terms it needs. A `judges`
-module is not, so the report cannot tell which properties the module reads. The cell is
-`aligned`, not `partial`. The fix is one line in the collation,
-`[seats.properties.paper.position-paper]`, and the lesson is to read the gaps beside the
-verdicts, not after them.
+**A list that is missing is not noticed.** Ridgeline's cell is `partial` because
+`standard/decision-recorded` lists `decision`. Leave the `reads` line out, and the cell is
+`2 of 3 satisfied, 1 violated` and `aligned`. The violated paper is then `p-2`, which has a
+verdict, `accepted`. The rule was handed `p-2` with no decision and judged it. The report
+translates a `selects`, so it knows which terms that needs. It does not read a module, so it
+cannot tell that a list is missing or leaves a property out. The gap
+`unbound-term paper.decision on position-paper` is still printed, and it names no standard. A
+gap with no standard beside it is worth reading against the modules.
 
 **The columns do not measure the same thing.** Ridgeline counted two classes as papers, and
 harbor one. That is in the maps, which the office commits, and nowhere in the table.
@@ -302,8 +318,8 @@ notice a missing one.
 - **A pinned seat.** All three venues are live paths, so every seat reports `unpinned`.
 - **A seat that cannot be read.** The suite plants one, a venue that is not installed, and
   checks that the other columns are unchanged by it.
-- **A `partial` cell.** Neither standard puts a predicate on `decision`. A `selects` such as
-  `paper[decision = "accept"]` would be `partial` at ridgeline, with `position-paper` named
-  as unasked. The suite holds that case too.
+- **A predicate that makes a cell `partial`.** Neither standard puts one on `decision`. A
+  `selects` such as `paper[decision = "accept"]` would be `partial` at ridgeline as
+  `standard/decision-recorded` is, with `position-paper` unasked. The suite holds that case too.
 - **A landed collation, or a collation as a cluster step.** Every command here reads and
   writes nothing.

@@ -139,6 +139,7 @@ class = "standard"
 selects = "selects"
 judges = "judges"
 measures = "measures"
+reads = "reads"
 
 [classes.paper]
 description = "Something submitted for review."
@@ -158,7 +159,8 @@ description = "The reviewer reviewed the paper."
 It carries two norms. `standard/under-reviewed` has a `selects` and no rule. Its `selects` is
 `paper[#reviewed_by<3]`, so the nodes it applies to are the answer to the office's question.
 `standard/decision-recorded` selects every `paper`, and its `judges` module says a paper with
-a `decision` is `satisfied`.
+a `decision` is `satisfied`. It lists `decision` under `reads`, as what its module reads of a
+paper (RFC-0079 §4).
 
 ### 1. The collation file
 
@@ -312,7 +314,10 @@ apply to a seat exactly as they apply to a layer, and each gap names its seat:
 - `standard/under-reviewed` names `reviewed_by`, so for `tidewater` it is an
   `unaligned-norm`. It is not evaluated there.
 - `ridgeline` binds `decision` for one of its two paper classes, so `paper.decision` is an
-  `unbound-term` for `position-paper`, and `standard/decision-recorded` is `partial` there.
+  `unbound-term` for `position-paper`. `standard/decision-recorded` lists `decision` under
+  `reads`, so it is `partial` there, the gap names it, and no position paper is judged. Without
+  the list it would be `aligned`, and each position paper would be judged as one with no
+  decision (RFC-0079 §4, #2511).
 
 None of these fails the run. A gap is the report working.
 
@@ -371,7 +376,7 @@ For the example, with four of the ten seats shown and `summit` not installed:
 | Norm | `harbor` | `ridgeline` | `tidewater` | `summit` |
 |---|---|---|---|---|
 | `standard/under-reviewed` | applies to 2 | applies to 1 | not asked | withheld |
-| `standard/decision-recorded` | 61 of 61 satisfied | 88 of 88 satisfied, partial | 40 of 40 satisfied | withheld |
+| `standard/decision-recorded` | 61 of 61 satisfied | 88 of 88 satisfied, partial (unasked: `position-paper`) | 40 of 40 satisfied | withheld |
 
 **What the table does not say.** It does not say two columns measure the same thing.
 `ridgeline` counted two classes as papers and `harbor` one. Each venue's `decision` holds its

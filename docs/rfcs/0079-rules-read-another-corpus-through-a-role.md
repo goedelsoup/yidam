@@ -232,6 +232,12 @@ norm carries any subset of the last two:
 scope and nothing more. The three properties are declared in the norm class's own `.ont.yml`
 as strings. No class-schema key is added.
 
+A norm with a rule may also list the role properties the rule reads of a node it selects. The
+role names the property that holds the list, beside the three forms, as `reads = "reads"`
+under `[norms]`. The norm then writes `reads: [placement]`, or `reads: placement` for one. The
+names are bare, because they are properties of one class, the one at the last step of
+`selects`. One list covers both `judges` and `measures`. §4 says what it does.
+
 One norm per form, as the reference case would carry them. Each is written in the role's
 vocabulary and names nothing an inventory would recognise.
 
@@ -418,6 +424,25 @@ the class under the norm's `unasked`. The second half of the example above,
 `network`. A step over a role class or a relationship with no binding at all cannot be
 translated anywhere. The norm is `unaligned` and is not evaluated.
 
+**What a rule reads.** A `judges` module or a `measures` script is not translated, so nothing
+in it says which properties it needs. A norm that lists them under `reads` (§2) is held to the
+list as it is to a predicate on its last step. A subject class that leaves a listed property
+unbound is not put to the norm: the norm is `partial`, the class is under `unasked`, and the
+`unbound-term` gap names the norm. The class's nodes are not selected, so no rule judges them.
+They stay in the reduct, as any bound node does. With both rules on one norm, the class is
+left out of both.
+
+A norm that lists nothing is evaluated over every class its `selects` reaches. Its rule is
+handed a node with the unbound property dropped (§5), and cannot tell that from a node that
+carries none. The `unbound-term` gap is reported, and does not name the norm. The binary cannot
+tell that a list is missing or leaves a property out. Nor does a list cover a property the
+rule reads of some other class, on a node a selected one links to.
+
+A listed name the role does not declare on the class the norm selects is refused as the same
+name in a `selects` is: a failure, `undeclared-property`, in `check` and in `run`. A `reads`
+that is not a name or a list of names is a load error, and so is a list on a norm with neither
+rule. (Added for #2511. A role that declares `reads` does not load in a CLI before v0.35.0.)
+
 A query row may carry more than nodes. The selection is the set of nodes at the query's last
 step.
 
@@ -437,7 +462,7 @@ builds it, from a subject and one layer of a binding, and both rule forms read i
 |---|---|
 | class | the role class it is bound under |
 | a bound property | kept, under the role's property name, value as written |
-| an unbound property | dropped |
+| an unbound property | dropped. §4 says how a norm keeps such a node from its rule |
 | a link over a bound relationship, landing on a bound node | kept under the role's name, on the role's `from` end, pointing at a token |
 | any other link | dropped |
 | the node's id | replaced by a token |
@@ -529,7 +554,8 @@ failure withholds every verdict of that norm and is listed under the report's `f
 is never written as a verdict, because a broken rule has not judged anything.
 
 `undetermined` is an answer and not an error. A rule that needs `placement` to judge a node,
-and is handed a node with no `placement`, should put that node in neither set. The gap report
+and is handed a node with no `placement`, should put that node in neither set. A norm that lists
+`placement` under `reads` is not handed the nodes of a class that leaves it unbound (§4). The gap report
 says whether the value was missing from the node or unbound for its class.
 
 **Tests.** A `_test.rego` beside the module is run by `intersect check` under the convention
