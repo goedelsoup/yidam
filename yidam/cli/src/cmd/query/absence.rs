@@ -276,6 +276,24 @@ fn hop(
         };
     }
 
+    // The links are here and the hop's own filter turned every one of them away. The code is
+    // the one a hop with no link to follow gets, because that is what the filter left; the
+    // message says which it was (RFC-0097).
+    let away = outcome.turned_away[step];
+    if outcome.followed[step] == 0 && away > 0 {
+        return Absence {
+            step,
+            code: "no-edge-from-here",
+            message: format!(
+                "{away} `{rel}` edge(s) join the {from} node(s) that reached the previous step, \
+                 and none satisfies `{}`. The edges are there; no edge with that qualifier is.",
+                hop.spelled_filter(),
+            ),
+            instances: from,
+            elsewhere,
+        };
+    }
+
     if outcome.followed[step] == 0 {
         return Absence {
             step,

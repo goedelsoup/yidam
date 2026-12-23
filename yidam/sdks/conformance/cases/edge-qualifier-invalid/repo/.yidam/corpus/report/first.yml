@@ -1,0 +1,7 @@
+class: report
+label: First report
+description: The superseding report.
+links:
+  - target: ../report/second.yml
+    relationship: follows
+    basis: draft

@@ -1,0 +1,11 @@
+class: report
+label: Unknown weight
+description: A report whose citation holds a weight its class does not list.
+links:
+  - target: ../report/first.yml
+    relationship: follows
+  - target: ../concept/claim-tag-malformed.yml
+    relationship: cites
+    weight: middling
+properties:
+  cases: 4

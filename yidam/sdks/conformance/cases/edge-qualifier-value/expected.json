@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "edge-qualifier-value",
+      "node": ".yidam/corpus/report/first.yml",
+      "severity": "error"
+    }
+  ]
+}

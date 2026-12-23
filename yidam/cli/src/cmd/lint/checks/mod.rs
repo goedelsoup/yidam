@@ -12,8 +12,9 @@ use crate::parse::{CATALOG_LOCATION_KINDS, CATALOG_LOCATION_KINDS_RETIRED, CATAL
 use super::model::{Check, CheckSpec, FixEdit, Severity, Violation};
 use super::quotations::Declared;
 use crate::corpus::{
-    authored_relationships, edge_views, normalize, sink_classes, source_classes, Class,
-    DecisionIndex, DecisionRecord, EdgePolicy, Edges, Node, Omission, Source,
+    authored_relationships, edge_views, normalize, sink_classes, source_classes, value_kind,
+    written_links, Class, DecisionIndex, DecisionRecord, EdgePolicy, Edges, Node, Omission,
+    Qualifiers, Source, EDGE_KEYS,
 };
 
 mod bounds;

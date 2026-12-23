@@ -228,66 +228,144 @@ pub fn edge_target_class(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Ch
 
 pub const EDGE_KEY_UNDECLARED: CheckSpec = CheckSpec {
     id: "edge-key-undeclared",
-    title: "Edge key outside the edge shape",
+    title: "Edge key nothing declares",
     severity: Severity::Warn,
-    rationale: "An edge may carry `target`, `relationship`, `note`, `claim_tag` and `source`, \
-         and nothing else is read: no check grades an extra key, `query` cannot select it, \
-         and the export drops it. A key written on an edge is therefore unchecked and \
-         unreadable by every tool, which is the silence an undeclared node property is an \
-         error for. This is a warning because the class contract cannot yet declare an \
-         edge qualifier, so there is nowhere to move the key to but a node of its own.",
+    rationale: "Every edge may carry `target`, `relationship`, `note`, `claim_tag` and `source`, \
+         and one of a relationship that declares `qualifiers:` may carry those names too \
+         (RFC-0097). Any other key is read by nothing: no check grades it, `query` cannot \
+         filter on it, and the export drops it, which is the silence an undeclared node \
+         property is an error for. Declare the key as a qualifier of the relationship, on the \
+         class at either end, if it holds one of a closed set of values. Otherwise move it to \
+         a node of its own, or into `note`.",
 };
 
-/// The keys an instance's `links:` entry may carry: the set `corpus_node_schema` allows.
-const EDGE_KEYS: [&str; 5] = ["target", "relationship", "note", "claim_tag", "source"];
+/// The class a link lands on, when its target is a node.
+fn landing<'a>(edges: &Edges, i: usize, link: usize, classes: &'a [String]) -> Option<&'a str> {
+    edges
+        .out(i)
+        .iter()
+        .find(|e| e.index == link)
+        .and_then(|e| e.to)
+        .map(|t| classes[t].as_str())
+}
 
-/// Links carrying a key the edge shape does not name.
+/// Links carrying a key that no edge carries by right and no class declares for this one.
 ///
-/// Read from the file's text rather than from [`crate::parse::CorpusLink`], which names four
-/// fields and drops the rest on parse: that is why the defect was silent in the first place,
-/// and widening the SDK struct to hold what it is being asked to refuse would move a public
-/// type in three languages for the sake of one check. A node that did not parse says
-/// nothing here; `malformed-yaml` has the file.
-pub fn edge_key_undeclared(nodes: &[Node]) -> Check {
-    use yidam_core::yaml::Value;
+/// Read from the file's text rather than from [`crate::parse::CorpusLink`]: see
+/// [`written_links`]. A node that did not parse says nothing here; `malformed-yaml` has the
+/// file. Nor does a link one of whose ends has a class file that did not parse, because what
+/// that class declares is not known.
+pub fn edge_key_undeclared(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Check {
+    let qualifiers = Qualifiers::of(classes);
+    let class_names: Vec<String> = nodes.iter().map(class_of).collect();
     let mut violations = Vec::new();
-    for n in nodes {
-        if n.malformed.is_some() {
-            continue;
-        }
-        let Ok(Value::Mapping(doc)) = yidam_core::yaml::from_str::<Value>(n.prose()) else {
-            continue;
-        };
-        let Some(Value::Sequence(links)) = doc.get("links") else {
-            continue;
-        };
-        for link in links {
-            let Value::Mapping(entry) = link else {
+    for (i, n) in nodes.iter().enumerate() {
+        for (index, link) in written_links(n).iter().enumerate() {
+            let yidam_core::yaml::Value::Mapping(entry) = link else {
                 continue;
             };
-            let target = entry
-                .get("target")
-                .and_then(Value::as_str)
-                .unwrap_or("(none)");
-            for key in entry.keys() {
-                let key = key
-                    .as_str()
-                    .map_or_else(|| format!("{key:?}"), str::to_string);
-                if EDGE_KEYS.contains(&key.as_str()) {
+            let text = |key: &str| entry.get(key).and_then(yidam_core::yaml::Value::as_str);
+            let extra: Vec<String> = entry
+                .keys()
+                .map(|k| k.as_str().map_or_else(|| format!("{k:?}"), str::to_string))
+                .filter(|k| !EDGE_KEYS.contains(&k.as_str()))
+                .collect();
+            if extra.is_empty() {
+                continue;
+            }
+            let author = class_names[i].as_str();
+            let landing = landing(edges, i, index, &class_names);
+            if qualifiers.unreadable(author) || landing.is_some_and(|c| qualifiers.unreadable(c)) {
+                continue;
+            }
+            let relationship = text("relationship").unwrap_or_default();
+            let covering = qualifiers.covering(relationship, Some(author), landing);
+            for key in extra {
+                if covering.contains_key(key.as_str()) {
                     continue;
                 }
                 violations.push(Violation::new(
                     &n.rel,
                     format!(
-                        "the edge to `{target}` carries `{key}`, which no edge may: only {} \
-                         are read, so nothing checks or queries it",
-                        EDGE_KEYS.map(|k| format!("`{k}`")).join(", ")
+                        "the edge to `{}` carries `{key}`, which no class declares as a \
+                         qualifier of `{relationship}` here, so nothing checks or queries it",
+                        text("target").unwrap_or("(none)"),
                     ),
                 ));
             }
         }
     }
     Check::new(&EDGE_KEY_UNDECLARED, violations).spanning_links()
+}
+
+pub const EDGE_QUALIFIER_VALUE: CheckSpec = CheckSpec {
+    id: "edge-qualifier-value",
+    title: "Edge qualifier outside its declared values",
+    severity: Severity::Error,
+    rationale: "A class that lists `qualifiers:` on a relationship has said which values a link \
+         of it may hold, and the list is closed. A value outside it is a misspelling or a state \
+         the ontology does not know, and `query` filters on the exact value, so the link drops \
+         out of every answer that asks for it. A value must be a string: quote one that YAML \
+         reads as a number or a boolean. A link that carries no qualifier is not reported, \
+         because a qualifier is optional (RFC-0097).",
+};
+
+/// Links whose qualifier holds a value the declarations covering the link do not list.
+///
+/// Reads no node when no class declares a qualifier, and otherwise only the nodes a
+/// declaration could cover: the links' extra keys are not on the parsed node, so each read is
+/// a second parse of the file.
+pub fn edge_qualifier_value(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Check {
+    use yidam_core::yaml::Value;
+    let qualifiers = Qualifiers::of(classes);
+    if qualifiers.is_empty() {
+        return Check::new(&EDGE_QUALIFIER_VALUE, vec![]).spanning_links();
+    }
+    let class_names: Vec<String> = nodes.iter().map(class_of).collect();
+    let mut violations = Vec::new();
+    for (i, n) in nodes.iter().enumerate() {
+        if !qualifiers.reach(&class_names[i]) {
+            continue;
+        }
+        for (index, link) in written_links(n).iter().enumerate() {
+            let text = |key: &str| link.get(key).and_then(Value::as_str);
+            let relationship = text("relationship").unwrap_or_default();
+            let covering = qualifiers.covering(
+                relationship,
+                Some(&class_names[i]),
+                landing(edges, i, index, &class_names),
+            );
+            for (name, allowed) in covering {
+                let why = match link.get(name) {
+                    None => continue,
+                    Some(Value::String(s))
+                        if allowed.unreadable || allowed.values.contains(s.as_str()) =>
+                    {
+                        continue
+                    }
+                    Some(Value::String(s)) => format!("`{name}: {s}`, which is not one of"),
+                    Some(Value::Null) => format!("an empty `{name}`, which is not one of"),
+                    Some(other) => format!(
+                        "a `{name}` that is {}, not a string; it is one of",
+                        value_kind(other)
+                    ),
+                };
+                let values: Vec<String> = allowed.values.iter().map(|v| format!("`{v}`")).collect();
+                violations.push(Violation::new(
+                    &n.rel,
+                    format!(
+                        "the `{relationship}` edge to `{}` carries {why} {}",
+                        text("target").unwrap_or("(none)"),
+                        match values.is_empty() {
+                            true => "the values its class should list".to_string(),
+                            false => values.join(", "),
+                        }
+                    ),
+                ));
+            }
+        }
+    }
+    Check::new(&EDGE_QUALIFIER_VALUE, violations).spanning_links()
 }
 
 #[cfg(test)]
@@ -551,7 +629,7 @@ mod tests {
             ".yidam/corpus/reach/alpha.yml",
             "class: reach\nlinks:\n  - target: ../reach/beta.yml\n    relationship: permits\n    status: pending\n    note: fine\n",
         )];
-        let c = edge_key_undeclared(&nodes);
+        let c = edge_key_undeclared(&nodes, &edges_of(&nodes), &[]);
         assert_eq!(c.violations.len(), 1, "{c:#?}");
         assert!(c.violations[0].detail.contains("`status`"), "{c:#?}");
         assert_eq!(c.severity, Severity::Warn);
@@ -563,6 +641,162 @@ mod tests {
             ".yidam/corpus/reach/alpha.yml",
             "class: reach\nlinks:\n  - target: ../reach/beta.yml\n    relationship: permits\n    note: n\n    claim_tag: open\n    source: s\n",
         )];
-        assert!(edge_key_undeclared(&nodes).passed());
+        assert!(edge_key_undeclared(&nodes, &edges_of(&nodes), &[]).passed());
+    }
+
+    // ── link qualifiers (RFC-0097) ────────────────────────────────────────────
+
+    /// An agency's links to a site and to a river, each entry as `links` writes it.
+    fn permits(links: &str) -> Vec<Node> {
+        vec![
+            node(
+                ".yidam/corpus/agency/a.yml",
+                &format!("class: agency\nlinks:\n{links}"),
+            ),
+            node(".yidam/corpus/river/r.yml", "class: river\nlinks: []\n"),
+            node(".yidam/corpus/site/s.yml", "class: site\nlinks: []\n"),
+        ]
+    }
+
+    fn link(target: &str, extra: &str) -> String {
+        format!("  - target: ../{target}.yml\n    relationship: permits\n{extra}")
+    }
+
+    fn declaring(name: &str, target: &str, direction: &str, qualifiers: &str) -> Class {
+        class_from(
+            name,
+            &format!(
+                "edges:\n  - relationship: permits\n    target: {target}\n    \
+                 direction: {direction}\n    qualifiers: {qualifiers}\n"
+            ),
+        )
+    }
+
+    const STATUS: &str = "[{name: status, values: [pending, issued, denied]}]";
+
+    fn details(c: &Check) -> Vec<&str> {
+        c.violations.iter().map(|v| v.detail.as_str()).collect()
+    }
+
+    #[test]
+    fn a_declared_value_and_an_absent_one_are_clean_from_either_end() {
+        let nodes = permits(&format!(
+            "{}{}",
+            link("site/s", "    status: pending\n"),
+            link("site/s", "")
+        ));
+        for classes in [
+            vec![declaring("agency", "site", "out", STATUS)],
+            vec![declaring("site", "agency", "in", STATUS)],
+        ] {
+            let edges = edges_of(&nodes);
+            assert!(edge_qualifier_value(&nodes, &edges, &classes).passed());
+            assert!(edge_key_undeclared(&nodes, &edges, &classes).passed());
+        }
+    }
+
+    #[test]
+    fn a_value_outside_the_set_and_one_not_a_string_are_errors() {
+        let classes = [declaring("agency", "site", "out", STATUS)];
+        for (written, says) in [
+            ("pnding", "`status: pnding`, which is not one of"),
+            ("Pending", "`status: Pending`, which is not one of"),
+            ("3", "a `status` that is a number, not a string"),
+            ("true", "a `status` that is a boolean, not a string"),
+            ("[pending]", "a `status` that is a list, not a string"),
+            ("", "an empty `status`"),
+        ] {
+            let nodes = permits(&link("site/s", &format!("    status: {written}\n")));
+            let edges = edges_of(&nodes);
+            let c = edge_qualifier_value(&nodes, &edges, &classes);
+            assert_eq!(c.violations.len(), 1, "{written}: {c:#?}");
+            assert!(c.gates(&c.violations[0]), "{written}");
+            assert!(details(&c)[0].contains(says), "{written}: {c:#?}");
+            assert!(
+                details(&c)[0].contains("`denied`, `issued`, `pending`"),
+                "{c:#?}"
+            );
+            // One mistake, one finding: the key itself is declared.
+            assert!(edge_key_undeclared(&nodes, &edges, &classes).passed());
+        }
+    }
+
+    /// `permits` toward a river declares nothing, so the same key there is still undeclared.
+    #[test]
+    fn a_key_declared_for_another_target_or_relationship_stays_undeclared() {
+        let classes = [
+            declaring("agency", "site", "out", STATUS),
+            class_from("river", "edges: []\n"),
+        ];
+        let nodes = permits(&format!(
+            "{}{}  - target: ../site/s.yml\n    relationship: visits\n    status: pending\n",
+            link("river/r", "    status: pending\n"),
+            link("site/s", "    status: pending\n    phase: one\n"),
+        ));
+        let edges = edges_of(&nodes);
+        let c = edge_key_undeclared(&nodes, &edges, &classes);
+        assert_eq!(c.violations.len(), 3, "{c:#?}");
+        assert!(details(&c)[0].contains("../river/r.yml"), "{c:#?}");
+        assert!(details(&c)[1].contains("`phase`"), "{c:#?}");
+        assert!(details(&c)[2].contains("qualifier of `visits`"), "{c:#?}");
+        assert!(edge_qualifier_value(&nodes, &edges, &classes).passed());
+    }
+
+    /// The two ends list different values: the class check reports it, and a link holding a
+    /// value either end lists is not reported again.
+    #[test]
+    fn a_value_either_end_lists_is_allowed() {
+        let classes = [
+            declaring(
+                "agency",
+                "site",
+                "out",
+                "[{name: status, values: [pending]}]",
+            ),
+            declaring("site", "agency", "in", "[{name: status, values: [denied]}]"),
+        ];
+        let with = |v: &str| {
+            let nodes = permits(&link("site/s", &format!("    status: {v}\n")));
+            edge_qualifier_value(&nodes, &edges_of(&nodes), &classes)
+                .violations
+                .len()
+        };
+        assert_eq!((with("pending"), with("denied"), with("issued")), (0, 0, 1));
+        assert_eq!(edge_qualifier_invalid(&classes).violations.len(), 1);
+    }
+
+    /// Values nobody can read judge no string, and a class nobody can read declares nothing
+    /// that could be called missing.
+    #[test]
+    fn a_broken_declaration_is_not_reported_again_on_every_link() {
+        let nodes = permits(&link("site/s", "    status: pending\n"));
+        let edges = edges_of(&nodes);
+        let unread = [declaring("agency", "site", "out", "[{name: status}]")];
+        assert!(edge_qualifier_value(&nodes, &edges, &unread).passed());
+        assert!(edge_key_undeclared(&nodes, &edges, &unread).passed());
+        assert_eq!(edge_qualifier_invalid(&unread).violations.len(), 1);
+
+        let malformed = [Class::parse(
+            ".yidam/corpus/site.ont.yml",
+            "label: \"unclosed\nedges: []\n",
+        )];
+        assert!(malformed[0].malformed.is_some());
+        assert!(edge_key_undeclared(&nodes, &edges, &malformed).passed());
+    }
+
+    /// A dangling link has no class to land on, so any declaration of its relationship covers
+    /// it, and its value is still held to the set.
+    #[test]
+    fn a_dangling_link_is_held_to_the_declarations_of_its_relationship() {
+        let classes = [declaring("agency", "site", "out", STATUS)];
+        let nodes = permits(&link("site/gone", "    status: pnding\n"));
+        let edges = edges_of(&nodes);
+        assert_eq!(
+            edge_qualifier_value(&nodes, &edges, &classes)
+                .violations
+                .len(),
+            1
+        );
+        assert!(edge_key_undeclared(&nodes, &edges, &classes).passed());
     }
 }

@@ -1,0 +1,11 @@
+class: report
+label: Report
+description: A dated count in the edge-qualifier-invalid conformance case.
+edges:
+  - relationship: follows
+    target: report
+    direction: out
+    qualifiers:
+      - name: basis
+        values: [draft, draft]
+    description: The report this one supersedes.

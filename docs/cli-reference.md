@@ -964,6 +964,39 @@ A node inside a loop has no zero count, so it is missing.
 ends. [RFC-0089](rfcs/0089-an-edge-declares-it-never-loops.md) says why, and gives a one-line
 sort over `yidam graph --format json`.
 
+#### Filtering a hop
+
+A hop may be filtered too, on a **link qualifier**: a key the class declares under an edge's
+[`qualifiers:`](configuration.md). The brackets go between the relationship and its arrow.
+
+```sh
+# every site with a pending permit
+yidam query 'agency -permits[status=pending]-> site'
+
+# the same links, walked backwards
+yidam query 'site <-permits[status=pending]- agency'
+
+# every site permitted by a link that gives no status
+yidam query 'agency -permits[status?]-> site'
+```
+
+It takes `=`, `!=` and `?`. As on a node, a link without the key matches only when `?` asks. So
+`status!=pending` leaves it out, and `status!=?pending` keeps it. Commas are **and**, over one
+link. Where two links join the same nodes, one matching link is enough.
+
+**`=` is exact here.** On a node's property it also matches a longer value that continues with a
+`-`. A link qualifier's values are a closed list, so `status=issued` never matches
+`issued-with-conditions`.
+
+A name no class declares for that relationship is refused as `undeclared-property`. A value
+outside the declared list is refused as `unsatisfiable-predicate`. Both messages list what is
+declared. When the filter leaves no link to follow, the `absence` says how many links were there.
+
+`--at` and `--between` read the qualifier, and its declaration, from the revision asked about.
+`--select` cannot project one. The MCP `query`, `pack` and `estimate` tools refuse a filtered hop
+with the code `parse`. `gather` and `intersect` report one as unaligned, because a correspondence
+does not map link qualifiers.
+
 | Flag | Applies to | Effect |
 |---|---|---|
 | `--select` | `query`, `estimate` | Fields to project: `node`, `class`, `label`, `description`, `body`, `properties.<name>`. A list of scalars prints comma-joined; a quotation or a list of records prints as JSON |

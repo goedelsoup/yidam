@@ -27,6 +27,7 @@ pub(crate) mod load;
 pub(crate) mod metric;
 pub(crate) mod node;
 pub(crate) mod overlay;
+pub(crate) mod qualifier;
 pub(crate) mod quotation;
 pub(crate) mod read;
 pub(crate) mod source;
@@ -53,6 +54,7 @@ pub(crate) use load::*;
 pub(crate) use metric::*;
 pub(crate) use node::*;
 pub(crate) use overlay::*;
+pub(crate) use qualifier::*;
 pub(crate) use read::*;
 pub(crate) use source::*;
 

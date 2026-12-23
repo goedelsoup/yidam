@@ -149,10 +149,10 @@
 
 ## Summary
 
-The *"verb determines the commit's type"* ([`GRAPH.md:682-755`](../../yidam/prelude/GRAPH.md#L682-L755)): that section closes the commit vocabulary, and seven of its operational verbs name
+The *"verb determines the commit's type"* ([`GRAPH.md:684-757`](../../yidam/prelude/GRAPH.md#L684-L757)): that section closes the commit vocabulary, and seven of its operational verbs name
 acts a *pipeline* performs rather than acts a person performs. Four of them —
-[`extract`](../../yidam/prelude/GRAPH.md#L757), [`refresh`](../../yidam/prelude/GRAPH.md#L758),
-[`compute`](../../yidam/prelude/GRAPH.md#L759), [`reconcile`](../../yidam/prelude/GRAPH.md#L762) —
+[`extract`](../../yidam/prelude/GRAPH.md#L759), [`refresh`](../../yidam/prelude/GRAPH.md#L760),
+[`compute`](../../yidam/prelude/GRAPH.md#L761), [`reconcile`](../../yidam/prelude/GRAPH.md#L764) —
 name capabilities that exist nowhere in this repository. The other three have a command that
 produces an artifact and stops.
 
