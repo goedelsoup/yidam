@@ -33,6 +33,50 @@ pub enum SpanScope {
     Nowhere,
 }
 
+/// One replacement inside one line of one file: a piece of a finding's repair (#2539).
+///
+/// Bytes and a single line, because that is what every check that attaches one holds. `found`
+/// is what the check read at the range. An applier compares it with the file before it writes,
+/// so an edit computed over text that has since changed is skipped and never misplaced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixEdit {
+    /// Repo-relative path of the file, which is not always the finding's `node`: that may
+    /// carry a `:line`.
+    pub path: String,
+    /// 1-based, as the report's `span.line` is.
+    pub line: usize,
+    /// Byte offsets into the line, 0-based, the end excluded.
+    pub start: usize,
+    pub end: usize,
+    pub found: String,
+    pub replacement: String,
+}
+
+impl FixEdit {
+    /// `text` with this edit made, or `None` where the range no longer holds `found`.
+    ///
+    /// Every byte outside the range is kept, line endings included.
+    pub fn made_in(&self, text: &str) -> Option<String> {
+        let at = self.offset_in(text)?;
+        let mut out = text.to_string();
+        out.replace_range(at.clone(), &self.replacement);
+        Some(out)
+    }
+
+    /// Where the range is in the whole of `text`, or `None` where it no longer holds `found`.
+    pub fn offset_in(&self, text: &str) -> Option<std::ops::Range<usize>> {
+        let mut lines = text.split_inclusive('\n');
+        let before: usize = lines
+            .by_ref()
+            .take(self.line.checked_sub(1)?)
+            .map(str::len)
+            .sum();
+        let line = lines.next()?;
+        (line.get(self.start..self.end) == Some(self.found.as_str()))
+            .then(|| before + self.start..before + self.end)
+    }
+}
+
 /// One node failing one check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
@@ -72,6 +116,13 @@ pub struct Violation {
     /// is the case it exists for: an `out` finding's cause is in the node's own `links:`
     /// block, and an `in` finding's is in other files.
     pub span_scope: Option<SpanScope>,
+    /// The one correct repair, where the check knows it, as edits to make together (#2539).
+    ///
+    /// Empty for almost every finding. A check attaches a repair only when exactly one edit
+    /// follows from the tree and it leaves what the corpus claims unchanged. A finding with
+    /// two defensible repairs has none here, whatever its message suggests.
+    /// [`super::fix::withhold`] then drops the ones in text this repository should not edit.
+    pub fix: Vec<FixEdit>,
 }
 
 impl Violation {
@@ -82,7 +133,14 @@ impl Violation {
             age: None,
             severity: None,
             span_scope: None,
+            fix: Vec::new(),
         }
+    }
+
+    /// Attach the repair. An empty list is no repair.
+    pub fn fixed_by(mut self, fix: Vec<FixEdit>) -> Self {
+        self.fix = fix;
+        self
     }
 
     /// Declare where this one finding's span may land, overriding the check's.
@@ -295,6 +353,7 @@ mod tests {
             detail: "d".into(),
             severity: None,
             span_scope: None,
+            fix: Vec::new(),
             age: Some(crate::cmd::lint::history::Age {
                 sha: "abc".into(),
                 ts: 1,

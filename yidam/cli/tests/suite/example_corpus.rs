@@ -199,6 +199,60 @@ fn every_example_passes_doctor_where_a_reader_would_run_it() {
     }
 }
 
+/// A `ma/<elector>@<hash>` an example's sangha writes down is a commit on that branch (#2306).
+///
+/// A resolution record names the commits it read, a `transport:` message the one it carried
+/// from, and a `Baseline:` trailer the one it adopts. Those are typed into the example by hand,
+/// and the commits are made later, on a reader's machine. They agree only because the manifest
+/// fixes every author and date, so this writes the example as the binary does, under an identity
+/// that is not the suite's, and asks git for each one.
+///
+/// The failure prints every branch's commits, because that is the list the right hash is in.
+#[test]
+fn every_commit_an_example_names_is_one_its_history_makes() {
+    let named = regex::Regex::new(r"\b((?:ma|rigpa)/[a-z0-9-]+)@([0-9a-f]{7,40})\b").unwrap();
+    let mut checked = 0;
+    for name in examples() {
+        if tracked_under(&repo_root(), &format!("examples/{name}/.yidam/sangha/")).is_empty() {
+            continue;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let here = tmp.path();
+        common::git::init(here, "somebody@else.invalid", "Somebody Else");
+        common::Run::of(yidam().current_dir(here).args(["init", "--example", &name])).ok();
+
+        let mut text = common::git::out(here, &["log", "--all", "--format=%B"]);
+        for rel in tracked_under(here, ".yidam/sangha/") {
+            text.push_str(&std::fs::read_to_string(here.join(rel)).unwrap());
+        }
+        for c in named.captures_iter(&text) {
+            let (branch, hash) = (&c[1], &c[2]);
+            assert!(
+                common::git::succeeded(here, &["merge-base", "--is-ancestor", hash, branch]),
+                "{name} names `{branch}@{hash}`, and its history puts no such commit on that \
+                 branch. A file or an entry before it changed, and every hash after moved. The \
+                 branches hold:\n{}",
+                common::git::out(
+                    here,
+                    &[
+                        "log",
+                        "--all",
+                        "--source",
+                        "--abbrev=8",
+                        "--format=%S %h %s"
+                    ]
+                )
+            );
+            checked += 1;
+        }
+    }
+    assert!(
+        checked >= 3,
+        "{checked} named commit(s) checked: no example's sangha names what it read, so this \
+         proved nothing"
+    );
+}
+
 /// The example has to be *worth* reading, not only valid — a corpus of four disconnected
 /// stubs passes both gates above.
 /// `orphan-in` can actually fire here, which it could not before #336.

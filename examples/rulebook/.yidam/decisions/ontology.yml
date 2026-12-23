@@ -1,0 +1,18 @@
+id: ontology
+summary: A tool library's standing rules under amendment, in three classes with no foundational alignment, kept by three electors.
+governance: collective
+electors: [clerk, auditor, treasurer]
+context: |
+  The association amends its rules at general meetings and keeps a sheet of the current ones.
+  Members ask two things the sheet cannot answer: which wording was in force on a day, and what
+  the officers had on record when they acted.
+decision: |
+  Three classes. A `rule` is a number that persists. A `provision` is one wording of it, with
+  the dates it held. A `resolution` is a motion and what a meeting did with it. A provision
+  `words` one rule and is `adopted-by` one resolution. No foundational ontology.
+
+  Governance is collective. The clerk, the auditor and the treasurer each keep a seat, because
+  each reads the minutes for a different purpose.
+rationale: |
+  `vote` was proposed and refused (`a-vote-is-not-a-class`). `rule` was argued for separately
+  (`a-rule-outlives-its-wordings`). Two articles were sealed at genesis, in `constitution/`.

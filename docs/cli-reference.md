@@ -73,6 +73,8 @@ Read-only, and they exit nonzero on a problem — which is what makes them usabl
 | `--bless` | Rewrite `.yidam/lint-baseline.yml` from this run instead of gating on it |
 | `--init-baseline` | Write the baseline only if absent, then exit — safe to run unconditionally |
 | `--staged` | Check the tree the next commit would hold, not the working tree |
+| `--fix` | Make the repairs that have exactly one correct edit, then lint again |
+| `--dry-run` | With `--fix`, print the edits as a diff and write nothing |
 
 **`--staged` checks what a commit would hold** ([RFC-0070](rfcs/0070-a-gate-reads-the-staged-tree.md)).
 `graph-check`, `lint` and `regen --check` each take it. The index is checked out over a scratch
@@ -81,6 +83,32 @@ History checks still read the repository's history. The report names the reposit
 scratch tree, and the scratch tree is removed before the command exits. It needs a commit at
 HEAD and an index with no unmerged paths. `lint --staged` takes no `--commits`, `--bless` or
 `--init-baseline`.
+
+**`--fix` makes only the edits that leave no choice** ([#2539](https://github.com/goedelsoup/yidam/issues/2539)).
+None of them changes what the corpus claims. Six checks attach one:
+
+| Check | The edit | When |
+|---|---|---|
+| `dead-line-citation`, `slid-line-citation`, `citation-label-not-cited` | Moves the `#L` range, and the label's copy of it | The quoted or named passage is in one place, and the citation is exactly as wide |
+| `property-type` | Adds or removes the quotes | The other spelling says the same thing and has the declared type |
+| `broken-prose-link` | Spells the path from the file | The path resolves from the repository root, and its first directory is not beside the file |
+| `catalog-pin-abbreviated` | Writes all 40 digits | The abbreviation names one commit |
+
+A finding outside its *when* has no repair, and stays for a person. So does one in a REGEN block, a
+declared authorship region, a projected corpus or a domain article. `--fix` runs until no
+repair is left, so a second run changes nothing. It skips a file that changed while it ran,
+and a repair that overlaps another, and names each.
+
+**It never writes the baseline.** Repairing a baselined finding leaves its entry stale, and a stale
+entry fails the gate. `--fix` lists those entries. Remove them, or run `lint --bless`, which also
+accepts every new error. Where a command settles a finding, `--fix` names it and does not run it.
+
+`--fix` takes no `--bless`, `--init-baseline` or `--staged`. The first two write the baseline, and the
+third reads a tree that is thrown away. `--commits` and `--range` still add their check to the report,
+and it has no repairs. The exit code is the second lint's, so an error left behind still fails. A dry
+run exits 0. With `--format json`, stdout holds the report alone and the list of edits goes to stderr.
+`--fix --dry-run --format json` is refused, because each finding in `lint --format json` already
+carries its repair as `fix`.
 
 `lint` answers *did this change make the corpus less clean?* — not *is the corpus clean?* The
 baseline is what makes that the question. — see

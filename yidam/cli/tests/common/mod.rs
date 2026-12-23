@@ -808,15 +808,25 @@ pub fn lock_bundle(root: &Path, name: &str, commit: &str) {
 const HISTORY: &str = "history.toml";
 
 /// One commit in that order: what it says, when, and which path prefixes it introduces.
+///
+/// `branch` and `merge` are for a history that is not a line, which a sangha's is (#2306).
+/// `src/cmd/init_example.rs` reads the same manifest and says what each key means; the two
+/// readers are held equal by `init_example_writes_the_corpus_this_gate_builds`.
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct HistoryCommit {
     message: String,
     date: Option<String>,
+    branch: Option<String>,
+    merge: Option<String>,
+    #[serde(default)]
     paths: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct History {
+    author: Option<String>,
     commit: Vec<HistoryCommit>,
 }
 
@@ -828,7 +838,7 @@ struct History {
 /// (#452). An example that ships a manifest gets that history; every other example gets the
 /// single genesis commit it always had, which is why this returns an option rather than a
 /// default.
-fn history(root: &Path, name: &str) -> Option<Vec<HistoryCommit>> {
+fn history(root: &Path, name: &str) -> Option<History> {
     let p = root.join(format!("examples/{name}/{HISTORY}"));
     let text = std::fs::read_to_string(&p).ok()?;
     let parsed: History = toml::from_str(&text)
@@ -838,7 +848,7 @@ fn history(root: &Path, name: &str) -> Option<Vec<HistoryCommit>> {
         "{} declares no commits; delete it rather than shipping an empty history",
         p.display()
     );
-    Some(parsed.commit)
+    Some(parsed)
 }
 
 fn git(dir: &Path, args: &[&str], name: &str) {
@@ -860,15 +870,90 @@ fn git(dir: &Path, args: &[&str], name: &str) {
 /// Whatever the manifest does not name is swept into a final commit rather than dropped: a
 /// file added to an example without a thought about its history must still reach the corpus,
 /// or the gate would be checking a subset of what ships and saying nothing.
-fn replay_history(dir: &Path, name: &str, commits: &[HistoryCommit], copied: &[String]) {
-    for c in commits {
+///
+/// `files` is each file's path in the corpus and where to copy it from. A file is written when
+/// its commit stages it, because one held by a single branch would otherwise be an untracked
+/// file git will not switch over.
+fn replay_history(dir: &Path, name: &str, history: &History, files: &[(String, PathBuf)]) {
+    // Given per command and not written to the repository's config, so a page that commits does
+    // so as whoever `materialize` said the reader is.
+    let author = history.author.as_deref().map(|a| {
+        let (who, email) = a
+            .split_once(" <")
+            .unwrap_or_else(|| panic!("{name}: author {a:?} is not `Name <email>`"));
+        [
+            format!("user.name={who}"),
+            format!("user.email={}", email.trim_end_matches('>')),
+            "commit.gpgSign=false".to_string(),
+        ]
+    });
+    let commit = |verb: &[&str], message: &str, date: Option<&str>| {
+        let mut args: Vec<&str> = Vec::new();
+        for c in author.iter().flatten() {
+            args.extend(["-c", c]);
+        }
+        args.extend(verb);
+        args.extend(["-m", message]);
+        // `raw_at` rather than `raw`, because a reader comparing `replay` to this manifest
+        // is comparing dates and git takes the author's and the committer's from different
+        // places.
+        let out = match date {
+            Some(date) => git::raw_at(dir, &args, date),
+            None => git::raw(dir, &args),
+        };
+        assert!(
+            out.status.success(),
+            "{name}: commit {message:?} failed: {}{}",
+            String::from_utf8_lossy(&out.stdout).trim(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    };
+    let write = |rel: &str, from: &Path| {
+        let to = dir.join(rel);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(from, &to).unwrap_or_else(|e| panic!("copy {}: {e}", from.display()));
+    };
+
+    let mut committed: BTreeSet<&str> = BTreeSet::new();
+    let mut on = "main";
+    for c in &history.commit {
+        let branch = c.branch.as_deref().unwrap_or("main");
+        if branch != on {
+            let exists = git::succeeded(
+                dir,
+                &[
+                    "show-ref",
+                    "--verify",
+                    "-q",
+                    &format!("refs/heads/{branch}"),
+                ],
+            );
+            if exists {
+                git(dir, &["checkout", "-q", branch], name);
+            } else {
+                git(dir, &["checkout", "-q", "-b", branch, "main"], name);
+            }
+            on = branch;
+        }
+        if let Some(from) = &c.merge {
+            assert!(
+                c.paths.is_empty(),
+                "{name}: history entry {:?} merges and names paths; it can do one",
+                c.message
+            );
+            let verb = ["merge", "-q", "--no-ff", "--no-log", from.as_str()];
+            commit(&verb, &c.message, c.date.as_deref());
+            continue;
+        }
         let mut staged = false;
-        for rel in copied {
+        for (rel, from) in files {
             if c.paths
                 .iter()
                 .any(|p| rel == p || rel.starts_with(&format!("{p}/")))
             {
+                write(rel, from);
                 git(dir, &["add", "--", rel], name);
+                committed.insert(rel);
                 staged = true;
             }
         }
@@ -885,35 +970,25 @@ fn replay_history(dir: &Path, name: &str, commits: &[HistoryCommit], copied: &[S
             "{name}: history entry {:?} adds nothing not already committed",
             c.message
         );
-
-        // `git_at` rather than `git`, because a reader comparing `replay` to this manifest
-        // is comparing dates and git takes the author's and the committer's from different
-        // places.
-        let args = ["commit", "-q", "-m", &c.message];
-        let out = match &c.date {
-            Some(date) => git::raw_at(dir, &args, date),
-            None => git::raw(dir, &args),
-        };
-        assert!(
-            out.status.success(),
-            "{name}: commit {:?} failed: {}",
-            c.message,
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
+        commit(&["commit", "-q"], &c.message, c.date.as_deref());
     }
 
-    git(dir, &["add", "-A"], name);
-    let nothing_left = git::succeeded(dir, &["diff", "--cached", "--quiet"]);
-    if !nothing_left {
-        git(
-            dir,
-            &[
-                "commit",
-                "-q",
-                "-m",
-                "establish: the remainder of the corpus",
-            ],
-            name,
+    if on != "main" {
+        git(dir, &["checkout", "-q", "main"], name);
+    }
+    let rest: Vec<_> = files
+        .iter()
+        .filter(|(rel, _)| !committed.contains(rel.as_str()))
+        .collect();
+    if !rest.is_empty() {
+        for (rel, from) in rest {
+            write(rel, from);
+            git(dir, &["add", "--", rel], name);
+        }
+        commit(
+            &["commit", "-q"],
+            "establish: the remainder of the corpus",
+            None,
         );
     }
 }
@@ -944,24 +1019,21 @@ impl Example {
              directory that git does not know about is invisible to every check here"
         );
         let here = dir.path().join(name);
-        let mut copied = Vec::new();
+        std::fs::create_dir_all(&here).unwrap();
+        let mut corpus: Vec<(String, PathBuf)> = Vec::new();
         for tracked in &files {
             let rel = tracked.strip_prefix(&prefix).unwrap();
             // The manifest describes the repository being built; it is not part of it.
             if rel == HISTORY {
                 continue;
             }
-            let to = here.join(rel);
-            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-            std::fs::copy(root.join(tracked), &to)
-                .unwrap_or_else(|e| panic!("copy {tracked}: {e}"));
-            copied.push(rel.to_string());
+            corpus.push((rel.to_string(), root.join(tracked)));
         }
 
         // Anything this example declares a path dependency on is materialised beside it. No
         // git and no history: nothing runs a command inside a dependency, and `deps::resolved`
         // reads its `.yidam/corpus` off the filesystem.
-        for dep in path_dependencies(&here) {
+        for dep in path_dependencies(&root.join(&prefix)) {
             let dep_prefix = format!("examples/{dep}/");
             let dep_files = tracked_under(&root, &dep_prefix);
             assert!(
@@ -994,8 +1066,14 @@ impl Example {
         }
 
         match history(&root, name) {
-            Some(commits) => replay_history(&here, name, &commits, &copied),
+            Some(history) => replay_history(&here, name, &history, &corpus),
             None => {
+                for (rel, from) in &corpus {
+                    let to = here.join(rel);
+                    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+                    std::fs::copy(from, &to)
+                        .unwrap_or_else(|e| panic!("copy {}: {e}", from.display()));
+                }
                 let genesis = format!("genesis: the {name} example");
                 git(&here, &["add", "-A"], name);
                 git(&here, &["commit", "-q", "-m", &genesis], name);

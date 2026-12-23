@@ -1,0 +1,160 @@
+# The order this corpus was written in, and the branches it was written on.
+#
+# `examples/incidents/history.toml` describes the mechanism. This is the one example whose
+# history is not a line: three electors hold `ma/*` branches, a resolution settles on
+# `rigpa/backdated-provisions`, and each branch takes it back. Three keys say so.
+#
+#   author   who makes every commit here. Fixed, because the resolution record names the commits
+#            it read by hash, and a hash covers the author. Every date is fixed for that reason.
+#   branch   the branch an entry lands on, started from `main` the first time it is named.
+#   merge    the branch an entry merges, always with a merge commit. It names no paths.
+#
+# So a hash in a message below, or in the resolution record, is a commit you will have. Editing
+# any file an earlier entry commits changes the hashes after it. The suite's
+# `every_commit_an_example_names_is_one_its_history_makes` says which one no longer resolves.
+
+author = "The keepers of the rulebook <keepers@quarry-lane.invalid>"
+
+[[commit]]
+message = "genesis: rulebook — the standing rules of a tool library, under amendment"
+date = "2026-02-02T09:00:00+00:00"
+paths = ["README.md", ".yidam/corpus/rule.ont.yml", ".yidam/corpus/provision.ont.yml",
+         ".yidam/corpus/resolution.ont.yml", ".yidam/constitution", ".yidam/decisions",
+         ".yidam/sangha/README.md", ".yidam/sangha/electors.md",
+         ".yidam/catalog/iowa-code-501b.md", ".yidam/catalog/roberts-rules-of-order.md"]
+
+[[commit]]
+message = "extract: rules 4 and 7, as first written and as amended in 2025"
+date = "2026-02-03T10:30:00+00:00"
+paths = [".yidam/catalog/rule-sheet-2019.md", ".yidam/catalog/minutes-2025-05.md",
+         ".yidam/corpus/rule/quorum.yml", ".yidam/corpus/rule/loan-period.yml",
+         ".yidam/corpus/provision/quorum-2019.yml", ".yidam/corpus/provision/quorum-2025.yml",
+         ".yidam/corpus/provision/loan-period-2019.yml",
+         ".yidam/corpus/provision/loan-period-2025.yml",
+         ".yidam/corpus/resolution/2025-05-revision.yml"]
+
+[[commit]]
+message = "extract: the March 2026 meeting, which postponed a motion and changed no rule"
+date = "2026-03-12T14:00:00+00:00"
+paths = [".yidam/catalog/minutes-2026-03.md",
+         ".yidam/corpus/resolution/2026-03-collection-mileage.yml"]
+
+[[commit]]
+message = "extract: the April 2026 meeting, which carried it with a January date"
+date = "2026-04-16T10:00:00+00:00"
+paths = [".yidam/catalog/minutes-2026-04.md",
+         ".yidam/corpus/resolution/2026-04-collection-mileage.yml"]
+
+# The motion says January and the meeting was in April. Each officer files a position.
+
+[[commit]]
+branch = "ma/clerk"
+message = "open: the motion states its own date, and the corpus should enter it"
+date = "2026-04-18T09:00:00+00:00"
+paths = [".yidam/sangha/positions/clerk-backdated-provisions.md",
+         ".yidam/sangha/commitments/clerk.md",
+         ".yidam/corpus/rule/collection-mileage.yml",
+         ".yidam/corpus/rule/effect-before-adoption.yml",
+         ".yidam/corpus/provision/collection-mileage-2026.yml"]
+
+[[commit]]
+branch = "ma/auditor"
+message = "open: record both days, and do not let the earlier one reach back"
+date = "2026-04-18T15:00:00+00:00"
+paths = [".yidam/sangha/positions/auditor-backdated-provisions.md",
+         ".yidam/sangha/commitments/auditor.md"]
+
+[[commit]]
+branch = "ma/treasurer"
+message = "open: the January date is there to be used"
+date = "2026-04-19T11:00:00+00:00"
+paths = [".yidam/sangha/positions/treasurer-backdated-provisions.md",
+         ".yidam/sangha/commitments/treasurer.md"]
+
+[[commit]]
+message = "transport: the clerk enters the date the motion states, from ma/clerk@75cc5c0c"
+date = "2026-04-20T09:00:00+00:00"
+paths = [".yidam/sangha/positions/clerk-backdated-provisions.md"]
+
+[[commit]]
+message = "transport: the auditor would not let it reach back, from ma/auditor@9f7c7240"
+date = "2026-04-20T09:05:00+00:00"
+paths = [".yidam/sangha/positions/auditor-backdated-provisions.md"]
+
+[[commit]]
+message = "transport: the treasurer would pay a February trip, from ma/treasurer@538d8610"
+date = "2026-04-20T09:10:00+00:00"
+paths = [".yidam/sangha/positions/treasurer-backdated-provisions.md"]
+
+# Each reads what the others filed. Nobody has anything to add, so the loop ends at one round.
+
+[[commit]]
+branch = "ma/clerk"
+merge = "main"
+message = "Merge branch 'main' into ma/clerk"
+date = "2026-04-21T09:00:00+00:00"
+
+[[commit]]
+branch = "ma/auditor"
+merge = "main"
+message = "Merge branch 'main' into ma/auditor"
+date = "2026-04-21T10:00:00+00:00"
+
+[[commit]]
+branch = "ma/treasurer"
+merge = "main"
+message = "Merge branch 'main' into ma/treasurer"
+date = "2026-04-22T09:00:00+00:00"
+
+[[commit]]
+branch = "rigpa/backdated-provisions"
+message = """
+resolve: a backdated provision is in force from the date its motion states
+
+Read ma/clerk@56728f83, ma/auditor@b7fe4cb1 and ma/treasurer@82731290, in one
+round that changed nothing.
+
+Rule 11 enters the baseline in force from 1 January 2026, and the day it was adopted stays on
+the resolution. Open: whether it governs what members did before that day."""
+date = "2026-04-24T14:00:00+00:00"
+paths = [".yidam/sangha/resolutions/backdated-provisions.md",
+         ".yidam/corpus/rule/collection-mileage.yml",
+         ".yidam/corpus/rule/effect-before-adoption.yml",
+         ".yidam/corpus/provision/collection-mileage-2026.yml"]
+
+[[commit]]
+merge = "rigpa/backdated-provisions"
+message = "Merge branch 'rigpa/backdated-provisions'"
+date = "2026-04-24T14:10:00+00:00"
+
+[[commit]]
+branch = "ma/clerk"
+merge = "rigpa/backdated-provisions"
+message = """
+adopt: the baseline after backdated-provisions
+
+Baseline: rigpa/backdated-provisions@f8b0b55a"""
+date = "2026-04-25T09:00:00+00:00"
+
+[[commit]]
+branch = "ma/auditor"
+merge = "rigpa/backdated-provisions"
+message = """
+adopt: the baseline after backdated-provisions
+
+Baseline: rigpa/backdated-provisions@f8b0b55a"""
+date = "2026-04-25T09:30:00+00:00"
+
+[[commit]]
+branch = "ma/treasurer"
+merge = "rigpa/backdated-provisions"
+message = """
+adopt: the baseline after backdated-provisions
+
+Baseline: rigpa/backdated-provisions@f8b0b55a"""
+date = "2026-04-26T10:00:00+00:00"
+
+[[commit]]
+message = "build: the skill for recording an amendment"
+date = "2026-04-27T09:00:00+00:00"
+paths = [".yidam/skills"]

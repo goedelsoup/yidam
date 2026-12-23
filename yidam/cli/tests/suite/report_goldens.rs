@@ -2647,6 +2647,12 @@ const UNREACHED: &[(&str, &str)] = &[
          decline and holds every emitted path to this schema (RFC-0066)",
     ),
     (
+        "checks[].violations[].fix",
+        "`lint` emits it only for a finding whose repair is the one correct edit, and none of \
+         this fixture's is: its broken links name nothing at any root. `lint_fix.rs` stages each \
+         kind and holds every emitted path to this schema (#2539)",
+    ),
+    (
         "gate.escalate_after",
         "`lint` emits it only when `.yidam/config.toml` sets `[lint] escalate_after`, and this \
          fixture has no config. Setting one would move every golden that reads the gate. \

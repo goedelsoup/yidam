@@ -50,7 +50,7 @@ use crate::git::Git;
 use crate::policy::Policies;
 
 /// The directory, as a repository-relative path.
-const DIR: &str = ".yidam/constitution";
+pub(crate) const DIR: &str = ".yidam/constitution";
 
 /// What lint could establish about this repository's domain articles.
 #[derive(Debug)]

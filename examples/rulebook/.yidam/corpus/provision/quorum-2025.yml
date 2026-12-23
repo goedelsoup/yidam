@@ -1,0 +1,19 @@
+class: provision
+label: "Rule 4 as amended in 2025: ten members or a fifth"
+description: |
+  In force from the meeting that adopted it. [verified]
+properties:
+  in_force_from: 2025-05-13
+  wording: Ten members, or one fifth of the membership if that is more, are a quorum.
+  claim_tag: verified
+links:
+  - target: ../provision.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/minutes-2025-05.md
+    relationship: sourced-from
+  - target: ../rule/quorum.yml
+    relationship: words
+  - target: quorum-2019.yml
+    relationship: replaces
+  - target: ../resolution/2025-05-revision.yml
+    relationship: adopted-by

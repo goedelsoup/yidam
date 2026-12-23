@@ -1,0 +1,17 @@
+class: resolution
+label: Mileage for collections, postponed in March 2026
+description: |
+  A motion to pay mileage, postponed to the April meeting so that the treasurer could cost it.
+  No rule changed. [verified]
+properties:
+  decided_on: 2026-03-10
+  outcome: postponed
+  present: 13
+  votes_for: 9
+  votes_against: 4
+  claim_tag: verified
+links:
+  - target: ../resolution.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/minutes-2026-03.md
+    relationship: sourced-from

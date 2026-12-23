@@ -1,0 +1,17 @@
+class: provision
+label: "Rule 7 as first written: seven days"
+description: |
+  The founding wording, from the 2019 rule sheet. As with rule 4, the motion that adopted it
+  is not recorded. [inference]
+properties:
+  in_force_from: 2019-05-14
+  in_force_until: 2025-05-13
+  wording: A member may keep a tool for seven days.
+  claim_tag: inference
+links:
+  - target: ../provision.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/rule-sheet-2019.md
+    relationship: sourced-from
+  - target: ../rule/loan-period.yml
+    relationship: words

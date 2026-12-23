@@ -226,7 +226,7 @@ fn catalog_entry(name: &str) -> String {
 ///
 /// The general case of [`relative_target`], which can assume every node sits exactly one
 /// class directory below the corpus. A catalog entry and a node share only `.yidam/`.
-fn relative_from(node: &str, target: &str) -> String {
+pub(crate) fn relative_from(node: &str, target: &str) -> String {
     let node: Vec<&str> = node.split('/').collect();
     let dir = &node[..node.len().saturating_sub(1)];
     let target: Vec<&str> = target.split('/').collect();

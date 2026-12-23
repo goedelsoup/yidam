@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::model::{Check, CheckSpec, Severity, Violation};
+use super::model::{Check, CheckSpec, FixEdit, Severity, Violation};
 use crate::corpus::Source;
 use crate::parse::CatalogLocation;
 
@@ -198,6 +198,9 @@ pub(crate) enum Place {
 
 /// A pin that passed the shape checks, waiting for its repository's answer.
 struct Pending<'a> {
+    source: &'a Source,
+    /// Which of the entry's locations this is.
+    index: usize,
     rel: &'a str,
     at: String,
     commit: String,
@@ -235,6 +238,8 @@ pub(crate) fn checks(root: &Path, sources: &[Source]) -> Checks {
             match shape(loc) {
                 Err(why) => unresolved.push(Violation::new(&s.rel, format!("{at}: {why}"))),
                 Ok((commit, path)) => by_repo.entry(loc.repo.clone()).or_default().push(Pending {
+                    source: s,
+                    index: i,
                     rel: &s.rel,
                     at,
                     commit,
@@ -310,10 +315,13 @@ pub(crate) fn checks(root: &Path, sources: &[Source]) -> Checks {
                 Lookup::Found { oid, .. } => oid,
             };
             if p.commit.len() < 40 {
-                abbreviated.push(say(format!(
-                    "commit `{}` is abbreviated; write it in full: `commit: {full}`",
-                    p.commit
-                )));
+                abbreviated.push(
+                    say(format!(
+                        "commit `{}` is abbreviated; write it in full: `commit: {full}`",
+                        p.commit
+                    ))
+                    .fixed_by(in_full(p, &full).into_iter().collect()),
+                );
             }
             let kind = match a.object {
                 Lookup::Found { kind, .. } => kind,
@@ -350,6 +358,47 @@ pub(crate) fn checks(root: &Path, sources: &[Source]) -> Checks {
         symbol_missing: Check::new(&SYMBOL_MISSING, symbol_missing),
         unchecked: Check::new(&UNCHECKED, unchecked),
     }
+}
+
+/// The repair of an abbreviated pin: `full` in place of the abbreviation, on the `commit:` line
+/// of the location that has it.
+///
+/// Two locations of one entry may abbreviate the same commit, so each candidate line is tried
+/// and the entry's header has to read back with this one location changed. Quotes are kept
+/// where they were, and added where the bare digits would read as a number.
+fn in_full(p: &Pending, full: &str) -> Option<FixEdit> {
+    use crate::cmd::migrate::{raw_scalar_on, unquoted};
+    use yidam_core::yaml::{from_str, Value};
+    let text = &p.source.text;
+    let header = |text: &str| -> Option<Value> {
+        let split = crate::parse::split_frontmatter(text.trim_start()).ok()??;
+        from_str(split.yaml).ok()
+    };
+    let mut expected = header(text)?;
+    let commit = expected
+        .get_mut("location")?
+        .get_mut(p.index)?
+        .get_mut("commit")?;
+    *commit = Value::String(full.to_string());
+    text.lines().enumerate().find_map(|(i, line)| {
+        let (start, end, found) = raw_scalar_on(line, "commit")?;
+        let quote = match unquoted(&found) {
+            Some(inner) if inner == p.commit => &found[..1],
+            None if found == p.commit => "",
+            _ => return None,
+        };
+        [quote, "\""].iter().find_map(|q| {
+            let edit = FixEdit {
+                path: p.rel.to_string(),
+                line: i + 1,
+                start,
+                end,
+                found: found.clone(),
+                replacement: format!("{q}{full}{q}"),
+            };
+            (header(&edit.made_in(text)?)? == expected).then_some(edit)
+        })
+    })
 }
 
 // ── whether a read is still current (RFC-0051 §4) ──────────────────────────────

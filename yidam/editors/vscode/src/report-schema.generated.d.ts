@@ -3620,6 +3620,47 @@ export interface ALintCheck {
       commits: number;
     };
     span?: Span;
+    /**
+     * The one correct repair, as edits to make together, where the check knows it (#2539). `yidam lint --fix` makes these same edits. Absent on almost every finding, and absence says only that no single edit follows from the tree. Unlike `span` this is exact, so an applier MUST check that the text it is editing is the text this report was computed from.
+     *
+     * @minItems 1
+     */
+    fix?: [
+      {
+        /**
+         * The file to edit, relative to `root`.
+         */
+        path: string;
+        /**
+         * What to replace. Always within one line.
+         */
+        range: {
+          start: FixPosition;
+          end: FixPosition;
+        };
+        /**
+         * The text to put there.
+         */
+        replacement: string;
+      },
+      ...{
+        /**
+         * The file to edit, relative to `root`.
+         */
+        path: string;
+        /**
+         * What to replace. Always within one line.
+         */
+        range: {
+          start: FixPosition;
+          end: FixPosition;
+        };
+        /**
+         * The text to put there.
+         */
+        replacement: string;
+      }[],
+    ];
   }[];
 }
 /**
@@ -3627,6 +3668,22 @@ export interface ALintCheck {
  */
 export interface Span {
   line: number;
+}
+/**
+ * One end of a repair's range. The end position is excluded.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "fix_position".
+ */
+export interface FixPosition {
+  /**
+   * 1-based, as `span.line` is.
+   */
+  line: number;
+  /**
+   * 0-based offset into the line, in UTF-8 bytes. An editor that counts UTF-16 code units converts.
+   */
+  byte: number;
 }
 export interface ADoctorCheck {
   id: CheckId;

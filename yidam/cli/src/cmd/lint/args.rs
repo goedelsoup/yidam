@@ -37,6 +37,13 @@ pub struct LintArgs {
     /// Needs a commit at HEAD.
     #[arg(long, conflicts_with_all = ["commits", "bless", "init_baseline"])]
     staged: bool,
+    /// Make the repairs with exactly one correct edit, then lint again. Never writes the
+    /// baseline
+    #[arg(long, conflicts_with_all = ["bless", "init_baseline", "staged"])]
+    fix: bool,
+    /// With --fix, print the edits as a diff and write nothing
+    #[arg(long, requires = "fix")]
+    dry_run: bool,
     #[command(flatten)]
     format: crate::cmd::FormatArg,
 }
@@ -71,6 +78,8 @@ impl LintArgs {
             range: self.range.clone(),
             bless: self.bless,
             init_baseline: self.init_baseline,
+            fix: self.fix,
+            dry_run: self.dry_run,
             format: self.format.value,
             history: Default::default(),
         }
@@ -126,6 +135,9 @@ mod args_tests {
         assert!(parse(&["--commits"]).options().commits);
         assert!(parse(&["--bless"]).options().bless);
         assert!(parse(&["--init-baseline"]).options().init_baseline);
+        assert!(parse(&["--fix"]).options().fix);
+        assert!(!parse(&["--fix"]).options().dry_run);
+        assert!(parse(&["--fix", "--dry-run"]).options().dry_run);
         let o = parse(&["--commits", "--range", "main..HEAD"]).options();
         assert_eq!(o.range.as_deref(), Some("main..HEAD"));
         assert!(matches!(
@@ -155,5 +167,11 @@ mod args_tests {
         for flag in ["--commits", "--bless", "--init-baseline"] {
             assert!(try_parse(&["--staged", flag]).is_err(), "{flag}");
         }
+        for flag in ["--staged", "--bless", "--init-baseline"] {
+            assert!(try_parse(&["--fix", flag]).is_err(), "{flag}");
+        }
+        assert!(try_parse(&["--dry-run"]).is_err());
+        // What runs beside `--fix`: neither writes anything of its own.
+        assert!(try_parse(&["--fix", "--commits", "--range", "main..HEAD", "--warn"]).is_ok());
     }
 }

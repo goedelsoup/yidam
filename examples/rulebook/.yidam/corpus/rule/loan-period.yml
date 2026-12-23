@@ -1,0 +1,11 @@
+class: rule
+label: "Rule 7: how long a tool may be kept"
+description: |
+  The number of days a member may keep a borrowed tool. [verified]
+properties:
+  number: 7
+links:
+  - target: ../rule.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/rule-sheet-2019.md
+    relationship: sourced-from

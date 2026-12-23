@@ -1,0 +1,17 @@
+class: provision
+label: "Rule 4 as first written: fifteen members"
+description: |
+  The founding wording. The words and the date are on the 2019 rule sheet. No minutes of the
+  founding meeting survive, so nothing here names the motion that adopted it. [inference]
+properties:
+  in_force_from: 2019-05-14
+  in_force_until: 2025-05-13
+  wording: Fifteen members present are a quorum.
+  claim_tag: inference
+links:
+  - target: ../provision.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/rule-sheet-2019.md
+    relationship: sourced-from
+  - target: ../rule/quorum.yml
+    relationship: words

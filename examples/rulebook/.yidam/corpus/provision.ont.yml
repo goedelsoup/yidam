@@ -1,0 +1,49 @@
+class: provision
+label: Provision
+description: |
+  One wording of one rule, with the dates it was in force. An amendment is another provision
+  and never an edit to the one it replaces, which stays true of the years it covered.
+
+  `in_force_from` is the date the wording itself states, which may be earlier than the meeting
+  that adopted it. The day it was adopted is `decided_on` on the resolution it links.
+edge_policy: exhaustive
+interval:
+  start: in_force_from
+  end: in_force_until
+  exclusive_over: words
+properties:
+  - name: in_force_from
+    type: date
+    required: true
+    description: The first day the wording holds, as the motion states it.
+  - name: in_force_until
+    type: date
+    required: false
+    description: The first day it no longer holds. Absent while it is in force.
+  - name: wording
+    type: text
+    description: The words of the rule, as the minutes or the rule sheet give them.
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges:
+  - relationship: words
+    target: rule
+    direction: out
+    cardinality: one
+    description: The rule this is a wording of. Exactly one.
+  - relationship: replaces
+    target: provision
+    direction: out
+    cardinality: zero-or-one
+    acyclic: true
+    description: The wording it took the place of.
+  - relationship: adopted-by
+    target: resolution
+    direction: out
+    cardinality: zero-or-one
+    description: The motion that adopted it. A wording in force names one, by the article in `constitution/`.
+  - relationship: raises
+    target: rule
+    direction: out
+    description: A question the wording raises that no rule answers.

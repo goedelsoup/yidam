@@ -93,6 +93,7 @@ mod intersect_diff;
 mod journeys;
 mod kuten_cluster;
 mod library_surface;
+mod lint_fix;
 mod lint_install_retry;
 mod lint_warn_baseline;
 mod mcp_act_tier;
