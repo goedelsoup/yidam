@@ -60,20 +60,40 @@ fn files_of(name: &str) -> Result<Files> {
 }
 
 /// One commit in an example's history: its subject, its date, and the path prefixes it adds.
+///
+/// A sangha's history is not a line, so an entry may also say which `branch` it lands on and
+/// name a branch to `merge` instead of paths (#2306). An entry naming neither is a commit on
+/// the baseline, which is every entry of every other example.
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct HistoryCommit {
     message: String,
     date: Option<String>,
+    /// The branch it lands on. One that does not exist yet starts at the baseline's tip.
+    branch: Option<String>,
+    /// The branch it merges, always with a merge commit. Such an entry names no `paths`.
+    merge: Option<String>,
+    #[serde(default)]
     paths: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct History {
+    /// `Name <email>`, the author and committer of every entry.
+    ///
+    /// A resolution record names the `ma/*` commits it read by hash, and a commit's hash covers
+    /// who made it. Left to the reader's own identity, a record shipped here would name commits
+    /// that exist in nobody's copy.
+    author: Option<String>,
     commit: Vec<HistoryCommit>,
 }
 
+/// The baseline's name in a manifest, whatever `init.defaultBranch` called it here.
+const BASELINE: &str = "main";
+
 /// The order the example was written in, or `None` where it ships no manifest.
-fn history(name: &str, files: &[(&str, &[u8])]) -> Result<Option<Vec<HistoryCommit>>> {
+fn history(name: &str, files: &[(&str, &[u8])]) -> Result<Option<History>> {
     let Some((_, bytes)) = files.iter().find(|(rel, _)| *rel == HISTORY) else {
         return Ok(None);
     };
@@ -81,7 +101,7 @@ fn history(name: &str, files: &[(&str, &[u8])]) -> Result<Option<Vec<HistoryComm
         .with_context(|| format!("the {name} example's {HISTORY} is not UTF-8"))?;
     let parsed: History = toml::from_str(text)
         .with_context(|| format!("the {name} example's {HISTORY} does not parse"))?;
-    Ok(Some(parsed.commit))
+    Ok(Some(parsed))
 }
 
 /// The sibling examples this one reads by `path = "../<name>"` in `.yidam/tonpa.toml`.
@@ -148,19 +168,174 @@ fn stage(root: &Path, rels: &[&str]) -> Result<()> {
         .map(|_| ())
 }
 
-fn commit(root: &Path, message: &str, date: Option<&str>) -> Result<()> {
-    let mut git = crate::git::Git::new(root).args(["commit", "-q", "-m", message]);
-    if let Some(d) = date {
+/// Who makes a commit, when, and saying what.
+struct Stamp<'a> {
+    message: &'a str,
+    date: Option<&'a str>,
+    /// `Name <email>`, or `None` for whoever git says the reader is.
+    author: Option<&'a str>,
+}
+
+/// Run a git verb that makes a commit (`commit`, `merge`) under `stamp`.
+fn commit(root: &Path, verb: &[&str], rev: Option<&str>, stamp: &Stamp) -> Result<()> {
+    let mut git = crate::git::Git::new(root).args(verb);
+    if let Some((name, email)) = stamp.author.and_then(|a| a.split_once(" <")) {
+        let email = email.trim_end_matches('>');
+        // Unsigned: the reader's key would sign a commit that says somebody else made it, and
+        // the signature would change the hash the manifest's author is there to fix.
+        git = git
+            .arg("--no-gpg-sign")
+            .env("GIT_AUTHOR_NAME", name)
+            .env("GIT_AUTHOR_EMAIL", email)
+            .env("GIT_COMMITTER_NAME", name)
+            .env("GIT_COMMITTER_EMAIL", email);
+    }
+    if let Some(d) = stamp.date {
         git = git.env("GIT_AUTHOR_DATE", d).env("GIT_COMMITTER_DATE", d);
+    }
+    git = git.args(["-m", stamp.message]);
+    if let Some(r) = rev {
+        git = git.rev(r);
     }
     git.run().map(|_| ()).with_context(|| {
         format!(
-            "the files are written and the commit `{message}` was not made. If git asked who \
+            "files are written and the commit `{}` was not made. If git asked who \
              you are, tell it and run the same command in a fresh directory:\n      \
              git config --global user.name \"Your Name\"\n      \
-             git config --global user.email you@example.com"
+             git config --global user.email you@example.com",
+            stamp.message
         )
     })
+}
+
+/// Put `branch` in the working tree, starting it at `base` where it does not exist.
+fn switch(root: &Path, branch: &str, base: &str) -> Result<()> {
+    let exists = crate::git::Git::new(root)
+        .args(["show-ref", "--verify", "-q"])
+        .arg(format!("refs/heads/{branch}"))
+        .succeeded();
+    let git = crate::git::Git::new(root).args(["checkout", "-q"]);
+    let git = if exists {
+        git.arg(branch)
+    } else {
+        git.args(["-b", branch, base])
+    };
+    git.run().map(|_| ())
+}
+
+fn write_files(root: &Path, files: &[(&str, &[u8])]) -> Result<()> {
+    for (rel, bytes) in files {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Commit `corpus` in the order `history` gives, and return the subjects.
+///
+/// Paths are prefixes: a commit names a directory or a file and adds whatever is under it that
+/// its branch does not hold. What no entry names on any branch is swept into a last commit on
+/// the baseline, so a file added to an example without a thought for its history still reaches
+/// the corpus.
+///
+/// Each file is written when its commit stages it, not all of them first. A file one branch
+/// holds and another does not would otherwise sit untracked in the working tree, and git
+/// refuses to switch over it.
+fn replay(
+    root: &Path,
+    name: &str,
+    corpus: &[(&str, &[u8])],
+    history: &History,
+) -> Result<Vec<String>> {
+    let base = crate::git::Git::new(root)
+        .args(["symbolic-ref", "--short", "HEAD"])
+        .run()?;
+    let base = base.trim();
+    let local = |branch: &str| match branch {
+        BASELINE => base.to_string(),
+        other => other.to_string(),
+    };
+
+    let mut subjects = Vec::new();
+    let mut committed: std::collections::BTreeSet<&str> = Default::default();
+    let mut on = base.to_string();
+    for c in &history.commit {
+        let branch = local(c.branch.as_deref().unwrap_or(BASELINE));
+        if branch != on {
+            switch(root, &branch, base)?;
+            on = branch;
+        }
+        let stamp = Stamp {
+            message: &c.message,
+            date: c.date.as_deref(),
+            author: history.author.as_deref(),
+        };
+        match &c.merge {
+            Some(from) => {
+                let from = local(from);
+                commit(
+                    root,
+                    &["merge", "-q", "--no-ff", "--no-log"],
+                    Some(&from),
+                    &stamp,
+                )?;
+            }
+            None => {
+                let adds: Vec<(&str, &[u8])> = corpus
+                    .iter()
+                    .copied()
+                    .filter(|(rel, _)| {
+                        c.paths
+                            .iter()
+                            .any(|p| rel == p || rel.starts_with(&format!("{p}/")))
+                    })
+                    .collect();
+                write_files(root, &adds)?;
+                let rels: Vec<&str> = adds.iter().map(|(rel, _)| *rel).collect();
+                if !rels.is_empty() {
+                    stage(root, &rels)?;
+                }
+                if crate::git::Git::new(root)
+                    .args(["diff", "--cached", "--quiet"])
+                    .succeeded()
+                {
+                    bail!(
+                        "the {name} example's history entry {:?} adds no file; the binary \
+                         carries a manifest that has drifted from its corpus",
+                        c.message
+                    );
+                }
+                commit(root, &["commit", "-q"], None, &stamp)?;
+                committed.extend(rels);
+            }
+        }
+        subjects.push(c.message.lines().next().unwrap_or_default().to_string());
+    }
+
+    if on != base {
+        switch(root, base, base)?;
+    }
+    let rest: Vec<(&str, &[u8])> = corpus
+        .iter()
+        .copied()
+        .filter(|(rel, _)| !committed.contains(rel))
+        .collect();
+    if !rest.is_empty() {
+        write_files(root, &rest)?;
+        stage(root, &rest.iter().map(|(rel, _)| *rel).collect::<Vec<_>>())?;
+        let message = "establish: the remainder of the corpus";
+        let stamp = Stamp {
+            message,
+            date: None,
+            author: history.author.as_deref(),
+        };
+        commit(root, &["commit", "-q"], None, &stamp)?;
+        subjects.push(message.to_string());
+    }
+    Ok(subjects)
 }
 
 /// Write `name` into `root` and commit it. Split from [`init_example`] so a test can name the
@@ -186,65 +361,22 @@ pub(super) fn write_example(root: &Path, name: &str) -> Result<WrittenExample> {
     }
     let commits = history(name, files)?;
 
-    for (rel, bytes) in &corpus {
-        let path = root.join(rel);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
-    }
-
-    let mut subjects = Vec::new();
-    let mut committed: Vec<&str> = Vec::new();
-    match commits {
+    let subjects = match commits {
+        Some(history) => replay(root, name, &corpus, &history)?,
         None => {
+            write_files(root, &corpus)?;
             let all: Vec<&str> = corpus.iter().map(|(rel, _)| *rel).collect();
             stage(root, &all)?;
             let subject = genesis_subject(name);
-            commit(root, &subject, None)?;
-            subjects.push(subject);
+            let stamp = Stamp {
+                message: &subject,
+                date: None,
+                author: None,
+            };
+            commit(root, &["commit", "-q"], None, &stamp)?;
+            vec![subject]
         }
-        Some(commits) => {
-            // Paths are prefixes: a commit names a directory or a file and adds whatever is
-            // under it not already committed. What no entry names is swept into a last
-            // commit, so a file added to an example without a thought for its history still
-            // reaches the corpus.
-            for c in &commits {
-                let adds: Vec<&str> = corpus
-                    .iter()
-                    .map(|(rel, _)| *rel)
-                    .filter(|rel| !committed.contains(rel))
-                    .filter(|rel| {
-                        c.paths
-                            .iter()
-                            .any(|p| rel == p || rel.starts_with(&format!("{p}/")))
-                    })
-                    .collect();
-                if adds.is_empty() {
-                    bail!(
-                        "the {name} example's history entry {:?} adds no file; the binary \
-                         carries a manifest that has drifted from its corpus",
-                        c.message
-                    );
-                }
-                stage(root, &adds)?;
-                commit(root, &c.message, c.date.as_deref())?;
-                committed.extend(adds);
-                subjects.push(c.message.clone());
-            }
-            let rest: Vec<&str> = corpus
-                .iter()
-                .map(|(rel, _)| *rel)
-                .filter(|rel| !committed.contains(rel))
-                .collect();
-            if !rest.is_empty() {
-                stage(root, &rest)?;
-                let subject = "establish: the remainder of the corpus";
-                commit(root, subject, None)?;
-                subjects.push(subject.to_string());
-            }
-        }
-    }
+    };
 
     let beside = root.parent().unwrap_or(root);
     let missing_dependencies = path_dependencies(files)
@@ -362,7 +494,8 @@ mod tests {
         let written = write_example(tmp.path(), "property").unwrap();
         let manifest = history("property", files_of("property").unwrap())
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .commit;
         assert!(written.subjects.len() >= manifest.len());
         let log = crate::git::fixture::git_out(tmp.path(), &["log", "--reverse", "--format=%s"]);
         let first = log.lines().next().unwrap_or_default();
