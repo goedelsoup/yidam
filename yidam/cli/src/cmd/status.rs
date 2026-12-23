@@ -608,12 +608,12 @@ fn stale_corpus_files(
 fn written_since(path: &Path, generated_at: u64) -> bool {
     match std::fs::metadata(path) {
         Err(_) => true,
-        Ok(m) => modified_after(&m, generated_at),
+        Ok(m) => modified_after(m.modified(), generated_at),
     }
 }
 
-fn modified_after(m: &std::fs::Metadata, generated_at: u64) -> bool {
-    m.modified()
+fn modified_after(modified: std::io::Result<std::time::SystemTime>, generated_at: u64) -> bool {
+    modified
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs() > generated_at)
@@ -630,7 +630,7 @@ fn count_stale_corpus_files(corpus: &Path, generated_at: u64) -> usize {
         .filter(|e| e.file_type().is_file())
         .filter(|e| {
             e.metadata()
-                .map(|m| modified_after(&m, generated_at))
+                .map(|m| modified_after(m.modified(), generated_at))
                 .unwrap_or(false)
         })
         .count()

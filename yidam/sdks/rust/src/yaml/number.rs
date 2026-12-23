@@ -229,6 +229,15 @@ impl<'de> Deserialize<'de> for Number {
                 Ok(value.into())
             }
 
+            /// Past 64 bits a [`Number`] has no integer, so the nearest float.
+            fn visit_i128<E>(self, value: i128) -> Result<Number, E> {
+                Ok((value as f64).into())
+            }
+
+            fn visit_u128<E>(self, value: u128) -> Result<Number, E> {
+                Ok((value as f64).into())
+            }
+
             fn visit_f64<E>(self, value: f64) -> Result<Number, E> {
                 Ok(value.into())
             }
