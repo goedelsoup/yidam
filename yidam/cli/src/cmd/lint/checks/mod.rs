@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::parse::{CATALOG_LOCATION_KINDS, CATALOG_LOCATION_KINDS_RETIRED, CATALOG_TYPES};
 
-use super::model::{Check, CheckSpec, Severity, Violation};
+use super::model::{Check, CheckSpec, FixEdit, Severity, Violation};
 use super::quotations::Declared;
 use crate::corpus::{
     authored_relationships, edge_views, normalize, sink_classes, source_classes, Class,

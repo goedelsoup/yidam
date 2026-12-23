@@ -89,7 +89,7 @@ fn stage(path: &Path, text: &str) -> io::Result<Staged> {
 }
 
 /// Write one file whole: it holds its old text or all of the new one, never part of either.
-pub(super) fn write_whole(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write_whole(path: &Path, text: &str) -> io::Result<()> {
     let staged = stage(path, text)?;
     staged.place().inspect_err(|_| staged.discard())
 }

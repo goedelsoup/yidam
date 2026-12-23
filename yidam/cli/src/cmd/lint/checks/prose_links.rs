@@ -48,6 +48,7 @@ pub(crate) fn broken_prose_link_with_rows(
                 format!("{}:{}", l.file, l.line),
                 format!("`{}` does not resolve from this file's directory", l.target),
             )
+            .fixed_by(from_the_root(l, root).into_iter().collect())
         })
         .collect();
     for l in links.iter().filter(|l| l.resolved.exists()) {
@@ -57,6 +58,37 @@ pub(crate) fn broken_prose_link_with_rows(
         }
     }
     Check::new(&BROKEN_PROSE_LINK, violations)
+}
+
+/// The repair of a link spelled from the repository root: the same path, from the file's own
+/// directory. `None` when that is not certainly what the author wrote.
+///
+/// The target has to exist at the root, and its first directory must not exist beside the
+/// citing file. A bare `README.md` whose sibling was deleted also resolves at the root, and so
+/// does `src/lib.rs` where the citing directory has a `src/` of its own. In both the link may
+/// have meant the file that is gone, and re-pointing it would change what is cited. A path with
+/// `.` or `..` in it was spelled from the file, so it is left too.
+fn from_the_root(l: &ProseLink, root: &Path) -> Option<FixEdit> {
+    let (first, rest) = l.target.split_once('/')?;
+    let plain = |part: &str| !part.is_empty() && part != "." && part != "..";
+    // One trailing slash is a directory link, and keeps it.
+    let parts = rest.strip_suffix('/').unwrap_or(rest);
+    if !plain(first) || !parts.split('/').all(plain) || !root.join(&l.target).exists() {
+        return None;
+    }
+    let dir = root.join(&l.file).parent()?.to_path_buf();
+    if dir.join(first).symlink_metadata().is_ok() {
+        return None;
+    }
+    let replacement = crate::cmd::rename::relative_from(&l.file, &l.target);
+    dir.join(&replacement).exists().then(|| FixEdit {
+        path: l.file.clone(),
+        line: l.line,
+        start: l.path.0,
+        end: l.path.1,
+        found: l.target.clone(),
+        replacement,
+    })
 }
 
 /// Why a `#row=` link names no row, or `None` when it names one.
