@@ -134,7 +134,7 @@ A link may name lines in a file this repository owns:
 "the words the passage says" ([`checks.rs:12-19`](../checks.rs#L12-L19))
 ```
 
-Three rules hold, and this gates all three:
+Four rules hold, and this gates all four:
 
 ```
 cargo test --manifest-path yidam/cli/Cargo.toml --test gates -- line_citations::
@@ -153,6 +153,10 @@ Add a quote where the target is prose, and label the symbol where it is code.
 
 **State the range twice.** The label says `checks.rs:12-19` and the fragment says `#L12-L19`. The
 two are compared, so a repair must edit both.
+
+**Stay in one section.** A range into Markdown may not run past the section it opens in. A range
+wider than its quote can slide a long way and still hold the quote. Crossing a heading is what
+shows it. To cite two sections, write two links.
 
 Line numbers move. When the gate goes red, the finding names the range the passage moved to —
 copy it. That range is only as wide as the quote, so widen it back out if your citation covered

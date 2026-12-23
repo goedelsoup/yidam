@@ -149,7 +149,7 @@
 
 ## Summary
 
-The *"verb determines the commit's type"* ([`GRAPH.md:684-757`](../../yidam/prelude/GRAPH.md#L684-L757)): that section closes the commit vocabulary, and seven of its operational verbs name
+The *"verb determines the commit's type"* ([`GRAPH.md:700-773`](../../yidam/prelude/GRAPH.md#L700-L773)): that section closes the commit vocabulary, and seven of its operational verbs name
 acts a *pipeline* performs rather than acts a person performs. Four of them —
 [`extract`](../../yidam/prelude/GRAPH.md#L759), [`refresh`](../../yidam/prelude/GRAPH.md#L760),
 [`compute`](../../yidam/prelude/GRAPH.md#L761), [`reconcile`](../../yidam/prelude/GRAPH.md#L764) —
