@@ -37,7 +37,14 @@ impl Overlay {
     /// commonest authoring mistake there is, and reporting it as an empty script would report
     /// it as a type error instead.
     pub fn try_read(&self, path: &Path) -> Option<String> {
-        match self.0.get(path) {
+        // An editor names a file by its plain path and a link reaches it as `docs/../a.md`, so
+        // a miss is looked up again with the `..` resolved. The disk is asked for the path as
+        // given, where a symlink can make the two differ.
+        let buffer = self.0.get(path).or_else(|| match self.0.is_empty() {
+            true => None,
+            false => self.0.get(&super::normalize(path)),
+        });
+        match buffer {
             Some(text) => Some(text.clone()),
             None => std::fs::read_to_string(path).ok(),
         }

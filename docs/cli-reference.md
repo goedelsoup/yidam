@@ -109,7 +109,8 @@ third reads a tree that is thrown away. `--commits` and `--range` still add thei
 and it has no repairs. The exit code is the second lint's, so an error left behind still fails. A dry
 run exits 0. With `--format json`, stdout holds the report alone and the list of edits goes to stderr.
 `--fix --dry-run --format json` is refused, because each finding in `lint --format json` already
-carries its repair as `fix`.
+carries its repair as `fix`. `serve --lsp` offers the same edits as
+[quick fixes](editor-setup.md#what-it-serves), one finding at a time.
 
 `lint` answers *did this change make the corpus less clean?* — not *is the corpus clean?* The
 baseline is what makes that the question. — see

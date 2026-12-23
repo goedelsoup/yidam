@@ -30,12 +30,13 @@
 
 use anyhow::Result;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use super::graph::{graph_data, GraphReport};
-use super::lint::{run_checks_with, Options};
+use super::lint::model::FixEdit;
+use super::lint::{fix, run_checks_with, Options};
 use super::rename;
 use crate::corpus::Overlay;
 use crate::paths::yidam_corpus_dir;
@@ -59,7 +60,22 @@ struct Server {
     /// The last baseline error shown, so a broken baseline is said once and not on every
     /// keystroke.
     baseline_error: Option<String>,
+    /// The findings of the last [`Server::publish`] that carry a repair. An editor asks for
+    /// code actions every time the cursor moves, so the answer is read from here and never
+    /// from another lint.
+    fixable: Vec<Fixable>,
     shutdown: bool,
+}
+
+/// A published finding and the repair its check attached, which is the one `lint --fix` makes.
+struct Fixable {
+    /// The file the diagnostic is on, and its 1-based line.
+    path: PathBuf,
+    line: usize,
+    /// As it was published, so a client can match the two.
+    diagnostic: Value,
+    check: &'static str,
+    fix: Vec<FixEdit>,
 }
 
 // ── uris ─────────────────────────────────────────────────────────────────────
@@ -206,6 +222,7 @@ impl Server {
             published: HashSet::new(),
             graph: None,
             baseline_error: None,
+            fixable: Vec::new(),
             shutdown: false,
         }
     }
@@ -260,6 +277,9 @@ impl Server {
 
     /// Run every check through the overlay and publish, clearing what has gone clean.
     fn publish(&mut self, out: &mut dyn Write) {
+        // Emptied first, so a baseline that does not parse leaves nothing to offer: `lint --fix`
+        // refuses to run under one.
+        self.fixable.clear();
         let checks = run_checks_with(&self.root, &Options::default(), &self.overlay);
         // A baseline that does not parse fails `yidam lint`, so it is said here rather than
         // read as an empty one, which would mark every inherited finding a regression. The
@@ -289,14 +309,20 @@ impl Server {
             }
         };
 
+        // The checks degrade where one of these files does not load, and `lint --fix` refuses. A
+        // broken authorship manifest is the case that matters: its regions would be unguarded.
+        let config = crate::config::Config::at(&self.root);
+        let fixes = super::lint::refuse_unloadable(&self.root, &config).is_ok();
+
         let mut by_uri: HashMap<String, Vec<Value>> = HashMap::new();
-        for check in &report.checks {
-            for v in &check.violations {
+        // `build_report` keeps the checks and their findings in order, so the two run together.
+        for (check, ran) in report.checks.iter().zip(&checks) {
+            for (v, found) in check.violations.iter().zip(&ran.violations) {
                 // `node` is repo-relative, and for three checks it carries `:line`.
                 let path_part = v.node.rsplit_once(':').map_or(v.node.as_str(), |(p, _)| p);
                 let path = self.root.join(path_part);
                 let line = v.span.map(|s| s.line).unwrap_or(1);
-                by_uri.entry(path_to_uri(&path)).or_default().push(json!({
+                let diagnostic = json!({
                     "range": line_range(line),
                     // The *violation's* severity, never the check's. `Check::severity_of`
                     // has already run — `v.severity` is what it returned — and a finding
@@ -309,7 +335,20 @@ impl Server {
                     "code": check.id,
                     "source": if v.in_baseline { "yidam (baseline)" } else { "yidam" },
                     "message": format!("{}\n\n{}", v.detail, check.rationale),
-                }));
+                });
+                by_uri
+                    .entry(path_to_uri(&path))
+                    .or_default()
+                    .push(diagnostic.clone());
+                if fixes && !found.fix.is_empty() {
+                    self.fixable.push(Fixable {
+                        path,
+                        line,
+                        diagnostic,
+                        check: check.id,
+                        fix: found.fix.clone(),
+                    });
+                }
             }
         }
 
@@ -411,6 +450,9 @@ impl Server {
             "textDocument/completion" => {
                 reply(out, id.unwrap_or(Value::Null), self.completion(params));
             }
+            "textDocument/codeAction" => {
+                reply(out, id.unwrap_or(Value::Null), self.code_actions(params));
+            }
             "textDocument/prepareRename" => {
                 reply(out, id.unwrap_or(Value::Null), self.prepare_rename(params));
             }
@@ -451,6 +493,7 @@ impl Server {
                 "referencesProvider": true,
                 "hoverProvider": true,
                 "renameProvider": {"prepareProvider": true},
+                "codeActionProvider": {"codeActionKinds": [QUICKFIX]},
                 // The extension's three, so a list opens where it opens there.
                 "completionProvider": {"triggerCharacters": [" ", "/", "."]},
                 // What this server does beyond the standard, declared where the standard
@@ -564,6 +607,70 @@ impl Server {
             }
         }
         Value::Array(out)
+    }
+
+    /// A quick fix for each repairable finding on the lines asked about.
+    ///
+    /// The repairs are the ones `yidam lint --fix` makes, the ones it withholds left out. The
+    /// client applies the edit; nothing here writes. A finding the baseline accepts is offered
+    /// its repair too, as `--fix` repairs it.
+    fn code_actions(&self, params: &Value) -> Value {
+        let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
+        let Some(asked) = uri_to_path(uri) else {
+            return json!([]);
+        };
+        if !wants_quickfix(&params["context"]["only"]) {
+            return json!([]);
+        }
+        let lines = asked_lines(&params["range"]);
+        // The diagnostic is a guess at one line, so the line the edit is on counts as well.
+        let here = |f: &Fixable| {
+            (f.path == asked && lines.contains(&f.line))
+                || f.fix
+                    .iter()
+                    .any(|e| self.root.join(&e.path) == asked && lines.contains(&e.line))
+        };
+        self.fixable
+            .iter()
+            .filter(|f| here(f))
+            .filter_map(|f| self.quickfix(f))
+            .collect()
+    }
+
+    /// One repair as a code action, or none where the text no longer holds what it replaces.
+    fn quickfix(&self, f: &Fixable) -> Option<Value> {
+        let edits = fix::offered(&self.root, &self.overlay, &f.fix)?;
+        let mut said: Vec<String> = Vec::new();
+        let mut changes: BTreeMap<PathBuf, Vec<Value>> = BTreeMap::new();
+        for e in &edits {
+            let path = self.root.join(&e.path);
+            let text = self.overlay.try_read(&path)?;
+            let at = e.offset_in(&text)?;
+            let (start, end) = columns(&text[at.start - e.start..], e.start, e.end);
+            changes.entry(path).or_default().push(json!({
+                "range": {
+                    "start": {"line": e.line - 1, "character": start},
+                    "end": {"line": e.line - 1, "character": end},
+                },
+                "newText": e.replacement,
+            }));
+            said.push(format!("`{}` → `{}`", e.found, e.replacement));
+        }
+        let changes: Vec<Value> = changes
+            .into_iter()
+            .map(|(path, edits)| {
+                json!({
+                    "textDocument": {"uri": path_to_uri(&path), "version": null},
+                    "edits": edits,
+                })
+            })
+            .collect();
+        Some(json!({
+            "title": format!("Fix {}: {}", f.check, said.join(", ")),
+            "kind": QUICKFIX,
+            "diagnostics": [f.diagnostic],
+            "edit": {"documentChanges": changes},
+        }))
     }
 
     /// F2 is offered on a corpus node and nowhere else, with its stem pre-filled.
@@ -772,6 +879,32 @@ impl Server {
             .collect();
         Value::Array(items)
     }
+}
+
+// ── code actions ─────────────────────────────────────────────────────────────
+
+/// LSP `CodeActionKind.QuickFix`, the only kind this server offers.
+const QUICKFIX: &str = "quickfix";
+
+/// Whether `context.only` admits a quick fix. A kind names everything under it, so the empty
+/// kind admits all of them and `quickfix.x` asks for something narrower than this. No list, or
+/// an empty one, is no filter.
+fn wants_quickfix(only: &Value) -> bool {
+    match only.as_array() {
+        None => true,
+        Some(kinds) if kinds.is_empty() => true,
+        Some(kinds) => kinds.iter().any(|k| k == QUICKFIX || k == ""),
+    }
+}
+
+/// The 1-based lines a range touches. A selection of whole lines ends at column 0 of the line
+/// after them, which is not one of them.
+fn asked_lines(range: &Value) -> std::ops::RangeInclusive<usize> {
+    let at = |end: &str, field: &str| range[end][field].as_u64().unwrap_or(0) as usize;
+    let first = at("start", "line");
+    let last = at("end", "line");
+    let whole = last > first && at("end", "character") == 0;
+    first + 1..=last + usize::from(!whole)
 }
 
 // ── completion ───────────────────────────────────────────────────────────────
@@ -1117,6 +1250,8 @@ mod tests {
     use std::io::Cursor;
     use tempfile::TempDir;
 
+    mod code_actions;
+
     /// The bug this replaced: a decoded byte pushed as a `char` is Latin-1. A corpus opened
     /// from a checkout with a non-ASCII path is the ordinary case that hit it.
     #[test]
@@ -1362,6 +1497,10 @@ mod tests {
         assert_eq!(caps["referencesProvider"], true);
         assert_eq!(caps["hoverProvider"], true);
         assert_eq!(caps["renameProvider"]["prepareProvider"], true);
+        assert_eq!(
+            caps["codeActionProvider"]["codeActionKinds"],
+            json!(["quickfix"])
+        );
         // Full sync, because that is what the didChange arm implements.
         assert_eq!(caps["textDocumentSync"]["change"], 1);
         // The unsaved-buffer promise, declared — the test below is what makes it true.

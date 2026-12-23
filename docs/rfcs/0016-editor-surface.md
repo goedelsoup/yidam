@@ -84,7 +84,7 @@ gating against `.yidam/lint-baseline.yml`
 ([`lint/mod.rs`](../../yidam/cli/src/cmd/lint/mod.rs), and the rationale in its module doc:
 conflating the two "produces a gate that is either permanently red or permanently ignored").
 Two distinct things fail it — a violation not in the baseline, and a baseline entry that no
-longer occurs ([`lint/mod.rs:1391`](../../yidam/cli/src/cmd/lint/mod.rs#L1391): *"the baseline is stale"*).
+longer occurs ([`lint/mod.rs:1392`](../../yidam/cli/src/cmd/lint/mod.rs#L1392): *"the baseline is stale"*).
 
 An extension that renders every finding as an Error reproduces exactly the failure the baseline
 was designed to prevent, one layer up: a Problems panel permanently full of inherited debt is a
@@ -371,6 +371,17 @@ that line, and the end is excluded. A consumer that counts UTF-16 code units con
 **`lint --fix` makes the same edits** and decides nothing of its own. It never writes the baseline: a repaired
 finding leaves a stale entry, and clearing it with a bless would accept every new finding beside it.
 [The reference](../cli-reference.md#checks-and-gates) lists the checks and the flags it refuses.
+
+**`yidam serve --lsp` offers them as quick fixes.** `textDocument/codeAction` answers with one `quickfix`
+for each repairable finding on the lines asked about. The server computes no edit of its own: it turns
+the check's byte offsets into UTF-16 columns, and offers nothing where the text no longer holds what the
+edit replaces. As with rename, the client applies the edit and the server writes nothing. It offers nothing
+where `lint --fix` would refuse to run, which is a baseline or a manifest that does not load.
+
+An editor asks on every cursor movement, so the answer comes from the lint that published the diagnostics,
+and is as old as they are. Neovim, Helix and any other LSP client get this. The VS Code extension does not:
+it renders `lint --format json` and has no language client, so its quick fixes need a provider that reads
+`fix`. The web editor speaks to the server and asks for diagnostics only.
 
 ## Alternatives considered
 

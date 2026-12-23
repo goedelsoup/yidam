@@ -257,6 +257,24 @@ fn admit(
     Ok(new)
 }
 
+/// The edits of one finding's repair, or `None` where `--fix` would not make them in the text
+/// `overlay` holds now.
+///
+/// What the language server asks before it offers a repair. The findings it holds are from its
+/// last lint, and a file nobody has open can have changed on disk since.
+pub(crate) fn offered(root: &Path, overlay: &Overlay, fix: &[FixEdit]) -> Option<Vec<FixEdit>> {
+    // A buffer never saved has no file to resolve, and is nobody else's.
+    let ours = |e: &FixEdit| inside(root, &e.path).unwrap_or(true);
+    let edits = admit(root, overlay, &BTreeMap::new(), fix).ok()?;
+    (!edits.is_empty() && edits.iter().all(ours)).then_some(edits)
+}
+
+/// Whether `file` is in this repository once links are followed. One that leads out of it is
+/// somebody else's.
+fn inside(root: &Path, file: &str) -> std::io::Result<bool> {
+    Ok(std::fs::canonicalize(root.join(file))?.starts_with(std::fs::canonicalize(root)?))
+}
+
 /// Whether two edits of one line share a byte or start at the same one.
 fn touches(a: &FixEdit, b: &FixEdit) -> bool {
     a.start == b.start || (a.start < b.end && b.start < a.end)
@@ -281,11 +299,7 @@ fn write(root: &Path, plan: &mut Plan) -> Result<()> {
         let path = root.join(file);
         let why = match std::fs::read_to_string(&path) {
             Ok(now) if now == f.before => {
-                // A link out of the repository is somebody else's file.
-                let inside = std::fs::canonicalize(&path)
-                    .and_then(|p| Ok(p.starts_with(std::fs::canonicalize(root)?)))
-                    .with_context(|| format!("resolving {file}"))?;
-                if inside {
+                if inside(root, file).with_context(|| format!("resolving {file}"))? {
                     crate::cmd::migrate_write::write_whole(&path, &f.after)
                         .with_context(|| format!("writing {file}"))?;
                     continue;

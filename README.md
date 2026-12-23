@@ -194,7 +194,7 @@ yidam query 'a -rel-> b'  a typed path over the resolved graph
 yidam log                 commit history classified as testimony or pipeline work
 yidam propose             draft findings as epistemic commits on a `propose/<head>` branch
 yidam serve --mcp         serve the corpus to MCP-capable agents over stdio
-yidam serve --lsp         the language server — diagnostics, definition, references, rename
+yidam serve --lsp         the language server — diagnostics, definition, references, rename, quick fixes
 yidam export --format …   bundle · web · rdf · graphml · sqlite · llms · textql · warehouse
 ```
 

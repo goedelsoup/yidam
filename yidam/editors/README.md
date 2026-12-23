@@ -4,7 +4,7 @@ Three of them, and the split is deliberate.
 
 | | |
 |---|---|
-| **`yidam serve --lsp`** | The language server. Diagnostics, definition, references, hover, rename, and link completion — everything that is a *judgement*, computed by the same functions `yidam lint` runs. Any LSP-capable editor. |
+| **`yidam serve --lsp`** | The language server. Diagnostics, definition, references, hover, rename, link completion, and quick fixes — everything that is a *judgement*, computed by the same functions `yidam lint` runs. Any LSP-capable editor. |
 | [**`vscode/`**](vscode/) | The VS Code extension. The views, the claim decoration, the SCM commit box, the task wiring, the guards — everything that is VS Code-shaped and has no LSP equivalent. |
 | [**`web/`**](web/) | `@goedelsoup/yidam-edit` — an Astro application served over loopback by `npx`. The one surface that needs no configured editor to reach, for a reader who has a corpus and a terminal. |
 
@@ -38,6 +38,9 @@ cargo install --path yidam/cli --features vector-read   # + semantic `retrieve`
 - **Completion** where a link is being written: relationships on a `relationship:` line,
   nodes on a `target:` line. Declared edges rank first. The line is read from the buffer; the
   candidates come from the graph `yidam graph --format json` reports, as of the last save.
+- **Quick fixes** — `textDocument/codeAction` offers the edits `yidam lint --fix` makes, computed
+  over the buffer and applied by the *client*. A finding `--fix` would not repair is offered
+  nothing. The answer comes from the last lint, so moving the cursor does not run another.
 
 Severity follows RFC-0016's table, and **baseline membership outranks check severity in both
 directions**: inherited debt is a Hint however severe the check is, because `yidam lint` does
@@ -57,7 +60,7 @@ Helix get the list VS Code shows.
 
 ```lua
 vim.api.nvim_create_autocmd('FileType', {
-  pattern = 'yaml',
+  pattern = { 'yaml', 'markdown' },
   callback = function(args)
     local root = vim.fs.root(args.buf, { '.yidam' })
     if not root then return end
@@ -67,7 +70,8 @@ vim.api.nvim_create_autocmd('FileType', {
 ```
 
 `root_dir` matters: the server takes the workspace from `rootUri` when the client sends one,
-and falls back to `git rev-parse --show-toplevel` from its own cwd.
+and falls back to `git rev-parse --show-toplevel` from its own cwd. `markdown` is in the pattern
+because five of the six quick-fix checks read it: line citations, prose links and catalog entries.
 
 ### Helix
 
@@ -80,6 +84,10 @@ args = ["serve", "--lsp"]
 [[language]]
 name = "yaml"
 language-servers = ["yaml-language-server", "yidam"]
+
+[[language]]
+name = "markdown"
+language-servers = ["marksman", "yidam"]
 ```
 
 Beside `yaml-language-server` rather than instead of it: that one applies the JSON Schemas
@@ -88,8 +96,9 @@ Beside `yaml-language-server` rather than instead of it: that one applies the JS
 ### VS Code
 
 The extension does not use the LSP today. Its providers already cover navigation, and
-migrating working code to gain a process would be a change with no user-visible upside. The
-one thing it lacks is rename — see [`vscode/README.md`](vscode/README.md).
+migrating working code to gain a process would be a change with no user-visible upside. It
+lacks rename — see [`vscode/README.md`](vscode/README.md) — and quick fixes. Its diagnostics come
+from `yidam lint --format json`, whose `fix` field carries the same edits and is not read yet.
 
 ### The web editor
 

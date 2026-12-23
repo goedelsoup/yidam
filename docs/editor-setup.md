@@ -4,7 +4,7 @@ Three surfaces, and the split is deliberate.
 
 | | |
 |---|---|
-| **`yidam serve --lsp`** | The language server. Diagnostics, definition, references, hover, rename, link completion — everything that is a *judgement*, computed by the same functions `yidam lint` runs. Any LSP-capable editor. |
+| **`yidam serve --lsp`** | The language server. Diagnostics, definition, references, hover, rename, link completion, quick fixes — everything that is a *judgement*, computed by the same functions `yidam lint` runs. Any LSP-capable editor. |
 | **The VS Code extension** | The views, claim decoration, the SCM commit box, task wiring — everything that is VS Code-shaped and has no LSP equivalent. |
 | **`npx @goedelsoup/yidam-edit`** | A local web editor. The same verdicts in a browser, for a reader who has a corpus and a terminal and no configured editor. |
 
@@ -44,6 +44,11 @@ has it. `--features vector-read` adds nothing to the LSP.
 - **Completion** where a link is being written. A `relationship:` line offers relationships, and
   a `target:` line offers nodes. Declared edges rank first, as in the VS Code extension. The line
   is read from the buffer. The candidates come from the graph as of the last save.
+- **Quick fixes** for the findings `yidam lint --fix` repairs, with the same edits. They are computed over
+  the buffer, and your editor applies them. [The reference](cli-reference.md#checks-and-gates) lists
+  the six checks and what is never repaired. A fix is offered on its diagnostic's line and on the line it
+  edits. Fixing a finding the baseline accepts leaves a stale entry, and a stale entry fails the gate.
+  The VS Code extension and the web editor do not show these.
 
 ### Severity, and the rule that outranks it
 
@@ -61,7 +66,7 @@ the one that fails CI, so it is the one that renders as an Error.
 
 ```lua
 vim.api.nvim_create_autocmd('FileType', {
-  pattern = 'yaml',
+  pattern = { 'yaml', 'markdown' },
   callback = function(args)
     local root = vim.fs.root(args.buf, { '.yidam' })
     if not root then return end
@@ -74,6 +79,9 @@ vim.api.nvim_create_autocmd('FileType', {
 and otherwise falls back to `git rev-parse --show-toplevel` from its own cwd. That is not
 necessarily the corpus you meant.
 
+`markdown` is there because five of the six quick-fix checks read it: line citations, links and
+catalog entries.
+
 ### Helix
 
 ```toml
@@ -85,6 +93,10 @@ args = ["serve", "--lsp"]
 [[language]]
 name = "yaml"
 language-servers = ["yaml-language-server", "yidam"]
+
+[[language]]
+name = "markdown"
+language-servers = ["marksman", "yidam"]
 ```
 
 Beside `yaml-language-server` rather than instead of it: that one applies the JSON Schemas
