@@ -50,6 +50,16 @@
 //! never read as a collision. Two seats that are both blank are two seats the registry does not
 //! describe, not two seats it says are the same.
 //!
+//! **A hash nobody can interpret is a gap too (#2610).** A `Config` hash distinguishes two seats
+//! only if a reader knows what each one covers. For a seat `yidam dispatch` runs, the declaration
+//! fixes that. Any other seat says it in `Covers`, and one that does not is a gap, because two
+//! people can hash one setup differently. It can still collide: the arm above compares only what
+//! the columns carry, and equal columns are equal whatever the hash covers.
+//!
+//! A dispatched seat is one whose tip carries `.yidam/sangha/dispatch/<name>.toml`. That file is
+//! read for its presence and nothing else, so the columns stay the only thing compared. A
+//! *receipt* is not consulted: [`super::elector_receipt`] says why it may not be.
+//!
 //! **A human seat is never a gap and never a collision.** `PROTOCOL.md`: *"Human seats differ
 //! by being different people."* The whole argument is about agent seats — *"a failure that
 //! cannot occur in a sangha of humans"* — and `electors.md` spells a human's agent columns `—`
@@ -76,6 +86,7 @@ use std::path::Path;
 
 use super::history::read_blobs;
 use super::model::{Check, CheckSpec, Severity, Violation};
+use crate::cmd::dispatch::declaration_path;
 use crate::cmd::sangha::{parse_electors, ElectorRow, Resolution};
 
 /// The registry, at whatever revision it is being read from.
@@ -136,6 +147,9 @@ pub(crate) struct SeatAtTip {
     /// after the resolution it took part in. All three are *the registry does not say*, which
     /// is one answer, and [`Ground`] is what tells them apart in the message.
     pub row: Option<ElectorRow>,
+    /// Whether this tip carries the seat's `yidam dispatch` declaration, which fixes what its
+    /// `Config` hash covers. Such a seat owes no `Covers`.
+    pub dispatched: bool,
 }
 
 /// One resolution's stated value, and the seats it read.
@@ -177,6 +191,13 @@ fn blank_columns(row: &ElectorRow) -> Vec<&'static str> {
     .filter(|(_, v)| v.trim().is_empty())
     .map(|(name, _)| name)
     .collect()
+}
+
+/// Whether this seat's `Config` hash covers something the record does not state.
+///
+/// Asked only of a row whose `Config` is filled in: a blank one is already a gap.
+fn unscoped(seat: &SeatAtTip, row: &ElectorRow) -> bool {
+    !seat.dispatched && row.covers.trim().is_empty()
 }
 
 /// `["a", "b", "c"]` → ``"`a`, `b` and `c`"``.
@@ -230,6 +251,14 @@ pub(crate) fn derive(seats: &[SeatAtTip]) -> Derivation {
                 listed(&missing.iter().map(|m| (*m).to_string()).collect::<Vec<_>>())
             ));
             continue;
+        }
+        // A gap, and still a candidate for a collision: it is not skipped.
+        if unscoped(seat, row) {
+            blank.push(format!(
+                "`{}` states no `Covers` for its `Config` hash, and no `yidam dispatch` \
+                 declaration at that tip fixes one",
+                seat.branch
+            ));
         }
         described
             .entry((&row.model, &row.version, &row.config))
@@ -395,6 +424,12 @@ fn split_tip(tip: &str) -> (&str, Option<&str>) {
     }
 }
 
+/// `<hash>:.yidam/sangha/dispatch/<name>.toml`, for the seat `branch` names.
+fn declaration_spec(branch: &str, hash: &str) -> String {
+    let name = branch.trim_start_matches("ma/");
+    format!("{hash}:{}", declaration_path(name))
+}
+
 /// Each resolution's stated value and the registry rows at the tips it names.
 ///
 /// One `git cat-file --batch` for every revision any record names, which is the same reason
@@ -402,12 +437,15 @@ fn split_tip(tip: &str) -> (&str, Option<&str>) {
 /// seconds on a corpus with 70 of them. Each blob is parsed once and shared, because several
 /// records naming one tip is the common case, not the exception.
 pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudit> {
-    // Every distinct `<hash>:.yidam/sangha/electors.md` any record asks for.
+    // Every distinct registry any record asks for, and each seat's dispatch declaration beside it.
     let revspecs: BTreeSet<String> = records
         .iter()
         .flat_map(|r| r.tips.iter())
-        .filter_map(|t| split_tip(t).1)
-        .map(|hash| format!("{hash}:{REGISTRY}"))
+        .filter_map(|t| {
+            let (branch, hash) = split_tip(t);
+            Some((branch, hash?))
+        })
+        .flat_map(|(branch, hash)| [format!("{hash}:{REGISTRY}"), declaration_spec(branch, hash)])
         .collect();
     let revspecs: Vec<String> = revspecs.into_iter().collect();
     let blobs = read_blobs(root, &revspecs);
@@ -415,6 +453,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudi
     // Parsed once per revision, not once per seat.
     let registries: BTreeMap<String, Vec<ElectorRow>> = blobs
         .iter()
+        .filter(|(spec, _)| spec.ends_with(REGISTRY))
         .map(|(spec, text)| (spec.clone(), parse_electors(text)))
         .collect();
 
@@ -438,6 +477,8 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudi
                     branch: branch.to_string(),
                     tip: tip.clone(),
                     row,
+                    dispatched: hash
+                        .is_some_and(|h| blobs.contains_key(&declaration_spec(branch, h))),
                 });
             }
             IndependenceAudit {
@@ -465,8 +506,10 @@ mod tests {
                 model: model.to_string(),
                 version: version.to_string(),
                 config: config.to_string(),
+                covers: "the system prompt and the tool list".to_string(),
                 key: String::new(),
             }),
+            dispatched: false,
         }
     }
 
@@ -484,7 +527,16 @@ mod tests {
             branch: branch.to_string(),
             tip: format!("{branch}@ddddddd"),
             row: None,
+            dispatched: false,
         }
+    }
+
+    /// The same seat, stating nothing about what its `Config` hash covers.
+    fn without_scope(mut s: SeatAtTip) -> SeatAtTip {
+        if let Some(row) = s.row.as_mut() {
+            row.covers = String::new();
+        }
+        s
     }
 
     fn record(file: &str, stated: &str, seats: Vec<SeatAtTip>) -> IndependenceAudit {
@@ -547,6 +599,50 @@ mod tests {
             agent("ma/advocate", "", "", ""),
         ]);
         assert_eq!(d.value, Independence::Unrecorded, "{d:?}");
+    }
+
+    /// #2610: two different hashes of unknown coverage may be one setup hashed two ways, so they
+    /// cannot show the seats apart. One such seat is enough, as one blank column is.
+    #[test]
+    fn a_config_hash_with_no_stated_scope_derives_unrecorded() {
+        let auditor = agent("ma/auditor", "claude-opus-4-8", "1", "c0ffee");
+        let advocate = without_scope(agent("ma/advocate", "claude-opus-4-8", "1", "decafbad"));
+        let one = derive(&[auditor.clone(), advocate.clone()]);
+        assert_eq!(one.value, Independence::Unrecorded, "{one:?}");
+        assert!(
+            one.because.contains("`ma/advocate` states no `Covers`")
+                && !one.because.contains("ma/auditor"),
+            "{one:?}"
+        );
+        let both = derive(&[without_scope(auditor), advocate]);
+        assert_eq!(both.value, Independence::Unrecorded, "{both:?}");
+    }
+
+    /// A dispatched seat's declaration fixes the scope, so its row owes none and its answer is
+    /// what it was before the column existed.
+    #[test]
+    fn a_dispatched_seat_owes_no_scope() {
+        let dispatched = |branch, config| {
+            let mut s = without_scope(agent(branch, "claude-opus-4-8", "1", config));
+            s.dispatched = true;
+            s
+        };
+        let d = derive(&[
+            dispatched("ma/auditor", "c0ffee"),
+            dispatched("ma/advocate", "decafbad"),
+        ]);
+        assert_eq!(d.value, Independence::DistinctSeats, "{d:?}");
+    }
+
+    /// Equal columns are equal whatever the hash covers, so a missing scope does not hide a
+    /// collision the registry recorded.
+    #[test]
+    fn unscoped_seats_with_equal_columns_still_derive_shared_configuration() {
+        let d = derive(&[
+            without_scope(agent("ma/auditor", "claude-opus-4-8", "1", "c0ffee")),
+            without_scope(agent("ma/advocate", "claude-opus-4-8", "1", "c0ffee")),
+        ]);
+        assert_eq!(d.value, Independence::SharedConfiguration, "{d:?}");
     }
 
     /// The ordering argued in the module docs, and the one place the two gap arms compete.
@@ -799,10 +895,10 @@ mod tests {
     fn registry(auditor: &str, advocate: &str) -> String {
         format!(
             "# Electors\n\n\
-             | Name | Branch | Role | Kind | Model | Version | Config |\n\
-             |------|--------|------|------|-------|---------|--------|\n\
-             | `auditor` | `ma/auditor` | Audits. | agent | `claude-opus-4-8` | `1` | `{auditor}` |\n\
-             | `advocate` | `ma/advocate` | Advocates. | agent | `claude-opus-4-8` | `1` | `{advocate}` |\n"
+             | Name | Branch | Role | Kind | Model | Version | Config | Covers |\n\
+             |------|--------|------|------|-------|---------|--------|--------|\n\
+             | `auditor` | `ma/auditor` | Audits. | agent | `claude-opus-4-8` | `1` | `{auditor}` | system prompt |\n\
+             | `advocate` | `ma/advocate` | Advocates. | agent | `claude-opus-4-8` | `1` | `{advocate}` | system prompt |\n"
         )
     }
 
@@ -889,6 +985,40 @@ mod tests {
             Independence::DistinctSeats,
             "the advocate held `decafbad` at the tip this record names: {d:?}"
         );
+    }
+
+    /// A registry with no `Covers` column still parses, and a declaration is read at the seat's own
+    /// tip: one committed later does not reach back into a settled record.
+    #[test]
+    fn a_registry_without_the_column_turns_on_the_declaration_at_each_tip() {
+        let tmp = repo();
+        let root = tmp.path();
+        let old = registry("c0ffee", "decafbad")
+            .replace(" | Covers |", " |")
+            .replace("|--------|--------|\n", "|--------|\n")
+            .replace(" | system prompt |", " |");
+        assert!(!old.contains("system prompt") && !old.contains("Covers"));
+        write(root, REGISTRY, &old);
+        commit(root, "register: two seats, before the column existed");
+        let before = head(root);
+        for name in ["auditor", "advocate"] {
+            write(root, &declaration_path(name), "model = 'm'\n");
+        }
+        commit(root, "update: both seats are dispatched");
+        let after = head(root);
+
+        for (tip, expected) in [
+            (before, Independence::Unrecorded),
+            (after, Independence::DistinctSeats),
+        ] {
+            let records = [resolution(
+                "resolutions/e.md",
+                "",
+                &[format!("ma/auditor@{tip}"), format!("ma/advocate@{tip}")],
+            )];
+            let d = derive(&audit(root, &records)[0].seats);
+            assert_eq!(d.value, expected, "{d:?}");
+        }
     }
 
     /// The same seat named at two tips is one seat. Left undeduplicated it would collide with
