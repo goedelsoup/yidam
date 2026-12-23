@@ -28,7 +28,7 @@ made; three take a position so the draft has something to disagree with.
 
 ## Problem
 
-RFC-0002's five open questions ([`0002:165-181`](0002-node-model-unification.md#L165-L181)) each block
+RFC-0002's five "Open questions" ([`0002:171-187`](0002-node-model-unification.md#L171-L187)) each block
 a downstream decision:
 
 1. **Two audiences, or one?** Is human Markdown authoring a workflow yidam commits to keeping, or is
@@ -117,7 +117,7 @@ RFC-0006, per RFC-0002's recommendation ([`0002:179-181`](0002-node-model-unific
 
 - **SDK + parity (`parity/VERSION` 0.3.0 → 0.4.0).** Add `parse_instance` and `project_markdown` to
   the parity surface with real Python/TS implementations and fixtures (not directory stubs — the gate
-  only checks a fixture directory exists, [`0002:124-127`](0002-node-model-unification.md#L124-L127)).
+  "only checks that a fixture directory exists per name", [`0002:130-133`](0002-node-model-unification.md#L130-L133)).
   `parse_instance` sets `deny_unknown_fields` and types `properties:`.
 - **Template (minor).** Collapse `information-architecture.md`'s two "corpus node" sections into one
   canonical instance model plus an ingestion note.
