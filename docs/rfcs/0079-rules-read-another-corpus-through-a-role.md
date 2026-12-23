@@ -555,8 +555,8 @@ is never written as a verdict, because a broken rule has not judged anything.
 
 `undetermined` is an answer and not an error. A rule that needs `placement` to judge a node,
 and is handed a node with no `placement`, should put that node in neither set. A norm that lists
-`placement` under `reads` is not handed the nodes of a class that leaves it unbound (§4). The gap report
-says whether the value was missing from the node or unbound for its class.
+`placement` under `reads` is not asked about a class that leaves it unbound (§4). The gap
+report says whether the value was missing from the node or unbound for its class.
 
 **Tests.** A `_test.rego` beside the module is run by `intersect check` under the convention
 `yidam policy test` already has: every `test_*` rule runs, and an undefined one fails.
