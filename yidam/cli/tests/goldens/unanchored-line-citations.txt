@@ -6,24 +6,13 @@
 # Delete a line when you anchor its citation (UPDATE_GOLDENS=1 does this and nothing else).
 # Never add one to make the test pass: quote the passage or label the symbol instead.
 docs/rfcs/0008-emergent-claims.md → ../../yidam/prelude/CONSTITUTION.md#L40-L41
-docs/rfcs/0009-resolution-executor.md → ../../sadhana/sangha/PROTOCOL.md#L36-L58
-docs/rfcs/0009-resolution-executor.md → ../../sadhana/sangha/PROTOCOL.md#L61-L81
-docs/rfcs/0009-resolution-executor.md → ../../sadhana/sangha/PROTOCOL.md#L61-L81
 docs/rfcs/0009-resolution-executor.md → ../../yidam/prelude/CONSTITUTION.md#L37
 docs/rfcs/0009-resolution-executor.md → ../../yidam/prelude/CONSTITUTION.md#L40-L41
 docs/rfcs/0009-resolution-executor.md → ../../yidam/prelude/CONSTITUTION.md#L47-L51
-docs/rfcs/0009-resolution-executor.md → ../information-architecture.md#L107-L120
-docs/rfcs/0009-resolution-executor.md → ../information-architecture.md#L107-L120
-docs/rfcs/0009-resolution-executor.md → ../information-architecture.md#L113
 docs/rfcs/0012-elector-attestation.md → ../../release.sh#L361
 docs/rfcs/0012-elector-attestation.md → ../../sadhana/sangha/PROTOCOL.md#L15-L21
-docs/rfcs/0013-node-model-close.md → 0002-node-model-unification.md#L131-L133
-docs/rfcs/0013-node-model-close.md → 0002-node-model-unification.md#L139-L142
-docs/rfcs/0013-node-model-close.md → 0002-node-model-unification.md#L16-L19
-docs/rfcs/0013-node-model-close.md → 0002-node-model-unification.md#L179-L181
 docs/rfcs/0013-node-model-close.md → 0002-node-model-unification.md#L47
 docs/rfcs/0013-node-model-close.md → 0002-node-model-unification.md#L47
-docs/rfcs/0013-node-model-close.md → 0002-node-model-unification.md#L97-L99
 docs/rfcs/0015-epistemic-log.md → ../../VERSIONING.md#L65-L66
 docs/rfcs/0015-epistemic-log.md → ../../yidam/cli/src/cmd/backfill.rs#L81-L122
 docs/rfcs/0016-editor-surface.md → ../../yidam/cli/src/lib.rs#L27
