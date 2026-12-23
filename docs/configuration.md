@@ -1187,6 +1187,44 @@ refusal names it. A projection changes four things (RFC-0064):
 - **`doctor` skips the vendoring checks**, and `status --format json` reports `mode`
   and `genesis: null`.
 
+#### When a program writes some rows and people write the rest
+
+The mode covers the whole corpus. No key marks one class as written by a program. Choose by who
+writes the nodes:
+
+| Who writes | Use |
+|---|---|
+| A program writes every node | `mode = "projection"` |
+| People write every node | `mode = "authored"`, the default |
+| A program writes rows, and people decide things about them | `mode = "authored"`, with the rows kept out of the corpus |
+
+In the third case, load the rows into a warehouse through a
+[feed](walkthroughs/corpus-to-warehouse.md#feeds-the-pipelines-fill-the-contract). Write a node
+only for a row that carries a decision, an open question or an exception.
+[`examples/cloud-inventory`](../examples/cloud-inventory/README.md) works this way. Its
+[decision record](../examples/cloud-inventory/.yidam/decisions/the-fleet-arrives-by-feed.yml)
+gives the reason.
+
+A mode per class would not protect what people write. The next refresh would still overwrite
+anything a person had added to a node the program owns. A `generated:` entry in
+`.yidam/authorship.yml` does not protect it either. It changes how findings are reported, not who
+may write.
+
+The pattern has costs:
+
+- **A row without a node cannot be linked to.** Somebody must write the node before a decision
+  can link to it.
+- **The corpus cannot see a row change.** "Which decisions rest on a row that has since changed?"
+  is a question for the warehouse. A feed updates rows in place, so the warehouse must also keep
+  their history.
+- **There are two places to look.** A node and its row have different ids. To join them, record
+  the source system's id as a property of the node. The example does not do this.
+
+Two corpora are another possible route: a projection holds the rows, and an authored corpus cites
+it as a dependency. No example shows this, and it is untested.
+[RFC-0064](rfcs/0064-a-projected-corpus.md#alternatives-considered) records why there is no mode
+per class.
+
 ## `.yidam/policy/`
 
 The rules this repository writes about itself (RFC-0024), as [Rego](https://www.openpolicyagent.org/docs/policy-language).
