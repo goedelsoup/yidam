@@ -196,6 +196,9 @@ struct NormsDecl {
     /// The property naming each norm's `measures` script, a `.glu` file beside `role.toml`.
     #[serde(default)]
     measures: Option<String>,
+    /// The property listing the role properties each norm's rule reads of a node it selects.
+    #[serde(default)]
+    reads: Option<String>,
     /// The parameters a norm may hold, by name: each the name of a property on the norm's
     /// node, whose value its `measures` script reads beside `selected` (RFC-0087 §1).
     #[serde(default)]
@@ -627,6 +630,10 @@ struct Norm {
     /// The role's declared parameters this norm holds a value for, by name. What its
     /// `measures` script is passed, and nothing else of the node.
     parameters: Vec<ParameterRow>,
+    /// The properties of the class it selects that its rule reads, as the norm lists them. A
+    /// subject class that leaves one unbound is not put to the norm (RFC-0079 §4). Empty where
+    /// the norm lists none, and then nothing is known of what its rule reads.
+    reads: Vec<String>,
 }
 
 impl Norm {
@@ -907,6 +914,13 @@ fn load_norms(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Norm>>
             None => None,
         };
         let parameters = norm_parameters(node, &id, role, file)?;
+        let reads = norm_reads(node, &id, role, file)?;
+        if !reads.is_empty() && judge.is_none() && measure.is_none() {
+            bail!(
+                "norm `{id}` of role `{role}` lists what its rule reads ({}) and names no rule",
+                reads.join(", ")
+            );
+        }
         norms.push(Norm {
             id,
             rel: format!("{}{}", corpus.rel_prefix, node.rel),
@@ -916,6 +930,7 @@ fn load_norms(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Norm>>
             judge,
             measure,
             parameters,
+            reads,
         });
     }
     norms.sort_by(|a, b| a.id.cmp(&b.id));
@@ -965,6 +980,37 @@ fn norm_parameters(
         });
     }
     Ok(out)
+}
+
+/// The role properties a norm says its rule reads: one name, or a list of them.
+///
+/// Anything else is a load error, since a list read as empty would judge the nodes it was
+/// written to leave out. Whether the role declares each name is [`role_checked`]'s to say.
+fn norm_reads(node: &Node, id: &str, role: &str, file: &RoleFile) -> Result<Vec<String>> {
+    use yidam_core::yaml::Value;
+    let Some(property) = &file.norms.reads else {
+        return Ok(Vec::new());
+    };
+    let value = node
+        .inst
+        .properties
+        .as_ref()
+        .and_then(|m| m.get(Value::String(property.clone())));
+    let names: Option<Vec<String>> = match value {
+        None | Some(Value::Null) => Some(Vec::new()),
+        Some(Value::String(name)) => Some(vec![name.clone()]),
+        Some(Value::Sequence(items)) => items
+            .iter()
+            .map(|i| i.as_str().map(str::to_string))
+            .collect(),
+        Some(_) => None,
+    };
+    names.with_context(|| {
+        format!(
+            "norm `{id}` of role `{role}` holds a `{property}` that is not a property's name or \
+             a list of them"
+        )
+    })
 }
 
 fn load_fixtures(files: &RoleFiles, role: &str, file: &RoleFile) -> Result<Vec<Fixture>> {
@@ -1822,10 +1868,36 @@ fn role_checked(
         Ok(q) => q.clone(),
         Err(r) => return Err(refuse(r.code.to_string(), r.message.clone())),
     };
-    match check::check(&query, &role.schema()) {
-        Ok(checked) => Ok((query, checked)),
-        Err(r) => Err(refuse(r.code.to_string(), r.message)),
+    let checked = match check::check(&query, &role.schema()) {
+        Ok(checked) => checked,
+        Err(r) => return Err(refuse(r.code.to_string(), r.message)),
+    };
+    // A name in the norm's list is held to the role as one in its `selects` is.
+    let selected = selected_class(&query);
+    let declared = selected
+        .and_then(|c| role.file.classes.get(c))
+        .map(|c| &c.properties);
+    if let Some(unknown) = norm
+        .reads
+        .iter()
+        .find(|r| !declared.is_some_and(|d| d.contains_key(*r)))
+    {
+        return Err(refuse(
+            check::code::UNDECLARED_PROPERTY.to_string(),
+            format!(
+                "the norm says its rule reads `{unknown}`, which role `{}` does not declare on \
+                 `{}`, the class the norm selects",
+                role.name,
+                selected.unwrap_or_default()
+            ),
+        ));
     }
+    Ok((query, checked))
+}
+
+/// The role class whose nodes a query selects: its last step's.
+fn selected_class(query: &lang::Query) -> Option<&str> {
+    query.steps.last().map(|s| s.class.as_str())
 }
 
 /// Every norm of a role against every fixture.
@@ -1994,7 +2066,11 @@ fn degrees(query: &lang::Query) -> impl Iterator<Item = &str> {
 ///
 /// [`translate`] drops such a combination and lists its class as unasked, which `gather` reads
 /// as a correspondence that maps no relationship; so the refusal is made here, before it.
-fn translate_norm(query: &lang::Query, maps: &Maps) -> Translation {
+///
+/// `reads` is what the norm's rule reads of a node it selects. A subject class that leaves one
+/// unbound is unasked, as it is where a predicate names the property: the reduct would drop the
+/// property, and the rule could not tell that from a node that carries none.
+fn translate_norm(query: &lang::Query, reads: &[String], maps: &Maps) -> Translation {
     let mut unbound: Vec<String> = Vec::new();
     for rel in degrees(query) {
         if !maps.relationships.contains_key(rel) && !unbound.iter().any(|u| u == rel) {
@@ -2002,7 +2078,26 @@ fn translate_norm(query: &lang::Query, maps: &Maps) -> Translation {
         }
     }
     match (unbound.is_empty(), translate(query, maps)) {
-        (true, translation) => translation,
+        (true, Translation::Unaligned(terms)) => Translation::Unaligned(terms),
+        (
+            true,
+            Translation::Translated {
+                mut queries,
+                mut unasked,
+            },
+        ) => {
+            let role_class = selected_class(query).unwrap_or_default();
+            for sc in maps.subject_classes(role_class) {
+                if reads
+                    .iter()
+                    .any(|r| maps.property(role_class, sc, r).is_none())
+                {
+                    queries.retain(|q| selected_class(q) != Some(sc.as_str()));
+                    unasked.insert(sc.clone());
+                }
+            }
+            Translation::Translated { queries, unasked }
+        }
         (false, Translation::Unaligned(mut terms)) => {
             terms.extend(
                 unbound
@@ -2340,7 +2435,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                 continue;
             }
         };
-        match translate_norm(&query, &layer.maps) {
+        match translate_norm(&query, &norm.reads, &layer.maps) {
             Translation::Unaligned(terms) => {
                 unaligned_gaps.push(Gap {
                     kind: "unaligned-norm",
@@ -2494,10 +2589,10 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
 
     // Unbound terms, each with the norms it cost.
     let mut gaps = Vec::new();
-    let naming = |pred: &dyn Fn(&lang::Query) -> bool| -> Vec<String> {
+    let naming = |pred: &dyn Fn(&Norm, &lang::Query) -> bool| -> Vec<String> {
         parsed
             .iter()
-            .filter(|(_, q)| pred(q))
+            .filter(|(n, q)| pred(n, q))
             .map(|(n, _)| n.id.clone())
             .collect()
     };
@@ -2509,7 +2604,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                 layer: layer.name.clone(),
                 term: Some(role_class.clone()),
                 subject_class: None,
-                norms: naming(&|q| terms(q).0.contains(role_class.as_str())),
+                norms: naming(&|_, q| terms(q).0.contains(role_class.as_str())),
                 nodes: Vec::new(),
             });
             continue;
@@ -2522,8 +2617,10 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                         layer: layer.name.clone(),
                         term: Some(format!("{role_class}.{role_prop}")),
                         subject_class: Some(sc.clone()),
-                        norms: naming(&|q| {
-                            q.steps.iter().any(|s| {
+                        norms: naming(&|n, q| {
+                            let read = selected_class(q) == Some(role_class.as_str())
+                                && n.reads.contains(role_prop);
+                            read || q.steps.iter().any(|s| {
                                 &s.class == role_class
                                     && s.filter
                                         .iter()
@@ -2543,7 +2640,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                 layer: layer.name.clone(),
                 term: Some(role_rel.clone()),
                 subject_class: None,
-                norms: naming(&|q| terms(q).1.contains(role_rel.as_str())),
+                norms: naming(&|_, q| terms(q).1.contains(role_rel.as_str())),
                 nodes: Vec::new(),
             });
         }

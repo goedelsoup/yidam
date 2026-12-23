@@ -22,6 +22,7 @@ const ROLE: &str = r#"description = "A submission to a reviewed venue, and who r
 class = "standard"
 selects = "selects"
 judges = "judges"
+reads = "reads"
 
 [classes.paper]
 description = "Something submitted for review."
@@ -71,6 +72,13 @@ fn standard(host: &Path, name: &str, selects: &str, judges: Option<&str>) {
             "class: standard\nlabel: {name}\ndescription: {name}\nproperties:\n  selects: '{selects}'\n{judged}"
         ),
     );
+}
+
+/// The norm `name` lists `list` as what its rule reads of a node it selects.
+fn reads(host: &Path, name: &str, list: &str) {
+    let path = host.join(format!(".yidam/corpus/standard/{name}.yml"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, format!("{text}  reads: {list}\n")).unwrap();
 }
 
 /// The host: the `submission` role, its three norms, and the venues it depends on.
@@ -652,12 +660,20 @@ fn a_seat_listed_later_gives_the_same_column() {
 
 #[test]
 fn a_column_is_what_intersect_run_says_of_the_seat_alone() {
-    let tmp = world();
-    let root = tmp.path().join("host");
-    let collated = collate(&root, "reviewing").ok().json();
+    for listed in [false, true] {
+        let tmp = world();
+        if listed {
+            reads(&tmp.path().join("host"), "decision-recorded", "[decision]");
+        }
+        ridgelines_column_is_its_run(tmp.path());
+    }
+}
+
+fn ridgelines_column_is_its_run(tmp: &Path) {
+    let collated = collate(&tmp.join("host"), "reviewing").ok().json();
     // The binding that reads ridgeline as its subject, with the template as its one layer,
     // run from ridgeline's own repository with the host as its dependency.
-    let ridgeline = tmp.path().join("ridgeline-2026");
+    let ridgeline = tmp.join("ridgeline-2026");
     write(
         &ridgeline,
         ".yidam/tonpa.toml",
@@ -1468,10 +1484,11 @@ fn review_standards(dir: &Path) {
     write(
         dir,
         ".yidam/corpus/standard.ont.yml",
-        "class: standard\nlabel: Standard\ndescription: A standard.\nproperties:\n  - name: selects\n    type: string\n    required: true\n  - name: judges\n    type: string\nedge_policy: exhaustive\n",
+        "class: standard\nlabel: Standard\ndescription: A standard.\nproperties:\n  - name: selects\n    type: string\n    required: true\n  - name: judges\n    type: string\n  - name: reads\n    type: string\nedge_policy: exhaustive\n",
     );
     standard(dir, "under-reviewed", "paper[#reviewed_by<3]", None);
     standard(dir, "decision-recorded", "paper", Some("recorded.rego"));
+    reads(dir, "decision-recorded", "[decision]");
     write(dir, ".yidam/roles/submission/role.toml", ROLE);
     write(dir, ".yidam/roles/submission/recorded.rego", RECORDED);
     write(
@@ -1612,6 +1629,159 @@ fn the_reference_case_collates_three_vocabularies_into_one_table() {
     for absent in ["counts", "applies_to", "verdicts", "unasked"] {
         assert!(tidewater.get(absent).is_none(), "{absent}: {tidewater:#}");
     }
+}
+
+/// A venue that leaves `decision` unbound for one class of paper is not judged on that class
+/// (#2511), and the gap that says why names the standard.
+#[test]
+fn the_reference_case_does_not_judge_a_class_whose_decision_is_unbound() {
+    let tmp = reference();
+    let root = tmp.path().join("review-standards");
+    let report = collate(&root, "reviewing").ok().json();
+    let recorded = "standard/decision-recorded";
+    assert_eq!(
+        cell(&report, recorded, "ridgeline"),
+        &serde_json::json!({
+            "seat": "ridgeline",
+            "alignment": "partial",
+            "unasked": ["position-paper"],
+            "counts": { "applies": 2, "satisfied": 2, "violated": 0, "undetermined": 0 },
+            "applies_to": ["main-track-paper/m-7", "main-track-paper/m-8"],
+            "verdicts": [
+                { "node": "main-track-paper/m-7", "verdict": "satisfied" },
+                { "node": "main-track-paper/m-8", "verdict": "satisfied" },
+            ],
+        })
+    );
+    let gap = |report: &Value| {
+        report["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["seat"] == "ridgeline" && g["term"] == "paper.decision")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(gap(&report)["subject_class"], "position-paper");
+    assert_eq!(gap(&report)["norms"], serde_json::json!([recorded]));
+    // A seat that binds the property is read as it was, its unrecorded decision included.
+    for (seat, applies) in [("harbor", 4), ("tidewater", 3)] {
+        let c = cell(&report, recorded, seat);
+        assert_eq!(c["alignment"], "aligned", "{c:#}");
+        assert_eq!(c["counts"]["applies"], applies, "{c:#}");
+        assert_eq!(c["counts"]["violated"], 1, "{c:#}");
+    }
+
+    // With no list the rule is handed the position paper without its decision and judges it,
+    // whether or not the role names the property a list would be under.
+    standard(&root, "decision-recorded", "paper", Some("recorded.rego"));
+    let unlisted = collate(&root, "reviewing").ok().json();
+    write(
+        &root,
+        ".yidam/roles/submission/role.toml",
+        &ROLE.replace("reads = \"reads\"\n", ""),
+    );
+    let undeclared = collate(&root, "reviewing").ok().json();
+    for key in ["seats", "norms", "gaps", "failures"] {
+        assert_eq!(unlisted[key], undeclared[key], "{key}");
+    }
+    let c = cell(&unlisted, recorded, "ridgeline");
+    assert_eq!(c["alignment"], "aligned", "{c:#}");
+    assert!(c.get("unasked").is_none(), "{c:#}");
+    assert_eq!(
+        c["verdicts"][2],
+        serde_json::json!({ "node": "position-paper/p-2", "verdict": "violated" })
+    );
+    assert_eq!(gap(&unlisted)["norms"], serde_json::json!([]));
+    // Nothing else moved: every other cell, and every other gap, is the same either way.
+    for seat in ["harbor", "tidewater"] {
+        assert_eq!(column(&report, seat), column(&unlisted, seat), "{seat}");
+    }
+}
+
+/// RFC-0079's law, for a seat that is asked in part: renaming the class that is left out, the
+/// classes that are not and the maps to match changes only the names. And a rule that reads
+/// the encoding is refused whether or not its norm lists what it reads.
+#[test]
+fn a_partial_cell_obeys_the_law() {
+    let tmp = reference();
+    let root = tmp.path().join("review-standards");
+    let before = column(&collate(&root, "reviewing").ok().json(), "ridgeline");
+
+    let rename = |text: &str| {
+        text.replace("main-track-paper", "zz-paper")
+            .replace("position-paper", "aa-paper")
+            .replace("verdict", "ruling")
+    };
+    let venue = tmp.path().join("ridgeline-2026");
+    let corpus = venue.join(".yidam/corpus");
+    let mut files = Vec::new();
+    for dir in ["", "main-track-paper", "position-paper", "referee"] {
+        for entry in std::fs::read_dir(corpus.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() {
+                files.push(path);
+            }
+        }
+    }
+    for path in files {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let rel = path.strip_prefix(&venue).unwrap().to_str().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        write(&venue, &rename(rel), &rename(&text));
+    }
+    collation(
+        &root,
+        "reviewing",
+        &[HARBOR_SEAT, &rename(RIDGELINE_SEAT), TIDEWATER_SEAT],
+    );
+    let after = column(&collate(&root, "reviewing").ok().json(), "ridgeline");
+    // Compared as sets of rows: `zz-` sorts after `aa-`, and the report lists by name.
+    let cells = |c: &Value, rename_ids: bool| -> std::collections::BTreeSet<String> {
+        let mut rows = std::collections::BTreeSet::new();
+        for n in c["cells"].as_array().unwrap() {
+            for field in ["alignment", "unasked", "counts", "applies_to", "verdicts"] {
+                let value = &n["cell"][field];
+                let items = value.as_array().cloned().unwrap_or(vec![value.clone()]);
+                for item in items {
+                    // The word `verdict` is the report's key as well as the venue's property.
+                    let mut item = item.to_string();
+                    if rename_ids {
+                        item = item
+                            .replace("main-track-paper", "zz-paper")
+                            .replace("position-paper", "aa-paper");
+                    }
+                    rows.insert(format!("{} {field} {item}", n["norm"]));
+                }
+            }
+        }
+        rows
+    };
+    assert_eq!(cells(&after, false), cells(&before, true));
+    assert!(cells(&before, true)
+        .iter()
+        .any(|r| r.contains("unasked \"aa-paper\"")));
+
+    // The planted rule: it answers by which selected node it was handed first, which the
+    // `order` variation reverses whatever the tokens are.
+    write(
+        &root,
+        ".yidam/roles/submission/recorded.rego",
+        "package norm\n\nimport rego.v1\n\nviolated contains input.selected[0]\n\n\
+         satisfied contains t if {\n\tsome t in input.selected\n\tnot t in violated\n}\n",
+    );
+    let broken = collate(&root, "reviewing").failed().json();
+    let refused = broken["failures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["seat"] == "ridgeline")
+        .unwrap_or_else(|| panic!("{broken:#}"));
+    assert_eq!(refused["code"], "intersection-not-equivariant");
+    assert_eq!(
+        cell(&broken, "standard/decision-recorded", "ridgeline")["withheld"],
+        "rule"
+    );
 }
 
 /// The page's blocks, in order: `(language, body, byte range of the body)`.
