@@ -28,6 +28,8 @@
     write. No existing note is rewritten ("What this does not do").
 - **Downstream reference case:** watermark-directory, read through the GitHub API at `main`
   691b9db1 (2026-11-18). Nothing was written to it and its local checkout was not touched.
+- **Amended 2026-12-23 (#2305):** a mode for one class inside an authored corpus was proposed and
+  is declined. "Alternatives considered" gives the reasons. Nothing this RFC built changes.
 
 ## Summary
 
@@ -301,6 +303,25 @@ same three commands 27 times, with no working-directory guard.
   stated once, about the whole corpus.
 - **A per-node `outgoing: optional`.** It turns the check off for anyone who writes it everywhere
   (§6).
+- **A mode for one class.** Declined 2026-12-23 (#2305). The case is a register whose rows come
+  from a system of record and whose decisions come from people. A per-class mode fails it twice.
+  A refresh would still overwrite whatever a person had written on a node the program owns, so the
+  key would promise a protection it does not give. And `refuse_if_projection` is told the root and
+  the verb, not what the command is about to write, so each of its 19 call sites (at e220d516)
+  would have to work that out before asking.
+
+  The answer is the one `examples/cloud-inventory` already gives in
+  [`the-fleet-arrives-by-feed`](../../examples/cloud-inventory/.yidam/decisions/the-fleet-arrives-by-feed.yml).
+  The corpus stays authored, the rows reach the warehouse through a feed, and a node is written
+  only for a row that carries a decision, an open question or an exception. It has a price. A
+  decision about a row with no node has nothing to link to until somebody writes the node, and
+  which decisions rest on a row that has since changed is a question for the warehouse, because
+  the row was never in the corpus's history.
+  [Configuration](../configuration.md#corpus-mode-and-generated_by) states the pattern for a
+  reader choosing a mode.
+
+  Two corpora, an authored one citing a projection as a dependency, may serve the same register.
+  No example does it and it has not been tried, so it is neither adopted nor declined here.
 
 ## Migration
 
