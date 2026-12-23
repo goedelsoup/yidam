@@ -48,7 +48,8 @@ has it. `--features vector-read` adds nothing to the LSP.
   the buffer, and your editor applies them. [The reference](cli-reference.md#checks-and-gates) lists
   the six checks and what is never repaired. A fix is offered on its diagnostic's line and on the line it
   edits. Fixing a finding the baseline accepts leaves a stale entry, and a stale entry fails the gate.
-  The VS Code extension and the web editor do not show these.
+  The VS Code extension offers the same fixes from its last lint of the saved files. It offers none on a line
+  that has changed since. The web editor does not show these.
 
 ### Severity, and the rule that outranks it
 
