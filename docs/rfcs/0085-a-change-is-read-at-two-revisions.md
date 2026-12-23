@@ -70,7 +70,7 @@ between the two runs is one row that vanished and one that appeared. Nothing in 
 report says they are the same node, and RFC-0079 deliberately gives nothing that could:
 *"The binary keeps the map from token to node and uses it once, to write the report's rows in
 the subject's names."*
-([`RFC-0079:457-458`](0079-rules-read-another-corpus-through-a-role.md#L457-L458)) A token is a
+([`RFC-0079:482-483`](0079-rules-read-another-corpus-through-a-role.md#L482-L483)) A token is a
 hash of a seed and the node's id, so a renamed node has a different token at each state.
 
 **A vanished row has three causes and the reports do not say which.** A verdict present at
@@ -85,10 +85,10 @@ the other side needs a second checkout or a stash, with the dependencies install
 
 RFC-0079 says so in its own list of what it leaves alone:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:858-859`](0079-rules-read-another-corpus-through-a-role.md#L858-L859)) Its roadmap
+([`RFC-0079:884-885`](0079-rules-read-another-corpus-through-a-role.md#L884-L885)) Its roadmap
 names what this shape adds:
 *"Node identity between corpora, and evaluation at two revisions."*
-([`RFC-0079:972`](0079-rules-read-another-corpus-through-a-role.md#L972))
+([`RFC-0079:998`](0079-rules-read-another-corpus-through-a-role.md#L998))
 
 #2127 lists five questions as not decided. Each is settled here.
 
