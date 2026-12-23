@@ -379,9 +379,11 @@ edit replaces. As with rename, the client applies the edit and the server writes
 where `lint --fix` would refuse to run, which is a baseline or a manifest that does not load.
 
 An editor asks on every cursor movement, so the answer comes from the lint that published the diagnostics,
-and is as old as they are. Neovim, Helix and any other LSP client get this. The VS Code extension does not:
-it renders `lint --format json` and has no language client, so its quick fixes need a provider that reads
-`fix`. The web editor speaks to the server and asks for diagnostics only.
+and is as old as they are. Neovim, Helix and any other LSP client get this. The VS Code extension has no
+language client, so its own provider reads `fix` from the `lint --format json` report it renders. That report is about
+the files on disk and does not say what text each edit replaces. So the extension reads the line again when the lint ends, and
+offers an edit only where the buffer still holds that whole line. The web editor speaks to the server and asks
+for diagnostics only.
 
 ## Alternatives considered
 

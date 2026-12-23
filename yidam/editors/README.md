@@ -97,8 +97,9 @@ Beside `yaml-language-server` rather than instead of it: that one applies the JS
 
 The extension does not use the LSP today. Its providers already cover navigation, and
 migrating working code to gain a process would be a change with no user-visible upside. It
-lacks rename — see [`vscode/README.md`](vscode/README.md) — and quick fixes. Its diagnostics come
-from `yidam lint --format json`, whose `fix` field carries the same edits and is not read yet.
+lacks rename — see [`vscode/README.md`](vscode/README.md). Its diagnostics come from
+`yidam lint --format json`, and so do its quick fixes, which are the edits in the report's `fix` field.
+That report is about the file on disk, so a line with unsaved changes is offered none.
 
 ### The web editor
 

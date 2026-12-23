@@ -41,6 +41,7 @@ import {
   aliasLabel,
   type GraphReport,
 } from './graph.ts'
+import { quickFixes } from './quickfix.ts'
 import { describe, readHandshake, type Handshake } from './handshake.ts'
 import {
   runCorpusViews,
@@ -97,6 +98,14 @@ let state: State | null = null
 let status: vscode.StatusBarItem
 let diagnostics: vscode.DiagnosticCollection
 let conditions: RepoCondition[] = []
+
+/**
+ * The published findings that carry a repair, each with the diagnostic it was published as.
+ *
+ * An editor asks for code actions every time the cursor moves, so the answer is read from
+ * here and never from another lint.
+ */
+let fixable = new Map<Finding, vscode.Diagnostic>()
 let summary: string | null = null
 
 interface Views {
@@ -328,6 +337,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
     vscode.commands.registerCommand('yidam.newNode', newNode),
     vscode.commands.registerCommand('yidam.neighborhood', showNeighborhood),
+  )
+
+  // Any file, not only corpus YAML: most repairs are to links and citations in Markdown.
+  context.subscriptions.push(
+    vscode.languages.registerCodeActionsProvider(
+      { scheme: 'file' },
+      { provideCodeActions: codeActions },
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
+    ),
   )
   context.subscriptions.push(
     // The panel follows the editor: its subject is the node you are looking at.
@@ -1050,6 +1068,7 @@ async function report(): Promise<void> {
     state.handshake = outcome.handshake
     conditions = []
     diagnostics.clear()
+    fixable = new Map()
     setViewMessages('yidam: the binary does not speak this report contract.')
     setBadges(0, 0)
     render()
@@ -1101,6 +1120,7 @@ async function report(): Promise<void> {
 
 function publish(root: string, findings: Finding[]): void {
   diagnostics.clear()
+  fixable = new Map()
   const byFile = new Map<string, vscode.Diagnostic[]>()
   for (const f of findings) {
     const line = Math.max(0, f.line - 1)
@@ -1123,6 +1143,7 @@ function publish(root: string, findings: Finding[]): void {
     }
     // Faded, the way an unused import is: present, and not the thing to look at.
     if (f.baselined) d.tags = [vscode.DiagnosticTag.Unnecessary]
+    if (f.edits) fixable.set(f, d)
     const list = byFile.get(f.file) ?? []
     list.push(d)
     byFile.set(f.file, list)
@@ -1130,6 +1151,50 @@ function publish(root: string, findings: Finding[]): void {
   for (const [file, list] of byFile) {
     diagnostics.set(vscode.Uri.file(`${root}/${file}`), list)
   }
+}
+
+/**
+ * The repairs `yidam lint` reported, offered one finding at a time.
+ *
+ * Which ones, and whether the text still takes them, is `quickFixes`'s to say. The editor
+ * applies the edit, which is what keeps undo working. Nothing here writes a file.
+ */
+async function codeActions(
+  document: vscode.TextDocument,
+  range: vscode.Range,
+  context: vscode.CodeActionContext,
+): Promise<vscode.CodeAction[]> {
+  const folder = workspaceFolder()
+  if (!folder || fixable.size === 0) return []
+  if (context.only && !context.only.contains(vscode.CodeActionKind.QuickFix)) return []
+
+  const published = fixable
+  const uriOfFile = (file: string) => vscode.Uri.file(`${folder}/${file}`)
+  const isHere = (file: string) => uriOfFile(file).fsPath === document.uri.fsPath
+  const lineText = async (file: string, line: number): Promise<string | undefined> => {
+    try {
+      // The open buffer where there is one, and the file on disk where there is not.
+      const doc = isHere(file)
+        ? document
+        : await vscode.workspace.openTextDocument(uriOfFile(file))
+      return line <= doc.lineCount ? doc.lineAt(line - 1).text : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  const fixes = await quickFixes([...published.keys()], range, isHere, lineText)
+  return fixes.map((fix) => {
+    const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix)
+    const diagnostic = published.get(fix.finding)
+    if (diagnostic) action.diagnostics = [diagnostic]
+    action.edit = new vscode.WorkspaceEdit()
+    for (const e of fix.edits) {
+      const at = new vscode.Range(e.line - 1, e.start, e.line - 1, e.end)
+      action.edit.replace(uriOfFile(e.path), at, e.replacement)
+    }
+    return action
+  })
 }
 
 function severityOf(level: Finding['level']): vscode.DiagnosticSeverity {

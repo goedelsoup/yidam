@@ -278,6 +278,22 @@ until this reader could see that field the gate failed with nothing anywhere say
 Every diagnostic carries its check id as `code` and its rationale as hover, so `--explain`
 is available without a second command.
 
+### Quick fixes
+
+A finding that `yidam lint --fix` can repair offers the same edit as a quick fix. It is offered on the
+diagnostic's line and on the line it edits, one finding at a time. All the edits of one repair are
+made together, and one undo takes them back. The extension writes no file: you save it.
+
+**The CLI decides what is fixable.** Each edit comes from the `fix` field of `yidam lint --format json`,
+which needs `yidam` 0.35.0 or newer. An older binary reports none, and nothing is offered.
+
+**Nothing is offered on a line that has changed since the lint.** The report describes the file on disk, so
+the whole line has to read as it did then. Save, and the next lint offers what is still wrong. This is where
+the extension differs from `yidam serve --lsp`, which lints your unsaved text.
+
+With `yidam.lint.showBaselined` off, a finding the baseline lists is not shown, and neither is its fix.
+Fixing a finding the baseline lists leaves a stale entry, and a stale entry fails the gate.
+
 ### Why lint owns the diagnostics
 
 `graph-check`'s node checks are a subset of lint's, and it carries neither a baseline nor

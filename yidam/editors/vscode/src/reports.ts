@@ -72,7 +72,16 @@ export type Span = SchemaSpan
 
 type LintViolation = ALintCheck['violations'][number]
 
-export type Violation = Pick<LintViolation, 'node' | 'detail' | 'in_baseline' | 'span'> &
+/**
+ * A finding's one correct repair: edits to make together, in UTF-8 bytes. Most findings have
+ * none, and a binary older than the field reports none at all.
+ */
+export type ReportedFix = Exclude<LintViolation['fix'], undefined>
+
+export type Violation = Pick<
+  LintViolation,
+  'node' | 'detail' | 'in_baseline' | 'span' | 'fix'
+> &
   /**
    * `severity` is this finding's own severity, and the one that decides whether it
    * **gates** — normally the check's, and not always: `Check::severity_of` returns an

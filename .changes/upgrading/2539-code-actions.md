@@ -8,7 +8,7 @@ YAML, add Markdown to it. [Editor setup](editor-setup.md#neovim) has the new con
 
 If you fix a finding your baseline lists, the gate fails until you remove that entry.
 
-The VS Code extension and the web editor do not show quick fixes yet.
+The web editor does not show quick fixes yet.
 
 **A line citation is now checked against the unsaved text of the file it cites.** Before, a link
 with `../` in it was checked against the saved file.
