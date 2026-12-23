@@ -200,7 +200,7 @@ amendment.)*
 > deliberately not the SDK's `extract_claims`, which is a line-oriented parser for the markdown
 > node model and reads `class: gage` as a claim over a YAML instance.
 >
-> — [`tools.rs:1978-1980`](../../yidam/cli/src/cmd/serve/tools.rs#L1978-L1980)
+> — [`tools.rs:1981-1983`](../../yidam/cli/src/cmd/serve/tools.rs#L1981-L1983)
 
 and the VS Code extension declines to parse corpus YAML rather than become "a second
 implementation of `parse_node`" ([`graph.ts:102-103`](../../yidam/editors/vscode/src/graph.ts#L102-L103)),
@@ -314,7 +314,7 @@ node model that products would, for the first time, actually run.
    > The catalog schema describes frontmatter inside markdown, which yaml-language-server cannot
    > apply to a .md file
    >
-   > — [`schema.rs:1034-1035`](../../yidam/cli/src/cmd/schema.rs#L1034-L1035)
+   > — [`schema.rs:1073-1074`](../../yidam/cli/src/cmd/schema.rs#L1073-L1074)
 
    Every compiled per-class schema is delivered through `yaml.schemas`. Under Markdown nodes,
    none of them reaches a node in a third-party editor. This is the strongest argument against,

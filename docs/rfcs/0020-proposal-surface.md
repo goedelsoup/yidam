@@ -78,7 +78,7 @@ The test that decides all three is not new. `prelude/GRAPH.md` already licenses 
 epistemic commit written outside a resolution event, and licenses it on exactly this ground:
 
 > It is carriage and not synthesis, which is what makes it legal outside a resolution event.
-> — [`GRAPH.md:744`](../../yidam/prelude/GRAPH.md#L744), on `transport`
+> — [`GRAPH.md:746`](../../yidam/prelude/GRAPH.md#L746), on `transport`
 
 The reason sits in the evidence beside it: *"`transport` is legal outside a resolution event
 because Article V confines synthesis to resolutions, and copying a file verbatim introduces no
@@ -148,7 +148,7 @@ people what good looks like, and that has to be said here.
 
 **(c) `orphan-in` is the only check that carries an age.** `Violation::age` is `None` for every
 finding except those `orphan_in_dated` decorates
-([`orphan_in_dated`](../../yidam/cli/src/cmd/lint/mod.rs#L1091-L1117),
+([`orphan_in_dated`](../../yidam/cli/src/cmd/lint/mod.rs#L1101-L1127),
 [`Violation::age`](../../yidam/cli/src/cmd/lint/model.rs#L100)). "Past its residence threshold" is
 therefore well-defined for exactly one check today. That is not a problem to fix here — it is a
 bound on how much of the corpus `propose` can speak about, and the command should say so rather
