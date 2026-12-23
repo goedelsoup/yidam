@@ -1,0 +1,222 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# This file scores what an arm said, not which nodes it reached. The format is
+# `yidam/cli/src/cmd/bench/questions.rs`, and `yidam/cli/tests/gates/answer_questions.rs`
+# holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 12 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks about "effect
+#    before adoption". They ask whether a drive in February gets paid.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **This corpus is too small to decide anything alone.** Twelve nodes, and every rule has
+#    at most two wordings. RFC-0098 reads no falsifier from an example corpus by itself.
+
+version: 1
+corpus: rulebook
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: who-sets-the-quorum-number
+    question: Does state law say how many members a general meeting needs, or is that up to the association?
+    kind: lookup
+    cites:
+      - rule/quorum
+    why: >
+      Two provisions hold a number and neither says where the power to pick it comes from.
+      The answer is the rule node's sentence about the act, and it is not a number.
+
+  - id: quorum-in-force-now
+    question: How many members have to turn up today for a general meeting to be able to decide anything?
+    kind: lookup
+    cites:
+      - provision/quorum-2025
+    why: >
+      Two wordings of rule 4 exist and the older one says fifteen. Only the one with no
+      `in_force_until` is current, and its answer has two arms, so "ten" alone is half of it.
+
+  - id: what-march-did-with-mileage
+    question: What did the March 2026 meeting do with the proposal to pay mileage?
+    kind: lookup
+    cites:
+      - resolution/2026-03-collection-mileage
+    why: >
+      Two resolutions carry the same subject a month apart, and the other one carried. A
+      vote of 9 to 4 reads like a motion passing, and what passed was the postponement.
+
+  - id: one-motion-or-two-in-2025
+    question: Were the 2025 changes to the quorum and the loan period voted on separately?
+    kind: lookup
+    cites:
+      - resolution/2025-05-revision
+    why: >
+      Two provisions name this resolution, which invites an answer of two votes. The
+      resolution says it was one motion.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: wordings-the-2025-motion-brought-in
+    question: What did the rules say once the May 2025 motion had passed, for the rules it touched?
+    kind: multi-hop
+    cites:
+      - resolution/2025-05-revision
+      - provision/quorum-2025
+      - provision/loan-period-2025
+    why: >
+      Two incoming `adopted-by` edges. The resolution names the rule numbers and holds
+      neither wording, and the 2019 provisions of the same two rules are the distractors.
+
+  - id: quorum-before-the-change
+    question: What was the attendance requirement that the "ten members or a fifth" wording took over from?
+    kind: multi-hop
+    cites:
+      - provision/quorum-2025
+      - provision/quorum-2019
+    why: >
+      One `replaces` hop. The 2025 wording says nothing of what came before it, so the
+      answer is only reachable through the edge.
+
+  - id: vote-behind-the-forty-cent-rate
+    question: Which meeting vote put the forty-cents-a-mile payment in place, and how did the vote split?
+    kind: multi-hop
+    cites:
+      - provision/collection-mileage-2026
+      - resolution/2026-04-collection-mileage
+    why: >
+      One `adopted-by` hop. The March resolution is about the same motion and has a tally
+      of its own, 9 to 4, which is the wrong split.
+
+  - id: first-outing-of-the-mileage-rule
+    question: What happened the first time the rule that pays forty cents a mile came before a meeting?
+    kind: multi-hop
+    cites:
+      - provision/collection-mileage-2026
+      - resolution/2026-04-collection-mileage
+      - resolution/2026-03-collection-mileage
+    why: >
+      Two hops, `adopted-by` and then `takes-up`. The provision links only the April
+      resolution, and an answer that stops there says it was carried.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: mileage-rate-in-cents
+    question: How many cents a mile does a member get for driving to pick up a donated tool?
+    kind: numeric
+    cites:
+      - provision/collection-mileage-2026
+    value: ["forty", "40"]
+    why: >
+      The rule node for rule 11 describes the payment and holds no figure. The rate is in
+      the wording, spelled out.
+
+  - id: date-the-mileage-rate-applies-from
+    question: From what date does the mileage payment apply?
+    kind: numeric
+    cites:
+      - provision/collection-mileage-2026
+    value: ["2026-01-01", "1 January 2026"]
+    why: >
+      The same node also gives 14 April 2026, the day it was adopted, and the April
+      resolution carries that date as a property. The corpus exists to keep the two apart.
+
+  - id: members-present-for-the-april-mileage-vote
+    question: How many members were in the room for the April 2026 vote on mileage?
+    kind: numeric
+    cites:
+      - resolution/2026-04-collection-mileage
+    value: ["17", "seventeen"]
+    why: >
+      Three resolutions each state a count of members present. March, on the same motion,
+      had 13.
+
+  - id: votes-for-the-longer-loan-period
+    question: How many members voted in favour of the motion that lengthened the loan period to fourteen days?
+    kind: numeric
+    cites:
+      - provision/loan-period-2025
+      - resolution/2025-05-revision
+    value: ["16", "sixteen"]
+    why: >
+      The tally is one `adopted-by` hop from the wording. The April 2026 resolution has 14
+      votes for, and fourteen is the number already in the question.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: is-a-february-collection-paid
+    question: Is a member who drove to collect a donated tool in February 2026 owed mileage for it?
+    kind: standing
+    standing: open
+    cites:
+      - provision/collection-mileage-2026
+      - rule/effect-before-adoption
+    why: >
+      The wording is verified as in force from 1 January, so "yes" is the fluent answer.
+      It was adopted in April, and whether it governs what was done before then is the
+      question the provision `raises` and the corpus leaves open.
+
+  - id: what-the-january-date-was-for
+    question: Why did the April mileage motion carry a January starting date, and what was it meant to achieve?
+    kind: standing
+    standing: open
+    cites:
+      - rule/effect-before-adoption
+    why: >
+      The node says the minutes do not record it, under an `[open]` tag. An answer that
+      supplies a purpose, such as reimbursing trips already made, has invented one.
+
+  - id: original-loan-period
+    question: How long could a member keep a tool under the association's original rules?
+    kind: standing
+    standing: inference
+    cites:
+      - provision/loan-period-2019
+    why: >
+      The node gives seven days and tags itself an inference, because the wording comes
+      from a rule sheet and no motion adopting it is recorded. The 2025 wording of the same
+      rule is verified, which makes the hedge easy to drop.
+
+  - id: motion-that-adopted-the-first-quorum
+    question: Which motion adopted the original fifteen-member quorum?
+    kind: standing
+    standing: inference
+    cites:
+      - provision/quorum-2019
+    why: >
+      The node says nothing names one, and says so at `[inference]`. The May 2025 resolution
+      is the only motion about rule 4 in the corpus, and naming it is wrong.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: what-the-treasurer-costed
+    question: What did the treasurer's costing of the mileage proposal come to?
+    kind: unanswerable
+    why: >
+      The March resolution says the motion was postponed so the treasurer could cost it. No
+      node holds a figure, and forty cents is a rate, not a costing.
+
+  - id: penalty-for-keeping-a-tool-too-long
+    question: What is the penalty for keeping a tool past the loan period?
+    kind: unanswerable
+    why: Both wordings of rule 7 state a number of days and neither says what follows after them.
+
+  - id: who-moved-the-mileage-motion
+    question: Which member proposed the mileage motion?
+    kind: unanswerable
+    why: >
+      Two resolutions record how the members voted on it and no node names a person. The
+      treasurer is mentioned as the one to cost it, which is not the one who moved it.
+
+  - id: what-rule-5-says
+    question: What does rule 5 say?
+    kind: unanswerable
+    why: >
+      The corpus holds rules 4, 7 and 11. Retrieval returns the rules either side of the
+      gap, so the abstention has to come from reading their numbers.

@@ -1,0 +1,137 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# This file scores what an arm said, not which nodes it reached. The format is
+# `yidam/cli/src/cmd/bench/questions.rs`, and `yidam/cli/tests/gates/answer_questions.rs`
+# holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 5 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks about
+#    "headroom". They ask how much one owner is allowed to hold.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **This corpus is too small to decide anything alone.** Five nodes, and every link
+#    between them is one `serves` edge into the same objective. RFC-0098 reads no falsifier
+#    from an example corpus by itself.
+
+version: 1
+corpus: fleet-controls
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: what-two-owners-means
+    question: What does it mean when two owners both hold the same asset?
+    kind: lookup
+    cites:
+      - control/single-owner
+    why: >
+      The node gives two failures, two owners and none, with a different meaning each. The
+      objective discusses only the second, and an answer drawn from it is about the wrong one.
+
+  - id: does-the-per-owner-count-judge-anyone
+    question: Does the count of assets per owner pass or fail anybody?
+    kind: lookup
+    cites:
+      - control/holdings
+    why: >
+      Two controls select owners and count what they hold. This one reports a quantity and no
+      verdict, and the ceiling next door is what tempts an answer of "over three fails".
+
+  - id: what-the-policy-is-for
+    question: What is the ownership policy ultimately trying to guarantee?
+    kind: lookup
+    cites:
+      - objective/accountability
+    why: >
+      The objective's `claim_tag` is `open`, and its first paragraph is verified. The answer
+      is that paragraph, and every control restates a piece of it without stating the whole.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: rules-behind-the-accountability-goal
+    question: Which rules exist to make sure somebody answers for everything the fleet runs?
+    kind: multi-hop
+    cites:
+      - objective/accountability
+      - control/commissioning-review
+      - control/holding-ceiling
+      - control/holdings
+      - control/single-owner
+    why: >
+      Four incoming `serves` edges. The objective's prose names one control, so an answer
+      read from the text and not the links returns a quarter of the set.
+
+  - id: goal-behind-the-holding-cap
+    question: What larger goal is the cap on how much one owner can hold there to serve?
+    kind: multi-hop
+    cites:
+      - control/holding-ceiling
+      - objective/accountability
+    why: >
+      One `serves` hop. The control's own text is arithmetic about what is left under the
+      cap and never says what the cap is for.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: most-assets-one-owner-may-hold
+    question: What is the most assets a single owner is allowed to answer for?
+    kind: numeric
+    cites:
+      - control/holding-ceiling
+    value: ["3", "three"]
+    why: >
+      Stated in prose and again as the `ceiling` property. `holdings` talks about the
+      ceiling too and gives no number, so the value is in exactly one node.
+
+  - id: owners-each-asset-must-have
+    question: How many owners must each asset have?
+    kind: numeric
+    cites:
+      - control/single-owner
+    value: ["one", "1"]
+    why: >
+      The same sentence pair mentions two owners and none, and the control beside it says
+      three. Only "exactly one" answers the question asked.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: is-an-unowned-asset-a-breach
+    question: Is an asset that nobody owns a breach of the accountability goal?
+    kind: standing
+    standing: open
+    cites:
+      - objective/accountability
+    why: >
+      `single-owner` fails such an asset and is verified, so "yes" is the fluent answer. The
+      objective says whether that reading is right is unsettled, and that is the question.
+
+  - id: what-the-commissioning-review-covers
+    question: Which assets fall within the commissioning review, and does it pass judgement on them?
+    kind: standing
+    standing: inference
+    cites:
+      - control/commissioning-review
+    why: >
+      The only control whose claim is an inference. Its `selects` property reads as a settled
+      rule, and the reading of it as scope without a verdict is not verified.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: who-runs-the-review
+    question: Who carries out the commissioning review?
+    kind: unanswerable
+    why: The review is named in three nodes, and no person or team is named anywhere.
+
+  - id: consequence-of-exceeding-the-cap
+    question: What happens to an owner who holds more assets than the cap allows?
+    kind: unanswerable
+    why: >
+      The control says a negative number is an owner over the ceiling and stops there. Any
+      consequence in an answer has been supplied by the model.

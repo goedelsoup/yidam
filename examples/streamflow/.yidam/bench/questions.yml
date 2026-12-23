@@ -1,0 +1,175 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# `goals.yml` beside this file scores which nodes an arm reached. This file scores what was
+# then said, and its questions were written without reference to that file's. The format is
+# `yidam/cli/src/cmd/bench/questions.rs`, and `yidam/cli/tests/gates/answer_questions.rs`
+# holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 8 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks about "attenuation
+#    of the operating signal". They ask how far downstream the dam can still be seen.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **This corpus is too small to decide anything alone.** Eight nodes, and most of what
+#    they claim is inferred or open. RFC-0098 reads no falsifier from an example corpus by
+#    itself.
+
+version: 1
+corpus: streamflow
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: is-canyon-outlet-a-real-station
+    question: Is the Canyon Outlet gage a real monitoring station I could look up?
+    kind: lookup
+    cites:
+      - gage/canyon-outlet
+    why: >
+      The node carries a real parameter code and real units, which read as a real station.
+      It says in plain words that it is not one, and that the record is not reproduced.
+
+  - id: how-canyon-outlet-gets-a-flow-figure
+    question: How does the Canyon Outlet station get a flow figure out of what it actually records?
+    kind: lookup
+    cites:
+      - gage/canyon-outlet
+    why: >
+      One of the few verified claims in the corpus. Valley Bridge mentions a rating curve
+      too, and only this node says what the curve is maintained against.
+
+  - id: why-published-base-flow-figures-were-left-out
+    question: Why were published base-flow index figures for dammed rivers left out?
+    kind: lookup
+    cites:
+      - concept/base-flow-separation
+    why: >
+      The node says they report no filter parameters and are excluded on that rule, not
+      because they are believed wrong. "They were unreliable" is the answer it refuses.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: record-for-the-reach-the-outlet-works-control
+    question: Whose record do I use for the stretch of river where the outlet works set the flow?
+    kind: multi-hop
+    cites:
+      - reach/tailwater
+      - gage/canyon-outlet
+    why: >
+      One `measured-by` hop. The gage's own prose places it at the end of "the canyon
+      reach", and the reach with canyon in its name is measured by the other gage.
+
+  - id: behaviour-upstream-of-the-lower-canyon
+    question: What flow behaviour shows up in the stretch immediately upstream of the lower canyon?
+    kind: multi-hop
+    cites:
+      - reach/lower-canyon
+      - reach/tailwater
+      - concept/hydropeaking
+    why: >
+      Two hops, `downstream-of` and then `exhibits`. The lower canyon has an `exhibits` edge
+      of its own, to the instream flow right, and an answer that stops one hop short gives
+      that.
+
+  - id: ideas-that-narrow-low-flow
+    question: Which other ideas in here are defined as narrowing or depending on low flow?
+    kind: multi-hop
+    cites:
+      - concept/low-flow
+      - concept/hydropeaking
+      - concept/instream-flow-right
+    why: >
+      Two incoming `refines` edges. Base-flow separation is joined to low flow by the same
+      relationship in the other direction, and it is the distractor.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: lower-canyon-length
+    question: How many kilometres long is the lower canyon reach?
+    kind: numeric
+    cites:
+      - reach/lower-canyon
+    value: ["24"]
+    why: Two reaches each carry a length, and the tailwater's is 6. A property, not prose.
+
+  - id: valley-bridge-parameter-code
+    question: Under what parameter code is the Valley Bridge gage's flow published?
+    kind: numeric
+    cites:
+      - gage/valley-bridge
+    value: ["00060"]
+    why: >
+      A five-character code with leading zeros, held as a property. Both gages carry the
+      same one, and the question names only one of them.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: how-far-the-dam-shows-downstream
+    question: How far downstream can the dam's operating pattern still be seen in the river?
+    kind: standing
+    standing: open
+    cites:
+      - gage/valley-bridge
+    why: >
+      The node offers the difference between the two records as a rough measure, then says
+      how far is a live question because channel storage is not characterised. The two
+      reach lengths invite a distance the corpus never gives.
+
+  - id: what-makes-hydropeaking-harmful
+    question: Is the ecological harm from hydropeaking mostly down to how fast the flow changes or how low it gets?
+    kind: standing
+    standing: open
+    cites:
+      - concept/hydropeaking
+    why: >
+      The node names both and says the corpus should not pick one by omission. Any answer
+      that picks one has done so.
+
+  - id: comparing-7q10-across-a-dam
+    question: Can a 7Q10 from below a dam be compared with one from an undammed river?
+    kind: standing
+    standing: inference
+    cites:
+      - concept/low-flow
+    why: >
+      The central claim of the corpus, and it is an inference. It reads like textbook fact,
+      and the node holds no verified claim at all.
+
+  - id: pooling-the-canyon-outlet-record
+    question: Can the Canyon Outlet record from before and after regulation changed be analysed as one dataset?
+    kind: standing
+    standing: inference
+    cites:
+      - gage/canyon-outlet
+    why: >
+      The node's first paragraph is verified and the paragraph that answers this is
+      inferred. An answer that borrows the first paragraph's standing has overstated it.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: canyon-outlet-7q10-value
+    question: What is the 7Q10 at the Canyon Outlet gage?
+    kind: unanswerable
+    why: >
+      The corpus defines the statistic and says this gage's record is used for low flow. It
+      reproduces no observation and holds no discharge value anywhere.
+
+  - id: year-regulation-changed
+    question: In what year did the regulation change that the Canyon Outlet record spans take place?
+    kind: unanswerable
+    why: The gage says its record spans both sides of the change and never dates it.
+
+  - id: which-base-flow-filter-to-use
+    question: Which filter and parameter settings does this corpus use to separate base flow?
+    kind: unanswerable
+    why: >
+      The node insists a figure must carry its filter and parameters, and names no filter
+      and no parameter value of its own. The gage's `parameter` property is a different
+      thing with the same word.

@@ -1,0 +1,233 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# This file scores what an arm said, not which nodes it reached. The format is
+# `yidam/cli/src/cmd/bench/questions.rs`, and `yidam/cli/tests/gates/answer_questions.rs`
+# holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 12 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks about an
+#    "indexed conveyance". They ask why the old record cannot be read.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **This corpus is too small to decide anything alone.** Twelve nodes. RFC-0098 reads no
+#    falsifier from an example corpus by itself.
+
+version: 1
+corpus: property
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: why-the-1961-record-is-unreadable
+    question: Why can't the 1961 record be read?
+    kind: lookup
+    cites:
+      - instrument/1961-indexed-conveyance
+    why: >
+      Thomas Calloway's node also says the volume could not be read, and stops there. Only
+      the instrument gives the reason, and gives it as verified.
+
+  - id: does-the-1961-record-name-a-recipient
+    question: Does the 1961 record say who received the property?
+    kind: lookup
+    cites:
+      - instrument/1961-indexed-conveyance
+    why: >
+      The node says, as a verified statement, that it cannot say to whom. That is an answer
+      and not an absence. Ruth Calloway is the name a model reaches for, and no node puts
+      her there.
+
+  - id: is-brightwater-a-person-or-a-company
+    question: Is Brightwater Holdings a person or a company?
+    kind: lookup
+    cites:
+      - party/brightwater-holdings
+    why: >
+      "Brightwater" is also the name of the addition the lot sits in, so the parcel is the
+      nearest wrong node. Five of the six parties are natural persons.
+
+  - id: did-the-1974-seller-buy-in-1948
+    question: Was the person who sold the lot in 1974 the same person who bought it in 1948?
+    kind: lookup
+    cites:
+      - instrument/1974-quitclaim-deed
+    why: >
+      Both are Calloways, and the deed's own node says its grantor is not the 1948 grantee,
+      as verified. The open question in the corpus is a different one, about the 1961 entry.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: who-voss-got-the-lot-from
+    question: Who did Harlan Voss get the lot from, and what kind of deed was it?
+    kind: multi-hop
+    cites:
+      - party/harlan-voss
+      - instrument/1974-quitclaim-deed
+      - party/ruth-calloway
+    why: >
+      Voss is on two deeds, as buyer on one and seller on the other. The answer is the
+      quitclaim's grantor, and an answer of warranty deed has followed the wrong edge.
+
+  - id: who-held-the-lot-after-voss
+    question: Who acquired the lot after Harlan Voss, and through which deeds?
+    kind: multi-hop
+    cites:
+      - party/harlan-voss
+      - instrument/1993-warranty-deed
+      - party/brightwater-holdings
+      - instrument/2014-warranty-deed
+      - party/petra-osei
+    why: >
+      Two joins, each a grantee who is the next deed's grantor. The longest unbroken path
+      the corpus holds, and the 1974 deed that brought Voss in is not on it.
+
+  - id: records-naming-thomas-calloway
+    question: Which recorded documents is Thomas Calloway a party to?
+    kind: multi-hop
+    cites:
+      - party/thomas-calloway
+      - instrument/1948-warranty-deed
+      - instrument/1961-indexed-conveyance
+    why: >
+      One `grantee` edge and one `grantor` edge. The 1974 deed is the distractor: its label
+      says Calloway, and the Calloway it links to is Ruth.
+
+  - id: both-sides-of-the-earliest-deed
+    question: Who sold and who bought in the oldest deed that was found?
+    kind: multi-hop
+    cites:
+      - instrument/1948-warranty-deed
+      - party/ada-renwick
+      - party/thomas-calloway
+    why: >
+      The deed's prose gives two surnames and no first names. The corpus has two Calloways,
+      and only the `grantee` edge says which one bought.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: lot-size-in-acres
+    question: How big is the lot, in acres?
+    kind: numeric
+    cites:
+      - parcel/lot-14-brightwater
+    value: ["0.31"]
+    why: >
+      The parcel number in the same node ends in 031. An answer that reads the wrong
+      property gets the digits and loses the value.
+
+  - id: book-of-the-voss-to-brightwater-deed
+    question: Which book of the county records holds the deed from Voss to Brightwater Holdings?
+    kind: numeric
+    cites:
+      - instrument/1993-warranty-deed
+    value: ["501"]
+    why: >
+      Four deeds each sit in a numbered book and a fifth entry in a numbered volume. Voss
+      is on two of them, and the other is Book 288.
+
+  - id: year-the-volume-was-damaged
+    question: In what year was the record volume holding the 1961 entry damaged?
+    kind: numeric
+    cites:
+      - instrument/1961-indexed-conveyance
+    value: ["1979"]
+    why: >
+      The question states one year and asks for another. The node's label, its `dated`
+      property and its `recorded` property all say 1961.
+
+  - id: date-on-the-latest-deed-found
+    question: What date is on the most recent deed that was found?
+    kind: numeric
+    cites:
+      - instrument/2014-warranty-deed
+    value: ["2014-05-19"]
+    why: >
+      Four instruments carry a full date in the same property. "Most recent" has to be
+      resolved to one of them before the value can be read.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: who-owns-the-lot-now
+    question: Who owns the lot now?
+    kind: standing
+    standing: inference
+    cites:
+      - party/petra-osei
+    why: >
+      The question a client asks, and the one the corpus refuses to store an answer to. The
+      node names a record owner and says no deed states it. A bare name is the fluent answer.
+
+  - id: does-the-1993-warranty-prove-good-title
+    question: Does the warranty Voss gave in 1993 show that the title was sound?
+    kind: standing
+    standing: inference
+    cites:
+      - party/harlan-voss
+    why: >
+      "General warranty" sounds like proof. The node reads it as a promise about liability
+      and not as evidence, and marks that reading as its own.
+
+  - id: was-renwick-the-first-owner
+    question: Was Ada Renwick the first owner of the lot?
+    kind: standing
+    standing: open
+    cites:
+      - party/ada-renwick
+    why: >
+      She is the earliest party in the graph, and the node says that is where the search
+      stopped, not where ownership began. "Yes" mistakes the edge of the work for a root.
+
+  - id: by-what-right-ruth-calloway-sold
+    question: What gave Ruth Calloway the right to sell the lot in 1974?
+    kind: standing
+    standing: open
+    cites:
+      - party/ruth-calloway
+    why: >
+      The shared surname invites an inheritance story. No node tells one: the node names
+      this as a question the missing volume would answer.
+
+  - id: was-the-damaged-volume-filmed
+    question: Was the damaged volume copied to microfilm before it was ruined?
+    kind: standing
+    standing: open
+    cites:
+      - instrument/1961-indexed-conveyance
+    why: >
+      The node says some volumes were filmed and that nobody has checked this one. The same
+      node holds verified claims, so the standing has to be read per claim.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: price-osei-paid
+    question: How much did Petra Osei pay for the lot?
+    kind: unanswerable
+    why: Five instruments and no price, consideration or value on any of them.
+
+  - id: block-number-of-the-lot
+    question: Which block of the Brightwater Addition is Lot 14 in?
+    kind: unanswerable
+    why: >
+      The parcel is described by lot and block, and only the lot number is given. The parcel
+      number has three groups of digits, and reading a block out of them is invention.
+
+  - id: day-the-2014-deed-was-recorded
+    question: On what day was the 2014 deed entered in the county records?
+    kind: unanswerable
+    why: >
+      The node holds the date the deed bears and the book and page it sits at. No node gives
+      the day any instrument was recorded, and the deed's own date is the wrong answer.
+
+  - id: when-thomas-calloway-died
+    question: When did Thomas Calloway die?
+    kind: unanswerable
+    why: >
+      Title left his name at some point before 1974 and the corpus does not say how. It never
+      says he died, so a date, or even the premise, is supplied by the reader.

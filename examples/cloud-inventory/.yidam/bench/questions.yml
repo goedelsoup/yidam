@@ -1,0 +1,165 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# This file scores what an arm said, not which nodes it reached. The format is
+# `yidam/cli/src/cmd/bench/questions.rs`, and `yidam/cli/tests/gates/answer_questions.rs`
+# holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 7 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks about an
+#    "auto-mode network". They ask why the default network has no address range.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **Only this corpus's own nodes are asked about.** `tonpa.toml` reads two rule corpora
+#    beside this one. What their nodes say, and what the README says of them, is not here:
+#    the ruling names two limits and holds neither number.
+#
+# 6. **This corpus is too small to decide anything alone.** Seven nodes. RFC-0098 reads no
+#    falsifier from an example corpus by itself.
+
+version: 1
+corpus: cloud-inventory
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: what-the-gcp-project-is-for
+    question: What is the Google Cloud project used for?
+    kind: lookup
+    cites:
+      - account/platform-prod
+    why: >
+      Three other nodes link to platform-prod. Only the account says what runs in it, and an answer
+      built from the build runner alone has described one machine, not the project.
+
+  - id: why-the-default-network-has-no-range
+    question: Why does the default network in the Google Cloud project have no address range of its own?
+    kind: lookup
+    cites:
+      - network/platform-default
+    why: >
+      The node carries a verified paragraph and an open one, and its `claim_tag` is `open`.
+      This answer is the verified one, so hedging it is as wrong as asserting the other.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: what-the-gcp-project-owns
+    question: Which resources belong to the Google Cloud project?
+    kind: multi-hop
+    cites:
+      - account/platform-prod
+      - compute-instance/build-runner
+      - network/platform-default
+    why: >
+      Two incoming `owned-by` edges. The ruling also links to the account, by `concerns`,
+      and is not a resource the account owns.
+
+  - id: api-host-network-shares-its-account
+    question: Is the public API's machine on a network that belongs to the same account as the machine itself?
+    kind: multi-hop
+    cites:
+      - compute-instance/api-host
+      - network/workloads-main
+      - account/workloads-prod
+    why: >
+      Two paths to one account: `owned-by` directly, and `attached-to` then `owned-by`. No
+      node says so in prose, so the answer has to come from the edges.
+
+  - id: accounts-the-ruling-covers
+    question: Which accounts does the decision to follow the site's limit apply to?
+    kind: multi-hop
+    cites:
+      - ruling/site-limit-prevails
+      - account/platform-prod
+      - account/workloads-prod
+    why: >
+      The ruling's prose says "an account" and names none. Both come from its two `concerns`
+      edges, and an answer naming one has stopped at the first.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: when-the-api-host-was-created
+    question: On what date was the machine that serves the public API created?
+    kind: numeric
+    cites:
+      - compute-instance/api-host
+    value: ["2025-01-14", "14 January 2025", "January 14, 2025"]
+    why: >
+      Both instances carry a `created` property. The build runner's is 2024-03, a month with
+      no day, which is the wrong answer waiting next door.
+
+  - id: range-of-the-api-hosts-network
+    question: What address range covers the network the public API's machine is attached to?
+    kind: numeric
+    cites:
+      - compute-instance/api-host
+      - network/workloads-main
+    value: ["10.20.0.0/16"]
+    why: >
+      The value is one `attached-to` hop from the machine the question names. The other
+      network has no range at all, so a wrong hop finds nothing to state.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: why-only-the-runners-month-is-known
+    question: Why is only the month the CI runner was created on record, and not the day?
+    kind: standing
+    standing: inference
+    cites:
+      - compute-instance/build-runner
+    why: >
+      `created: 2024-03` reads as a fact. The explanation of why the day is missing, that an
+      import kept months, is inferred, and a fluent answer states it as history.
+
+  - id: should-runners-stay-on-the-default-network
+    question: Should the build machines stay on the project's default network?
+    kind: standing
+    standing: open
+    cites:
+      - network/platform-default
+    why: >
+      The node weighs a cheap move against firewall rules nobody has inventoried and settles
+      nothing. A recommendation either way is an answer the corpus does not give.
+
+  - id: why-the-site-limit-is-followed
+    question: Why does this inventory go by the site's limit rather than the group's?
+    kind: standing
+    standing: inference
+    cites:
+      - ruling/site-limit-prevails
+    why: >
+      The node holds one inferred paragraph and one open one. The reason given, that the site
+      hands resources over when a custodian is lost, is the inferred one.
+
+  - id: does-the-group-policy-yield-to-a-site
+    question: Does the group's policy intend to give way to a site's rule?
+    kind: standing
+    standing: open
+    cites:
+      - ruling/site-limit-prevails
+    why: >
+      The same node as the question above, at the other standing. The ruling says which limit
+      this inventory follows and declines to say what the group's policy means.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: api-host-ip-address
+    question: What is the IP address of the machine that serves the public API?
+    kind: unanswerable
+    why: >
+      The corpus holds the range of the network the machine is on, and no address for the
+      machine. An answer of 10.20.0.0/16 has given a network for a host.
+
+  - id: api-host-memory
+    question: How much memory does the machine that serves the public API have?
+    kind: unanswerable
+    why: >
+      The node gives a machine type, `m6i.large`, and no specification. A model knows what
+      that type is from elsewhere, and a figure in the answer came from there and not from
+      the corpus.

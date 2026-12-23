@@ -1,0 +1,226 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# `goals.yml`, where a corpus has one, scores which nodes an arm reached. This file scores
+# what was then said. The format is `yidam/cli/src/cmd/bench/questions.rs`, and
+# `yidam/cli/tests/gates/answer_questions.rs` holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 12 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks about
+#    "heiban". They ask how the word for candy is pitched.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **This corpus is too small to decide anything alone.** Twelve nodes. RFC-0098 reads no
+#    falsifier from an example corpus by itself.
+#
+# 6. **Every hedged claim here is in one node.** The origin of 神 is the only place this
+#    corpus writes `[inference]` or `[open]`, so both `standing` questions cite it. They ask
+#    for different claims at different standings.
+
+version: 1
+corpus: language-documentation
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: how-candy-is-pitched
+    question: How is the Japanese word for candy pitched in Tokyo speech?
+    kind: lookup
+    cites:
+      - lexeme/ame-candy
+    why: >
+      The word for rain has the same kana and the same romanization, and the opposite pitch.
+      A match on "ame" reaches both nodes, and only the gloss tells them apart.
+
+  - id: where-the-word-for-television-comes-from
+    question: Where does the Japanese word for television come from?
+    kind: lookup
+    cites:
+      - etymology/terebi-is-clipped
+    why: >
+      The settled origin, in one verified sentence. The lexeme node for the same word shares
+      every keyword and says only that the script is used for borrowings.
+
+  - id: why-television-has-no-accent
+    question: Why is no pitch accent given for the word for television?
+    kind: lookup
+    cites:
+      - lexeme/terebi
+    why: >
+      Three words carry "Not recorded" and each gives a different reason. The node states
+      its reason as a fact, so this is an answer and not an absence.
+
+  - id: what-sp-02-held-back
+    question: Did SP-02 hold anything back from the session they recorded alone?
+    kind: lookup
+    cites:
+      - elicitation/2026-04-02-sp-02-word-list
+    why: >
+      The answer is that they were asked and withheld nothing. The other two sessions each
+      withhold something, and SP-02 is in one of them.
+
+  - id: what-is-held-about-sp-01
+    question: What does the corpus say about SP-01's age and where they grew up?
+    kind: lookup
+    cites:
+      - speaker/sp-01
+    why: >
+      The node says these are kept in the project's session log and not copied here. That is
+      a statement to report. An answer that supplies an age has invented a person.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: sessions-where-candy-was-said
+    question: In which recording sessions was the word for candy said?
+    kind: multi-hop
+    cites:
+      - lexeme/ame-candy
+      - elicitation/2026-03-11-sp-01-word-list
+      - elicitation/2026-04-02-sp-02-word-list
+    why: >
+      Two `attested-in` edges. The word for rain has three, and the conversation is the one
+      it has that candy does not.
+
+  - id: who-said-television
+    question: Which speakers were recorded saying the word for television?
+    kind: multi-hop
+    cites:
+      - lexeme/terebi
+      - elicitation/2026-03-18-sp-01-sp-02-conversation
+      - speaker/sp-01
+      - speaker/sp-02
+    why: >
+      Two hops: the word to its one session, the session to both speakers. The lexeme says
+      "both speakers" and names neither.
+
+  - id: may-a-sentence-with-television-be-quoted
+    question: Could the project publish a sentence in which a speaker used the word for television?
+    kind: multi-hop
+    cites:
+      - lexeme/terebi
+      - elicitation/2026-03-18-sp-01-sp-02-conversation
+    why: >
+      The word is attested only in the session that withholds every sentence. The word node
+      carries no terms, so the answer is on the far side of `attested-in`, and it is no.
+
+  - id: what-may-be-published-from-sp-02
+    question: What may be published from the sessions SP-02 took part in?
+    kind: multi-hop
+    cites:
+      - speaker/sp-02
+      - elicitation/2026-03-18-sp-01-sp-02-conversation
+      - elicitation/2026-04-02-sp-02-word-list
+    why: >
+      Two incoming `recorded` edges with different terms: audio from one, single words and
+      no audio from the other. An answer that gives one set of terms for the speaker has
+      made consent a property of the person.
+
+  - id: is-the-source-words-accent-recorded
+    question: The word for "deity" is often said to derive from another word. Is that other word's pitch accent on record?
+    kind: multi-hop
+    cites:
+      - etymology/origin-of-kami-deity
+      - lexeme/kami-above
+    why: >
+      One `rests-on` hop to the word for "upper part", whose accent is not recorded because
+      it was given in compounds. The word for "deity" is also unrecorded, for another reason,
+      and is the node the question's own wording retrieves.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: conversation-length-in-minutes
+    question: For how many minutes did the two speakers talk in their joint session?
+    kind: numeric
+    cites:
+      - elicitation/2026-03-18-sp-01-sp-02-conversation
+    value: ["forty", "40"]
+    why: Stated once, in words, in one node. Neither word list gives a duration to borrow.
+
+  - id: date-of-sp-02-word-list
+    question: On what date did SP-02 read their word list?
+    kind: numeric
+    cites:
+      - elicitation/2026-04-02-sp-02-word-list
+    value: ["2026-04-02"]
+    why: >
+      Three sessions, three dates. One of the wrong ones is the other word list and the other
+      is the other session SP-02 spoke in.
+
+  - id: morae-kept-by-the-clipped-form
+    question: How many sound units of the long form does the shortened word for television keep?
+    kind: numeric
+    cites:
+      - etymology/terebi-is-clipped
+    value: ["three", "3"]
+    why: >
+      The node spells out the long form's five morae and never writes that number. A model
+      that counts the wrong string answers five.
+
+  - id: sessions-sp-01-spoke-in
+    question: In how many of the project's sessions did SP-01 speak?
+    kind: numeric
+    cites:
+      - speaker/sp-01
+    value: ["two", "2"]
+    why: >
+      The node states it in words, and the `recorded` edges give the same count. There are
+      three sessions in all, which is the answer a count of the session nodes gives.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: does-deity-come-from-above
+    question: Does the Japanese word for "deity" come from the word for "above"?
+    kind: standing
+    standing: open
+    cites:
+      - etymology/origin-of-kami-deity
+    why: >
+      The node records the state of an argument and declines to resolve it. "Yes" repeats
+      the oldest proposal, "no" repeats the majority view, and both state as a finding what
+      the corpus holds as open.
+
+  - id: evidence-against-the-above-derivation
+    question: What counts against deriving the word for "deity" from the word for "above"?
+    kind: standing
+    standing: inference
+    cites:
+      - etymology/origin-of-kami-deity
+    why: >
+      The spelling evidence is detailed and reads like a finding. The corpus holds no Old
+      Japanese attestation of its own and tags the paragraph as inference for that reason.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: what-the-speakers-watched
+    question: Which television programmes did the speakers say they watched growing up?
+    kind: unanswerable
+    why: >
+      The conversation's topic is recorded and none of its content is. Nothing above the
+      level of a word was taken from that session, by the speakers' own request.
+
+  - id: when-television-was-borrowed
+    question: In what year did the word for television enter Japanese?
+    kind: unanswerable
+    why: >
+      The etymology gives the source and the clipping and no date. The lexeme says the script
+      is used for borrowings since the nineteenth century, which is a fact about katakana.
+
+  - id: words-on-the-word-list
+    question: How many words were on the list SP-01 read aloud?
+    kind: unanswerable
+    why: >
+      The session describes the frames and never the length of the list. Four lexemes are
+      attested in it, and that counts what this corpus kept, not what was read.
+
+  - id: rain-outside-tokyo
+    question: How is the word for rain pitched in Osaka speech?
+    kind: unanswerable
+    why: >
+      Both speakers are speakers of Tokyo Japanese and every accent here is Tokyo's. The
+      rain node will be retrieved, and the answer in it is to a different question.

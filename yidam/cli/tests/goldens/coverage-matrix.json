@@ -308,7 +308,7 @@
   },
   "features": {
     "covered": 62,
-    "of": 65,
+    "of": 73,
     "rows": [
       {
         "name": "asks",
@@ -316,7 +316,7 @@
       },
       {
         "name": "bench",
-        "cells": "---o------x"
+        "cells": "ooooooooo-x"
       },
       {
         "name": "capabilities",
