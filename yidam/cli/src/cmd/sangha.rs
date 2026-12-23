@@ -179,6 +179,9 @@ pub(crate) struct ElectorRow {
     pub model: String,
     pub version: String,
     pub config: String,
+    /// What `config` is a hash of, in the registrant's words (#2610). Blank for a seat `yidam
+    /// dispatch` runs, whose declaration fixes it, and in every registry older than the column.
+    pub covers: String,
     pub key: String,
 }
 
@@ -250,6 +253,7 @@ pub(crate) fn parse_electors(text: &str) -> Vec<ElectorRow> {
             model: cell("model", None),
             version: cell("version", None),
             config: cell("config", None),
+            covers: cell("covers", None),
             key: cell("key", None),
         });
     }
@@ -598,6 +602,24 @@ mod tests {
         assert_eq!(rows[1].version, "");
         assert_eq!(rows[1].config, "");
         assert_eq!(rows[1].key, "ssh-ed25519 AAAAC3Nq");
+    }
+
+    /// #2610's column, and a registry written before it reads with that one cell empty.
+    #[test]
+    fn what_a_config_hash_covers_is_read_from_its_own_column() {
+        let text = "| Name | Branch | Config | Covers | Key |\n|---|---|---|---|---|\n\
+                    | `aria` | `ma/aria` | `c0ffee1` | system prompt and tools | — |\n\
+                    | `okafor` | `ma/okafor` | — | — | — |\n";
+        let rows = parse_electors(text);
+        assert_eq!(rows[0].covers, "system prompt and tools");
+        assert_eq!(rows[0].config, "c0ffee1");
+        assert_eq!(rows[1].covers, "");
+        let old =
+            parse_electors("| Name | Branch | Config |\n|---|---|---|\n| a | ma/a | c0ffee1 |\n");
+        assert_eq!(
+            (old[0].config.as_str(), old[0].covers.as_str()),
+            ("c0ffee1", "")
+        );
     }
 
     /// The columns are found by name. A registry that orders them differently — or carries one

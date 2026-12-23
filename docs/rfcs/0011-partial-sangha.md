@@ -176,10 +176,9 @@ exist)"* was written before any did.
 
 - **Later conflict.** If an abstainer's un-adopted position conflicts with the participant baseline at
   a subsequent resolution, is that an ordinary tension? Lean: yes — it becomes an open-question node
-  or a new synthesis like any other. *Still open 2026-12-22. `PROTOCOL.md` step 5 sends "Any genuine
-  disagreement" to an open-question node and makes no exception for this case, which agrees with the
-  lean. Nothing there or in a merged change addresses the case itself. [#2609](https://github.com/goedelsoup/yidam/issues/2609)
-  asks.*
+  or a new synthesis like any other. *Decided as leaned 2026-12-23
+  ([#2609](https://github.com/goedelsoup/yidam/issues/2609)): `PROTOCOL.md`, under "What binds, and
+  what does not", calls it "an ordinary tension".*
 - **Stale baselines.** Does a long-abstaining elector's baseline expire? Lean: no forced expiry —
   divergence is normal (Article VI), and staleness is visible from the declaration. *Decided as
   leaned (`090a6831`): `PROTOCOL.md` says "A baseline several resolutions old is not stale", and no
