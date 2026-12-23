@@ -9,7 +9,8 @@
 //! Every pod writes its record to a file, and Argo reads that file into the node's `output`
 //! parameter. That parameter is kept in the `Workflow` object's status, beside the phase Argo
 //! gave the node. So the records of a run are in its `Workflow`, for as long as the workflow
-//! exists. They are not in the vault, which holds bundles by digest and cannot be listed.
+//! exists. They are not in the vault, which holds bundles by digest and lists
+//! nothing but its drafts.
 //!
 //! This reads `kubectl get workflows,cronworkflows -o json`, or a file holding that output.
 //! It never reads a log. When a record is missing, the outcome is `unknown` and the reason
@@ -306,6 +307,8 @@ pub(super) fn status_of(
             label(v, CORPUS_LABEL).as_deref() == Some(corpus)
                 || label(v, CRON_LABEL).as_deref() == Some(cron_name.as_str())
         })
+        // A sweep lands drafts and is no run: it pins nothing, and its record is the vault's.
+        .filter(|v| v["spec"]["entrypoint"] != super::workflow::SWEEP)
         .collect();
     workflows.sort_by_key(|w| std::cmp::Reverse(began(w)));
 

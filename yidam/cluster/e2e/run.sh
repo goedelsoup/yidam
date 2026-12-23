@@ -326,6 +326,7 @@ on_remote() {
 }
 
 # git on the remote, as the remote sees itself. Every assertion below goes through this.
+# Count its lines with `grep -c`. Under pipefail, `grep -q` stops reading and fails what matched.
 rgit() {
   on_remote git -c safe.directory='*' -C "/srv/git/$CORPUS.git" "$@"
 }
@@ -598,7 +599,7 @@ if [ "$count" = 1 ]; then
 else
   fail "expected one propose/* branch, found $count: $proposals"
 fi
-if rgit log --format=%s "$SEED..refs/heads/main" | grep -q '^establish:'; then
+if [ "$(rgit log --format=%s "$SEED..refs/heads/main" | grep -c '^establish:')" -gt 0 ]; then
   fail "an establish: commit landed on main"
 else
   pass "no establish: commit on main"
@@ -999,7 +1000,7 @@ if [ "$(rgit rev-parse "$TIER~1")" = "$REVISED" ] && rgit cat-file -e "$TIER:.yi
 else
   fail "main ($TIER) is not one travel-tier landing on $REVISED: $(rgit log --format='%h %s' "$REVISED..$TIER" | tr '\n' ';')"
 fi
-if rgit diff-tree --no-commit-id --name-only -r "$REVISED..$TIER" | grep -q '^\.yidam/runs/disclosure-envelope\.yml$'; then
+if [ "$(rgit diff-tree --no-commit-id --name-only -r "$REVISED..$TIER" | grep -c '^\.yidam/runs/disclosure-envelope\.yml$')" -gt 0 ]; then
   fail "a receipt for disclosure-envelope reached main"
 else
   pass "no receipt for disclosure-envelope reached main"
@@ -1123,7 +1124,7 @@ else
   fail "$wf ended $phase, pin $(node_phase "$wf" pin)"
   failed_nodes "$wf"
 fi
-if rgit log --format=%s "$MOVED..refs/heads/main" | grep -q '^compute: placement'; then
+if [ "$(rgit log --format=%s "$MOVED..refs/heads/main" | grep -c '^compute: placement')" -gt 0 ]; then
   pass "placement landed again on the person's push"
 else
   fail "no compute: placement commit after $MOVED"

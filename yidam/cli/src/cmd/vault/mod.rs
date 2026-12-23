@@ -754,6 +754,10 @@ mod tests {
                 .log(format!("explain {} {}", self.name, &hash.as_str()[..8]));
             Some("PUT signed".to_string())
         }
+
+        fn drafts(&self) -> &dyn vault::Drafts {
+            unreachable!("no `vault` command reads a draft")
+        }
     }
 
     pub(super) fn cfg(audience: &str, holds: &[&str]) -> vault::VaultConfig {
@@ -874,6 +878,10 @@ mod tests {
 
         fn put(&self, _hash: &ContentHash, _src: &Path) -> Result<()> {
             unreachable!("a get puts nothing")
+        }
+
+        fn drafts(&self) -> &dyn vault::Drafts {
+            unreachable!("a get reads no draft")
         }
     }
 

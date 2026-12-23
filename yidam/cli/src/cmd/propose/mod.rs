@@ -41,6 +41,7 @@ pub mod draft;
 pub mod list;
 pub mod ontology;
 mod usage;
+pub(crate) mod verify;
 pub mod write;
 
 use std::collections::{BTreeMap, BTreeSet};

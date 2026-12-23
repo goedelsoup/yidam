@@ -489,5 +489,67 @@ fn add_values(lines: &mut Vec<String>, name: &str, values: &[String], cr: &str) 
     Some(())
 }
 
+// ── the edit, read back ─────────────────────────────────────────────────────
+
+/// Whether `after` is `before` with the one declaration `check` names added, and nothing else.
+///
+/// Asked of a commit somebody else built (#429). The declaration is read out of `after` and
+/// written again by [`apply`], and the two have to be the same bytes. Comparing the data alone
+/// would take a comment, and a comment is words a reader of the class reads.
+pub(super) fn only_declares(check: &str, before: &str, after: &str) -> bool {
+    rewritten(check, before, after).as_deref() == Some(after)
+}
+
+/// What [`apply`] writes over `before` for the declaration `after` appears to add. Only enough
+/// is read here to name it: whatever else `after` holds is missing from the answer.
+fn rewritten(check: &str, before: &str, after: &str) -> Option<String> {
+    let read = |text: &str| yidam_core::yaml::from_str::<Mapping>(text).ok();
+    let list = |m: &Mapping, key: &str| match m.get(key) {
+        Some(Value::Sequence(s)) => s.clone(),
+        _ => Vec::new(),
+    };
+    let field = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);
+    let (was, is) = (read(before)?, read(after)?);
+    match check {
+        UNDECLARED => {
+            let had = list(&was, "edges").len();
+            let edges = list(&is, "edges");
+            let added = edges.get(had..)?;
+            let first = added.first()?;
+            let relationship = field(first, "relationship").filter(|r| !r.trim().is_empty())?;
+            let targets = added
+                .iter()
+                .map(|e| field(e, "target"))
+                .collect::<Option<Vec<_>>>()?;
+            let change = Declaration::Edge {
+                relationship: &relationship,
+                targets: &targets,
+                description: field(first, "description")?,
+            };
+            apply(before, &change)
+        }
+        PROSE_SET => {
+            let (had, has) = (list(&was, "properties"), list(&is, "properties"));
+            let (_, changed) = had.iter().zip(&has).find(|(a, b)| a != b)?;
+            let property = field(changed, "name")?;
+            let Some(Value::Sequence(set)) = changed.get("values") else {
+                return None;
+            };
+            let values = set
+                .iter()
+                .map(|v| v.as_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()
+                .filter(|v| !v.is_empty())?;
+            let change = Declaration::Values {
+                property: &property,
+                values: &values,
+            };
+            apply(before, &change)
+        }
+        POLICY => apply(before, &Declaration::Characteristic),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests;

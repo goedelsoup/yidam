@@ -1,0 +1,16 @@
+# The streamflow overlay, and the sweep that lands what its server drafted (#429).
+#
+#   kubectl apply -k yidam/cluster/overlays/streamflow-drafts -n <namespace>
+#
+# For a corpus with a server off loopback. The server holds no git key: it leaves a proposal in
+# the vault's drafts/ area, and this CronWorkflow pushes it to propose/<head> or records why
+# not. Apply it in place of `streamflow`, whose objects it builds on. It adds no account, secret,
+# claim or role: the sweep runs as the runs do and mounts the key their lander mounts.
+#
+# `streamflow.sweep.yml` is `yidam cluster workflow --sweep` output and names itself, as the
+# CronWorkflow in `../streamflow` does.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../streamflow
+  - streamflow.sweep.yml

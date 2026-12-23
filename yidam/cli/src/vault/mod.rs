@@ -29,6 +29,7 @@ mod config;
 #[cfg(any(feature = "vault-s3", feature = "s3-vectors"))]
 pub(crate) mod creds;
 mod derived;
+mod drafts;
 mod policy;
 /// Sending a request again when what failed was the connection. Gated with the transports it
 /// serves: a `file://` store has no connection to lose. The S3 Vectors transport reaches it
@@ -57,6 +58,7 @@ pub use derived::{
     hash_file, load_lock, lock_path, pack_to, save_lock, unpack_from, Derived, DerivedLock, Entry,
     LOCK_FORMAT_VERSION,
 };
+pub use drafts::{Area, Drafts, Found};
 pub(crate) use policy::holds_content;
 pub use policy::{
     derived_may_push, derived_sources, may_push, named_artifacts, read_private_paths, Disposition,

@@ -161,3 +161,102 @@ fn a_shape_the_edit_cannot_reach_is_refused() {
         None
     );
 }
+
+// ── the edit, read back from somebody else's commit (#429) ──────────────────
+
+#[test]
+fn what_apply_writes_only_declares() {
+    let policy = apply(WELL, &Declaration::Characteristic).unwrap();
+    assert!(only_declares(POLICY, WELL, &policy));
+    let edges = edge(WELL, "taps", &["aquifer", "reservoir"]).unwrap();
+    assert!(only_declares(UNDECLARED, WELL, &edges));
+    let set = values(WELL, "status", &["active", "yes"]).unwrap();
+    assert!(only_declares(PROSE_SET, WELL, &set));
+    // A class with no edges yet, in the spelling `add_edges` rewrites, and with the key absent.
+    let bare = "class: well\nedges: []\n";
+    assert!(only_declares(
+        UNDECLARED,
+        bare,
+        &edge(bare, "taps", &["aquifer"]).unwrap()
+    ));
+    let none = "class: well\n";
+    assert!(only_declares(
+        UNDECLARED,
+        none,
+        &edge(none, "taps", &["aquifer"]).unwrap()
+    ));
+
+    // Each is the declaration its own finding names, and not another's.
+    for (check, after) in [(UNDECLARED, &set), (PROSE_SET, &policy), (POLICY, &edges)] {
+        assert!(!only_declares(check, WELL, after), "{check}");
+    }
+    assert!(!only_declares("orphan-in", WELL, &policy));
+    assert!(!only_declares(POLICY, WELL, WELL));
+}
+
+#[test]
+fn a_declaration_with_anything_beside_it_is_not_one() {
+    let policy = apply(WELL, &Declaration::Characteristic).unwrap();
+    for (from, to) in [
+        // A claim reworded, a comment dropped, and a key nobody named.
+        ("  A hole.", "  A borehole."),
+        ("# Trailing.\n", ""),
+        ("class: well\n", "class: well\nsealed: true\n"),
+        ("characteristic", "exhaustive"),
+    ] {
+        assert!(policy.contains(from), "{from}");
+        let after = policy.replacen(from, to, 1);
+        assert!(!only_declares(POLICY, WELL, &after), "{from:?} -> {to:?}");
+    }
+    let edges = edge(WELL, "taps", &["aquifer"]).unwrap();
+    let both = edge(&edges, "drains", &["river"]).unwrap();
+    assert!(!only_declares(UNDECLARED, WELL, &both), "two relationships");
+    let inward = edges.replacen(
+        "target: aquifer\n    direction: out",
+        "target: aquifer\n    direction: in",
+        1,
+    );
+    assert_ne!(inward, edges);
+    assert!(!only_declares(UNDECLARED, WELL, &inward));
+    let more = edges.replacen(
+        "target: aquifer\n    direction: out",
+        "target: aquifer\n    required: true\n    direction: out",
+        1,
+    );
+    assert_ne!(more, edges);
+    assert!(!only_declares(UNDECLARED, WELL, &more), "a fifth key");
+    // Words no parser sees, which a person reading the class would (#2633).
+    let set = values(WELL, "status", &["active", "yes"]).unwrap();
+    for (check, after, line) in [
+        (POLICY, &policy, "edge_policy: characteristic\n"),
+        (UNDECLARED, &edges, "    target: aquifer\n"),
+        (PROSE_SET, &set, "    values: [active, \"yes\"]\n"),
+    ] {
+        assert!(only_declares(check, WELL, after), "{check}");
+        assert_eq!(after.matches(line).count(), 1, "{line:?} in:\n{after}");
+        let bare = line.trim_end();
+        for beside in [
+            format!("# ANY TEXT HERE\n{line}"),
+            format!("{line}# ANY TEXT HERE\n"),
+            format!("{bare} # ANY TEXT HERE\n"),
+            format!("\n{line}"),
+            format!("{line}\n"),
+            format!("{bare} \n"),
+        ] {
+            let after = after.replacen(line, &beside, 1);
+            assert!(!only_declares(check, WELL, &after), "{check}: {beside:?}");
+        }
+        for ending in ["# ANY TEXT HERE\n", "\n"] {
+            assert!(!only_declares(check, WELL, &format!("{after}{ending}")));
+        }
+    }
+    // Written as `apply` would, and naming nothing: no `propose` offers these.
+    let nameless = edge(WELL, " ", &["aquifer"]).unwrap();
+    assert!(!only_declares(UNDECLARED, WELL, &nameless));
+    let empty = values(WELL, "status", &[]).unwrap();
+    assert!(!only_declares(PROSE_SET, WELL, &empty));
+    // A policy already there is changed, not declared.
+    let was = policy.replacen("edge_policy: characteristic", "edge_policy: exhaustive", 1);
+    assert_ne!(was, policy);
+    assert!(!only_declares(POLICY, &was, &policy));
+}

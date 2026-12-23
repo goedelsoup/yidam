@@ -71,6 +71,13 @@
 > reader's words are an argument of the other tool, and they never reach `propose/<head>`.
 > Where this RFC says "the write tools" or "a write", read both.
 
+> **Amended 2026-12-23, how a draft reaches the lander (#429).** The repository owner chose the
+> second shape §2.2 left open: a scheduled run sweeps the drafts that are pending. Nothing gains a
+> Kubernetes permission. **A draft waits in a part of the vault that can be listed, and the sweep
+> is `cluster land --drafts`.** §2.2 carries the shape, and what was turned down for it, under
+> **Where a draft waits, and how it stops waiting**. The lander's half is built. Clause 3 still
+> stands: no server declares `act` off loopback until the server's half is.
+
 ## Summary
 
 RFC-0005 froze thirteen MCP tool names and every one of them reads. #474 states the consequence:
@@ -356,6 +363,86 @@ declare `act` until #427 supplies the author. Neither decision builds anything, 
 says what a subject is or how it maps to a committer. Both constrain the build that comes after
 #427. The two things they leave to that build are under **Open questions**.
 
+#### Where a draft waits, and how it stops waiting *(decided 2026-12-23)*
+
+The vault holds an artifact under the digest of its bytes, and every reader already knows the
+digest from a committed record. The store is never asked what it holds. A draft is named by
+nobody until it lands, so a scheduled run has no digest to ask for. Something has to be findable.
+
+**Decision: a `drafts/` area beside `sha256/`, and it alone is listed.**
+
+| Object | Holds | Written by |
+|---|---|---|
+| `drafts/incoming/<digest>.bundle` | the commits, as a git bundle | the server, first |
+| `drafts/incoming/<id>.json` | the record: subject, base, last commit, bundle. `<id>` is the digest of these bytes | the server, last |
+| `drafts/settled/<id>.json` | `landed` or `refused`, with the branch or the reason | the sweep, alone |
+
+A draft is waiting while `settled/` holds nothing under its id. Three shapes were compared.
+
+| | A listed area | One index object at a fixed name | A key derived from each HEAD |
+|---|---|---|---|
+| **S3, the server** | put in `incoming/`, list and get in `settled/` | get and put on the index, which holds everybody's drafts | put on the key |
+| **S3, the sweep** | list and get in `drafts/`, put in `settled/` | get and put on the index | get, and list as well |
+| **Two servers at once** | two names, so neither sees the other | a lost update, unless the store has a conditional write | one overwrites the other |
+| **A job dying halfway** | the draft still waits, and the next sweep reads what landed off the remote | the same, if the index was not half-written | the same |
+| **How a retry stops** | a second object | an edit to the shared object | a second object |
+| **What it loses** | nothing | nothing | a draft from a server whose bundle is older than the sweep probes |
+
+The index is turned down because a server that can add its entry can remove another's. The derived
+key avoids a listing only in appearance. S3 answers 403 for a missing key where the caller may not
+list, so probing needs that permission too. It is the permission `has` already needs there. For
+the same reason a read of a draft asks the listing whether the object is there.
+
+**What each principal is given.** The server needs to put under `drafts/incoming/` and to list and get
+under `drafts/settled/`, beside the read of its bundle that it has today. The sweep needs to list
+`drafts/`, get under it, and put under `drafts/settled/`. Neither is given a delete. On a `file://`
+vault the server mounts `drafts/incoming` to write, and the rest as today, read-only.
+
+**The draft's bundle is not under `sha256/`.** A server that could put there could replace the
+bytes behind a digest that a pod reads and does not hash again.
+
+**The sweep is the lander.** It is `cluster land --drafts` and not an eleventh command, so *"the
+lander is the one component that may update a ref"* stands. It lists, clones the branch, and takes
+each draft alone, in a clone of its own. A draft ends one of three ways:
+
+- **Landed.** The commits are on `propose/<head>`, unchanged.
+- **Refused.** It is not a proposal, and the reason is recorded. The sweep still succeeds.
+- **Left.** The corpus's `max_open_proposals` is reached, or something failed that is not the
+  draft. Nothing is recorded and the next sweep tries again. A failure fails this sweep, after
+  every other draft has been tried.
+
+**What the lander checks, all of it from the commits.** They are one line of single-parent commits
+that leaves the branch at the base. Each is authored by `yidam propose` and committed by the
+person `[serve.oauth.authors]` maps the subject to. Each is `open:`, `close:`, `withdraw:` or
+`revise:`, changes one file, and does to it exactly what that act does. `open:` adds one finding
+record. `close:` removes one. `withdraw:` deletes a node. `revise:` adds one declaration to a
+class. An act the corpus never licensed under `[propose]` is refused. So is a reader's doubt,
+which stays local. The record is compared with the commits and never read in their place. All
+configuration is the branch's own, at its tip.
+
+**Every draft gets its turn.** One sweep tries at most 200 drafts. It writes the id it is about
+to try to `drafts/settled/cursor`, and the next sweep goes on from the id after it. So drafts that
+fail every time, or one that kills the pod, do not keep the rest from being tried.
+
+**A sweep that dies, and two at once.** The push creates the branch or fails, so neither can move
+one. A sweep that died after its push left its own commit on the branch. The next one finds it
+there and records that it landed. One interval stays open. If a person deletes the branch between
+that push and that record, the next sweep puts it back once.
+
+**What a compromised server can do.** It can draft as any person the corpus maps, since the lander
+sees a subject and never the token that proved it. It can put words of its choosing in a finding
+record, or in the description of a relationship it declares, since the lander does not run `lint` again. It can propose withdrawing a node that is
+cited. It can flood the area, or leave a bundle that is slow to unpack, and hold other drafts up.
+All of it ends on `propose/*`, where a person reads it before anything merges. It cannot push,
+reach the branch, change an artifact, or say that a draft landed.
+
+**Cleanup is the store's.** A lifecycle rule on `drafts/` expires both halves, and `incoming/` must
+not outlive `settled/`. A record that lost its outcome is waiting again.
+
+Reversing this at review means the other shape: the server submits a landing, and an account the
+network can reach may create a `Workflow`. The draft, the checks and the record of the outcome
+stay as they are.
+
 ### 2.3 `cycle` joins the `act` tier
 
 #576's `yidam cycle` is a read-only report — *"cycle itself authors nothing at all — it reports"*
@@ -604,11 +691,12 @@ issue text, which this repository amends by comment, not by RFC.
   into this corpus* a property of who started the server rather than of the corpus that has to
   live with what got written. §2.1's rule is that the declaration is *configuration*, and a
   repository's own committed file is what expresses that.
-- **How a draft reaches the lander** *(opened 2026-12-04, #429)*. Two shapes are open. The
+- ~~**How a draft reaches the lander**~~ **Answered 2026-12-23 (#429): a scheduled run sweeps
+  them.** §2.2 says where a draft waits. As opened 2026-12-04, two shapes were open. The
   server submits a one-node landing, under an account that may create a `Workflow` and nothing
   else, as the Sensor's account does in [Cluster runs](../cluster-runs.md). Or a scheduled run
   sweeps the drafts that are pending. The first lands sooner and gives a pod the network can
-  reach one more permission. The build decides.
+  reach one more permission.
 - **What `propose` answers before the landing** *(opened 2026-12-04, #429)*. On loopback the
   answer names a branch that exists. Off loopback it would name a draft that has not landed and
   may yet lose the race. Either the result says so in a new field, which is a contract minor

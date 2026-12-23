@@ -26,6 +26,7 @@ to `…-git-read`.
 | `ask-<g>` | `yidam cluster ask` | a peer's bundle, from the vault or its lock url | a record, to the vault | none |
 | `gather-<g>` | `yidam cluster gather <g>` | the pin and the records | a bundle, to the vault | none |
 | `land-gather-<g>` | `yidam cluster land` | a bundle, from the vault | `propose/gather/<g>/<pin>` | `…-git-write` |
+| `land`, in a sweep | `yidam cluster land --drafts` | drafts, from the vault | `propose/<head>` for each | `…-git-write` |
 
 The step pod has no `--remote` flag and no `--branch` flag. It fetches a bundle, clones it into
 scratch, runs the capability there and bundles what it built. Its record names the commit's
@@ -42,6 +43,8 @@ Each file in `.yidam/gathers/` adds the last four rows, after the last capabilit
 runs per peer, and a failed one does not stop the rest. Its peer is reported `refused`. The
 lander refuses a gather commit that is not `open:`. It also refuses one that touches anything
 but the gather's own nodes and receipts.
+
+The last row is a workflow of its own. See [Land what a server drafted](#land-what-a-server-drafted).
 
 Each binding in `.yidam/intersections/` adds one more step, `intersect/<name>`, after the last
 capability. It builds the binding's record at the pin, as `yidam intersect run <name> --land`
@@ -358,6 +361,59 @@ The pod carries the corpus label, so the corpus's egress policy holds it to DNS.
 token in front of it before it leaves the cluster; see
 [A bearer token](mcp-server.md#a-bearer-token). An `s3://` corpus patches its `--vault-url` and
 vault keys in, as it does for a step.
+
+### Land what a server drafted
+
+> **Only the lander's half is built.** No server writes a draft yet. `[serve] act` stays refused
+> off loopback until [#429](https://github.com/goedelsoup/yidam/issues/429) is done. You can apply
+> the sweep now, and it will find nothing.
+
+A server off loopback holds no git key. It leaves a proposal in the vault, and a sweep lands it:
+
+```sh
+yidam cluster workflow --sweep "*/5 * * * *" > deploy/<corpus>.sweep.yml
+```
+
+The output is one `CronWorkflow`, `yidam-<corpus>-sweep`, with one pod. The pod runs
+`yidam cluster land --drafts` and mounts the key a run's lander mounts. It needs no other account,
+secret or role. It runs beside a run and does not wait for one, since it never writes the branch.
+
+The worked example is [streamflow-drafts](../yidam/cluster/overlays/streamflow-drafts/kustomization.yaml),
+the streamflow overlay plus the sweep.
+
+A sweep takes each waiting draft alone, so one bad draft stops no other:
+
+- **Landed.** Its commits are on `propose/<head>` as the server made them.
+- **Refused.** It is not a proposal this corpus would draft, or that branch already stands.
+- **Left for the next sweep.** `[cluster] max_open_proposals` is reached, or the push failed. A
+  failed push fails the pod, and `kubectl` shows it.
+
+What became of each is a file in the vault, `drafts/settled/<id>.json`, with the reason for a
+refusal. Running a sweep twice, or two at once, is safe.
+One sweep tries at most 200 drafts. The next goes on from the id in `drafts/settled/cursor`.
+
+**S3 permissions.** Give the server and the sweep different keys, so the server's cannot reach the
+bundles:
+
+| | Server | Sweep |
+|---|---|---|
+| `s3:PutObject` | `drafts/incoming/*` | `drafts/settled/*` |
+| `s3:GetObject` | `drafts/settled/*`, and the bundle it serves | `drafts/*` |
+| `s3:ListBucket` | the bucket, under the prefix `drafts/settled/` | the bucket, under the prefix `drafts/` |
+
+Put your vault's own prefix before each. The generated sweep reads the run's vault secret, which
+may do more than this. To narrow it, patch the pod's `envFrom` in your overlay to name a secret
+with these keys.
+
+**What a compromised server could do.** It could draft as any person in `[serve.oauth.authors]`,
+since the lander cannot see whether they asked. It could put its own words in a finding or a
+relationship's description, or propose withdrawing a node you cite. It could fill the drafts area and slow the sweep. All of
+that ends on `propose/*`, where a person reads it first. It could not push, move the branch,
+change a bundle, or mark a draft as landed.
+
+**Cleanup.** A sweep deletes nothing. On S3, set a lifecycle rule that expires `drafts/`. In a
+`file://` vault, delete old files under `drafts/incoming` first and `drafts/settled` after. A
+draft that loses only its settled file is waiting again.
 
 ### A restricted namespace
 

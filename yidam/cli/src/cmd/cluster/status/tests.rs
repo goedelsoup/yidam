@@ -604,10 +604,14 @@ fn only_this_corpus_runs_are_read_newest_first_and_limited() {
     other.labels = json!({ "yidam.dev/corpus": "other" });
     let mut by_cron = Wf::new("yidam-streamflow-c", "2026-09-30T08:00:00Z");
     by_cron.labels = json!({ CRON_LABEL: "yidam-streamflow" });
+    // A sweep submitted by hand carries the corpus's label, and is no run of it (#429).
+    let mut sweep = Wf::new("yidam-streamflow-sweep-d", "2026-09-30T10:00:00Z").build();
+    sweep["spec"]["entrypoint"] = json!("sweep");
     let items = vec![
         ours("yidam-streamflow-a", "2026-09-28T06:00:00Z"),
         other.build(),
         by_cron.build(),
+        sweep,
         ours("yidam-streamflow-b", "2026-09-29T06:00:00Z"),
     ];
     let names = |r: StatusReport| -> Vec<String> {
