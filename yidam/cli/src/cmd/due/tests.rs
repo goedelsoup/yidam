@@ -452,6 +452,43 @@ fn a_node_that_does_not_parse_is_still_counted() {
     assert!(q.detail.contains("of 1 "), "{}", q.detail);
 }
 
+/// A record in a class file is on the clock, by its own age and beside the nodes'.
+#[test]
+fn a_question_in_a_class_file_is_counted_and_aged() {
+    use crate::findings::{add, Finding};
+    let tmp = repo();
+    let root = tmp.path();
+    let old = add("class: site\n", &Finding::open("x", "old", "")).unwrap();
+    node(root, "site.ont.yml", &old);
+    commit(root, "2026-01-02", "open: old");
+    node(
+        root,
+        "concept/b.yml",
+        "class: concept\nlabel: B\ndescription: it is `[open]`\n",
+    );
+    commit(root, "2026-01-03", "open: whether b holds");
+    let both = add(&old, &Finding::open("x", "new", "")).unwrap();
+    node(root, "site.ont.yml", &both);
+    commit(root, "2026-01-04", "open: new");
+
+    let undeclared = find(&clocks(root), "questions").clone();
+    assert_eq!(undeclared.detail, "3 open question(s)");
+    for (after, detail) in [
+        (
+            3,
+            "1 of 3 open question(s) past 3 commit(s), longest 3 (.yidam/corpus/site.ont.yml)",
+        ),
+        (
+            2,
+            "2 of 3 open question(s) past 2 commit(s), longest 3 (.yidam/corpus/site.ont.yml)",
+        ),
+        (4, "3 open question(s), none past 4 commit(s)"),
+    ] {
+        config(root, &format!("[due]\nquestions_after = {after}\n"));
+        assert_eq!(find(&clocks(root), "questions").detail, detail);
+    }
+}
+
 /// An unanswerable question is listed and named, and neither counted nor aged (RFC-0061).
 ///
 /// Two questions of one age, one marked terminal: the clock owes the other alone, and its line

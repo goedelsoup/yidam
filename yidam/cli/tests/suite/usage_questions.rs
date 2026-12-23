@@ -170,6 +170,95 @@ fn what_callers_kept_asking_for_is_drafted_and_nothing_they_typed_is() {
     assert!(drafted(&propose(root, &["--dry-run"])).is_empty());
 }
 
+/// Take every draft of `verb`, as the report's branch holds them.
+fn accept(root: &Path, report: &Value, verb: &str) {
+    let range = format!("HEAD..{}", report["branch"].as_str().unwrap());
+    let grep = format!("--grep=^{verb}: ");
+    let hashes = git::out(root, &["log", "--reverse", "--format=%h", &grep, &range]);
+    let taken: Vec<&str> = ["propose", "accept"]
+        .into_iter()
+        .chain(hashes.split_whitespace())
+        .collect();
+    common::run(root, &taken).ok();
+}
+
+/// The classes `open-questions` says a question is in, and the count on the `questions` clock.
+fn listed(root: &Path) -> (Vec<String>, String) {
+    let report = common::run(root, &["open-questions", "--format", "json"])
+        .ok()
+        .json();
+    let schema: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            common::repo_root().join("yidam/sdks/parity/fixtures/reports/report.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut emitted = std::collections::BTreeSet::new();
+    common::paths_of(&report, "", &mut emitted);
+    for path in &emitted {
+        assert!(common::declares(&schema, path), "`{path}` is undeclared");
+    }
+    let files = report["class_questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["file"].as_str().unwrap().to_string())
+        .collect();
+    let due = common::run(root, &["due", "--format", "json"]).json();
+    let clock = due["clocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "questions")
+        .unwrap();
+    (files, clock["detail"].as_str().unwrap().to_string())
+}
+
+/// From the draft to its close: listed while it stands, kept when only the licence or the fold
+/// is gone, and retired when the corpus fills the gap, leaving the class file as it was.
+#[test]
+fn a_question_in_a_class_file_is_listed_until_the_gap_is_filled_and_then_closed() {
+    let repo = asked_corpus("[propose]\nopen_gap_after = 2\n");
+    let root = repo.path();
+    let before = std::fs::read_to_string(root.join(NOTE)).unwrap();
+    let (none, clock) = listed(root);
+    assert!(none.is_empty());
+    let nodes: usize = clock.split(' ').next().unwrap().parse().unwrap();
+
+    accept(root, &propose(root, &[]), "open");
+    let (files, clock) = listed(root);
+    assert_eq!(files, [CONCEPT, NOTE]);
+    assert!(
+        clock.starts_with(&format!("{} open question(s)", nodes + 2)),
+        "{clock}"
+    );
+
+    config(root, "");
+    std::fs::remove_file(root.join(".yidam/consumption.json")).unwrap();
+    commit(root, "decide: ask nothing from usage");
+    let report = propose(root, &["--dry-run"]);
+    assert_eq!(drafted(&report), [], "{report:#}");
+
+    std::fs::create_dir_all(root.join(".yidam/corpus/note")).unwrap();
+    std::fs::write(
+        root.join(".yidam/corpus/note/first.yml"),
+        "class: note\nlabel: First\ndescription: |\n  A note.\nlinks:\n  \
+         - target: ../note.ont.yml\n    relationship: instance-of\n",
+    )
+    .unwrap();
+    commit(root, "establish: a first note");
+    let report = propose(root, &[]);
+    assert_eq!(
+        drafted(&report),
+        [row(NOTE, "class-unpopulated/note", "2")],
+        "{report:#}"
+    );
+    accept(root, &report, "close");
+    assert_eq!(std::fs::read_to_string(root.join(NOTE)).unwrap(), before);
+    assert_eq!(listed(root).0, [CONCEPT]);
+}
+
 #[test]
 fn without_the_key_no_question_is_drafted() {
     let repo = asked_corpus("");

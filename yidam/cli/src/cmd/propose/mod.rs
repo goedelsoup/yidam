@@ -35,6 +35,7 @@
 //! [`decline`] keeps a refused one from being drafted again (#2537).
 
 pub mod accept;
+mod class_files;
 pub mod decline;
 pub mod draft;
 pub mod list;
@@ -434,6 +435,16 @@ fn plan<'a>(
         if drafts.declined(&e.check, &e.node) {
             continue;
         }
+        // The writer renders the block whole, so a draft would take out every record in it.
+        if crate::findings::parse_reporting(&text).1.is_some() {
+            drafts.skip(
+                &e.check,
+                &e.node,
+                "its `yidam:` block does not read as findings, and writing a record there would \
+                 lose what it holds. Repair the block first",
+            );
+            continue;
+        }
         let (drafted, refusal) = if licensed.contains(&(e.check.clone(), e.node.clone())) {
             (
                 draft::open_source_proposal(head, &e, &text),
@@ -560,6 +571,8 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
         &head,
         &mut drafts,
     );
+    // After every `open:`, since each draft on a file holds the text the one before it left.
+    class_files::closes(&corpus, &checks, &mut drafts);
     // Last, as `revise:` sorts last: a class file may already hold an `open:` drafted above.
     ontology::candidates(&corpus, cfg.propose.revise_class_after, &mut drafts);
     let Drafts {

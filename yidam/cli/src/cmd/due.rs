@@ -823,10 +823,20 @@ fn clock_questions(root: &Path, after: Option<usize>) -> Clock {
         .at(interval);
     }
 
-    let ages = crate::cmd::lint::history::open_question_age(root);
+    let nodes = open.iter().any(|q| q.record.is_none());
+    let classes = open.iter().any(|q| q.record.is_some());
+    // Each replay is skipped where nothing it dates is open.
+    let node_ages = nodes.then(|| crate::cmd::lint::history::open_question_age(root));
+    let class_ages = classes.then(|| crate::cmd::lint::history::class_question_age(root));
     let mut overdue: Vec<(&String, usize)> = open
         .iter()
-        .filter_map(|n| ages.get(n).map(|a| (n, a.commits)))
+        .filter_map(|q| {
+            let age = match &q.record {
+                None => node_ages.as_ref()?.get(&q.file),
+                Some(id) => class_ages.as_ref()?.get(&(q.file.clone(), id.clone())),
+            };
+            age.map(|a| (&q.file, a.commits))
+        })
         .filter(|(_, commits)| *commits >= after)
         .collect();
     overdue.sort_by_key(|(_, commits)| std::cmp::Reverse(*commits));
@@ -869,15 +879,24 @@ fn clock_questions(root: &Path, after: Option<usize>) -> Clock {
 
 /// The open questions at HEAD: the owed ones by node, and the two figures the line names.
 struct Questions {
-    /// Every owed entry's node, repo-relative. An unanswerable entry is not here (RFC-0061).
-    owed: Vec<String>,
+    /// Every owed entry. An unanswerable entry is not here (RFC-0061).
+    owed: Vec<Owed>,
     /// Every entry `open-questions` lists, terminal or not.
     total: usize,
     /// The entries whose every open claim is terminal.
     unanswerable: usize,
 }
 
-/// Every node that reads as an open question at HEAD, repo-relative.
+/// One owed question, and what its age is looked up by.
+struct Owed {
+    /// The file it is in, repo-relative.
+    file: String,
+    /// The id of the record that asks it, for one in a class file. Aged alone, so a question
+    /// raised today is not as old as another the class has held for a year.
+    record: Option<String>,
+}
+
+/// Every node and class record that reads as an open question at HEAD.
 ///
 /// **An unanswerable entry is dropped** (RFC-0061 §2.4): the clock counts and ages only what is
 /// owed, and the two figures it drops are carried beside the list so the line can name them.
@@ -888,13 +907,20 @@ struct Questions {
 /// The near-miss it avoids is small and real: a node whose YAML does not parse still counts
 /// there, because the tag is found in its prose.
 fn open_at_head(root: &Path) -> Questions {
-    let entries =
-        crate::cmd::corpus::open_questions_data(&crate::corpus::Corpus::open(root)).open_questions;
-    let total = entries.len();
-    let owed: Vec<String> = entries
+    let listed = crate::cmd::corpus::open_questions_data(&crate::corpus::Corpus::open(root));
+    let total = listed.open_questions.len() + listed.class_questions.len();
+    let owed: Vec<Owed> = listed
+        .open_questions
         .into_iter()
         .filter(|q| q.terminal.unanswerable.is_none())
-        .map(|q| q.node)
+        .map(|q| Owed {
+            file: q.node,
+            record: None,
+        })
+        .chain(listed.class_questions.into_iter().map(|q| Owed {
+            file: q.file,
+            record: Some(q.id),
+        }))
         .collect();
     Questions {
         unanswerable: total - owed.len(),

@@ -342,7 +342,7 @@ const ROSTER: &[Entry] = &[
     Entry {
         spec: &checks::FINDINGS_MALFORMED,
         asked: Asked::Always,
-        run: |i| checks::findings_malformed(i.nodes(), i.sources()),
+        run: |i| checks::findings_malformed(i.nodes(), i.classes(), i.sources()),
     },
     Entry {
         spec: &checks::MISSING_CLASS,
