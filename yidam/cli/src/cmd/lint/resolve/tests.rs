@@ -167,3 +167,27 @@ fn a_clock_in_conflict_reads_back_from_either_side() {
     assert_eq!(ours.expire_after, Some(5));
     assert_eq!(ours.expire_record.as_deref(), Some("0012"));
 }
+
+/// Ancestry first, since a rebase or a wrong clock can date a child before its parent. A commit
+/// this clone does not hold never wins, because an entry stamped with it never expires.
+#[test]
+fn the_older_commit_is_the_ancestor_then_the_earlier_date() {
+    use crate::git::fixture::{commit_at, git, git_out, repo};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let head = || git_out(root, &["rev-parse", "HEAD"]).trim().to_string();
+    let empty = |date: &str| {
+        commit_at(root, date, date);
+        head()
+    };
+    repo(root, "genesis: a");
+    let parent = empty("2030-01-05T00:00:00Z");
+    let child = empty("2030-01-02T00:00:00Z");
+    git(root, &["checkout", "-q", "--detach", &parent]);
+    let cousin = empty("2030-01-09T00:00:00Z");
+    let gone = "0123456789012345678901234567890123456789";
+    for (first, second) in [(&*parent, &*child), (&*child, &*cousin), (&*cousin, gone)] {
+        assert!(older(root, first, second), "{first} {second}");
+        assert!(!older(root, second, first), "{second} {first}");
+    }
+}
