@@ -1,0 +1,20 @@
+class: provision
+label: "Rule 11 as adopted in 2026: forty cents a mile"
+description: |
+  Adopted on 14 April 2026, and in force from 1 January 2026 because the motion says so.
+  [verified]
+properties:
+  in_force_from: 2026-01-01
+  wording: From 1 January 2026, a member who drives to collect a donated tool is paid forty cents a mile.
+  claim_tag: verified
+links:
+  - target: ../provision.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/minutes-2026-04.md
+    relationship: sourced-from
+  - target: ../rule/collection-mileage.yml
+    relationship: words
+  - target: ../resolution/2026-04-collection-mileage.yml
+    relationship: adopted-by
+  - target: ../rule/effect-before-adoption.yml
+    relationship: raises

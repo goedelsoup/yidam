@@ -1,0 +1,16 @@
+class: resolution
+label: Revision of rules 4 and 7, May 2025
+description: |
+  One motion amending two rules, carried at the annual meeting. [verified]
+properties:
+  decided_on: 2025-05-13
+  outcome: carried
+  present: 19
+  votes_for: 16
+  votes_against: 3
+  claim_tag: verified
+links:
+  - target: ../resolution.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/minutes-2025-05.md
+    relationship: sourced-from

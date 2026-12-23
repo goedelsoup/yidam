@@ -821,6 +821,12 @@ fn init_example_writes_the_corpus_this_gate_builds() {
             .collect()
     };
 
+    // A sangha's example is branches as well as commits, and `git log` above reads only one.
+    let branches = |dir: &Path| {
+        let format = "--format=%(refname:short) %(contents:subject)";
+        common::git::out(dir, &["for-each-ref", format, "refs/heads"])
+    };
+
     for name in &names {
         let ws = tempfile::tempdir().unwrap();
         let written = ws.path().join(name);
@@ -851,6 +857,11 @@ fn init_example_writes_the_corpus_this_gate_builds() {
             );
         }
 
+        assert_eq!(
+            branches(&built.path()),
+            branches(&written),
+            "{name}: the branches differ"
+        );
         let (want, have) = (commits(&built.path()), commits(&written));
         assert_eq!(
             want.iter().map(|(s, _)| s).collect::<Vec<_>>(),

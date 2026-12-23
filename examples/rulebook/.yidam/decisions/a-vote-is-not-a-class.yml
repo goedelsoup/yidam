@@ -1,0 +1,18 @@
+id: a-vote-is-not-a-class
+summary: A vote is in the minutes, the minutes are a catalogued source, and the tally is properties of the resolution; there is no vote class.
+context: |
+  The genesis dialogue (`decisions/ontology`) proposed `vote`, one node for each member voting on each motion, since a
+  body that decides by voting seems to be made of votes.
+decision: |
+  No `vote` class. A resolution carries `present`, `votes_for` and `votes_against`, and links
+  the minutes they were read from.
+rationale: |
+  The minutes record a count, not who voted which way. A vote node would need a member at one
+  end of it, and there is no source for that. Seventeen nodes would be made up so that a count
+  of them came to a number the minutes already give.
+
+  A tally also has no life of its own. It does not outlast the motion, nothing else refers to
+  it, and it never changes, so it has none of what makes a thing worth a node.
+
+  The cost is that a roll-call vote, where names are recorded, could not be held here without
+  reopening this.
