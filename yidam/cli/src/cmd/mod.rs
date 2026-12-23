@@ -119,6 +119,10 @@ mod web;
 pub use args::{FormatArg, RootArg};
 pub use backfill::BackfillArgs;
 pub use bench::args::BenchArgs;
+pub use bench::questions::{
+    parse_questions as parse_bench_questions, Question as BenchQuestion,
+    QuestionSet as BenchQuestionSet, QUESTIONS_FILE as BENCH_QUESTIONS_FILE,
+};
 pub use bench::scaling::{
     config as scaling_config, generate as generate_scaling_corpus, SynthCorpus, SynthNode,
 };

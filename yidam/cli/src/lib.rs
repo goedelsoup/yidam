@@ -237,6 +237,10 @@ pub use cmd::{
 /// to disk and run the commands over it (#2144). Hidden: the generator is the benchmark's.
 #[doc(hidden)]
 pub use cmd::{generate_scaling_corpus, scaling_config, SynthCorpus, SynthNode};
+/// The reader of `.yidam/bench/questions.yml`, the set an answer is scored against (#2638).
+/// Hidden: no command reads one yet, and the gate over the shipped sets does.
+#[doc(hidden)]
+pub use cmd::{parse_bench_questions, BenchQuestion, BenchQuestionSet, BENCH_QUESTIONS_FILE};
 
 /// The `kind` a samudaya seed file declares, or `None` where it declares none.
 ///

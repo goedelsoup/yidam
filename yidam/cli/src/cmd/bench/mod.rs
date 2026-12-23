@@ -69,6 +69,7 @@
 //! the means and are counted on a line of their own, which is absent when a goal set has none.
 
 pub(crate) mod args;
+pub mod questions;
 pub mod scaling;
 
 use anyhow::{bail, Result};
