@@ -18,7 +18,7 @@
 
 RFC-0002 recommended option **(A)** — the YAML instance is the canonical graph, Markdown is an
 ingestion projection — but parked five open questions, and RFC-0001 cannot freeze report fixtures
-until they close ([`0002:139-142`](0002-node-model-unification.md#L139-L142)). This RFC decides all
+until they close ("RFC-0001 is blocked on this", [`0002:145`](0002-node-model-unification.md#L145)). This RFC decides all
 five: **one canonical model** (instances; Markdown is a doorway, not a second graph);
 `project_markdown` runs at **authoring time** (one on-disk form — YAML — produced from ephemeral
 prose); **generated nodes are instance-only**; **anchors are dropped** at the projection boundary,
@@ -43,7 +43,7 @@ a downstream decision:
    or defer entirely to RFC-0006?
 
 Until these are answered, "parity" keeps certifying a Markdown model the products never touch
-([`0002:16-19`](0002-node-model-unification.md#L16-L19)), and BOSC keeps re-deriving an instance
+([`0002:24`](0002-node-model-unification.md#L24): "a shape the tool's own outputs never touch"), and BOSC keeps re-deriving an instance
 parser no SDK offers.
 
 ## Proposal
@@ -78,7 +78,7 @@ raw prose preserved commits it as its own authored node, not as a hidden twin of
 
 The only path to a `Generated` node is projection/pipeline emission into an instance. There is no
 Markdown `Generated` node. This matches how a projecting consumer actually operates — BOSC emits
-instances, never authors Markdown corpus nodes ([`0002:97-99`](0002-node-model-unification.md#L97-L99)).
+instances, "never authors Markdown corpus nodes" ([`0002:104`](0002-node-model-unification.md#L104)).
 
 ### Anchors dropped at the boundary *(decides Q3)*
 
@@ -111,7 +111,8 @@ Pin **`[inference]`** as the canonical on-disk spelling — it is the conduct-no
 already ([`agent-conduct.md:49`](../../yidam/prelude/guidelines/agent-conduct.md#L49): *"`[inference]` — a reasonable conclusion drawn from verified facts; not directly witnessed"*, `diff.rs:209`).
 `project_markdown` maps the SDK's legacy `[inferred]` → `[inference]` on ingest; the SDK's
 `EvidenceTag::Inference` reads the canonical spelling. The broader marker reconciliation stays in
-RFC-0006, per RFC-0002's recommendation ([`0002:179-181`](0002-node-model-unification.md#L179-L181)).
+RFC-0006, per RFC-0002's recommendation ("keep the broader reconciliation in RFC-0006",
+[`0002:186-187`](0002-node-model-unification.md#L186-L187)).
 
 ## Migration & compatibility
 
@@ -122,7 +123,8 @@ RFC-0006, per RFC-0002's recommendation ([`0002:179-181`](0002-node-model-unific
 - **Template (minor).** Collapse `information-architecture.md`'s two "corpus node" sections into one
   canonical instance model plus an ingestion note.
 - **Bootstrap protocol.** Rewrite rubric S1/S2 to check instance files and instance `links` rather
-  than `.md` files and markdown links ([`0002:131-133`](0002-node-model-unification.md#L131-L133)).
+  than `.md` files and markdown links ("restated against instance files and instance `links`",
+  [`0002:138-139`](0002-node-model-unification.md#L138-L139)).
 - **Unblocks RFC-0001**, which can now freeze report fixtures against the settled model.
 - **BOSC** drops its hand-rolled instance walk/parse for the SDK's `parse_instance`; its artifacts
   already write `[inference]`, so the pinned spelling costs it nothing.
